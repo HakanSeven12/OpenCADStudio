@@ -266,6 +266,8 @@
 - **Dynamic blocks:** a Point parameter's **Position X** and **Y** are the point's coordinates in the block, in Properties and at its grip. They were the distance from where the block's definition has the point, so a typed value put it elsewhere (#5309).
 - **Dynamic blocks:** moving a Point that carries a Flip line keeps the flipped attributes and objects in their place beside it. They moved to the wrong side (#5309).
 - **Dynamic blocks:** a reference edited for the first time keeps the draw order of its block at once. A line over a wipeout disappeared until `REGEN` (#5309).
+- **Inserting a drawing named after the block in it:** a `bed.dxf` that holds only a reference to its dynamic block `bed` brings that block in, with its visibility states and grips. It stopped with an error and nothing was inserted. A drawing with more in it than that comes in too, and its own block `bed` gets another name (#6308).
+- **Authoring Palettes:** the reasons why a parameter or an action is not available can be translated, and a constraint's tip says what it does instead of repeating its command (#6309).
 - **Grip dimensions:** the change of an angle shows at its arc, not beside the crosshairs where the change of the length is (#6127).
 - **Object snap:** a click in open space beside an object goes where the cursor is. Only an object within 10 pixels of the cursor offers a point further away than the aperture (#6124).
 - **Grips:** Space goes on to the next mode (Stretch, Move, Rotate, Scale, Mirror) also when it is set to `FINALIZE` in the keyboard shortcuts. It placed the grip. The letters `MO`, `RO`, `SC`, `MI`, `C` and `B` now work on the grips of circles and rectangles too (#5060).

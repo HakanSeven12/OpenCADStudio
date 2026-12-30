@@ -350,7 +350,8 @@ fn constraint_row(tool: ToolDef) -> Element<'static, Message> {
     };
     let label = tool.label;
     let description = match &tool.event {
-        crate::modules::ModuleEvent::Command(command) => command.clone(),
+        crate::modules::ModuleEvent::Command(command) => crate::command::command_summary(command)
+            .map_or_else(|| command.clone(), str::to_owned),
         _ => tool.id.to_owned(),
     };
     container(tool_row(

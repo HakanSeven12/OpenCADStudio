@@ -505,6 +505,11 @@ impl OpenCADStudio {
             })
             .or_else(|| doc.block_records.get("*Model_Space").map(|br| br.handle))
             .unwrap_or(document::Handle::NULL);
+        // A drawing holding nothing but a reference to the block it is named
+        // after stands for that block: its members come in under the name,
+        // parameters and states included, not a block around itself (#6308).
+        let own_block = sole_reference(&doc, model_br, stem.trim());
+        let model_br = own_block.unwrap_or(model_br);
         let mut entities: Vec<document::EntityType> = if model_br.is_null() {
             Vec::new()
         } else {
@@ -545,11 +550,11 @@ impl OpenCADStudio {
             return Err("No model-space entities in that file.".to_string());
         }
         let file_units = doc.header.insertion_units;
-        let base = glam::DVec3::new(
-            doc.header.model_space_insertion_base.x,
-            doc.header.model_space_insertion_base.y,
-            doc.header.model_space_insertion_base.z,
-        );
+        let base = match own_block {
+            Some(_) => crate::scene::render_graph::block_base_point(&doc, stem.trim()),
+            None => doc.header.model_space_insertion_base,
+        };
+        let base = glam::DVec3::new(base.x, base.y, base.z);
         let redefine = redefine
             && self.tabs[i]
                 .scene
@@ -597,14 +602,18 @@ impl OpenCADStudio {
         for def in &defs {
             reserved.insert(def.name.clone());
         }
+        // The new block's own name is taken too: a nested definition of that
+        // name would be a block inside itself (#6308).
+        reserved.insert(name.clone());
         for def in &defs {
             // Keep the name only if it is truly unused in the active drawing.
-            let used_in_dest = self.tabs[i]
-                .scene
-                .session.document
-                .block_records
-                .get(&def.name)
-                .is_some();
+            let used_in_dest = def.name.eq_ignore_ascii_case(&name)
+                || self.tabs[i]
+                    .scene
+                    .session.document
+                    .block_records
+                    .get(&def.name)
+                    .is_some();
             let dest_name = if used_in_dest {
                 let mut n = 2;
                 loop {
@@ -1697,6 +1706,27 @@ impl OpenCADStudio {
     }
 }
 
+/// The block `name` when `model` holds nothing but one plain reference to it.
+/// A changed dynamic reference shows an anonymous copy; its definition counts.
+fn sole_reference(doc: &document::Document, model: Handle, name: &str) -> Option<Handle> {
+    let named = doc.block_records.get(name)?;
+    let members = crate::scene::block_authoring::members(doc, model);
+    let [reference] = members.as_slice() else {
+        return None;
+    };
+    let Some(AcadEntityType::Insert(insert)) = doc.get_entity(*reference) else {
+        return None;
+    };
+    let plain = insert.rotation == 0.0
+        && [insert.x_scale(), insert.y_scale(), insert.z_scale()] == [1.0; 3]
+        && !insert.is_array()
+        && insert.normal == document::types::Vector3::UNIT_Z;
+    let shown = doc
+        .dynamic_definition_for_insert(*reference)
+        .or_else(|| doc.block_records.get(&insert.block_name).map(|record| record.handle));
+    (plain && shown == Some(named.handle)).then_some(named.handle)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2042,6 +2072,48 @@ mod tests {
             None,
             "imported Door (2) has no nested INSERTs"
         );
+    }
+
+    /// #6308: a drawing named after the dynamic block it holds one reference
+    /// to gives that block, states included, again and again.
+    #[test]
+    fn a_drawing_of_one_reference_to_its_own_block_gives_that_block() {
+        let mut source = fresh();
+        let i = source.active_tab;
+        let scene = &mut source.tabs[i].scene;
+        let lines = [1.0, 2.0].map(|x| {
+            EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(x, 0.0, 0.0)))
+        });
+        scene.define_block_from_owned_entities(lines.into(), "bed", glam::DVec3::ZERO).unwrap();
+        let definition = scene.session.document.block_records.get("bed").unwrap().handle;
+        crate::scene::block_visibility::create(&mut scene.session.document, definition, Vector3::ZERO)
+            .unwrap();
+        let insert = document::entities::Insert::new("bed".to_string(), Vector3::new(76.0, 188.0, 0.0));
+        let insert = scene.add_entity(EntityType::Insert(Box::new(insert)));
+        scene.visibility_representation(insert).expect("the reference shows its own copy");
+        let file = scene.session.document.clone();
+
+        let mut app = fresh();
+        let i = app.active_tab;
+        for name in ["bed", "bed (2)"] {
+            assert_eq!(app.import_document_as_block(file.clone(), "bed".into()).unwrap(), name);
+            let doc = &app.tabs[i].scene.session.document;
+            let record = doc.block_records.get(name).unwrap().handle;
+            assert!(crate::scene::block_visibility::parameter(doc, record).is_some(), "{name}");
+            assert_eq!(crate::scene::block_authoring::members(doc, record).len(), 2, "{name}");
+        }
+    }
+
+    /// #6308: a drawing named like a block nested in it comes in, the nested
+    /// block under another name.
+    #[test]
+    fn a_drawing_named_like_its_nested_block_keeps_both() {
+        let mut app = fresh();
+        let doc = nested_foreign_doc(&app);
+        assert_eq!(app.import_document_as_block(doc, "fixture".into()).unwrap(), "fixture");
+        let doc = &app.tabs[app.active_tab].scene.session.document;
+        assert_eq!(nested_insert_target(doc, "fixture"), Some("Fixture (2)".to_string()));
+        assert_eq!(nested_insert_target(doc, "Fixture (2)"), Some("Door".to_string()));
     }
 
     #[test]

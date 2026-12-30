@@ -2051,8 +2051,9 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("VPORTS")
             || tokens[0].eq_ignore_ascii_case("-VPORTS")
             // SETVAR <name> [value] sets or queries a variable on one line; bare
-            // SETVAR still opens the two-step prompt.
-            || tokens[0].eq_ignore_ascii_case("SETVAR")
+            // SETVAR still opens the two-step prompt. What follows a value that
+            // ends for certain is the next command, see `inline` below.
+            || (tokens[0].eq_ignore_ascii_case("SETVAR") && setvar_words(&tokens).is_none())
             // GROUP editing (`GROUP RENAME/ADD/REMOVE ...`) takes its names
             // and handles on one line; a bare `GROUP <name>` still creates a
             // group through the interactive command.
@@ -2142,17 +2143,23 @@ impl OpenCADStudio {
         }
         // `ORTHO ON`, `SNAP 5`: the verb alone would switch the aid over. The
         // rest of the line goes on to the next command.
-        if drafting_aid_with_value(&tokens) {
-            let set = self.dispatch_command(&format!("{} {}", tokens[0], tokens[1]));
-            if tokens.len() == 2 {
+        // `SETVAR LTSCALE 2` the same, with the name before the value.
+        let inline = match setvar_words(&tokens) {
+            Some(value) => Some((format!("SETVAR {} {value}", tokens[1]), 3)),
+            None => drafting_aid_with_value(&tokens)
+                .then(|| (format!("{} {}", tokens[0], tokens[1]), 2)),
+        };
+        if let Some((line, taken)) = inline {
+            let set = self.dispatch_command(&line);
+            if tokens.len() == taken {
                 return set;
             }
             if !chain {
                 self.command_line.unconsumed =
-                    tokens[2..].iter().map(|s| s.to_string()).collect();
+                    tokens[taken..].iter().map(|s| s.to_string()).collect();
                 return set;
             }
-            let rest = tokens[2..].join(" ");
+            let rest = tokens[taken..].join(" ");
             return Task::batch([
                 set,
                 self.run_command_line_impl(&rest, finish, chain, script_restricted),
@@ -3646,6 +3653,16 @@ fn drafting_aid_with_value<S: AsRef<str>>(tokens: &[S]) -> bool {
         && (value.eq_ignore_ascii_case("ON")
             || value.eq_ignore_ascii_case("OFF")
             || value.starts_with(|c: char| c.is_ascii_digit() || "+-.=".contains(c)))
+}
+
+/// The value of a `SETVAR <name> <value>` line whose value ends for certain, a
+/// number or a quoted text: the words after it are the next command. Any other
+/// value takes the whole line, since a name may hold spaces.
+fn setvar_words<'a>(tokens: &[&'a str]) -> Option<&'a str> {
+    let [verb, _, value, ..] = tokens else { return None };
+    (verb.eq_ignore_ascii_case("SETVAR")
+        && (value.starts_with('"') || value.parse::<f64>().is_ok()))
+    .then(|| unquote(value))
 }
 
 /// Whether the words after 3DROTATE are its one-line form, an optional axis

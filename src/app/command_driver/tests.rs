@@ -7745,4 +7745,17 @@ mod typed_point_picks_drawn_objects_tests {
             "inline SETVAR must not print interactive two-step prompts: {said}"
         );
     }
+
+    #[test]
+    fn the_words_after_an_inline_setvar_value_are_the_next_command() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let task = app.run_command_line("SETVAR LTSCALE 2.5 SETVAR DIMPOST \"<> mm\" CIRCLE 0,0 5");
+        app.drive_headless_task(task).unwrap();
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        assert_eq!(document.header.linetype_scale, 2.5);
+        assert_eq!(document.model_space_entities().count(), 1);
+        let said = app.command_line.history_plain_text();
+        assert!(said.contains("<> mm") && !said.contains("\"<> mm\""), "{said}");
+    }
 }

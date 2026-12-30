@@ -8683,7 +8683,7 @@ impl CadBridge for OpenCadRustBridge {
         flush_lisp_output();
         let (bits, keywords) = self.init_get_state.take().unwrap_or((0, String::new()));
         let parsed_kws = parse_initget_keywords(&keywords);
-        let no_null = (bits & 1) != 0;
+        // The other bits have no meaning here: Enter ends the pick, also after `(initget 1)`.
         let allow_arbitrary = (bits & 128) != 0;
         let allow_text = !parsed_kws.is_empty() || allow_arbitrary;
 
@@ -8736,10 +8736,6 @@ impl CadBridge for OpenCadRustBridge {
                         emit_interactive_output("Invalid option keyword.");
                     }
                     EntityPickResult::Enter => {
-                        if no_null {
-                            emit_interactive_output("A pick or keyword is required.");
-                            continue;
-                        }
                         // Standard CAD ERRNO 52: user pressed Enter without selecting an entity.
                         self.sysvars.insert("ERRNO".into(), DxfValue::Int(52));
                         return Ok(GetInput::None);

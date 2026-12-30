@@ -3021,14 +3021,13 @@ fn entity_at_typed_point(
                     }
                     _ => continue,
                 },
-                // A text or an ellipse answers by its extent, the way a click
-                // inside it picks it; a point by its location.
+                // A text answers by its extent, the way a click inside it picks
+                // it; a point by its location.
                 None if matches!(
                     entity,
                     document::EntityType::Text(_)
                         | document::EntityType::MText(_)
                         | document::EntityType::AttributeDefinition(_)
-                        | document::EntityType::Ellipse(_)
                         | document::EntityType::Point(_)
                 ) =>
                 {

@@ -449,7 +449,8 @@ impl InsertBlockCommand {
     }
 
     fn not_found(&self, name: &str) -> CmdResult {
-        let file = if name.to_ascii_lowercase().ends_with(".dwg") {
+        let lower = name.to_ascii_lowercase();
+        let file = if [".dwg", ".dxf"].iter().any(|ext| lower.ends_with(ext)) {
             name.to_string()
         } else {
             format!("{name}.dwg")
@@ -1747,5 +1748,32 @@ mod typed_unit_tests {
     fn a_block_scale_is_a_factor() {
         assert_eq!(InsertBlockCommand::number("=3/2"), Some(1.5));
         assert_eq!(InsertBlockCommand::number("2m"), None);
+    }
+}
+
+#[cfg(test)]
+mod file_name_tests {
+    use super::*;
+
+    /// A file named with its extension is that file, DWG or DXF; a bare name
+    /// means the DWG.
+    #[test]
+    fn a_dxf_named_at_the_block_prompt_is_brought_in() {
+        let dir = tempfile::tempdir().unwrap();
+        for file in ["part.dxf", "plan.dwg"] {
+            std::fs::write(dir.path().join(file), b"").unwrap();
+        }
+        let cmd = InsertBlockCommand::classic_for_block(String::new(), Vec::new(), String::new());
+        let answer = |name: &str| {
+            let path = dir.path().join(name);
+            match cmd.not_found(path.to_str().unwrap()) {
+                CmdResult::Dispatch(line) => Some(line.rsplit(['/', '\\']).next().unwrap().to_string()),
+                _ => None,
+            }
+        };
+        assert_eq!(answer("part.dxf").as_deref(), Some("part.dxf"));
+        assert_eq!(answer("plan.dwg").as_deref(), Some("plan.dwg"));
+        assert_eq!(answer("plan").as_deref(), Some("plan.dwg"));
+        assert_eq!(answer("part"), None);
     }
 }

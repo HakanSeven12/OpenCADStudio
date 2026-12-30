@@ -2101,6 +2101,8 @@ pub enum StatusBarMsg {
 pub enum PanelsMsg {
     /// Toggle the navigation cube (NAVVCUBE).
     ShowViewCubeChanged(bool),
+    /// Turn the cube with the UCS, or keep it to the world (NAVVCUBEORIENT).
+    ViewCubeFollowsUcs(bool),
     /// Toggle the UCS icon (UCSICON).
     ShowUcsIconChanged(bool),
     /// Change when solid history is shown in the current drawing (SHOWHIST).

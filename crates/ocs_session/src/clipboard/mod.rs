@@ -1,6 +1,7 @@
 //! What a copy carries besides its entities, snapshotted from the source
 //! drawing, and the kernel that pastes it (`kernel`).
 
+pub mod anonymous;
 pub mod kernel;
 
 use ocs_model::entities::arch::{Carried, Table};
@@ -76,6 +77,11 @@ pub struct ClipboardDeps {
     pub viewport_overrides: Vec<crate::copy_fixups::ViewportOverride>,
     /// The styles, definitions and overrides the copied toolset objects name.
     pub toolset: ocs_model::entities::arch::Carried,
+    /// The source drawing as it was, when the blocks include some with the
+    /// visibility parameters of BricsCAD: a paste into another drawing reads
+    /// them there. Not kept when the copy leaves the program.
+    #[serde(skip)]
+    pub parametric_source: Option<std::sync::Arc<document::Document>>,
 }
 
 mod dim_style_refs_serde {
@@ -111,6 +117,9 @@ pub struct BlockDef {
     pub entities: Vec<document::EntityType>,
     /// The source drawing's record, which other captured graphs name.
     pub source: document::Handle,
+    /// The dynamic block this one is an evaluated copy of, by name.
+    #[serde(default)]
+    pub evaluated_from: Option<String>,
     /// The record's object graph: a dynamic block's parameters and states.
     #[serde(skip)]
     pub graph: Option<document::BlockGraph>,
@@ -126,6 +135,7 @@ impl PartialEq for BlockDef {
             && self.base_point == other.base_point
             && self.entities == other.entities
             && self.source == other.source
+            && self.evaluated_from == other.evaluated_from
             && self.graph.is_some() == other.graph.is_some()
             && self.member_fields == other.member_fields
     }
@@ -541,6 +551,7 @@ impl ClipboardDeps {
                 .flatten()
                 .collect(),
             toolset,
+            parametric_source: None,
         }
     }
 
@@ -907,6 +918,7 @@ impl ClipboardDeps {
             member_fields: Self::capture_member_fields(doc, &owned),
             entities: owned,
             source: br.handle,
+            evaluated_from: anonymous::evaluated_from(doc, br.handle),
             graph: crate::block_authoring::export_graph(doc, br.handle),
         })
     }

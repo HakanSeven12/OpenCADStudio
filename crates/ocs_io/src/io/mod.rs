@@ -905,6 +905,7 @@ pub fn finalize_loaded_outcome(
     fix_double_placed_dimension_pictures(doc);
     crate::entities::table::restore_table_text_heights(doc);
     crate::entities::mtext::settle_linked_columns(doc);
+    crate::entities::inverted_clip::mend_inverted_clips(doc);
     take_back_civil_proxies(doc);
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);

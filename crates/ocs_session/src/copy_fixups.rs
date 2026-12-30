@@ -46,6 +46,21 @@ pub fn remap_hatch_associations(
     touched
 }
 
+/// A duplicated leader points at the duplicate of its text, never at the source's:
+/// erasing the one would take the other along. One whose text was not duplicated
+/// with it stands alone.
+pub fn remap_leader_annotations(
+    document: &mut document::Document,
+    handle_map: &rustc_hash::FxHashMap<Handle, Handle>,
+) {
+    for &copy in handle_map.values() {
+        if let Some(EntityType::Leader(leader)) = document.get_entity_mut(copy) {
+            leader.annotation_handle =
+                handle_map.get(&leader.annotation_handle).copied().unwrap_or(Handle::NULL);
+        }
+    }
+}
+
 /// A copy reacts only to what was copied with it: each reactor of the source
 /// that maps to a copy follows it there, and the rest (the source's dimension
 /// association, group, associative hatch) are dropped. The association and

@@ -535,6 +535,7 @@ impl OpenCADStudio {
                             polar_increment_deg: self.prefs.polar_increment_deg,
                             autosnap_magnet: self.prefs.autosnap_magnet,
                             show_viewcube: self.prefs.show_viewcube,
+                            viewcube_follows_ucs: self.prefs.viewcube_follows_ucs,
                             show_ucs_icon: self.prefs.show_ucs_icon,
                             ucs_icon_at_origin: self.prefs.ucs_icon_at_origin,
                             right_click_mode: self.prefs.right_click_mode,

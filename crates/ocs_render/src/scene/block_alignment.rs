@@ -222,7 +222,12 @@ fn clipped(curve: Curve, boundary: &[Curve]) -> Vec<Curve> {
 /// boundary (world XY points, or one that does not look straight down) of the
 /// reference it is drawn through.
 fn clip_to(curve: Curve, context: &render_graph::InstanceContext, plane: &WorkingPlane) -> Vec<Curve> {
-    let (clips, turned) = (&context.clips, &context.turned_clips);
+    let points = || {
+        let points = std::iter::once_with(|| curve.tessellate_angle(0.2)).flatten();
+        points.map(|[x, y]| plane.to_world(glam::DVec3::new(x, y, 0.0)))
+    };
+    let [clips, turned] = [&context.clips, &context.turned_clips]
+        .map(|clips| clips.iter().map(|clip| clip.holding(points())).collect::<Vec<_>>());
     let inside = |pieces: Vec<Curve>, points: &[[f64; 2]]| {
         let next = points.iter().cycle().skip(1);
         let edge = |(a, b): (&[f64; 2], &[f64; 2])| Curve::Line(Line { start: *a, end: *b });
@@ -242,6 +247,7 @@ fn clip_to(curve: Curve, context: &render_graph::InstanceContext, plane: &Workin
             return Vec::new();
         }
         let points = clip
+            .outline()
             .iter()
             .map(|point| {
                 let dx = point[0] - plane.origin.x;

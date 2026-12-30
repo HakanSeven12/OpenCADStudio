@@ -272,8 +272,7 @@ impl DimContinueCommand {
                 );
                 result.definition_point = world(state.plane, *definition);
                 result.base.definition_point = result.definition_point;
-                result.base.text_middle_point = result.leader_endpoint;
-                result.base.insertion_point = result.base.text_middle_point;
+                result.base.insertion_point = result.leader_endpoint;
                 Dimension::Ordinate(result)
             }
         };
@@ -552,8 +551,10 @@ fn selected_linear_end(first: Vec2, second: Vec2, pick: Option<Vec2>) -> Vec2 {
 }
 
 fn selected_angular_end(vertex: Vec2, ends: [Vec2; 2], pick: Option<Vec2>) -> Vec2 {
+    // Straight after an angular dimension: on from its second line, like a
+    // linear one.
     let Some(pick) = pick else {
-        return ends[0];
+        return ends[1];
     };
     let rays = ends.map(|end| {
         Curve::Ray(Ray {

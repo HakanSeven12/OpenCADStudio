@@ -256,7 +256,6 @@ impl Scene {
             let mut model_wires = crate::scene::model::instance_model::expand_stubs(&model_wires);
             if plot {
                 let meshes = self.meshes_in_view(vp, &cam_frame, viewport);
-                let view = (cam_frame.rotation * glam::Vec3::Z).as_dvec3().to_array();
                 let sight = sight_of(vp, &cam_frame, f64::from(scale), tab.is_some());
                 let hiding = self.hiding_in(sight, &meshes, &model_wires, shade).map(|mut hiding| {
                     hiding.window = page_outline(plot_clip.as_ref().unwrap_or(&border), tab.is_some());
@@ -266,7 +265,9 @@ impl Scene {
                     };
                     hiding
                 });
-                let mesh_wires = self.mesh_wires_behind(&meshes, view, viewport, shade, hiding.as_ref());
+                let faces = model_wires.to_mut();
+                let mesh_wires =
+                    self.mesh_wires_behind(&meshes, faces, sight, viewport, shade, hiding.as_ref());
                 // Curves are resampled for what this viewport can show: a
                 // sagitta of PLOT_SAGITTA_OF_VIEWPORT of its paper size, in
                 // model units. Independent of the paper unit (mm or inch).
@@ -749,7 +750,12 @@ impl Scene {
                 if plot && changed && out.pattern_length() > 1e-6 && !out.points.is_empty() {
                     // The pattern was laid out on the whole line: what the
                     // viewport shows of it keeps its dashes where they were.
+                    let tapers = wire.taper_widths.len() == projected_pts.len();
                     let mut whole = WireModel::solid(String::new(), projected_pts, wire.color, false);
+                    if out.world_width > 0.0 && tapers {
+                        let widths = wire.taper_widths.iter().map(|width| width * scale);
+                        whole.taper_widths = widths.collect();
+                    }
                     whole.set_dash_pattern(out.pattern_length(), out.pattern());
                     whole.plinegen = wire.plinegen;
                     whole.world_width = out.world_width;
@@ -766,12 +772,12 @@ impl Scene {
                     }
                     let rect = [vp_x0, vp_y0, vp_x1, vp_y1];
                     let mut pieces = clipped_dash_pieces(&whole, rect, pcz).into_iter();
-                    if let Some((points, stations)) = pieces.next() {
-                        out.points = points.into();
-                        out.pattern_stations = stations;
+                    if let Some(first) = pieces.next() {
+                        out.points = first.points.into();
+                        out.pattern_stations = first.stations;
                         out.plinegen = true;
                         out.dash_closure = Default::default();
-                        out.taper_widths = Vec::new();
+                        out.taper_widths = first.widths;
                     }
                     let mut piece = out.clone();
                     piece.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
@@ -785,10 +791,13 @@ impl Scene {
                     .into_optional();
                     piece.key_vertices = Vec::new();
                     projected.push(out);
-                    for (points, stations) in pieces {
+                    for part in pieces {
                         let mut piece = piece.clone();
-                        piece.points = points.into();
-                        piece.pattern_stations = stations;
+                        piece.points = part.points.into();
+                        piece.pattern_stations = part.stations;
+                        if !part.widths.is_empty() {
+                            piece.taper_widths = part.widths;
+                        }
                         projected.push(piece);
                     }
                     continue;
@@ -848,8 +857,8 @@ impl Scene {
 
     /// The faces that hide what lies behind them in a view that plots in `shade`:
     /// those of `meshes` and the 3D faces among `wires`, but for the objects that do
-    /// not plot. As on the screen, a 3D face one sees through hides nothing, and a
-    /// solid one sees through only in Hidden. `None` in the wireframes, and without a
+    /// not plot. As on the screen, a 3D face one sees through hides nothing, and that of
+    /// a solid only in Hidden. `None` in the wireframes, and without a
     /// face. The copies that stand for the same block (`stubbable`) have none.
     pub(super) fn hiding_in(
         &self,
@@ -862,11 +871,8 @@ impl Scene {
         if !flags.mesh_fill {
             return None;
         }
-        let opaque = |alpha: f32| alpha >= 0.999;
-        let solid = |set: &&Arc<MeshLodSet>| {
-            let seen_through = set.display_color().is_some_and(|color| !opaque(color[3]));
-            self.mesh_set_plots(set) && (flags.hidden_line || !seen_through)
-        };
+        let opaque = |alpha: f32| alpha >= super::plot_hiding::OPAQUE;
+        let solid = |set: &&Arc<MeshLodSet>| self.mesh_set_plots(set);
         let revealed = !self.session.visibility.revealed.is_empty();
         let face = |wire: &&WireModel| {
             let handle = || Self::handle_from_wire_name(&wire.name);
@@ -875,7 +881,8 @@ impl Scene {
                 && opaque(wire.color[3])
                 && !(revealed && handle().is_some_and(|handle| self.reveal_only(handle)))
         };
-        Hiding::new(sight, meshes.iter().filter(solid), wires.iter().filter(face))
+        let (meshes, wires) = (meshes.iter().filter(solid), wires.iter().filter(face));
+        Hiding::new(sight, meshes, flags.hidden_line, wires)
     }
 
     /// What the Model tab makes of a unit of a linetype pattern in a plot.
@@ -1372,16 +1379,19 @@ impl Scene {
         viewport: Option<Handle>,
         shade: Option<document::entities::ViewportRenderMode>,
     ) -> Vec<WireModel> {
-        let hiding = self.hiding_in(Sight::along(view), meshes, &[], shade);
-        self.mesh_wires_behind(meshes, view, viewport, shade, hiding.as_ref())
+        let sight = Sight::along(view);
+        let hiding = self.hiding_in(sight, meshes, &[], shade);
+        self.mesh_wires_behind(meshes, &mut [], sight, viewport, shade, hiding.as_ref())
     }
 
     /// [`Self::mesh_plot_wires`] without what `hiding` hides of them, which are the
-    /// faces of the view they are part of in the modes that fill faces.
+    /// faces of the view they are part of in the modes that fill faces. A shaded one
+    /// fills them, and the 3D faces of `wires` among them.
     pub(super) fn mesh_wires_behind(
         &self,
         meshes: &[Arc<MeshLodSet>],
-        view: [f64; 3],
+        wires: &mut [WireModel],
+        sight: Sight,
         viewport: Option<Handle>,
         shade: Option<document::entities::ViewportRenderMode>,
         hiding: Option<&Hiding>,
@@ -1391,20 +1401,21 @@ impl Scene {
         // shows them.
         let shaded = flags.is_some_and(|f| f.mesh_fill && !f.hidden_line);
         let edges = !shaded || flags.is_some_and(|f| f.show_3d_edges);
-        let mut wires = if shaded {
-            self.mesh_plot_faces(meshes, view)
-        } else {
-            Vec::new()
+        let mut drawn = match shaded {
+            true => self.shaded_faces(sight, meshes, wires),
+            false => Vec::new(),
         };
         if !edges {
-            return wires;
+            return drawn;
         }
+        let view = sight.axes[2].to_array();
         for set in meshes {
             let Some(handle) = set.entity_handle() else {
                 continue;
             };
             let mut points: Vec<[f64; 3]> = Vec::new();
-            mesh_set_edges(set, view, EdgelessMesh::Triangles, |a, b, through| match hiding {
+            let painted = flags.is_some_and(|flags| flags.mesh_fill);
+            mesh_set_edges(set, view, EdgelessMesh::Triangles, painted, |a, b, through| match hiding {
                 Some(hiding) => hiding.edge_parts(a, b, through, &mut points),
                 None => points.extend([a, b, [f64::NAN; 3]]),
             });
@@ -1431,107 +1442,9 @@ impl Scene {
                 });
             }
             wire.plot_visible = self.mesh_set_plots(set);
-            wires.push(wire);
+            drawn.push(wire);
         }
-        wires
-    }
-
-    /// The faces of every plotted mesh as filled triangles, in the light the
-    /// screen shows them in and ordered far to near, so nearer faces paint
-    /// over farther ones. Each triangle is its own wire (one
-    /// colour per wire); all carry the depth of the lowest mesh in draw
-    /// order, so they sort together under the edges.
-    fn mesh_plot_faces(&self, meshes: &[Arc<MeshLodSet>], view: [f64; 3]) -> Vec<WireModel> {
-        use document::types::Vector3;
-        let w = glam::DVec3::from(view).normalize_or(glam::DVec3::Z);
-        let depths = self.draw_depth_map();
-        let mut owner: Option<(f32, Handle)> = None;
-        let mut faces: Vec<(f64, [glam::DVec3; 3], usize)> = Vec::new();
-        let mut styles: Vec<([f32; 4], Option<std::sync::Arc<str>>)> = Vec::new();
-        for set in meshes {
-            let Some(handle) = set.entity_handle() else {
-                continue;
-            };
-            let Some(mesh) = set.geometry_lods().first() else {
-                continue;
-            };
-            if !self.mesh_set_plots(set) {
-                continue;
-            }
-            let depth = depths.get(&handle.value()).map_or(0.0, |d| d[0]);
-            if owner.is_none_or(|(d, _)| depth < d) {
-                owner = Some((depth, handle));
-            }
-            let style = styles.len();
-            styles.push((
-                set.display_color().unwrap_or([0.7, 0.7, 0.7, 1.0]),
-                set.effective_layer.clone(),
-            ));
-            let vertex = |i: u32| {
-                let i = i as usize;
-                let low = mesh.verts_low.get(i).copied().unwrap_or([0.0; 3]);
-                let p: [f64; 3] = std::array::from_fn(|k| mesh.verts[i][k] as f64 + low[k] as f64);
-                let p = set.instance_transform.map_or(p, |xform| {
-                    let q = xform.apply(Vector3::new(p[0], p[1], p[2]));
-                    [q.x, q.y, q.z]
-                });
-                glam::DVec3::from(p)
-            };
-            for tri in mesh.indices.chunks_exact(3) {
-                let corners = [vertex(tri[0]), vertex(tri[1]), vertex(tri[2])];
-                if !corners.iter().all(|c| c.is_finite()) {
-                    continue;
-                }
-                let center = (corners[0] + corners[1] + corners[2]) / 3.0;
-                faces.push((center.dot(w), corners, style));
-            }
-        }
-        let Some((_, owner)) = owner else {
-            return Vec::new();
-        };
-        faces.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let name = owner.value().to_string();
-        let head = Self::view_rotation64(Vector3::new(w.x, w.y, w.z), 0.0);
-        let lights = view::render::DEFAULT_LIGHTS
-            .map(|(from, strength)| (head * from.as_dvec3().normalize(), f64::from(strength)));
-        faces
-            .into_iter()
-            .filter_map(|(_, corners, style)| {
-                let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
-                let normal = normal.try_normalize()?;
-                let toward_eye = if normal.dot(w) < 0.0 { -normal } else { normal };
-                let direct = |(from, strength): &(glam::DVec3, f64)| {
-                    toward_eye.dot(*from).max(0.0) * strength
-                };
-                let direct = lights.iter().map(direct).sum::<f64>() as f32;
-                let (color, layer) = &styles[style];
-                // Colour 7 is white in the light and black out of it. No tone may
-                // end as either, which a sheet swaps for the other.
-                let neutral = color[..3] == [1.0; 3] || color[..3] == [0.0; 3];
-                let tone = |c: f32| match neutral {
-                    true => direct,
-                    false => c * (view::render::DEFAULT_AMBIENT + direct),
-                };
-                let [r, g, b, alpha] = *color;
-                let [r, g, b] = [r, g, b].map(|c| tone(c).clamp(0.001, 0.999));
-                let shaded = [r, g, b, alpha];
-                let mut wire = WireModel::solid(name.clone(), Vec::new(), shaded, false);
-                let mut high = Vec::with_capacity(3);
-                let mut low = Vec::with_capacity(3);
-                for c in corners {
-                    let split = c.to_array().map(WireModel::split_ds);
-                    high.push(split.map(|(h, _)| h));
-                    low.push(split.map(|(_, l)| l));
-                }
-                if !high.is_empty() {
-                    wire.fill_tris = high;
-                    wire.fill_tris_low = low;
-                }
-                wire.fill_is_3d = true;
-                wire.set_effective_layer(layer.clone());
-                Some(wire)
-            })
-            .collect()
+        drawn
     }
 }
 
@@ -1566,14 +1479,16 @@ const FEATURE_CREASE_DEG: f64 = 30.0;
 
 /// The edges a plot draws for one mesh set, in absolute WCS, as `a, b, NaN`
 /// triples: its feature edges (for a mesh with none, as `edgeless` says) and
-/// the silhouettes of its curved faces seen along `view`.
+/// the silhouettes of its curved faces seen along `view`. A view that has its
+/// faces `painted` also shows where a clipped block cuts them.
 pub(super) fn mesh_set_edge_points(
     set: &MeshLodSet,
     view: [f64; 3],
     edgeless: EdgelessMesh,
+    painted: bool,
 ) -> Vec<[f64; 3]> {
     let mut points = Vec::new();
-    mesh_set_edges(set, view, edgeless, |a, b, _| points.extend([a, b, [f64::NAN; 3]]));
+    mesh_set_edges(set, view, edgeless, painted, |a, b, _| points.extend([a, b, [f64::NAN; 3]]));
     points
 }
 
@@ -1583,6 +1498,7 @@ fn mesh_set_edges(
     set: &MeshLodSet,
     view: [f64; 3],
     edgeless: EdgelessMesh,
+    painted: bool,
     mut emit: impl FnMut([f64; 3], [f64; 3], Option<[[f64; 3]; 3]>),
 ) {
     use document::types::Vector3;
@@ -1598,7 +1514,13 @@ fn mesh_set_edges(
     };
     let mut segment = |a: [f64; 3], b: [f64; 3]| emit(place(a), place(b), None);
     let (edges, edges_low) = set.geometry_edges();
-    if edges.len() >= 2 {
+    if let Some(cut) = set.cut().filter(|_| painted) {
+        for (i, pair) in cut.border.chunks_exact(2).enumerate() {
+            let end = |k: usize| ds(pair[k], cut.border_low.get(2 * i + k));
+            segment(end(0), end(1));
+        }
+    }
+    if set.has_edges() {
         for (i, pair) in edges.chunks_exact(2).enumerate() {
             let a = ds(pair[0], edges_low.get(2 * i));
             let b = ds(pair[1], edges_low.get(2 * i + 1));
@@ -1647,7 +1569,7 @@ fn mesh_set_edges(
     // A mesh without edges takes its outline from its own faces (above):
     // the contour through its smooth triangles would add the stubs where it
     // turns behind a thin rim.
-    let own_outline = edges.len() < 2
+    let own_outline = !set.has_edges()
         && !set.geometry_lods().is_empty()
         && matches!(edgeless, EdgelessMesh::Features { .. });
     for generator in generators.iter().filter(|_| !own_outline) {
@@ -2147,6 +2069,8 @@ where
         }
     };
     let gradient_angle = projected_gradient_angle(&fill, project);
+    // The outline a clipped block cut the fill from.
+    let uncut = fill.take_gradient_outline();
     if let (Some(plane), Some(boundary)) = (fill.fill_plane, fill.fill_plane_boundary.as_deref()) {
         let plane = ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis);
         for &[x, y] in boundary {
@@ -2170,6 +2094,12 @@ where
         return None;
     }
     fill.world_origin = [0.0, 0.0];
+    if let Some(uncut) = uncut {
+        whole.clear();
+        for ring in uncut.split(|at| !at.iter().all(|v| v.is_finite())) {
+            whole.extend(in_sight(ring.to_vec()).into_iter().filter_map(project));
+        }
+    }
     if gradient {
         fill.boundary = std::sync::Arc::new(whole);
         fill.keep_gradient_box(gradient_angle);
@@ -2431,14 +2361,19 @@ pub(super) fn clip_polyline_to_depth(pts: &[(glam::DVec3, f64)], back: f64, fron
     out
 }
 
-/// The parts of a dashed line inside `rect`, each with the stations of its
-/// points in the pattern of the whole line and, last, the layout of that
-/// pattern: the length of the run, or of a closed path as a negative number.
-fn clipped_dash_pieces(
-    whole: &WireModel,
-    rect: [f32; 4],
-    z: f32,
-) -> Vec<(Vec<[f32; 3]>, Vec<f32>)> {
+/// A part of a dashed line.
+struct DashPiece {
+    points: Vec<[f32; 3]>,
+    /// Where each point lies in the pattern of the whole line and, last, the
+    /// layout of that pattern: the length of the run, or of a closed path as a
+    /// negative number.
+    stations: Vec<f32>,
+    /// How wide it is at each point, when that varies along the whole line.
+    widths: Vec<f32>,
+}
+
+/// The parts of a dashed line inside `rect`.
+fn clipped_dash_pieces(whole: &WireModel, rect: [f32; 4], z: f32) -> Vec<DashPiece> {
     let dashes = crate::scene::pipeline::wire_gpu::wire_distances(whole);
     let points: Vec<[f32; 3]> = whole.points.iter().copied().collect();
     let up = |p: &[f32; 3]| !p[0].is_finite() || !p[1].is_finite();
@@ -2447,21 +2382,23 @@ fn clipped_dash_pieces(
     while start < points.len() {
         let end = points[start..].iter().position(up).map_or(points.len(), |n| start + n);
         if end > start + 1 {
-            let (clipped, stations) = clip_polyline_to_rect(
-                &points[start..end],
-                Some(&dashes.dists[start..end]),
-                rect[0],
-                rect[1],
-                rect[2],
-                rect[3],
-                z,
-            );
+            let clip = |of_points: &[f32]| {
+                let own = Some(&of_points[start..end]);
+                clip_polyline_to_rect(&points[start..end], own, rect[0], rect[1], rect[2], rect[3], z)
+            };
+            let (clipped, stations) = clip(&dashes.dists);
+            let tapers = whole.taper_widths.len() == points.len();
+            let widths = if tapers { clip(&whole.taper_widths).1 } else { Vec::new() };
             let mut at = 0;
             for piece in clipped.split(up) {
                 if piece.len() > 1 {
                     let mut stations = stations[at..at + piece.len()].to_vec();
                     stations.push(dashes.run_totals[start]);
-                    pieces.push((piece.to_vec(), stations));
+                    pieces.push(DashPiece {
+                        points: piece.to_vec(),
+                        stations,
+                        widths: widths.get(at..at + piece.len()).unwrap_or_default().to_vec(),
+                    });
                 }
                 at += piece.len() + 1;
             }
@@ -2583,7 +2520,8 @@ fn clip_polyline_to_rect(
 pub struct PlotImage {
     pub image: ImageModel,
     pub clips: Vec<Vec<[f64; 2]>>,
-    /// IMAGE fade toward the paper, independent of entity plot transparency.
+    /// Fade of a picture or an underlay toward the paper, independent of
+    /// entity plot transparency.
     pub raster_fade: u8,
     /// Brightness and contrast of an image with a region decoder, which the
     /// plot applies to the source pixels it reads again.
@@ -2591,6 +2529,18 @@ pub struct PlotImage {
     /// The page of a PDF underlay the picture is a raster of, when it is
     /// shown in its own colours: a PDF takes the page itself.
     pub underlay_page: Option<UnderlayPage>,
+}
+
+impl PlotImage {
+    /// How strongly the picture covers the paper: its own opacity in a plot
+    /// with transparency, its fade alone in one without.
+    pub fn plotted_opacity(&self, transparency: bool) -> f32 {
+        if transparency {
+            self.image.opacity.clamp(0.0, 1.0)
+        } else {
+            1.0 - f32::from(self.raster_fade.min(100)) / 100.0
+        }
+    }
 }
 
 /// A page of a PDF file that an underlay shows.

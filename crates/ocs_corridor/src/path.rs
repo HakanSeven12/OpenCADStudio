@@ -205,6 +205,34 @@ impl Path {
         }
         let s = station.clamp(self.start(), self.end());
         let r = &self.runs[self.runs.partition_point(|r| r.stations[0] <= s).max(1) - 1];
+        Some(Self::on(r, s, station - s))
+    }
+
+    /// The lines beside the path at `offset`, positive to the right: one for
+    /// each piece, as stations and points, its curves in chords of at most
+    /// `1 / per_radian`.
+    pub fn offset_pieces(&self, offset: f64, per_radian: f64) -> Vec<Vec<(f64, [f64; 2])>> {
+        let beside = |r: &Run, s: f64| {
+            let at = Self::on(r, s, 0.0);
+            (s, [at.point[0] + at.direction[1] * offset, at.point[1] - at.direction[0] * offset])
+        };
+        self.runs
+            .iter()
+            .map(|r| {
+                let mut line = vec![beside(r, r.stations[0])];
+                for (w, [from, to]) in r.stations.windows(2).zip(&r.angles) {
+                    let parts = ((to - from).abs() * per_radian).ceil().max(1.0);
+                    line.extend((1..parts as usize).map(|k| beside(r, w[0] + (w[1] - w[0]) * k as f64 / parts)));
+                    line.push(beside(r, w[1]));
+                }
+                line
+            })
+            .collect()
+    }
+
+    /// The place at station `s` of the piece `r`, carried on straight by
+    /// `past`.
+    fn on(r: &Run, s: f64, past: f64) -> Placed {
         let i = r
             .stations
             .partition_point(|x| *x <= s)
@@ -232,14 +260,13 @@ impl Path {
             let reach = 2.0 * (v / 2.0).sin() / full;
             ((v / 2.0 - h).cos() * reach, (v / 2.0 - h).sin() * reach)
         };
-        let past = station - s;
-        Some(Placed {
+        Placed {
             point: [
                 a[0] + d[0] * along - d[1] * aside + direction[0] * past,
                 a[1] + d[1] * along + d[0] * aside + direction[1] * past,
             ],
             direction,
-        })
+        }
     }
 }
 

@@ -409,6 +409,48 @@ pub fn radial_extension_points(
 }
 
 impl RadialSourceGeometry {
+    /// The same curve read from the other side of its plane: its angles run
+    /// the other way, so the start and the end change places.
+    pub fn turned_over(self) -> Self {
+        use std::f64::consts::PI;
+        Self {
+            plane: Plane::from_axes(
+                self.plane.origin,
+                self.plane.x_axis.map(|value| -value),
+                self.plane.y_axis,
+            ),
+            center: [-self.center[0], self.center[1]],
+            start_angle: if self.limited { PI - self.end_angle } else { self.start_angle },
+            end_angle: if self.limited { PI - self.start_angle } else { self.end_angle },
+            ..self
+        }
+    }
+
+    /// Whether the curve's plane faces away from `normal`.
+    pub fn faces_away_from(self, normal: DPoint) -> bool {
+        self.plane.normal().is_some_and(|own| {
+            own.iter().zip(normal).map(|(a, b)| a * b).sum::<f64>() < -1.0e-9
+        })
+    }
+
+    /// The same curve on a plane that faces the way `normal` does, for a
+    /// dimension that has to be read from that side.
+    pub fn facing(self, normal: DPoint) -> Self {
+        if self.faces_away_from(normal) { self.turned_over() } else { self }
+    }
+
+    /// The same curve read from the side where its arc runs from `first` to
+    /// `second`, two points on it.
+    pub fn running_from(self, first: DPoint, second: DPoint) -> Self {
+        let sweep = positive_sweep(self.start_angle, self.end_angle);
+        // A point just before the start is the start, not nearly a full turn.
+        let along = |point| {
+            let at = (self.angle_at(point) - self.start_angle).rem_euclid(TAU);
+            if at > (sweep + TAU) * 0.5 { at - TAU } else { at }
+        };
+        if self.limited && along(first) > along(second) { self.turned_over() } else { self }
+    }
+
     pub fn center_world(self) -> Vector3 {
         vector3(self.plane.point_at(self.center))
     }

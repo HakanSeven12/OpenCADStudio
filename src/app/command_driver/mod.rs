@@ -777,6 +777,8 @@ impl OpenCADStudio {
         self.refresh_active_cmd_preview(i);
     }
 
+    /// What a typed `@` measures from: the last point, which for the first
+    /// point of a command is the last one entered by the command before it.
     pub(in crate::app) fn relative_input_base(&self, i: usize) -> Option<glam::DVec3> {
         self.tabs[i]
             .active_cmd
@@ -785,6 +787,18 @@ impl OpenCADStudio {
             .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
             .or(self.point_input.last_point)
             .or_else(|| self.pending_anchor(i))
+            .or_else(|| self.last_entered_point(i))
+    }
+
+    /// The last point of the commands before the running one, if they took it
+    /// in this drawing.
+    pub(in crate::app) fn last_entered_point(&self, i: usize) -> Option<glam::DVec3> {
+        self.point_input
+            .last_entered_point
+            .filter(|(drawing, _)| {
+                *drawing == (self.tabs[i].id, self.tabs[i].document_generation)
+            })
+            .map(|(_, point)| point)
     }
 
     /// The provisional click of a deferred pick the active command holds,
@@ -2991,7 +3005,7 @@ fn entity_at_typed_point(
     upright: bool,
 ) -> Option<Handle> {
     let mut extent = 0.0f64;
-    let mut nearest: Option<(f64, f64, Handle)> = None;
+    let mut nearest: Option<(f64, Handle)> = None;
     for entity in document.entities() {
         let common = entity.common();
         // Only the kinds of object the prompt takes: a point on an
@@ -3008,8 +3022,16 @@ fn entity_at_typed_point(
         let alignment = crate::modules::civil::point_intersect::alignment_curve(entity)
             .or_else(|| crate::modules::civil::point_intersect::site_line_curve(document, entity))
             .map(|curve| ocs_geom::geom2d::closest_point(&curve, [point.x, point.y]).distance);
+        // In an upright UCS the objects above and below the point are as near
+        // in plan as the one it is on: curves are measured in space there.
+        // A centre mark is more than the line it is stored as.
+        let marks_a_centre = matches!(entity, document::EntityType::Line(line)
+            if document::entities::CenterMarkAssociation::read(&line.common.extended_data).is_some());
+        let in_space = (upright && !marks_a_centre)
+            .then(|| spatial_pick_distance(entity, point))
+            .flatten();
         let distance =
-            match alignment.or_else(|| crate::scene::viewport_dimension_pick::planar_pick_distance(entity, point)) {
+            match alignment.or(in_space).or_else(|| crate::scene::viewport_dimension_pick::planar_pick_distance(entity, point)) {
                 Some(distance) => distance,
                 // A multileader answers by its leader lines and landings.
                 None if matches!(entity, document::EntityType::MultiLeader(_)) => match entity {
@@ -3021,14 +3043,13 @@ fn entity_at_typed_point(
                     }
                     _ => continue,
                 },
-                // A text or an ellipse answers by its extent, the way a click
-                // inside it picks it; a point by its location.
+                // A text answers by its extent, the way a click inside it picks
+                // it; a point by its location.
                 None if matches!(
                     entity,
                     document::EntityType::Text(_)
                         | document::EntityType::MText(_)
                         | document::EntityType::AttributeDefinition(_)
-                        | document::EntityType::Ellipse(_)
                         | document::EntityType::Point(_)
                 ) =>
                 {
@@ -3084,6 +3105,18 @@ fn entity_at_typed_point(
                         };
                         d
                     }
+                    // A sloping line answers by its plan too: the height under
+                    // a coordinate typed without one is not that of the line.
+                    document::EntityType::Line(_)
+                    | document::EntityType::Ray(_)
+                    | document::EntityType::XLine(_)
+                        if !upright =>
+                    {
+                        match straight_plan_distance(entity, point.truncate()) {
+                            Some(distance) => distance,
+                            None => continue,
+                        }
+                    }
                     // A curve whose plane stands or slopes answers by its
                     // distance in space.
                     _ => match spatial_pick_distance(entity, point) {
@@ -3092,29 +3125,51 @@ fn entity_at_typed_point(
                     },
                 },
             };
-        // In an upright UCS objects above one another are equally near in
-        // plan: the one that reaches the point's height is meant.
-        let off = if upright {
-            (bounds.min.z - point.z).max(point.z - bounds.max.z).max(0.0)
+        // The others count the height between their box and the point.
+        let distance = if upright && alignment.is_none() && in_space.is_none() {
+            let (low, high) = match entity {
+                document::EntityType::Insert(insert) => {
+                    crate::app::helpers::insert_world_bounds(document, insert)
+                        .map_or((bounds.min.z, bounds.max.z), |world| (world.min.z, world.max.z))
+                }
+                _ => (bounds.min.z, bounds.max.z),
+            };
+            distance.hypot((low - point.z).max(point.z - high).max(0.0))
         } else {
-            0.0
+            distance
         };
         // Of objects equally near, the one drawn last (on top) is found:
         // an alignment over its source polyline, a line over an alignment.
-        if nearest.is_none_or(|(best, best_off, _)| {
-            if (distance - best).abs() <= 1.0e-9 && (off - best_off).abs() > 1.0e-9 {
-                off < best_off
-            } else {
-                distance <= best
-            }
-        }) {
-            nearest = Some((distance, off, common.handle));
+        if nearest.is_none_or(|(best, _)| distance <= best) {
+            nearest = Some((distance, common.handle));
         }
     }
     let tolerance = tolerance.unwrap_or((extent * 0.002).max(1.0e-9));
     nearest
-        .filter(|(distance, ..)| *distance <= tolerance)
-        .map(|(.., handle)| handle)
+        .filter(|(distance, _)| *distance <= tolerance)
+        .map(|(_, handle)| handle)
+}
+
+/// How far `point` lies in plan from a line, a ray or a construction line.
+fn straight_plan_distance(entity: &document::EntityType, point: glam::DVec2) -> Option<f64> {
+    let (start, along, from, to) = match entity {
+        document::EntityType::Line(l) => (l.start, l.end - l.start, 0.0, 1.0),
+        document::EntityType::Ray(r) => (r.base_point, r.direction, 0.0, f64::INFINITY),
+        document::EntityType::XLine(x) => {
+            (x.base_point, x.direction, f64::NEG_INFINITY, f64::INFINITY)
+        }
+        _ => return None,
+    };
+    let start = glam::DVec2::new(start.x, start.y);
+    let along = glam::DVec2::new(along.x, along.y);
+    let length2 = along.length_squared();
+    // One that stands upright is a point in plan.
+    let t = if length2 > 0.0 {
+        ((point - start).dot(along) / length2).clamp(from, to)
+    } else {
+        0.0
+    };
+    Some((start + along * t).distance(point))
 }
 
 /// How far `point` lies from a curve, height included.
@@ -3158,6 +3213,9 @@ fn picked_by_drawn_lines(entity: &document::EntityType) -> bool {
             | E::RasterImage(_)
             | E::Helix(_)
             | E::Shape(_)
+            // By their frame, as a click finds them.
+            | E::Viewport(_)
+            | E::Underlay(_)
     )
 }
 

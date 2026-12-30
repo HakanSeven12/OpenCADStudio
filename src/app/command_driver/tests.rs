@@ -127,6 +127,10 @@ mod block_field_travel_tests;
 #[cfg(test)]
 mod paste_block_undo_tests;
 
+mod hatch_ucs_tests;
+#[cfg(test)]
+mod centre_mark_ucs_tests;
+
 #[cfg(test)]
 mod paste_ucs_tests;
 
@@ -306,6 +310,9 @@ mod sweep_path_end_tests;
 
 #[cfg(test)]
 mod copytolayer_tests;
+
+#[cfg(test)]
+mod gather_until_enter_tests;
 
 #[cfg(test)]
 mod selection_history_tests {
@@ -2193,6 +2200,10 @@ mod xref_and_sheet_set_tests;
 
 #[cfg(test)]
 mod selection_and_attribute_sync_tests;
+mod spline_fit_profile_tests;
+
+#[cfg(test)]
+mod block_link_tests;
 
 #[cfg(test)]
 mod text_mask_tests {
@@ -5070,6 +5081,73 @@ mod vpclip_polygonal_tests {
     use glam::DVec3;
 
     #[test]
+    fn a_typed_point_on_its_frame_finds_a_viewport() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        for line in ["LAYOUT S Layout1", "ERASE ALL \"\"", "MVIEW 10,10 100,100", "CIRCLE 50,50 20", "ZOOM E"] {
+            let _ = app.run_command_line(line);
+        }
+        let clipped = |app: &OpenCADStudio| {
+            let scene = &app.tabs[i].scene;
+            scene
+                .session
+                .document
+                .entities()
+                .filter_map(|entity| match entity {
+                    // The clipped viewport takes the size of the circle.
+                    EntityType::Viewport(v) if (v.center.x - 55.0).abs() < 6.0 => {
+                        Some(v.status.non_rectangular_clipping)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(clipped(&app), [false]);
+        // Inside the frame there is no viewport to pick.
+        let _ = app.run_command_line("VPCLIP 30,85 50,70");
+        assert_eq!(clipped(&app), [false]);
+        let _ = app.run_command_line("VPCLIP 10,50 50,70");
+        assert_eq!(clipped(&app), [true]);
+    }
+
+    #[test]
+    fn a_typed_point_on_its_frame_finds_an_underlay() {
+        use printpdf::{Mm, PdfDocument, PdfPage, PdfSaveOptions};
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        // A page of 10 by 8 inches.
+        let mut pdf = PdfDocument::new("typed pick");
+        pdf.pages.push(PdfPage::new(Mm(254.0), Mm(203.2), Vec::new()));
+        let bytes = pdf.save(&PdfSaveOptions::default(), &mut Vec::new());
+        let path = "memory://typed-pick.pdf";
+        crate::scene::model::pdf_raster::register_source(path, std::sync::Arc::new(bytes));
+        let drawing = &mut app.tabs[i].scene.session.document;
+        let definition = drawing.allocate_handle();
+        drawing.objects.insert(
+            definition,
+            document::objects::ObjectType::UnderlayDefinition(
+                document::objects::UnderlayDefinition::pdf(path, "1"),
+            ),
+        );
+        let mut underlay = document::entities::Underlay::pdf();
+        underlay.definition_handle = definition;
+        let handle = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Underlay(Box::new(underlay)));
+        let _ = app.run_command_line("ZOOM W -5,-5 20,20");
+        let there = |app: &OpenCADStudio| {
+            app.tabs[i].scene.session.document.get_entity(handle).is_some()
+        };
+        let _ = app.run_command_line("ERASE 5,12 \"\"");
+        app.tabs[i].active_cmd = None;
+        assert!(there(&app));
+        let _ = app.run_command_line("ERASE 0,4 \"\"");
+        assert!(!there(&app));
+    }
+
+    #[test]
     fn vpclip_clips_a_viewport_to_a_drawn_polygon() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
@@ -7505,6 +7583,54 @@ mod typed_point_picks_drawn_objects_tests {
         // Half of the box, and with its mirror image three quarters of it.
         assert!((share("3DMIRROR X") - 4500.0).abs() < 1e-3);
         assert!((share("3DMIRROR Z") - 4500.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_3d_mirror_takes_any_objects_and_any_plane() {
+        use document::EntityType;
+        // The ends of the lines, sorted, after `last`.
+        let ends = |last: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for line in ["LINE 1,2,3 4,6,8 \"\"", last] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            let i = app.active_tab;
+            assert!(app.tabs[i].active_cmd.is_none(), "{last}: finished");
+            let mut ends: Vec<[i64; 3]> = app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .filter_map(|entity| match entity {
+                    EntityType::Line(line) => Some([line.start, line.end]),
+                    _ => None,
+                })
+                .flatten()
+                .map(|p| [p.x, p.y, p.z].map(|v| (v * 1e6).round() as i64 / 1_000_000))
+                .collect();
+            ends.sort();
+            ends
+        };
+        let source = [[1, 2, 3], [4, 6, 8]];
+        for (line, copy) in [
+            ("3DMIRROR ALL \"\" XY 0,0,10 N", [[1, 2, 17], [4, 6, 12]]),
+            ("3DMIRROR ALL \"\" YZ 10,0,0 N", [[19, 2, 3], [16, 6, 8]]),
+            ("MIRROR3D ALL \"\" ZX 0,0,0 N", [[1, -2, 3], [4, -6, 8]]),
+            ("3DMIRROR ALL \"\" ZA 0,0,1 0,0,7 N", [[1, 2, -1], [4, 6, -6]]),
+            // The plane z = x.
+            ("3DMIRROR ALL \"\" 0,0,0 0,1,0 1,0,1 N", [[3, 2, 1], [8, 6, 4]]),
+        ] {
+            let mut want = [source, copy].concat();
+            want.sort();
+            assert_eq!(ends(line), want, "{line}");
+            // Yes leaves the mirrored object alone.
+            let mut moved = copy.to_vec();
+            moved.sort();
+            let erased = format!("{}Y", line.strip_suffix('N').unwrap());
+            assert_eq!(ends(&erased), moved, "{erased}");
+        }
     }
 
     /// The volume of the only solid, and what the command line said.

@@ -375,3 +375,42 @@ fn a_clear_underlay_page_multiplies() {
     });
     assert!(blended, "a graphics state multiplies");
 }
+
+/// The fade of an underlay shows whether or not the plot has transparency.
+#[test]
+fn a_faded_underlay_page_is_drawn_pale() {
+    let path = source(
+        "ul-faded",
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>",
+            &stream("0 0 m 200 100 l S"),
+        ],
+    );
+    let mut image = underlay(&path);
+    let opacities = |image: PlotImage| -> Vec<f32> {
+        let doc = plotted(&[sheet(vec![image], PlotOptions::default())]);
+        form(&doc);
+        let mut found = Vec::new();
+        let mut read = |dict: &Dictionary| {
+            found.extend(dict.get(b"ca").ok().and_then(|value| value.as_float().ok()));
+        };
+        for object in doc.objects.values() {
+            let Ok(dict) = object.as_dict() else {
+                continue;
+            };
+            read(dict);
+            for (_, value) in dict.iter() {
+                if let Ok(inner) = value.as_dict() {
+                    read(inner);
+                }
+            }
+        }
+        found
+    };
+    assert_eq!(opacities(image.clone()), Vec::<f32>::new());
+    image.raster_fade = 60;
+    let pale = opacities(image);
+    assert!(pale.iter().any(|value| (value - 0.4).abs() < 1e-3), "{pale:?}");
+}

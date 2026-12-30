@@ -711,6 +711,9 @@ pub struct UserSettings {
     pub show_viewcube: bool,
     /// NAVVCUBEOPACITY: the cube's opacity in percent while inactive.
     pub navvcube_opacity: u8,
+    /// NAVVCUBEORIENT: the cube turns with the current UCS; off, its faces keep
+    /// to the world directions.
+    pub viewcube_follows_ucs: bool,
     /// Show the UCS icon (UCSICON).
     pub show_ucs_icon: bool,
     /// Show the viewport controls in the drawing's corner (VPCONTROL).
@@ -1234,6 +1237,7 @@ impl Default for UserSettings {
             options_tab: crate::ui::window::options::OptionsTab::General,
             show_viewcube: true,
             navvcube_opacity: 50,
+            viewcube_follows_ucs: true,
             show_ucs_icon: true,
             show_viewport_controls: true,
             ucs_icon_at_origin: true,

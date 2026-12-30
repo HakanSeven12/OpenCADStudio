@@ -3,7 +3,7 @@ summary: Sets how opaque the ViewCube is while the cursor is away from it.
 type: Integer
 saved: Program settings
 default: 50 (percent)
-related: NAVVCUBE
+related: NAVVCUBE, NAVVCUBEORIENT
 ---
 
 ## Values

@@ -902,28 +902,7 @@ impl Session {
         }
         // A copied LEADER must reference the copied annotation, never the
         // source annotation. Both entities now exist, so remap the stored handle.
-        let leader_links: Vec<(Handle, Handle)> = handle_map
-            .iter()
-            .filter_map(|(&source_handle, &copied_handle)| {
-                let EntityType::Leader(source_leader) = self.document.get_entity(source_handle)?
-                else {
-                    return None;
-                };
-
-                let copied_annotation = handle_map
-                    .get(&source_leader.annotation_handle)
-                    .copied()
-                    .unwrap_or(Handle::NULL);
-
-                Some((copied_handle, copied_annotation))
-            })
-            .collect();
-
-        for (leader_handle, annotation_handle) in leader_links {
-            if let Some(EntityType::Leader(leader)) = self.document.get_entity_mut(leader_handle) {
-                leader.annotation_handle = annotation_handle;
-            }
-        }
+        crate::copy_fixups::remap_leader_annotations(&mut self.document, &handle_map);
         remap_copied_reactors(&mut self.document, &handle_map);
         crate::copy_fixups::remap_copied_viewport_clips(&mut self.document, &handle_map, false);
         crate::entities::view_mark::remap_copies(&mut self.document, &handle_map, false);

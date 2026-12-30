@@ -488,17 +488,26 @@ impl OpenCADStudio {
         // Compass cardinals are world-fixed: hit-test through the camera-
         // only rotation (strip the UCS) so the target matches the drawn
         // N/E/S/W, and snap in world frame.
-        let rot_world = rot * self.tabs[i].scene.viewcube_ucs_mat().inverse();
+        let rot_world = rot * self.tabs[i].scene.cube_mat().inverse();
         if let Some(card) = scene::hit_test_cardinal(cx, cy, w, h, rot_world, VIEWCUBE_PX) {
             return self.on_view_cube_snap_world(card.face_region());
         }
         Task::none()
     }
 
+    /// NAVVCUBEORIENT, for every drawing.
+    pub(in crate::app) fn set_viewcube_follows_ucs(&mut self, on: bool) {
+        self.prefs.viewcube_follows_ucs = on;
+        for tab in &mut self.tabs {
+            tab.scene.view_state.viewcube_on_world.set(!on);
+            tab.scene.epochs.camera_generation += 1;
+        }
+    }
+
     pub(in crate::app) fn on_view_cube_snap(&mut self, region: CubeRegion) -> Task<Message> {
-        // The cube is oriented in the active UCS, so snap in the UCS frame.
+        // Snap in the frame the cube is shown in: the active UCS, or the world.
         let i = self.active_tab;
-        let r_ucs = self.tabs[i].scene.viewcube_ucs_mat();
+        let r_ucs = self.tabs[i].scene.cube_mat();
         let task = self.snap_view_region(region, r_ucs);
         // Alt+click on a face also sets the UCS to that view (#2272).
         if self.keys.alt_down
@@ -549,9 +558,10 @@ impl OpenCADStudio {
         // horizon, north +Y for top/bottom) so a cube click is repeatable
         // and matches the turntable orbit; snap_to_direction preserves an
         // intentional upside-down sense by sign-flipping only.
-        let is_face = matches!(region, scene::CubeRegion::Face(_));
+        // A preset names one view: it is upright whatever was shown before.
+        let upright = !cube || matches!(region, scene::CubeRegion::Face(_));
         if self.tabs[i].scene.session.active_viewport.is_some() {
-            if is_face {
+            if upright {
                 self.tabs[i]
                     .scene
                     .mutate_active_viewport_camera(|c| c.snap_to_face(eye_dir, r_ucs));
@@ -567,7 +577,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.refresh_projection_bounds();
             let mut cam = self.tabs[i].scene.view_state.camera.borrow_mut();
             let old_rot = cam.rotation;
-            if is_face {
+            if upright {
                 cam.snap_to_face(eye_dir, r_ucs);
             } else {
                 cam.snap_to_direction(eye_dir, r_ucs);

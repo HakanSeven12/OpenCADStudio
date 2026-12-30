@@ -228,3 +228,18 @@ fn an_underlay_in_a_block_follows_the_model_view() {
     let away = drawn_for(&scene, *stored);
     assert_eq!((away.1, away.2), (None, None));
 }
+
+/// The plot is told how much an underlay is faded.
+#[test]
+fn the_plot_takes_the_fade_of_an_underlay() {
+    let (mut scene, handle) = sheet_with_underlay("fade");
+    let Some(EntityType::Underlay(underlay)) = scene.session.document.get_entity_mut(handle) else {
+        panic!("the underlay");
+    };
+    underlay.fade = 45;
+    scene.rebuild_derived_caches();
+    let images = scene.paper_plot_images();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].raster_fade, 45);
+    assert!((images[0].plotted_opacity(false) - 0.55).abs() < 1e-6);
+}

@@ -154,6 +154,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
         self.point_input.last_point = None;
+        self.point_input.last_entered_point = None;
         // Points collected in the space being left are meaningless in the new
         // one.
         self.clear_accepted_snaps();
@@ -168,6 +169,7 @@ impl OpenCADStudio {
         self.dyn_ui.dyn_user_reshaped = false;
         self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
         self.dyn_ui.dyn_coord_wcs = false;
+        self.dyn_ui.dyn_at_typed = false;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.grip_edit.grip_pending = None;
@@ -1060,6 +1062,28 @@ impl OpenCADStudio {
             .collect()
     }
 
+    /// What the running command has gathered: the selected objects in the
+    /// order they were picked, or the set a script handed over.
+    fn gathered_handles(&self) -> Vec<Handle> {
+        let selected = self.command_selection_handles();
+        if !selected.is_empty() {
+            return selected;
+        }
+        let Some(command) = self.tabs[self.active_tab].active_cmd.as_ref() else {
+            return selected;
+        };
+        let key = &**command as *const dyn crate::command::CadCommand as *const () as usize;
+        let mut handles: Vec<Handle> = self
+            .selection_ui
+            .selection_report
+            .as_ref()
+            .filter(|report| report.command == key)
+            .map(|report| report.handles.iter().copied().collect())
+            .unwrap_or_default();
+        handles.sort_unstable_by_key(|handle| handle.value());
+        handles
+    }
+
     fn sync_deferred_viewport_selection(&mut self) {
         let i = self.active_tab;
         let Some(command) = self.tabs[i].active_cmd.as_ref() else {
@@ -1257,6 +1281,23 @@ impl OpenCADStudio {
                 deferred: false,
             });
         }
+        // A command that takes its set at Enter: a pick only adds to it, and
+        // Enter hands over what is selected by then.
+        let until_enter = self.tabs[self.active_tab].active_cmd.as_ref().is_some_and(|command| {
+            command
+                .selection_gathering()
+                .is_some_and(|cap| cap.is_selection_gathering() && cap.gathers_until_enter())
+        });
+        let input = match input {
+            StepInput::SelectionComplete(_) if until_enter => {
+                return (self.apply_cmd_result(CmdResult::NeedPoint), true);
+            }
+            StepInput::Enter if until_enter => match self.gathered_handles() {
+                handles if handles.is_empty() => StepInput::Enter,
+                handles => StepInput::SelectionComplete(handles),
+            },
+            other => other,
+        };
         // XCLIP / CLIP learn which chosen references carry a clip already.
         {
             let i = self.active_tab;
@@ -1324,6 +1365,7 @@ impl OpenCADStudio {
             self.dyn_ui.dyn_user_reshaped = false;
             self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
             self.dyn_ui.dyn_coord_wcs = false;
+            self.dyn_ui.dyn_at_typed = false;
             self.sync_dyn_fields();
             self.reset_tracking_after_point();
             self.push_ucs_to_cmd(i);
@@ -2478,7 +2520,7 @@ impl OpenCADStudio {
         if !kw.contains(',') {
             if let (Ok(distance), Some(anchor)) = (
                 kw.parse::<f64>(),
-                self.point_input.last_point.or(self.point_input.last_entered_point),
+                self.point_input.last_point.or_else(|| self.last_entered_point(i)),
             ) {
                 let toward = self.tabs[i].last_cursor_world - anchor;
                 let toward = glam::DVec3::new(toward.x, toward.y, 0.0);
@@ -2792,7 +2834,7 @@ impl OpenCADStudio {
         let (coord, kind) = crate::app::helpers::parse_coord(token)?;
         let ucs = &self.tabs[i].active_ucs.clone().filter(|_| !kind.is_world());
         Some(
-            match (kind.is_relative(), self.point_input.last_point) {
+            match (kind.is_relative(), self.relative_input_base(i)) {
                 (true, Some(base)) => {
                     base + match ucs {
                         Some(value) => crate::app::helpers::ucs_rotate_vec(coord, value),

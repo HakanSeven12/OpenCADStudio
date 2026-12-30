@@ -827,10 +827,13 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn try_dyn_commit(&mut self) -> Option<Task<Message>> {
         let i = self.active_tab;
+        let typed = self.tabs[i].dyn_fields.iter().any(|f| f.locked());
+        // `@` with no values after it is the last point itself.
+        let last_point_alone = !typed && self.dyn_ui.dyn_at_typed;
         if !self.prefs.dyn_input
             || self.tabs[i].active_cmd.is_none()
             || self.tabs[i].dyn_fields.is_empty()
-            || !self.tabs[i].dyn_fields.iter().any(|f| f.locked())
+            || !(typed || last_point_alone)
         {
             return None;
         }
@@ -887,6 +890,7 @@ impl OpenCADStudio {
                         self.dyn_ui.dyn_user_reshaped = false;
                         self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
                         self.dyn_ui.dyn_coord_wcs = false;
+                        self.dyn_ui.dyn_at_typed = false;
                         self.sync_dyn_fields();
                         self.reset_tracking_after_point();
                         self.snapper.clear_override();
@@ -915,7 +919,7 @@ impl OpenCADStudio {
                     || c.dynamic_input().is_some_and(|c| c.dyn_commit_as_text())
             })
             .unwrap_or(false);
-        if wants_text || number_alone {
+        if (wants_text && !last_point_alone) || number_alone {
             let text = self.tabs[i]
                 .dyn_fields
                 .iter()
@@ -956,7 +960,11 @@ impl OpenCADStudio {
                 None => self.focus_cmd_input(),
             });
         }
-        let pt = self.dyn_resolve_point()?;
+        let pt = if last_point_alone {
+            self.relative_input_base(i)?
+        } else {
+            self.dyn_resolve_point()?
+        };
         if !self.command_point_allowed(i, pt) {
             return Some(Task::none());
         }
@@ -964,6 +972,7 @@ impl OpenCADStudio {
         self.dyn_ui.dyn_user_reshaped = false;
         self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
         self.dyn_ui.dyn_coord_wcs = false;
+        self.dyn_ui.dyn_at_typed = false;
         self.sync_dyn_fields();
         self.reset_tracking_after_point();
         self.snapper.clear_override();

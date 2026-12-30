@@ -100,7 +100,7 @@ impl crate::scene::Scene {
             let Some(handle) = set.entity_handle() else {
                 continue;
             };
-            let points = crate::scene::project::mesh_set_edge_points(set, view, edgeless);
+            let points = crate::scene::project::mesh_set_edge_points(set, view, edgeless, true);
             if points.is_empty() {
                 continue;
             }

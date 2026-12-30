@@ -638,7 +638,7 @@ fn emit_image(
     let mut width = image.width;
     let mut height = image.height;
     // With plot transparency on the existing image opacity supplies the fade.
-    // Otherwise blend only IMAGE fade toward paper white in the pixels.
+    // Otherwise blend only the fade toward paper white in the pixels.
     let paper_fade = if options.transparency {
         0
     } else {
@@ -775,19 +775,19 @@ fn emit_image(
             })
         });
     // A PDF underlay's page goes in as it is in its file.
+    let page_opacity = plot.plotted_opacity(options.transparency);
     let page_form = plot.underlay_page.as_ref().filter(|_| affine).and_then(|page| {
-        let blended = page.white_clear || (options.transparency && image.opacity < 1.0);
+        let blended = page.white_clear || page_opacity < 1.0;
         underlays.add(&page.source, page.page, blended, options.pdf_layers)
     });
     if let (Some((name, [page_w, page_h])), Some(page)) = (page_form, &plot.underlay_page) {
         ops.push(Op::SaveGraphicsState);
         let mut state = ExtendedGraphicsState::default();
         let mut blended = false;
-        if options.transparency && image.opacity < 1.0 {
-            let alpha = image.opacity.clamp(0.0, 1.0);
+        if page_opacity < 1.0 {
             state = state
-                .with_current_fill_alpha(alpha)
-                .with_current_stroke_alpha(alpha);
+                .with_current_fill_alpha(page_opacity)
+                .with_current_stroke_alpha(page_opacity);
             blended = true;
         }
         if page.white_clear {
@@ -1140,7 +1140,8 @@ pub(crate) fn set_document_info(
     now: std::time::SystemTime,
 ) {
     use lopdf::{Dictionary, Object, StringFormat};
-    let date = Object::String(pdf_date(now).into_bytes(), StringFormat::Literal);
+    let date = crate::io::pdf_compact::pdf_date(now);
+    let date = Object::String(date.into_bytes(), StringFormat::Literal);
     let info_id = match doc.trailer.get(b"Info").and_then(Object::as_reference) {
         Ok(id) if doc.get_dictionary(id).is_ok() => id,
         _ => {
@@ -1171,31 +1172,6 @@ fn pdf_text_string(text: &str) -> lopdf::Object {
         bytes.extend_from_slice(&unit.to_be_bytes());
     }
     Object::String(bytes, StringFormat::Hexadecimal)
-}
-
-/// `D:YYYYMMDDHHmmSSZ` in UTC (PDF 32000-1 §7.9.4).
-fn pdf_date(time: std::time::SystemTime) -> String {
-    let secs = time
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs() as i64)
-        .unwrap_or(0);
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "D:{year:04}{month:02}{day:02}{:02}{:02}{:02}Z",
-        rem / 3_600,
-        rem % 3_600 / 60,
-        rem % 60
-    )
 }
 
 /// How the faces embedded-font text is drawn with go into the file.
@@ -1493,6 +1469,33 @@ pub enum LinkAction {
 /// points: turned, scaled and rotated as the page is and cut to its clip
 /// and paper. `None` for less than a point across.
 fn page_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
+    let rect = page_area_points(page, area)?;
+    (rect[2] - rect[0] >= 1.0 && rect[3] - rect[1] >= 1.0).then(|| rect.map(|v| v as f32))
+}
+
+/// The area a link on `area` answers to. A level or upright line covers next
+/// to nothing across: its link is as wide there as a click needs.
+fn link_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
+    const WIDTH: f64 = 4.0;
+    let mut rect = page_area_points(page, area)?;
+    let size = [rect[2] - rect[0], rect[3] - rect[1]];
+    // Less than a point both ways is nothing to click.
+    if size[0].max(size[1]) < 1.0 {
+        return None;
+    }
+    let paper = [page.paper_w, page.paper_h].map(|side| side * MM_TO_PT as f64);
+    for axis in 0..2 {
+        if size[axis] < WIDTH {
+            let middle = (rect[axis] + rect[axis + 2]) / 2.0;
+            rect[axis] = (middle - WIDTH / 2.0).max(0.0);
+            rect[axis + 2] = (middle + WIDTH / 2.0).min(paper[axis]);
+        }
+    }
+    Some(rect.map(|v| v as f32))
+}
+
+/// [`page_rect_points`] however thin the area is; `None` for one off the page.
+fn page_area_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f64; 4]> {
     let s = page.scale as f64;
     let k = MM_TO_PT as f64;
     let (paper_w, paper_h) = (page.paper_w, page.paper_h);
@@ -1511,7 +1514,7 @@ fn page_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
             turned[2].min((cx + cw) as f64),
             turned[3].min((cy + ch) as f64),
         ];
-        if turned[2] <= turned[0] || turned[3] <= turned[1] {
+        if turned[2] < turned[0] || turned[3] < turned[1] {
             return None;
         }
     }
@@ -1542,7 +1545,7 @@ fn page_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
         rect[2].min(paper_w * k),
         rect[3].min(paper_h * k),
     ];
-    (rect[2] - rect[0] >= 1.0 && rect[3] - rect[1] >= 1.0).then(|| rect.map(|v| v as f32))
+    (rect[2] >= rect[0] && rect[3] >= rect[1]).then_some(rect)
 }
 
 /// The link annotations of a page: the area each linked object covers on
@@ -1610,8 +1613,7 @@ pub fn page_link_annotations(page: &PdfPageInput) -> Vec<([f32; 4], LinkAction)>
             (None, "") => continue,
             (None, url) => LinkAction::Uri(link_uri(url, link.is_web())),
         };
-        // Less than a point across is nothing to click.
-        let Some(rect) = page_rect_points(page, area) else {
+        let Some(rect) = link_rect_points(page, area) else {
             continue;
         };
         annotations.push((rect, action));
@@ -2512,7 +2514,9 @@ fn append_pdf_page(
             // pieces, a 70 MB page for a layout of inch-scale sheets (#3334).
             let pattern_len = wire.pattern_length();
             let pattern = wire.pattern();
-            let dash_arr = if pattern_len * scale < MIN_PLOT_PATTERN_MM {
+            // The pieces of a tapered band are cut into its dashes below.
+            let tapered = wire.world_width > 0.0 && !wire.taper_widths.is_empty();
+            let dash_arr = if tapered || pattern_len * scale < MIN_PLOT_PATTERN_MM {
                 Vec::new()
             } else {
                 dash_array_from_pattern(pattern_len, &pattern, MM_TO_PT)
@@ -2625,7 +2629,7 @@ fn append_pdf_page(
             // A tapered band varies along each segment, which one stroke width
             // cannot draw: each segment fills its own quad, and a segment
             // without width is a plain line at the pen weight.
-            if wire.world_width > 0.0 && !wire.taper_widths.is_empty() {
+            if tapered {
                 let page_h = paper_h as f64 / scale.max(1e-6) as f64;
                 let mm = |p: glam::DVec2| LinePoint {
                     p: Point::new(Mm((p.x + ox) as f32), Mm((p.y + oy) as f32)),
@@ -2638,7 +2642,10 @@ fn append_pdf_page(
                 } / pen_divisor;
                 // The band's quads meet at its vertices: one path for all.
                 let mut quads: Vec<[[f32; 2]; 4]> = Vec::new();
-                for piece in crate::output::plot::taper_pieces(wire, page_h) {
+                let dot = linetype_dot_mm(true, thin * pen_divisor / MM_TO_PT);
+                for piece in
+                    crate::output::plot::taper_pieces(wire, page_h, scale, dot, dash_window)
+                {
                     match piece {
                         crate::output::plot::TaperPiece::Line(a, b) => {
                             if last_lw.is_none_or(|last| pen_differs(last, thin)) {
@@ -3260,6 +3267,9 @@ fn emit_wire_fills(
         if wire.fill_tris.is_empty() {
             continue;
         }
+        // A face of a shaded view has the tones of its light. A plot style is for the
+        // colours the objects are drawn in.
+        let plot_style = plot_style.filter(|_| !wire.fill_is_3d);
         let styled_pattern = plot_style.and_then(|table| {
             (wire.aci > 0 || table.is_stb)
                 .then(|| table.aci_entries.get(wire.aci as usize))
@@ -3348,7 +3358,7 @@ fn emit_wire_fills(
                     screening = table.resolve_style_screening(wire.aci);
                 }
             }
-            if !color_overridden {
+            if !color_overridden && !wire.fill_is_3d {
                 [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
@@ -5324,6 +5334,34 @@ mod tests {
         assert!(super::linetype_dot_mm(false, 0.5) < 0.1);
     }
 
+    /// The dots in the linetype of an arrow are as long as its pen is wide, whatever the
+    /// scale of the plot. In one of 1:100 each was as long as a hundred, and closed the gaps.
+    #[test]
+    fn the_dots_of_a_tapered_line_are_points_on_the_paper() {
+        let points = vec![[1000.0, 1000.0, 0.0], [9000.0, 1000.0, 0.0]];
+        let mut wire = WireModel::solid("synthetic".into(), points, WireModel::WHITE, false);
+        wire.world_width = 1.0;
+        wire.taper_widths = vec![0.0; 2];
+        wire.set_dash_pattern(1000.0, [500.0, -250.0, 0.0, -250.0, 0.0, 0.0, 0.0, 0.0]);
+        let mut page = test_page(vec![PlotWire { wire, draw_depth: 0.0 }]);
+        page.scale = 0.01;
+        let text = pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap());
+        let across = |line: &str| line.split(' ').next().unwrap().parse::<f32>().unwrap();
+        let (mut from, mut lengths) = (0.0, Vec::new());
+        for line in text.lines() {
+            if line.ends_with(" m") {
+                from = across(line);
+            } else if line.ends_with(" l") {
+                lengths.push(across(line) - from);
+            }
+        }
+        // The page is drawn in hundredths of a point, and a dash is 5 mm long.
+        let mm = 100.0 * MM_TO_PT;
+        let dashes = lengths.iter().filter(|length| (**length - 5.0 * mm).abs() < 2.0).count();
+        let dots = lengths.iter().filter(|length| **length < mm).count();
+        assert!(dashes >= 6 && dots >= 6, "{lengths:?}");
+    }
+
     /// Two dashed segments that meet, the sheet showing only the corner. The
     /// dash across it stays one stroke, and the others stay where they were.
     #[test]
@@ -6032,6 +6070,22 @@ mod tests {
             !styled.contains("1.0 0.0 0.0 rg") && !styled.contains("1.0 0.0 0.0 RG"),
             "STB Normal (black) must recolor the wire"
         );
+    }
+
+    /// A face of a shaded view keeps the tones of its light. A black and white plot style
+    /// made one black shape of a solid.
+    #[test]
+    fn a_plot_style_leaves_the_faces_of_a_shaded_view_alone() {
+        let mut black = PlotStyleTable::identity("black.ctb");
+        black.aci_entries[5].color = Some([0; 3]);
+        for of_a_view in [true, false] {
+            let mut face = WireModel::solid("1".into(), Vec::new(), [0.25, 0.5, 0.75, 1.0], false);
+            face.fill_tris = vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 20.0, 0.0]];
+            (face.aci, face.fill_is_3d) = (5, of_a_view);
+            let page = test_page(vec![PlotWire { wire: face, draw_depth: 0.0 }]);
+            let drawn = pdf_stream_text(&render_pdf_bytes(&[page], Some(&black)).unwrap());
+            assert_eq!(drawn.contains("0.25 0.5 0.75 rg"), of_a_view, "{drawn}");
+        }
     }
 
     #[test]
@@ -6973,6 +7027,39 @@ mod tests {
         assert!(near(annotations[0].0, [30.0, 40.0, 40.0, 50.0]));
     }
 
+    /// A line that runs level or upright has no width of its own: the link on
+    /// it is wide enough to click. One off the plot window has none.
+    #[test]
+    fn a_link_on_a_level_line_can_be_clicked() {
+        let line = |a: [f32; 3], b: [f32; 3]| {
+            let mut page = test_page(vec![PlotWire {
+                wire: WireModel::solid("31".into(), vec![a, b], [0.0, 0.0, 0.0, 1.0], false),
+                draw_depth: 0.0,
+            }]);
+            page.content.links = vec![crate::output::plot::PlotLink {
+                entity: Some(document::Handle::new(31)),
+                url: "https://example.org".into(),
+                ..Default::default()
+            }];
+            page
+        };
+        // Four points across.
+        let half = 2.0 / MM_TO_PT as f64;
+        let level = line([30.0, 40.0, 0.0], [50.0, 40.0, 0.0]);
+        let links = page_link_annotations(&level);
+        assert_eq!(links.len(), 1);
+        assert!(near(links[0].0, [30.0, 40.0 - half, 50.0, 40.0 + half]), "{links:?}");
+        let upright = line([30.0, 40.0, 0.0], [30.0, 60.0, 0.0]);
+        let links = page_link_annotations(&upright);
+        assert!(near(links[0].0, [30.0 - half, 40.0, 30.0 + half, 60.0]), "{links:?}");
+
+        let mut elsewhere = line([30.0, 40.0, 0.0], [50.0, 40.0, 0.0]);
+        elsewhere.clip = Some((0.0, 40.5, 100.0, 100.0));
+        assert!(page_link_annotations(&elsewhere).is_empty());
+        let dot = line([30.0, 40.0, 0.0], [30.1, 40.0, 0.0]);
+        assert!(page_link_annotations(&dot).is_empty());
+    }
+
     /// The PDF carries the links as annotations, and names the pages links
     /// reach.
     #[test]
@@ -7293,7 +7380,8 @@ mod tests {
 
 #[cfg(test)]
 mod document_info_tests {
-    use super::{embedded_font_name, pdf_date, set_document_info};
+    use super::{embedded_font_name, set_document_info};
+    use crate::io::pdf_compact::pdf_date;
 
     #[test]
     fn a_plot_says_what_it_is() {

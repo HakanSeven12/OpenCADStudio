@@ -316,10 +316,18 @@ impl OpenCADStudio {
         {
             let Some(window) = self.windows.os_windows.iter_mut().find(|window| window.content == Detached::Tool(kind)) else { return Task::none() };
             let frame = window_frame(kind);
-            let target = Size::new(size.width.ceil() + frame, size.height.ceil() + frame);
+            // Content that fills all it is given measures the main window:
+            // the window stays just inside it, as one that opens does.
+            let (main_w, main_h) = self.win_size;
+            let cap = |v: f32, main: f32| if main <= 0.0 || v < main { v } else { main * 0.95 };
+            let target = Size::new(cap(size.width.ceil() + frame, main_w), cap(size.height.ceil() + frame, main_h));
             window.placement.w = target.width;
             window.placement.h = target.height;
-            return iced::window::resize(window.id, target);
+            let resized = iced::window::resize(window.id, target);
+            // A window low on the screen must not grow behind the taskbar.
+            #[cfg(target_os = "windows")]
+            let resized = resized.chain(iced::window::run(window.id, fit_dialog_to_work_area).discard());
+            return resized;
         }
         #[allow(unreachable_code)]
         Task::none()

@@ -128,7 +128,8 @@ pub struct ImageModel {
     /// read again; what is drawn is cut by each (`shown_triangles`). A plot has
     /// them in [`PlotImage::clips`](crate::scene::project::PlotImage).
     pub cuts: Vec<Vec<[f64; 2]>>,
-    /// The boundaries of the others: of blocks that stand upright or on a slope.
+    /// The boundaries of the others: of blocks that stand upright or on a slope, or that
+    /// are clipped in depth.
     pub turned_cuts: Vec<crate::scene::pick::xclip::Clip>,
     /// Magnified pixels stay square (raster images); otherwise they blend
     /// (PDF pages, OLE pictures).

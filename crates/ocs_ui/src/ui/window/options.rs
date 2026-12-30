@@ -198,6 +198,7 @@ pub struct AppPrefs {
     pub autosnap_magnet: bool,
     /// NAVVCUBE: show the navigation cube.
     pub show_viewcube: bool,
+    pub viewcube_follows_ucs: bool,
     /// UCSICON: show the UCS icon.
     pub show_ucs_icon: bool,
     /// UCSICON ORigin: draw it at the origin rather than the corner.
@@ -2209,6 +2210,12 @@ pub fn view_window<'a>(
                         .on_toggle(|v0| Message::Panels(PanelsMsg::ShowViewCubeChanged(v0))),
                 )
                 .var("NAVVCUBE"),
+                Setting::new(
+                    crate::t!("Turn the navigation cube with the UCS (NAVVCUBEORIENT)"),
+                    switch(prefs.viewcube_follows_ucs)
+                        .on_toggle(|v0| Message::Panels(PanelsMsg::ViewCubeFollowsUcs(v0))),
+                )
+                .var("NAVVCUBEORIENT"),
                 Setting::new(
                     crate::t!("Show the UCS icon (UCSICON)"),
                     switch(prefs.show_ucs_icon)

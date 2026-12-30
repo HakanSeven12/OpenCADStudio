@@ -60,6 +60,31 @@ fn keep_surface_profiles(doc: &mut document::Document, alignment: Handle, surfac
     Ok(())
 }
 
+/// The most points the codec's writer takes for a sampled profile.
+const LONGEST_CHAIN: usize = 100_000;
+
+/// The step the automatic elevations of a profile view are rounded out to,
+/// and the room it leaves below and above (as the codec's writer does).
+const VIEW_STEP: f64 = 10.0;
+const VIEW_ROOM: f64 = 20.0;
+
+/// The elevations of a new view of `alignment` between `stations`, when the
+/// ground its profiles draw leaves those their records hold, which the
+/// codec's automatic range is made from.
+fn ground_elevations(doc: &document::Document, alignment: Handle, stations: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    let profiles: Vec<Handle> = arch(doc, alignment)?.typed_handles().iter().map(|r| Handle::new(r.0)).filter(|h| arch(doc, *h).is_some_and(|a| a.dxf_name == "AECC_PROFILE")).collect();
+    let (from, to) = stations.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+    let range = |runs: Vec<Vec<Vector2>>| {
+        let shown = runs.into_iter().flatten().filter(|p| (from..=to).contains(&p.x));
+        let (lo, hi) = shown.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
+        ((lo / VIEW_STEP).floor() * VIEW_STEP, (hi / VIEW_STEP).ceil() * VIEW_STEP)
+    };
+    let held = range(profiles.iter().filter_map(|h| arch(doc, *h)).flat_map(|a| a.profile_polylines()).collect());
+    let drawn = range(profiles.iter().flat_map(|h| crate::entities::civil::profile_runs(doc, h.value())).collect());
+    let (lo, hi) = (held.0.min(drawn.0), held.1.max(drawn.1));
+    (lo.is_finite() && hi.is_finite() && (lo, hi) != held).then_some((lo - VIEW_ROOM, hi + VIEW_ROOM))
+}
+
 /// The boundary kind of a corridor surface drawn along the corridor's extents (the codec's
 /// `EXTENTS`).
 const CORRIDOR_EXTENTS: u32 = 0x8000_0002;
@@ -1144,14 +1169,18 @@ impl OpenCADStudio {
                 let profile = next_name(&self.tabs[i].scene.session.document, "AECC_PROFILE", "Profile");
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
-                // Along the alignment itself the elevations go into the record,
-                // so that the profile shows before it is rebuilt.
-                let runs = if offset == 0.0 { surface_along(doc, alignment, surface) } else { Vec::new() };
-                let chain = match runs.as_slice() {
-                    [run] if run.range.is_none() => run.chain.as_slice(),
-                    _ => &[],
+                // A profile view needs elevations in the record to be made: the
+                // longest stretch without a hole goes in, as it was sampled.
+                // The profile is drawn from the surface itself.
+                let runs: Vec<Vec<Vector2>> = if offset == 0.0 {
+                    surface_along(doc, alignment, surface).into_iter().map(|run| run.chain).collect()
+                } else {
+                    crate::entities::civil::ground_runs(doc, alignment.value(), surface.value(), offset).unwrap_or_default()
                 };
-                let h = c3d::add_surface_profile_with_chain(doc, alignment, surface, &profile, offset, None, chain, layer).map_err(refused)?;
+                let length = |run: &Vec<Vector2>| run[run.len() - 1].x - run[0].x;
+                let chain = runs.iter().filter(|run| run.len() >= 2 && run.len() <= LONGEST_CHAIN).max_by(|a, b| length(a).total_cmp(&length(b)));
+                let h = c3d::add_surface_profile_with_chain(doc, alignment, surface, &profile, offset, None, chain.map_or(&[], Vec::as_slice), layer).map_err(refused)?;
+                crate::entities::civil::follow_surface(doc, h);
                 changes.push((alignment, ChangeKind::Modified));
                 changes.push((h, ChangeKind::Added));
                 crate::tf!("Surface profile {} created.", profile).into_owned()
@@ -1220,6 +1249,7 @@ impl OpenCADStudio {
                         .map(|a| (a.start(), a.start() + a.length()));
                 }
                 if kinds.is_empty() {
+                    let elevations = elevations.or_else(|| ground_elevations(doc, alignment, stations));
                     c3d::add_profile_view_with_style(doc, alignment, &view, origin, style, stations, elevations, layer).map_err(refused)?;
                 } else if stations.is_some() || elevations.is_some() {
                     return Err(crate::t!("A view with bands takes the automatic range.").into_owned());

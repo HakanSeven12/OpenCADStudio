@@ -888,16 +888,111 @@ pub fn inverse_placement(t: &document::types::Transform) -> Option<document::typ
     Some(document::types::Transform::from_matrix(out))
 }
 
+/// Whether `transform` leaves a circle on the plane of `normal` a circle.
+fn keeps_circles(transform: &document::types::Transform, normal: document::types::Vector3) -> bool {
+    use document::types::{Matrix3, Vector3};
+    let basis = Matrix3::arbitrary_axis(normal);
+    let x = transform.apply_rotation(basis * Vector3::UNIT_X);
+    let y = transform.apply_rotation(basis * Vector3::UNIT_Y);
+    let (lx, ly) = (x.length(), y.length());
+    (lx - ly).abs() <= 1e-9 * lx.max(ly) && x.dot(&y).abs() <= 1e-9 * lx * ly
+}
+
+/// Place `entity` by `transform`, turning a circle or an arc into the ellipse
+/// that an uneven scale makes of it, and an ellipse that comes out round back
+/// into a circle or an arc. A circle with a thickness stays one: an ellipse
+/// cannot hold the thickness.
+fn place_reshaping(entity: &mut EntityType, transform: &document::types::Transform) {
+    use document::entities::Ellipse;
+    use document::types::{Matrix3, Vector3};
+    let round = match &*entity {
+        EntityType::Circle(c) if c.thickness == 0.0 => Some((
+            &c.common,
+            c.center,
+            c.radius,
+            c.normal,
+            0.0,
+            std::f64::consts::TAU,
+        )),
+        EntityType::Arc(a) if a.thickness == 0.0 => Some((
+            &a.common,
+            a.center,
+            a.radius,
+            a.normal,
+            a.start_angle,
+            a.end_angle,
+        )),
+        _ => None,
+    };
+    if let Some((common, center, radius, normal, start, end)) = round {
+        if !keeps_circles(transform, normal) {
+            let basis = Matrix3::arbitrary_axis(normal);
+            *entity = EntityType::Ellipse(Box::new(Ellipse {
+                common: common.clone(),
+                center: basis * center,
+                major_axis: basis * (Vector3::UNIT_X * radius),
+                minor_axis_ratio: 1.0,
+                start_parameter: start,
+                end_parameter: end,
+                normal,
+            }));
+        }
+    }
+    let reshaped =
+        matches!(&*entity, EntityType::Ellipse(e) if !keeps_circles(transform, e.normal));
+    crate::entities::transform::place_entity(entity, transform);
+    if reshaped {
+        if let Some(round) = round_ellipse(entity) {
+            *entity = round;
+        }
+    }
+}
+
+/// The circle or arc that an ellipse with equal axes draws.
+fn round_ellipse(entity: &EntityType) -> Option<EntityType> {
+    use document::entities::{Arc, Circle};
+    use document::types::Matrix3;
+    let EntityType::Ellipse(e) = entity else {
+        return None;
+    };
+    if (e.minor_axis_ratio - 1.0).abs() > 1e-9 {
+        return None;
+    }
+    let to_plane = Matrix3::arbitrary_axis(e.normal).transpose();
+    let center = to_plane * e.center;
+    let radius = e.major_axis.length();
+    let sweep = e.end_parameter - e.start_parameter;
+    if (sweep.abs() - std::f64::consts::TAU).abs() <= 1e-9 {
+        let mut circle = Circle::from_center_radius(center, radius);
+        circle.common = e.common.clone();
+        circle.normal = e.normal;
+        return Some(EntityType::Circle(circle));
+    }
+    // Parameters run anticlockwise about the normal, as the angles of an arc do.
+    let major = to_plane * e.major_axis;
+    let turn = major.y.atan2(major.x);
+    let angle = |parameter: f64| (turn + parameter).rem_euclid(std::f64::consts::TAU);
+    let mut arc = Arc::from_center_radius_angles(
+        center,
+        radius,
+        angle(e.start_parameter),
+        angle(e.end_parameter),
+    );
+    arc.common = e.common.clone();
+    arc.normal = e.normal;
+    Some(EntityType::Arc(arc))
+}
+
 /// Apply the session's forward transform to a definition-local entity so it
 /// appears at its correct world-space position.
 pub fn apply_insert_transform(entity: &mut EntityType, session: &RefEditSession) {
-    crate::entities::transform::place_entity(entity, &session.forward);
+    place_reshaping(entity, &session.forward);
 }
 
 /// Apply the session's inverse transform to a world-space entity to bring it
 /// back to definition-local coordinates.
 pub fn apply_insert_inverse_transform(entity: &mut EntityType, session: &RefEditSession) {
-    crate::entities::transform::place_entity(entity, &session.inverse);
+    place_reshaping(entity, &session.inverse);
 }
 
 // ── Autocomplete registry ─────────────────────────────────

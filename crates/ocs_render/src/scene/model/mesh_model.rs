@@ -275,6 +275,30 @@ pub struct MeshInstanceSource {
     /// The display LODs of `lods[0]`, shared by every placement of this
     /// geometry (see [`MeshLodSet::display_lods`]).
     pub display_lods: std::sync::Arc<[DisplayLod]>,
+    /// For what a clipped block leaves of the solid (`mesh_cut`).
+    pub cut: Option<CutSolid>,
+}
+
+impl MeshInstanceSource {
+    /// Tells this geometry from that of any other source.
+    pub fn key(&self) -> u64 {
+        self.cut.as_ref().map_or(self.handle.value(), |cut| cut.key)
+    }
+}
+
+/// What tells the part of a solid that a clipped block shows from the solid.
+#[derive(Clone, Debug)]
+pub struct CutSolid {
+    pub key: u64,
+    /// The box of the whole solid, which its textures are laid out over.
+    pub whole: [[f32; 3]; 2],
+    /// Where its faces end at the cut, as pairs of ends (high halves): lines for a view
+    /// that paints the faces.
+    pub border: Vec<[f32; 3]>,
+    /// Low residual paired with `border`.
+    pub border_low: Vec<[f32; 3]>,
+    /// Whether the solid has edges of its own, though none of them may be left.
+    pub had_edges: bool,
 }
 
 pub fn new_triangle_bvh_slots(
@@ -475,6 +499,15 @@ impl MeshLodSet {
     }
 
     pub fn prepare_instance_source(&mut self, handle: document::Handle) {
+        self.prepare_source(handle, None);
+    }
+
+    /// [`Self::prepare_instance_source`] for a part of the solid `handle`.
+    pub fn prepare_cut_source(&mut self, handle: document::Handle, cut: CutSolid) {
+        self.prepare_source(handle, Some(cut));
+    }
+
+    fn prepare_source(&mut self, handle: document::Handle, cut: Option<CutSolid>) {
         if self.triangle_bvhs.len() != self.lods.len() {
             self.triangle_bvhs = new_triangle_bvh_slots(self.lods.len());
         }
@@ -490,6 +523,7 @@ impl MeshLodSet {
             edge_verts_low: self.edge_verts_low.clone(),
             curved_gens: self.curved_gens.clone(),
             display_lods: self.display_lods.clone(),
+            cut,
         }));
         self.instance_transform = None;
         self.instance_handle = None;
@@ -525,6 +559,26 @@ impl MeshLodSet {
         )
     }
 
+    /// The lines that a click finds and that light up when it is selected: its edges, or
+    /// where its faces end when a clipped block left none of those.
+    pub fn outline_edges(&self) -> (&[[f32; 3]], &[[f32; 3]]) {
+        match (self.geometry_edges(), self.cut()) {
+            ((edges, _), Some(cut)) if edges.len() < 2 => (&cut.border, &cut.border_low),
+            (edges, _) => edges,
+        }
+    }
+
+    /// What a clipped block left of the solid, when it cut it.
+    pub fn cut(&self) -> Option<&CutSolid> {
+        self.instance_source.as_ref()?.cut.as_ref()
+    }
+
+    /// Whether it has edges of its own, so its triangles are none, though a cut may have
+    /// left nothing of them.
+    pub fn has_edges(&self) -> bool {
+        self.geometry_edges().0.len() >= 2 || self.cut().is_some_and(|cut| cut.had_edges)
+    }
+
     pub fn entity_handle(&self) -> Option<document::Handle> {
         self.instance_handle.or_else(|| {
             self.lods
@@ -541,6 +595,40 @@ impl MeshLodSet {
                 .find(|mesh| !mesh.indices.is_empty())
                 .map(|mesh| mesh.color)
         })
+    }
+
+    /// The material and the colour a triangle shows, by the lists that name them for each
+    /// triangle of a mesh, or of a display level of it.
+    pub fn triangle_look(
+        &self,
+        materials: &[Option<document::Handle>],
+        colors: &[Option<[f32; 4]>],
+        triangle: usize,
+    ) -> (Option<&super::material_model::MeshMaterial>, [f32; 4]) {
+        let material = materials
+            .get(triangle)
+            .copied()
+            .flatten()
+            .and_then(|handle| self.face_materials.get(&handle))
+            .or(self.material.as_ref());
+        let color = colors.get(triangle).copied().flatten().unwrap_or_else(|| {
+            let of_the_object = || self.display_color().unwrap_or([0.7, 0.7, 0.7, 1.0]);
+            material.map_or_else(of_the_object, |material| material.diffuse)
+        });
+        let style = self.visual_style.as_ref();
+        (material, style.map_or(color, |style| style.face_color(color)))
+    }
+
+    /// [`Self::triangle_look`] of a triangle of the whole mesh.
+    pub fn face_look(
+        &self,
+        triangle: usize,
+    ) -> (Option<&super::material_model::MeshMaterial>, [f32; 4]) {
+        let (materials, colors) = self.geometry_lods().first().map_or_else(
+            || (&[][..], &[][..]),
+            |mesh| (&mesh.triangle_material_handles[..], &mesh.triangle_colors[..]),
+        );
+        self.triangle_look(materials, colors, triangle)
     }
 }
 

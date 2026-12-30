@@ -35,7 +35,9 @@ use crate::modules::draw::defaults;
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;
 
+use super::corner_plane::{laid_flat, side_plane};
 use super::entity_index::ModifyEntityIndex;
+use super::trim::ProjectionFrame;
 use crate::command::result::DocumentEdit;
 
 // ── Dropdown constants ─────────────────────────────────────────────────────
@@ -1090,8 +1092,8 @@ impl FilletEntity {
 /// the trimmed lines and the arc (normal to the plane) taken back (#2796).
 ///
 /// `None` when the plan fillet applies: not two lines, or two lines at one
-/// elevation. `Some(None)` when there is no fillet: the lines are parallel
-/// or do not lie in one plane.
+/// elevation. `Some(None)` when there is no fillet: the lines run along each
+/// other or do not lie in one plane.
 fn fillet_lines_in_their_plane(
     e1: &FilletEntity,
     click1: DVec3,
@@ -1136,12 +1138,23 @@ fn corner_in_its_plane(
         return None;
     }
     let (d1, d2) = (b1 - a1, b2 - a2);
-    let n = d1.cross(d2);
-    if n.length() <= 1e-9 * d1.length() * d2.length() || (a2 - a1).dot(n.normalize()).abs() > tol
-    {
-        return Some(None);
+    let mut n = d1.cross(d2);
+    if n.length() <= 1e-9 * d1.length() * d2.length() {
+        // Parallel lines share the plane that holds the gap between them,
+        // unless one runs along the other.
+        let gap = (a2 - a1).reject_from(d1);
+        if d1.length() <= tol || !gap.is_finite() || gap.length() <= tol {
+            return Some(None);
+        }
+        n = d1.cross(gap);
+        if n.z < 0.0 {
+            n = -n;
+        }
     }
     let n = n.normalize();
+    if (a2 - a1).dot(n).abs() > tol {
+        return Some(None);
+    }
     let x = d1.normalize();
     let y = n.cross(x);
     let to_plane = |p: DVec3| Vector3::new((p - a1).dot(x), (p - a1).dot(y), 0.0);
@@ -2222,6 +2235,23 @@ fn trim_line_to_point(line: &LineEnt, isect: [f64; 2], click: [f64; 2]) -> Optio
 
 // ── Chamfer ────────────────────────────────────────────────────────────────
 
+/// The plane of the first picked curve that lies on a side plane, and the
+/// picked objects laid flat in it, if they all lie there.
+fn side_plane_of(
+    all_entities: &[EntityType],
+    index: &ModifyEntityIndex,
+    handles: &[Handle],
+) -> Option<(ProjectionFrame, Option<Vec<EntityType>>)> {
+    let mut picked: Vec<&EntityType> = Vec::with_capacity(handles.len());
+    for (k, handle) in handles.iter().enumerate() {
+        if !handles[..k].contains(handle) {
+            picked.push(index.get(all_entities, *handle)?);
+        }
+    }
+    let frame = picked.iter().find_map(|entity| side_plane(entity))?;
+    Some((frame, laid_flat(&frame, &picked)))
+}
+
 /// The picked object cannot be used: says so and asks again.
 fn not_filleted() -> CmdResult {
     CmdResult::ReportError(
@@ -2440,6 +2470,77 @@ impl FilletCommand {
             Some((h1, e1, click1)) => FilletStep::Second { h1, e1, click1 },
             None => FilletStep::First,
         };
+    }
+
+    /// The picked objects laid flat when one of them is a curve on a side
+    /// plane, with a FILLET at its first pick to work on them. The outer
+    /// `None` leaves the pick to the plan code, the inner one says that the
+    /// objects do not lie in one plane.
+    fn on_side_plane(&self, handles: &[Handle]) -> Option<Option<(ProjectionFrame, Self)>> {
+        let (frame, entities) = side_plane_of(&self.all_entities, &self.entity_index, handles)?;
+        Some(entities.map(|entities| {
+            let entity_index = ModifyEntityIndex::build(&entities);
+            let flat = Self {
+                radius: self.radius,
+                trim: self.trim,
+                step: FilletStep::First,
+                all_entities: entities,
+                entity_index,
+                resume_second: None,
+                multiple: false,
+                made: 0,
+            };
+            (frame, flat)
+        }))
+    }
+
+    /// [`Self::on_side_plane`] with the first pick made, for the second one on
+    /// `handle`.
+    fn second_on_side_plane(&self, handle: Handle) -> Option<Option<(ProjectionFrame, Self)>> {
+        let FilletStep::Second { h1, click1, .. } = &self.step else {
+            return None;
+        };
+        Some(self.on_side_plane(&[*h1, handle])?.map(|(frame, mut flat)| {
+            flat.on_entity_pick(*h1, frame.point(*click1));
+            (frame, flat)
+        }))
+    }
+
+    /// A pick with a curve on a side plane, worked out in that plane; `None`
+    /// for the picks the plan code takes.
+    fn pick_on_side_plane(&mut self, handle: Handle, pt: DVec3) -> Option<CmdResult> {
+        if matches!(self.step, FilletStep::First) {
+            let (frame, mut flat) = self.on_side_plane(&[handle])??;
+            let result = flat.on_entity_pick(handle, frame.point(pt));
+            if let FilletStep::Second { h1, e1, .. } = flat.step {
+                self.step = FilletStep::Second { h1, e1, click1: pt };
+            }
+            return Some(result);
+        }
+        let Some((frame, mut flat)) = self.second_on_side_plane(handle)? else {
+            return Some(not_filleted());
+        };
+        let result = flat.on_entity_pick(handle, frame.point(pt));
+        if matches!(flat.step, FilletStep::First) {
+            self.step = FilletStep::First;
+            self.resume_second = None;
+        }
+        Some(match result {
+            CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _)) => {
+                for (_, entities) in &mut replacements {
+                    frame.entities_out(entities);
+                }
+                self.continue_after_fillet(replacements)
+            }
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(mut added)) => {
+                frame.entities_out(&mut added);
+                match added.pop() {
+                    Some(arc) => self.continue_after_addition(arc),
+                    None => CmdResult::NeedPoint,
+                }
+            }
+            other => other,
+        })
     }
 
     fn continue_after_fillet(
@@ -2695,6 +2796,9 @@ impl CadCommand for FilletCommand {
         if handle.is_null() {
             return CmdResult::NeedPoint;
         }
+        if let Some(result) = self.pick_on_side_plane(handle, pt) {
+            return result;
+        }
         let click = [pt.x, pt.y]; // drawing plane is world XY
 
         match &self.step {
@@ -2934,6 +3038,13 @@ impl crate::command::CommitPreferences for FilletCommand {
 
 impl crate::command::HoverEntity for FilletCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        let side = match &self.step {
+            FilletStep::First => self.on_side_plane(&[handle]),
+            _ => self.second_on_side_plane(handle),
+        };
+        if let Some((frame, mut flat)) = side.flatten() {
+            return frame.wires(flat.on_hover_entity(handle, frame.point(pt)));
+        }
         let mut result = None;
         let mut wires = self.hover_preview(handle, pt, &mut result);
         // The first pick keeps a selection halo until the second one; the
@@ -2961,6 +3072,10 @@ impl crate::command::PreviewExtras for FilletCommand {
         let FilletStep::Second { h1, click1, .. } = &self.step else {
             return vec![];
         };
+        if let Some((frame, mut flat)) = self.on_side_plane(&[*h1]).flatten() {
+            flat.on_entity_pick(*h1, frame.point(*click1));
+            return frame.wires(flat.persistent_preview_wires());
+        }
         pick_halo(
             self.entity_index.get(&self.all_entities, *h1),
             [click1.x, click1.y],
@@ -3234,7 +3349,8 @@ enum ChamferStep {
     SecondPoly {
         h1: Handle,
         poly: LwPolyline,
-        click1: [f64; 2],
+        /// In world space, as for a line.
+        click1: DVec3,
     },
 }
 
@@ -3291,6 +3407,81 @@ impl ChamferCommand {
             multiple: false,
             made: 0,
         }
+    }
+
+    /// The picked objects laid flat when a polyline among them lies on a side
+    /// plane, with a CHAMFER at its first pick to work on them; see
+    /// [`FilletCommand::on_side_plane`].
+    fn on_side_plane(&self, handles: &[Handle]) -> Option<Option<(ProjectionFrame, Self)>> {
+        let (frame, entities) = side_plane_of(&self.all_entities, &self.entity_index, handles)?;
+        Some(entities.map(|entities| {
+            let entity_index = ModifyEntityIndex::build(&entities);
+            let flat = Self {
+                dist1: self.dist1,
+                dist2: self.dist2,
+                length: self.length,
+                angle: self.angle,
+                by_angle: self.by_angle,
+                trim: self.trim,
+                step: ChamferStep::First,
+                all_entities: entities,
+                entity_index,
+                resume_pick: None,
+                multiple: false,
+                made: 0,
+            };
+            (frame, flat)
+        }))
+    }
+
+    fn first_pick(&self) -> Option<(Handle, DVec3)> {
+        match &self.step {
+            ChamferStep::Second { h1, click1, .. }
+            | ChamferStep::SecondPoly { h1, click1, .. } => Some((*h1, *click1)),
+            _ => None,
+        }
+    }
+
+    /// [`Self::on_side_plane`] with the first pick made, for the second one on
+    /// `handle`.
+    fn second_on_side_plane(&self, handle: Handle) -> Option<Option<(ProjectionFrame, Self)>> {
+        let (h1, click1) = self.first_pick()?;
+        Some(self.on_side_plane(&[h1, handle])?.map(|(frame, mut flat)| {
+            flat.on_entity_pick(h1, frame.point(click1));
+            (frame, flat)
+        }))
+    }
+
+    /// A pick with a polyline on a side plane, worked out in that plane;
+    /// `None` for the picks the plan code takes.
+    fn pick_on_side_plane(&mut self, handle: Handle, pt: DVec3) -> Option<CmdResult> {
+        if matches!(self.step, ChamferStep::First) {
+            let (frame, mut flat) = self.on_side_plane(&[handle])??;
+            let result = flat.on_entity_pick(handle, frame.point(pt));
+            if let ChamferStep::SecondPoly { h1, poly, .. } = flat.step {
+                self.step = ChamferStep::SecondPoly { h1, poly, click1: pt };
+            }
+            return Some(result);
+        }
+        let Some((frame, mut flat)) = self.second_on_side_plane(handle)? else {
+            return Some(CmdResult::ReportError(
+                t!("Select a line or a 2D polyline.").into_owned(),
+            ));
+        };
+        let result = flat.on_entity_pick(handle, frame.point(pt));
+        if matches!(flat.step, ChamferStep::First) {
+            self.step = ChamferStep::First;
+            self.resume_pick = None;
+        }
+        Some(match result {
+            CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _)) => {
+                for (_, entities) in &mut replacements {
+                    frame.entities_out(entities);
+                }
+                self.commit(replacements)
+            }
+            other => other,
+        })
     }
 
     fn cut(&self) -> ChamferCut {
@@ -3749,6 +3940,9 @@ impl CadCommand for ChamferCommand {
         if handle.is_null() {
             return CmdResult::NeedPoint;
         }
+        if let Some(result) = self.pick_on_side_plane(handle, pt) {
+            return result;
+        }
         let click = [pt.x, pt.y];
 
         match &self.step {
@@ -3799,7 +3993,7 @@ impl CadCommand for ChamferCommand {
                         self.step = ChamferStep::SecondPoly {
                             h1: handle,
                             poly: p.clone(),
-                            click1: click,
+                            click1: pt,
                         };
                     }
                     _ => {
@@ -3820,7 +4014,7 @@ impl CadCommand for ChamferCommand {
                 }
                 let h1 = *h1;
                 let poly = poly.clone();
-                let click1 = *click1;
+                let click1 = [click1.x, click1.y];
                 if handle != h1 {
                     let Some(e2) = self.second_object(handle, click) else {
                         return CmdResult::ReportError(
@@ -3977,13 +4171,20 @@ impl crate::command::CommitPreferences for ChamferCommand {
 
 impl crate::command::HoverEntity for ChamferCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        let side = match &self.step {
+            ChamferStep::First => self.on_side_plane(&[handle]),
+            _ => self.second_on_side_plane(handle),
+        };
+        if let Some((frame, mut flat)) = side.flatten() {
+            return frame.wires(flat.on_hover_entity(handle, frame.point(pt)));
+        }
         let mut result = None;
         let mut wires = self.hover_preview(handle, pt, &mut result);
         // The first pick keeps a selection halo until the second one; the
         // candidate under the cursor gets the hover halo.
         let (h1, click1) = match &self.step {
             ChamferStep::Second { h1, click1, .. } => (*h1, [click1.x, click1.y]),
-            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, *click1),
+            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, [click1.x, click1.y]),
             _ => return wires,
         };
         let candidate = match &self.step {
@@ -4010,9 +4211,15 @@ impl crate::command::HoverEntity for ChamferCommand {
 impl crate::command::PreviewExtras for ChamferCommand {
     /// The first pick's selection halo, kept until the second pick.
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
+        if let Some((h1, click1)) = self.first_pick() {
+            if let Some((frame, mut flat)) = self.on_side_plane(&[h1]).flatten() {
+                flat.on_entity_pick(h1, frame.point(click1));
+                return frame.wires(flat.persistent_preview_wires());
+            }
+        }
         let (handle, click) = match &self.step {
             ChamferStep::Second { h1, click1, .. } => (*h1, [click1.x, click1.y]),
-            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, *click1),
+            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, [click1.x, click1.y]),
             _ => return vec![],
         };
         pick_halo(
@@ -4114,19 +4321,20 @@ impl ChamferCommand {
                 if !self.trim {
                     return vec![];
                 }
+                let click1 = [click1.x, click1.y];
                 if handle != *h1 {
                     let Some(e2) = self.second_object(handle, click) else {
                         return vec![];
                     };
-                    let e1 = FilletEntity::from_lwpoly(poly, *h1, *click1);
+                    let e1 = FilletEntity::from_lwpoly(poly, *h1, click1);
                     return self.preview_polyline_chamfer(
-                        (*h1, &e1, *click1),
+                        (*h1, &e1, click1),
                         (handle, &e2, click),
                         result,
                     );
                 }
                 if let Some(new_poly) =
-                    chamfer_lwpoly_corner(poly, *click1, click, self.cut())
+                    chamfer_lwpoly_corner(poly, click1, click, self.cut())
                 {
                     return vec![result_wire("chamfer_poly", new_poly)];
                 }
@@ -4442,6 +4650,70 @@ mod tests {
             1.0
         )
         .is_none());
+    }
+
+    /// Parallel lines above each other, or on a slope, are joined by a half
+    /// circle in the plane they share, whatever the radius is.
+    #[test]
+    fn parallel_lines_out_of_plan_are_joined_by_a_half_circle() {
+        let cases = [
+            // One above the other.
+            ([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 0.0, 5.0], [10.0, 0.0, 5.0]),
+            // On a slope of 3 in 4, the second drawn the other way and shorter.
+            ([0.0, 0.0, 0.0], [8.0, 0.0, 6.0], [4.0, 5.0, 3.0], [0.0, 5.0, 0.0]),
+        ];
+        for (a1, b1, a2, b2) in cases {
+            let [a1, b1, a2, b2] = [a1, b1, a2, b2].map(DVec3::from_array);
+            let line = |a: DVec3, b: DVec3| {
+                FilletEntity::Line(LineEnt::from_coords(a.x, a.y, a.z, b.x, b.y, b.z))
+            };
+            let (e1, e2, arc) = fillet_lines_in_their_plane(
+                &line(a1, b1),
+                a1.lerp(b1, 0.9),
+                &line(a2, b2),
+                a2.lerp(b2, 0.4),
+                1.0,
+            )
+            .expect("lines out of plan")
+            .expect("a fillet");
+            // The first line keeps its picked end, the second is cut or
+            // extended to the point across from it.
+            let gap = (a2 - a1).reject_from(b1 - a1);
+            let ends = |e: &EntityType| match e {
+                EntityType::Line(l) => [l.start, l.end].map(|v| DVec3::new(v.x, v.y, v.z)),
+                _ => panic!("a line"),
+            };
+            let near = |a: DVec3, b: DVec3| a.distance(b) < 1e-9;
+            assert!(ends(&e1).iter().any(|&p| near(p, b1)), "{:?}", ends(&e1));
+            assert!(ends(&e2).iter().any(|&p| near(p, b1 + gap)), "{:?}", ends(&e2));
+            let Some(EntityType::Arc(arc)) = arc else {
+                panic!("an arc");
+            };
+            assert!((arc.radius - 2.5).abs() < 1e-9, "{}", arc.radius);
+            let normal = (arc.normal.x, arc.normal.y, arc.normal.z);
+            let at = |a: f64| {
+                let c = arc.center;
+                let p = (c.x + 2.5 * a.cos(), c.y + 2.5 * a.sin(), c.z);
+                let (x, y, z) = crate::scene::view::transform::ocs_point_to_wcs(p, normal);
+                DVec3::new(x, y, z)
+            };
+            let (s, e) = (at(arc.start_angle), at(arc.end_angle));
+            assert!(
+                (near(s, b1) && near(e, b1 + gap)) || (near(e, b1) && near(s, b1 + gap)),
+                "{s} {e}"
+            );
+            // It bulges away from the lines.
+            let mid = at(arc.start_angle + norm_angle(arc.end_angle - arc.start_angle) / 2.0);
+            let out = b1 + gap * 0.5 + (b1 - a1).normalize() * 2.5;
+            assert!(near(mid, out), "{mid} for {out}");
+        }
+
+        // Lines along each other have no plane and no half circle.
+        let along = |x: f64| {
+            FilletEntity::Line(LineEnt::from_coords(x, 0.0, x, x + 1.0, 0.0, x + 1.0))
+        };
+        let joined = fillet_lines_in_their_plane(&along(0.0), DVec3::ZERO, &along(5.0), DVec3::ZERO, 1.0);
+        assert!(matches!(joined, Some(None)));
     }
 
     fn keywords(cmd: &dyn CadCommand) -> Vec<String> {

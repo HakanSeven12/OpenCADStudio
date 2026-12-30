@@ -365,9 +365,14 @@ impl NurbsCurve {
     /// without approximating it — see [`split_at`](Self::split_at).
     pub fn insert_knot(&mut self, u: f64) {
         let (start, end) = self.domain();
-        if !(u.is_finite() && start.is_finite() && end.is_finite() && u > start && u < end) {
-            return;
+        if u.is_finite() && start.is_finite() && end.is_finite() && u > start && u < end {
+            self.insert_knot_within(u);
         }
+    }
+
+    /// [`insert_knot`](Self::insert_knot) for a value known to lie in the
+    /// domain, which may be one of its ends.
+    fn insert_knot_within(&mut self, u: f64) {
         let span = self.span_containing(u);
         let degree = self.degree;
         if span < degree || span >= self.control_points.len() {
@@ -682,6 +687,70 @@ impl NurbsCurve {
         }
         let local = if to > 1.0e-12 { from / to } else { return None };
         left.split_at(local).map(|(_, right)| right)
+    }
+
+    /// The part of the curve from `from` to `to`, run through `forward` or
+    /// backward. On a closed curve it goes on through the start point where
+    /// the way there leads past it.
+    pub fn trimmed_along(&self, from: f64, to: f64, forward: bool) -> Option<Self> {
+        if !forward {
+            return self.trimmed_along(to, from, true).map(|part| part.reversed());
+        }
+        if from <= to || !self.is_closed() {
+            return self.trimmed(from, to);
+        }
+        match (self.trimmed(from, 1.0), self.trimmed(0.0, to)) {
+            (Some(before), Some(after)) => before.followed_by(&after),
+            (before, after) => before.or(after),
+        }
+    }
+
+    /// This curve and `next`, which has the same degree and starts where this
+    /// one ends, as one curve.
+    fn followed_by(&self, next: &Self) -> Option<Self> {
+        let (first, next) = (self.clamped()?, next.clamped()?);
+        let degree = first.degree;
+        let count = first.control_points.len();
+        // The shared point is kept once, its knot as often as the degree says.
+        let shift = first.knots[count] - next.knots[0];
+        let mut knots = first.knots[..count + degree].to_vec();
+        knots.extend(next.knots[degree + 1..].iter().map(|knot| knot + shift));
+        let mut control_points = first.control_points;
+        control_points.extend(&next.control_points[1..]);
+        let scale = first.weights[count - 1] / next.weights[0];
+        let mut weights = first.weights;
+        weights.extend(next.weights[1..].iter().map(|weight| weight * scale));
+        Self::new_strict(degree, control_points, knots, weights)
+    }
+
+    /// The same curve with its first and last knots `degree + 1` times, so it
+    /// starts and ends at its outer control points.
+    fn clamped(&self) -> Option<Self> {
+        let degree = self.degree;
+        let (start, end) = self.domain();
+        let mut work = self.clone();
+        for u in [start, end] {
+            while work.knots.iter().filter(|knot| **knot == u).count() < degree {
+                let before = work.knots.len();
+                work.insert_knot_within(u);
+                if work.knots.len() == before {
+                    return None;
+                }
+            }
+        }
+        let first = (work.knots.iter().rposition(|knot| *knot == start)? + 1).checked_sub(degree)?;
+        let last = work.knots.iter().position(|knot| *knot == end)? + degree - 1;
+        let mut knots = vec![start];
+        knots.extend(work.knots.get(first..=last)?);
+        knots.push(end);
+        let from = first.checked_sub(1)?;
+        let points = from..from + knots.len() - degree - 1;
+        Self::new_strict(
+            degree,
+            work.control_points.get(points.clone())?.to_vec(),
+            knots,
+            work.weights.get(points)?.to_vec(),
+        )
     }
 
     /// A smooth curve that remains within `tolerance` of an open polyline.
@@ -1619,6 +1688,44 @@ mod tests {
         for i in 0..=10 {
             let f = i as f64 / 10.0;
             assert!(close(left.point_at(f), curve.point_at(f * 0.45), 1e-9));
+        }
+    }
+
+    #[test]
+    fn a_part_of_a_closed_curve_runs_on_through_its_start() {
+        let fit = [[10.0, 0.0], [0.0, 8.0], [-9.0, 0.0], [0.0, -8.0]];
+        let clamped = NurbsCurve::interpolate_periodic(&fit, Parameterization::Chord).unwrap();
+        // One period of a cubic whose ends are not clamped, with weights.
+        let n = 6;
+        let points = (0..n + 3)
+            .map(|i| {
+                let angle = (i % n) as f64 * std::f64::consts::TAU / n as f64;
+                [10.0 * angle.cos(), 7.0 * angle.sin()]
+            })
+            .collect();
+        let weights = (0..n + 3).map(|i| 1.0 + (i % n) as f64 * 0.2).collect();
+        let knots = (0..n + 7).map(|i| i as f64).collect();
+        let unclamped = NurbsCurve::new_strict(3, points, knots, weights).unwrap();
+        for curve in [clamped, unclamped] {
+            assert!(curve.is_closed());
+            // The way from 0.75 to 0.25 that passes the start, both ways.
+            let ahead = curve.trimmed_along(0.75, 0.25, true).unwrap();
+            let back = curve.trimmed_along(0.25, 0.75, false).unwrap();
+            for step in 0..=40 {
+                let t = 0.75 + step as f64 / 80.0;
+                let on_curve = curve.point_at(t.rem_euclid(1.0));
+                for part in [&ahead, &back] {
+                    let at = part.parameter_at(on_curve);
+                    assert!(close(part.point_at(at), on_curve, 1e-6), "{t}");
+                }
+            }
+            assert!(close(ahead.point_at(0.0), curve.point_at(0.75), 1e-9));
+            assert!(close(ahead.point_at(1.0), curve.point_at(0.25), 1e-9));
+            assert!(close(back.point_at(0.0), curve.point_at(0.25), 1e-9));
+            assert!(close(back.point_at(1.0), curve.point_at(0.75), 1e-9));
+            // The other way does not go through it.
+            let short = curve.trimmed_along(0.75, 0.25, false).unwrap();
+            assert!(close(short.point_at(0.5), curve.point_at(0.5), 1.0));
         }
     }
 

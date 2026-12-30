@@ -1218,15 +1218,25 @@ impl Scene {
         // camera; the UCS factor applies in both cases.
         if let Some(h) = self.session.active_viewport {
             if let Some(cam) = self.camera_for_viewport(h) {
-                return cam.view_rotation_mat() * self.viewcube_ucs_mat();
+                return cam.view_rotation_mat() * self.cube_mat();
             }
         }
-        self.view_state.camera.borrow().view_rotation_mat() * self.viewcube_ucs_mat()
+        self.view_state.camera.borrow().view_rotation_mat() * self.cube_mat()
     }
 
-    /// The UCS→world rotation the ViewCube should compose with the camera —
-    /// the active UCS in model space, identity everywhere else. Render,
-    /// hit-test, and click-snap all go through this so they stay in lock-step.
+    /// The rotation the ViewCube composes with the camera: that of the UCS, or
+    /// none while NAVVCUBEORIENT keeps the cube to the world. Render, hit-test,
+    /// and click-snap all go through this so they stay in lock-step.
+    pub fn cube_mat(&self) -> glam::Mat4 {
+        if self.view_state.viewcube_on_world.get() {
+            glam::Mat4::IDENTITY
+        } else {
+            self.viewcube_ucs_mat()
+        }
+    }
+
+    /// The UCS→world rotation of the active UCS in model space, identity
+    /// everywhere else.
     pub fn viewcube_ucs_mat(&self) -> glam::Mat4 {
         // UCS applies in model space and inside a floating viewport (MSPACE);
         // plain paper space stays WCS.

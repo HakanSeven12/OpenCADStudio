@@ -226,6 +226,8 @@ mod frozen_fill_tests;
 #[cfg(test)]
 mod viewport_fill_shape_tests;
 #[cfg(test)]
+mod clip_gradient_tests;
+#[cfg(test)]
 mod model_view_plot_tests;
 #[cfg(test)]
 mod viewport_fill_colour_tests;
@@ -4009,6 +4011,7 @@ fn transform_block_mesh_lod_set(
             edge_verts_low: set.edge_verts_low.clone(),
             curved_gens: set.curved_gens.clone(),
             display_lods: set.display_lods.clone(),
+            cut: None,
         })
     });
     let mut bounds = [
@@ -5306,6 +5309,8 @@ pub struct ViewState {
     /// The cube's opacity this frame: 1 while the cursor is over the
     /// navigation corner, else NAVVCUBEOPACITY.
     pub viewcube_opacity: std::cell::Cell<f32>,
+    /// NAVVCUBEORIENT 0: the cube keeps to the world whatever the UCS is.
+    pub viewcube_on_world: std::cell::Cell<bool>,
     /// Interaction-LOD state: `camera_generation` seen on the previous frame and
     /// the wall time it last changed. Used to detect "the view is actively being
     /// panned / zoomed / orbited" so the expensive per-pixel hatch pass can be
@@ -5369,6 +5374,7 @@ impl ViewState {
             viewcube_hover: std::cell::Cell::new(None),
             // NAVVCUBEOPACITY default until the first cursor move.
             viewcube_opacity: std::cell::Cell::new(0.5),
+            viewcube_on_world: std::cell::Cell::new(false),
             nav_last_gen: std::cell::Cell::new(0),
             nav_changed_at: std::cell::Cell::new(None),
             plan_preview_at: std::cell::Cell::new(None),
@@ -9156,8 +9162,14 @@ impl Scene {
                     let above = [0.0, 0.0, 1.0];
                     let sight = plot_hiding::Sight::along(above);
                     let mut hiding = self.hiding_in(sight, &meshes, &wires, Some(mode));
-                    let edges =
-                        self.mesh_wires_behind(&meshes, above, None, Some(mode), hiding.as_ref());
+                    let edges = self.mesh_wires_behind(
+                        &meshes,
+                        &mut wires,
+                        sight,
+                        None,
+                        Some(mode),
+                        hiding.as_ref(),
+                    );
                     project::hollow_solids_seen_aslant(&mut wires, glam::Vec3::Z);
                     if let Some(hiding) = &mut hiding {
                         hiding.pattern_scale = self.model_pattern_scale();
@@ -9207,16 +9219,13 @@ impl Scene {
     }
 
     /// Where each wire lies in the order of a plot. The edges of a solid or
-    /// mesh take the place of their object, as in the 2-D wireframe; with its
-    /// faces filled the object keeps to the order its faces were sorted in.
+    /// mesh take the place of their object, as in the 2-D wireframe. The faces
+    /// a shaded view fills lie under all the rest, in the order they come in:
+    /// what is behind them is out of the plot already. Not so behind a 3D face
+    /// that is seen through, which has the place of its object.
     pub fn plot_wire_depths(&self, wires: &[WireModel]) -> Vec<f32> {
         let depths = self.draw_depth_map();
         let solids = self.solid_draw_order();
-        let filled: HashSet<&str> = wires
-            .iter()
-            .filter(|wire| !wire.fill_tris.is_empty())
-            .map(|wire| &*wire.name)
-            .collect();
         let in_order = |wire: &WireModel| {
             Self::handle_from_wire_name(&wire.name)
                 .is_some_and(|handle| depths.contains_key(&handle.value()))
@@ -9224,7 +9233,11 @@ impl Scene {
         wires
             .iter()
             .map(|wire| {
-                let by = if in_order(wire) || filled.contains(&*wire.name) { &depths } else { &solids };
+                let face = wire.fill_is_3d && !wire.fill_tris.is_empty();
+                if face && wire.color[3] >= plot_hiding::OPAQUE {
+                    return 0.0;
+                }
+                let by = if face || in_order(wire) { &depths } else { &solids };
                 pipeline::wire_gpu::wire_draw_depth(wire, by.as_ref())
             })
             .collect()
@@ -10376,6 +10389,13 @@ impl Scene {
                     image,
                     raster_fade: match entity {
                         EntityType::RasterImage(raster) => raster.fade.min(100),
+                        // The pictures of a DWF sheet keep their own pixels.
+                        EntityType::Underlay(underlay)
+                            if crate::entities::underlay::definition(underlay, &self.session.document)
+                                .is_some_and(|def| def.underlay_type == document::entities::UnderlayType::Pdf) =>
+                        {
+                            underlay.fade.min(100)
+                        }
                         _ => 0,
                     },
                     region_adjustments: match entity {
@@ -12321,6 +12341,13 @@ impl Scene {
         true
     }
 
+    /// The box of a solid in a block definition, as that has it, by what is drawn of it.
+    pub fn block_solid_bounds(&self, handle: Handle) -> Option<([f64; 3], [f64; 3])> {
+        let set = self.models.block_meshes.get(&handle)?;
+        let ([x0, y0, x1, y1], [z0, z1]) = (set.world_aabb, set.z_aabb);
+        Some(([x0, y0, z0].map(f64::from), [x1, y1, z1].map(f64::from)))
+    }
+
     /// One transformed mesh per block-definition solid instance reached from an
     /// INSERT owned by `layout_block`. Nested INSERTs accumulate their
     /// transform. Empty when no block solids exist. (#123)
@@ -12389,6 +12416,7 @@ impl Scene {
         // blocks carry no solids is ~795 ms spent producing nothing. The
         // presence test is memoised across instances by block name.
         let mut mesh_block_memo = std::collections::HashMap::new();
+        let mut cut_solids = model::mesh_cut::CutSolids::default();
         graph.walk_root(
             self.render_scene_root(layout_block),
             |entity, context| {
@@ -12465,6 +12493,9 @@ impl Scene {
                     }
                 } else {
                     original
+                };
+                let Some(set) = cut_solids.shown(set, context) else {
+                    return;
                 };
                 let inherit = self.mesh_inherit_for_path(&context.insert_path);
                 let own_alpha = set.display_color().map_or(1.0, |color| color[3]);
@@ -15441,7 +15472,7 @@ impl Scene {
                 if candidate_handles.is_some_and(|handles| !handles.contains(&handle)) {
                     return None;
                 }
-                let (edges, edges_low) = set.geometry_edges();
+                let (edges, edges_low) = set.outline_edges();
                 if edges.is_empty() {
                     return None;
                 }
@@ -15473,7 +15504,7 @@ impl Scene {
             .iter()
             .filter_map(|set| {
                 let handle = set.entity_handle()?;
-                let (edges, edges_low) = set.geometry_edges();
+                let (edges, edges_low) = set.outline_edges();
                 let distance =
                     pick::hit_test::mesh_edge_plan_distance((handle, edges, edges_low, set.instance_transform), point)?;
                 (distance <= reach).then_some((distance, handle))
@@ -15522,7 +15553,7 @@ impl Scene {
                 if candidate_handles.is_some_and(|handles| !handles.contains(&handle)) {
                     return None;
                 }
-                let (edges, edges_low) = set.geometry_edges();
+                let (edges, edges_low) = set.outline_edges();
                 (!edges.is_empty()).then_some((handle, edges, edges_low, set.instance_transform))
             }),
             view_rot,
@@ -19490,7 +19521,17 @@ fn same_fills(a: &[HatchModel], b: &[HatchModel]) -> bool {
             _ => false,
         }
     }
-    use model::hatch_model::{FillPlane, HatchPattern};
+    use model::hatch_model::{FillPlane, GradientArea, HatchPattern};
+    fn same_area(x: &Option<GradientArea>, y: &Option<GradientArea>) -> bool {
+        match (x, y) {
+            (Some(GradientArea::Frame(x)), Some(GradientArea::Frame(y))) => x == y,
+            (Some(GradientArea::Outline(x)), Some(GradientArea::Outline(y))) => {
+                Arc::ptr_eq(x, y) || same_points(x, y)
+            }
+            (None, None) => true,
+            _ => false,
+        }
+    }
     fn same_plane(x: &Option<FillPlane>, y: &Option<FillPlane>) -> bool {
         match (x, y) {
             (Some(x), Some(y)) => x.origin == y.origin && x.x_axis == y.x_axis && x.y_axis == y.y_axis,
@@ -19513,14 +19554,14 @@ fn same_fills(a: &[HatchModel], b: &[HatchModel]) -> bool {
                     })
             }
             (
-                HatchPattern::Gradient { angle_deg, color2, kind, invert, shift, .. },
+                HatchPattern::Gradient { angle_deg, color2, kind, invert, shift, frame },
                 HatchPattern::Gradient {
                     angle_deg: other_angle,
                     color2: other_color2,
                     kind: other_kind,
                     invert: other_invert,
                     shift: other_shift,
-                    ..
+                    frame: other_frame,
                 },
             ) => {
                 angle_deg == other_angle
@@ -19528,6 +19569,7 @@ fn same_fills(a: &[HatchModel], b: &[HatchModel]) -> bool {
                     && kind == other_kind
                     && invert == other_invert
                     && shift == other_shift
+                    && same_area(frame, other_frame)
             }
             _ => false,
         }

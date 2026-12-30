@@ -22,7 +22,7 @@ web: Not available in the web app.
 | **Select state** (`S`) | Makes the state current, showing and hiding the objects the parameters rule. |
 
 ## Notes
-- This is BricsCAD's own command for its parametric blocks. A drawing saved as DWG keeps the states where BricsCAD finds them: BricsCAD lists and switches them, and can go on editing them with its own `VISIBILITYSTATES`. Where BricsCAD inserted the block into another drawing, a reference to it lists the states in Properties, where you pick one.
+- This is BricsCAD's own command for its parametric blocks. A drawing saved as DWG keeps the states where BricsCAD finds them: BricsCAD lists and switches them, and can go on editing them with its own `VISIBILITYSTATES`. Where the block was inserted into another drawing, here or in BricsCAD, a reference to it lists the states in Properties, where you pick one.
 - An object ruled by several parameters shows only when every one of them shows it.
 - New suppression and object names follow the names the drawing already uses; in a drawing without any they follow the interface language (English or German names).
 - The command works in model space only. In the Block Editor it does nothing, because the copies of the block that its references show would keep the old states; edit the block's own drawing instead.

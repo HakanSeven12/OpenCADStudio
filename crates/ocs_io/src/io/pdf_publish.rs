@@ -256,8 +256,12 @@ impl PublishPdf {
         }
         let catalog_id = self.reserve();
         self.write_object(catalog_id, &Object::Dictionary(catalog))?;
+        let date = super::pdf_compact::pdf_date(std::time::SystemTime::now());
         let info = Dictionary::from_iter([
             ("Title", text_string(title)),
+            ("Creator", Object::string_literal("Open CAD Studio")),
+            ("CreationDate", Object::string_literal(date.as_str())),
+            ("ModDate", Object::string_literal(date)),
             ("Producer", Object::string_literal("Open CAD Studio")),
         ]);
         let info_id = self.reserve();
@@ -665,6 +669,15 @@ mod tests {
         assert_eq!(std::fs::metadata(&path).unwrap().len(), size);
 
         let doc = lopdf::Document::load(&path).unwrap();
+        let info = doc.trailer.get(b"Info").unwrap().as_reference().unwrap();
+        let info = doc.get_dictionary(info).unwrap();
+        for key in [&b"Creator"[..], b"Producer"] {
+            assert_eq!(info.get(key).unwrap().as_str().unwrap(), b"Open CAD Studio");
+        }
+        for key in [&b"CreationDate"[..], b"ModDate"] {
+            let date = info.get(key).unwrap().as_str().unwrap();
+            assert!(date.starts_with(b"D:2") && date.ends_with(b"Z"), "{date:?}");
+        }
         let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
         assert_eq!(pages.len(), 2);
         let boxes: Vec<Vec<i64>> = pages

@@ -685,3 +685,97 @@ fn a_disabled_key_is_left_alone_until_its_state_is_picked() {
         )
     );
 }
+
+fn manage(
+    scene: &mut Scene,
+    parameter: &str,
+    state: Option<&str>,
+    manage: Manage,
+) -> std::result::Result<(), &'static str> {
+    let model = scene.session.document.header.model_space_block_handle;
+    scene.manage_bricscad_visibility(model, parameter, state, manage)
+}
+
+/// The parameter objects of the drawing after a DWG save.
+#[cfg(test)]
+fn reopened(scene: &mut Scene) -> Document {
+    scene.sync_native_parametric_graph();
+    let document = &scene.session.document;
+    let saved = crate::io::save_to_bytes(document, "dwg", document.version).expect("save as DWG");
+    crate::io::load_bytes_finalized(std::path::Path::new("saved.dwg"), saved).expect("open it")
+}
+
+#[test]
+fn a_state_is_renamed_cloned_and_deleted() {
+    let mut scene = fixture("authoring-select.dwg");
+    let before = shown_by_state(&scene.session.document, "P1");
+    manage(&mut scene, "P1", Some("S3"), Manage::Rename("Wand")).unwrap();
+    manage(&mut scene, "P1", Some("S1"), Manage::Clone("S1b")).unwrap();
+    let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        states_of(&scene.session.document, "P1"),
+        (names(&["S1", "S1b", "S2", "Wand", "S4"]), 3)
+    );
+    let after = shown_by_state(&scene.session.document, "P1");
+    assert_eq!((&after["S1b"], &after["Wand"]), (&before["S1"], &before["S3"]));
+    // The shown state goes: the one that takes its place shows.
+    manage(&mut scene, "P1", Some("Wand"), Manage::Delete).unwrap();
+    assert_eq!(states_of(&scene.session.document, "P1"), (names(&["S1", "S1b", "S2", "S4"]), 3));
+    let again = reopened(&mut scene);
+    assert_eq!(describe(&again), describe(&scene.session.document));
+
+    let unchanged = scene.session.document.clone();
+    for (state, edit) in [
+        ("S1", Manage::Rename("s2")),
+        ("S1", Manage::Rename("no name")),
+        ("S1", Manage::Clone("S1")),
+        ("S9", Manage::Delete),
+    ] {
+        assert!(manage(&mut scene, "P1", Some(state), edit).is_err(), "{state} {edit:?}");
+    }
+    assert!(scene.session.document == unchanged);
+    for state in ["S1", "S1b", "S2"] {
+        manage(&mut scene, "P1", Some(state), Manage::Delete).unwrap();
+    }
+    assert!(manage(&mut scene, "P1", Some("S4"), Manage::Delete).is_err(), "the last state");
+}
+
+#[test]
+fn a_parameter_is_renamed_cloned_and_deleted() {
+    let mut scene = fixture("authoring-select.dwg");
+    let start = describe(&scene.session.document);
+    let before = shown_by_state(&scene.session.document, "P2");
+    manage(&mut scene, "P2", None, Manage::Clone("P3")).unwrap();
+    assert_eq!(shown_by_state(&scene.session.document, "P3"), before);
+    // An object of three parameters shows only where all of them show it.
+    run(&mut scene, &[("P3", "Unsichtbar", Action::Select, &[])]);
+    let layer = |document: &Document, n: usize| {
+        document.get_entity(line(n)).unwrap().common().layer.clone()
+    };
+    run(&mut scene, &[("P1", "S1", Action::Select, &[]), ("P2", "Sichtbar", Action::Select, &[])]);
+    assert_eq!(layer(&scene.session.document, 2), "*SUPPRESS");
+    run(&mut scene, &[("P3", "Sichtbar", Action::Select, &[])]);
+    assert_eq!(layer(&scene.session.document, 2), "0");
+
+    manage(&mut scene, "P2", None, Manage::Rename("Montage")).unwrap();
+    assert_eq!(shown_by_state(&scene.session.document, "Montage"), before);
+    let again = reopened(&mut scene);
+    assert_eq!(describe(&again), describe(&scene.session.document));
+    assert!(manage(&mut scene, "P1", None, Manage::Rename("montage")).is_err());
+    assert!(manage(&mut scene, "P1", None, Manage::Clone("P3")).is_err());
+
+    // Without the copy, under the old name and in the old states nothing is
+    // left of it.
+    manage(&mut scene, "P3", None, Manage::Delete).unwrap();
+    manage(&mut scene, "Montage", None, Manage::Rename("P2")).unwrap();
+    run(&mut scene, &[("P1", "S3", Action::Select, &[])]);
+    assert_eq!(describe(&scene.session.document), start);
+    // The last parameters go too, and every object shows.
+    manage(&mut scene, "P1", None, Manage::Delete).unwrap();
+    manage(&mut scene, "P2", None, Manage::Delete).unwrap();
+    let model = scene.session.document.header.model_space_block_handle;
+    assert_eq!(parameter_views(&scene.session.document, model), Some(Vec::new()));
+    for n in 1..=5 {
+        assert_eq!(layer(&scene.session.document, n), "0");
+    }
+}

@@ -6,7 +6,7 @@
 use super::viewport_dimension_tests::preview_text as text;
 use super::OpenCADStudio;
 use crate::command::StepInput;
-use document::entities::{Arc, Circle, Line};
+use document::entities::{Arc, Circle, Dimension, DimensionArc, Line};
 use document::types::{Handle, Vector3};
 use document::EntityType;
 use glam::DVec3;
@@ -810,4 +810,101 @@ fn a_dimension_text_opens_in_the_editor_at_the_height_it_is_drawn() {
     let expected = 9.0 * drawn(&mut app) / drawn_at_nine;
     assert!((expected - 9.0).abs() > 0.5, "the scale changes nothing here");
     check(&mut app, expected, "annotative");
+}
+
+/// An arc or circle whose normal points down (one mirrored in space, or drawn
+/// from below) is dimensioned like the same curve facing up: the text is not
+/// seen from behind, and the arc length stays the arc's own.
+#[test]
+fn dimensions_of_a_curve_facing_down_read_like_those_of_one_facing_up() {
+    let (start, end) = (30_f64.to_radians(), 100_f64.to_radians());
+    let on_arc = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        DVec3::new(7.0 + 50.0 * cos, 50.0 * sin, 0.0)
+    };
+    let dimensions = |down: bool| {
+        let (mut app, i) = app();
+        let mut arc = Arc::new();
+        arc.radius = 50.0;
+        if down {
+            arc.normal = Vector3::new(0.0, 0.0, -1.0);
+            arc.center = Vector3::new(-7.0, 0.0, 0.0);
+            arc.start_angle = std::f64::consts::PI - end;
+            arc.end_angle = std::f64::consts::PI - start;
+        } else {
+            arc.center = Vector3::new(7.0, 0.0, 0.0);
+            arc.start_angle = start;
+            arc.end_angle = end;
+        }
+        let arc = app.tabs[i].scene.add_entity(EntityType::Arc(arc));
+        for (command, points) in [
+            ("DIMRADIUS", vec![DVec3::new(70.0, 40.0, 0.0)]),
+            ("DIMDIAMETER", vec![DVec3::new(70.0, 40.0, 0.0)]),
+            ("DIMARC", vec![DVec3::new(50.0, 60.0, 0.0)]),
+            (
+                "DIMJOGGED",
+                vec![
+                    DVec3::new(20.0, 5.0, 0.0),
+                    DVec3::new(60.0, 50.0, 0.0),
+                    DVec3::new(35.0, 25.0, 0.0),
+                ],
+            ),
+        ] {
+            let _ = app.dispatch_command(command);
+            let _ = app.feed_command(StepInput::EntityPick(arc, on_arc(60.0)));
+            for point in points {
+                let _ = app.feed_command(StepInput::Point(point));
+            }
+        }
+        // Part of the arc, from 40 to 90 degrees.
+        let _ = app.dispatch_command("DIMARC");
+        let _ = app.feed_command(StepInput::EntityPick(arc, on_arc(60.0)));
+        let _ = app.feed_command(StepInput::Text("P".into()));
+        let _ = app.feed_command(StepInput::Point(on_arc(40.0)));
+        let _ = app.feed_command(StepInput::Point(on_arc(90.0)));
+        let _ = app.feed_command(StepInput::Point(DVec3::new(40.0, 70.0, 0.0)));
+
+        // In the order they were drawn.
+        let in_order = |app: &OpenCADStudio| {
+            let mut dimensions = committed(app);
+            dimensions.sort_by_key(|dimension| dimension.common().handle.value());
+            dimensions
+        };
+        let placed = in_order(&app);
+        // The arc grows, and its dimensions follow.
+        let scene = &mut app.tabs[i].scene;
+        let Some(EntityType::Arc(grown)) = scene.session.document.get_entity_mut(arc) else {
+            panic!("the arc is gone");
+        };
+        grown.radius = 80.0;
+        scene.refresh_associative_dimensions(&[(arc, crate::scene::ChangeKind::Modified)]);
+        [placed, in_order(&app)].concat()
+    };
+    let (up, down) = (dimensions(false), dimensions(true));
+    assert_eq!((up.len(), down.len()), (10, 10));
+    let near = |a: Vector3, b: Vector3, what: &str| {
+        assert!((a - b).length() < 1.0e-6, "{what}: {a:?} {b:?}");
+    };
+    for (up, down) in up.iter().zip(&down) {
+        let (EntityType::Dimension(up), EntityType::Dimension(down)) = (up, down) else {
+            panic!("expected dimensions")
+        };
+        let (a, b) = (up.base(), down.base());
+        near(a.normal, b.normal, "normal");
+        // Text nobody placed has no point of its own.
+        assert_eq!(a.text_user_positioned, b.text_user_positioned);
+        if a.text_user_positioned {
+            near(a.text_middle_point, b.text_middle_point, "text");
+        }
+        near(a.definition_point, b.definition_point, "definition point");
+        assert!((a.actual_measurement - b.actual_measurement).abs() < 1.0e-6);
+        if let (Dimension::Arc(up), Dimension::Arc(down)) = (&**up, &**down) {
+            near(up.first_extension_point, down.first_extension_point, "first");
+            near(up.second_extension_point, down.second_extension_point, "second");
+            let sweep = |arc: &DimensionArc| {
+                (arc.arc_end_parameter - arc.arc_start_parameter).rem_euclid(std::f64::consts::TAU)
+            };
+            assert!((sweep(up) - sweep(down)).abs() < 1.0e-9);
+        }
+    }
 }

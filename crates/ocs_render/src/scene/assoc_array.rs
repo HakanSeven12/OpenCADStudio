@@ -1494,7 +1494,10 @@ pub fn create(
                 );
             }
         }
+        let members = originals.iter().copied().zip(copies.iter().copied()).collect();
         scene.session.own_copied_xdicts(originals, copies);
+        ocs_session::copy_fixups::remap_leader_annotations(&mut scene.session.document, &members);
+        scene.copy_hatch_associations(&members);
     }
 
     let item = |offset: DMat4| {
@@ -1545,7 +1548,8 @@ pub fn create(
     );
     array_insert.common.layer = layer;
     let insert = scene.add_entity(EntityType::Insert(Box::new(array_insert)));
-    scene.erase_entities(sources);
+    // Only what the array took: the text of a leader may have been left out.
+    scene.erase_entities_exact(sources);
 
     let document = &mut scene.session.document;
     let network = model_space_network(document);
@@ -1969,6 +1973,8 @@ pub fn clone_array_for_copy(
         .zip(new_source.entity_handles.iter().copied())
         .collect();
     crate::scene::modify::remap_copied_reactors(&mut scene.session.document, &member_map);
+    ocs_session::copy_fixups::remap_leader_annotations(&mut scene.session.document, &member_map);
+    scene.copy_hatch_associations(&member_map);
 
     // The item block, its items drawing the new source block.
     let array_name = next_anonymous_name(&scene.session.document);

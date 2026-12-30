@@ -401,6 +401,9 @@ pub(super) struct DocumentTab {
     pub(super) graph_files: crate::app::node_graph::files::GraphFiles,
     /// Currently active UCS. `None` means WCS (identity transform).
     pub(super) active_ucs: Option<Ucs>,
+    /// What `active_ucs` was before its last changes, for UCS Previous, each
+    /// with the viewport it was in (NULL: the model or a sheet) and the layout.
+    pub(super) previous_ucss: Vec<(Handle, String, Option<Ucs>)>,
     /// Open sketch, if CREATESKETCH is in effect. `None` is the normal
     /// direct-modelling state.
     pub(super) sketch_session: Option<SketchSession>,
@@ -1067,6 +1070,35 @@ impl DocumentTab {
         })
     }
 
+    /// Where `active_ucs` holds: the viewport, NULL outside one, and the layout.
+    fn ucs_place(&self) -> (Handle, String) {
+        let session = &self.scene.session;
+        (session.active_viewport.unwrap_or(Handle::NULL), session.current_layout.clone())
+    }
+
+    /// Remember `ucs`, which was just replaced here. The last ten count.
+    pub(super) fn remember_ucs(&mut self, ucs: Option<Ucs>) {
+        let place = self.ucs_place();
+        self.previous_ucss.push((place.0, place.1.clone(), ucs));
+        let here = |p: &(Handle, String, Option<Ucs>)| p.0 == place.0 && p.1 == place.1;
+        if self.previous_ucss.iter().filter(|p| here(p)).count() > 10 {
+            let oldest = self.previous_ucss.iter().position(here).expect("counted above");
+            self.previous_ucss.remove(oldest);
+        }
+    }
+
+    /// The UCS before the current one in this viewport or layout, taken out of
+    /// the list. The outer `None`: there was no other.
+    pub(super) fn take_previous_ucs(&mut self) -> Option<Option<Ucs>> {
+        // The frame of a block being edited is always the block's own.
+        if self.active_block_edit.is_some() {
+            return None;
+        }
+        let (viewport, layout) = self.ucs_place();
+        let at = self.previous_ucss.iter().rposition(|p| p.0 == viewport && p.1 == layout)?;
+        Some(self.previous_ucss.remove(at).2)
+    }
+
     /// A named UCS that was moved or turned is current without a name: the name
     /// stays with the plane it was saved for.
     pub(super) fn unname_changed_ucs(&mut self) {
@@ -1260,6 +1292,7 @@ impl DocumentTab {
             graph: Default::default(),
             graph_files: Default::default(),
             active_ucs: None,
+            previous_ucss: Vec::new(),
             sketch_session: None,
             sketch_count: 0,
             bg_color: None,

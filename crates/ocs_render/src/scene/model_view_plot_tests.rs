@@ -229,10 +229,15 @@ fn a_solid_plots_filled_only_where_it_faces_the_viewer() {
 
 /// The faces of a shaded body plot in the light of the screen: the three of a box
 /// seen isometrically differ. The headlight they had left them alike, and the white
-/// of colour 7 came out black where it was full.
+/// of colour 7 came out black where it was full. A material may take light from behind.
 #[test]
 fn the_faces_of_a_shaded_box_are_told_apart() {
-    for (color, tones) in [(7, [18, 28, 71]), (1, [48, 58, 100])] {
+    for (color, two_sided, tones) in [
+        (7, false, [18, 28, 71]),
+        (1, false, [48, 58, 100]),
+        (7, true, [36, 44, 71]),
+        (1, true, [66, 74, 100]),
+    ] {
         let body = crate::scene::model::solid_model::box_solid([0.0; 3], 10.0, 10.0, 10.0);
         let sat = crate::scene::convert::acis_export::solid_to_sat(&body.expect("a box"));
         let mut solid = Solid3D::new();
@@ -242,7 +247,10 @@ fn the_faces_of_a_shaded_box_are_told_apart() {
         scene.add_entity(EntityType::Solid3D(Box::new(solid)));
         scene.populate_meshes_from_document();
         let mode = Some(ViewportRenderMode::GouraudShaded);
-        let faces = scene.mesh_plot_wires(&scene.meshes_arc(), [-1.0, -1.0, 1.0], None, mode);
+        let mut meshes = scene.meshes_arc().as_ref().clone();
+        let material = std::sync::Arc::make_mut(&mut meshes[0]).material.as_mut();
+        material.expect("a material").two_sided = two_sided;
+        let faces = scene.mesh_plot_wires(&meshes, [-1.0, -1.0, 1.0], None, mode);
         let mut drawn: Vec<i32> =
             faces.iter().map(|face| (face.color[0] * 100.0).round() as i32).collect();
         drawn.sort_unstable();

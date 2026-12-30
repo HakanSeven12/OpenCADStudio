@@ -177,3 +177,44 @@ fn exploding_a_mline_keeps_a_named_element_linetype() {
         (Color::from_index(1), "DASHED".to_string())
     );
 }
+
+/// A block stretched one way takes its multiline apart into the lines it shows:
+/// a multiline holds one scale for the offsets of all its lines. One scaled
+/// evenly keeps its multiline.
+#[test]
+fn a_stretched_block_explodes_its_multiline_into_the_lines_it_shows() {
+    let mut doc = Document::new();
+    let mut style = MLineStyle::standard();
+    style.name = "EXPLODE_STRETCHED".into();
+    let mline = mline_in(
+        &mut doc,
+        style,
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 8.0)],
+        MLineJustification::Top,
+    );
+    let mut drawn = lines(&explode_entity(&EntityType::MLine(Box::new(mline.clone())), &doc));
+    crate::entities::doc_edit::define_block_raw_doc(
+        &mut doc,
+        "WALL",
+        Vector3::new(0.0, 0.0, 0.0),
+        &[EntityType::MLine(Box::new(mline))],
+    );
+    let mut insert = document::entities::Insert::new("WALL", Vector3::new(20.0, 0.0, 0.0));
+    insert.set_x_scale(2.0);
+    insert.set_y_scale(2.0);
+    let even = explode_entity(&EntityType::Insert(Box::new(insert.clone())), &doc);
+    assert!(matches!(even[..], [EntityType::MLine(_)]), "{even:?}");
+
+    insert.set_y_scale(3.0);
+    let out = lines(&explode_entity(&EntityType::Insert(Box::new(insert)), &doc));
+    for (start, end) in &mut drawn {
+        for point in [start, end] {
+            *point = Vector3::new(20.0 + 2.0 * point.x, 3.0 * point.y, 0.0);
+        }
+    }
+    assert_eq!(out.len(), 4);
+    for ((start, end), (shown_start, shown_end)) in out.iter().zip(&drawn) {
+        assert!(start.distance(shown_start) < 1e-9, "{out:?} {drawn:?}");
+        assert!(end.distance(shown_end) < 1e-9, "{out:?} {drawn:?}");
+    }
+}

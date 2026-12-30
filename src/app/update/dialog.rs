@@ -485,6 +485,24 @@ impl OpenCADStudio {
         self.import_document_block(doc, stem, false)
     }
 
+    /// The definitions just brought in from `source`, as the record there and
+    /// the name here, keep the visibility parameters BricsCAD gave them.
+    pub(in crate::app) fn adopt_visibility_parameters<'a>(
+        &mut self,
+        i: usize,
+        source: &document::Document,
+        blocks: impl Iterator<Item = (Handle, &'a str)>,
+    ) {
+        let scene = &mut self.tabs[i].scene;
+        let records = &scene.session.document.block_records;
+        let blocks: Vec<_> = blocks
+            .filter_map(|(from, name)| Some((from, records.get(name)?.handle)))
+            .collect();
+        if let Err(error) = scene.adopt_bricscad_blocks(source, &blocks) {
+            self.command_line.push_error(crate::t!(error).as_ref());
+        }
+    }
+
     pub(in crate::app) fn import_document_block(
         &mut self,
         doc: document::Document,
@@ -505,6 +523,11 @@ impl OpenCADStudio {
             })
             .or_else(|| doc.block_records.get("*Model_Space").map(|br| br.handle))
             .unwrap_or(document::Handle::NULL);
+        // A drawing holding nothing but a reference to the block it is named
+        // after stands for that block: its members come in under the name,
+        // parameters and states included, not a block around itself (#6308).
+        let own_block = sole_reference(&doc, model_br, stem.trim());
+        let model_br = own_block.unwrap_or(model_br);
         let mut entities: Vec<document::EntityType> = if model_br.is_null() {
             Vec::new()
         } else {
@@ -545,11 +568,11 @@ impl OpenCADStudio {
             return Err("No model-space entities in that file.".to_string());
         }
         let file_units = doc.header.insertion_units;
-        let base = glam::DVec3::new(
-            doc.header.model_space_insertion_base.x,
-            doc.header.model_space_insertion_base.y,
-            doc.header.model_space_insertion_base.z,
-        );
+        let base = match own_block {
+            Some(_) => crate::scene::render_graph::block_base_point(&doc, stem.trim()),
+            None => doc.header.model_space_insertion_base,
+        };
+        let base = glam::DVec3::new(base.x, base.y, base.z);
         let redefine = redefine
             && self.tabs[i]
                 .scene
@@ -597,18 +620,26 @@ impl OpenCADStudio {
         for def in &defs {
             reserved.insert(def.name.clone());
         }
+        // The new block's own name is taken too: a nested definition of that
+        // name would be a block inside itself (#6308).
+        reserved.insert(name.clone());
         for def in &defs {
             // Keep the name only if it is truly unused in the active drawing.
-            let used_in_dest = self.tabs[i]
-                .scene
-                .session.document
-                .block_records
-                .get(&def.name)
-                .is_some();
+            let used_in_dest = def.name.eq_ignore_ascii_case(&name)
+                || self.tabs[i]
+                    .scene
+                    .session.document
+                    .block_records
+                    .get(&def.name)
+                    .is_some();
             let dest_name = if used_in_dest {
                 let mut n = 2;
                 loop {
-                    let candidate = format!("{} ({})", def.name, n);
+                    // An anonymous block (`*U1`) has a number, no title.
+                    let candidate = match def.name.strip_prefix('*') {
+                        Some(rest) => format!("*{}{n}", rest.trim_end_matches(|c: char| c.is_ascii_digit())),
+                        None => format!("{} ({})", def.name, n),
+                    };
                     if reserved.insert(candidate.clone()) {
                         break candidate;
                     }
@@ -650,6 +681,7 @@ impl OpenCADStudio {
                 base_point,
                 entities: entities.clone(),
                 source: model_br,
+                evaluated_from: None,
                 graph: Some(graph),
                 // The file's own objects bring theirs below (#4801).
                 member_fields: Vec::new(),
@@ -702,6 +734,10 @@ impl OpenCADStudio {
             for def in defs.iter().chain(file_def.iter()) {
                 import_block_def_graph(document, def, &records);
             }
+        }
+        if !redefine {
+            let named = defs.iter().map(|def| (def.source, def.name.as_str()));
+            self.adopt_visibility_parameters(i, &doc, named.chain([(model_br, name.as_str())]));
         }
         // The model-space entities' own graphs come along on fresh handles:
         // a dynamic reference keeps the link to its definition, an
@@ -1236,13 +1272,13 @@ impl OpenCADStudio {
         }
         let needs_host = matches!(
             op,
-            XrefPaletteOp::Reload
-                | XrefPaletteOp::Bind
-                | XrefPaletteOp::BindAs(_)
-                | XrefPaletteOp::Pathtype(_)
-        );
+            XrefPaletteOp::Reload | XrefPaletteOp::Bind | XrefPaletteOp::BindAs(_)
+        ) && self
+            .reference_dir(i, |entry| picked.iter().any(|(key, ..)| *key == entry.key))
+            .is_none()
+            || matches!(op, XrefPaletteOp::Pathtype(_)) && self.tabs[i].current_path.is_none();
         let host: Option<std::path::PathBuf> = self.tabs[i].current_path.clone();
-        if needs_host && host.is_none() {
+        if needs_host {
             self.command_line.push_error(
                 crate::t!("XREF  Save the drawing first to resolve relative XREF paths.").as_ref(),
             );
@@ -1429,10 +1465,7 @@ impl OpenCADStudio {
                     .as_ref()
                     .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                     .unwrap_or_else(|| std::path::PathBuf::from("."));
-                let host_dir: std::path::PathBuf = host
-                    .as_ref()
-                    .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                let host_dir = self.bind_dir(i);
                 for (key, name, _, is_nested) in &picked {
                     if *is_nested {
                         self.command_line.push_error(
@@ -1507,6 +1540,42 @@ impl OpenCADStudio {
             self.discard_last_undo_entry(i);
         }
         self.refresh_xref_manager();
+    }
+
+    /// The folder that the paths of the references `used` picks start from:
+    /// that of the drawing. An unsaved drawing has none, so `None` when one of
+    /// them stores a relative path; full paths need no folder.
+    pub(crate) fn reference_dir(
+        &self,
+        i: usize,
+        used: impl Fn(&crate::io::xref_model::ReferenceEntry) -> bool,
+    ) -> Option<std::path::PathBuf> {
+        let tab = &self.tabs[i];
+        if let Some(path) = &tab.current_path {
+            return path.parent().map(std::path::Path::to_path_buf);
+        }
+        let here = std::path::PathBuf::from(".");
+        crate::io::xref::collect_entries_with_prev(
+            &tab.scene.session.document,
+            &here,
+            tab.xref_unloaded.as_set(),
+            &tab.xref_stat_cache.0,
+        )
+        .iter()
+        .filter(|entry| entry.parent_key.is_none() && used(entry))
+        .all(|entry| crate::io::xref_model::is_full_path(&entry.saved_path))
+        .then_some(here)
+    }
+
+    /// The folder that a bind copies pictures to: that of the drawing, or an
+    /// empty path for an unsaved one. A drawing opened by its bare file name
+    /// is in the current folder.
+    pub(crate) fn bind_dir(&self, i: usize) -> std::path::PathBuf {
+        match self.tabs[i].current_path.as_deref().map(std::path::Path::parent) {
+            None => std::path::PathBuf::new(),
+            Some(Some(dir)) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+            Some(_) => std::path::PathBuf::from("."),
+        }
     }
 
     /// One root per operation keeps session changes atomic. A nested key
@@ -1643,13 +1712,7 @@ impl OpenCADStudio {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn xref_manager_reload_all(&mut self) {
         let i = self.active_tab;
-        let Some(path) = self.tabs[i].current_path.clone() else {
-            self.command_line.push_error(
-                crate::t!("XREF  Save the drawing first to resolve relative XREF paths.").as_ref(),
-            );
-            return;
-        };
-        let Some(base_dir) = path.parent().map(|p| p.to_path_buf()) else {
+        let Some(base_dir) = self.reference_dir(i, |_| true) else {
             self.command_line.push_error(
                 crate::t!("XREF  Save the drawing first to resolve relative XREF paths.").as_ref(),
             );
@@ -1695,6 +1758,27 @@ impl OpenCADStudio {
         }
         self.refresh_xref_manager();
     }
+}
+
+/// The block `name` when `model` holds nothing but one plain reference to it.
+/// A changed dynamic reference shows an anonymous copy; its definition counts.
+fn sole_reference(doc: &document::Document, model: Handle, name: &str) -> Option<Handle> {
+    let named = doc.block_records.get(name)?;
+    let members = crate::scene::block_authoring::members(doc, model);
+    let [reference] = members.as_slice() else {
+        return None;
+    };
+    let Some(AcadEntityType::Insert(insert)) = doc.get_entity(*reference) else {
+        return None;
+    };
+    let plain = insert.rotation == 0.0
+        && [insert.x_scale(), insert.y_scale(), insert.z_scale()] == [1.0; 3]
+        && !insert.is_array()
+        && insert.normal == document::types::Vector3::UNIT_Z;
+    let shown = doc
+        .dynamic_definition_for_insert(*reference)
+        .or_else(|| doc.block_records.get(&insert.block_name).map(|record| record.handle));
+    (plain && shown == Some(named.handle)).then_some(named.handle)
 }
 
 #[cfg(test)]
@@ -2042,6 +2126,48 @@ mod tests {
             None,
             "imported Door (2) has no nested INSERTs"
         );
+    }
+
+    /// #6308: a drawing named after the dynamic block it holds one reference
+    /// to gives that block, states included, again and again.
+    #[test]
+    fn a_drawing_of_one_reference_to_its_own_block_gives_that_block() {
+        let mut source = fresh();
+        let i = source.active_tab;
+        let scene = &mut source.tabs[i].scene;
+        let lines = [1.0, 2.0].map(|x| {
+            EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(x, 0.0, 0.0)))
+        });
+        scene.define_block_from_owned_entities(lines.into(), "bed", glam::DVec3::ZERO).unwrap();
+        let definition = scene.session.document.block_records.get("bed").unwrap().handle;
+        crate::scene::block_visibility::create(&mut scene.session.document, definition, Vector3::ZERO)
+            .unwrap();
+        let insert = document::entities::Insert::new("bed".to_string(), Vector3::new(76.0, 188.0, 0.0));
+        let insert = scene.add_entity(EntityType::Insert(Box::new(insert)));
+        scene.visibility_representation(insert).expect("the reference shows its own copy");
+        let file = scene.session.document.clone();
+
+        let mut app = fresh();
+        let i = app.active_tab;
+        for name in ["bed", "bed (2)"] {
+            assert_eq!(app.import_document_as_block(file.clone(), "bed".into()).unwrap(), name);
+            let doc = &app.tabs[i].scene.session.document;
+            let record = doc.block_records.get(name).unwrap().handle;
+            assert!(crate::scene::block_visibility::parameter(doc, record).is_some(), "{name}");
+            assert_eq!(crate::scene::block_authoring::members(doc, record).len(), 2, "{name}");
+        }
+    }
+
+    /// #6308: a drawing named like a block nested in it comes in, the nested
+    /// block under another name.
+    #[test]
+    fn a_drawing_named_like_its_nested_block_keeps_both() {
+        let mut app = fresh();
+        let doc = nested_foreign_doc(&app);
+        assert_eq!(app.import_document_as_block(doc, "fixture".into()).unwrap(), "fixture");
+        let doc = &app.tabs[app.active_tab].scene.session.document;
+        assert_eq!(nested_insert_target(doc, "fixture"), Some("Fixture (2)".to_string()));
+        assert_eq!(nested_insert_target(doc, "Fixture (2)"), Some("Door".to_string()));
     }
 
     #[test]

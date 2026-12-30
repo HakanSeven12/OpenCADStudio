@@ -351,7 +351,7 @@ impl OpenCADStudio {
         } else if self.tabs[i].scene.session.current_layout == "Model" {
             self.tabs[i].model_ucs_from_header()
         } else {
-            None
+            self.tabs[i].ucs_from_layout()
         };
         let same_basis =
             |a: Option<&document::tables::Ucs>, b: Option<&document::tables::Ucs>| match (a, b) {
@@ -361,13 +361,16 @@ impl OpenCADStudio {
                         && a.x_axis == b.x_axis
                         && a.y_axis == b.y_axis
                         && a.handle == b.handle
-                        && a.name.eq_ignore_ascii_case(&b.name)
+                        // An unnamed UCS has a stand-in name, another one
+                        // when read back from a sheet or a viewport.
+                        && (a.handle.is_null() || a.name.eq_ignore_ascii_case(&b.name))
                 }
                 _ => false,
             };
         let changed = !same_basis(self.tabs[i].active_ucs.as_ref(), persisted.as_ref());
         if changed {
             self.push_undo_snapshot(i, label);
+            self.tabs[i].remember_ucs(persisted);
             self.tabs[i].persist_active_ucs();
             self.tabs[i].dirty = true;
         }

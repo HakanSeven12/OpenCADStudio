@@ -1,10 +1,10 @@
 //! What the clipped blocks a picture is in leave of it. Their outlines are closed
 //! rings on the ground plane that cut straight down, as they cut the lines and
 //! the fills of the block. Those of a block that stands upright or on a slope cut
-//! the way they look.
+//! the way they look, and so do those with a front or a back plane.
 
 use super::image_model::{ImageModel, ImageQuadVertex};
-use crate::scene::pick::xclip::{box_lies_inside, Clip};
+use crate::scene::pick::xclip::{box_lies_inside, keep_within, Clip};
 use crate::scene::{split_f64, split_sum};
 use glam::{DVec2, DVec3};
 
@@ -17,18 +17,22 @@ impl ImageModel {
     /// does not, so the copies of its block still share what they draw. That of
     /// a block that stands upright is a line from above, with nothing inside: it
     /// would take the whole picture away, so the picture keeps it all.
-    pub(in crate::scene) fn cuts_among(&self, clips: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
-        let corners = [0, 1, 2, 3].map(|k| self.corner(k).truncate());
-        let low = corners.into_iter().fold(DVec2::MAX, DVec2::min).to_array();
-        let high = corners.into_iter().fold(DVec2::MIN, DVec2::max).to_array();
-        let cuts = |ring: &&Vec<[f64; 2]>| has_width(ring) && !box_lies_inside(low, high, ring);
-        clips.iter().filter(cuts).cloned().collect()
+    pub(in crate::scene) fn cuts_among(&self, clips: &[Clip]) -> Vec<Vec<[f64; 2]>> {
+        let corners = [0, 1, 2, 3].map(|k| self.corner(k));
+        let flat = || corners.into_iter().map(DVec3::truncate);
+        let low = flat().fold(DVec2::MAX, DVec2::min).to_array();
+        let high = flat().fold(DVec2::MIN, DVec2::max).to_array();
+        let cuts = |ring: &Vec<[f64; 2]>| has_width(ring) && !box_lies_inside(low, high, ring);
+        let outlines = clips.iter().map(|clip| clip.holding(corners).outline().to_vec());
+        outlines.filter(cuts).collect()
     }
 
-    /// Those of `clips`, which do not look straight down, that cut this picture.
+    /// Those of `clips`, which do not look straight down or have a depth, that cut this
+    /// picture.
     pub(in crate::scene) fn turned_cuts_among(&self, clips: &[Clip]) -> Vec<Clip> {
         let corners = [0, 1, 2, 3].map(|k| self.corner(k));
-        clips.iter().filter(|clip| !clip.holds(corners)).cloned().collect()
+        let clips = clips.iter().map(|clip| clip.holding(corners));
+        clips.filter(|clip| !clip.holds(corners)).map(|clip| clip.into_owned()).collect()
     }
 
     /// Whether a clipped block it is in cuts it.
@@ -43,7 +47,7 @@ impl ImageModel {
             shown = inside_outline(&shown, outline, DVec3::truncate);
         }
         for clip in &self.turned_cuts {
-            shown = inside_outline(&shown, clip.outline(), |at| clip.place(at).truncate());
+            shown = inside_clip(&shown, clip);
         }
         shown
     }
@@ -71,7 +75,7 @@ impl ImageModel {
 
     /// Takes away what `clip` does not let show; `false` when that is all of it.
     pub(in crate::scene) fn cut_by_clip(&mut self, clip: &Clip) -> bool {
-        self.verts = inside_outline(&self.verts, clip.outline(), |at| clip.place(at).truncate());
+        self.verts = inside_clip(&self.verts, clip);
         !self.verts.is_empty()
     }
 }
@@ -90,6 +94,22 @@ fn has_width(ring: &[[f64; 2]]) -> bool {
         let least = along.length_squared() * 1e-6;
         offsets().any(|offset| along.perp_dot(offset).abs() > least)
     })
+}
+
+/// The part of `triangles` that `clip` lets show.
+fn inside_clip(triangles: &[ImageQuadVertex], clip: &Clip) -> Vec<ImageQuadVertex> {
+    let mut shown = inside_outline(triangles, clip.outline(), |at| clip.place(at).truncate());
+    for wall in clip.depth() {
+        let mut within = Vec::with_capacity(shown.len());
+        for triangle in shown.chunks_exact(3) {
+            let depth = |vertex: &ImageQuadVertex| {
+                wall.depth(split_sum(vertex.pos, vertex.pos_low).into())
+            };
+            push_fan(&keep_side(triangle, depth), &mut within);
+        }
+        shown = within;
+    }
+    shown
 }
 
 /// The part of `triangles` inside `outline`, among whose points `seen` puts those of
@@ -145,21 +165,7 @@ pub(in crate::scene) fn keep_side(
     polygon: &[ImageQuadVertex],
     side: impl Fn(&ImageQuadVertex) -> f64,
 ) -> Vec<ImageQuadVertex> {
-    let mut kept = Vec::with_capacity(polygon.len() + 1);
-    let Some(mut from) = polygon.last() else {
-        return kept;
-    };
-    for to in polygon {
-        let (start, end) = (side(from), side(to));
-        if (start >= 0.0) != (end >= 0.0) {
-            kept.push(between(from, to, start / (start - end)));
-        }
-        if end >= 0.0 {
-            kept.push(*to);
-        }
-        from = to;
-    }
-    kept
+    keep_within(polygon, side, between)
 }
 
 /// The point of an edge at the share `t` of its way. In double precision: far
@@ -229,7 +235,7 @@ mod tests {
     fn outlines_cut_a_picture_and_leave_its_pixels_in_place() {
         let mut model = picture();
         let half = ring(&[[-9.0, -9.0], [90.0, -9.0], [90.0, 50.0], [-9.0, 50.0]]);
-        model.cuts = model.cuts_among(&[with_a_part_cut_out(), half]);
+        model.cuts = model.cuts_among(&[with_a_part_cut_out(), half].map(|ring| Clip::on_plan(&ring)));
         assert_eq!(model.cuts.len(), 2);
         let shown = model.shown_triangles();
         let place = |vertex: &ImageQuadVertex| {
@@ -264,11 +270,11 @@ mod tests {
         let model = picture();
         let upright = ring(&[[5.0, 2.0], [15.0, 7.0], [15.0, 7.0], [5.0, 2.0]]);
         let around = square(-5.0, 105.0);
-        assert!(model.cuts_among(&[upright, around]).is_empty());
+        assert!(model.cuts_among(&[upright, around].map(|ring| Clip::on_plan(&ring))).is_empty());
         let beside = square(200.0, 300.0);
         let bow_tie = ring(&[[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]]);
         let cuts = [square(5.0, 95.0), with_a_part_cut_out(), beside, bow_tie];
-        assert_eq!(model.cuts_among(&cuts), cuts);
+        assert_eq!(model.cuts_among(&cuts.each_ref().map(|ring| Clip::on_plan(ring))), cuts);
     }
 
     /// The boundary of a block that stands upright cuts the way it looks, and every
@@ -315,6 +321,45 @@ mod tests {
             let pixel = DVec2::new(at.x / 100.0, 1.0 - at.y / 100.0);
             let found = DVec2::from(vertex.uv.map(f64::from));
             assert!(found.abs_diff_eq(pixel, 1e-6), "{vertex:?} at {pixel:?}");
+        }
+    }
+
+    /// A front and a back plane cut a picture that stands upright, and take away one that
+    /// lies outside them.
+    #[test]
+    fn the_depth_of_a_clip_cuts_a_picture() {
+        use document::types::{Transform, Vector2};
+        let clip = |front: f64, back: f64| {
+            let mut filter = document::objects::SpatialFilter::new();
+            filter.boundary_points =
+                vec![Vector2::new(E - 5.0, N - 5.0), Vector2::new(E + 105.0, N + 105.0)];
+            (filter.front_clip, filter.back_clip) = (Some(front), Some(back));
+            Clip::of(&filter, &Transform::identity())
+        };
+        let mut model = picture();
+        // It lies on the ground, within the depth and past it.
+        assert!(model.turned_cuts_among(&[clip(1.0, -1.0)]).is_empty());
+        assert!(!model.clone().cut_by_clip(&clip(-1.0, -2.0)));
+        for (high, low) in model.corners.iter_mut().zip(&mut model.corners_low) {
+            let [x, y, _] = split_sum(*high, *low);
+            (*high, *low) = split_f64([x, N, y - N]);
+        }
+        for vertex in &mut model.verts {
+            let [x, y, _] = split_sum(vertex.pos, vertex.pos_low);
+            (vertex.pos, vertex.pos_low) = split_f64([x, N, y - N]);
+        }
+        model.turned_cuts = model.turned_cuts_among(&[clip(70.0, 20.0)]);
+        let heights: Vec<f64> = model
+            .shown_triangles()
+            .iter()
+            .map(|vertex| split_sum(vertex.pos, vertex.pos_low)[2])
+            .collect();
+        let low = heights.iter().copied().fold(f64::MAX, f64::min);
+        let high = heights.iter().copied().fold(f64::MIN, f64::max);
+        assert!((low - 20.0).abs() < 1e-6 && (high - 70.0).abs() < 1e-6, "{low} to {high}");
+        for vertex in model.shown_triangles() {
+            let height = split_sum(vertex.pos, vertex.pos_low)[2];
+            assert!((f64::from(vertex.uv[1]) - (1.0 - height / 100.0)).abs() < 1e-6, "{vertex:?}");
         }
     }
 

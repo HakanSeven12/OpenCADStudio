@@ -136,9 +136,8 @@ impl AreaCommand {
                 Some(Self::point_measurement(&points, polyline.is_closed()))
             }
             EntityType::Polyline3D(polyline) => {
-                let points = polyline
-                    .vertices
-                    .iter()
+                let points = crate::entities::polyline::drawn_vertices3d(polyline)
+                    .into_iter()
                     .map(|vertex| {
                         DVec3::new(vertex.position.x, vertex.position.y, vertex.position.z)
                     })

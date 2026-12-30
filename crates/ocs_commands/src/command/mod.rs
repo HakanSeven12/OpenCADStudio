@@ -1429,6 +1429,9 @@ pub struct SelectThenKeywordCommand {
     pending: Option<(&'static str, &'static str)>,
     /// Short keys standing for a keyword, as in [`KeywordCommand`].
     aliases: &'static [(&'static str, &'static str)],
+    /// The verbs and values gathered so far, when the command asks for the
+    /// next verb until Enter; `None` = it is over after one.
+    gathered: Option<Vec<String>>,
 }
 
 impl SelectThenKeywordCommand {
@@ -1446,6 +1449,7 @@ impl SelectThenKeywordCommand {
             selected: Vec::new(),
             pending: None,
             aliases: &[],
+            gathered: None,
         }
     }
 
@@ -1453,6 +1457,23 @@ impl SelectThenKeywordCommand {
     pub fn with_aliases(mut self, aliases: &'static [(&'static str, &'static str)]) -> Self {
         self.aliases = aliases;
         self
+    }
+
+    /// Ask for the next verb until Enter, then dispatch them all at once as
+    /// `<name> ["VERB","value",…]`. Every verb must take a value.
+    pub fn asking_until_enter(mut self) -> Self {
+        self.gathered = Some(Vec::new());
+        self
+    }
+
+    /// Run `line` on the set this command asked for, or on what was selected
+    /// before it.
+    fn run_line(&mut self, line: String) -> CmdResult {
+        if self.selected.is_empty() {
+            CmdResult::Dispatch(line)
+        } else {
+            CmdResult::Relaunch(line, std::mem::take(&mut self.selected))
+        }
     }
 }
 
@@ -1497,7 +1518,13 @@ impl CadCommand for SelectThenKeywordCommand {
             self.gathering = false;
             return CmdResult::NeedPoint;
         }
-        CmdResult::Cancel
+        match self.gathered.take() {
+            Some(words) if !words.is_empty() => {
+                let list = serde_json::to_string(&words).unwrap_or_default();
+                self.run_line(format!("{} {list}", self.name))
+            }
+            _ => CmdResult::Cancel,
+        }
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -1507,14 +1534,12 @@ impl CadCommand for SelectThenKeywordCommand {
         }
         match self.pending {
             Some((keyword, _)) => {
-                if self.selected.is_empty() {
-                    Some(CmdResult::Dispatch(format!("{} {keyword} {t}", self.name)))
-                } else {
-                    Some(CmdResult::Relaunch(
-                        format!("{} {keyword} {t}", self.name),
-                        std::mem::take(&mut self.selected),
-                    ))
+                if let Some(words) = &mut self.gathered {
+                    words.extend([keyword.to_string(), t.to_string()]);
+                    self.pending = None;
+                    return Some(CmdResult::NeedPoint);
                 }
+                Some(self.run_line(format!("{} {keyword} {t}", self.name)))
             }
             None => {
                 let t = self
@@ -1535,14 +1560,8 @@ impl CadCommand for SelectThenKeywordCommand {
                         Some(CmdResult::NeedPoint)
                     }
                     None => {
-                        if self.selected.is_empty() {
-                            Some(CmdResult::Dispatch(format!("{} {keyword}", self.name)))
-                        } else {
-                            Some(CmdResult::Relaunch(
-                                format!("{} {keyword}", self.name),
-                                std::mem::take(&mut self.selected),
-                            ))
-                        }
+                        let line = format!("{} {keyword}", self.name);
+                        Some(self.run_line(line))
                     }
                 }
             }
@@ -3105,6 +3124,12 @@ pub trait PointStepDetails {
 /// A command without it answers `None` from [`CadCommand::selection_gathering`].
 pub trait SelectionGathering {
     fn is_selection_gathering(&self) -> bool {
+        false
+    }
+    /// The set grows with every pick and Enter ends it: `on_selection_complete`
+    /// is called once, at Enter, with everything selected by then. Without
+    /// this it is called after every pick, and the command keeps the set.
+    fn gathers_until_enter(&self) -> bool {
         false
     }
     /// Called after a selection action completes while `is_selection_gathering` is true.

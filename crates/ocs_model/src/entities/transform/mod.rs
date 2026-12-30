@@ -7,10 +7,12 @@ use glam::DVec3;
 
 mod apply;
 pub use apply::*;
+mod letters;
 mod orient;
 pub use orient::*;
 mod place;
 pub use place::*;
+mod solids;
 pub mod stretch_area;
 pub use stretch_area::*;
 pub mod stretch_plan;

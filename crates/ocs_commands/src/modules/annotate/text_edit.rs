@@ -359,6 +359,20 @@ pub fn justified(entity: &EntityType, doc: &Document, j: Justify) -> Option<Enti
         EntityType::Text(t) => {
             let z = t.insertion_point.z;
             let (h, v) = j.to_text();
+            // What its two points made of an Align or Fit text becomes its own.
+            if let TextFrame::Line(placed) = &frame {
+                let line = crate::entities::text::text_line(t);
+                if line.has_two_points() {
+                    let style = crate::entities::text_support::resolve_text_style(&t.style, doc);
+                    let rotation = line.direction(&style);
+                    t.rotation = rotation;
+                    // Align fits the letters by their height, Fit by their width.
+                    match current_justification(entity) {
+                        Some(Justify::Align) => t.height = f64::from(placed.height),
+                        _ => t.width_factor = f64::from(placed.width_factor.abs()),
+                    }
+                }
+            }
             t.horizontal_alignment = h;
             t.vertical_alignment = v;
             t.insertion_point = v3(frame.anchor(Justify::Left), z);
@@ -1478,6 +1492,38 @@ mod paragraph_tests {
                     let off = (a[0] - b[0]).hypot(a[1] - b[1]);
                     assert!(off < 1e-4, "{value} {j:?}: {a:?} went to {b:?}");
                 }
+            }
+        }
+    }
+
+    /// An Align or Fit text takes the direction, height and width its two points
+    /// gave it along when it is justified another way.
+    #[test]
+    fn a_fitted_text_stays_as_it_is_drawn_when_it_is_justified() {
+        let document = Document::new();
+        let look = |entity: &EntityType| match TextFrame::of(entity, &document).unwrap() {
+            TextFrame::Line(line) => {
+                let corner = line.anchor([2, 3]);
+                [line.origin[0], line.origin[1], corner[0], corner[1]]
+            }
+            _ => unreachable!(),
+        };
+        for justification in [Justify::Align, Justify::Fit] {
+            let mut t = document::entities::Text::with_value("AB", Vector3::new(5.0, 7.0, 0.0));
+            t.height = 2.0;
+            t.rotation = 0.7;
+            (t.horizontal_alignment, t.vertical_alignment) = justification.to_text();
+            t.alignment_point = Some(Vector3::new(5.0, 27.0, 0.0));
+            let text = EntityType::Text(Box::new(t));
+            for j in [Justify::Left, Justify::TR, Justify::MC] {
+                let after = justified(&text, &document, j).unwrap();
+                for (a, b) in look(&text).iter().zip(look(&after)) {
+                    assert!((a - b).abs() < 1e-3, "{justification:?} {j:?}: {a} became {b}");
+                }
+                let EntityType::Text(after) = after else {
+                    unreachable!()
+                };
+                assert!((after.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
             }
         }
     }

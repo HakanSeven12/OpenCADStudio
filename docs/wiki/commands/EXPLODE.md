@@ -18,6 +18,7 @@ ribbon: Home tab › Modify panel
 | Dimension | Lines, arrowheads and text |
 | Leader and multileader | Their lines, arrowheads and text |
 | Multiline text | One single-line text for each line; a change of colour, height or font inside a line starts another |
+| Table | Its grid lines, one multiline text for each cell with text, and the cell backgrounds |
 | Region | Lines, arcs, circles, ellipses and splines |
 | Hatch (pattern) | The lines of its pattern, clipped to the boundary |
 | Center mark | Separate lines |

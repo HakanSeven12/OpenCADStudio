@@ -609,7 +609,9 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
     // width is a plain line at the pen weight.
     if wire.world_width > 0.0 && !wire.taper_widths.is_empty() {
         let place = |p: glam::DVec2| context.place(p.x, p.y);
-        for piece in crate::output::plot::taper_pieces(wire, view_h) {
+        let dot = linetype_dot_mm(true, wire.line_weight_px * PX_TO_MM as f32);
+        let window = context.window;
+        for piece in crate::output::plot::taper_pieces(wire, view_h, scale as f32, dot, window) {
             match piece {
                 crate::output::plot::TaperPiece::Quad(quad) => {
                     fill_polygon(stream, color, &quad.map(place), context.bounds);
@@ -741,6 +743,9 @@ fn emit_wire_fills(stream: &mut Stream, wire: &WireModel, context: &Context) {
         .is_some_and(|adapt| adapt.canvas_color)
     {
         [r, g, b] = [1.0, 1.0, 1.0];
+    } else if wire.fill_is_3d {
+        // A face of a shaded view keeps the tones of its light.
+        [r, g, b] = plotted_color([r, g, b], a, 1.0, context.options);
     } else {
         let mut screening = 1.0;
         let mut color_overridden = false;
@@ -1014,11 +1019,7 @@ fn emit_image(stream: &mut Stream, plot: &PlotImage, context: &Context) -> Resul
     {
         return Err("Cannot plot bitmap: invalid coordinates, clip boundary, or opacity.".into());
     }
-    let opacity = if context.options.transparency {
-        image.opacity.clamp(0.0, 1.0) as f64
-    } else {
-        1.0
-    };
+    let opacity = f64::from(plot.plotted_opacity(context.options.transparency));
     if opacity <= 0.0 {
         return Ok(());
     }
@@ -2540,6 +2541,24 @@ mod tests {
         );
     }
 
+    /// A face of a shaded view keeps the tones of its light, whatever a plot style makes of
+    /// the colour of its object.
+    #[test]
+    fn a_plot_style_leaves_the_faces_of_a_shaded_view_alone() {
+        let mut black = PlotStyleTable::identity("black.ctb");
+        black.aci_entries[5].color = Some([0; 3]);
+        for (of_a_view, color) in [(true, [51, 102, 204]), (false, [0; 3])] {
+            let mut face = WireModel::default();
+            face.color = [0.2, 0.4, 0.8, 1.0];
+            face.fill_tris = vec![[5.0, 5.0, 0.0], [25.0, 5.0, 0.0], [5.0, 15.0, 0.0]];
+            (face.aci, face.fill_is_3d) = (5, of_a_view);
+            let mut page = page(wires(vec![face]), 297.0, 210.0);
+            page.plot_style = Some(black.clone());
+            let filled: Vec<_> = read(&page).paths.iter().filter_map(|path| path.fill).collect();
+            assert_eq!(filled, [color]);
+        }
+    }
+
     #[test]
     fn a_solid_hatch_reads_back_as_its_area() {
         let content = PlotContent {
@@ -3101,6 +3120,11 @@ mod tests {
         // Without plotted transparency the image is as solid as its pixels.
         let opaque = stream_images(&page(pictures(vec![faded]), 297.0, 210.0));
         assert_eq!(opaque[0].pixels[3], 255);
+        // Its fade shows either way.
+        let mut faded = picture(&[RED; 4], 2, QUAD);
+        faded.raster_fade = 50;
+        let pale = stream_images(&page(pictures(vec![faded]), 297.0, 210.0));
+        assert!((127..=128).contains(&pale[0].pixels[3]), "{}", pale[0].pixels[3]);
 
         // Pixels that are all clear draw nothing; with the image's alpha
         // off they are as solid as their colour.

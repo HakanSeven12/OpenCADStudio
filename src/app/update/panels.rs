@@ -213,6 +213,11 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            PanelsMsg::ViewCubeFollowsUcs(on) => {
+                self.set_viewcube_follows_ucs(on);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             PanelsMsg::ShowUcsIconChanged(show) => {
                 self.prefs.show_ucs_icon = show;
                 self.ribbon.set_ucs_icon(show);

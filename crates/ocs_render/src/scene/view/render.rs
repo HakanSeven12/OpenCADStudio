@@ -130,6 +130,9 @@ impl Default for ViewportLightingSettings {
 pub(in crate::scene) const DEFAULT_LIGHTS: [(glam::Vec3, f32); 2] =
     [(glam::Vec3::new(0.5, 0.8, 0.6), 0.55), (glam::Vec3::new(-0.7, 0.3, 0.4), 0.4)];
 pub(in crate::scene) const DEFAULT_AMBIENT: f32 = 0.3;
+/// What the screen leaves of the colour of a 3D face in a shaded view, so that its edges
+/// show on it (`face3d.wgsl`).
+pub(in crate::scene) const FACE3D_SHADE: f32 = 0.45;
 
 // ── GPU primitive ─────────────────────────────────────────────────────────
 
@@ -6854,7 +6857,7 @@ impl Scene {
                     wires.push(stub);
                     continue;
                 }
-                let (edges, _) = set.geometry_edges();
+                let (edges, _) = set.outline_edges();
                 if edges.len() < 2 {
                     continue;
                 }
@@ -8376,7 +8379,7 @@ impl Scene {
             live_map: show_interaction.then(|| self.map_in_view(inst, &uniforms)).flatten(),
             uniforms,
             view_dir: (inst.camera.rotation * glam::Vec3::NEG_Z).normalize_or(glam::Vec3::NEG_Z),
-            cam_rotation: inst.camera.view_rotation_mat() * self.viewcube_ucs_mat(),
+            cam_rotation: inst.camera.view_rotation_mat() * self.cube_mat(),
             compass_rotation: inst.camera.view_rotation_mat(),
             // Only the active viewport gets the hovered-region highlight.
             hover_region: if inst.active { hover_region } else { None },
@@ -8467,7 +8470,7 @@ impl Scene {
         cursor: mouse::Cursor,
     ) {
         let pos = cursor.position_in(bounds);
-        let cam_rotation = self.view_state.camera.borrow().view_rotation_mat() * self.viewcube_ucs_mat();
+        let cam_rotation = self.view_state.camera.borrow().view_rotation_mat() * self.cube_mat();
         if let Some(p) = pos {
             let tile = self.active_model_tile_bounds(bounds.width, bounds.height);
             state.hover_region = hover_id(
@@ -9337,7 +9340,7 @@ impl OutlineDetail {
         set: &crate::scene::model::mesh_model::MeshLodSet,
         step: Option<i32>,
     ) -> Arc<Vec<[f64; 3]>> {
-        let (edges, edges_low) = set.geometry_edges();
+        let (edges, edges_low) = set.outline_edges();
         let key = (edges.as_ptr() as usize, step);
         if let Some(found) = self.edges.get(&key) {
             return Arc::clone(found);
@@ -9379,7 +9382,7 @@ fn moved_edge_outline(
 ) -> Option<WireModel> {
     let source = set.instance_source.as_ref()?;
     let (delta, linear) = placement(set.instance_transform.as_ref()?)?;
-    if source.edge_verts.len() < 2 {
+    if set.outline_edges().0.len() < 2 {
         return None;
     }
     let prototype = prototypes
@@ -9781,15 +9784,15 @@ impl Scene {
             if let Some(view) = visible.filter(|_| interactive && inst.active && !cached.motion.started()) {
                 if styled {
                     let (wires, slots) = styled_source();
-                    cached.motion.prepare(view, wires, slots);
+                    cached.motion.prepare(view, wires, slots, false);
                 } else if let Some(order) = &cached.order {
                     if order.source.as_ptr() == Arc::as_ptr(all_wires) {
-                        cached.motion.prepare(view, all_wires, &order.slots);
+                        cached.motion.prepare(view, all_wires, &order.slots, inst.tile_idx.is_some());
                     } else {
                         // A regenerated view set may have the same content
                         // id. Never index a new allocation with old slots.
                         let slots = Arc::new(self.overlay_order(all_wires, included));
-                        cached.motion.prepare(view, all_wires, &slots);
+                        cached.motion.prepare(view, all_wires, &slots, inst.tile_idx.is_some());
                     }
                 }
             }
@@ -10015,6 +10018,8 @@ fn a_window_reuses_unchanged_chunks_without_shifting_their_wire_order() {
     let (_, sheet) = order.visible(&wires, OverlayWindow::for_view(&view));
     assert_eq!(sheet.len(), 1);
     assert_eq!(near.len() + 1, far.len());
+    // The widened window is one element over a power of two.
+    assert_eq!(far.capacity(), far.len());
     assert_eq!(parts.len(), 8);
     assert_ne!(parts[0].key, widened[0].key);
     assert_eq!(parts[1].key, widened[1].key);
@@ -10365,7 +10370,7 @@ impl OverlayOrder {
         let mut test = OverlayIndex::test(self.index.get().and_then(Option::as_ref), wires, window);
         let mut visible = |&slot: &usize| {
             if test(slot) {
-                return Some(wires[slot].clone());
+                return Some(slot);
             }
             if let Some(slots) = omitted {
                 if slots.len() < 4096 {
@@ -10376,8 +10381,23 @@ impl OverlayOrder {
             }
             None
         };
+        // Growing a large vector of WireModels can retain close to twice
+        // the size of the visible set. Count in compact source slots first
+        // for bounded, interactive-size orders, then clone each wire once.
+        let compact = window.is_some() && plan_motion::eligible(self)
+            && self.bytes() <= 8 << 20 && !Scene::low_memory_viewing();
+        let mut slots = Vec::new();
         let mut ordered = Vec::new();
-        let mut parts = Vec::new();
+        let mut append = |members: &[usize]| {
+            let hits = members.iter().filter_map(&mut visible);
+            if compact {
+                slots.extend(hits);
+                slots.len()
+            } else {
+                ordered.extend(hits.map(|i| wires[i].clone()));
+                ordered.len()
+            }
+        };
         // Divide in source order, before culling. Entering or leaving a
         // narrow strip must not invalidate an entire large layer's upload.
         // Unchanged slices are found by their usual content hash, so they
@@ -10389,20 +10409,24 @@ impl OverlayOrder {
         } else {
             usize::MAX
         };
+        let mut ranges = Vec::new();
+        let mut start = 0;
         for members in self.shared.iter().flat_map(|group| group.chunks(chunk)) {
-            let start = ordered.len();
-            ordered.extend(members.iter().filter_map(&mut visible));
-            if ordered.len() == start {
-                continue;
+            let end = append(members);
+            if end > start {
+                ranges.push(start..end);
+                start = end;
             }
-            let mut hasher = rustc_hash::FxHasher::default();
-            hash_overlay_part(&ordered[start..], &mut hasher);
-            parts.push(OverlayPart {
-                key: std::hash::Hasher::finish(&hasher) | 1,
-                range: start..ordered.len(),
-            });
         }
-        ordered.extend(self.own.iter().filter_map(visible));
+        append(&self.own);
+        if compact {
+            ordered = slots.into_iter().map(|i| wires[i].clone()).collect();
+        }
+        let parts = ranges.into_iter().map(|range| {
+            let mut hasher = rustc_hash::FxHasher::default();
+            hash_overlay_part(&ordered[range.clone()], &mut hasher);
+            OverlayPart { key: std::hash::Hasher::finish(&hasher) | 1, range }
+        }).collect();
         (ordered, parts)
     }
 }

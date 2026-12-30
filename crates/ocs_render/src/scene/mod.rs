@@ -5631,6 +5631,9 @@ pub struct RenderCaches {
     /// the shared graph result.
     /// Block references' fills by interaction space, newest last (as above).
     insert_hatch_cache: RefCell<Vec<(u64, u64, Arc<HashMap<Handle, Vec<HatchModel>>>)>>,
+    // Independent of the active view. A negative result records the size
+    // limit so that another viewport does not retry the same allocation.
+    hatch_sources: RefCell<Option<(u64, Option<Arc<render_graph::HatchSources>>)>>,
     /// Sheet "dressing" cache over the unified resident set: the paper sheet
     /// drops its own border wire and appends the printable-area guide.
     /// Per-layout `(geometry_epoch, content gen, wires)` — the base is
@@ -5876,6 +5879,7 @@ impl RenderCaches {
             scale_handle_cache: RefCell::new(None),
             ext_dict_cache: RefCell::new(((u64::MAX, 0), HashMap::default())),
             insert_hatch_cache: RefCell::new(Vec::new()),
+            hatch_sources: RefCell::new(None),
             paper_sheet_cache: RefCell::new(HashMap::default()),
             paper_viewport_cache: RefCell::new(HashMap::default()),
             paper_sheet_render_cache: RefCell::new(HashMap::default()),
@@ -12897,6 +12901,24 @@ impl Scene {
         }
     }
 
+    fn hatch_pick_sources(&self) -> Option<Arc<render_graph::HatchSources>> {
+        let document = &self.session.document;
+        if document.entity_count() < 65_536 || Self::low_memory_viewing() {
+            return None;
+        }
+        let mut cache = self.caches.hatch_sources.borrow_mut();
+        let epoch = self.epochs.geometry_epoch;
+        if let Some((stamp, sources)) = cache.as_mut() {
+            if *stamp == epoch || self.view_masks_only_since(*stamp) {
+                *stamp = epoch;
+                return sources.clone();
+            }
+        }
+        let sources = render_graph::HatchSources::build(document).map(Arc::new);
+        *cache = Some((epoch, sources.clone()));
+        sources
+    }
+
     /// Instanced hatch models keyed by their block-backed host handle.
     pub fn insert_hatches_for_click(&self) -> Arc<HashMap<Handle, Vec<HatchModel>>> {
         let interaction_block = self.interaction_block_handle();
@@ -12948,6 +12970,7 @@ impl Scene {
                     let changed: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
                     let fresh = self.collect_insert_hatches(
                         interaction_block,
+                        None,
                         changed
                             .iter()
                             .filter_map(|handle| self.session.document.get_entity(*handle)),
@@ -12973,8 +12996,20 @@ impl Scene {
                 self.epochs.geometry_epoch
             );
         }
-        let arc =
-            Arc::new(self.collect_insert_hatches(interaction_block, self.session.document.entities()));
+        let document = &self.session.document;
+        let arc = Arc::new(if let Some(sources) = self.hatch_pick_sources() {
+            if sources.is_empty() {
+                HashMap::default()
+            } else {
+                self.collect_insert_hatches(
+                    interaction_block,
+                    Some(&sources),
+                    sources.hosts(document, interaction_block),
+                )
+            }
+        } else {
+            self.collect_insert_hatches(interaction_block, None, document.entities())
+        });
         keep_by_space(
             &mut self.caches.insert_hatch_cache.borrow_mut(),
             (self.epochs.geometry_epoch, space_key, Arc::clone(&arc)),
@@ -12987,12 +13022,15 @@ impl Scene {
     fn collect_insert_hatches<'a>(
         &'a self,
         interaction_block: Handle,
+        sources: Option<&render_graph::HatchSources>,
         entities: impl Iterator<Item = &'a EntityType>,
     ) -> HashMap<Handle, Vec<HatchModel>> {
         // No block definition holds a hatch, so no reference places one.
-        if !render_graph::any_block_definition_holds(&self.session.document, |entity| {
-            matches!(entity, EntityType::Hatch(_))
-        }) {
+        if sources.is_none()
+            && !render_graph::any_block_definition_holds(&self.session.document, |entity| {
+                matches!(entity, EntityType::Hatch(_))
+            })
+        {
             return HashMap::default();
         }
         // Skip block subtrees that contain no hatch at all. The presence test
@@ -13020,6 +13058,7 @@ impl Scene {
         )
         .with_visibility_reveal(&visibility_reveal)
         .with_revealed(Some(&self.session.visibility.revealed))
+        .for_hatch_picking(sources)
         // The cache is keyed on `interaction_space_key`, already walk-folded,
         // so this build always serves the walked interaction space.
         .with_layer_walk(self.interaction_layer_walk())

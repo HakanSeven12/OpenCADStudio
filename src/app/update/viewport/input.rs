@@ -749,15 +749,20 @@ impl OpenCADStudio {
         );
         let candidate_ms = candidate_started.elapsed().as_secs_f64() * 1000.0;
         let candidate_count = hover_candidates.len();
-        let handles_started = Instant::now();
-        let candidate_handles = self.tabs[i]
-            .scene
-            .interaction_candidate_handles(&hover_candidates);
-        let handles_ms = handles_started.elapsed().as_secs_f64() * 1000.0;
+        // A wire hit resolves the usual rollover on its own. Asking for
+        // handles first would also build the fill index of a newly entered
+        // space, walking the drawing's block references in the middle of
+        // navigation. Cycling still needs every overlapping object.
+        let mut handles_ms = 0.0;
+        let mut query_handles = |app: &Self| {
+            let started = Instant::now();
+            let handles = app.tabs[i].scene.interaction_candidate_handles(&hover_candidates);
+            handles_ms = started.elapsed().as_secs_f64() * 1000.0;
+            handles
+        };
         // Mirror the click-selection pick order so the rollover
         // highlights every selectable object: wire → hatch →
         // block-internal hatch → shaded 3D solid body.
-        let wire_started = Instant::now();
         // A pathological draw (tens of thousands of segments inside the pick
         // aperture) would still cost more than a hover highlight is worth;
         // skip the wire test rather than stall the UI thread (#3339). Click
@@ -777,7 +782,15 @@ impl OpenCADStudio {
         // Ctrl let go over the parts it showed: Tab goes on stepping through
         // them there.
         let parts_hold = !self.keys.ctrl_down && cursor.is_some_and(|cursor| self.cycle_parts_hold(i, cursor));
-        if held.is_none() && !parts_hold {
+        let gather_hits = held.is_none() && !parts_hold;
+        let queried_for_cycle = gather_hits && can_cycle;
+        let mut candidate_handles = if queried_for_cycle {
+            query_handles(self)
+        } else {
+            None
+        };
+        let wire_started = Instant::now();
+        if gather_hits {
             let context = crate::command::PointPickContext {
                 view: view_rot,
                 eye,
@@ -842,6 +855,11 @@ impl OpenCADStudio {
         let mut insert_ms = 0.0;
         let mut solid_ms = 0.0;
         if hovered.is_none() {
+            // None can also be the result of a query (unindexed wires).
+            // Preserve that fallback without issuing the query a second time.
+            if !queried_for_cycle {
+                candidate_handles = query_handles(self);
+            }
             let started = Instant::now();
             hovered = scene::pick::hit_test::click_hit_hatch(
                 p,

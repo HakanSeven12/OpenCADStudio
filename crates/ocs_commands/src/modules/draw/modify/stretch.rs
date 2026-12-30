@@ -160,8 +160,9 @@ pub fn stretch_entity_with_predicate(
                 .iter()
                 .map(|v| [v.location.x, v.location.y])
                 .collect();
+            let height = p.elevation;
             for v in &mut p.vertices {
-                if in_area(DVec3::new(v.location.x, v.location.y, v.location.z)) {
+                if in_area(DVec3::new(v.location.x, v.location.y, height)) {
                     v.location.x += dx;
                     v.location.y += dy;
                     stretched = true;
@@ -1378,8 +1379,10 @@ impl crate::command::SelectionOptions for StretchCommand {
 }
 
 impl crate::command::PointStepDetails for StretchCommand {
+    /// The points that select are the bare cursor: object snap would pull
+    /// them onto the objects being selected (#6291).
     fn wants_raw_point(&self) -> bool {
-        matches!(&self.step, Step::Mode(mode) if mode.is_path())
+        crate::command::DragSelection::selects_by_window(self)
     }
     fn picks_base_point(&self) -> bool {
         matches!(self.step, Step::Base)

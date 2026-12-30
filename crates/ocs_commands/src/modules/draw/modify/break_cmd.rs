@@ -191,14 +191,18 @@ fn break_line(line: &LineEnt, p1: DVec3, p2: DVec3, up: DVec3) -> Vec<EntityType
 }
 
 /// The place on the chain nearest to `point`: segment index plus fraction. A
-/// point beside the chain is measured looking along `up`, as on a line.
+/// point beside the chain is measured looking along `up`, as on a line, and by
+/// its height on a segment that runs along `up`.
 fn nearest_on_chain(chain: &[DVec3], point: DVec3, up: DVec3) -> f64 {
     let nearest = |flat: bool| {
         let seen = |v: DVec3| if flat { v.reject_from(up) } else { v };
         let mut best = (f64::INFINITY, 0.0);
         for (index, pair) in chain.windows(2).enumerate() {
-            let along = seen(pair[1] - pair[0]);
-            let to = seen(point - pair[0]);
+            let mut along = seen(pair[1] - pair[0]);
+            let mut to = seen(point - pair[0]);
+            if along.length_squared() <= 1e-18 * (pair[1] - pair[0]).length_squared() {
+                (along, to) = (pair[1] - pair[0], point - pair[0]);
+            }
             let length2 = along.length_squared();
             let t = if length2 > 0.0 {
                 (to.dot(along) / length2).clamp(0.0, 1.0)
@@ -845,6 +849,19 @@ mod tests {
             vec![
                 ("line", [0.0; 3], [0.0, 0.0, 4.0]),
                 ("line", [0.0, 0.0, 6.0], [0.0, 0.0, 10.0]),
+            ]
+        );
+        // So does it on an upright polyline.
+        let top = Vector3::new(0.0, 0.0, 10.0);
+        let upright = EntityType::Polyline3D(Box::new(
+            document::entities::Polyline3D::from_points(vec![low, top]),
+        ));
+        let cut = break_entity(&upright, DVec3::new(0.1, 0.0, 4.0), DVec3::Z * 6.0, DVec3::Z);
+        assert_eq!(
+            ends(cut),
+            vec![
+                ("polyline", [0.0; 3], [0.0, 0.0, 4.0]),
+                ("polyline", [0.0, 0.0, 6.0], [0.0, 0.0, 10.0]),
             ]
         );
     }

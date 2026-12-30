@@ -2235,7 +2235,6 @@ fn trim_line_to_point(line: &LineEnt, isect: [f64; 2], click: [f64; 2]) -> Optio
 
 // ── Chamfer ────────────────────────────────────────────────────────────────
 
-/// The picked object cannot be used: says so and asks again.
 /// The plane of the first picked curve that lies on a side plane, and the
 /// picked objects laid flat in it, if they all lie there.
 fn side_plane_of(
@@ -2253,6 +2252,7 @@ fn side_plane_of(
     Some((frame, laid_flat(&frame, &picked)))
 }
 
+/// The picked object cannot be used: says so and asks again.
 fn not_filleted() -> CmdResult {
     CmdResult::ReportError(
         t!("Select a line, an arc, a circle, a curve or a 2D polyline.").into_owned(),

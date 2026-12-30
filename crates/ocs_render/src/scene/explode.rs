@@ -2779,8 +2779,6 @@ mod tests {
         assert_eq!((text.alignment_point, text.insertion_point), (Some(at), at));
     }
 
-    /// A pattern hatch explodes into its pattern lines on the hatch plane,
-    /// inside the boundary; a solid fill does not explode.
     /// A table comes apart into what it draws: its grid and its texts, turned and
     /// placed with it, with or without a picture block.
     #[test]
@@ -2837,6 +2835,8 @@ mod tests {
         check(&doc, "from its picture");
     }
 
+    /// A pattern hatch explodes into its pattern lines on the hatch plane,
+    /// inside the boundary; a solid fill does not explode.
     #[test]
     fn pattern_hatch_explodes_to_clipped_lines() {
         use document::entities::hatch::{BoundaryEdge, BoundaryPath, HatchPatternLine, LineEdge};

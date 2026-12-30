@@ -163,7 +163,10 @@ fn stored_points(entity: &document::EntityType) -> Vec<StretchPoint> {
             .vertices
             .iter()
             .enumerate()
-            .map(|(k, vertex)| v(k as i32, &vertex.location))
+            .map(|(k, vertex)| StretchPoint {
+                id: k as i32,
+                world: DVec3::new(vertex.location.x, vertex.location.y, polyline.elevation),
+            })
             .collect(),
         EntityType::Polyline(polyline) => polyline
             .vertices

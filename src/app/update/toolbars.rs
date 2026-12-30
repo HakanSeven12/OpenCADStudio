@@ -482,6 +482,7 @@ impl OpenCADStudio {
             }
         }
         self.cui_editor = Some(Box::new(state));
+        self.pick_first_ribbon_tab();
         self.active_modal = Some(crate::app::ModalKind::Cui);
         iced::Task::none()
     }
@@ -495,6 +496,7 @@ impl OpenCADStudio {
         if let Some(state) = self.cui_editor.as_mut() {
             state.node = node;
         }
+        self.pick_first_ribbon_tab();
         task
     }
 }

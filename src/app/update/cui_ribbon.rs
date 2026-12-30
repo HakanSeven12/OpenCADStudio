@@ -40,6 +40,19 @@ impl OpenCADStudio {
         self.cui_editor.as_ref()?.ribbon_pick.clone()
     }
 
+    /// On the Ribbon page with nothing picked yet, pick the first tab of the
+    /// tree, so that the preview and the middle column are not empty.
+    pub(in crate::app) fn pick_first_ribbon_tab(&mut self) {
+        let Some(state) = self.cui_editor.as_mut() else {
+            return;
+        };
+        if state.node != Node::RibbonTabs || state.ribbon_pick.is_some() {
+            return;
+        }
+        let first = state.draft.as_ref().and_then(|draft| draft.cui.resolved().ribbon_tabs.first());
+        state.ribbon_pick = first.map(|tab| TreeTarget::RibbonTab(tab.alias.clone()));
+    }
+
     /// Pick `target`, folding its panel or tab open, and show its node.
     fn set_ribbon_pick(&mut self, target: Option<TreeTarget>) {
         let Some(state) = self.cui_editor.as_mut() else {
@@ -1079,7 +1092,7 @@ mod tests {
     use crate::app::OpenCADStudio;
     use crate::ui::cui::ribbon::{ButtonStyle, PanelItem, Part, MY_TOOLS};
     use crate::ui::window::cui_editor::ribbon::RibbonEdit;
-    use crate::ui::window::cui_editor::{Drag, Msg, Node, ToolDraft, TreeTarget};
+    use crate::ui::window::cui_editor::{Drag, Msg, Node, Tab, ToolDraft, TreeTarget};
 
     fn send(app: &mut OpenCADStudio, msg: Msg) {
         let _ = app.update_cui_editor(msg);
@@ -1091,6 +1104,23 @@ mod tests {
 
     fn pick(app: &OpenCADStudio) -> Option<TreeTarget> {
         app.cui_editor.as_ref().and_then(|s| s.ribbon_pick.clone())
+    }
+
+    /// Coming to the page picks the first tab; the Tabs row itself still
+    /// picks nothing, and a pick made before stays.
+    #[test]
+    fn the_ribbon_page_opens_with_its_first_tab_picked() {
+        let _file = crate::app::update::customization_file_lock();
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.open_customize_at(Node::Toolbars);
+        send(&mut app, Msg::Tab(Tab::Ribbon));
+        let first = app.cui.resolved().ribbon_tabs[0].alias.clone();
+        assert_eq!(pick(&app), Some(TreeTarget::RibbonTab(first.clone())));
+        let _ = app.view_main();
+        send(&mut app, Msg::Node(Node::RibbonTabs));
+        assert_eq!(pick(&app), None);
+        let _ = app.open_customize_at(Node::RibbonTabs);
+        assert_eq!(pick(&app), Some(TreeTarget::RibbonTab(first)));
     }
 
     /// A panel is made, a dragged command goes in, its style changes, it is

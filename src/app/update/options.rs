@@ -359,6 +359,12 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::SuggestionKindToggled(bit) => {
+                self.prefs.suggestion_kinds_hidden ^= bit;
+                self.command_line.set_hidden_kinds(self.prefs.suggestion_kinds_hidden);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::CommandLineFollowActiveTabChanged(on) => {
                 self.prefs.command_line_follow_active_tab = on;
                 self.clear_command_line_drag_state();

@@ -132,6 +132,8 @@ pub struct AppPrefs {
     pub autocomplete: bool,
     /// CMDDESCRIPTIONS: the list shows each command's description.
     pub command_descriptions: bool,
+    /// The kinds the suggestion list leaves out, by their bits.
+    pub suggestion_kinds_hidden: u16,
     /// Show the command line only on the active tab (move it into active detached drawing windows).
     pub command_line_follow_active_tab: bool,
     /// COMMANDLINEOPACITY: command-line panel opacity in percent.
@@ -1187,6 +1189,14 @@ pub fn view_window<'a>(
                     .var("AUTOCOMPLETEMODE")
                     .desc(crate::t!(
                         "List the matching commands and drawing names under the command line as you type. Off, a typed command name or alias runs as typed (AUTOCOMPLETEMODE)."
+                    )),
+                    Setting::new(
+                        crate::t!("Kinds of matches in the list"),
+                        suggestion_kinds(prefs.suggestion_kinds_hidden),
+                    )
+                    .changed(prefs.suggestion_kinds_hidden != 0)
+                    .desc(crate::t!(
+                        "The kinds the list under the command line shows. Without the commands, Enter runs what you typed."
                     )),
                     Setting::new(
                         crate::t!("Show command descriptions"),
@@ -2845,6 +2855,8 @@ pub enum OptionsMsg {
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),
     CommandDescriptionsChanged(bool),
+    /// Show or leave out one kind of match in the suggestion list, by its bit.
+    SuggestionKindToggled(u16),
     CommandLineFollowActiveTabChanged(bool),
     /// Set CURSORTYPE from Options.
     CursorTypeChanged(crate::ui::prefs::CursorType),
@@ -2990,4 +3002,22 @@ pub enum OptionsMsg {
     ShowConstraintValuesChanged(bool),
     /// Switch the interface language and redraw localized views.
     LanguageChanged(crate::i18n::Language),
+}
+
+/// A checkbox for each kind of match the suggestion list can show.
+fn suggestion_kinds<'a>(hidden: u16) -> Element<'a, Message> {
+    use crate::ui::command_line::{SuggestionGroup, COMMANDS_BIT};
+    let commands = (COMMANDS_BIT, crate::tr!("cui", "manage-commands"));
+    let groups = SuggestionGroup::ALL.map(|group| (group.bit(), group.label()));
+    iced::widget::Column::with_children(std::iter::once(commands).chain(groups).map(|(bit, label)| {
+        iced::widget::checkbox(hidden & bit == 0)
+            .label(label)
+            .size(15)
+            .text_size(12)
+            .style(crate::ui::style::panel_look::checkbox_style)
+            .on_toggle(move |_| Message::Options(OptionsMsg::SuggestionKindToggled(bit)))
+            .into()
+    }))
+    .spacing(4)
+    .into()
 }

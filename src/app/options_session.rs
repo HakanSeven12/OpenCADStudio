@@ -276,6 +276,7 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             layout.animated_tips = default.animated_tips;
         }
         S::CommandLine => reset!(settings: cliprompt_lines, autocomplete, command_descriptions,
+            suggestion_kinds_hidden,
             command_line_follow_active_tab, commandline_fade_ms, command_line_opacity,
             command_line_font, command_line_font_size),
         S::Selection => reset!(settings: pick_box, aperture),

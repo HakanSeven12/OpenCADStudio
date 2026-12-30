@@ -8944,6 +8944,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Command Line" => Some(("common", "command-line")),
         "Prompt lines" => Some(("common", "prompt-lines")),
         "Temporary prompt lines shown above the command window (CLIPROMPTLINES)." => Some(("common", "temporary-prompt-lines-shown-above-the-command-window-clipromptlines")),
+        "Kinds of matches in the list" => Some(("common", "suggestion-kinds")),
+        "The kinds the list under the command line shows. Without the commands, Enter runs what you typed." => Some(("common", "suggestion-kinds-desc")),
         "Suggest commands while typing" => Some(("common", "suggest-commands-while-typing")),
         "List the matching commands and drawing names under the command line as you type. Off, a typed command name or alias runs as typed (AUTOCOMPLETEMODE)." => Some(("common", "autocompletemode-description")),
         "Show command descriptions" => Some(("common", "show-command-descriptions")),

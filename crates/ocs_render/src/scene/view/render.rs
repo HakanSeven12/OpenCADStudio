@@ -737,9 +737,9 @@ impl Primitive {
         }
         let nav_prepare_started = iced::time::Instant::now();
         if !headless {
-            if let Some(gap_ms) = crate::perf::take_view_to_prepare_ms() {
+            if let Some((gap_ms, parts)) = crate::perf::take_view_to_prepare() {
                 if gap_ms >= 1.0 && crate::perf::has_pending_pointer_moves() {
-                    crate::perf_record!("[perf] view-to-prepare {:>7.1}ms", gap_ms);
+                    crate::perf_record!("[perf] view-to-prepare {gap_ms:>7.1}ms {parts}");
                 }
             }
         }
@@ -7048,7 +7048,9 @@ impl Scene {
         }
         let canvas = (bounds.width.max(1.0), bounds.height.max(1.0));
         let mut instances = self.active_viewports(canvas.0, canvas.1, model_render_mode);
+        let views_ms = nav_build_started.elapsed().as_secs_f64() * 1000.0;
         self.push_sheet_over(&mut instances, show_interaction, true);
+        let split_ms = nav_build_started.elapsed().as_secs_f64() * 1000.0;
         // Transparent clear — outside drawn geometry the resolve texture
         // stays at alpha=0, so the alpha-blended blit reveals the container
         // background (model bg, or the desk colour in a paper layout).
@@ -7074,6 +7076,15 @@ impl Scene {
                 data
             })
             .collect();
+        let built_ms = nav_build_started.elapsed().as_secs_f64() * 1000.0;
+        if built_ms >= 1.0 {
+            crate::perf_record!(
+                "[perf] views-build total={built_ms:.1}ms views={views_ms:.1} sheet-split={:.1} data={:.1} viewports={}",
+                split_ms - views_ms,
+                built_ms - split_ms,
+                viewports.len(),
+            );
+        }
         // Empty viewports → blit nothing; the container background (model bg
         // or the paper desk colour) stays visible.
         let perf_nav = perf_nav.map(|mut sample| {

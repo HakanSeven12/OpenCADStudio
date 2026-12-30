@@ -207,6 +207,29 @@ pub fn snaps_from_osmode(osmode: i32) -> (Vec<SnapType>, bool) {
     (modes, osmode & OSMODE_SUPPRESS == 0)
 }
 
+/// The bit of each 3D object snap mode; bit 1 is the master toggle switched off.
+const SNAP_BITS_3D: [(SnapType, i32); 7] = [
+    (SnapType::Vertex, 2),
+    (SnapType::EdgeMidpoint, 4),
+    (SnapType::FaceCenter, 8),
+    (SnapType::Knot, 16),
+    (SnapType::FacePerpendicular, 32),
+    (SnapType::NearestFace, 64),
+    (SnapType::CloudNode, 128),
+];
+
+/// [`osmode_from_snaps`] for the 3D object snaps.
+pub fn osmode3d_from_snaps(running: impl Fn(SnapType) -> bool, snap_enabled: bool) -> i32 {
+    let modes = SNAP_BITS_3D.iter().filter(|(mode, _)| running(*mode));
+    modes.fold(i32::from(!snap_enabled), |bits, (_, bit)| bits | bit)
+}
+
+/// [`snaps_from_osmode`] for the 3D object snaps.
+pub fn snaps_from_osmode3d(osmode: i32) -> (Vec<SnapType>, bool) {
+    let modes = SNAP_BITS_3D.iter().filter(|(_, bit)| osmode & bit != 0);
+    (modes.map(|(mode, _)| *mode).collect(), osmode & 1 == 0)
+}
+
 fn deserialize_link_display<'de, D>(
     deserializer: D,
 ) -> Result<crate::ui::node_graph::LinkDisplay, D::Error>
@@ -855,6 +878,10 @@ pub struct UserSettings {
     /// legacy R13/R14 or DXF file carrying a nonzero `$OSMODE` still overrides
     /// it on open (see `adopt_header_sysvars`).
     pub osmode: i32,
+    /// The running 3D object snaps and their master toggle, as [`osmode3d_from_snaps`].
+    pub osmode3d: i32,
+    /// The classes of the cloud points to snap to; all when empty.
+    pub cloud_snap_classes: Vec<u8>,
     /// Controls whether the TEXTEDIT command repeats automatically (0 = Multiple, 1 = Single).
     pub texteditmode: bool,
     /// QDIM extension-origin priority: 0 = endpoints, 1 = intersections.
@@ -1400,6 +1427,9 @@ impl Default for UserSettings {
             // set via the status-bar pill or OSNAP. Nearest is off: on, it is
             // nearer than any point the object under the cursor offers (#1914).
             osmode: 63,
+            // Snapper::default(): all but the two that a cursor nearly always finds.
+            osmode3d: 62,
+            cloud_snap_classes: Vec::new(),
             texteditmode: false,
             quick_dimension_snap_priority: 0,
             dimension_continue_mode: 1,
@@ -1540,6 +1570,19 @@ mod tests {
         // The Snapper and the persisted default have to agree, or the running
         // state and the saved state disagree the moment anything is written.
         assert_eq!(crate::snap::Snapper::default().snap_enabled, master_on);
+    }
+
+    /// The 3D modes come back as they were kept, and a new profile has those
+    /// the snapper starts with.
+    #[test]
+    fn the_3d_snap_modes_are_kept() {
+        let start = crate::snap::Snapper::default();
+        let bits = osmode3d_from_snaps(|mode| start.enabled3d.contains(&mode), start.snap3d_enabled);
+        assert_eq!(UserSettings::default().osmode3d, bits);
+        assert_eq!(crate::snap::ALL_3D_SNAP_MODES.len(), SNAP_BITS_3D.len());
+        let (modes, on) = snaps_from_osmode3d(1 | 128);
+        assert_eq!((modes.as_slice(), on), ([SnapType::CloudNode].as_slice(), false));
+        assert_eq!(osmode3d_from_snaps(|mode| modes.contains(&mode), on), 129);
     }
 
     #[test]

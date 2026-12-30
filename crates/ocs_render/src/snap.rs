@@ -527,6 +527,8 @@ pub struct Snapper {
     pub snap3d_enabled: bool,
     /// Which 3D snap modes are configured (used when `snap3d_enabled`).
     pub enabled3d: HashSet<SnapType>,
+    /// The classes of the cloud points that `CloudNode` finds; all when empty.
+    pub cloud_classes: Vec<u8>,
     /// Grid snap on/off — a system fully separate from object snap. When on,
     /// `snap()` can pick the nearest grid corner; object snap never does.
     pub grid_snap_on: bool,
@@ -662,6 +664,7 @@ impl Default for Snapper {
             enabled,
             snap3d_enabled: true,
             enabled3d,
+            cloud_classes: Vec::new(),
             grid_snap_on: false,
             grid_spacing: 1.0,
             snap_spacing_x: 10.0,
@@ -1922,6 +1925,7 @@ impl Snapper {
             snap_spacing_y: self.snap_spacing_y,
             snap3d_enabled: false,
             enabled3d: HashSet::default(),
+            cloud_classes: Vec::new(),
             osnap_radius_px: self.osnap_radius_px,
             otrack_enabled: false,
             tracking_points: Vec::new(),

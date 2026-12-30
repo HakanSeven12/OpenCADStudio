@@ -145,6 +145,11 @@ impl OpenCADStudio {
                 self.snapper.enabled.iter(),
                 self.snapper.snap_enabled,
             ),
+            osmode3d: crate::app::settings::osmode3d_from_snaps(
+                |mode| self.snapper.enabled3d.contains(&mode),
+                self.snapper.snap3d_enabled,
+            ),
+            cloud_snap_classes: self.snapper.cloud_classes.clone(),
             pick_drag_rect: self.pick_drag_mode != 0 && self.prefs.pick_auto & 4 == 0,
             pick_drag_mode: Some(self.pick_drag_mode),
             quick_properties_pos: [self.quick_properties_pos.x, self.quick_properties_pos.y],
@@ -361,6 +366,10 @@ impl OpenCADStudio {
         let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode(s.osmode);
         self.snapper.enabled = modes.into_iter().collect();
         self.snapper.snap_enabled = snap_enabled;
+        let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode3d(s.osmode3d);
+        self.snapper.enabled3d = modes.into_iter().collect();
+        self.snapper.snap3d_enabled = snap_enabled;
+        self.snapper.cloud_classes = s.cloud_snap_classes.clone();
         self.prefs.quick_dimension_snap_priority = s.quick_dimension_snap_priority.min(1);
         self.prefs.dimension_continue_mode = s.dimension_continue_mode.clamp(0, 1);
         self.prefs.delete_objects = s.delete_objects.clamp(0, 3);

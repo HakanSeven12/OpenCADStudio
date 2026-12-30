@@ -103,7 +103,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 **F4** turns on the separate 3D snaps for solids and surfaces: vertex, midpoint on edge, centre of face, knot, perpendicular to face and nearest to face. Choose them on the **3D Object Snap** tab of `DSETTINGS`.
 
-**Point cloud node**, on the same tab, snaps to the points of a point cloud with their X, Y and Z. Where several lie under the cursor, the one nearest to you wins. Only points that the view draws are found: not those of a hidden scan, outside a crop or of a class that is turned off, and none in 2D Wireframe. A snap point of an object goes first. It is off until you tick it, since a cloud has points nearly everywhere.
+**Point cloud node**, on the same tab, snaps to the points of a point cloud with their X, Y and Z. Where several lie under the cursor, the one nearest to you wins. Only points that the view draws are found: not those of a hidden scan, outside a crop or cut away by a section, and none in 2D Wireframe. To find the points of some classes only, type their numbers in the box under the mode, such as `2` for the ground. A snap point of an object goes first. It is off until you tick it, since a cloud has points nearly everywhere.
 
 ## Object snap tracking
 

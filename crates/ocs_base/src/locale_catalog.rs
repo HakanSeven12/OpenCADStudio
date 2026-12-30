@@ -9749,6 +9749,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Named Parameters" => Some(("common", "named-parameters")),
         "Named range" => Some(("common", "named-range")),
         "Point cloud node" => Some(("common", "point-cloud-node")),
+        "Only cloud points of these classes (all when empty)" => Some(("common", "only-cloud-points-of-these-classes")),
+        "Class numbers from 0 to 255, such as 2, 6" => Some(("common", "class-numbers-from-0-to-255")),
         "Nearest to face" => Some(("common", "nearest-to-face")),
         "No path" => Some(("common", "no-path")),
         "No preview available." => Some(("common", "no-preview-available")),

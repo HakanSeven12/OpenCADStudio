@@ -1440,6 +1440,7 @@ impl OpenCADStudio {
                         bounds,
                         self.snapper.osnap_radius_px,
                         self.snapper.viewport_clip(),
+                        &self.snapper.cloud_classes,
                     );
                     snap_hit = crate::snap::merge_snap(snap_hit, cloud_hit, p);
                 }

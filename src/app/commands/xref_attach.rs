@@ -291,11 +291,15 @@ impl OpenCADStudio {
     pub(in crate::app) fn start_xref_attach_with(
         &mut self,
         i: usize,
-        request: XrefAttachRequest,
+        mut request: XrefAttachRequest,
         placement: XrefPlacement,
         label: &'static str,
         reader: PreviewReader,
     ) -> Task<Message> {
+        let drawing = self.tabs[i].current_path.as_deref();
+        if let Some(found) = crate::modules::insert::xattach::find_typed_file(&request.path, drawing) {
+            request.path = found;
+        }
         let name = path_to_block_name(&request.path);
         let full = crate::modules::insert::xattach::resolve_xref_store_path(&request.path, None);
         crate::servers::allow_chosen(std::path::Path::new(&full));
@@ -1205,6 +1209,28 @@ mod xref_attach_read_tests {
             .entities()
             .filter(|entity| matches!(entity, document::EntityType::Insert(_)))
             .count()
+    }
+
+    #[test]
+    fn a_typed_file_name_is_found_next_to_the_drawing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| dir.path().join(name).display().to_string().replace('\\', "/");
+        let mut app = OpenCADStudio::new_for_test();
+        for name in ["beside-part.dwg", "beside-host.dwg"] {
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
+            let _ = app.automation_op(&format!(r#"{{"op":"save","path":"{}"}}"#, file(name)));
+        }
+        let i = app.active_tab;
+        let _ = app.automation_op(r#"{"op":"run","cmd":"-INSERT beside-part 0,0 1 1 0"}"#);
+        assert_eq!(inserts(&app, i), 1);
+        let _ = app.automation_op(r#"{"op":"run","cmd":"UNDO 1"}"#);
+        let _ = app.automation_op(r#"{"op":"run","cmd":"-PURGE B * N"}"#);
+        let _ = app.automation_op(r#"{"op":"run","cmd":"-XREF A ./beside-part.dwg 0,0 1 1 0"}"#);
+        assert_eq!(references(&app, i), 1);
+        // A name neither folder holds is refused as before.
+        let _ = app.automation_op(r#"{"op":"run","cmd":"-XREF A beside-none.dwg 0,0 1 1 0"}"#);
+        assert_eq!(references(&app, i), 1);
     }
 
     /// #3450 H2: "Ignore block unit" places a source whose header names

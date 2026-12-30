@@ -5,7 +5,7 @@ ribbon: Home tab › Properties panel (expanded)
 ---
 
 ## Usage
-1. Run the command, or click the Quick Properties button on the status bar, to switch the panel on or off.
+1. Run the command, click the Quick Properties button on the status bar or press Ctrl+Shift+P, to switch the panel on or off.
 2. Select objects. The panel appears near the cursor and lists their properties, which you can change there.
 
 ## Notes

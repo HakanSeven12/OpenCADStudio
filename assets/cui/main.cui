@@ -11508,6 +11508,38 @@
             </MenuItem>
           </Accelerator>
         </MenuAccelerator>
+        <MenuAccelerator>
+          <Accelerator>
+            <KeyCombo accKeys="Ctrl" AccelChar="H" bUseVirtual="false"/>
+            <MenuItem>
+              <MacroRef MenuMacroID="togglegroups"/>
+            </MenuItem>
+          </Accelerator>
+        </MenuAccelerator>
+        <MenuAccelerator>
+          <Accelerator>
+            <KeyCombo accKeys="Ctrl" AccelChar="L" bUseVirtual="false"/>
+            <MenuItem>
+              <MacroRef MenuMacroID="ortho"/>
+            </MenuItem>
+          </Accelerator>
+        </MenuAccelerator>
+        <MenuAccelerator>
+          <Accelerator>
+            <KeyCombo accKeys="Ctrl+Shift" AccelChar="L" bUseVirtual="false"/>
+            <MenuItem>
+              <MacroRef MenuMacroID="selectprevious"/>
+            </MenuItem>
+          </Accelerator>
+        </MenuAccelerator>
+        <MenuAccelerator>
+          <Accelerator>
+            <KeyCombo accKeys="Ctrl+Shift" AccelChar="P" bUseVirtual="false"/>
+            <MenuItem>
+              <MacroRef MenuMacroID="quickproperties"/>
+            </MenuItem>
+          </Accelerator>
+        </MenuAccelerator>
       </AcceleratorRoot>
       <PopMenuRoot>
         <PopMenu UID="mnFile">

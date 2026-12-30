@@ -221,6 +221,7 @@ fn explode_entity_in_context(
             explode_multileader(leader, document, leader.context.scale_factor as f32)
         }
         EntityType::MText(t) => crate::entities::mtext::explode_mtext(t, document),
+        EntityType::Table(table) => explode_table(table, document, annotation_scale_handle),
         EntityType::Region(region) => explode_region(region),
         EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_) => {
             explode_mesh(entity)
@@ -237,6 +238,53 @@ fn explode_entity_in_context(
         }
         _ => vec![],
     }
+}
+
+// ── Table explode ──────────────────────────────────────────────────────────
+
+/// The lines, texts and fills a table shows. A table drawn by its picture block
+/// gives the objects of that block. One without a picture, as after an edit, gets
+/// one from its cells first, and the blocks its cells hold as references.
+fn explode_table(
+    table: &document::entities::Table,
+    document: &Document,
+    annotation_scale_handle: Option<Handle>,
+) -> Vec<EntityType> {
+    let picture = |document: &Document, handle: Option<Handle>| {
+        let record = document.block_records.iter().find(|record| Some(record.handle) == handle)?;
+        // It holds the table already turned, relative to the insertion point.
+        let mut insert = document::entities::Insert::new(record.name.clone(), table.insertion_point);
+        insert.common = table.common.clone();
+        insert.common.handle = Handle::NULL;
+        let mut pieces = explode_entity_in_context(
+            &EntityType::Insert(Box::new(insert)),
+            document,
+            annotation_scale_handle,
+        );
+        // The picture marks its base point with a line nobody sees.
+        pieces.retain(|piece| !piece.common().invisible);
+        (!pieces.is_empty()).then_some(pieces)
+    };
+    if let Some(pieces) = picture(document, table.block_record_handle) {
+        return pieces;
+    }
+    let mut drawn = document.clone();
+    if drawn.build_table_block(table.common.handle, Vec::new()).is_none() {
+        return Vec::new();
+    }
+    let record = match drawn.get_entity(table.common.handle) {
+        Some(EntityType::Table(table)) => table.block_record_handle.or_else(|| {
+            drawn.block_records.get(&table.block_name).map(|record| record.handle)
+        }),
+        _ => None,
+    };
+    let mut pieces = picture(&drawn, record).unwrap_or_default();
+    pieces.extend(
+        crate::entities::table::block_cell_inserts(table, document, 1.0)
+            .into_iter()
+            .map(|insert| normalize_insert_entity(EntityType::Insert(Box::new(insert)))),
+    );
+    pieces
 }
 
 // ── Mesh explode ───────────────────────────────────────────────────────────
@@ -2733,6 +2781,62 @@ mod tests {
 
     /// A pattern hatch explodes into its pattern lines on the hatch plane,
     /// inside the boundary; a solid fill does not explode.
+    /// A table comes apart into what it draws: its grid and its texts, turned and
+    /// placed with it, with or without a picture block.
+    #[test]
+    fn a_table_explodes_into_its_lines_and_texts() {
+        let mut doc = Document::new();
+        let mut table = document::entities::Table::new(Vector3::new(100.0, 50.0, 0.0), 2, 2);
+        table.horizontal_direction = Vector3::new(0.0, 1.0, 0.0);
+        table.common.layer = "0".into();
+        table.common.color = document::types::Color::from_index(3);
+        for (row, column, text) in [(0, 0, "A"), (0, 1, "B"), (1, 0, "C")] {
+            table.set_cell_text(row, column, text);
+        }
+        let width: f64 = table.columns.iter().map(|column| column.width).sum();
+        let height: f64 = table.rows.iter().map(|row| row.height).sum();
+        let handle = doc.add_entity(EntityType::Table(Box::new(table))).unwrap();
+        let check = |doc: &Document, case: &str| {
+            let pieces = explode_entity(doc.get_entity(handle).unwrap(), doc);
+            let mut texts: Vec<_> = pieces
+                .iter()
+                .filter_map(|piece| match piece {
+                    EntityType::MText(text) => Some(text.value.as_str()),
+                    _ => None,
+                })
+                .collect();
+            texts.sort_unstable();
+            assert_eq!(texts, ["A", "B", "C"], "{case}");
+            let ends: Vec<Vector3> = pieces
+                .iter()
+                .filter_map(|piece| match piece {
+                    EntityType::Line(line) => Some([line.start, line.end]),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            // Three lines each way, and not the unseen point of the picture.
+            assert_eq!(ends.len(), 12, "{case}");
+            // Turned a quarter: its columns run up and its rows to the right.
+            let span = |of: fn(&Vector3) -> f64| {
+                let values = ends.iter().map(of);
+                (values.clone().fold(f64::MAX, f64::min), values.fold(f64::MIN, f64::max))
+            };
+            let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-9;
+            assert!(near(span(|p| p.x), (100.0, 100.0 + height)), "{case}");
+            assert!(near(span(|p| p.y), (50.0, 50.0 + width)), "{case}");
+            for piece in &pieces {
+                assert_eq!(piece.common().color, document::types::Color::from_index(3), "{case}");
+                assert!(piece.common().handle.is_null(), "{case}");
+            }
+        };
+        let blocks = doc.block_records.iter().count();
+        check(&doc, "from its cells");
+        assert_eq!(doc.block_records.iter().count(), blocks);
+        assert!(doc.build_table_block(handle, Vec::new()).is_some());
+        check(&doc, "from its picture");
+    }
+
     #[test]
     fn pattern_hatch_explodes_to_clipped_lines() {
         use document::entities::hatch::{BoundaryEdge, BoundaryPath, HatchPatternLine, LineEdge};

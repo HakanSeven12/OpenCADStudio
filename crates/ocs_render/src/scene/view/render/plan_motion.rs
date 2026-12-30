@@ -339,6 +339,29 @@ impl Motion {
                 .is_some_and(|plan| plan.covers(view))
     }
 
+    /// On a jump beyond twice the cached model scale, the usual margin
+    /// can upload four screens of geometry just before the next wheel tick.
+    /// Narrow it only for a large partial window. Keep the usual reuse
+    /// margin for small windows and near-full plans: in the latter case
+    /// trimming a few outliers can force another almost full upload.
+    pub(super) fn detail_window(
+        &self,
+        view: OverlayWindow,
+        expanded_from: Option<usize>,
+        total: usize,
+    ) -> OverlayWindow {
+        if expanded_from.is_some_and(|count| count >= 2 * MIN_WIRES && count < total / 2)
+            && self.model_tile
+            && self.zooming_out
+            && self.last == Some(view)
+            && self.plan(view).is_some()
+        {
+            view.with_margin(0.125)
+        } else {
+            view.padded()
+        }
+    }
+
     pub(super) fn prepare_detail(
         &mut self,
         now: Instant,
@@ -346,18 +369,19 @@ impl Motion {
         wires: &Arc<Vec<WireModel>>,
         order: &Arc<OverlayOrder>,
         tile: bool,
-        expanding: bool,
+        expanded_from: Option<usize>,
     ) {
         // A jump beyond twice the cached scale can already cost more
         // than the quiet period in the first frame. Start culling now,
         // but debounce the smaller misses during a sequence of ticks.
         if self.restore.is_none()
-            && (expanding
+            && (expanded_from.is_some()
                 || self
                     .moved
                     .is_some_and(|t| now.duration_since(t).as_millis() >= PREPARE_MS))
         {
-            self.restore = Restore::start(wires, order, view.padded(), tile);
+            let window = self.detail_window(view, expanded_from, wires.len());
+            self.restore = Restore::start(wires, order, window, tile);
         }
     }
 
@@ -829,6 +853,36 @@ mod tests {
         assert_eq!(motion.quiet_ms(None), QUIET_MS);
         motion.model_tile = false;
         assert_eq!(motion.quiet_ms(Some(MIN_WIRES)), OVERVIEW_MS);
+    }
+
+    #[test]
+    fn only_a_previewed_model_expansion_limits_the_next_upload() {
+        let view = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let mut motion = Motion {
+            last: Some(view),
+            model_tile: true,
+            zooming_out: true,
+            ..Default::default()
+        };
+        let total = 6 * MIN_WIRES;
+        let large = Some(2 * MIN_WIRES);
+        assert_eq!(motion.detail_window(view, large, total), view.padded());
+        motion.ready = Some(Arc::new(OnceLock::from(Plan {
+            id: 4,
+            spacing: view.world_per_pixel,
+            wires: Arc::default(),
+        })));
+        assert_eq!(motion.detail_window(view, large, total), view.with_margin(0.125));
+        assert_eq!(motion.detail_window(view, None, total), view.padded());
+        for count in [2 * MIN_WIRES - 1, total / 2, total] {
+            assert_eq!(motion.detail_window(view, Some(count), total), view.padded());
+        }
+        assert_eq!(motion.detail_window(view.padded(), large, total), view.padded().padded());
+        motion.model_tile = false;
+        assert_eq!(motion.detail_window(view, large, total), view.padded());
+        motion.model_tile = true;
+        motion.zooming_out = false;
+        assert_eq!(motion.detail_window(view, large, total), view.padded());
     }
 
     #[test]

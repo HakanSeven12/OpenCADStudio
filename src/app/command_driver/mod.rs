@@ -777,6 +777,8 @@ impl OpenCADStudio {
         self.refresh_active_cmd_preview(i);
     }
 
+    /// What a typed `@` measures from: the last point, which for the first
+    /// point of a command is the last one entered by the command before it.
     pub(in crate::app) fn relative_input_base(&self, i: usize) -> Option<glam::DVec3> {
         self.tabs[i]
             .active_cmd
@@ -785,6 +787,18 @@ impl OpenCADStudio {
             .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
             .or(self.point_input.last_point)
             .or_else(|| self.pending_anchor(i))
+            .or_else(|| self.last_entered_point(i))
+    }
+
+    /// The last point of the commands before the running one, if they took it
+    /// in this drawing.
+    pub(in crate::app) fn last_entered_point(&self, i: usize) -> Option<glam::DVec3> {
+        self.point_input
+            .last_entered_point
+            .filter(|(drawing, _)| {
+                *drawing == (self.tabs[i].id, self.tabs[i].document_generation)
+            })
+            .map(|(_, point)| point)
     }
 
     /// The provisional click of a deferred pick the active command holds,

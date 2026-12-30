@@ -413,6 +413,7 @@ fn setvar_dynpiformat(
                     *flag = (v.trim() == "1") != inverted;
                     app.dyn_ui.dyn_coord_absolute = app.prefs.dyn_pointer_absolute;
                     app.dyn_ui.dyn_coord_wcs = false;
+                    app.dyn_ui.dyn_at_typed = false;
                     Ok((format!("{name} = {}", v.trim()), true))
                 }
                 _ => Err("SETVAR: 0 or 1 required.".into()),

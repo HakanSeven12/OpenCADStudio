@@ -7755,6 +7755,7 @@ mod typed_point_picks_drawn_objects_tests {
         let document = &app.tabs[app.active_tab].scene.session.document;
         assert_eq!(document.header.linetype_scale, 2.5);
         assert_eq!(document.model_space_entities().count(), 1);
+        let _ = app.run_command_line("SETVAR USERS1");
         let said = app.command_line.history_plain_text();
         assert!(said.contains("<> mm") && !said.contains("\"<> mm\""), "{said}");
     }

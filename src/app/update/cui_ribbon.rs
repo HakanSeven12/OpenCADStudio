@@ -49,7 +49,9 @@ impl OpenCADStudio {
         if state.node != Node::RibbonTabs || state.ribbon_pick.is_some() {
             return;
         }
-        let first = state.draft.as_ref().and_then(|draft| draft.cui.resolved().ribbon_tabs.first());
+        // While an edit runs, the draft stands in for the files in use.
+        let cui = state.draft.as_ref().map_or(&self.cui, |draft| &draft.cui);
+        let first = cui.resolved().ribbon_tabs.first();
         state.ribbon_pick = first.map(|tab| TreeTarget::RibbonTab(tab.alias.clone()));
     }
 

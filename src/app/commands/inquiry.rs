@@ -551,9 +551,17 @@ fn add_selected_verb(entity: &document::EntityType) -> Option<&'static str> {
 /// The details LIST and DBLIST print for one object: points in the current
 /// UCS, as ID reports them, and numbers in the drawing's units with every
 /// place LUPREC and AUPREC ask for, as a prompt default shows them.
-fn entity_list_details(entity: &document::EntityType, plane: WorkingPlane) -> String {
+fn entity_list_details(
+    scene: &crate::scene::Scene,
+    entity: &document::EntityType,
+    plane: WorkingPlane,
+) -> String {
     let mut details = entity_list_geometry(entity, plane);
-    let measures = entity_list_measures(entity);
+    let measures = [entity_list_style(scene, entity), entity_list_measures(entity)]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("  ");
     if !measures.is_empty() {
         if !details.is_empty() {
             details.push_str("\n    ");
@@ -563,8 +571,58 @@ fn entity_list_details(entity: &document::EntityType, plane: WorkingPlane) -> St
     details
 }
 
+/// What a dimension, a hatch or a solid shows by its style, its pattern or its
+/// shape, as the Properties panel gives it.
+fn entity_list_style(scene: &crate::scene::Scene, entity: &document::EntityType) -> String {
+    use crate::entities::dimension;
+    use crate::entities::prompt_values::decimal;
+    match entity {
+        document::EntityType::Dimension(dim) => {
+            let document = &scene.session.document;
+            let base = dim.base();
+            let style = document
+                .dim_styles
+                .get(&base.style_name)
+                .map(|style| dimension::resolved_dimension_style(style, dim, document));
+            let measured = dimension::displayed_measurement(dim, style.as_ref());
+            let mut listed = format!(
+                "{}={}  {}={}",
+                crate::t!("Dimension style"),
+                base.style_name,
+                crate::t!("Measurement"),
+                decimal(measured)
+            );
+            if let Some(text) = dimension::dimension_text_override(base) {
+                listed.push_str(&format!("  {}=\"{text}\"", crate::t!("Text override")));
+            }
+            listed
+        }
+        document::EntityType::Hatch(hatch) => {
+            let mut listed = format!("{}={}", crate::t!("Pattern name"), hatch.pattern.name);
+            if !hatch.is_solid {
+                listed.push_str(&format!(
+                    "  {}={}  {}={}",
+                    crate::t!("Scale"),
+                    decimal(hatch.pattern_scale),
+                    crate::t!("Angle"),
+                    crate::entities::prompt_values::angle(hatch.pattern_angle)
+                ));
+            }
+            listed
+        }
+        document::EntityType::Solid3D(_) | document::EntityType::Body(_) => scene
+            .models
+            .meshes
+            .get(&entity.common().handle)
+            .filter(|mesh| mesh.complete)
+            .map(|mesh| format!("{}={}", crate::t!("Volume"), decimal(mesh.metrics.volume)))
+            .unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
 /// The computed values of an object, as the Properties panel shows them:
-/// lengths, areas, volumes and what a dimension measures.
+/// lengths and areas.
 fn entity_list_measures(entity: &document::EntityType) -> String {
     use crate::entities::object::PropValue;
     use crate::entities::traits::EntityTypeOps;
@@ -578,13 +636,10 @@ fn entity_list_measures(entity: &document::EntityType) -> String {
         return String::new();
     }
     let wanted = [
-        crate::t!("Pattern name"),
-        crate::t!("Measurement"),
         crate::t!("Length"),
         crate::t!("Total length"),
         crate::t!("Perimeter"),
         crate::t!("Area"),
-        crate::t!("Volume"),
     ];
     entity
         .geometry_properties(&[])
@@ -653,6 +708,39 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
         document::EntityType::Leader(l) => {
             points(&mut l.vertices.iter().map(|v| world_point(*v)))
         }
+        document::EntityType::MultiLeader(m) => {
+            let content = &m.context;
+            let mut listed = if content.has_text_contents {
+                format!("\"{}\"\n    ", content.text_string)
+            } else {
+                String::new()
+            };
+            listed.push_str(&points(
+                &mut content
+                    .leader_roots
+                    .iter()
+                    .flat_map(|root| &root.lines)
+                    .flat_map(|line| &line.points)
+                    .map(|point| world_point(*point)),
+            ));
+            listed
+        }
+        document::EntityType::Table(t) => format!(
+            "{}={}  {}={}\n    {}",
+            crate::t!("Rows"),
+            t.row_count(),
+            crate::t!("Columns"),
+            t.column_count(),
+            points(&mut [world_point(t.insertion_point)].into_iter())
+        ),
+        document::EntityType::Viewport(v) => format!(
+            "{}  {}={}  {}={}",
+            points(&mut [world_point(v.center)].into_iter()),
+            crate::t!("Width"),
+            length(v.width),
+            crate::t!("Height"),
+            length(v.height)
+        ),
         document::EntityType::PolyfaceMesh(m) => format!(
             "{}={}  {}={}\n    {}",
             crate::t!("Vertices"),
@@ -831,7 +919,8 @@ mod list_details_tests {
     use document::types::Vector3;
 
     fn details(entity: EntityType) -> String {
-        entity_list_details(&entity, WorkingPlane::default())
+        let scene = crate::scene::Scene::new();
+        entity_list_details(&scene, &entity, WorkingPlane::default())
     }
 
     #[test]
@@ -907,6 +996,35 @@ mod list_details_tests {
                 "(10.0000,0.0000,2.0000)",
             ]
         );
+    }
+
+    #[test]
+    fn dimensions_and_hatches_are_listed_with_what_they_show() {
+        use document::entities::{Dimension, DimensionLinear, Hatch};
+        let mut scene = crate::scene::Scene::new();
+        let list = |scene: &crate::scene::Scene, entity: EntityType| {
+            entity_list_details(scene, &entity, WorkingPlane::default())
+        };
+        scene.session.document.dim_styles.get_mut("Standard").expect("a style").dimlfac = 2.0;
+        let mut dim = DimensionLinear::new(Vector3::ZERO, Vector3::new(20.0, 0.0, 0.0));
+        dim.base.style_name = "Standard".into();
+        let dimension = |dim| EntityType::Dimension(Box::new(Dimension::Linear(dim)));
+        assert_eq!(
+            list(&scene, dimension(dim.clone())),
+            "Dimension style=Standard  Measurement=40.0000"
+        );
+        dim.base.user_text = Some("<> mm".into());
+        assert_eq!(
+            list(&scene, dimension(dim)),
+            "Dimension style=Standard  Measurement=40.0000  Text override=\"<> mm\""
+        );
+
+        let mut hatch = Hatch::new();
+        hatch.is_solid = false;
+        hatch.pattern.name = "ANSI31".into();
+        hatch.pattern_scale = 3.0;
+        let listed = list(&scene, EntityType::Hatch(Box::new(hatch)));
+        assert!(listed.starts_with("Pattern name=ANSI31  Scale=3.0000  Angle=0"), "{listed}");
     }
 
     /// Corners of an object facing down are listed where they are.
@@ -1521,7 +1639,7 @@ fn start_dblist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
             } else {
                 common.linetype.clone()
             };
-            let details = entity_list_details(entity, plane);
+            let details = entity_list_details(&app.tabs[i].scene, entity, plane);
             format!(
                 "{type_name}  {}:{:X}  {}:{}  {}:{}  LT:{}{}",
                 crate::t!("Handle"),
@@ -2736,11 +2854,7 @@ fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity(*handle) {
                 let type_name = crate::entities::names::dxf_name(entity);
                 let common = entity.common();
-                let color_str = common
-                    .color
-                    .index()
-                    .map(|c| c.to_string())
-                    .unwrap_or_else(|| "ByLayer".to_string());
+                let color_str = crate::entities::common::color_label(common.color);
                 let linetype =
                     if common.linetype.is_empty() || common.linetype == "ByLayer" {
                         "ByLayer".to_string()
@@ -2748,7 +2862,7 @@ fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
                         common.linetype.clone()
                     };
                 // Entity-specific details
-                let details = entity_list_details(entity, plane);
+                let details = entity_list_details(&app.tabs[i].scene, entity, plane);
                 let object = crate::ui::command_line::HistoryObject {
                     tab: app.tabs[i].id,
                     generation: app.tabs[i].document_generation,

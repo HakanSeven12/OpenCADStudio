@@ -398,3 +398,72 @@ use crate::ui::messages::ClipboardMsg;
         }
         assert_eq!(app.command_line.input, "(+ a 1)");
     }
+
+    /// TEXT up to its rotation prompt, the cursor up and to the right of the
+    /// start point.
+    fn text_at_its_rotation() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.tabs[0].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+        app.tabs[0].last_cursor_world = glam::DVec3::new(40.0, 40.0, 0.0);
+        let _ = app.run_command_line("TEXT");
+        let _ = app.feed_command(crate::command::StepInput::Point(glam::DVec3::ZERO));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+        app
+    }
+
+    fn type_a_line(app: &mut OpenCADStudio, line: &str) {
+        use crate::ui::messages::TextInlineMsg;
+        assert!(app.text_inline.is_some(), "the text is typed on the drawing");
+        let _ = app.update(Message::TextInline(TextInlineMsg::Input(line.into())));
+        let _ = app.update(Message::TextInline(TextInlineMsg::Ok));
+    }
+
+    fn text_angles(app: &OpenCADStudio) -> Vec<f64> {
+        let texts = app.tabs[0].scene.session.document.entities();
+        texts
+            .filter_map(|entity| match entity {
+                EntityType::Text(text) => Some(text.rotation),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Enter at every prompt gives a horizontal text, wherever the cursor is,
+    /// also after a text whose angle was picked (#6266).
+    #[test]
+    fn enter_at_the_rotation_keeps_a_text_horizontal() {
+        let mut app = text_at_its_rotation();
+        let _ = app.feed_command(crate::command::StepInput::Point(glam::DVec3::new(10.0, 10.0, 0.0)));
+        type_a_line(&mut app, "picked");
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+        assert!((text_angles(&app)[0] - std::f64::consts::FRAC_PI_4).abs() < 1e-9);
+        let mut app = text_at_its_rotation();
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+        type_a_line(&mut app, "first");
+        type_a_line(&mut app, "second");
+        assert_eq!(text_angles(&app), [0.0, 0.0]);
+    }
+
+    /// A routine that starts DTEXT without a text goes on when the user is
+    /// through with typing, not after the first line (#6266).
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_routine_waits_until_the_text_is_typed() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let run = |app: &mut OpenCADStudio, line: &str| {
+            crate::app::plugin_host::HostSession::new(app, 0).execute_command(line)
+        };
+        assert!(!run(&mut app, "_AFTERPAUSE NOSUCHLINE"), "nothing to wait for");
+        assert!(run(&mut app, "DTEXT 0,0 5 0"));
+        assert!(run(&mut app, "_AFTERPAUSE NOSUCHLINE"));
+        type_a_line(&mut app, "first");
+        assert!(app.tabs[0].after_pause.is_some() && app.text_inline.is_some());
+        let _ = app.update(Message::TextInline(crate::ui::messages::TextInlineMsg::Ok));
+        assert!(app.tabs[0].after_pause.is_none() && app.text_inline.is_none());
+        assert_eq!(text_angles(&app), [0.0]);
+        // With its text given it ends by itself.
+        assert!(run(&mut app, "DTEXT 0,20 5 0 given"));
+        assert!(!run(&mut app, "_AFTERPAUSE NOSUCHLINE"));
+    }

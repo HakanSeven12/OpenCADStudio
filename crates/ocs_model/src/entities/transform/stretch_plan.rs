@@ -106,6 +106,96 @@ pub fn stretch_point_id_at(entity: &document::EntityType, world: DVec3) -> Optio
 /// This is the point set the commit mutates. Keeping it here (rather than in a
 /// highlight heuristic) is what makes a highlight mean "this will move".
 pub fn stretchable_points(entity: &document::EntityType) -> Vec<StretchPoint> {
+    let mut points = stored_points(entity);
+    if let Some(normal) = stored_plane(entity) {
+        for point in &mut points {
+            let stored = (point.world.x, point.world.y, point.world.z);
+            point.world = super::ocs_point_to_wcs(stored, normal).into();
+        }
+    }
+    points
+}
+
+/// The grips STRETCH moves one by one, with their world positions, of an object
+/// that keeps its own shape rules when a grip is dragged.
+pub fn stretch_grips(entity: &document::EntityType) -> Vec<(usize, DVec3)> {
+    use document::EntityType;
+
+    match entity {
+        // A triangle has three grips and still stores a fourth corner.
+        EntityType::Solid(solid) => crate::entities::solid::wcs_corners(solid)
+            .into_iter()
+            .map(DVec3::from_array)
+            .enumerate()
+            .collect(),
+        EntityType::Face3D(_) | EntityType::MLine(_) => crate::entities::dispatch::grips(entity)
+            .into_iter()
+            .map(|grip| (grip.id, grip.world))
+            .collect(),
+        EntityType::AttributeDefinition(definition) => {
+            let mut grips: Vec<_> = crate::entities::dispatch::grips(entity)
+                .into_iter()
+                .map(|grip| (grip.id, grip.world))
+                .collect();
+            // Either point moves the whole text, unless it runs between them.
+            if !crate::entities::attribute::is_two_point(definition) {
+                grips.drain(..grips.len().saturating_sub(1));
+            }
+            grips
+        }
+        EntityType::MultiLeader(leader) => crate::entities::multileader::stretch_grips(leader),
+        _ => Vec::new(),
+    }
+}
+
+/// The world position of the one point that holds an object STRETCH moves as
+/// a whole.
+pub fn stretch_anchor(entity: &document::EntityType) -> Option<DVec3> {
+    use document::EntityType;
+
+    let at = |p: &document::types::Vector3| Some(DVec3::new(p.x, p.y, p.z));
+    match entity {
+        EntityType::Ray(ray) => at(&ray.base_point),
+        EntityType::XLine(line) => at(&line.base_point),
+        EntityType::Table(table) => at(&table.insertion_point),
+        EntityType::Tolerance(tolerance) => at(&tolerance.insertion_point),
+        EntityType::RasterImage(image) => at(&image.insertion_point),
+        EntityType::Underlay(underlay) => at(&underlay.insertion_point),
+        // Stored in its own plane; the grip is where it shows.
+        EntityType::Shape(_) => {
+            crate::entities::dispatch::grips(entity).first().map(|grip| grip.world)
+        }
+        _ => None,
+    }
+}
+
+/// The normal of an object that keeps its points in the coordinates of its
+/// own plane, when those are not world coordinates. An object facing down
+/// has them mirrored.
+pub fn stored_plane(entity: &document::EntityType) -> Option<(f64, f64, f64)> {
+    use document::EntityType;
+
+    let normal = match entity {
+        EntityType::Circle(circle) => circle.normal,
+        EntityType::Hatch(hatch) => hatch.normal,
+        EntityType::Insert(insert) => insert.normal,
+        EntityType::Polyline2D(polyline) => polyline.normal,
+        EntityType::Text(text) => text.normal,
+        // A level polyline is read in world coordinates, whichever way it
+        // faces.
+        EntityType::LwPolyline(polyline)
+            if crate::entities::curve::lwpolyline_world_xy(polyline).is_none() =>
+        {
+            polyline.normal
+        }
+        _ => return None,
+    };
+    (normal != document::types::Vector3::UNIT_Z).then_some((normal.x, normal.y, normal.z))
+}
+
+/// The points of [`stretchable_points`] as the object stores them, see
+/// [`stored_plane`].
+fn stored_points(entity: &document::EntityType) -> Vec<StretchPoint> {
     use document::entities::Dimension;
     use document::EntityType;
 
@@ -126,14 +216,30 @@ pub fn stretchable_points(entity: &document::EntityType) -> Vec<StretchPoint> {
                         world: DVec3::new(vertex.location.x, vertex.location.y, world.elevation),
                     })
                     .collect(),
-                None => Vec::new(),
+                // On a side plane the vertices stay in its coordinates.
+                None => polyline
+                    .vertices
+                    .iter()
+                    .enumerate()
+                    .map(|(k, vertex)| StretchPoint {
+                        id: k as i32,
+                        world: DVec3::new(
+                            vertex.location.x,
+                            vertex.location.y,
+                            polyline.elevation,
+                        ),
+                    })
+                    .collect(),
             }
         }
         EntityType::Polyline2D(polyline) => polyline
             .vertices
             .iter()
             .enumerate()
-            .map(|(k, vertex)| v(k as i32, &vertex.location))
+            .map(|(k, vertex)| StretchPoint {
+                id: k as i32,
+                world: DVec3::new(vertex.location.x, vertex.location.y, polyline.elevation),
+            })
             .collect(),
         EntityType::Polyline(polyline) => polyline
             .vertices
@@ -157,23 +263,7 @@ pub fn stretchable_points(entity: &document::EntityType) -> Vec<StretchPoint> {
             .collect(),
         EntityType::Circle(circle) => vec![v(-1, &circle.center)],
         EntityType::Ellipse(ellipse) => vec![v(-1, &ellipse.center)],
-        EntityType::Insert(insert) => {
-            // The commit moves `insert_point` (OCS), but highlight and grips
-            // show its WCS position. Plan in WCS so those agree.
-            let normal = insert.normal;
-            let (x, y, z) = super::ocs_point_to_wcs(
-                (
-                    insert.insert_point.x,
-                    insert.insert_point.y,
-                    insert.insert_point.z,
-                ),
-                (normal.x, normal.y, normal.z),
-            );
-            vec![StretchPoint {
-                id: -1,
-                world: DVec3::new(x, y, z),
-            }]
-        }
+        EntityType::Insert(insert) => vec![v(-1, &insert.insert_point)],
         EntityType::Point(point) => vec![v(0, &point.location)],
         EntityType::MText(text) => vec![v(0, &text.insertion_point)],
         EntityType::Text(text) => match &text.alignment_point {
@@ -273,7 +363,22 @@ pub fn stretchable_points(entity: &document::EntityType) -> Vec<StretchPoint> {
             }
             points
         }
-        _ => Vec::new(),
+        EntityType::Leader(leader) => leader
+            .vertices
+            .iter()
+            .enumerate()
+            .map(|(k, vertex)| v(k as i32, vertex))
+            .collect(),
+        _ => match stretch_anchor(entity) {
+            Some(world) => vec![StretchPoint { id: -1, world }],
+            None => stretch_grips(entity)
+                .into_iter()
+                .map(|(id, world)| StretchPoint {
+                    id: id as i32,
+                    world,
+                })
+                .collect(),
+        },
     }
 }
 
@@ -325,6 +430,27 @@ mod tests {
             DVec3::new(min[0], min[1], 0.0),
             DVec3::new(max[0], max[1], 0.0),
         )
+    }
+
+    #[test]
+    fn a_polyline_on_a_side_plane_offers_its_vertices_where_they_show() {
+        use document::entities::{LwPolyline, LwVertex};
+        use document::types::Vector2;
+
+        let mut polyline = LwPolyline::new();
+        // Its plane is the one at Y = -7, with X along X and Y along Z.
+        polyline.normal = Vector3::new(0.0, -1.0, 0.0);
+        polyline.elevation = 7.0;
+        polyline.vertices = [(0.0, 0.0), (30.0, 0.0), (30.0, 20.0)]
+            .iter()
+            .map(|&(x, y)| LwVertex::new(Vector2::new(x, y)))
+            .collect();
+        let points = stretchable_points(&document::EntityType::LwPolyline(polyline));
+        let expected = [[0.0, -7.0, 0.0], [30.0, -7.0, 0.0], [30.0, -7.0, 20.0]];
+        assert_eq!(points.len(), 3);
+        for (point, expected) in points.iter().zip(expected) {
+            assert!(point.world.distance(DVec3::from_array(expected)) < 1e-9, "{point:?}");
+        }
     }
 
     fn line() -> document::EntityType {

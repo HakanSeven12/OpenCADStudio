@@ -70,6 +70,32 @@ fn codec_pieces(entity: &EntityType) -> Vec<EntityType> {
         .collect()
 }
 
+/// A heavy polyline with the vertices it draws: the frame a spline-fit one
+/// keeps is not part of what it shows.
+fn without_spline_frame(entity: &EntityType) -> std::borrow::Cow<'_, EntityType> {
+    use std::borrow::Cow;
+    match entity {
+        EntityType::Polyline2D(p) => match crate::entities::polyline::drawn_vertices2d(p) {
+            Some(vertices) => {
+                Cow::Owned(EntityType::Polyline2D(Box::new(Polyline2D { vertices, ..(**p).clone() })))
+            }
+            None => Cow::Borrowed(entity),
+        },
+        EntityType::Polyline3D(p) => {
+            let vertices = crate::entities::polyline::drawn_vertices3d(p);
+            if vertices.len() == p.vertices.len() {
+                return Cow::Borrowed(entity);
+            }
+            let vertices = vertices.into_iter().cloned().collect();
+            Cow::Owned(EntityType::Polyline3D(Box::new(document::entities::Polyline3D {
+                vertices,
+                ..(**p).clone()
+            })))
+        }
+        _ => Cow::Borrowed(entity),
+    }
+}
+
 /// The pattern strokes of a level pattern hatch as LINEs (a dot as a POINT)
 /// on the hatch plane, exactly as the fill draws them; `None` for a solid or
 /// gradient fill, a tilted plane, or a boundary the fill cannot build.
@@ -159,7 +185,7 @@ fn explode_entity_in_context(
             explode_pattern_hatch(hatch).unwrap_or_else(|| codec_pieces(entity))
         }
         EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_) => {
-            codec_pieces(entity)
+            codec_pieces(&without_spline_frame(entity))
         }
         EntityType::Polyline(p) => explode_polyline(p),
         // A MINSERT expands to one copy of the block per cell; leave arrays
@@ -176,6 +202,7 @@ fn explode_entity_in_context(
         // by cell from the block's entities instead.
         EntityType::Insert(ins) => {
             let members = ins.block_entities_from_document(document).unwrap_or_default();
+            let members = open_skewed_references(ins, members, document, annotation_scale_handle);
             let mirrored = ins.x_scale() * ins.y_scale() < 0.0;
             let by_landing = match mirrored {
                 true => labels_by_their_landing(&members, document),
@@ -188,7 +215,14 @@ fn explode_entity_in_context(
                 .filter(|entity| {
                     !crate::entities::construction::is_construction(entity.common())
                 })
-                .map(normalize_insert_entity);
+                .map(normalize_insert_entity)
+                .map(|mut piece| {
+                    // Its text is the one in the block, which is not this leader's.
+                    if let EntityType::Leader(leader) = &mut piece {
+                        leader.annotation_handle = Handle::NULL;
+                    }
+                    piece
+                });
             // An associative array explodes into copies of its source
             // objects, not into one reference per item.
             let source = crate::scene::assoc_array::array_of_insert(document, ins.common.handle)
@@ -220,6 +254,7 @@ fn explode_entity_in_context(
             explode_multileader(leader, document, leader.context.scale_factor as f32)
         }
         EntityType::MText(t) => crate::entities::mtext::explode_mtext(t, document),
+        EntityType::Table(table) => explode_table(table, document, annotation_scale_handle),
         EntityType::Region(region) => explode_region(region),
         EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_) => {
             explode_mesh(entity)
@@ -236,6 +271,53 @@ fn explode_entity_in_context(
         }
         _ => vec![],
     }
+}
+
+// ── Table explode ──────────────────────────────────────────────────────────
+
+/// The lines, texts and fills a table shows. A table drawn by its picture block
+/// gives the objects of that block. One without a picture, as after an edit, gets
+/// one from its cells first, and the blocks its cells hold as references.
+fn explode_table(
+    table: &document::entities::Table,
+    document: &Document,
+    annotation_scale_handle: Option<Handle>,
+) -> Vec<EntityType> {
+    let picture = |document: &Document, handle: Option<Handle>| {
+        let record = document.block_records.iter().find(|record| Some(record.handle) == handle)?;
+        // It holds the table already turned, relative to the insertion point.
+        let mut insert = document::entities::Insert::new(record.name.clone(), table.insertion_point);
+        insert.common = table.common.clone();
+        insert.common.handle = Handle::NULL;
+        let mut pieces = explode_entity_in_context(
+            &EntityType::Insert(Box::new(insert)),
+            document,
+            annotation_scale_handle,
+        );
+        // The picture marks its base point with a line nobody sees.
+        pieces.retain(|piece| !piece.common().invisible);
+        (!pieces.is_empty()).then_some(pieces)
+    };
+    if let Some(pieces) = picture(document, table.block_record_handle) {
+        return pieces;
+    }
+    let mut drawn = document.clone();
+    if drawn.build_table_block(table.common.handle, Vec::new()).is_none() {
+        return Vec::new();
+    }
+    let record = match drawn.get_entity(table.common.handle) {
+        Some(EntityType::Table(table)) => table.block_record_handle.or_else(|| {
+            drawn.block_records.get(&table.block_name).map(|record| record.handle)
+        }),
+        _ => None,
+    };
+    let mut pieces = picture(&drawn, record).unwrap_or_default();
+    pieces.extend(
+        crate::entities::table::block_cell_inserts(table, document, 1.0)
+            .into_iter()
+            .map(|insert| normalize_insert_entity(EntityType::Insert(Box::new(insert)))),
+    );
+    pieces
 }
 
 // ── Mesh explode ───────────────────────────────────────────────────────────
@@ -722,6 +804,10 @@ pub fn apply_explode_replacements(
     let exploded = replacements.len();
     let handles: Vec<Handle> = replacements.iter().map(|(h, _)| *h).collect();
     let links = dynamic_member_links(&scene.session.document, &handles);
+    let members: Vec<((Vec<EntityType>, usize), usize)> = replacements
+        .iter()
+        .map(|(handle, pieces)| (linked_members(&scene.session.document, *handle), pieces.len()))
+        .collect();
     scene.erase_entities_exact(&handles);
     // One geometry bump for every piece: a bump each overflowed the change
     // journal past 256 pieces and rebuilt every derived cache in full.
@@ -730,7 +816,94 @@ pub fn apply_explode_replacements(
     if !links.is_empty() {
         relink_dynamic_pieces(&mut scene.session.document, &added, &links);
     }
+    let mut rest = added.as_slice();
+    for ((members, copies), count) in members {
+        let (pieces, after) = rest.split_at(count.min(rest.len()));
+        if !members.is_empty() {
+            relink_block_pieces(scene, &members, copies, pieces);
+        }
+        rest = after;
+    }
     exploded
+}
+
+/// The members of the block a reference shows, when some of them go by others: a
+/// leader by its text, an associative hatch by its boundary. With how many copies of
+/// them the reference shows.
+fn linked_members(document: &Document, source: Handle) -> (Vec<EntityType>, usize) {
+    let Some(EntityType::Insert(insert)) = document.get_entity(source) else {
+        return (Vec::new(), 0);
+    };
+    let members: Vec<EntityType> = insert
+        .block_entities_from_document(document)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|member| !crate::entities::construction::is_construction(member.common()))
+        .collect();
+    let linked = members.iter().any(|member| match member {
+        EntityType::Leader(leader) => !leader.annotation_handle.is_null(),
+        EntityType::Hatch(hatch) => hatch.is_associative,
+        _ => false,
+    });
+    let copies = insert.row_count.max(1) as usize * insert.column_count.max(1) as usize;
+    (if linked { members } else { Vec::new() }, copies)
+}
+
+/// The pieces of a block go with one another as the members did, never with the
+/// members themselves: erasing a piece would take objects out of the definition.
+/// The pieces come copy by copy, those of one kind in the order of the members; a
+/// kind that did not come out one for one is left on its own.
+fn relink_block_pieces(
+    scene: &mut crate::scene::Scene,
+    members: &[EntityType],
+    copies: usize,
+    pieces: &[Handle],
+) {
+    use std::mem::discriminant;
+    let document = &scene.session.document;
+    let landed: Vec<(Handle, &EntityType)> = pieces
+        .iter()
+        .filter_map(|&piece| document.get_entity(piece).map(|entity| (piece, entity)))
+        .collect();
+    let mut maps = vec![rustc_hash::FxHashMap::<Handle, Handle>::default(); copies];
+    let mut alone = Vec::new();
+    for member in members {
+        let kind = discriminant(member);
+        let sources: Vec<Handle> = members
+            .iter()
+            .filter(|other| discriminant(*other) == kind)
+            .map(|other| other.common().handle)
+            .collect();
+        // Once for each kind.
+        if sources[0] != member.common().handle {
+            continue;
+        }
+        let landed: Vec<Handle> = landed
+            .iter()
+            .filter(|(_, entity)| discriminant(*entity) == kind)
+            .map(|(piece, _)| *piece)
+            .collect();
+        if landed.len() != sources.len() * copies {
+            alone.extend(landed);
+            continue;
+        }
+        for (map, landed) in maps.iter_mut().zip(landed.chunks(sources.len())) {
+            map.extend(sources.iter().copied().zip(landed.iter().copied()));
+        }
+    }
+    // Tied to nothing it knows, a hatch lets go of the boundary in the block.
+    maps.extend(alone.into_iter().map(|piece| [(piece, piece)].into_iter().collect()));
+    for map in &maps {
+        scene.copy_hatch_associations(map);
+        for member in members {
+            let EntityType::Leader(leader) = member else { continue };
+            if let (Some(&leader), Some(&text)) =
+                (map.get(&leader.common.handle), map.get(&leader.annotation_handle))
+            {
+                scene.link_leader_annotation(leader, text);
+            }
+        }
+    }
 }
 
 /// The graphs of the dynamic references nested in the exploded block
@@ -1124,7 +1297,8 @@ fn explode_polyline(p: &Polyline) -> Vec<EntityType> {
 }
 
 fn explode_polyline3d(p: &document::entities::Polyline3D) -> Vec<EntityType> {
-    let n = p.vertices.len();
+    let vertices = crate::entities::polyline::drawn_vertices3d(p);
+    let n = vertices.len();
     if n < 2 {
         return vec![];
     }
@@ -1132,8 +1306,8 @@ fn explode_polyline3d(p: &document::entities::Polyline3D) -> Vec<EntityType> {
     let n_segs = if closed { n } else { n - 1 };
     let mut result = Vec::with_capacity(n_segs);
     for i in 0..n_segs {
-        let v0 = &p.vertices[i];
-        let v1 = &p.vertices[(i + 1) % n];
+        let v0 = vertices[i];
+        let v1 = vertices[(i + 1) % n];
         let mut common = p.common.clone();
         common.handle = Handle::NULL;
         result.push(EntityType::Line(LineEnt {
@@ -1147,7 +1321,10 @@ fn explode_polyline3d(p: &document::entities::Polyline3D) -> Vec<EntityType> {
 }
 
 fn explode_polyline2d(p: &Polyline2D) -> Vec<EntityType> {
-    let n = p.vertices.len();
+    // The frame a spline-fit polyline keeps is not part of what it draws.
+    let drawn = crate::entities::polyline::drawn_vertices2d(p);
+    let vertices = drawn.as_deref().unwrap_or(&p.vertices);
+    let n = vertices.len();
     if n < 2 {
         return vec![];
     }
@@ -1162,8 +1339,8 @@ fn explode_polyline2d(p: &Polyline2D) -> Vec<EntityType> {
 
     let mut result = Vec::with_capacity(n_segs);
     for i in 0..n_segs {
-        let v0 = &p.vertices[i];
-        let v1 = &p.vertices[(i + 1) % n];
+        let v0 = &vertices[i];
+        let v1 = &vertices[(i + 1) % n];
         let p0 = [v0.location.x, v0.location.y];
         let p1 = [v1.location.x, v1.location.y];
 
@@ -1187,6 +1364,85 @@ fn explode_polyline2d(p: &Polyline2D) -> Vec<EntityType> {
         }
     }
     result
+}
+
+/// The members of `insert`'s block, with every reference that `insert` would skew
+/// replaced by the objects it shows. A block reference holds a scale along each of
+/// its own axes and nothing else, so one that stands at an angle in an unevenly
+/// scaled block has no place of its own: its objects have. Its attribute values
+/// become text. A reference that does not explode stays. So does a multiline that
+/// `insert` stretches: it holds one scale for the offsets of all its lines.
+fn open_skewed_references(
+    insert: &document::entities::Insert,
+    members: Vec<EntityType>,
+    document: &Document,
+    annotation_scale_handle: Option<Handle>,
+) -> Vec<EntityType> {
+    fn open(
+        placement: &document::types::Transform,
+        members: Vec<EntityType>,
+        path: &mut Vec<String>,
+        document: &Document,
+        annotation_scale_handle: Option<Handle>,
+    ) -> Vec<EntityType> {
+        let mut out = Vec::with_capacity(members.len());
+        for member in members {
+            let nested = match &member {
+                EntityType::Insert(nested) if skews(placement, nested) => nested,
+                EntityType::MLine(line) if stretches(placement, line.normal) => {
+                    let lines = explode_entity_in_context(&member, document, annotation_scale_handle);
+                    match lines.is_empty() {
+                        true => out.push(member),
+                        false => out.extend(lines),
+                    }
+                    continue;
+                }
+                _ => {
+                    out.push(member);
+                    continue;
+                }
+            };
+            let name = nested.block_name.to_ascii_uppercase();
+            if path.contains(&name) {
+                out.push(member);
+                continue;
+            }
+            let pieces = explode_entity_in_context(&member, document, annotation_scale_handle);
+            if pieces.is_empty() {
+                out.push(member);
+                continue;
+            }
+            let pieces = burst_block_attributes(nested, pieces);
+            path.push(name);
+            out.extend(open(placement, pieces, path, document, annotation_scale_handle));
+            path.pop();
+        }
+        out
+    }
+    let mut path = vec![insert.block_name.to_ascii_uppercase()];
+    open(&insert.get_transform(), members, &mut path, document, annotation_scale_handle)
+}
+
+/// Whether the axes of `nested` are no longer square to one another once `placement`
+/// has moved them.
+fn skews(placement: &document::types::Transform, nested: &document::entities::Insert) -> bool {
+    use document::types::Matrix3;
+    let frame = Matrix3::arbitrary_axis(nested.normal) * Matrix3::rotation_z(nested.rotation);
+    let [x, y, z] = [Vector3::UNIT_X, Vector3::UNIT_Y, Vector3::UNIT_Z]
+        .map(|axis| placement.apply_rotation(frame * axis));
+    [(x, y), (y, z), (z, x)]
+        .iter()
+        .any(|(a, b)| a.dot(b).abs() > 1e-6 * a.length() * b.length())
+}
+
+/// Whether `placement` takes the plane square to `normal` to another shape: its
+/// two axes to different lengths, or out of square.
+fn stretches(placement: &document::types::Transform, normal: Vector3) -> bool {
+    let frame = document::types::Matrix3::arbitrary_axis(normal);
+    let [x, y] = [Vector3::UNIT_X, Vector3::UNIT_Y]
+        .map(|axis| placement.apply_rotation(frame * axis));
+    let size = x.length().max(y.length());
+    (x.length() - y.length()).abs() > 1e-6 * size || x.dot(&y).abs() > 1e-6 * size * size
 }
 
 /// Of each label among the `members` of a block, whether its landing says where it
@@ -2174,39 +2430,7 @@ fn with_dim_linetype(
 }
 
 pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
-    if let Dimension::Arc(arc) = dim {
-        if let Some((local_arc, normal)) = crate::entities::dimension::arc_dimension_in_ocs(arc) {
-            let (x_axis, y_axis) =
-                crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
-            let plane = WorkingPlane::new(
-                DVec3::ZERO,
-                DVec3::new(x_axis.0, x_axis.1, x_axis.2),
-                DVec3::new(y_axis.0, y_axis.1, y_axis.2),
-            );
-            return explode_dimension(&Dimension::Arc(local_arc), doc)
-                .into_iter()
-                .map(|entity| plane.place_entity(entity))
-                .collect();
-        }
-    }
-    if let Dimension::LargeRadial(radial) = dim {
-        if let Some((local_radial, normal)) =
-            crate::entities::dimension::large_radial_dimension_in_ocs(radial)
-        {
-            let (x_axis, y_axis) =
-                crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
-            let plane = WorkingPlane::new(
-                DVec3::ZERO,
-                DVec3::new(x_axis.0, x_axis.1, x_axis.2),
-                DVec3::new(y_axis.0, y_axis.1, y_axis.2),
-            );
-            return explode_dimension(&Dimension::LargeRadial(local_radial), doc)
-                .into_iter()
-                .map(|entity| plane.place_entity(entity))
-                .collect();
-        }
-    }
-    if let Some((local, normal)) = crate::entities::dimension::linear_dimension_in_ocs(dim) {
+    if let Some((local, normal)) = crate::entities::dimension::dimension_in_ocs(dim) {
         let (x_axis, y_axis) =
             crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
         let plane = WorkingPlane::new(
@@ -2670,6 +2894,62 @@ mod tests {
         assert_eq!((text.alignment_point, text.insertion_point), (Some(at), at));
     }
 
+    /// A table comes apart into what it draws: its grid and its texts, turned and
+    /// placed with it, with or without a picture block.
+    #[test]
+    fn a_table_explodes_into_its_lines_and_texts() {
+        let mut doc = Document::new();
+        let mut table = document::entities::Table::new(Vector3::new(100.0, 50.0, 0.0), 2, 2);
+        table.horizontal_direction = Vector3::new(0.0, 1.0, 0.0);
+        table.common.layer = "0".into();
+        table.common.color = document::types::Color::from_index(3);
+        for (row, column, text) in [(0, 0, "A"), (0, 1, "B"), (1, 0, "C")] {
+            table.set_cell_text(row, column, text);
+        }
+        let width: f64 = table.columns.iter().map(|column| column.width).sum();
+        let height: f64 = table.rows.iter().map(|row| row.height).sum();
+        let handle = doc.add_entity(EntityType::Table(Box::new(table))).unwrap();
+        let check = |doc: &Document, case: &str| {
+            let pieces = explode_entity(doc.get_entity(handle).unwrap(), doc);
+            let mut texts: Vec<_> = pieces
+                .iter()
+                .filter_map(|piece| match piece {
+                    EntityType::MText(text) => Some(text.value.as_str()),
+                    _ => None,
+                })
+                .collect();
+            texts.sort_unstable();
+            assert_eq!(texts, ["A", "B", "C"], "{case}");
+            let ends: Vec<Vector3> = pieces
+                .iter()
+                .filter_map(|piece| match piece {
+                    EntityType::Line(line) => Some([line.start, line.end]),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            // Three lines each way, and not the unseen point of the picture.
+            assert_eq!(ends.len(), 12, "{case}");
+            // Turned a quarter: its columns run up and its rows to the right.
+            let span = |of: fn(&Vector3) -> f64| {
+                let values = ends.iter().map(of);
+                (values.clone().fold(f64::MAX, f64::min), values.fold(f64::MIN, f64::max))
+            };
+            let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-9;
+            assert!(near(span(|p| p.x), (100.0, 100.0 + height)), "{case}");
+            assert!(near(span(|p| p.y), (50.0, 50.0 + width)), "{case}");
+            for piece in &pieces {
+                assert_eq!(piece.common().color, document::types::Color::from_index(3), "{case}");
+                assert!(piece.common().handle.is_null(), "{case}");
+            }
+        };
+        let blocks = doc.block_records.iter().count();
+        check(&doc, "from its cells");
+        assert_eq!(doc.block_records.iter().count(), blocks);
+        assert!(doc.build_table_block(handle, Vec::new()).is_some());
+        check(&doc, "from its picture");
+    }
+
     /// A pattern hatch explodes into its pattern lines on the hatch plane,
     /// inside the boundary; a solid fill does not explode.
     #[test]
@@ -2759,6 +3039,89 @@ mod tests {
         let upper = ys.iter().filter(|y| **y > 10.0).count();
         let lower = ys.iter().filter(|y| **y < 10.0).count();
         assert_eq!((lower, upper), (10, 10), "{ys:?}");
+    }
+
+    /// A reference standing at an angle in an unevenly scaled block: no block reference
+    /// has that skewed shape, so its objects come out, where they were drawn. At a
+    /// right angle, or in an even scale, it stays a reference.
+    #[test]
+    fn a_nested_block_skewed_by_the_outer_one_explodes_into_its_objects() {
+        use document::entities::{Insert, Line};
+        let mut doc = Document::new();
+        let line = |x: f64, y: f64| {
+            EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(x, y, 0.0)))
+        };
+        let raw = crate::entities::doc_edit::define_block_raw_doc;
+        raw(&mut doc, "INNER", Vector3::ZERO, &[line(5.0, 0.0), line(0.0, 3.0)]);
+        // One level more: the skew reaches a reference that is itself level.
+        let level = EntityType::Insert(Box::new(Insert::new("INNER", Vector3::ZERO)));
+        raw(&mut doc, "MIDDLE", Vector3::ZERO, &[level]);
+        let ends = |block: &str, turn: f64, scale: f64, columns: u16, doc: &mut Document| {
+            let mut nested = Insert::new(block, Vector3::new(3.0, 2.0, 0.0));
+            nested.rotation = turn.to_radians();
+            nested.column_count = columns;
+            nested.column_spacing = 10.0;
+            let name = format!("OUTER-{block}-{turn}-{scale}-{columns}");
+            raw(doc, &name, Vector3::ZERO, &[EntityType::Insert(Box::new(nested))]);
+            let mut outer = Insert::new(&name, Vector3::ZERO);
+            outer.set_x_scale(2.0);
+            outer.set_y_scale(scale);
+            outer.set_z_scale(scale);
+            let pieces = explode_entity(&EntityType::Insert(Box::new(outer)), doc);
+            pieces
+                .iter()
+                .map(|piece| match piece {
+                    EntityType::Line(line) => Some((line.start, line.end)),
+                    EntityType::Insert(_) => None,
+                    other => panic!("{other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        let (sin, cos) = 30f64.to_radians().sin_cos();
+        // Where the outer block, twice as wide, shows a point of the nested one.
+        let shown = |x: f64, y: f64| {
+            Vector3::new(2.0 * (3.0 + x * cos - y * sin), 2.0 + x * sin + y * cos, 0.0)
+        };
+        for block in ["INNER", "MIDDLE"] {
+            let got = ends(block, 30.0, 1.0, 2, &mut doc);
+            let want = [(0.0, 5.0, 0.0), (0.0, 0.0, 3.0), (10.0, 15.0, 0.0), (10.0, 10.0, 3.0)]
+                .map(|(from, x, y)| (shown(from, 0.0), shown(x, y)));
+            assert_eq!(got.len(), want.len(), "{block}: {got:?}");
+            for (got, want) in got.iter().zip(want) {
+                let (start, end) = got.expect("a line");
+                assert!(
+                    start.distance(&want.0) < 1e-9 && end.distance(&want.1) < 1e-9,
+                    "{block}: {got:?}, drawn at {want:?}"
+                );
+            }
+            assert_eq!(ends(block, 90.0, 1.0, 1, &mut doc), [None], "at a right angle");
+            assert_eq!(ends(block, 30.0, 2.0, 1, &mut doc), [None], "in an even scale");
+        }
+    }
+
+    /// The attribute values of such a reference stay, as text; a block that may not be
+    /// exploded stays a reference.
+    #[test]
+    fn a_skewed_nested_block_keeps_its_attribute_values() {
+        use document::entities::Insert;
+        let mut doc = Document::new();
+        let raw = crate::entities::doc_edit::define_block_raw_doc;
+        let tag = AttributeDefinition::new("NUMBER".into(), String::new(), "?".into());
+        raw(&mut doc, "INNER", Vector3::ZERO, &[EntityType::AttributeDefinition(Box::new(tag))]);
+        let mut nested = Insert::new("INNER", Vector3::ZERO);
+        nested.rotation = 0.5;
+        nested.attributes.push(AttributeEntity::new("NUMBER".into(), "7".into()));
+        raw(&mut doc, "OUTER", Vector3::ZERO, &[EntityType::Insert(Box::new(nested))]);
+        let mut outer = Insert::new("OUTER", Vector3::ZERO);
+        outer.set_x_scale(2.0);
+        let outer = EntityType::Insert(Box::new(outer));
+        let pieces = explode_entity(&outer, &doc);
+        let [EntityType::Text(text)] = pieces.as_slice() else {
+            panic!("one text: {pieces:?}");
+        };
+        assert_eq!(text.value, "7");
+        doc.block_records.get_mut("INNER").unwrap().explodable = false;
+        assert!(matches!(explode_entity(&outer, &doc).as_slice(), [EntityType::Insert(_)]));
     }
 
     /// EXPLODE resolves ByBlock transparency and linetype on the children it
@@ -4063,6 +4426,56 @@ mod tests {
         assert!((line.thickness + 4.0).abs() < 1e-12);
         assert!((line.start.x - 2.0).abs() < 1e-12);
         assert!((line.end.x - 2.0).abs() < 1e-12);
+    }
+
+    /// The curve alone goes to pieces, not the frame that shapes it.
+    #[test]
+    fn exploding_a_spline_fit_polyline_leaves_its_frame_out() {
+        use document::entities::{Polyline3D, Vertex2D, Vertex3DPolyline};
+
+        let corners = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 5.0], [0.0, 10.0, 5.0]];
+        for closed in [false, true] {
+            let mut flat = Polyline2D::new();
+            flat.vertices = corners
+                .iter()
+                .map(|c| Vertex2D::new(Vector3::new(c[0], c[1], 0.0)))
+                .collect();
+            flat.flags.set_closed(closed);
+            assert!(crate::entities::polyline::spline_fit_polyline2d(&mut flat, 3, 8));
+
+            let mut spatial = Polyline3D::new();
+            spatial.vertices = corners
+                .iter()
+                .map(|c| Vertex3DPolyline::from_xyz(c[0], c[1], c[2]))
+                .collect();
+            spatial.flags.closed = closed;
+            crate::entities::traits::PropertyEditable::apply_geom_prop(
+                &mut spatial,
+                "pl3_smooth",
+                "Cubic",
+            );
+            assert!(spatial.flags.spline_fit);
+
+            let samples = |count: usize| count - corners.len() - usize::from(!closed);
+            let expected = [samples(flat.vertices.len()), samples(spatial.vertices.len())];
+            let entities =
+                [EntityType::Polyline2D(Box::new(flat)), EntityType::Polyline3D(Box::new(spatial))];
+            for (entity, expected) in entities.iter().zip(expected) {
+                // As TRIM takes it apart, and as EXPLODE does.
+                for pieces in
+                    [explode_polyline_segments(entity), explode_entity(entity, &Document::new())]
+                {
+                    assert_eq!(pieces.len(), expected, "closed {closed}: {}", pieces.len());
+                    for piece in &pieces {
+                        let EntityType::Line(line) = piece else {
+                            panic!("expected lines");
+                        };
+                        let length = (line.end - line.start).length();
+                        assert!(length > 1e-9 && length < 5.0, "closed {closed}: {length}");
+                    }
+                }
+            }
+        }
     }
 
     // RED (TDD): a real DIMLINEAR must survive save -> reload with its baked

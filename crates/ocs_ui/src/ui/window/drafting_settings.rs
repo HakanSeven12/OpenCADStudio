@@ -83,6 +83,8 @@ pub struct DraftingSettingsState {
     // Object Snap
     pub osnap_on: bool,
     pub osnap_aperture_input: String,
+    /// The classes of the cloud points to snap to, as typed.
+    pub cloud_classes_input: String,
     pub otrack_on: bool,
     pub snap_modes: rustc_hash::FxHashSet<SnapType>,
     // 3D Object Snap
@@ -131,6 +133,7 @@ impl DraftingSettingsState {
             || self.snap_modes != saved.snap_modes
             || self.osnap3d_on != saved.osnap3d_on
             || self.snap3d_modes != saved.snap3d_modes
+            || self.cloud_classes_input != saved.cloud_classes_input
             || self.dyn_input_on != saved.dyn_input_on
             || self.dyn_prefs != saved.dyn_prefs
             || self.quick_props_on != saved.quick_props_on
@@ -198,6 +201,14 @@ pub fn parse_osnap_aperture(s: &str) -> Option<f32> {
     crate::entities::entry::parse_entry(s, crate::entities::entry::EntryKind::Scalar)
         .ok()
         .map(|v| v as f32)
+}
+
+/// The class numbers in a list such as `2, 6`; none for an empty one.
+pub fn parse_classes(s: &str) -> Option<Vec<u8>> {
+    s.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .filter(|word| !word.is_empty())
+        .map(|word| word.parse().ok())
+        .collect()
 }
 
 /// A group of controls: heading over a card (the Options look).
@@ -733,6 +744,26 @@ pub fn view_window<'a>(
             );
         }
 
+        if state.snap3d_modes.contains(&SnapType::CloudNode) {
+            let classes = &state.cloud_classes_input;
+            modes_col = modes_col.push(
+                row![
+                    text(crate::t!("Only cloud points of these classes (all when empty)")).size(11),
+                    iced::widget::text_input("2, 6", classes)
+                        .on_input(|v| Message::Drafting(DraftingMsg::SettingsCloudClassesChanged(v)))
+                        .size(11)
+                        .width(90),
+                ]
+                .push(
+                    parse_classes(classes)
+                        .is_none()
+                        .then(|| text(crate::t!("Class numbers from 0 to 255, such as 2, 6")).size(11)),
+                )
+                .spacing(7)
+                .align_y(iced::Center),
+            );
+        }
+
         let modes_group = group(crate::t!("3D Object Snap modes"), modes_col);
 
         column![osnap3d_toggle, Space::new().height(4), modes_group]
@@ -1005,6 +1036,7 @@ pub enum DraftingMsg {
     SettingsToggleOrtho,
     SettingsToggleOsnap,
     SettingsOsnapApertureChanged(String),
+    SettingsCloudClassesChanged(String),
     SettingsToggleOtrack,
     SettingsToggleSnapMode(crate::snap::SnapType),
     SettingsToggleSnapMode3d(crate::snap::SnapType),
@@ -1067,6 +1099,7 @@ impl DraftingSettingsState {
             | DraftingMsg::SettingsPolarRelative(..)
             | DraftingMsg::SettingsToggleOrtho
             | DraftingMsg::SettingsOsnapApertureChanged(..)
+            | DraftingMsg::SettingsCloudClassesChanged(..)
             | DraftingMsg::SettingsToggleOsnap
             | DraftingMsg::SettingsToggleOtrack
             | DraftingMsg::SettingsToggleSnapMode(..)
@@ -1149,6 +1182,9 @@ impl DraftingSettingsState {
             }
             DraftingMsg::SettingsToggleOrtho => {
             self.ortho_on = !self.ortho_on;
+            }
+            DraftingMsg::SettingsCloudClassesChanged(value) => {
+            self.cloud_classes_input = value;
             }
             DraftingMsg::SettingsOsnapApertureChanged(value) => {
             self.osnap_aperture_input = value;

@@ -87,55 +87,7 @@ pub fn tessellate_dimension_inner(
     reference_only: &rustc_hash::FxHashSet<document::Handle>,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
-    if let Dimension::Arc(arc) = dim {
-        if let Some((local_arc, normal)) = arc_dimension_in_ocs(arc) {
-            let mut wires = tessellate_dimension_inner(
-                document,
-                handle,
-                &Dimension::Arc(local_arc),
-                selected,
-                entity_color,
-                line_weight_px,
-                anno_scale,
-                selected_set,
-                active_viewport,
-                bg_color,
-                None,
-                world_per_pixel,
-                reference_only,
-                display_options,
-            );
-            for wire in &mut wires {
-                map_wire_ocs_to_wcs(wire, normal);
-            }
-            return wires;
-        }
-    }
-    if let Dimension::LargeRadial(radial) = dim {
-        if let Some((local_radial, normal)) = large_radial_dimension_in_ocs(radial) {
-            let mut wires = tessellate_dimension_inner(
-                document,
-                handle,
-                &Dimension::LargeRadial(local_radial),
-                selected,
-                entity_color,
-                line_weight_px,
-                anno_scale,
-                selected_set,
-                active_viewport,
-                bg_color,
-                None,
-                world_per_pixel,
-                reference_only,
-                display_options,
-            );
-            for wire in &mut wires {
-                map_wire_ocs_to_wcs(wire, normal);
-            }
-            return wires;
-        }
-    }
-    if let Some((local, normal)) = linear_dimension_in_ocs(dim) {
+    if let Some((local, normal)) = dimension_in_ocs(dim) {
         let mut wires = tessellate_dimension_inner(
             document,
             handle,

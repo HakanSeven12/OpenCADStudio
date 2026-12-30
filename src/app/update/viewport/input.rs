@@ -157,6 +157,15 @@ impl OpenCADStudio {
         if self.tabs[i].is_start {
             return Task::none();
         }
+        #[cfg(target_os = "android")]
+        {
+            self.nav_input.touch_offset = crate::app::view::PINCH_ORIGIN.with(|origin| {
+                origin.get().map(|(window, pane)| {
+                    window - pane.map_or(Point::ORIGIN, |idx| self.pane_canvas_point(idx, Point::ORIGIN))
+                })
+            });
+        }
+        #[cfg(not(target_os = "android"))]
         // A lone finger drives the cursor, so where it is in the window and
         // in the drawing area tells the drawing area's offset.
         if let iced::touch::Event::FingerMoved { position, .. } = event {
@@ -166,7 +175,59 @@ impl OpenCADStudio {
             }
         }
         let mut tasks = Vec::new();
-        for action in self.nav_input.touch.event(event) {
+        #[cfg(target_os = "android")]
+        let actions = self.nav_input.touch.android_event(event);
+        #[cfg(not(target_os = "android"))]
+        let actions = self.nav_input.touch.event(event);
+        #[cfg(target_os = "android")]
+        {
+            if !matches!(event, iced::touch::Event::FingerMoved { .. }) {
+                self.nav_input.pinch_anchor = None;
+            }
+            let centre = self.nav_input.touch.pinch_centre();
+            if let (Some(centre), Some(offset)) = (centre, self.nav_input.touch_offset) {
+                let scene = &self.tabs[i].scene;
+                let (w, h) = scene.selection.borrow().view.vp_size;
+                let tile = scene.active_model_tile_bounds(w, h);
+                if tile.width > 0.0 && tile.height > 0.0
+                    && (scene.session.active_viewport.is_none() || scene.session.navigation_locked())
+                {
+                    let cursor = centre - offset;
+                    let local = cursor - iced::Vector::new(tile.x, tile.y);
+                    let bounds = iced::Rectangle::new(Point::ORIGIN, tile.size());
+                    if self.nav_input.pinch_anchor.is_none_or(|(tab, _)| tab != i) {
+                        let anchor = scene.view_state.camera.borrow().pick_on_target_plane(local, bounds);
+                        self.nav_input.pinch_anchor = Some((i, anchor));
+                    }
+                    // A complete pair produces Pan, with optional Zoom. Apply both
+                    // in one camera update, independent of the selection cursor.
+                    if matches!(actions.first(), Some(TouchAction::Pan(_))) {
+                        let (_, anchor) = self.nav_input.pinch_anchor.unwrap();
+                        let now = Instant::now();
+                        self.tabs[i].scene.remember_view_before_step(now);
+                        self.clear_navigation_hover(i);
+                        let scene = &mut self.tabs[i].scene;
+                        {
+                            let mut cam = scene.view_state.camera.borrow_mut();
+                            if let Some(TouchAction::Zoom { factor, .. }) = actions.get(1) {
+                                cam.zoom(pinch_zoom_steps(*factor - 1.0));
+                            }
+                            let under = cam.pick_on_target_plane(local, bounds);
+                            let target = cam.target + (anchor - under);
+                            if target.is_finite() {
+                                cam.target = target;
+                            }
+                        }
+                        scene.epochs.camera_generation += 1;
+                        self.reproject_box_anchor(i, w, h);
+                        self.reproject_dyn_guide(i);
+                        self.arm_hover_after_navigation(i);
+                        return Task::none();
+                    }
+                }
+            }
+        }
+        for action in actions {
             match action {
                 TouchAction::Cancel => {
                     self.tabs[i]
@@ -488,17 +549,26 @@ impl OpenCADStudio {
         // Compass cardinals are world-fixed: hit-test through the camera-
         // only rotation (strip the UCS) so the target matches the drawn
         // N/E/S/W, and snap in world frame.
-        let rot_world = rot * self.tabs[i].scene.viewcube_ucs_mat().inverse();
+        let rot_world = rot * self.tabs[i].scene.cube_mat().inverse();
         if let Some(card) = scene::hit_test_cardinal(cx, cy, w, h, rot_world, VIEWCUBE_PX) {
             return self.on_view_cube_snap_world(card.face_region());
         }
         Task::none()
     }
 
+    /// NAVVCUBEORIENT, for every drawing.
+    pub(in crate::app) fn set_viewcube_follows_ucs(&mut self, on: bool) {
+        self.prefs.viewcube_follows_ucs = on;
+        for tab in &mut self.tabs {
+            tab.scene.view_state.viewcube_on_world.set(!on);
+            tab.scene.epochs.camera_generation += 1;
+        }
+    }
+
     pub(in crate::app) fn on_view_cube_snap(&mut self, region: CubeRegion) -> Task<Message> {
-        // The cube is oriented in the active UCS, so snap in the UCS frame.
+        // Snap in the frame the cube is shown in: the active UCS, or the world.
         let i = self.active_tab;
-        let r_ucs = self.tabs[i].scene.viewcube_ucs_mat();
+        let r_ucs = self.tabs[i].scene.cube_mat();
         let task = self.snap_view_region(region, r_ucs);
         // Alt+click on a face also sets the UCS to that view (#2272).
         if self.keys.alt_down
@@ -549,9 +619,10 @@ impl OpenCADStudio {
         // horizon, north +Y for top/bottom) so a cube click is repeatable
         // and matches the turntable orbit; snap_to_direction preserves an
         // intentional upside-down sense by sign-flipping only.
-        let is_face = matches!(region, scene::CubeRegion::Face(_));
+        // A preset names one view: it is upright whatever was shown before.
+        let upright = !cube || matches!(region, scene::CubeRegion::Face(_));
         if self.tabs[i].scene.session.active_viewport.is_some() {
-            if is_face {
+            if upright {
                 self.tabs[i]
                     .scene
                     .mutate_active_viewport_camera(|c| c.snap_to_face(eye_dir, r_ucs));
@@ -567,7 +638,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.refresh_projection_bounds();
             let mut cam = self.tabs[i].scene.view_state.camera.borrow_mut();
             let old_rot = cam.rotation;
-            if is_face {
+            if upright {
                 cam.snap_to_face(eye_dir, r_ucs);
             } else {
                 cam.snap_to_direction(eye_dir, r_ucs);

@@ -1209,7 +1209,9 @@ impl OpenCADStudio {
             Msg::Tab(tab) => {
                 let node = tab.nodes()[0];
                 if node.tab() != state.node.tab() {
-                    return Ok(self.update_cui_node(Msg::Node(node)));
+                    let task = self.update_cui_node(Msg::Node(node));
+                    self.pick_first_ribbon_tab();
+                    return Ok(task);
                 }
             }
             Msg::PressAt(at, area) => {

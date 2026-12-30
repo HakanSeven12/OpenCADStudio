@@ -25,6 +25,9 @@ pub struct DimTextRelativePosition {
 pub fn capture_dim_text_relative_position(
     dim: &Dimension,
 ) -> Option<DimTextRelativePosition> {
+    if let Some((local, _)) = dimension_in_ocs(dim) {
+        return capture_dim_text_relative_position(&local);
+    }
     let base = dim.base();
 
     // Auto-positioned text is recomputed by the renderer from DIMSTYLE.
@@ -113,6 +116,12 @@ pub fn restore_dim_text_relative_position(
     dim: &mut Dimension,
     saved: DimTextRelativePosition,
 ) {
+    if let Some((mut local, normal)) = dimension_in_ocs(dim) {
+        restore_dim_text_relative_position(&mut local, saved);
+        dim.base_mut().text_middle_point =
+            point_from_dimension_ocs(local.base().text_middle_point, normal);
+        return;
+    }
     let (first, second, defpt, ax, ay) = match dim {
         Dimension::Linear(d) => (
             d.first_point,
@@ -203,6 +212,12 @@ pub fn dimension_line_grip_position(dim: &Dimension) -> Option<DVec3> {
 }
 
 pub fn dimension_line_endpoints(dim: &Dimension) -> Option<(DVec3, DVec3)> {
+    if let Some((local, normal)) = dimension_in_ocs(dim) {
+        let world = |point: DVec3| {
+            dv3(&point_from_dimension_ocs(Vector3::new(point.x, point.y, point.z), normal))
+        };
+        return dimension_line_endpoints(&local).map(|(first, second)| (world(first), world(second)));
+    }
     let (first, second, defpt, ax, ay) = match dim {
         Dimension::Linear(d) => (
             d.first_point,
@@ -250,6 +265,24 @@ pub fn dimension_line_endpoints(dim: &Dimension) -> Option<(DVec3, DVec3)> {
 /// dimension line moves across by the same amount so the text stays on it.
 /// The text point itself is set by the text grip; this only moves the line.
 pub fn keep_dimension_line_with_text(dim: &mut Dimension, old_text: DVec3, new_text: DVec3) {
+    if let Some((mut local, normal)) = dimension_in_ocs(dim) {
+        let in_plane = |point: DVec3| {
+            let (x, y, z) = crate::entities::transform::wcs_point_to_ocs(
+                (point.x, point.y, point.z),
+                (normal.x, normal.y, normal.z),
+            );
+            DVec3::new(x, y, z)
+        };
+        keep_dimension_line_with_text(&mut local, in_plane(old_text), in_plane(new_text));
+        let moved = point_from_dimension_ocs(local.base().definition_point, normal);
+        match dim {
+            Dimension::Linear(d) => d.definition_point = moved,
+            Dimension::Aligned(d) => d.definition_point = moved,
+            _ => return,
+        }
+        dim.base_mut().definition_point = moved;
+        return;
+    }
     let (ax, ay) = match dim {
         Dimension::Linear(d) => (d.rotation.cos(), d.rotation.sin()),
         Dimension::Aligned(d) => {

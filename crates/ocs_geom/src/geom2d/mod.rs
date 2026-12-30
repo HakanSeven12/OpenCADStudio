@@ -48,7 +48,9 @@ pub mod vec;
 
 pub use angle::{angle_within_arc, arc_parameter, arc_span, normalize_angle};
 pub use areas::{area_within, area_without, as_one_ring, joined_areas};
-pub use arrangement::{bounded_faces, gap_bridges, segment_crossing, signed_area, SegmentCrossing};
+pub use arrangement::{
+    bounded_faces, gap_bridges, rounding_bridges, segment_crossing, signed_area, SegmentCrossing,
+};
 pub use band::{
     polyline_band_boundary, BandBoundaryEdge, BandStationPiece, PolylineBandBoundary,
 };

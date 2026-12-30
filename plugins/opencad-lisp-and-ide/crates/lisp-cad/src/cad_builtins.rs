@@ -62,7 +62,16 @@ fn format_command_real(r: f64) -> String {
     }
 }
 
+/// The prompt of an input function: its own, else the line the routine printed
+/// for it, `(princ "\nHeight: ") (getdist pt)`.
+fn asked(prompt: &str) -> String {
+    let printed = lisp_core::take_unfinished_line();
+    if prompt.is_empty() { printed } else { prompt.to_string() }
+}
+
 fn format_command_tokens(args: &[Value], b: &Arc<Mutex<dyn CadBridge>>) -> Vec<String> {
+    // A command prints lines of its own after whatever was left unfinished.
+    lisp_core::take_unfinished_line();
     let mut tokens = Vec::new();
     for arg in args {
         match arg {
@@ -494,13 +503,14 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         prompt: Option<&str>,
     ) -> Result<Value, LispError> {
         let mut br = bridge.lock().unwrap_or_else(|e| e.into_inner());
-        match br.ent_sel(prompt).map_err(LispError::Cad)? {
-            Some((h, pt)) => {
+        match br.ent_sel_ex(prompt).map_err(LispError::Cad)? {
+            crate::bridge::GetInput::Value((h, pt)) => {
                 let pt_val =
                     Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]);
                 Ok(Value::from_slice(&[Value::Ename(h), pt_val]))
             }
-            None => Ok(Value::Nil),
+            crate::bridge::GetInput::Keyword(kw) => Ok(Value::Str(kw)),
+            crate::bridge::GetInput::None => Ok(Value::Nil),
         }
     }
 
@@ -1106,6 +1116,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             }
         }
 
+        let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_point_ex(base_pt, prompt).map_err(LispError::Cad)? {
             crate::bridge::GetInput::Value(pt) => Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])])),
@@ -1131,6 +1142,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let prompt = args.get(1).and_then(|a| match a { Value::Str(s) => Some(s.as_str()), _ => None }).unwrap_or("");
 
+        let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_corner_ex(base_pt, prompt).map_err(LispError::Cad)? {
             crate::bridge::GetInput::Value(pt) => Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])])),
@@ -1159,6 +1171,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             }
         }
 
+        let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_angle_ex(base_pt, prompt, false).map_err(LispError::Cad)? {
             crate::bridge::GetInput::Value(ang) => Ok(Value::Real(ang)),
@@ -1187,6 +1200,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             }
         }
 
+        let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_angle_ex(base_pt, prompt, true).map_err(LispError::Cad)? {
             crate::bridge::GetInput::Value(ang) => Ok(Value::Real(ang)),
@@ -1215,6 +1229,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             }
         }
 
+        let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_dist_ex(base_pt, prompt).map_err(LispError::Cad)? {
             crate::bridge::GetInput::Value(d) => Ok(Value::Real(d)),
@@ -1237,6 +1252,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             }
         }
 
+        let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_string(has_spaces, prompt).map_err(LispError::Cad)? {
             Some(s) => Ok(Value::Str(s)),
@@ -1247,6 +1263,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     let b = bridge.clone();
     env.def_subr("GETINT", move |args, _| {
         let prompt = args.first().and_then(|a| match a { Value::Str(s) => Some(s.as_str()), _ => None }).unwrap_or("");
+        let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_int_ex(prompt).map_err(LispError::Cad)? {
             crate::bridge::GetInput::Value(n) => Ok(Value::Int(n)),
@@ -1258,6 +1275,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     let b = bridge.clone();
     env.def_subr("GETREAL", move |args, _| {
         let prompt = args.first().and_then(|a| match a { Value::Str(s) => Some(s.as_str()), _ => None }).unwrap_or("");
+        let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_real_ex(prompt).map_err(LispError::Cad)? {
             crate::bridge::GetInput::Value(r) => Ok(Value::Real(r)),
@@ -1269,6 +1287,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     let b = bridge.clone();
     env.def_subr("GETKWORD", move |args, _| {
         let prompt = args.first().and_then(|a| match a { Value::Str(s) => Some(s.as_str()), _ => None }).unwrap_or("");
+        let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_kword(prompt).map_err(LispError::Cad)? {
             Some(k) => Ok(Value::Str(k)),

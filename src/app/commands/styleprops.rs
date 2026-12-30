@@ -193,6 +193,7 @@ impl OpenCADStudio {
                                         | "XNOTIFYTIME"
                                         | "COMMANDLINEOPACITY"
                                         | "NAVVCUBEOPACITY"
+                                        | "NAVVCUBEORIENT"
                                         | "MENUBAR"
                                         | "STATUSBAR"
                                         | "TOOLBUTTONSIZE"
@@ -872,203 +873,175 @@ const CHPROP_OPTIONS: [(&str, &str, Option<&str>); 8] = [
 /// `T` stays the transparency, and `TH` is the thickness.
 const CHPROP_ALIASES: [(&str, &str); 2] = [("LT", "LINETYPE"), ("T", "TRANSPARENCY")];
 
-fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    // Usage: CHPROP <property> <value>
-    // Applies to currently selected entities.
-    // Properties: LAYER, COLOR, LINETYPE, LTSCALE, LWEIGHT, TRANSPARENCY, THICKNESS, MATERIAL
-    let words = cmd.trim_start();
-    let words = words.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
-    let (prop, value) = words.split_once(char::is_whitespace).unwrap_or((words, ""));
-    // The same words the prompt takes, so `C 1` and `LT DASHED` mean the same
-    // on one line as they do there.
-    let prop = CHPROP_ALIASES
-        .iter()
-        .find(|(key, _)| key.eq_ignore_ascii_case(prop))
-        .map(|(_, keyword)| (*keyword).to_string())
-        .or_else(|| {
-            crate::command::match_cmd_option(&CHPROP_OPTIONS, prop)
-                .map(|(_, keyword, _)| (*keyword).to_string())
-        })
-        .unwrap_or_else(|| prop.to_uppercase());
-    // A layer or linetype name may hold spaces, with or without quotes.
-    let value = crate::app::command_driver::unquote(value.trim()).to_string();
+/// One property CHPROP sets, with the value read and checked.
+enum ChpropChange {
+    Layer(String),
+    Linetype(String),
+    LtScale(f64),
+    LineWeight(document::types::LineWeight),
+    Color(document::types::Color),
+    Transparency(document::types::Transparency),
+    Thickness(f64),
+    /// The stored source of the material, and its handle for a named one.
+    Material(u8, Option<document::Handle>),
+}
 
-    if prop.is_empty() {
+impl ChpropChange {
+    /// `value` read for `prop`; `None` when the property cannot hold it.
+    fn read(document: &document::CadDocument, prop: &str, value: &str) -> Option<Self> {
+        use crate::entities::entry::{parse_entry, EntryKind, LENGTH};
+        // LTSCALE and TRANSPARENCY are factors: arithmetic, no unit names.
+        let factor = |text: &str| parse_entry(text, EntryKind::Scalar).ok();
+        match prop {
+            // The name as the table spells it; a name it does not hold is refused.
+            "LAYER" => document.layers.get(value).map(|layer| Self::Layer(layer.name.clone())),
+            "LINETYPE" => ["ByLayer", "ByBlock"]
+                .into_iter()
+                .find(|name| name.eq_ignore_ascii_case(value))
+                .map(str::to_string)
+                .or_else(|| document.line_types.get(value).map(|lt| lt.name.clone()))
+                .map(Self::Linetype),
+            "LTSCALE" => factor(value).filter(|scale| *scale > 0.0).map(Self::LtScale),
+            "LWEIGHT" => {
+                crate::ui::window::attman_dialog::parse_lineweight(value).map(Self::LineWeight)
+            }
+            "COLOR" => command_color(value).map(Self::Color),
+            // The prompt asks for 0-90 percent.
+            "TRANSPARENCY" => factor(value)
+                .filter(|percent| (0.0..=90.0).contains(percent))
+                .map(document::types::Transparency::from_percent_points)
+                .map(Self::Transparency),
+            "THICKNESS" => parse_entry(value, LENGTH).ok().map(Self::Thickness),
+            "MATERIAL" => match value.to_ascii_uppercase().as_str() {
+                "BYLAYER" => Some(Self::Material(0, None)),
+                "BYBLOCK" => Some(Self::Material(1, None)),
+                "GLOBAL" => Some(Self::Material(2, None)),
+                _ => document.objects.iter().find_map(|(handle, object)| match object {
+                    document::objects::ObjectType::Material(material)
+                        if material.name.eq_ignore_ascii_case(value) =>
+                    {
+                        Some(Self::Material(3, Some(*handle)))
+                    }
+                    _ => None,
+                }),
+            },
+            _ => None,
+        }
+    }
+
+    /// Set it on `entity`; false when the object has no such property.
+    fn apply(&self, entity: &mut document::EntityType) -> bool {
+        if let Self::Thickness(thickness) = self {
+            // Only some objects carry one.
+            if crate::entities::dispatch::entity_thickness(entity).is_none() {
+                return false;
+            }
+            crate::entities::dispatch::set_entity_thickness(entity, *thickness);
+            return true;
+        }
+        let common = entity.common_mut();
+        match self {
+            Self::Layer(name) => common.layer = name.clone(),
+            Self::Linetype(name) => common.linetype = name.clone(),
+            Self::LtScale(scale) => common.linetype_scale = *scale,
+            Self::LineWeight(weight) => common.line_weight = *weight,
+            Self::Color(color) => {
+                common.color = *color;
+                common.color_name = None;
+                common.color_book_handle = None;
+            }
+            Self::Transparency(transparency) => common.transparency = *transparency,
+            Self::Material(source, handle) => {
+                common.material_flags = *source;
+                common.material_handle = *handle;
+            }
+            Self::Thickness(_) => {}
+        }
+        true
+    }
+}
+
+fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    // Usage: CHPROP <property> <value>, or the properties and values the
+    // prompt gathered as a list: CHPROP ["COLOR","1","LAYER","Walls"].
+    // Applies to currently selected entities.
+    let words = command_text.trim_start();
+    let words = words.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
+    let asked: Vec<(String, String)> = match serde_json::from_str::<Vec<String>>(words) {
+        Ok(list) => list
+            .chunks_exact(2)
+            .map(|pair| (pair[0].clone(), pair[1].clone()))
+            .collect(),
+        Err(_) => {
+            let (prop, value) = words.split_once(char::is_whitespace).unwrap_or((words, ""));
+            // A layer or linetype name may hold spaces, with or without quotes.
+            let value = crate::app::command_driver::unquote(value.trim()).to_string();
+            vec![(prop.to_string(), value)]
+        }
+    };
+
+    if asked.iter().all(|(prop, _)| prop.is_empty()) {
         app.command_line.push_error(
             crate::t!(
                 "Usage: CHPROP <prop> <val>  (props: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL)"
             )
             .as_ref(),
         );
-    } else {
-        let handles: Vec<_> = app.tabs[i]
-            .scene
-            .selected_entities()
-            .into_iter()
-            .map(|(h, _)| h)
-            .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
-            .collect();
-        if handles.is_empty() {
-            app.command_line
-                .push_error(crate::t!("CHPROP: no entities selected.").as_ref());
-        } else {
-            // Validate value early to give clear errors
-            // LTSCALE and TRANSPARENCY are factors: arithmetic, no unit names.
-            let factor = |text: &str| {
-                crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
-                    .ok()
-            };
-            let color_val: Option<document::types::Color> =
-                if prop == "COLOR" { command_color(&value) } else { None };
-            let ltscale_val: Option<f64> = if prop == "LTSCALE" {
-                factor(&value).filter(|scale| *scale > 0.0)
-            } else {
-                None
-            };
-            // The name as the table spells it; a name it does not hold is refused.
-            let document = &app.tabs[i].scene.session.document;
-            let name_val: Option<String> = match prop.as_str() {
-                "LAYER" => document.layers.get(&value).map(|layer| layer.name.clone()),
-                "LINETYPE" => ["ByLayer", "ByBlock"]
-                    .into_iter()
-                    .find(|name| name.eq_ignore_ascii_case(&value))
-                    .map(str::to_string)
-                    .or_else(|| document.line_types.get(&value).map(|lt| lt.name.clone())),
-                _ => None,
-            };
-            let transparency_val: Option<document::types::Transparency> = if prop == "TRANSPARENCY"
-            {
-                // The prompt asks for 0-90 percent.
-                factor(&value)
-                    .filter(|percent| (0.0..=90.0).contains(percent))
-                    .map(document::types::Transparency::from_percent_points)
-            } else {
-                None
-            };
+        return Some(app.finish_dispatch(command_text));
+    }
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    if handles.is_empty() {
+        app.command_line
+            .push_error(crate::t!("CHPROP: no entities selected.").as_ref());
+        return Some(app.finish_dispatch(command_text));
+    }
 
-            let weight_val = if prop == "LWEIGHT" {
-                crate::ui::window::attman_dialog::parse_lineweight(&value)
-            } else {
-                None
-            };
-
-            let thickness_val = if prop == "THICKNESS" {
-                crate::entities::entry::parse_entry(&value, crate::entities::entry::LENGTH).ok()
-            } else {
-                None
-            };
-
-            // The stored source of the material, and its handle for a named one.
-            let material_val: Option<(u8, Option<document::Handle>)> = if prop == "MATERIAL" {
-                match value.to_ascii_uppercase().as_str() {
-                    "BYLAYER" => Some((0, None)),
-                    "BYBLOCK" => Some((1, None)),
-                    "GLOBAL" => Some((2, None)),
-                    _ => document.objects.iter().find_map(|(handle, object)| match object {
-                        document::objects::ObjectType::Material(material)
-                            if material.name.eq_ignore_ascii_case(&value) =>
-                        {
-                            Some((3, Some(*handle)))
-                        }
-                        _ => None,
-                    }),
-                }
-            } else {
-                None
-            };
-
-            if (prop == "COLOR" && color_val.is_none())
-                || (prop == "LWEIGHT" && weight_val.is_none())
-                || (prop == "LTSCALE" && ltscale_val.is_none())
-                || (prop == "TRANSPARENCY" && transparency_val.is_none())
-                || (prop == "THICKNESS" && thickness_val.is_none())
-                || (prop == "MATERIAL" && material_val.is_none())
-                || (matches!(prop.as_str(), "LAYER" | "LINETYPE") && name_val.is_none())
-            {
-                app.command_line.push_error(
-                    crate::tf!("CHPROP: invalid value '{}' for {}.", value, prop)
-                        .as_ref(),
-                );
-            } else {
-                let known = matches!(
-                    prop.as_str(),
-                    "LAYER"
-                        | "LINETYPE"
-                        | "LTSCALE"
-                        | "LWEIGHT"
-                        | "COLOR"
-                        | "TRANSPARENCY"
-                        | "THICKNESS"
-                        | "MATERIAL"
-                );
-                if !known {
-                    app.command_line.push_error(crate::tf!(
-                    "CHPROP: unknown property '{}'. Use: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL", prop
-                ).as_ref());
-                } else {
-                    let mut changed = 0usize;
-                    app.apply_property_op(i, "CHPROP", &handles, |app_name, handle| {
-                        if let Some(entity) =
-                            app_name.tabs[i].scene.session.document.get_entity_mut(handle)
-                        {
-                            if let Some(thickness) = thickness_val {
-                                // Only some objects carry one.
-                                if crate::entities::dispatch::entity_thickness(entity).is_some() {
-                                    crate::entities::dispatch::set_entity_thickness(entity, thickness);
-                                    changed += 1;
-                                }
-                                return;
-                            }
-                            let common = entity.common_mut();
-                            match prop.as_str() {
-                                "LAYER" => {
-                                    common.layer = name_val.clone().unwrap();
-                                    changed += 1;
-                                }
-                                "LINETYPE" => {
-                                    common.linetype = name_val.clone().unwrap();
-                                    changed += 1;
-                                }
-                                "LTSCALE" => {
-                                    common.linetype_scale = ltscale_val.unwrap();
-                                    changed += 1;
-                                }
-                                "LWEIGHT" => {
-                                    common.line_weight = weight_val.unwrap();
-                                    changed += 1;
-                                }
-                                "COLOR" => {
-                                    common.color = color_val.unwrap();
-                                    common.color_name = None;
-                                    common.color_book_handle = None;
-                                    changed += 1;
-                                }
-                                "TRANSPARENCY" => {
-                                    common.transparency = transparency_val.unwrap();
-                                    changed += 1;
-                                }
-                                "MATERIAL" => {
-                                    let (source, handle) = material_val.unwrap();
-                                    common.material_flags = source;
-                                    common.material_handle = handle;
-                                    changed += 1;
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                    });
-                    // Colour / linetype / ltscale / transparency /
-                    // layer are baked into the cached wire geometry —
-                    // re-tessellate the changed entities so they
-                    // repaint immediately (issue #231 class).
-                    app.command_line.push_output(
-                        crate::tf!("CHPROP: {} entity/entities updated.", changed)
-                            .as_ref(),
-                    );
-                }
-            }
+    let mut changes = Vec::new();
+    for (prop, value) in &asked {
+        // The same words the prompt takes, so `C 1` and `LT DASHED` mean the
+        // same on one line as they do there.
+        let known = CHPROP_ALIASES
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(prop))
+            .map(|(_, keyword)| *keyword)
+            .or_else(|| {
+                crate::command::match_cmd_option(&CHPROP_OPTIONS, prop).map(|(_, keyword, _)| *keyword)
+            });
+        let Some(prop) = known else {
+            app.command_line.push_error(crate::tf!(
+                "CHPROP: unknown property '{}'. Use: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL", prop.to_uppercase()
+            ).as_ref());
+            continue;
+        };
+        match ChpropChange::read(&app.tabs[i].scene.session.document, prop, value) {
+            Some(change) => changes.push(change),
+            None => app.command_line.push_error(
+                crate::tf!("CHPROP: invalid value '{}' for {}.", value, prop).as_ref(),
+            ),
         }
+    }
+    if !changes.is_empty() {
+        let mut changed = 0usize;
+        // One step for all of them. Colour / linetype / ltscale /
+        // transparency / layer are baked into the cached wire geometry, which
+        // this re-tessellates (issue #231 class).
+        app.apply_property_op(i, "CHPROP", &handles, |app, handle| {
+            if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
+                let mut any = false;
+                for change in &changes {
+                    any |= change.apply(entity);
+                }
+                changed += usize::from(any);
+            }
+        });
+        app.command_line
+            .push_output(crate::tf!("CHPROP: {} entity/entities updated.", changed).as_ref());
     }
     Some(app.finish_dispatch(command_text))
 }
@@ -2222,7 +2195,8 @@ fn start_chprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         CHPROP_OPTIONS.to_vec(),
         has_sel,
     )
-    .with_aliases(&CHPROP_ALIASES);
+    .with_aliases(&CHPROP_ALIASES)
+    .asking_until_enter();
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))

@@ -306,6 +306,10 @@ mod view;
 #[cfg(test)]
 mod view_spacing_tests;
 #[cfg(test)]
+mod ordinate_text_tests;
+#[cfg(test)]
+mod dimcontinue_angular_tests;
+#[cfg(test)]
 mod viewport_dimension_tests;
 mod visibility;
 
@@ -1219,6 +1223,12 @@ pub(crate) struct DynInputUi {
     dyn_coord_absolute: bool,
     /// With `dyn_coord_absolute`: typed `*`, the coordinates are world ones.
     dyn_coord_wcs: bool,
+    /// `@` was typed for the current point: Enter with no values after it
+    /// takes the last point itself.
+    dyn_at_typed: bool,
+    /// That `@` stands at a first point and set the last point to measure
+    /// from: taking it back takes that point back too.
+    dyn_at_first: bool,
 }
 
 
@@ -1241,8 +1251,13 @@ pub(crate) struct PointInput {
     /// Selectable groups the reported selection step touched.
     pub(crate) last_pick_groups: usize,
     /// The last point entered by any command (LASTPOINT): a bare distance
-    /// at a selection prompt measures from it when the prompt has none yet.
-    pub(crate) last_entered_point: Option<glam::DVec3>,
+    /// at a selection prompt, and a typed `@` at a first point, measure from
+    /// it when the prompt has none yet. With the drawing (tab id and document
+    /// generation) it is in.
+    pub(crate) last_entered_point: Option<((u64, u64), glam::DVec3)>,
+    /// The drawing (tab id and document generation) the last command started
+    /// in, whose points `last_point` holds.
+    last_point_drawing: (u64, u64),
     /// The first corner of a window typed at a selection prompt, keyed by
     /// the gathering command, until the opposite corner is typed.
     pub(crate) typed_window_corner: Option<(usize, glam::DVec3)>,
@@ -2677,6 +2692,8 @@ pub(crate) struct NavigationInput {
     touch: crate::input::touch::TouchGestures,
     /// Where the drawing area sits in the window, learned from a lone finger.
     touch_offset: Option<iced::Vector>,
+    #[cfg(target_os = "android")]
+    pinch_anchor: Option<(usize, glam::DVec3)>,
 }
 
 
@@ -3409,12 +3426,15 @@ impl OpenCADStudio {
                 dyn_user_reshaped: false,
                 dyn_coord_absolute: false,
                 dyn_coord_wcs: false,
+                dyn_at_typed: false,
+                dyn_at_first: false,
             },
             point_input: PointInput {
                 pre_cmd_tangent: None,
                 last_pick: None,
                 last_pick_groups: 0,
                 last_entered_point: None,
+                last_point_drawing: (0, 0),
                 typed_window_corner: None,
                 last_point: None,
                 vp_snap_frame: None,
@@ -4065,6 +4085,8 @@ impl OpenCADStudio {
                 nav_replay: false,
                 touch: Default::default(),
                 touch_offset: None,
+                #[cfg(target_os = "android")]
+                pinch_anchor: None,
             },
             grip_edit: GripEditing {
                 grip_hover: None,
@@ -4490,11 +4512,29 @@ impl OpenCADStudio {
         } else {
             (None, explicit_plugin_id, None)
         };
+        // The next dialog of the same answer comes in the window of the last.
+        if def.fit_window {
+            self.refit_tool_window(ModalKind::PluginDialog);
+        }
         let mut state = crate::ui::window::plugin_dialog::PluginDialogState::new(def)
             .with_owner(tab_id, plugin_id, command_id);
         state.of_command = of_command;
         self.plugins.plugin_dialog_state = Some(state);
         self.active_modal = Some(ModalKind::PluginDialog);
+    }
+
+    /// Show `def` in place of the open plugin dialog, which keeps its owner.
+    pub(crate) fn replace_plugin_dialog(&mut self, def: ocs_plugin_api::dialog::DialogDef) {
+        self.plugins.last_list_click = None;
+        let Some(state) = &mut self.plugins.plugin_dialog_state else { return };
+        let fit_window = def.fit_window;
+        let of_command = state.of_command;
+        *state = crate::ui::window::plugin_dialog::PluginDialogState::new(def)
+            .with_owner(state.tab_id, state.plugin_id.clone(), state.command_id);
+        state.of_command = of_command;
+        if fit_window {
+            self.refit_tool_window(ModalKind::PluginDialog);
+        }
     }
 
     /// Whether a plugin dialog that blocks the main window is open (#6225).
@@ -4666,16 +4706,7 @@ impl OpenCADStudio {
                 }
             }
             Some(ocs_plugin_api::dialog::DialogActionResponse::ReplaceDialog(new_def)) => {
-                self.plugins.last_list_click = None;
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    let tab_id = state.tab_id;
-                    let plugin_id = state.plugin_id.clone();
-                    let command_id = state.command_id;
-                    let of_command = state.of_command;
-                    *state = crate::ui::window::plugin_dialog::PluginDialogState::new(*new_def)
-                        .with_owner(tab_id, plugin_id, command_id);
-                    state.of_command = of_command;
-                }
+                self.replace_plugin_dialog(*new_def);
             }
             Some(ocs_plugin_api::dialog::DialogActionResponse::Submit) => {
                 return self.on_plugin_dialog_submit();

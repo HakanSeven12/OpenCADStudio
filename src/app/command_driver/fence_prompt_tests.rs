@@ -679,3 +679,42 @@ fn the_point_after_the_box_picks_an_object_again() {
     assert!(exists(&app, inside));
     assert!(!exists(&app, crossing));
 }
+
+/// In a UCS standing on edge a path keeps the height of its points; flattened
+/// to the ground it would enclose and cut nothing.
+#[test]
+fn a_path_selects_in_an_upright_ucs() {
+    for (keyword, points, taken) in [
+        ("WP", &SQUARE[..], (true, false)),
+        ("CP", &SQUARE[..], (true, true)),
+        ("F", &["12,0", "12,10"][..], (false, true)),
+    ] {
+        let (mut app, ..) = drawing();
+        let i = app.active_tab;
+        for command in ["ERASE ALL", "UCS X 90", "PLAN C"] {
+            let _ = app.run_command_line(command);
+        }
+        let mut line = |a: [f64; 2], b: [f64; 2]| {
+            app.tabs[i]
+                .scene
+                .add_entity(document::EntityType::Line(Line::from_points(
+                    Vector3::new(a[0], 0.0, a[1]),
+                    Vector3::new(b[0], 0.0, b[1]),
+                )))
+        };
+        let inside = line([4.0, 4.0], [6.0, 6.0]);
+        let crossing = line([9.0, 5.0], [14.0, 5.0]);
+        let away = line([30.0, 30.0], [32.0, 30.0]);
+        let _ = app.run_command_line("ZOOM E");
+        let _ = app.run_command_line("ERASE");
+        feed(&mut app, keyword);
+        for point in points {
+            feed(&mut app, point);
+        }
+        feed(&mut app, "");
+        feed(&mut app, "");
+        let gone = (!exists(&app, inside), !exists(&app, crossing));
+        assert_eq!(gone, taken, "{keyword}");
+        assert!(exists(&app, away));
+    }
+}

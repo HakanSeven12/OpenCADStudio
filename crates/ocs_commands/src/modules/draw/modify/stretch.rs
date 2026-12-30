@@ -15,8 +15,14 @@
 //     Circle      : move the whole entity if its center is inside the window.
 //     Insert      : move the whole entity if its insertion point is inside.
 //     Spline      : control and fit points inside move.
+//     MLine, Solid, 3D face, leaders: vertices or corners inside move.
+//     Ray, XLine, table, tolerance, image, underlay, shape: moved whole by
+//                   the one point that holds them.
 //     All others  : left as they are.
 
+use crate::entities::polyline::{
+    is_spline_sample2d, is_spline_sample3d, refit_spline_polyline2d, refit_spline_polyline3d,
+};
 use crate::t;
 use document::Handle;
 use glam::DVec3;
@@ -85,7 +91,25 @@ pub fn stretch_entity_with_predicate(
     excluded: &[(Handle, DVec3)],
     delta: DVec3,
 ) -> bool {
-    let in_area = |pt: DVec3| contains(pt) && !is_excluded(excluded, handle, pt);
+    // Some objects store their points in their own plane: those are tested
+    // where they show, and moved by `delta` as that plane sees it.
+    let plane = crate::entities::transform::stored_plane(entity);
+    let delta = match plane {
+        Some(normal) => {
+            let world = (delta.x, delta.y, delta.z);
+            crate::entities::transform::wcs_point_to_ocs(world, normal).into()
+        }
+        None => delta,
+    };
+    let in_area = |pt: DVec3| {
+        let pt = match plane {
+            Some(normal) => {
+                crate::entities::transform::ocs_point_to_wcs((pt.x, pt.y, pt.z), normal).into()
+            }
+            None => pt,
+        };
+        contains(pt) && !is_excluded(excluded, handle, pt)
+    };
     let in_win = |x: f64, y: f64| in_area(DVec3::new(x, y, 0.0));
     let (dx, dy, dz) = (delta.x, delta.y, delta.z);
     let mut stretched = false;
@@ -107,9 +131,9 @@ pub fn stretch_entity_with_predicate(
             }
         }
         document::EntityType::LwPolyline(p) => {
-            let Some(mut world) = crate::entities::curve::lwpolyline_world_xy(p) else {
-                return false;
-            };
+            // On a side plane the vertices stay in its coordinates, see `plane`.
+            let mut world =
+                crate::entities::curve::lwpolyline_world_xy(p).unwrap_or_else(|| p.clone());
             let elev = world.elevation;
             let before: Vec<[f64; 2]> = world
                 .vertices
@@ -142,8 +166,12 @@ pub fn stretch_entity_with_predicate(
                 .iter()
                 .map(|v| [v.location.x, v.location.y])
                 .collect();
+            let height = p.elevation;
             for v in &mut p.vertices {
-                if in_area(DVec3::new(v.location.x, v.location.y, v.location.z)) {
+                // The samples of a spline fit follow its frame, below.
+                if !is_spline_sample2d(v)
+                    && in_area(DVec3::new(v.location.x, v.location.y, height))
+                {
                     v.location.x += dx;
                     v.location.y += dy;
                     stretched = true;
@@ -159,6 +187,7 @@ pub fn stretch_entity_with_predicate(
                 for (k, v) in p.vertices.iter_mut().enumerate() {
                     v.bulge = held_bulge(v.bulge, &before, &after, k, closed);
                 }
+                refit_spline_polyline2d(p);
             }
         }
         document::EntityType::Polyline(p) => {
@@ -188,15 +217,8 @@ pub fn stretch_entity_with_predicate(
             }
         }
         document::EntityType::Insert(ins) => {
-            // The insertion point is stored in the block's OCS, but users see
-            // (and Shift+click) its WCS position. Test the WCS point so the
-            // commit agrees with the highlight and the planner.
-            let normal = ins.normal;
-            let (x, y, z) = crate::entities::transform::ocs_point_to_wcs(
-                (ins.insert_point.x, ins.insert_point.y, ins.insert_point.z),
-                (normal.x, normal.y, normal.z),
-            );
-            if in_area(DVec3::new(x, y, z)) {
+            let p = ins.insert_point;
+            if in_area(DVec3::new(p.x, p.y, p.z)) {
                 ins.insert_point.x += dx;
                 ins.insert_point.y += dy;
                 ins.insert_point.z += dz;
@@ -356,12 +378,17 @@ pub fn stretch_entity_with_predicate(
         }
         document::EntityType::Polyline3D(p) => {
             for v in &mut p.vertices {
-                if in_area(DVec3::new(v.position.x, v.position.y, v.position.z)) {
+                if !is_spline_sample3d(v)
+                    && in_area(DVec3::new(v.position.x, v.position.y, v.position.z))
+                {
                     v.position.x += dx;
                     v.position.y += dy;
                     v.position.z += dz;
                     stretched = true;
                 }
+            }
+            if stretched {
+                refit_spline_polyline3d(p);
             }
         }
         // The control and fit points in the area move; the rest stay.
@@ -400,9 +427,52 @@ pub fn stretch_entity_with_predicate(
                 .collect();
             stretched = crate::entities::hatch::translate_boundary_vertices(hatch, &ids, delta);
         }
-        _ => {}
+        document::EntityType::Leader(leader) => {
+            for v in &mut leader.vertices {
+                if in_area(DVec3::new(v.x, v.y, v.z)) {
+                    v.x += dx;
+                    v.y += dy;
+                    v.z += dz;
+                    stretched = true;
+                }
+            }
+            if stretched {
+                leader.common.graphic_data = None;
+            }
+        }
+        _ => stretched = stretch_by_grips(entity, &in_area, delta),
     }
     stretched
+}
+
+/// Stretch an object by the grips in the area, or move it when all of them,
+/// or the one point that holds it, are.
+fn stretch_by_grips(
+    entity: &mut document::EntityType,
+    in_area: &dyn Fn(DVec3) -> bool,
+    delta: DVec3,
+) -> bool {
+    use crate::entities::transform::{stretch_anchor, stretch_grips};
+
+    let grips = stretch_grips(entity);
+    let mut moving: Vec<_> = grips.iter().filter(|(_, at)| in_area(*at)).copied().collect();
+    if stretch_anchor(entity).is_some_and(in_area)
+        || (!moving.is_empty() && moving.len() == grips.len())
+    {
+        let step = crate::entities::transform::EntityTransform::Translate(delta);
+        crate::entities::dispatch::apply_transform(entity, &step);
+        return true;
+    }
+    if matches!(entity, document::EntityType::MLine(_)) {
+        // The foremost first: a vertex that lands on one still to move would
+        // leave a segment without direction.
+        moving.sort_by(|a, b| b.1.dot(delta).total_cmp(&a.1.dot(delta)));
+    }
+    for (id, _) in &moving {
+        let step = crate::entities::object::GripApply::Translate(delta);
+        crate::entities::dispatch::apply_grip(entity, *id, step);
+    }
+    !moving.is_empty()
 }
 
 /// Stretch an arc by its ends: both in the area move it whole; one moves
@@ -1357,8 +1427,7 @@ impl crate::command::SelectionOptions for StretchCommand {
             return None;
         }
         Some(SelectionPath {
-            points: mode.pts.iter().map(|p| [p.x, p.y]).collect(),
-            points_3d: mode.pts.clone(),
+            points: mode.pts.clone(),
             closed: mode.kind != StretchSelectKind::Fence,
             crossing: mode.kind != StretchSelectKind::WPolygon,
             implied: false,
@@ -1367,8 +1436,10 @@ impl crate::command::SelectionOptions for StretchCommand {
 }
 
 impl crate::command::PointStepDetails for StretchCommand {
+    /// The points that select are the bare cursor: object snap would pull
+    /// them onto the objects being selected (#6291).
     fn wants_raw_point(&self) -> bool {
-        matches!(&self.step, Step::Mode(mode) if mode.is_path())
+        crate::command::DragSelection::selects_by_window(self)
     }
     fn picks_base_point(&self) -> bool {
         matches!(self.step, Step::Base)
@@ -1568,6 +1639,198 @@ mod shift_stretch_tests {
                     })),
             }) => assert_eq!(areas, expected_areas),
             _ => panic!("Shift selection must remove the objects it selects"),
+        }
+    }
+
+    /// A polyline drawn on a wall moves its corners within that wall.
+    #[test]
+    fn a_polyline_on_a_side_plane_stretches_in_that_plane() {
+        use document::entities::{LwPolyline, LwVertex};
+        use document::types::{Vector2, Vector3};
+
+        let mut polyline = LwPolyline::new();
+        // Its plane is the one at Y = -7, with X along X and Y along Z.
+        polyline.normal = Vector3::new(0.0, -1.0, 0.0);
+        polyline.elevation = 7.0;
+        polyline.is_closed = true;
+        polyline.vertices = [(0.0, 0.0), (30.0, 0.0), (30.0, 20.0), (0.0, 20.0)]
+            .iter()
+            .map(|&(x, y)| LwVertex::new(Vector2::new(x, y)))
+            .collect();
+        let mut entity = document::EntityType::LwPolyline(polyline);
+        let top = |point: DVec3| point.z > 10.0 && (point.y + 7.0).abs() < 1e-9;
+        let delta = DVec3::new(2.0, 0.0, 5.0);
+        assert!(stretch_entity_with_predicate(&mut entity, Handle::new(1), &top, &[], delta));
+        let document::EntityType::LwPolyline(polyline) = entity else {
+            panic!("still a polyline");
+        };
+        assert_eq!((polyline.normal.y, polyline.elevation), (-1.0, 7.0));
+        let expected = [(0.0, 0.0), (30.0, 0.0), (32.0, 25.0), (2.0, 25.0)];
+        for (vertex, (x, y)) in polyline.vertices.iter().zip(expected) {
+            let at = vertex.location;
+            assert!((at.x - x).abs() < 1e-9 && (at.y - y).abs() < 1e-9, "{at:?}");
+        }
+    }
+
+    /// An object facing down stores mirrored coordinates: it stretches where
+    /// it shows, by the distance given.
+    #[test]
+    fn objects_facing_down_stretch_like_those_facing_up() {
+        use crate::entities::transform::{plan_stretch, stretchable_points, StretchPlan};
+        use document::entities::hatch::{BoundaryEdge, BoundaryPath, PolylineEdge};
+        use document::entities::{Circle, Hatch, Insert, Polyline2D, Text, Vertex2D};
+
+        // Each has one point at x = 10 as it shows.
+        let objects = |side: f64| {
+            let normal = Vector3::new(0.0, 0.0, side);
+            let at = |x: f64, y: f64| Vector3::new(side * x, y, 0.0);
+            let mut circle = Circle::from_center_radius(at(10.0, 0.0), 2.0);
+            circle.normal = normal;
+            let mut text = Text::with_value("T", at(10.0, 5.0));
+            text.normal = normal;
+            let mut insert = Insert::new("B", at(10.0, 10.0));
+            insert.normal = normal;
+            let mut polyline = Polyline2D::new();
+            polyline.normal = normal;
+            for x in [0.0, 10.0] {
+                polyline.vertices.push(Vertex2D::new(at(x, 15.0)));
+            }
+            let mut hatch = Hatch::new();
+            hatch.is_solid = true;
+            hatch.normal = normal;
+            let mut path = BoundaryPath::external();
+            path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+                [(0.0, 20.0), (10.0, 20.0), (0.0, 25.0)]
+                    .map(|(x, y)| document::types::Vector2::new(side * x, y))
+                    .to_vec(),
+                true,
+            )));
+            hatch.paths.push(path);
+            [
+                document::EntityType::Circle(circle),
+                document::EntityType::Text(Box::new(text)),
+                document::EntityType::Insert(Box::new(insert)),
+                document::EntityType::Polyline2D(Box::new(polyline)),
+                document::EntityType::Hatch(Box::new(hatch)),
+            ]
+        };
+        let shown = |entity: &document::EntityType| -> Vec<[i64; 2]> {
+            let points = stretchable_points(entity);
+            let round = |v: f64| (v * 1e6).round() as i64;
+            points
+                .iter()
+                .map(|p| [round(p.world.x), round(p.world.y)])
+                .collect()
+        };
+        let window = (DVec3::new(8.0, -5.0, 0.0), DVec3::new(12.0, 30.0, 0.0));
+        let area = StretchArea::box_world(window.0, window.1);
+        let compiled = CompiledStretchAreas::new(std::slice::from_ref(&area));
+        let delta = DVec3::new(4.0, 1.0, 0.0);
+        for (mut up, mut down) in objects(1.0).into_iter().zip(objects(-1.0)) {
+            let before = shown(&up);
+            assert_eq!(shown(&down), before);
+            let plan = plan_stretch(&down, Handle::NULL, &compiled, &Default::default(), &[]);
+            assert!(matches!(&plan, StretchPlan::Vertices(points) if points.len() == 1));
+            assert!(stretch_entity(&mut up, &[window], delta));
+            assert!(stretch_entity(&mut down, &[window], delta));
+            assert_ne!(shown(&up), before);
+            assert_eq!(shown(&down), shown(&up));
+        }
+    }
+
+    /// What stretches by its corners or vertices, and what moves as a whole with
+    /// the one point that holds it.
+    #[test]
+    fn a_window_stretches_multilines_solids_leaders_and_construction_lines() {
+        use crate::entities::transform::stretchable_points;
+        use document::entities::{
+            AttributeDefinition, Face3D, Leader, MLine, MultiLeader, RasterImage, Ray, Shape,
+            Solid, Table, Tolerance, XLine,
+        };
+        use document::EntityType as E;
+
+        let at = |x: f64, y: f64| Vector3::new(x, y, 0.0);
+        let shown = |entity: &E| -> Vec<[i64; 2]> {
+            let round = |v: f64| (v * 1e6).round() as i64;
+            let points = stretchable_points(entity).into_iter();
+            points.map(|p| [round(p.world.x), round(p.world.y)]).collect()
+        };
+        let mut leader = Leader::new();
+        leader.vertices = vec![at(0.0, 0.0), at(5.0, 5.0), at(10.0, 5.0)];
+        let mut table = Table::default();
+        table.insertion_point = at(10.0, 0.0);
+        let mut image = RasterImage::new("p.png", Vector3::ZERO, 10.0, 10.0);
+        image.insertion_point = at(10.0, 0.0);
+        let mut shape = Shape::default();
+        shape.normal = Vector3::new(0.0, 0.0, -1.0);
+        shape.insertion_point = at(-10.0, 0.0);
+        let mut definition = AttributeDefinition::new("A".into(), "A".into(), "1".into());
+        definition.insertion_point = at(10.0, 0.0);
+        let tag = MultiLeader::with_text("T", at(10.0, 5.0), vec![at(0.0, 0.0), at(5.0, 5.0)]);
+        let objects = [
+            (E::MLine(Box::new(MLine::from_points(&[at(0.0, 0.0), at(10.0, 0.0)]))), 1),
+            (
+                E::Solid(Box::new(Solid::new(at(0.0, 0.0), at(10.0, 0.0), at(0.0, 5.0), at(10.0, 5.0)))),
+                2,
+            ),
+            (
+                E::Solid(Box::new(Solid::triangle(at(0.0, 0.0), at(0.0, 5.0), at(10.0, 0.0)))),
+                2,
+            ),
+            (
+                E::Face3D(Box::new(Face3D::triangle(at(0.0, 0.0), at(0.0, 5.0), at(10.0, 0.0)))),
+                1,
+            ),
+            (E::Leader(Box::new(leader)), 1),
+            (E::MultiLeader(Box::new(tag)), 1),
+            (E::Ray(Ray::new(at(10.0, 0.0), Vector3::UNIT_X)), 1),
+            (E::XLine(XLine::new(at(10.0, 0.0), Vector3::UNIT_Y)), 1),
+            (E::Tolerance(Box::new(Tolerance::with_text(at(10.0, 0.0), "t"))), 1),
+            (E::Table(Box::new(table)), 1),
+            (E::RasterImage(Box::new(image)), 1),
+            (E::Shape(Box::new(shape)), 1),
+            (E::AttributeDefinition(Box::new(definition)), 1),
+        ];
+        let window = (DVec3::new(8.0, -5.0, 0.0), DVec3::new(12.0, 30.0, 0.0));
+        let step = [10_000_000, 1_000_000];
+        for (entity, moving) in objects {
+            let before = shown(&entity);
+            let inside = |p: &[i64; 2]| (8_000_000..=12_000_000).contains(&p[0]);
+            assert_eq!(before.iter().filter(|p| inside(p)).count(), moving, "{entity:?}");
+            let mut after = entity.clone();
+            assert!(stretch_entity(&mut after, &[window], DVec3::new(10.0, 1.0, 0.0)), "{entity:?}");
+            let expected: Vec<_> = before
+                .iter()
+                .map(|p| if inside(p) { [p[0] + step[0], p[1] + step[1]] } else { *p })
+                .collect();
+            assert_eq!(shown(&after), expected, "{entity:?}");
+            let missed = (DVec3::new(50.0, 50.0, 0.0), DVec3::new(60.0, 60.0, 0.0));
+            assert!(!stretch_entity(&mut after, &[missed], DVec3::X));
+        }
+    }
+
+    /// A vertex that lands where the next one was does not flatten the multiline.
+    #[test]
+    fn a_multiline_keeps_its_width_when_vertices_change_places() {
+        use document::entities::MLine;
+
+        let points = [0.0, 10.0, 20.0].map(|x| Vector3::new(x, 0.0, 0.0));
+        let line = document::EntityType::MLine(Box::new(MLine::from_points(&points)));
+        let mut stretched = line.clone();
+        let window = (DVec3::new(5.0, -5.0, 0.0), DVec3::new(25.0, 5.0, 0.0));
+        assert!(stretch_entity(&mut stretched, &[window], DVec3::new(10.0, 0.0, 0.0)));
+        let (document::EntityType::MLine(line), document::EntityType::MLine(stretched)) =
+            (line, stretched)
+        else {
+            unreachable!()
+        };
+        for (old, new) in line.vertices.iter().zip(&stretched.vertices) {
+            assert_eq!(old.direction, new.direction);
+            assert_eq!(old.miter, new.miter);
+            let offsets = |vertex: &document::entities::MLineVertex| {
+                vertex.segments.iter().map(|s| s.parameters.clone()).collect::<Vec<_>>()
+            };
+            assert_eq!(offsets(old), offsets(new));
         }
     }
 
@@ -2094,7 +2357,9 @@ mod shift_stretch_tests {
         let document::EntityType::Insert(insert) = &entity else {
             panic!("insert")
         };
-        assert_eq!(insert.insert_point, Vector3::new(6.0, 2.0, 3.0));
+        let p = insert.insert_point;
+        let shown = crate::entities::transform::ocs_point_to_wcs((p.x, p.y, p.z), (0.0, 1.0, 0.0));
+        assert_eq!(shown, (wx + 5.0, wy, wz));
     }
 
     #[test]
@@ -2273,3 +2538,69 @@ mod wipeout_stretch_tests {
 #[cfg(test)]
 #[path = "stretch_prompt_units_tests.rs"]
 mod stretch_prompt_units_tests;
+
+#[cfg(test)]
+mod spline_fit_tests {
+    use super::*;
+    use crate::entities::polyline::spline_fit_polyline2d;
+    use crate::entities::traits::PropertyEditable;
+    use document::entities::{Polyline2D, Polyline3D, Vertex2D, Vertex3DPolyline};
+    use document::types::Vector3;
+    use document::EntityType;
+
+    /// Both kinds of spline-fit polyline over a frame `width` wide.
+    fn fitted(width: f64) -> [EntityType; 2] {
+        let frame = [[0.0, 0.0, 0.0], [width, 0.0, 0.0], [width, 10.0, 5.0], [0.0, 10.0, 5.0]];
+        let mut flat = Polyline2D::new();
+        flat.vertices =
+            frame.iter().map(|c| Vertex2D::new(Vector3::new(c[0], c[1], 0.0))).collect();
+        assert!(spline_fit_polyline2d(&mut flat, 3, 8));
+        let mut spatial = Polyline3D::new();
+        spatial.vertices =
+            frame.iter().map(|c| Vertex3DPolyline::from_xyz(c[0], c[1], c[2])).collect();
+        spatial.apply_geom_prop("pl3_smooth", "Cubic");
+        assert!(spatial.flags.spline_fit);
+        [EntityType::Polyline2D(Box::new(flat)), EntityType::Polyline3D(Box::new(spatial))]
+    }
+
+    fn points(entity: &EntityType) -> Vec<Vector3> {
+        match entity {
+            EntityType::Polyline2D(p) => p.vertices.iter().map(|v| v.location).collect(),
+            EntityType::Polyline3D(p) => p.vertices.iter().map(|v| v.position).collect(),
+            _ => unreachable!(),
+        }
+    }
+
+    /// The curve is that of the stretched frame, not of its own points moved.
+    #[test]
+    fn a_spline_fit_polyline_follows_its_stretched_frame() {
+        for (mut entity, wanted) in fitted(10.0).into_iter().zip(fitted(15.0)) {
+            let moved = stretch_entity_with_predicate(
+                &mut entity,
+                Handle::NULL,
+                &|p| p.x > 5.0,
+                &[],
+                DVec3::new(5.0, 0.0, 0.0),
+            );
+            assert!(moved);
+            let (got, wanted) = (points(&entity), points(&wanted));
+            assert_eq!(got.len(), wanted.len());
+            for (a, b) in got.iter().zip(&wanted) {
+                assert!((*a - *b).length() < 1e-9, "{a:?} {b:?}");
+            }
+        }
+    }
+
+    /// An area around a piece of the curve holds nothing of the frame.
+    #[test]
+    fn an_area_on_the_curve_alone_stretches_nothing() {
+        for mut entity in fitted(10.0) {
+            let before = points(&entity);
+            let inside = |p: DVec3| p.x > 5.0 && p.y > 2.0 && p.y < 8.0;
+            assert!(before.iter().any(|p| inside(DVec3::new(p.x, p.y, p.z))));
+            let delta = DVec3::new(5.0, 0.0, 0.0);
+            assert!(!stretch_entity_with_predicate(&mut entity, Handle::NULL, &inside, &[], delta));
+            assert_eq!(points(&entity), before);
+        }
+    }
+}

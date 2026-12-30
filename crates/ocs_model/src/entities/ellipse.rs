@@ -458,11 +458,27 @@ impl crate::entities::traits::MassPropsCalc for document::entities::Ellipse {
             raw_span.rem_euclid(TAU)
         };
         let is_full = (span - TAU).abs() < 1e-6;
+        // An open arc is closed by its chord, as a circular one is.
+        let segment = span - span.sin();
         let area = if is_full {
             PI * a * b
         } else {
-            0.5 * a * b * span
+            0.5 * a * b * segment
         };
+        let mut centroid = glam::DVec3::new(e.center.x, e.center.y, e.center.z);
+        if !is_full {
+            // The centroid of the segment of a unit circle, stretched to the axes.
+            let reach = if segment > 1e-12 {
+                4.0 * (0.5 * span).sin().powi(3) / (3.0 * segment)
+            } else {
+                1.0
+            };
+            let (sin, cos) = (t0 + 0.5 * span).sin_cos();
+            let major = glam::DVec3::new(e.major_axis.x, e.major_axis.y, e.major_axis.z);
+            let normal = glam::DVec3::new(e.normal.x, e.normal.y, e.normal.z).normalize_or_zero();
+            let minor = normal.cross(major) * e.minor_axis_ratio;
+            centroid += (major * cos + minor * sin) * reach;
+        }
         // Arc length via 256-pt numerical integration in the ellipse's local plane.
         let perimeter = {
             let n = 256usize;
@@ -481,9 +497,9 @@ impl crate::entities::traits::MassPropsCalc for document::entities::Ellipse {
         crate::entities::traits::MassProps {
             area,
             perimeter,
-            cx: e.center.x,
-            cy: e.center.y,
-            cz: e.center.z,
+            cx: centroid.x,
+            cy: centroid.y,
+            cz: centroid.z,
         }
     }
 }
@@ -645,6 +661,34 @@ mod grip_tests {
         quarter.start_parameter = 0.0;
         quarter.end_parameter = std::f64::consts::FRAC_PI_2;
         let mp_q = quarter.mass_props();
-        assert!((mp_q.area - std::f64::consts::FRAC_PI_4 * 4.0 * 2.0).abs() < 1e-9);
+        // The sector less the triangle between the centre and the chord.
+        let segment = (std::f64::consts::FRAC_PI_4 - 0.5) * 4.0 * 2.0;
+        assert!((mp_q.area - segment).abs() < 1e-9, "{}", mp_q.area);
+    }
+
+    #[test]
+    fn an_elliptical_arc_measures_like_the_curve_closed_by_its_chord() {
+        use crate::entities::traits::MassPropsCalc;
+        for (normal, major) in [
+            (DVec3::Z, DVec3::new(8.0, 6.0, 0.0)),
+            (DVec3::NEG_Z, DVec3::new(8.0, 6.0, 0.0)),
+            (DVec3::NEG_Y, DVec3::new(8.0, 0.0, 6.0)),
+        ] {
+            for (start, end) in [(0.0, 1.0), (0.5, 3.5), (1.0, 6.0), (5.0, 7.0)] {
+                let mut arc = ell(1.0, 0.4);
+                arc.center = document::types::Vector3::new(3.0, -2.0, 7.0);
+                arc.normal = document::types::Vector3::new(normal.x, normal.y, normal.z);
+                arc.major_axis = document::types::Vector3::new(major.x, major.y, major.z);
+                arc.start_parameter = start;
+                arc.end_parameter = end;
+                let props = arc.mass_props();
+                let curve = crate::entities::curve::ellipse_curve(&arc).unwrap();
+                let area = curve.curve.chord_closed_area().unwrap().abs();
+                assert!((props.area - area).abs() < 1e-6, "{} {area}", props.area);
+                let centroid = curve.plane.point_at(curve.curve.chord_closed_centroid().unwrap());
+                let got = DVec3::new(props.cx, props.cy, props.cz);
+                assert!(got.distance(DVec3::from(centroid)) < 1e-6, "{got} {centroid:?}");
+            }
+        }
     }
 }

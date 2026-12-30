@@ -45,12 +45,22 @@ fn instance_buffer<T: bytemuck::Pod>(
     data: &[T],
 ) -> wgpu::Buffer {
     // COPY_SRC: a related viewport content copies it on the GPU.
+    upload_instances(device, queue, label, data, wgpu::BufferUsages::empty())
+}
+
+fn upload_instances<T: bytemuck::Pod>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    data: &[T],
+    more: wgpu::BufferUsages,
+) -> wgpu::Buffer {
     super::gpu_upload::upload_buffer(
         device,
         queue,
         label,
         data,
-        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC | more,
     )
 }
 
@@ -522,6 +532,8 @@ pub struct BlockArena {
     /// copy of a viewport that freezes layers shares them.
     pub lod: Option<std::sync::Arc<super::wire_lod::BlockArenaLod>>,
     pub(super) draw_bounds: Option<BlockDrawBounds>,
+    /// The small neighbouring batches one command draws (`block_runs`).
+    pub(super) runs: Option<super::block_runs::BlockRuns>,
 }
 
 #[derive(Clone)]
@@ -1437,6 +1449,23 @@ pub struct BlockWireTarget<'a> {
     pub mode: WirePipelineMode,
 }
 
+/// Leave the runs of these batches out, to compare the two ways to draw them.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn draw_one_by_one(batches: &mut [BlockWireGpu]) {
+    for batch in batches {
+        let arena = &batch.arena;
+        batch.arena = std::sync::Arc::new(BlockArena {
+            vertex_buffer: arena.vertex_buffer.clone(),
+            instance_buffer: arena.instance_buffer.clone(),
+            bind_group: std::sync::Arc::clone(&arena.bind_group),
+            bytes: arena.bytes,
+            lod: arena.lod.clone(),
+            draw_bounds: None,
+            runs: None,
+        });
+    }
+}
+
 /// Device bytes the arenas behind these batches hold, counting each arena once
 /// however many batches draw out of it. `seen` carries the arenas already
 /// counted, so slots that share a cached build are not counted twice.
@@ -2114,6 +2143,53 @@ impl BlockArenaChunk {
         self.verts.len() + self.deferred
     }
 
+    /// The batches of this arena one command can draw together.
+    fn run_plan(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        storage: bool,
+        const_stride: usize,
+    ) -> Option<std::sync::Arc<super::block_runs::RunPlan>> {
+        let placements = std::mem::size_of_val(self.instances.as_slice()) as u64;
+        if !storage
+            || !super::block_runs::supported(device)
+            || placements > device.limits().max_storage_buffer_binding_size as u64
+        {
+            return None;
+        }
+        let batches: Vec<_> = self
+            .batches
+            .iter()
+            .map(|batch| super::block_runs::Candidate {
+                segments: batch.vertex_count / 6,
+                first_instance: batch.first_instance,
+                instances: batch.instance_count,
+                mesh_edge: batch.is_3d_mesh_edge,
+            })
+            .collect();
+        super::block_runs::RunPlan::new(device, queue, &batches, |index| {
+            self.consts[self.batches[index].const_offset as usize / const_stride]
+        })
+        .map(std::sync::Arc::new)
+    }
+
+    /// The records batch `index` draws, in order.
+    fn records_of(&self, index: usize) -> impl Iterator<Item = &BlockWireVertex> + Clone {
+        let batch = &self.batches[index];
+        let records = if let Some(range) = &self.direct {
+            &batch.geometry.records[range.clone()]
+        } else if batch.parts.is_empty() {
+            let start = (batch.first_vertex / 6) as usize;
+            &self.verts[start..start + (batch.vertex_count / 6) as usize]
+        } else {
+            &[][..]
+        };
+        records
+            .iter()
+            .chain(batch.parts.iter().flat_map(|(g, range)| &g.records[range.clone()]))
+    }
+
     fn parts(&self) -> impl Iterator<Item = &[BlockWireVertex]> + Clone {
         self.batches
             .iter()
@@ -2137,16 +2213,9 @@ impl BlockDrawBounds {
 
     fn new(chunk: &BlockArenaChunk) -> Self {
         let mut index = Self::default();
-        for batch in &chunk.batches {
+        for (at, batch) in chunk.batches.iter().enumerate() {
             index.offsets.push(index.boxes.len());
-            let look = &batch.geometry.constant;
-            if batch.is_3d_mesh_edge
-                || look.marker_normal_scale[3] != 0.0
-                || look.world_half_width != 0.0
-                || look.is_tapered != 0.0
-                || !look.half_width.is_finite()
-                || look.half_width.abs() > 8.0
-            {
+            if batch.is_3d_mesh_edge || !Self::holds_width(&batch.geometry.constant) {
                 continue;
             }
             let start = batch.first_instance as usize;
@@ -2158,19 +2227,78 @@ impl BlockDrawBounds {
             }
             // Read exactly the records that finish() uploads. A batch can
             // join definitions or contain just a slice of a large one.
-            let records = if let Some(range) = &chunk.direct {
-                &batch.geometry.records[range.clone()]
-            } else if batch.parts.is_empty() {
-                let start = (batch.first_vertex / 6) as usize;
-                &chunk.verts[start..start + (batch.vertex_count / 6) as usize]
-            } else {
-                &[][..]
-            };
-            let parts = batch.parts.iter().flat_map(|(g, range)| &g.records[range.clone()]);
-            index.append(&instances[0], records.iter().chain(parts));
+            index.append(&instances[0], chunk.records_of(at));
         }
         index.offsets.push(index.boxes.len());
         index
+    }
+
+    /// Whether the margin of a view's bounds covers the width of a line.
+    fn holds_width(look: &WireConst) -> bool {
+        look.marker_normal_scale[3] == 0.0
+            && look.world_half_width == 0.0
+            && look.is_tapered == 0.0
+            && look.half_width.is_finite()
+            && look.half_width.abs() <= 8.0
+    }
+
+    /// Bounds of every [`RUN`](Self::RUN) segments of the arena's runs, in the
+    /// order their tables list them: one entry of `offsets` per run.
+    fn of_runs(
+        chunk: &BlockArenaChunk,
+        runs: impl Iterator<Item = std::ops::Range<u32>>,
+    ) -> Self {
+        let mut index = Self::default();
+        for run in runs {
+            index.offsets.push(index.boxes.len());
+            let mut lo = glam::DVec2::splat(f64::INFINITY);
+            let mut hi = -lo;
+            // The largest coordinate that went into the box: what the shader
+            // rounds, even where a turned point and its move cancel.
+            let mut reach = 0.0f64;
+            let mut valid = true;
+            let mut held = 0;
+            for at in run {
+                let batch = &chunk.batches[at as usize];
+                valid &= Self::holds_width(&batch.geometry.constant);
+                let start = batch.first_instance as usize;
+                for placement in &chunk.instances[start..start + batch.instance_count as usize] {
+                    let [x, y, _] = placement.linear.map(|row| glam::Vec3::from(row).as_dvec3());
+                    let shift = glam::DVec2::new(
+                        f64::from(placement.translation[0]) + f64::from(placement.translation_low[0]),
+                        f64::from(placement.translation[1]) + f64::from(placement.translation_low[1]),
+                    );
+                    for record in chunk.records_of(at as usize) {
+                        if held == Self::RUN {
+                            index.push_reached(lo, hi, reach, valid);
+                            (lo, hi) = (glam::DVec2::splat(f64::INFINITY), glam::DVec2::splat(f64::NEG_INFINITY));
+                            (reach, held) = (0.0, 0);
+                            valid = Self::holds_width(&batch.geometry.constant);
+                        }
+                        held += 1;
+                        for (high, low) in
+                            [(record.pos_a, record.pos_a_low), (record.pos_b, record.pos_b_low)]
+                        {
+                            let point = glam::Vec3::from(high).as_dvec3() + glam::Vec3::from(low).as_dvec3();
+                            let at = glam::DVec2::new(x.dot(point), y.dot(point)) + shift;
+                            valid &= at.is_finite();
+                            lo = lo.min(at);
+                            hi = hi.max(at);
+                            let turned = x.abs().max(y.abs()).dot(point.abs());
+                            reach = reach.max(turned + shift.abs().max_element());
+                        }
+                    }
+                }
+            }
+            index.push_reached(lo, hi, reach, valid);
+        }
+        index.offsets.push(index.boxes.len());
+        index
+    }
+
+    fn push_reached(&mut self, lo: glam::DVec2, hi: glam::DVec2, reach: f64, valid: bool) {
+        let error = glam::DVec2::splat(reach * 16.0 * f64::from(f32::EPSILON));
+        self.push(lo - error, hi + error, valid);
     }
 
     fn append<'a>(
@@ -2205,8 +2333,10 @@ impl BlockDrawBounds {
         // Allow for rounding in the shader's eye-relative subtraction and
         // translation, even when two large coordinates nearly cancel.
         let error = (lo.abs().max(hi.abs()) + shift.abs()) * (16.0 * f64::from(f32::EPSILON));
-        let min = lo + shift - error;
-        let max = hi + shift + error;
+        self.push(lo + shift - error, hi + shift + error, valid);
+    }
+
+    fn push(&mut self, min: glam::DVec2, max: glam::DVec2, valid: bool) {
         self.boxes.push(if valid {
             [min.x, min.y, max.x, max.y]
         } else {
@@ -2471,8 +2601,18 @@ impl BlockArenaBuilder {
                 };
                 super::gpu_upload::upload_buffer(device, queue, label, vertices, usage)
             };
-            let instance_buffer =
-                instance_buffer(device, queue, "block_wire.instances", &chunk.instances);
+            let run_plan = chunk.run_plan(device, queue, storage, self.const_stride);
+            let instance_buffer = upload_instances(
+                device,
+                queue,
+                "block_wire.instances",
+                &chunk.instances,
+                if run_plan.is_some() {
+                    wgpu::BufferUsages::STORAGE
+                } else {
+                    wgpu::BufferUsages::empty()
+                },
+            );
             let mut entries = vec![wgpu::BindGroupEntry {
                 binding: 0,
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
@@ -2493,7 +2633,24 @@ impl BlockArenaBuilder {
                     layout: const_bgl,
                     entries: &entries,
                 }));
-            let bytes = consts.size() + geometry.size() + instance_buffer.size();
+            let runs = run_plan.as_ref().map(|plan| {
+                let table = plan.table(device, queue, &geometry, |index| {
+                    let batch = &chunk.batches[index];
+                    (batch.first_vertex / 6, batch.vertex_count / 6)
+                });
+                let bounds = self.windowed.then(|| BlockDrawBounds::of_runs(&chunk, plan.batches()));
+                super::block_runs::BlockRuns::new(
+                    device,
+                    std::sync::Arc::clone(plan),
+                    table,
+                    &instance_buffer,
+                    bounds,
+                )
+            });
+            let bytes = consts.size()
+                + geometry.size()
+                + instance_buffer.size()
+                + runs.as_ref().map_or(0, super::block_runs::BlockRuns::bytes);
             self.arenas += 1;
             self.bytes += bytes;
             // In storage mode the bind group owns the segments; in packed mode
@@ -2509,19 +2666,25 @@ impl BlockArenaBuilder {
                         chunk
                             .batches
                             .iter_mut()
-                            .map(|pending| {
+                            .enumerate()
+                            .map(|(index, pending)| {
+                                // A run draws a level's records only, those
+                                // of the batches drawn as they are included.
+                                let in_run =
+                                    run_plan.as_ref().is_some_and(|plan| plan.holds(index));
                                 let thin = (pending.plain && !pending.is_3d_mesh_edge)
                                     .then(|| super::wire_lod::thin_kind(&pending.geometry.constant))
                                     .flatten();
                                 let parts = std::mem::take(&mut pending.parts);
                                 super::wire_lod::BlockLodBatch {
                                     segments: (pending.vertex_count / 6) as usize,
-                                    parts: if thin.is_some() { parts } else { Vec::new() },
+                                    parts: if thin.is_some() || in_run { parts } else { Vec::new() },
                                     thin,
                                 }
                             })
                             .collect(),
                         consts.clone(),
+                        run_plan.clone(),
                     )
                 })
                 .flatten()
@@ -2533,6 +2696,7 @@ impl BlockArenaBuilder {
                 bytes,
                 lod,
                 draw_bounds,
+                runs,
             });
             out.extend(chunk.batches.into_iter().enumerate().map(|(index, pending)| BlockWireGpu {
                 arena: std::sync::Arc::clone(&arena),
@@ -3288,18 +3452,22 @@ mod block_wire_storage_tests {
         layouter
             .update(module.to_ctx())
             .expect("layouts are computable");
-        let (handle, _) = module
-            .types
-            .iter()
-            .find(|(_, ty)| ty.name.as_deref() == Some("Segment"))
-            .expect("Segment is declared");
-        assert_eq!(
-            layouter[handle].size as usize,
-            std::mem::size_of::<BlockWireVertex>(),
-            "WGSL Segment and Rust BlockWireVertex must agree byte for byte; \
-             a vec3 member would pad to 16 and break this",
-        );
-        assert_eq!(layouter[handle].alignment * 1u32, 4);
+        for (name, size) in [
+            ("Segment", std::mem::size_of::<BlockWireVertex>()),
+            ("Placement", std::mem::size_of::<super::BlockWireInstance>()),
+        ] {
+            let (handle, _) = module
+                .types
+                .iter()
+                .find(|(_, ty)| ty.name.as_deref() == Some(name))
+                .expect("the record is declared");
+            assert_eq!(
+                layouter[handle].size as usize, size,
+                "WGSL {name} and its Rust record must agree byte for byte; \
+                 a vec3 member would pad to 16 and break this",
+            );
+            assert_eq!(layouter[handle].alignment * 1u32, 4);
+        }
     }
 
     /// The two shaders must stay interchangeable: same entry points, same
@@ -3314,7 +3482,10 @@ mod block_wire_storage_tests {
             n.sort();
             n
         };
-        assert_eq!(names(&packed), names(&storage));
+        let mut with_runs = names(&packed);
+        with_runs.push("vs_run".into());
+        with_runs.sort();
+        assert_eq!(with_runs, names(&storage));
     }
 
     #[test]
@@ -3423,6 +3594,49 @@ mod block_draw_tests {
         let geometry = Arc::get_mut(&mut chunk.batches[0].geometry).unwrap();
         geometry.constant.world_half_width = 1.0;
         assert!(super::BlockDrawBounds::new(chunk).boxes.is_empty());
+    }
+
+    /// A run is bounded where its copies stand, turned ones too.
+    #[test]
+    fn a_run_is_bounded_every_256_segments_across_batches_and_copies() {
+        use super::{BlockArenaChunk, BlockDrawBounds, BlockWireVertex, PendingBlockBatch};
+        let geometry = std::sync::Arc::new(super::BlockGeometryRecords {
+            constant: constant(1.0),
+            records: Vec::new(),
+        });
+        let mut chunk = BlockArenaChunk::default();
+        // 150 batches of one segment, each placed twice: as it is, and turned
+        // a quarter to the left and moved up by 1000.
+        for n in 0..150u32 {
+            chunk.verts.push(BlockWireVertex {
+                pos_a: [n as f32, 0.0, 0.0],
+                pos_b: [n as f32 + 1.0, 0.0, 0.0],
+                ..bytemuck::Zeroable::zeroed()
+            });
+            let mut turned = placement(0.0, 0.5);
+            turned.translation = [0.0, 1000.0, 0.0];
+            turned.linear = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+            chunk.instances.extend([placement(0.0, 0.5), turned]);
+            chunk.batches.push(PendingBlockBatch {
+                first_vertex: n * 6,
+                vertex_count: 6,
+                first_instance: n * 2,
+                instance_count: 2,
+                const_offset: 0,
+                is_3d_mesh_edge: false,
+                geometry: std::sync::Arc::clone(&geometry),
+                parts: Vec::new(),
+                plain: false,
+            });
+        }
+        let index = BlockDrawBounds::of_runs(&chunk, [0..150].into_iter());
+        assert_eq!(index.offsets, [0, 2]);
+        for (found, expected) in
+            index.boxes.iter().zip([[0.0, 0.0, 128.0, 1128.0], [0.0, 0.0, 150.0, 1150.0]])
+        {
+            assert!(found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.01), "{found:?}");
+        }
+        assert!(index.boxes[1][1] <= 0.0 && index.boxes[1][3] >= 1150.0);
     }
 
     #[test]

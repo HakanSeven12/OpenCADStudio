@@ -197,6 +197,14 @@ fn test_block_widget_picker<'a>(
     .into()
 }
 
+// Canvas events and the gesture subscription run on the same UI thread.
+// Record the logical origin without capturing or republishing touch events.
+#[cfg(target_os = "android")]
+std::thread_local! {
+    pub(super) static PINCH_ORIGIN: std::cell::Cell<Option<(iced::Point, Option<usize>)>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// Pane-local point of a lone finger driving the cursor. Touch events stay
 /// uncaptured: the gesture handler listens to them as well.
 fn touch_cursor_move(event: &iced::Event, bounds: iced::Rectangle) -> Option<iced::Point> {
@@ -225,6 +233,8 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
         use iced::mouse::{Button, Event as Mouse};
         use iced::widget::canvas::Action;
         if let Some(local) = touch_cursor_move(event, bounds) {
+            #[cfg(target_os = "android")]
+            PINCH_ORIGIN.with(|origin| origin.set(Some((bounds.position(), None))));
             return Some(Action::publish(Message::Viewport(ViewportMsg::Move(local))));
         }
         let iced::Event::Mouse(event) = event else {
@@ -310,6 +320,8 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
         use iced::mouse::{Button, Event as Mouse};
         use iced::widget::canvas::Action;
         if let Some(local) = touch_cursor_move(event, bounds) {
+            #[cfg(target_os = "android")]
+            PINCH_ORIGIN.with(|origin| origin.set(Some((bounds.position(), Some(self.0)))));
             return Some(Action::publish(Message::Pane(PaneMsg::Move(self.0, local))));
         }
         let iced::Event::Mouse(event) = event else {
@@ -1313,6 +1325,7 @@ impl OpenCADStudio {
             tab.scene.active_model_tile_bounds(vw, vh).width
         };
         let viewcube_visible = !thumbnail_capture_clean && self.viewcube_visible_in(tab, active_vp_w);
+        tab.scene.view_state.viewcube_on_world.set(!self.prefs.viewcube_follows_ucs);
         // Start tab: render welcome page in place of the viewport.
         // Surrounding chrome (tab bar, status bar) stays; the welcome widget
         // returned here also flags the rest of `view` to skip drawing-only
@@ -1538,6 +1551,13 @@ impl OpenCADStudio {
                         step_x,
                         step_y,
                         major_every: spacing.major_every,
+                        fade: crate::ui::overlay::grid_fade(
+                            (step_x, step_y),
+                            cam.distance,
+                            cam.fov_y,
+                            bounds,
+                            self.prefs.grid_adaptive,
+                        ),
                         origin,
                         axes,
                         limits,
@@ -1562,6 +1582,12 @@ bg={bg_ms:.1}ms n={view_count}"
                 } else {
                     self.theme.model_space.grid_opacity
                 },
+                major_opacity: if in_block_editor {
+                    crate::ui::overlay::GridStyle::major_opacity_following(38)
+                } else {
+                    self.theme.model_space.resolve_grid_major_opacity()
+                },
+                axis_opacity: self.theme.model_space.grid_axis_opacity,
                 bg_luminance: bg_lum,
                 color: if in_block_editor {
                     [0.27, 0.48, 0.91]

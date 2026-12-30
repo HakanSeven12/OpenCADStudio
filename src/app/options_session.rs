@@ -258,7 +258,8 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             reset!(settings: ui_scale_percent)
         }
         S::ModelSpace => {
-            reset!(model_space: mode, custom_bg, custom_paper_bg, custom_desk_bg, grid_opacity)
+            reset!(model_space: mode, custom_bg, custom_paper_bg, custom_desk_bg, grid_opacity,
+                grid_major_opacity, grid_axis_opacity)
         }
         S::Crosshair => reset!(settings: cursor_size, cursor_type, crosshair_color,
             snap_marker_color, command_text_color),
@@ -276,6 +277,7 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             layout.animated_tips = default.animated_tips;
         }
         S::CommandLine => reset!(settings: cliprompt_lines, autocomplete, command_descriptions,
+            suggestion_kinds_hidden,
             command_line_follow_active_tab, commandline_fade_ms, command_line_opacity,
             command_line_font, command_line_font_size),
         S::Selection => reset!(settings: pick_box, aperture),
@@ -318,7 +320,7 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             reset!(settings: snap_angle_deg, polar_increment_deg, polar_relative, autosnap_magnet);
             reset!(model_space: snap_marker_size)
         }
-        S::DisplayTools => reset!(settings: show_viewcube, show_ucs_icon, ucs_icon_at_origin),
+        S::DisplayTools => reset!(settings: show_viewcube, viewcube_follows_ucs, show_ucs_icon, ucs_icon_at_origin),
         S::Folders => reset!(settings: fonts_folder, plot_styles_folder, support_folders),
         S::Templates => reset!(settings: qnew_template),
         #[cfg(not(target_arch = "wasm32"))]

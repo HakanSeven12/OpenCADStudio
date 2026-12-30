@@ -290,12 +290,17 @@ impl OpenCADStudio {
         if already_exists && !redefine {
             return true;
         }
-        let Some(deps) = tool.captured.clone() else {
+        let Some(mut deps) = tool.captured.clone() else {
             return already_exists;
         };
         if deps.blocks.is_empty() {
             return already_exists;
         }
+        ocs_session::clipboard::anonymous::free_names(
+            &self.tabs[i].scene.session.document,
+            &mut deps,
+            &mut [],
+        );
         self.merge_dependencies(i, &deps);
         let apps =
             crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.session.document, &deps);

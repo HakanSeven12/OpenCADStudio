@@ -148,7 +148,8 @@ impl RevCloudCommand {
         [local.x, local.y]
     }
 
-    /// A cloud along the path through `points` (world), in the working plane.
+    /// A cloud along the path through `points` (world), parallel to the working
+    /// plane at the height of the first one.
     fn cloud_through(&self, points: &[DVec3], closed: bool, preview: bool) -> Option<EntityType> {
         let curve = Curve::Polyline(Polyline {
             vertices: points
@@ -160,7 +161,8 @@ impl RevCloudCommand {
         // Previews keep one chord length so they do not flicker.
         let variance = self.variance() && !preview;
         let cloud = cloud::cloud_along(&curve, self.arc_length, variance, self.calligraphy, false)?;
-        Some(self.plane.place_entity(EntityType::LwPolyline(cloud)))
+        let plane = self.plane.at_height_of(*points.first()?);
+        Some(plane.place_entity(EntityType::LwPolyline(cloud)))
     }
 
     fn rectangle(&self, first: DVec3, opposite: DVec3) -> Option<Vec<DVec3>> {

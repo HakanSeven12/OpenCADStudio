@@ -1458,6 +1458,13 @@ pub struct DialogDef {
     /// confirm button. It holds for the control itself, not for those in it.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub person_only: Vec<String>,
+    /// When true (API v115), the dialog's window takes this definition's own
+    /// size where it follows another one: through
+    /// [`DialogActionResponse::ReplaceDialog`], or as the next dialog of the
+    /// same answer. A size the user dragged is lost, so set it for a new page
+    /// and not for the same dialog with other rows.
+    #[serde(default, deserialize_with = "deserialize_bool_default")]
+    pub fit_window: bool,
 }
 
 impl DialogDef {
@@ -1483,6 +1490,7 @@ impl DialogDef {
             pointer: HashMap::new(),
             blocking: false,
             person_only: Vec::new(),
+            fit_window: false,
         }
     }
 
@@ -1605,6 +1613,12 @@ impl DialogDef {
     /// the dialog's confirm button with [`CONFIRM_ID`].
     pub fn person_only(mut self, id: impl Into<String>) -> Self {
         self.person_only.push(id.into());
+        self
+    }
+
+    /// Fits the window to this dialog where it follows another one (API v115).
+    pub fn fit_window(mut self, fit_window: bool) -> Self {
+        self.fit_window = fit_window;
         self
     }
 }
@@ -2996,9 +3010,9 @@ mod tests {
         let panel_bytes = bincode::serialize(&panel).unwrap();
         // The fields that report Enter (API v94), the controls that open hidden
         // (API v96), the steps of the wheel (API v97), the previews that
-        // report the pointer (API v114), the blocking window and the controls
-        // only a person can use (API v115).
-        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8 + 8 + 1 + 8]).unwrap();
+        // report the pointer (API v114), the blocking window, the controls
+        // only a person can use and the fitted window (API v115).
+        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8 + 8 + 1 + 8 + 1]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(v92_dialog).unwrap(), dialog);
         let old_dialog = v92_dialog.strip_suffix(empty.as_slice()).unwrap();
         let no_icon = bincode::serialize(&None::<OwnedIconKind>).unwrap();
@@ -3334,7 +3348,7 @@ mod tests {
         let dialog = DialogDef::new("Title block");
         let panel = PanelDef::new("sheet", "Sheet");
         let bytes = bincode::serialize(&dialog).unwrap();
-        let old = bytes.strip_suffix(&[0; 8]).unwrap();
+        let old = bytes.strip_suffix(&[0; 8 + 1 + 8 + 1]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(old).unwrap(), dialog);
         let bytes = bincode::serialize(&panel).unwrap();
         let old = bytes.strip_suffix(&[0; 8]).unwrap();
@@ -3370,7 +3384,7 @@ mod tests {
         let dialog = DialogDef::new("Permission").pointer("picture", PointerUse::Click);
         let panel = PanelDef::new("sources", "Sources").with_pointer("picture", PointerUse::Click);
         let bytes = bincode::serialize(&dialog).unwrap();
-        let v114 = bytes.strip_suffix(&[0; 1 + 8]).unwrap();
+        let v114 = bytes.strip_suffix(&[0; 1 + 8 + 1]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(v114).unwrap(), dialog);
         let bytes = bincode::serialize(&panel).unwrap();
         let v114 = bytes.strip_suffix(&[0; 8]).unwrap();
@@ -3383,6 +3397,22 @@ mod tests {
         assert_eq!(bincode::deserialize::<DialogDef>(&bytes).unwrap(), dialog);
         let bytes = bincode::serialize(&panel).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(&bytes).unwrap(), panel);
+    }
+
+    /// API v115: the flag that fits the window ends a dialog, after the
+    /// controls only a person can use.
+    #[cfg(feature = "host")]
+    #[test]
+    fn fit_window_v115_wire_tail_is_pinned() {
+        let dialog = DialogDef::new("Place").person_only(CONFIRM_ID);
+        let bytes = bincode::serialize(&dialog).unwrap();
+        let older = bytes.strip_suffix(&[0]).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(older).unwrap(), dialog);
+
+        let dialog = dialog.fit_window(true);
+        let fitted = bincode::serialize(&dialog).unwrap();
+        assert_eq!(fitted, [older, &[1]].concat());
+        assert_eq!(bincode::deserialize::<DialogDef>(&fitted).unwrap(), dialog);
     }
 
     /// API v51 (stage S08): the host-paged table binding appends at the

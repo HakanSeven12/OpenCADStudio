@@ -11,7 +11,7 @@ use crate::t;
 use document::Handle;
 use glam::DVec3;
 use ocs_geom::geom2d::{
-    bounded_faces, contains, ring_nesting_depths, signed_area, Curve, Line, Tolerance,
+    contains, ring_nesting_depths, signed_area, Curve, Line, Tolerance,
 };
 pub use crate::entities::hatch::{HatchFill, HatchPrefs, HatchSettings};
 pub use crate::entities::hatch::GRADIENT_COLORS;
@@ -641,7 +641,12 @@ pub struct HatchCommand {
         document::types::Color,
         document::types::Transparency,
     )>,
+    /// The frame the boundary is stored in: the plane of the UCS with the
+    /// axes that the format derives from its normal.
     plane: WorkingPlane,
+    /// The UCS itself: a rectangle is drawn along its axes, and angles are
+    /// measured from its X axis.
+    ucs: WorkingPlane,
     /// HPGAPTOL: gaps up to this size count as closed for a picked point.
     gap_tolerance: f64,
     /// The gaps that kept the last pick or selection from a closed boundary,
@@ -732,6 +737,7 @@ impl HatchCommand {
             elevation: 0.0,
             inherited,
             plane,
+            ucs: plane,
             gap_tolerance: 0.0,
             gaps: Vec::new(),
             gap_shown: None,
@@ -793,6 +799,19 @@ impl HatchCommand {
         self
     }
 
+    /// The UCS the hatch is made in, in the plane given to `new`.
+    pub fn with_ucs(mut self, ucs: WorkingPlane) -> Self {
+        self.ucs = ucs;
+        self
+    }
+
+    /// How far (radians) the X axis of the UCS is turned in the plane the
+    /// hatch is stored in.
+    fn ucs_turn(&self) -> f32 {
+        let turn = self.ucs.x.dot(self.plane.y).atan2(self.ucs.x.dot(self.plane.x));
+        if turn.abs() < 1.0e-9 { 0.0 } else { turn as f32 }
+    }
+
     pub fn with_origin(mut self, origin: [f64; 2]) -> Self {
         self.default_origin = origin;
         self
@@ -820,7 +839,7 @@ impl HatchCommand {
                 segments.extend(source.segments.iter().copied());
             }
         }
-        self.object_regions = bounded_faces(&segments, Tolerance::new(1.0e-6))
+        self.object_regions = crate::scene::selected_faces(segments)
             .into_iter()
             .map(|ring| vec![ring])
             .collect();
@@ -1133,7 +1152,8 @@ impl HatchCommand {
         CmdResult::NeedPoint
     }
 
-    /// The angle (radians) a hatch is made at: the one chosen, else HPANG
+    /// The angle (radians, from the X axis of the UCS) a hatch is made at:
+    /// the one chosen, else HPANG
     /// (a gradient starts at 0).
     fn start_angle(&self) -> f32 {
         self.angle_override.unwrap_or_else(|| {
@@ -1383,8 +1403,9 @@ impl HatchCommand {
     /// Hatch the drawn boundary (closed, or Path's open path) and go back to
     /// the start prompt.
     fn finish_drawn(&mut self, closed: bool) -> CmdResult {
-        // A rectangle drawn at an elevation is hatched in that plane.
+        // A boundary drawn at an elevation is hatched in that plane.
         let plane = self.plane;
+        self.elevation += self.manual_pts.first().map_or(0.0, |point| point.z);
         self.plane.origin += self.plane.z.normalize_or(DVec3::Z) * self.elevation;
         self.elevation = 0.0;
         let loops = if self.prefs.path {
@@ -1437,13 +1458,17 @@ impl HatchCommand {
                 self.shape = None;
                 match entity {
                     document::EntityType::Circle(circle) => {
+                        self.elevation =
+                            circle.center.z - self.plane.origin.dot(self.plane.z);
                         let centre = DVec3::new(circle.center.x, circle.center.y, 0.0);
                         let offset = DVec3::new(circle.radius, 0.0, 0.0);
                         self.manual_pts = vec![centre + offset, centre - offset];
                         self.manual_bulges = vec![1.0, 1.0];
                     }
                     document::EntityType::LwPolyline(polyline) => {
-                        self.elevation = polyline.elevation;
+                        // The height over the plane, which may itself be raised.
+                        self.elevation =
+                            polyline.elevation - self.plane.origin.dot(self.plane.z);
                         self.manual_pts = polyline
                             .vertices
                             .iter()
@@ -1462,7 +1487,7 @@ impl HatchCommand {
                     "CIRCLE_TTR" => Shape::Ttr(super::circle::CircleTTRCommand::new()),
                     _ => return CmdResult::NeedPoint,
                 };
-                shape.command_mut().set_working_plane(self.plane);
+                shape.command_mut().set_working_plane(self.ucs);
                 self.shape = Some(shape);
                 CmdResult::NeedPoint
             }
@@ -1476,7 +1501,7 @@ impl HatchCommand {
     }
 
     fn start_shape(&mut self, mut shape: Shape) -> CmdResult {
-        shape.command_mut().set_working_plane(self.plane);
+        shape.command_mut().set_working_plane(self.ucs);
         let modes = match &shape {
             Shape::Rect(rect) => rect.modes_line(),
             _ => None,
@@ -1639,16 +1664,17 @@ impl HatchCommand {
                 path.boundary_handles.clear();
             }
         }
+        let chosen_angle = self.angle_override.map(|angle| angle + self.ucs_turn());
         if let Some((source, _, _)) = &self.inherited {
             let (name, mut pattern) = match &self.fill {
                 Some(fill) => fill_pattern(
                     fill,
-                    self.angle_override.unwrap_or(0.0).to_degrees(),
+                    chosen_angle.unwrap_or(0.0).to_degrees(),
                     &self.gradient_colors,
                 ),
                 None => (source.name.clone(), source.pattern.clone()),
             };
-            let angle = self.angle_override.unwrap_or(source.angle_offset);
+            let angle = chosen_angle.unwrap_or(source.angle_offset);
             let scale = self.scale_override.unwrap_or(source.scale).max(1.0e-6);
             if let HatchPattern::Pattern(families) = &mut pattern {
                 let (sin, cos) = angle.sin_cos();
@@ -1696,7 +1722,7 @@ impl HatchCommand {
                 draw_depth: source.draw_depth,
             };
         }
-        let angle = self.start_angle();
+        let angle = self.start_angle() + self.ucs_turn();
         let scale = self.start_scale().max(1.0e-6);
         let (name, mut pattern) =
             fill_pattern(&self.current_fill(), angle.to_degrees(), &self.gradient_colors);
@@ -2591,6 +2617,39 @@ impl crate::command::HatchPanel for HatchCommand {
         }
     }
 
+    fn hatch_missed_plane(&self) -> Option<WorkingPlane> {
+        let asks = self.mode != HatchMode::Manual && self.step == HatchStep::Main;
+        (asks && self.shape.is_none() && !self.inherit_pick && self.region_count() == 0)
+            .then_some(self.plane)
+    }
+
+    fn move_hatch_plane(
+        &mut self,
+        plane: WorkingPlane,
+        sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        input: &crate::command::StepInput,
+    ) -> bool {
+        use crate::command::StepInput;
+        let found = match input {
+            StepInput::Point(point) => {
+                let local = plane.to_local(*point);
+                let xy = [local.x, local.y];
+                let faces = crate::scene::boundary_faces_around(&sources, xy, self.gap_tolerance);
+                picked_hatch_rings(&faces, xy).is_some()
+            }
+            StepInput::SelectionComplete(_) => {
+                let segments = sources.values().flat_map(|source| source.segments.iter().copied());
+                !crate::scene::selected_faces(segments.collect()).is_empty()
+            }
+            _ => false,
+        };
+        if found {
+            self.plane = plane;
+            self.boundary_sources = sources;
+        }
+        found
+    }
+
     fn hatch_gap_tolerance(&self) -> Option<f64> {
         Some(self.gap_tolerance)
     }
@@ -3228,6 +3287,39 @@ impl crate::command::SelectionOptions for BoundaryCommand {
 }
 
 impl crate::command::HatchPanel for BoundaryCommand {
+    fn hatch_missed_plane(&self) -> Option<WorkingPlane> {
+        (self.missed && self.point_regions.is_empty()).then_some(self.plane)
+    }
+
+    fn move_hatch_plane(
+        &mut self,
+        plane: WorkingPlane,
+        sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        input: &crate::command::StepInput,
+    ) -> bool {
+        use crate::command::StepInput;
+        // A chosen boundary set stays in its own plane.
+        if matches!(input, StepInput::Point(_)) && self.restrict_sources {
+            return false;
+        }
+        let before = (self.plane, std::mem::replace(&mut self.sources, sources));
+        self.plane = plane;
+        let found = match input {
+            StepInput::Point(point) => {
+                let local = plane.to_local(*point);
+                self.picked_region([local.x, local.y]).is_some()
+            }
+            StepInput::SelectionComplete(_) => {
+                !crate::scene::boundary_faces(&self.sources, self.gap_tolerance).is_empty()
+            }
+            _ => false,
+        };
+        if !found {
+            (self.plane, self.sources) = before;
+        }
+        found
+    }
+
     fn hatch_gap_tolerance(&self) -> Option<f64> {
         Some(self.gap_tolerance)
     }

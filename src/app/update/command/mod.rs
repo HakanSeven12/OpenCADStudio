@@ -105,7 +105,20 @@ impl OpenCADStudio {
                 && self.prefs.dyn_input
                 && self.dyn_has_coordinate_fields(i)
             {
-                self.dyn_set_coordinate_mode(s != "@");
+                let at = s == "@";
+                // The first point of a command measures from the last point
+                // the command before it took.
+                if at
+                    && self.tabs[i].active_cmd.is_some()
+                    && self.point_input.last_point.is_none()
+                {
+                    self.point_input.last_point = self.relative_input_base(i);
+                    self.dyn_ui.dyn_at_first = true;
+                } else if !self.dyn_ui.dyn_at_typed {
+                    self.dyn_ui.dyn_at_first = false;
+                }
+                self.dyn_set_coordinate_mode(!at);
+                self.dyn_ui.dyn_at_typed = at;
                 self.dyn_ui.dyn_coord_wcs = s == "*";
                 self.command_line.reset_autocomplete();
                 self.refresh_active_cmd_preview(i);
@@ -323,6 +336,14 @@ impl OpenCADStudio {
         {
             return Task::done(Message::SelectionEdit(SelectionEditMsg::DeleteSelected));
         }
+        // It takes a typed `@` back as well, once the values after it are gone.
+        let typed = self.tabs[i].dyn_fields.iter().any(|field| field.locked());
+        if self.dyn_ui.dyn_at_typed && !typed {
+            self.dyn_ui.dyn_at_typed = false;
+            if std::mem::take(&mut self.dyn_ui.dyn_at_first) {
+                self.point_input.last_point = None;
+            }
+        }
         // Backspace edits the focused dynamic-input field first;
         // emptying it unlocks the field (back to cursor tracking).
         if self.prefs.dyn_input && !self.tabs[i].dyn_fields.is_empty() {
@@ -467,6 +488,10 @@ impl OpenCADStudio {
         text: &str,
         base: Option<glam::DVec3>,
     ) -> Option<glam::DVec3> {
+        // `@` on its own is the last point itself.
+        if text.trim() == "@" {
+            return base;
+        }
         let (mut coord, kind) = parse_coord(text)?;
         let ucs = self.tabs[i]
             .active_ucs
@@ -581,6 +606,7 @@ impl OpenCADStudio {
         self.dyn_ui.dyn_user_reshaped = false;
         self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
         self.dyn_ui.dyn_coord_wcs = false;
+        self.dyn_ui.dyn_at_typed = false;
         self.sync_dyn_fields();
         self.reset_tracking_after_point();
         self.snapper.clear_override();
@@ -1157,6 +1183,8 @@ mod grip_ctrl_cycle_tests;
 mod grip_extend_vertex_tests;
 #[cfg(test)]
 mod grip_lengthen_start_tests;
+#[cfg(test)]
+mod last_point_tests;
 #[cfg(test)]
 mod layer_name_target_tests;
 #[cfg(test)]

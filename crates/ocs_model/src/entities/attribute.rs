@@ -317,7 +317,7 @@ fn is_plain_left(a: &AttributeDefinition) -> bool {
         )
 }
 
-fn is_two_point(a: &AttributeDefinition) -> bool {
+pub fn is_two_point(a: &AttributeDefinition) -> bool {
     !a.is_multiline && matches!(a.horizontal_alignment, AHA::Aligned | AHA::Fit)
 }
 

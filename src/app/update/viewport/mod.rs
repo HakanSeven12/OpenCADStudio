@@ -627,4 +627,7 @@ mod intersection_at_line_end_tests;
 mod snap_marker_flicker_tests;
 
 #[cfg(test)]
+mod sheet_snap_tests;
+
+#[cfg(test)]
 mod osnapz_tests;

@@ -138,7 +138,7 @@ fn list_turns_points_stored_in_object_coordinates_into_the_ucs() {
         .add_entity(EntityType::LwPolyline(polyline));
     let listed = list(&mut app, i, polyline);
     assert!(
-        listed.contains("\n    (0\",0\")\n    (12'-0\",0\")"),
+        listed.contains("\n    (0\",0\",0\")\n    (12'-0\",0\",0\")"),
         "{listed}"
     );
 
@@ -175,11 +175,11 @@ fn list_writes_each_kind_of_object_in_the_ucs_and_the_drawing_units() {
         ),
         (
             EntityType::Text(Box::new(Text::with_value("T", at).with_height(3.0))),
-            "\"T\"  h=3\"  at (3'-0\",0\")",
+            "\"T\"  h=3\"  at (3'-0\",0\",0\")",
         ),
         (
             EntityType::MText(Box::new(MText::with_value("M", at).with_height(3.0))),
-            "\"M\"  h=3\"  at (3'-0\",0\")",
+            "\"M\"  h=3\"  at (3'-0\",0\",0\")",
         ),
         // A rotation of 90° in the world is 0° in the UCS turned 90°.
         (
@@ -197,7 +197,7 @@ fn list_writes_each_kind_of_object_in_the_ucs_and_the_drawing_units() {
                 minor_axis_ratio: 0.5,
                 ..Default::default()
             })),
-            "center (3'-0\",0\")  major_len=1'-0\"  ratio=0.5000",
+            "center (3'-0\",0\",0\")  major_len=1'-0\"  ratio=0.5000",
         ),
         (EntityType::Spline(Box::new(Spline::new())), "0 ctrl pts"),
     ];

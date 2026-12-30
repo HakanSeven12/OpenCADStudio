@@ -58,14 +58,14 @@ impl ExtendCommand {
                     handle,
                     entities
                         .into_iter()
-                        .map(entity_with_lwpolyline_world_xy_owned)
+                        .map(trim_target)
                         .collect(),
                 )
             })
             .collect();
         let all_entities: Vec<EntityType> = all_entities
             .into_iter()
-            .map(entity_with_lwpolyline_world_xy_owned)
+            .map(trim_target)
             .collect();
         let mut cmd = Self {
             all_entities,
@@ -721,6 +721,17 @@ impl ExtendCommand {
                 if let Some(ext) = extend_lwpoly(p, pt.x, pt.y, &self.geos) {
                     return extend_hover_wires(
                         &EntityType::LwPolyline(p.clone()),
+                        &ext,
+                        &self.all_entities,
+                        handle,
+                        self.implied_edges,
+                    );
+                }
+            }
+            Some(EntityType::Polyline3D(p)) => {
+                if let Some(ext) = extend_polyline3d(p, pt.x, pt.y, &self.geos) {
+                    return extend_hover_wires(
+                        &EntityType::Polyline3D(p.clone()),
                         &ext,
                         &self.all_entities,
                         handle,

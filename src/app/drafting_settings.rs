@@ -25,6 +25,10 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         polar_relative: app.prefs.polar_relative,
         osnap_on: app.snapper.snap_enabled,
         osnap_aperture_input: format!("{}", app.snapper.osnap_radius_px),
+        cloud_classes_input: {
+            let classes: Vec<_> = app.snapper.cloud_classes.iter().map(u8::to_string).collect();
+            classes.join(", ")
+        },
         otrack_on: app.snapper.otrack_enabled,
         snap_modes: app.snapper.enabled.clone(),
         osnap3d_on: app.snapper.snap3d_enabled,
@@ -168,6 +172,13 @@ impl OpenCADStudio {
                 .push_error("OSNAP capture radius must be between 4 and 40 pixels.");
             return false;
         };
+        let classes = &state.cloud_classes_input;
+        let Some(classes) = crate::ui::window::drafting_settings::parse_classes(classes) else {
+            self.command_line
+                .push_error(crate::t!("Class numbers from 0 to 255, such as 2, 6").as_ref());
+            return false;
+        };
+        self.snapper.cloud_classes = classes;
         self.snapper.osnap_radius_px = aperture;
         self.snapper.snap_enabled = state.osnap_on;
         self.snapper.otrack_enabled = state.otrack_on;
@@ -247,6 +258,7 @@ mod tests {
             polar_relative: false,
             osnap_on: true,
             osnap_aperture_input: "15".to_string(),
+            cloud_classes_input: String::new(),
             otrack_on: false,
             snap_modes: rustc_hash::FxHashSet::default(),
             osnap3d_on: false,
@@ -310,6 +322,7 @@ mod tests {
             polar_relative: false,
             osnap_on: true,
             osnap_aperture_input: "15".to_string(),
+            cloud_classes_input: String::new(),
             otrack_on: false,
             snap_modes: rustc_hash::FxHashSet::default(),
             osnap3d_on: false,

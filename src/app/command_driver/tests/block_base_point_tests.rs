@@ -329,6 +329,70 @@ mod block_base_point_tests {
         app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)))
     }
 
+    /// A reference with unequal scales shows its circles and arcs as ellipses,
+    /// also while it is edited in place, and saving folds them back.
+    #[test]
+    fn an_unevenly_scaled_reference_is_edited_in_its_drawn_shape() {
+        use document::entities::{Arc, Circle};
+        for (x, y, turn) in [(3.0, 1.0, 0.0), (-1.0, 2.0, 0.6)] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            let circle = Circle::from_center_radius(Vector3::new(5.0, 5.0, 0.0), 2.0);
+            let arc = Arc::from_center_radius_angles(Vector3::new(1.0, 2.0, 0.0), 4.0, 0.3, 1.7);
+            app.tabs[i].scene.define_block_raw(
+                "Uneven",
+                Vector3::ZERO,
+                vec![EntityType::Circle(circle), EntityType::Arc(arc)],
+            );
+            let mut insert = document::entities::Insert::new("Uneven", Vector3::new(10.0, 20.0, 0.0));
+            insert.set_x_scale(x);
+            insert.set_y_scale(y);
+            insert.rotation = turn;
+            let handle = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
+
+            let _ = app.dispatch_command(&format!("REFEDIT_BEGIN:{}", handle.value()));
+            let copies = app.tabs[i].refedit_session.as_ref().expect("the session").temp_handles.clone();
+            for h in &copies {
+                let copy = app.tabs[i].scene.session.document.get_entity(*h);
+                let Some(EntityType::Ellipse(ellipse)) = copy else {
+                    panic!("scale {x} x {y}: the copy is {copy:?}");
+                };
+                let ratio = f64::abs(x / y).min(f64::abs(y / x));
+                assert!((ellipse.minor_axis_ratio - ratio).abs() < 1e-9);
+            }
+            // Drawn round over the reference, it is an ellipse in the block.
+            let drawn = Circle::from_center_radius(Vector3::new(12.0, 21.0, 0.0), 6.0);
+            app.tabs[i].scene.add_entity(EntityType::Circle(drawn));
+
+            let _ = app.dispatch_command("REFCLOSE_SAVE");
+            let document = &app.tabs[i].scene.session.document;
+            let block = document.block_records.get("Uneven").expect("the block");
+            let (mut circles, mut arcs, mut ellipses) = (0, 0, 0);
+            for entity in block.entity_handles.iter().filter_map(|h| document.get_entity(*h)) {
+                match entity {
+                    EntityType::Circle(c) => {
+                        circles += 1;
+                        assert!((c.radius - 2.0).abs() < 1e-9);
+                        assert!((c.center - Vector3::new(5.0, 5.0, 0.0)).length() < 1e-9);
+                        assert!((c.normal - Vector3::UNIT_Z).length() < 1e-9);
+                    }
+                    EntityType::Arc(a) => {
+                        arcs += 1;
+                        assert!((a.radius - 4.0).abs() < 1e-9);
+                        assert!((a.center - Vector3::new(1.0, 2.0, 0.0)).length() < 1e-9);
+                        assert!((a.normal - Vector3::UNIT_Z).length() < 1e-9);
+                        assert!((a.start_angle - 0.3).abs() < 1e-9, "{}", a.start_angle);
+                        assert!((a.end_angle - 1.7).abs() < 1e-9, "{}", a.end_angle);
+                    }
+                    EntityType::Ellipse(_) => ellipses += 1,
+                    _ => {}
+                }
+            }
+            assert_eq!((circles, arcs, ellipses), (1, 1, 1), "scale {x} x {y}");
+        }
+    }
+
     /// base-point follow-up fix: the REFEDIT working copy is placed through the
     /// base-point-aware INSERT transform, so it sits exactly on the rendered
     /// reference, and saving folds it back to the same block-local geometry.

@@ -219,6 +219,8 @@ pub enum SnapType {
     FacePerpendicular,
     /// Nearest point on a solid face to the cursor. Same separate 3D system.
     NearestFace,
+    /// Point of a point cloud. Same separate 3D system.
+    CloudNode,
 }
 
 impl SnapType {
@@ -234,6 +236,7 @@ impl SnapType {
                 | SnapType::Knot
                 | SnapType::FacePerpendicular
                 | SnapType::NearestFace
+                | SnapType::CloudNode
         )
     }
 }
@@ -294,6 +297,7 @@ pub const ALL_3D_SNAP_MODES: &[(SnapType, &str, &str)] = &[
     (SnapType::Knot, "⬥", "Knot"),
     (SnapType::FacePerpendicular, "⟂", "Perpendicular to face"),
     (SnapType::NearestFace, "✦", "Nearest to face"),
+    (SnapType::CloudNode, "⁘", "Point cloud node"),
 ];
 
 /// Transparent object snap override kind (single-pick override).
@@ -523,6 +527,8 @@ pub struct Snapper {
     pub snap3d_enabled: bool,
     /// Which 3D snap modes are configured (used when `snap3d_enabled`).
     pub enabled3d: HashSet<SnapType>,
+    /// The classes of the cloud points that `CloudNode` finds; all when empty.
+    pub cloud_classes: Vec<u8>,
     /// Grid snap on/off — a system fully separate from object snap. When on,
     /// `snap()` can pick the nearest grid corner; object snap never does.
     pub grid_snap_on: bool,
@@ -658,6 +664,7 @@ impl Default for Snapper {
             enabled,
             snap3d_enabled: true,
             enabled3d,
+            cloud_classes: Vec::new(),
             grid_snap_on: false,
             grid_spacing: 1.0,
             snap_spacing_x: 10.0,
@@ -1918,6 +1925,7 @@ impl Snapper {
             snap_spacing_y: self.snap_spacing_y,
             snap3d_enabled: false,
             enabled3d: HashSet::default(),
+            cloud_classes: Vec::new(),
             osnap_radius_px: self.osnap_radius_px,
             otrack_enabled: false,
             tracking_points: Vec::new(),
@@ -2947,7 +2955,11 @@ impl Snapper {
                 return;
             }
             let (tier, sub) = (snap_tier(snap_type), snap_priority(snap_type));
-            if previous.is_some_and(|old| same_discrete_snap(old, world, snap_type)) {
+            // The sheet's corner has no object to name: it does not take the
+            // place of an object's point that lies on it.
+            if previous.is_some_and(|old| same_discrete_snap(old, world, snap_type))
+                && (src.is_some() || retained.get().is_none())
+            {
                 retained.set(Some((
                     SnapResult {
                         world,
@@ -4692,7 +4704,9 @@ pub fn snap_tier(t: SnapType) -> u8 {
         // without these arms the sub-priority fallback would rank them
         // below Grid.
         SnapType::FacePerpendicular => 9,
-        SnapType::NearestFace => 13,
+        // A cloud has points nearly everywhere: like Nearest, they give way to
+        // the points of objects.
+        SnapType::NearestFace | SnapType::CloudNode => 13,
         other => snap_priority(other),
     }
 }
@@ -4957,6 +4971,7 @@ pub fn snap_priority(t: SnapType) -> u8 {
         SnapType::Knot => 18,
         SnapType::FacePerpendicular => 19,
         SnapType::NearestFace => 20,
+        SnapType::CloudNode => 21,
     }
 }
 

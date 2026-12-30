@@ -698,13 +698,7 @@ pub fn dash_runs(
     dot_mm: f32,
     window: Option<[f64; 4]>,
 ) -> Option<Vec<Vec<glam::DVec2>>> {
-    use crate::output::pdf_export::MIN_PLOT_PATTERN_MM;
-    let pattern_len = wire.pattern_length();
-    let pattern = wire.pattern();
-    if pattern_len <= 1e-6
-        || pattern.iter().all(|v| *v == 0.0)
-        || pattern_len * scale < MIN_PLOT_PATTERN_MM
-    {
+    if !plots_dashed(wire, scale) {
         return None;
     }
     let dashes = crate::scene::pipeline::wire_gpu::wire_distances(wire);
@@ -737,6 +731,14 @@ pub fn dash_runs(
     runs.push(run);
     runs.retain(|run| run.len() >= 2);
     Some(runs)
+}
+
+/// Whether a wire has dashes that a pen can tell apart on the paper.
+fn plots_dashed(wire: &WireModel, scale: f32) -> bool {
+    let pattern_len = wire.pattern_length();
+    pattern_len > 1e-6
+        && wire.pattern().iter().any(|v| *v != 0.0)
+        && pattern_len * scale >= crate::output::pdf_export::MIN_PLOT_PATTERN_MM
 }
 
 /// The cosine of a turn too small to see: two bands meeting so are one.
@@ -914,8 +916,16 @@ pub enum TaperPiece {
 }
 
 /// The pieces of a tapered band, in the coordinates of the wire's points. Two
-/// straight segments of one width at their common vertex are mitred there.
-pub fn taper_pieces(wire: &WireModel, view_h: f64) -> Vec<TaperPiece> {
+/// straight segments of one width at their common vertex are mitred there. One
+/// with dashes comes in a piece for each, by `scale`, `dot_mm` and `window` as
+/// in [`dash_runs`].
+pub fn taper_pieces(
+    wire: &WireModel,
+    view_h: f64,
+    scale: f32,
+    dot_mm: f32,
+    window: Option<[f64; 4]>,
+) -> Vec<TaperPiece> {
     use crate::entities::common::{mitre_wide_joins, polyline_segment_fill, WideSegment};
     use glam::DVec2;
     let at = |i: usize| wire.point_world(i, view_h).truncate();
@@ -923,23 +933,34 @@ pub fn taper_pieces(wire: &WireModel, view_h: f64) -> Vec<TaperPiece> {
     let Some(origin) = (0..wire.points.len()).map(at).find(|p| p.is_finite()) else {
         return Vec::new();
     };
+    let dashes = plots_dashed(wire, scale)
+        .then(|| crate::scene::pipeline::wire_gpu::wire_distances(wire));
+    let dot = dot_mm / scale.max(1e-6);
     let mut pieces = Vec::new();
     let mut segments: Vec<WideSegment> = Vec::new();
     let mut bands = Vec::new();
     for i in 0..wire.points.len().saturating_sub(1) {
-        let (a, b) = (at(i), at(i + 1));
-        if !a.is_finite() || !b.is_finite() || a.distance(b) <= 1e-12 {
+        let (start, end) = (at(i), at(i + 1));
+        if !start.is_finite() || !end.is_finite() || start.distance(end) <= 1e-12 {
             continue;
         }
-        let (wa, wb) = (half(i), half(i + 1));
-        if wa <= 0.0 && wb <= 0.0 {
-            pieces.push(TaperPiece::Line(a, b));
-            continue;
-        }
-        let (p, q) = ((a - origin).as_vec2().to_array(), (b - origin).as_vec2().to_array());
-        if let Some(band) = polyline_segment_fill(p, q, wa, wb, 0.0) {
-            segments.push((p, q, wa, wb, 0.0));
-            bands.push(band);
+        let drawn = match &dashes {
+            Some(dashes) => segment_dashes(wire, dashes, i, [start, end], dot, window),
+            None => vec![[0.0, 1.0]],
+        };
+        for [from, to] in drawn {
+            let place = |t: f64| if t == 1.0 { end } else { start.lerp(end, t) };
+            let width = |t: f64| half(i) + (half(i + 1) - half(i)) * t as f32;
+            let (a, b, wa, wb) = (place(from), place(to), width(from), width(to));
+            if wa <= 0.0 && wb <= 0.0 {
+                pieces.push(TaperPiece::Line(a, b));
+                continue;
+            }
+            let (p, q) = ((a - origin).as_vec2().to_array(), (b - origin).as_vec2().to_array());
+            if let Some(band) = polyline_segment_fill(p, q, wa, wb, 0.0) {
+                segments.push((p, q, wa, wb, 0.0));
+                bands.push(band);
+            }
         }
     }
     let ring = segments.len() > 2;
@@ -1514,7 +1535,7 @@ mod tests {
         // No width at the first corner only.
         let width = |i: usize| if i == 0 { 0.0 } else { 2.0 };
         let wire = band_wire(&SQUARE, true, width);
-        let pieces = super::taper_pieces(&wire, 1.0);
+        let pieces = super::taper_pieces(&wire, 1.0, 1.0, 0.1, None);
         let quads: Vec<_> = pieces
             .iter()
             .filter_map(|piece| match piece {
@@ -1533,6 +1554,38 @@ mod tests {
         assert_eq!(has(11.0, 11.0), 2);
         assert_eq!(has(-1.0, 11.0), 2);
         assert_eq!(has(0.0, 0.0), 2);
+    }
+
+    /// An arrow with dashes: its shaft in lines, and its head in areas that narrow to the
+    /// tip. A plot drew it solid, or in dashes all as wide as the head.
+    #[test]
+    fn a_tapered_band_is_cut_into_its_dashes() {
+        let mut wire = band_wire(&[[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]], false, |_| 0.0);
+        wire.taper_widths = vec![0.0, 0.0, 0.0, 2.0, 0.0, 0.0];
+        wire.set_dash_pattern(3.0, [2.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        let (mut lines, mut quads, mut drawn) = (0, 0, 0.0);
+        for piece in super::taper_pieces(&wire, 1.0, 10.0, 0.1, None) {
+            let (from, to) = match piece {
+                super::TaperPiece::Line(a, b) => {
+                    lines += 1;
+                    assert!(a.x < b.x && b.x < 10.0 + 1e-4 && a.y == 0.0 && b.y == 0.0);
+                    (a.x, b.x)
+                }
+                super::TaperPiece::Quad([a, b, c, d]) => {
+                    quads += 1;
+                    for corner in [a, b, c, d] {
+                        assert!((corner.y.abs() - (20.0 - corner.x) * 0.1).abs() < 1e-4, "{corner}");
+                    }
+                    (a.x, b.x)
+                }
+            };
+            assert!(to - from < 2.6, "a dash from {from} to {to}");
+            drawn += to - from;
+        }
+        assert!(lines >= 3 && quads >= 3, "{lines} lines and {quads} areas");
+        assert!((12.0..16.0).contains(&drawn), "{drawn} of 20 is drawn");
+        // On a paper where no pen tells the dashes apart it is solid.
+        assert_eq!(super::taper_pieces(&wire, 1.0, 0.001, 0.1, None).len(), 2);
     }
 
     #[test]

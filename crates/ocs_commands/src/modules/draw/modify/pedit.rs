@@ -13,6 +13,10 @@ use crate::t;
 const TAU: f64 = std::f64::consts::TAU;
 pub use ocs_geom::space::endpoint_join::JoinType;
 pub use crate::entities::polyline::{defining_vertices, fit_entity, spline_entity};
+use crate::entities::polyline::{
+    decurve_polyline3d, edit_polyline3d_controls, polyline3d_control_vertex_count,
+    polyline3d_controls, spline_polyline3d,
+};
 pub use crate::command::requests::PeditOp;
 use crate::command::result::DocumentEdit;
 ocs_base::per_thread! {
@@ -282,6 +286,10 @@ impl PeditCommand {
                 let v = p.vertices.get(index)?;
                 ((v.location.x, v.location.y, p.elevation), &p.normal)
             }
+            EntityType::Polyline3D(p) => {
+                let v = polyline3d_controls(p).into_iter().nth(index)?;
+                return Some(DVec3::new(v.position.x, v.position.y, v.position.z));
+            }
             _ => return None,
         };
         let (x, y, z) = crate::scene::view::transform::ocs_point_to_wcs(ocs, (n.x, n.y, n.z));
@@ -294,9 +302,21 @@ impl PeditCommand {
             .map_or(0, |entity| match entity {
                 EntityType::LwPolyline(polyline) => polyline.vertices.len(),
                 EntityType::Polyline2D(polyline) => polyline.vertices.len(),
+                EntityType::Polyline3D(polyline) => polyline3d_control_vertex_count(polyline),
                 _ => 0,
             })
     }
+
+    /// A single 3D polyline is being edited: it has no widths, tangents or
+    /// linetype generation, and no arcs to fit.
+    fn in_space(&self) -> bool {
+        self.multiple.is_empty()
+            && self
+                .target
+                .and_then(|handle| self.entities.get(&handle.value()))
+                .is_some_and(|entity| matches!(entity, EntityType::Polyline3D(_)))
+    }
+
     /// Whether the polyline being edited is closed; `None` for several.
     fn closed(&self) -> Option<bool> {
         if !self.multiple.is_empty() {
@@ -305,6 +325,7 @@ impl PeditCommand {
         match self.entities.get(&self.target?.value())? {
             EntityType::LwPolyline(polyline) => Some(polyline.is_closed),
             EntityType::Polyline2D(polyline) => Some(polyline.flags.is_closed()),
+            EntityType::Polyline3D(polyline) => Some(polyline.is_closed()),
             _ => None,
         }
     }
@@ -411,6 +432,7 @@ impl CadCommand for PeditCommand {
                 vertex = index + 1
             )
             .into_owned(),
+            Mode::PolyVertex(index) if self.in_space() => format!("PEDIT  Vertex {} [Next/Previous/Break/Insert/Move/Straighten/eXit] <Next>:", index + 1),
             Mode::PolyVertex(index) => format!("PEDIT  Vertex {} [Next/Previous/Break/Insert/Move/Straighten/Tangent/Width/eXit] <Next>:", index + 1),
             Mode::PolyRange { end, .. } => format!("PEDIT  Vertex {} [Next/Previous/Go/eXit] <Next>:", end + 1),
             Mode::PolyTangent(_) => "PEDIT  Specify direction of vertex tangent:".to_string(),
@@ -463,6 +485,7 @@ impl CadCommand for PeditCommand {
             ]
             .into_iter()
             .filter(|option| self.multiple.is_empty() || option.keyword != "E")
+            .filter(|option| !self.in_space() || !matches!(option.keyword.as_str(), "W" | "F" | "L"))
             // Close for an open polyline, Open for a closed one.
             .filter(|option| match option.keyword.as_str() {
                 "C" => self.closed() != Some(true),
@@ -504,7 +527,10 @@ impl CadCommand for PeditCommand {
                 CmdOption::new("Move", "M"),
                 CmdOption::new("Width", "W"),
                 CmdOption::new("Exit", "X"),
-            ],
+            ]
+            .into_iter()
+            .filter(|option| !self.in_space() || !matches!(option.keyword.as_str(), "T" | "W"))
+            .collect(),
             Mode::PolyRange { .. } => vec![
                 CmdOption::new("Next", "N"),
                 CmdOption::new("Previous", "P"),
@@ -565,6 +591,7 @@ impl CadCommand for PeditCommand {
         let up = text.trim().to_uppercase();
         let mesh_size = self.mesh_size();
         let vertex_count = self.vertex_count();
+        let in_space = self.in_space();
         let current_width = if let Mode::PolyVertex(index) = self.mode {
             self.vertex_width(index)
         } else {
@@ -740,6 +767,7 @@ impl CadCommand for PeditCommand {
                     "P" | "PREVIOUS" => {
                         *index = index.saturating_sub(1);
                     }
+                    "T" | "TANGENT" | "W" | "WIDTH" if in_space => {}
                     "T" | "TANGENT" => self.mode = Mode::PolyTangent(*index),
                     "B" | "BREAK" => {
                         self.mode = Mode::PolyRange {
@@ -866,6 +894,7 @@ impl CadCommand for PeditCommand {
                     };
                 }
                 match up.as_str() {
+                    "W" | "WIDTH" | "F" | "FIT" | "L" | "LTYPE" | "LTYPEGEN" if in_space => None,
                     "E" | "EDIT" if self.multiple.is_empty() => {
                         self.mode = Mode::PolyVertex(0);
                         Some(CmdResult::NeedPoint)
@@ -933,7 +962,7 @@ impl CadCommand for PeditCommand {
                     })),
                     _ => {
                         // Inline shorthand `W <value>`.
-                        if let Some(rest) = up.strip_prefix("W ") {
+                        if let Some(rest) = up.strip_prefix("W ").filter(|_| !in_space) {
                             let w = crate::entities::common::parse_typed_length(rest)?;
                             if w >= 0.0 {
                                 return self.multiple_result(Some(CmdResult::Edit(DocumentEdit::PeditOp {
@@ -1267,6 +1296,7 @@ pub fn edit_vertex_range(
         }};
     }
     match entity {
+        EntityType::Polyline3D(polyline) => edit_vertex_range_3d(polyline, first, last, split),
         EntityType::LwPolyline(polyline) => edit!(
             polyline,
             polyline.is_closed,
@@ -1287,7 +1317,58 @@ pub fn edit_vertex_range(
     }
 }
 
+fn edit_vertex_range_3d(
+    polyline: &document::entities::Polyline3D,
+    first: usize,
+    last: usize,
+    split: bool,
+) -> Option<Vec<EntityType>> {
+    let mut controls = polyline3d_controls(polyline);
+    let count = controls.len();
+    if first > last || last >= count {
+        return None;
+    }
+    // A piece too short for the spline fit gets straight segments.
+    let piece = |vertices: Vec<_>, closed: bool| {
+        let mut piece = decurve_polyline3d(polyline);
+        piece.vertices = vertices;
+        piece.flags.closed = closed;
+        if polyline.smooth_type != document::entities::polyline3d::SmoothSurfaceType::None {
+            let mut fitted = piece.clone();
+            fitted.smooth_type = polyline.smooth_type;
+            if edit_polyline3d_controls(&mut fitted, |_| true) {
+                piece = fitted;
+            }
+        }
+        EntityType::Polyline3D(Box::new(piece))
+    };
+    if !split {
+        if first == last {
+            return None;
+        }
+        controls.drain(first + 1..last);
+        return Some(vec![piece(controls, polyline.is_closed())]);
+    }
+    if first == last && (first == 0 || last + 1 == count) {
+        return None;
+    }
+    if polyline.is_closed() {
+        let mut start = controls.first()?.clone();
+        start.handle = Handle::NULL;
+        controls.push(start);
+    }
+    let pieces: Vec<_> = [&controls[..=first], &controls[last..]]
+        .into_iter()
+        .filter(|part| part.len() >= 2)
+        .map(|part| piece(part.to_vec(), false))
+        .collect();
+    (!pieces.is_empty()).then_some(pieces)
+}
+
 pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
+    if let EntityType::Polyline3D(polyline) = entity {
+        return apply_pedit_3d(polyline, op);
+    }
     match op {
         PeditOp::Multiple(_, _)
         | PeditOp::JoinSelection(_, _, _)
@@ -1426,6 +1507,7 @@ pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
                 } else {
                     p.flags.set_closed(false);
                 }
+                crate::entities::polyline::refit_spline_polyline2d(p);
                 true
             }
             _ => false,
@@ -1548,6 +1630,65 @@ pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
         },
         // Handled by the driver (it replaces the entity, not edits in place).
         PeditOp::ConvertToPolyline => false,
+    }
+}
+
+/// PEDIT on a 3D polyline, which has vertices in space and no more. Edits work
+/// on the vertices the user placed, and a spline fit follows them.
+fn apply_pedit_3d(polyline: &mut document::entities::Polyline3D, op: &PeditOp) -> bool {
+    use document::entities::Vertex3DPolyline;
+    match op {
+        PeditOp::EditVertex {
+            index,
+            point,
+            insert,
+        } => {
+            if !point.is_finite() {
+                return false;
+            }
+            let position = Vector3::new(point.x, point.y, point.z);
+            edit_polyline3d_controls(polyline, |vertices| {
+                let Some(vertex) = vertices.get_mut(*index) else {
+                    return false;
+                };
+                if *insert {
+                    let mut added = Vertex3DPolyline::new(position);
+                    added.layer = vertex.layer.clone();
+                    vertices.insert(index + 1, added);
+                } else {
+                    vertex.position = position;
+                }
+                true
+            })
+        }
+        PeditOp::Reverse => edit_polyline3d_controls(polyline, |vertices| {
+            vertices.reverse();
+            true
+        }),
+        PeditOp::SetClosed(closed) => {
+            if *closed && polyline3d_control_vertex_count(polyline) < 3 {
+                return false;
+            }
+            let mut result = polyline.clone();
+            result.flags.closed = *closed;
+            let changed = edit_polyline3d_controls(&mut result, |_| true);
+            if changed {
+                *polyline = result;
+            }
+            changed
+        }
+        PeditOp::Spline => match spline_polyline3d(polyline) {
+            Some(fitted) => {
+                *polyline = fitted;
+                true
+            }
+            None => false,
+        },
+        PeditOp::Decurve => {
+            *polyline = decurve_polyline3d(polyline);
+            true
+        }
+        _ => false,
     }
 }
 
@@ -1732,7 +1873,9 @@ mod editing_tests {
                     PeditTarget {
                         is_poly: matches!(
                             entity,
-                            EntityType::LwPolyline(_) | EntityType::Polyline2D(_)
+                            EntityType::LwPolyline(_)
+                                | EntityType::Polyline2D(_)
+                                | EntityType::Polyline3D(_)
                         ),
                         convertible: matches!(entity, EntityType::Line(_) | EntityType::Arc(_)),
                         mesh_size: None,
@@ -2254,6 +2397,52 @@ pub fn selection_connector_distance(entities: &[(Handle, EntityType)], fuzz: f64
 }
 
 #[cfg(test)]
+mod spline_fit_closing_tests {
+    use super::*;
+    use crate::entities::polyline::spline_fit_polyline2d;
+    use crate::entities::traits::PropertyEditable;
+    use document::entities::{Polyline2D, Vertex2D};
+
+    fn fitted(closed: bool) -> Polyline2D {
+        let mut polyline = Polyline2D::new();
+        polyline.vertices = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
+            .iter()
+            .map(|c| Vertex2D::new(Vector3::new(c[0], c[1], 0.0)))
+            .collect();
+        polyline.flags.set_closed(closed);
+        assert!(spline_fit_polyline2d(&mut polyline, 3, 8));
+        polyline
+    }
+
+    fn assert_same(got: &Polyline2D, wanted: &Polyline2D) {
+        assert_eq!(got.is_closed(), wanted.is_closed());
+        assert_eq!(got.vertices.len(), wanted.vertices.len());
+        for (a, b) in got.vertices.iter().zip(&wanted.vertices) {
+            assert!((a.location - b.location).length() < 1e-9, "{:?} {:?}", a, b);
+        }
+    }
+
+    /// Closing or opening a spline-fit polyline closes or opens its curve, not
+    /// the chain of points the curve had before.
+    #[test]
+    fn closing_and_opening_fit_the_spline_again() {
+        for closed in [true, false] {
+            let wanted = fitted(closed);
+            let mut entity = EntityType::Polyline2D(Box::new(fitted(!closed)));
+            assert!(apply_pedit(&mut entity, &PeditOp::SetClosed(closed)));
+            let EntityType::Polyline2D(got) = &entity else {
+                panic!("expected a 2D polyline");
+            };
+            assert_same(got, &wanted);
+
+            let mut edited = fitted(!closed);
+            edited.apply_geom_prop("pl2_closed", if closed { "true" } else { "false" });
+            assert_same(&edited, &wanted);
+        }
+    }
+}
+
+#[cfg(test)]
 mod typed_unit_tests {
     use super::*;
     use crate::modules::draw::draw::typed_units_tests::in_units;
@@ -2313,3 +2502,120 @@ mod typed_unit_tests {
 #[cfg(test)]
 #[path = "pedit_prompt_units_tests.rs"]
 mod pedit_prompt_units_tests;
+
+#[cfg(test)]
+mod space_polyline_tests {
+    use super::*;
+    use crate::entities::polyline::polyline3d_controls;
+    use document::entities::Polyline3D;
+
+    const CORNERS: [[f64; 3]; 4] =
+        [[0.0, 0.0, 0.0], [10.0, 0.0, 5.0], [20.0, 10.0, 5.0], [30.0, 0.0, 9.0]];
+
+    fn space_polyline() -> EntityType {
+        let mut polyline =
+            Polyline3D::from_points(CORNERS.iter().map(|p| Vector3::new(p[0], p[1], p[2])).collect());
+        polyline.common.handle = Handle::new(1);
+        EntityType::Polyline3D(Box::new(polyline))
+    }
+
+    fn polyline(entity: &EntityType) -> &Polyline3D {
+        let EntityType::Polyline3D(polyline) = entity else {
+            panic!("expected a 3D polyline")
+        };
+        polyline
+    }
+
+    fn corners(entity: &EntityType) -> Vec<[f64; 3]> {
+        polyline3d_controls(polyline(entity))
+            .iter()
+            .map(|v| [v.position.x, v.position.y, v.position.z])
+            .collect()
+    }
+
+    #[test]
+    fn a_3d_polyline_is_closed_reversed_and_gets_vertices() {
+        let mut entity = space_polyline();
+        assert!(apply_pedit(&mut entity, &PeditOp::SetClosed(true)));
+        assert!(polyline(&entity).is_closed());
+        assert!(apply_pedit(&mut entity, &PeditOp::SetClosed(false)));
+        assert!(!polyline(&entity).is_closed());
+
+        let insert = PeditOp::EditVertex {
+            index: 0,
+            point: DVec3::new(5.0, 1.0, 7.0),
+            insert: true,
+        };
+        assert!(apply_pedit(&mut entity, &insert));
+        assert_eq!(corners(&entity)[1], [5.0, 1.0, 7.0]);
+        assert_eq!(corners(&entity).len(), 5);
+
+        assert!(apply_pedit(&mut entity, &PeditOp::Reverse));
+        assert_eq!(corners(&entity)[0], CORNERS[3]);
+        assert_eq!(corners(&entity)[4], CORNERS[0]);
+        // It has no widths and no arcs.
+        assert!(!apply_pedit(&mut entity, &PeditOp::SetWidth(2.0)));
+        assert!(!apply_pedit(&mut entity, &PeditOp::Fit));
+    }
+
+    #[test]
+    fn a_splined_3d_polyline_follows_its_vertices_and_goes_back() {
+        let mut entity = space_polyline();
+        assert!(apply_pedit(&mut entity, &PeditOp::Spline));
+        assert!(polyline(&entity).flags.spline_fit);
+        assert!(polyline(&entity).vertices.len() > 8);
+        assert_eq!(corners(&entity), CORNERS);
+
+        let to = PeditOp::EditVertex {
+            index: 3,
+            point: DVec3::new(30.0, 0.0, 20.0),
+            insert: false,
+        };
+        assert!(apply_pedit(&mut entity, &to));
+        let end = polyline(&entity).vertices.last().unwrap().position;
+        assert!((end - Vector3::new(30.0, 0.0, 20.0)).length() < 1.0e-9, "{end:?}");
+
+        assert!(apply_pedit(&mut entity, &PeditOp::Decurve));
+        assert!(!polyline(&entity).flags.spline_fit);
+        assert_eq!(polyline(&entity).vertices.len(), 4);
+    }
+
+    #[test]
+    fn a_3d_polyline_is_straightened_and_broken_at_its_vertices() {
+        let entity = space_polyline();
+        let straight = edit_vertex_range(&entity, 0, 2, false).expect("straightened");
+        assert_eq!(corners(&straight[0]), [CORNERS[0], CORNERS[2], CORNERS[3]]);
+        let pieces = edit_vertex_range(&entity, 1, 2, true).expect("broken");
+        assert_eq!(corners(&pieces[0]), CORNERS[..2]);
+        assert_eq!(corners(&pieces[1]), CORNERS[2..]);
+    }
+
+    /// PEDIT accepts one, and offers it only what it can have.
+    #[test]
+    fn pedit_offers_a_3d_polyline_what_it_can_have() {
+        let target = PeditTarget {
+            is_poly: true,
+            convertible: false,
+            mesh_size: None,
+            mesh_closed: None,
+        };
+        let mut command = PeditCommand::new([(1, target)].into_iter().collect(), 0, 6, 6)
+            .with_preselection(&[Handle::new(1)])
+            .with_entities(vec![space_polyline()]);
+        let keywords = |command: &PeditCommand| {
+            command.options().iter().map(|o| o.keyword.clone()).collect::<Vec<_>>()
+        };
+        let offered = keywords(&command);
+        for keyword in ["W", "F", "L"] {
+            assert!(!offered.iter().any(|o| o == keyword), "{offered:?}");
+        }
+        for keyword in ["C", "J", "S", "D", "R"] {
+            assert!(offered.iter().any(|o| o == keyword), "{offered:?}");
+        }
+        assert_eq!(command.vertex_count(), 4);
+        let _ = command.on_text_input("E");
+        let offered = keywords(&command);
+        assert!(!offered.iter().any(|o| o == "T" || o == "W"), "{offered:?}");
+        assert!(offered.iter().any(|o| o == "M"), "{offered:?}");
+    }
+}

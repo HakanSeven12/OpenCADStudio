@@ -28,7 +28,7 @@ mod author;
 pub mod record;
 mod switch;
 
-pub use author::{parameter_states, parameter_views, shown_layers, Action, ParameterView};
+pub use author::{parameter_states, parameter_views, shown_layers, Action, Manage, ParameterView};
 
 pub use switch::can_switch;
 

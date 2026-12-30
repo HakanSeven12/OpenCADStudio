@@ -141,7 +141,7 @@ pub enum SuggestionGroup {
 }
 
 impl SuggestionGroup {
-    const ALL: [Self; 8] = [
+    pub const ALL: [Self; 8] = [
         Self::SystemVariable,
         Self::Layer,
         Self::Block,
@@ -151,6 +151,12 @@ impl SuggestionGroup {
         Self::DimStyle,
         Self::VisualStyle,
     ];
+
+    /// The group's bit among the kinds left out of the list; the commands
+    /// have [`COMMANDS_BIT`].
+    pub fn bit(self) -> u16 {
+        COMMANDS_BIT << (self as u16 + 1)
+    }
 
     fn from_content_kind(kind: ContentKind) -> Self {
         match kind {
@@ -177,7 +183,7 @@ impl SuggestionGroup {
         }
     }
 
-    fn label(self) -> std::borrow::Cow<'static, str> {
+    pub fn label(self) -> std::borrow::Cow<'static, str> {
         match self {
             Self::SystemVariable => t!("System Variables"),
             Self::Layer => t!("Layers"),
@@ -190,6 +196,9 @@ impl SuggestionGroup {
         }
     }
 }
+
+/// The commands' bit among the kinds left out of the suggestion list.
+pub const COMMANDS_BIT: u16 = 1;
 
 #[derive(Clone, Debug)]
 enum PopupRow {
@@ -435,6 +444,8 @@ pub struct CommandLine {
     /// Typing lists matching command and drawing names (AUTOCOMPLETEMODE).
     /// Off, only a running command's own suggestions show (#4637).
     suggest_commands: bool,
+    /// The kinds the suggestion list leaves out (`SuggestionGroup::bit`).
+    hidden_kinds: u16,
     /// Whether the suggestion list shows the commands' descriptions
     /// (CMDDESCRIPTIONS); off, only their names.
     show_descriptions: bool,
@@ -525,6 +536,7 @@ impl Default for CommandLine {
             collapsed_this_query: rustc_hash::FxHashSet::default(),
             contextual_suggestions: Vec::new(),
             suggest_commands: true,
+            hidden_kinds: 0,
             show_descriptions: true,
             content_matches: Vec::new(),
             content_input: String::new(),
@@ -1012,6 +1024,12 @@ impl CommandLine {
         self.reset_autocomplete();
     }
 
+    /// Choose the kinds the suggestion list leaves out, by their bits.
+    pub fn set_hidden_kinds(&mut self, kinds: u16) {
+        self.hidden_kinds = kinds;
+        self.reset_autocomplete();
+    }
+
     /// Show or hide the commands' descriptions in the suggestion list.
     pub fn set_show_descriptions(&mut self, on: bool) {
         self.show_descriptions = on;
@@ -1386,6 +1404,7 @@ impl CommandLine {
 
         let group_count = |group: SuggestionGroup| -> usize {
             match group {
+                _ if self.hidden_kinds & group.bit() != 0 => 0,
                 SuggestionGroup::SystemVariable => sysvars.len(),
                 _ => content
                     .iter()
@@ -1399,7 +1418,8 @@ impl CommandLine {
             .find(|&group| group_count(group) > 0);
 
         let mut rows = Vec::with_capacity(commands.len() + sysvars.len() + content.len() + 4);
-        for name in &commands {
+        let shown = if self.hidden_kinds & COMMANDS_BIT == 0 { &commands[..] } else { &[] };
+        for name in shown {
             rows.push(PopupRow::Command {
                 name: name.clone(),
                 contextual_index: None,
@@ -1444,8 +1464,12 @@ impl CommandLine {
     /// The row Enter takes before the arrow keys chose one. A layer only when
     /// its name starts with the text: layer names are made of common words, and
     /// Enter on a word that is no command would otherwise move the work to
-    /// another layer.
+    /// another layer. None while the commands are left out: Enter then runs
+    /// the typed command, which the list does not show.
     fn default_cursor(&self, rows: &[PopupRow]) -> Option<usize> {
+        if self.contextual_suggestions.is_empty() && self.hidden_kinds & COMMANDS_BIT != 0 {
+            return None;
+        }
         let first = rows
             .iter()
             .position(|row| !matches!(row, PopupRow::GroupHeader { .. }))
@@ -3890,6 +3914,37 @@ mod tests {
         line.input = "halog".to_string();
         assert_eq!(line.autocomplete_matches(), ["HALOGAP"]);
         assert_eq!(line.selected_suggestion().as_deref(), Some("HALOGAP"));
+    }
+
+    #[test]
+    fn kinds_left_out_are_not_in_the_list() {
+        use super::{SuggestionGroup, COMMANDS_BIT};
+        let mut line = CommandLine::new().with_command_names(&["HALOGAP", "HATCH", "HATCHEDIT"]);
+        line.clear_history();
+        line.command_aliases = FxHashMap::default();
+        line.input = "ha".to_string();
+        let layers = super::ranked_content("ha", [(super::ContentKind::Layer, "HALL", None)]);
+        line.set_content_matches("ha", layers);
+        let headers = |line: &CommandLine| -> Vec<SuggestionGroup> {
+            line.popup_rows()
+                .iter()
+                .filter_map(|row| match row {
+                    super::PopupRow::GroupHeader { group, .. } => Some(*group),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(headers(&line), [SuggestionGroup::SystemVariable, SuggestionGroup::Layer]);
+
+        line.set_hidden_kinds(SuggestionGroup::SystemVariable.bit());
+        assert_eq!(headers(&line), [SuggestionGroup::Layer]);
+        assert_eq!(line.autocomplete_matches(), ["HATCH", "HATCHEDIT"]);
+
+        // Without the commands Enter takes no other kind of row unasked.
+        line.set_hidden_kinds(COMMANDS_BIT);
+        assert!(line.autocomplete_matches().is_empty());
+        assert_eq!(headers(&line).len(), 2);
+        assert!(line.selected_suggestion().is_none() && line.selected_content().is_none());
     }
 
     #[test]

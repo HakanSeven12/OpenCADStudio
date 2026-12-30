@@ -188,7 +188,8 @@ impl OpenCADStudio {
             return false;
         };
         let handles = crate::modules::insert::wblock::model_space_handles(&source);
-        let (entities, deps) = super::super::command_driver::copy_to_clipboard_kernel(&source, &handles);
+        let (entities, mut deps) = super::super::command_driver::copy_to_clipboard_kernel(&source, &handles);
+        super::super::command_driver::clipboard::keep_parametric_source(&source, &entities, &mut deps);
         if entities.is_empty() {
             return false;
         }
@@ -230,10 +231,11 @@ impl OpenCADStudio {
         let document = &self.tabs[i].scene.session.document;
         let handles = ocs_session::copy_entities::in_drawing_order(document, handles);
         // Clone + dep-capture live in the shared kernel; storage stays here.
-        let (entities, deps) = super::super::command_driver::copy_to_clipboard_kernel(
+        let (entities, mut deps) = super::super::command_driver::copy_to_clipboard_kernel(
             document,
             &handles,
         );
+        super::super::command_driver::clipboard::keep_parametric_source(document, &entities, &mut deps);
         let count = entities.len();
         self.copied.clipboard_base = base;
         self.copied.clipboard_ucs = Some(self.tabs[i].ucs_xform());
@@ -579,8 +581,12 @@ impl OpenCADStudio {
                             return Some(self.finish_dispatch(cmd));
                         }
                     }
-                    if let Some(path) = &self.tabs[i].current_path.clone() {
-                        if let Some(base_dir) = path.parent() {
+                    if let Some(base_dir) = self.reference_dir(i, |entry| {
+                        pattern.is_empty()
+                            || crate::io::xref_model::wildcard_match(&entry.name, pattern)
+                    }) {
+                        {
+                            let base_dir = base_dir.as_path();
                             // Reloaded keys leave the session-unloaded set
                             // (so the listing agrees) with fresh stat
                             // baselines on the next palette refresh.
@@ -1045,7 +1051,10 @@ impl OpenCADStudio {
                             crate::tf!("XREF: no references match '{}'.", pattern).as_ref(),
                         );
                     } else {
-                        let Some(host) = self.tabs[i].current_path.clone() else {
+                        let picked = |entry: &crate::io::xref_model::ReferenceEntry| {
+                            matched.iter().any(|picked| picked.key == entry.key)
+                        };
+                        if self.reference_dir(i, picked).is_none() {
                             self.command_line.push_error(
                                 crate::t!(
                                     "XREF  Save the drawing first to resolve relative XREF paths."
@@ -1054,10 +1063,8 @@ impl OpenCADStudio {
                             );
                             return Some(self.finish_dispatch(cmd));
                         };
-                        let host_dir: std::path::PathBuf = host
-                            .parent()
-                            .map(|p| p.to_path_buf())
-                            .unwrap_or_else(|| std::path::PathBuf::from("."));
+                        // An unsaved drawing has no folder to collect images in.
+                        let host_dir = self.bind_dir(i);
                         self.push_undo_snapshot(i, "XREF-BIND");
                         let mut done = 0usize;
                         for e in matched {
@@ -1367,6 +1374,11 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             .push_error(crate::t!("PASTEBLOCK: clipboard is empty.").as_ref());
     } else {
         app.push_undo_snapshot(i, "PASTEBLOCK");
+        ocs_session::clipboard::anonymous::free_names(
+            &app.tabs[i].scene.session.document,
+            &mut app.copied.clipboard_deps,
+            &mut app.copied.clipboard,
+        );
         app.merge_clipboard_deps(i);
         // Recreate any block definition the clipboard's INSERTs
         // reference, so nested blocks inside the new wrapper block
@@ -1417,7 +1429,20 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                         ))
                     })
                     .collect();
+                let members = app
+                    .copied
+                    .clipboard
+                    .iter()
+                    .map(|entity| entity.common().handle)
+                    .zip(entity_handles.iter().copied())
+                    .collect();
                 let scene = &mut app.tabs[i].scene;
+                ocs_session::copy_fixups::remap_leader_annotations(
+                    &mut scene.session.document,
+                    &members,
+                );
+                crate::scene::modify::remap_copied_reactors(&mut scene.session.document, &members);
+                scene.copy_hatch_associations(&members);
                 for (root, source, target) in remaps {
                     super::super::command_driver::remap_ext_subtree_reference(
                         &mut scene.session.document,
@@ -2338,14 +2363,11 @@ fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     // again) with fresh stat baselines on the next refresh. Web:
     // xrefs re-read from the in-session bytes registry, so an
     // unsaved drawing reloads too; native needs the drawing's own
-    // folder for relative xref paths.
+    // folder, but only for relative xref paths.
     #[cfg(target_arch = "wasm32")]
     let base_dir: Option<std::path::PathBuf> = Some(std::path::PathBuf::new());
     #[cfg(not(target_arch = "wasm32"))]
-    let base_dir: Option<std::path::PathBuf> = app.tabs[i]
-        .current_path
-        .as_ref()
-        .and_then(|path| path.parent().map(std::path::Path::to_path_buf));
+    let base_dir: Option<std::path::PathBuf> = app.reference_dir(i, |_| true);
     if let Some(base_dir) = base_dir {
         {
             let base_dir: &std::path::Path = &base_dir;
@@ -2629,8 +2651,9 @@ fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         .iter()
         .filter(|entry| entry.parent_key.is_none())
         .collect();
-    let mut words = rest.split_whitespace();
-    let Some(pattern) = words.next() else {
+    // A name with a space in it, or one that reads like a symbol type, is quoted.
+    let mut words = crate::app::command_driver::quoted_words(rest).into_iter();
+    let Some(pattern) = words.next().map(crate::app::command_driver::unquote) else {
         if direct.is_empty() {
             app.command_line
                 .push_info(crate::t!("No drawing references to bind from.").as_ref());
@@ -2683,7 +2706,7 @@ fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -
             continue;
         }
         match kind {
-            Some(kind) => requests.push((kind, word.trim_matches('"').to_string())),
+            Some(kind) => requests.push((kind, crate::app::command_driver::unquote(word).to_string())),
             None => {
                 parse_error = Some(word.to_string());
                 break;

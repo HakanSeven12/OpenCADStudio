@@ -11,12 +11,16 @@ pub fn inverse_affine(
 ) -> Option<document::types::Transform> {
     use document::types::{Matrix3, Matrix4, Transform, Vector3};
     let matrix = &transform.matrix.m;
-    let linear = Matrix3::from_rows(
-        [matrix[0][0], matrix[0][1], matrix[0][2]],
-        [matrix[1][0], matrix[1][1], matrix[1][2]],
-        [matrix[2][0], matrix[2][1], matrix[2][2]],
-    );
-    let inverse = linear.inverse()?;
+    // With axes as long as one, so that a block drawn very small can be undone too.
+    let size = [0, 1, 2].map(|j| (0..3).map(|i| matrix[i][j].powi(2)).sum::<f64>().sqrt());
+    if !size.iter().all(|size| *size > 0.0) {
+        return None;
+    }
+    let row = |i: usize| [0, 1, 2].map(|j| matrix[i][j] / size[j]);
+    let mut inverse = Matrix3::from_rows(row(0), row(1), row(2)).inverse()?;
+    for (row, size) in inverse.m.iter_mut().zip(size) {
+        row.iter_mut().for_each(|v| *v /= size);
+    }
     let translation = Vector3::new(matrix[0][3], matrix[1][3], matrix[2][3]);
     let inverse_translation = inverse * (translation * -1.0);
     Some(Transform::from_matrix(Matrix4 {

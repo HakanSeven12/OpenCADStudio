@@ -551,6 +551,16 @@ pub trait CadBridge: Send + Sync {
         }
     }
 
+    fn ent_sel_ex(
+        &mut self,
+        prompt: Option<&str>,
+    ) -> Result<GetInput<(u64, [f64; 3])>, String> {
+        Ok(match self.ent_sel(prompt)? {
+            Some(v) => GetInput::Value(v),
+            None => GetInput::None,
+        })
+    }
+
     fn nent_sel(
         &mut self,
         prompt: Option<&str>,

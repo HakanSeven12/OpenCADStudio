@@ -47,6 +47,8 @@ Plot styles change how objects print without changing the drawing:
 - **Colour-dependent** tables (`.ctb`) map each of the 255 index colours to a printed colour, lineweight, linetype and screening. The common case: every colour prints black, at a width chosen by colour.
 - **Named** tables (`.stb`) define styles by name, which you assign to layers or objects.
 
+The faces of a shaded view keep the tones of their light, whatever the style of their object.
+
 `STYLESMANAGER` lists the plot style tables; `PLOTSTYLEEDITOR` edits them. Turn on **Display plot styles** in the page setup to see them on screen.
 
 ## Publishing several sheets

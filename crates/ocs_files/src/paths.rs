@@ -5,12 +5,17 @@ use std::path::Path;
 /// Resolve a (possibly foreign / absolute) image path to an existing file:
 /// as stored, then relative to the drawing folder, then just the file name
 /// next to the drawing, then where the file lies if it moved together with
-/// the drawing ([`moved_with_drawing`]). A path on a server that the user has
+/// the drawing ([`moved_with_drawing`]). Folders and names may differ from the
+/// stored ones in letter case. A path on a server that the user has
 /// not allowed is not opened: only its file name is looked for.
 pub fn resolve_image_file(raw: &str, base_dir: Option<&Path>) -> Option<String> {
     let allowed = crate::servers::allowed(raw);
     if allowed && Path::new(raw).is_file() {
         return Some(raw.to_string());
+    }
+    let find = |path: &Path| find_ignoring_case(path).map(|path| path.to_string_lossy().into_owned());
+    if let Some(found) = allowed.then(|| find(Path::new(raw))).flatten() {
+        return Some(found);
     }
     let base_dir = base_dir?;
     // A relative path written on Windows (`.\images\a.tif`) keeps its
@@ -22,21 +27,51 @@ pub fn resolve_image_file(raw: &str, base_dir: Option<&Path>) -> Option<String> 
     };
     // On Windows, a network path replaces the folder it is joined to.
     let joined = base_dir.join(&*relative);
-    if allowed && joined.is_file() {
-        return Some(joined.to_string_lossy().into_owned());
+    if let Some(found) = allowed.then(|| find(&joined)).flatten() {
+        return Some(found);
     }
     let name = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
-    let cand = base_dir.join(name);
-    if cand.is_file() {
-        return Some(cand.to_string_lossy().into_owned());
+    if let Some(found) = find(&base_dir.join(name)) {
+        return Some(found);
     }
     if !allowed {
         return None;
     }
     moved_with_drawing(raw, base_dir)
         .into_iter()
-        .find(|path| path.is_file())
-        .map(|path| path.to_string_lossy().into_owned())
+        .find_map(|path| find(&path))
+}
+
+/// `path` if it is a file, else the file whose every folder and name match
+/// it apart from letter case: a drawing made on Windows names
+/// `PEOPLE/Marco` for a folder that is `People/MARCO` on disk (#4709).
+pub fn find_ignoring_case(path: &Path) -> Option<std::path::PathBuf> {
+    use std::path::Component;
+    if path.is_file() {
+        return Some(path.to_path_buf());
+    }
+    if !path.has_root() {
+        return None;
+    }
+    let mut here = std::path::PathBuf::new();
+    for c in path.components() {
+        let Component::Normal(name) = c else {
+            here.push(c);
+            continue;
+        };
+        let exact = here.join(name);
+        if exact.exists() {
+            here = exact;
+            continue;
+        }
+        let wanted = name.to_string_lossy().to_lowercase();
+        let entry = std::fs::read_dir(&here)
+            .ok()?
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().to_lowercase() == wanted)?;
+        here = entry.path();
+    }
+    here.is_file().then_some(here)
 }
 
 /// Where a file stored with a full path lies when its folders were moved or
@@ -182,6 +217,33 @@ mod tests {
         // Nothing in common: not found, and not guessed from the name alone.
         assert_eq!(find(r"Q:\Work\Elsewhere\far.png"), None);
         assert_eq!(find(r"..\Q\Site\photos\roof.jpg"), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Drawings made on Windows name their pictures in any letter case; on
+    /// Linux the names on disk differ.
+    #[test]
+    fn a_file_named_in_another_letter_case_is_found() {
+        let root = std::env::temp_dir().join(format!("ocs-case-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Site/Maps")).unwrap();
+        for path in ["Site/logo.PNG", "Site/Maps/plan.jpg"] {
+            std::fs::write(root.join(path), b"x").unwrap();
+        }
+        let site = root.join("Site");
+        let same = |raw: &str, path: &str| {
+            let found = resolve_image_file(raw, Some(&site)).expect(raw);
+            assert_eq!(
+                std::fs::canonicalize(found).unwrap(),
+                std::fs::canonicalize(root.join(path)).unwrap(),
+                "{raw}"
+            );
+        };
+        same("Logo.png", "Site/logo.PNG");
+        same(r".\maps\PLAN.JPG", "Site/Maps/plan.jpg");
+        same(r"Q:\Elsewhere\LOGO.png", "Site/logo.PNG");
+        same(r"Q:\Work\SITE\MAPS\plan.jpg", "Site/Maps/plan.jpg");
+        same(&root.join("site/maps/Plan.jpg").to_string_lossy(), "Site/Maps/plan.jpg");
+        assert_eq!(resolve_image_file("other.png", Some(&site)), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

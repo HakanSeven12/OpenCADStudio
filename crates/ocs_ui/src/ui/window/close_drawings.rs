@@ -135,14 +135,15 @@ pub fn summary(lines: &[Line]) -> String {
     parts.join(" · ")
 }
 
-/// Primary footer button label based on the current selection and save state.
+/// Primary footer button label based on the current selection and save state,
+/// with the key that does the same: S saves every drawing, N drops them all.
 pub fn primary_action_label(busy: bool, ticked: usize, open_count: usize) -> String {
     if busy {
         crate::t!("Saving…").into_owned()
     } else if ticked == 0 {
-        crate::t!("Discard & Quit").into_owned()
+        format!("{} (N)", crate::t!("Discard & Quit"))
     } else if ticked == open_count {
-        crate::t!("Save & Quit").into_owned()
+        format!("{} (S)", crate::t!("Save & Quit"))
     } else {
         crate::t!("Save Selected & Quit").into_owned()
     }
@@ -288,29 +289,33 @@ pub fn view<'a>(
             Length::Fixed(52.0 + 44.0 * lines.len().clamp(1, 8) as f32)
         })
         .style(t::well_style),
-        row![
-            text(summary(lines))
-                .size(12)
-                .color(t::MUTED())
-                .width(Length::Fill),
-            t::secondary_button(
-                crate::t!("Cancel").into_owned(),
-                (!busy).then(|| msg(UnsavedDialogMsg::Cancel))
-            ),
-            // With nothing ticked the button beside it does the same.
-            (ticked > 0 && !busy).then(|| t::secondary_button(
-                crate::t!("Discard & Quit").into_owned(),
-                Some(msg(UnsavedDialogMsg::Discard))
-            )),
-            t::primary_button(
-                primary_action_label(busy, ticked, open.len()),
-                crate::ui::style::form::on_enter_maybe(
-                    (!busy).then(|| msg(UnsavedDialogMsg::Apply))
-                )
-            ),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
+        // On a line of its own: beside the buttons of a longer language, or in
+        // a narrow window, it was squeezed into a column of single words.
+        text(summary(lines)).size(12).color(t::MUTED()),
+        container(
+            row![
+                t::secondary_button(
+                    format!("{} (C)", crate::t!("Cancel")),
+                    (!busy).then(|| msg(UnsavedDialogMsg::Cancel))
+                ),
+                // With nothing ticked the button beside it does the same.
+                (ticked > 0 && !busy).then(|| t::secondary_button(
+                    format!("{} (N)", crate::t!("Discard & Quit")),
+                    Some(msg(UnsavedDialogMsg::Discard))
+                )),
+                t::primary_button(
+                    primary_action_label(busy, ticked, open.len()),
+                    crate::ui::style::form::on_enter_maybe(
+                        (!busy).then(|| msg(UnsavedDialogMsg::Apply))
+                    )
+                ),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .wrap()
+            .align_x(Alignment::End)
+        )
+        .align_right(Length::Fill),
     ]
     .spacing(14)
     .height(if fill { Length::Fill } else { Length::Shrink });
@@ -366,9 +371,9 @@ mod tests {
         assert_eq!(State::Failed { save: true }.badge().0, "Save failed");
         assert_eq!(State::Failed { save: false }.badge().0, "Discard");
 
-        assert_eq!(primary_action_label(false, 2, 2), "Save & Quit");
+        assert_eq!(primary_action_label(false, 2, 2), "Save & Quit (S)");
         assert_eq!(primary_action_label(false, 1, 2), "Save Selected & Quit");
-        assert_eq!(primary_action_label(false, 0, 2), "Discard & Quit");
+        assert_eq!(primary_action_label(false, 0, 2), "Discard & Quit (N)");
         assert_eq!(primary_action_label(true, 1, 2), "Saving…");
     }
 
@@ -440,7 +445,7 @@ mod tests {
             let lines = [line(1, State::Unsaved { save }), line(2, State::Unsaved { save })];
             let shown = view(&lines, false, crate::ui::modal::ModalSizing::INTRINSIC);
             let mut ui = iced_test::simulator(shown);
-            ui.click("Discard & Quit").expect("the button shows");
+            ui.click("Discard & Quit (N)").expect("the button shows");
             let sent: Vec<_> = ui.into_messages().collect();
             let discards = matches!(sent[..], [Message::UnsavedDialog(UnsavedDialogMsg::Discard)]);
             assert_eq!(discards, save, "{sent:?}");

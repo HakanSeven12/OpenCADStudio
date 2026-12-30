@@ -50,6 +50,7 @@ pub mod helix;
 pub mod host_records;
 pub mod hyperlink;
 pub mod insert;
+pub mod inverted_clip;
 pub mod leader;
 pub mod layout_sheet;
 pub mod length_text;

@@ -21,8 +21,10 @@ use crate::entities::proxy_graphics::{
 };
 use document::types::Vector2;
 
+mod ground;
 mod model;
 mod views;
+pub use ground::{follow_surface, ground_runs, holds_its_ground, profile_runs};
 pub use views::view_sources;
 pub use model::{bodies, has_model, model, part_points};
 pub(super) use model::outline;
@@ -3471,8 +3473,8 @@ fn label_group(data: &ToolsetEntity, handle: u64, document: &document::Document,
             let shown = shown_stations(Some(alignment));
             let reference = handles
                 .iter()
-                .find_map(|h| arch_of(document, *h, CivilKind::Profile))
-                .map(|p| p.profile_polylines())
+                .find(|h| arch_of(document, **h, CivilKind::Profile).is_some())
+                .map(|h| profile_runs(document, *h))
                 .unwrap_or_default();
             // The group also labels the alignment's start and end.
             let length: f64 = run.windows(2).map(|w| w[0].distance(&w[1])).sum();
@@ -3679,8 +3681,8 @@ fn label_group(data: &ToolsetEntity, handle: u64, document: &document::Document,
             let view_handles = view.decode().handles;
             let slot = band_slot(document, view, handle)?;
             let band = slot.style;
-            let eg = slot.profiles.first().map(|p| p.profile_polylines()).unwrap_or_default();
-            let fg = slot.profiles.get(1).map(|p| p.profile_polylines()).unwrap_or_default();
+            let eg = slot.profiles.first().map(|p| profile_runs(document, p.0)).unwrap_or_default();
+            let fg = slot.profiles.get(1).map(|p| profile_runs(document, p.0)).unwrap_or_default();
             let collectors: Vec<LabelStyle> = band
                 .decode()
                 .handles
@@ -3766,7 +3768,7 @@ fn label_group(data: &ToolsetEntity, handle: u64, document: &document::Document,
             let frame = view.profile_view_frame()?;
             let slot = band_slot(document, view, handle)?;
             let collectors = band_collectors(document, slot.style);
-            let pvis = slot.profiles.iter().map(|p| p.profile_pvis()).find(|v| v.len() >= 2)?;
+            let pvis = slot.profiles.iter().map(|p| p.1.profile_pvis()).find(|v| v.len() >= 2)?;
             let at = |s: f64| frame.to_drawing(s, frame.elevation_min).x;
             let middle = slot.top - slot.height / 2.0;
             // Band label kinds: title, rising tangent, crest, sag, falling
@@ -3812,6 +3814,11 @@ fn label_group(data: &ToolsetEntity, handle: u64, document: &document::Document,
                 .find_map(|h| arch_of(document, *h, CivilKind::ProfileView))?;
             let frame = view.profile_view_frame()?;
             let pvis = profile.profile_pvis();
+            // The group labels the elevations the profile holds: beside a
+            // ground line that has moved off them they would be wrong.
+            if handles.iter().find(|h| arch_of(document, **h, CivilKind::Profile).is_some()).is_some_and(|h| !holds_its_ground(document, *h)) {
+                return None;
+            }
             let shown = shown_stations(alignment_among(document, &profile.decode().handles));
             // The group names the entities it labels: a tangent by its id,
             // a curve by its id. A PVI label's record names the tangents
@@ -4073,8 +4080,8 @@ fn sample_line_points(data: &ToolsetEntity, document: &document::Document) -> Op
 /// A band's place under its profile view.
 struct BandSlot<'a> {
     style: &'a ToolsetObject,
-    /// The band's first and second profile.
-    profiles: Vec<&'a ToolsetEntity>,
+    /// The band's first and second profile, with their handles.
+    profiles: Vec<(u64, &'a ToolsetEntity)>,
     top: f64,
     height: f64,
 }
@@ -4110,7 +4117,7 @@ fn band_slot<'a>(document: &'a document::Document, view: &'a ToolsetEntity, grou
             let profiles = handles
                 .get(at + 3..at + 5)?
                 .iter()
-                .filter_map(|h| arch_of(document, *h, CivilKind::Profile))
+                .filter_map(|h| Some((*h, arch_of(document, *h, CivilKind::Profile)?)))
                 .collect();
             return Some(BandSlot { style, profiles, top, height });
         }
@@ -4472,6 +4479,18 @@ fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut D
                 .filter_map(|h| object_arch(document, *h))
                 .find(|o| o.dxf_name == "AECC_PROFILE_STYLE")
                 .map(|o| o.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h))));
+        // A profile that follows a surface: the ground as it is now, open
+        // where the surface is missing.
+        if let Some(ground) = ground::live_ground(document, *handle) {
+            let ground_style = component(document, profile_components.as_deref(), PROFILE_LINE);
+            for run in ground {
+                let run: Vec<[f64; 2]> = run.iter().map(|p| [p.x, p.y]).collect();
+                for part in views::between(&run, frame.station_min, frame.station_max) {
+                    styled(out, ground_style, part.into_iter().map(|[station, elevation]| at(station, elevation)).collect());
+                }
+            }
+            continue;
+        }
         for (piece, run) in profile.profile_pieces() {
             let index = match piece {
                 ProfilePiece::Tangent => PROFILE_LINE,

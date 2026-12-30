@@ -5,9 +5,8 @@ version = 4
 [[package]]
 name = "acadrust"
 version = "0.7.0"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=b896927cb45836517d05d1835247b0553ceaf4b2#b896927cb45836517d05d1835247b0553ceaf4b2"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=be2a0cb64880f9ecf627541f7d4478d245ac23b8#be2a0cb64880f9ecf627541f7d4478d245ac23b8"
 dependencies = [
- "anyhow",
  "bitflags",
  "byteorder",
  "encoding_rs",
@@ -17,7 +16,6 @@ dependencies = [
  "itoa",
  "memchr",
  "memmap2",
- "nom",
  "oem_cp",
  "once_cell",
  "rayon",
@@ -75,12 +73,6 @@ checksum = "ae221649c9976a6f6c56ae1facf410f3ddb33cc661c4b7b61020a912d4237fbc"
 dependencies = [
  "libc",
 ]
-
-[[package]]
-name = "anyhow"
-version = "1.0.104"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "ar_archive_writer"
@@ -1112,12 +1104,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "minimal-lexical"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
-
-[[package]]
 name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1174,16 +1160,6 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "memoffset",
-]
-
-[[package]]
-name = "nom"
-version = "7.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a"
-dependencies = [
- "memchr",
- "minimal-lexical",
 ]
 
 [[package]]
@@ -1302,7 +1278,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=979ca8a1c08348b97ca4ac7e8b628189ee21562a#979ca8a1c08348b97ca4ac7e8b628189ee21562a"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=38605a4656ba5cbc5f754ec2f385f9a856a0fa26#38605a4656ba5cbc5f754ec2f385f9a856a0fa26"
 dependencies = [
  "acadrust",
  "serde",

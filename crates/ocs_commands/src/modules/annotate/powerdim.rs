@@ -136,6 +136,9 @@ impl crate::command::SelectionGathering for PowerDimCommand {
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::Select)
     }
+    fn gathers_until_enter(&self) -> bool {
+        true
+    }
 
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if handles.is_empty() {

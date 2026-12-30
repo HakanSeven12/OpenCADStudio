@@ -234,8 +234,16 @@ impl super::OpenCADStudio {
             self.unfocus_widgets()
         } else {
             self.open_text_inline(pos, Some(target), &value, height, field, None);
-            iced::widget::operation::focus(iced::widget::Id::new(super::view::TEXT_INLINE_ID))
+            Self::focus_text_inline()
         }
+    }
+
+    /// The keyboard to the in-place box with its text selected, so that typing
+    /// replaces it (#6355).
+    pub(super) fn focus_text_inline() -> iced::Task<super::Message> {
+        let id = iced::widget::Id::new(super::view::TEXT_INLINE_ID);
+        // One after the other: taking the focus puts the cursor at the end.
+        iced::widget::operation::focus(id.clone()).chain(iced::widget::operation::select_all(id))
     }
 
     /// Open the in-place plain-text editor at `pos`, writing to `field` on

@@ -86,7 +86,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 | <img src="images/icons/osnap/node.svg" width="20" alt=""> | Node | `NOD` | A point object, or a dimension definition point. |
 | <img src="images/icons/osnap/quadrant.svg" width="20" alt=""> | Quadrant | `QUA` | The 0°, 90°, 180° and 270° points of a circle or arc. |
 | <img src="images/icons/osnap/intersection.svg" width="20" alt=""> | Intersection | `INT` | Where two objects cross. |
-| <img src="images/icons/osnap/extension.svg" width="20" alt=""> | Extension | `EXT` | Along the imaginary extension of a line or arc. |
+| <img src="images/icons/osnap/extension.svg" width="20" alt=""> | Extension | `EXT` | Along the imaginary extension of a line or arc, past its end. To line up with a midpoint, or level with the end of a parallel line, use object snap tracking (**F11**). |
 | <img src="images/icons/osnap/insertion.svg" width="20" alt=""> | Insertion | `INS` | The insertion point of a block, text or attribute. |
 | <img src="images/icons/osnap/perpendicular.svg" width="20" alt=""> | Perpendicular | `PER` | The foot of a perpendicular to an object. |
 | <img src="images/icons/osnap/tangent.svg" width="20" alt=""> | Tangent | `TAN` | The tangent point on a circle or arc. |
@@ -102,6 +102,8 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 ### 3D object snaps
 
 **F4** turns on the separate 3D snaps for solids and surfaces: vertex, midpoint on edge, centre of face, knot, perpendicular to face and nearest to face. Choose them on the **3D Object Snap** tab of `DSETTINGS`.
+
+**Point cloud node**, on the same tab, snaps to the points of a point cloud with their X, Y and Z. Where several lie under the cursor, the one nearest to you wins. Only points that the view draws are found: not those of a hidden scan, outside a crop or cut away by a section, and none in 2D Wireframe. To find the points of some classes only, type their numbers in the box under the mode, such as `2` for the ground. A snap point of an object goes first. It is off until you tick it, since a cloud has points nearly everywhere.
 
 ## Object snap tracking
 

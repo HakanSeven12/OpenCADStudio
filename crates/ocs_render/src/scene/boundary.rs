@@ -4,7 +4,7 @@ use super::*;
 
 use ocs_geom::geom2d::{
     bounded_faces, closest_point, contains, distance_to, gap_bridges, intersect,
-    ring_nesting_depths, segment_crossing, signed_area, triangulate, Curve, Line, SegmentCrossing,
+    ring_nesting_depths, rounding_bridges, segment_crossing, signed_area, triangulate, Curve, Line, SegmentCrossing,
     Tolerance, Transform as CurveTransform,
 };
 
@@ -20,6 +20,12 @@ pub struct BoundarySource {
 
 /// Boundary welding tolerance for tessellated wires.
 pub(super) const WELD_TOLERANCE: f64 = 1.0e-6;
+
+/// How far apart the objects of a closed outline may end up by rounding. A
+/// file with six decimals, or an arc of a large radius, leaves corners a few
+/// 1e-6 open (#6363). As far as JOIN closes them, far below a gap drawn on
+/// purpose.
+const ROUNDING_GAP: f64 = 1.0e-4;
 
 #[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
@@ -759,7 +765,11 @@ fn exact_boundary_edge(
                     source.reversed()
                 })
             } else {
-                source.trimmed(source.parameter_at(start), source.parameter_at(end))
+                source.trimmed_along(
+                    source.parameter_at(start),
+                    source.parameter_at(end),
+                    forward,
+                )
             };
             let Some(trimmed) = trimmed else {
                 return BoundaryEdge::Line(LineEdge {
@@ -1048,6 +1058,25 @@ fn polyline_form(
     })])
 }
 
+/// The parts a run of `length` ring pieces on one curve is stored in, each as
+/// its first piece and its number of pieces: the run itself, or two halves
+/// when it goes all the way round. Such a run ends where it starts, as on a
+/// circle that a line joins to an island in it, and its two equal ends would
+/// say that it covers nothing.
+fn run_parts(
+    points: &[[f64; 2]],
+    first: usize,
+    length: usize,
+) -> impl Iterator<Item = (usize, usize)> {
+    let count = points.len();
+    let (start, end) = (points[first], points[(first + length) % count]);
+    let round = length > 2 && (end[0] - start[0]).hypot(end[1] - start[1]) <= WELD_TOLERANCE;
+    let half = if round { length / 2 } else { length };
+    [(first, half), ((first + half) % count, length - half)]
+        .into_iter()
+        .filter(|part| part.1 > 0)
+}
+
 /// [`exact_hatch_paths`] with one entry per ring (`None` for a degenerate one).
 fn exact_hatch_paths_by_ring(
     rings: &[Vec<[f64; 2]>],
@@ -1104,14 +1133,15 @@ fn exact_hatch_paths_by_ring(
                             length += 1;
                         }
                     }
-                    let end_index = (edge_index + length) % count;
-                    path.add_edge(exact_boundary_edge(
-                        curve,
-                        points[edge_index],
-                        points[end_index],
-                        points[(edge_index + 1) % count],
-                        false,
-                    ));
+                    for (first, length) in run_parts(&points, edge_index, length) {
+                        path.add_edge(exact_boundary_edge(
+                            curve,
+                            points[first],
+                            points[(first + length) % count],
+                            points[(first + 1) % count],
+                            false,
+                        ));
+                    }
                     consumed += length;
                 }
             }
@@ -1318,13 +1348,8 @@ fn boundary_polyline(
         while consumed + length < count && joins(first, (first + length) % count) {
             length += 1;
         }
-        if length == count {
-            // A whole circle: two halves, as a polyline holds one.
-            runs.push((first, count / 2));
-            runs.push(((first + count / 2) % count, count - count / 2));
-        } else {
-            runs.push((first, length));
-        }
+        // A whole circle is two halves, as a polyline holds one.
+        runs.extend(run_parts(&points, first, length));
         consumed += length;
     }
     let mut polyline = document::entities::LwPolyline::new();
@@ -1923,6 +1948,17 @@ impl Scene {
         corners.iter().all(|corner| corner.is_finite()).then_some(corners)
     }
 
+    /// The view's region on the plane is the quad of its corners; its world
+    /// XY box holds every point of the plane that is on screen.
+    fn view_box_on_plane(&self, plane: WorkingPlane) -> Option<[f64; 4]> {
+        self.view_corners_on_plane(plane).map(|corners| {
+            corners.iter().fold(
+                [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY],
+                |[x0, y0, x1, y1], c| [x0.min(c.x), y0.min(c.y), x1.max(c.x), y1.max(c.y)],
+            )
+        })
+    }
+
     /// `boundary_sources_on_plane` for what the view shows, as HATCH,
     /// GRADIENT and BOUNDARY pick among. Objects whose box misses the view
     /// are left out before their geometry is clipped and their curves
@@ -1966,14 +2002,7 @@ impl Scene {
         tolerance: f64,
         only: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
-        // The view's region on the plane is the quad of its corners; its
-        // world XY box holds every point of the plane that is on screen.
-        let near = self.view_corners_on_plane(plane).map(|corners| {
-            corners.iter().fold(
-                [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY],
-                |[x0, y0, x1, y1], c| [x0.min(c.x), y0.min(c.y), x1.max(c.x), y1.max(c.y)],
-            )
-        });
+        let near = self.view_box_on_plane(plane);
         let mut sources = self.boundary_sources_near(plane, tolerance, near, only);
         self.retain_sources_on_screen(&mut sources, plane);
         sources
@@ -1998,6 +2027,109 @@ impl Scene {
         near: Option<[f64; 4]>,
         only: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
+        // A pick among what is on screen drops the hidden layers again at once.
+        let hidden_layer_sources = near.is_none() && only.is_none();
+        self.with_boundary_wires(near, only, |wires| {
+            self.boundary_sources_among(wires, plane, tolerance, hidden_layer_sources)
+        })
+    }
+
+    /// The planes parallel to `plane` that the drawn objects lie in, the
+    /// highest first, each with its height over `plane` and its objects:
+    /// among `only`, or among all that the view shows. With a point `at`,
+    /// only those whose objects reach around it.
+    pub fn boundary_planes(
+        &self,
+        plane: WorkingPlane,
+        tolerance: f64,
+        only: Option<&[Handle]>,
+        at: Option<[f64; 2]>,
+    ) -> Vec<(f64, WorkingPlane, Vec<Handle>)> {
+        let only = only.map(|handles| handles.iter().copied().collect::<rustc_hash::FxHashSet<_>>());
+        let near = if only.is_some() { None } else { self.view_box_on_plane(plane) };
+        let raised = &self.session.visibility.raised;
+        // A flat wire's height and box in the plane.
+        let mut flat: Vec<(f64, glam::DVec2, glam::DVec2, Handle)> =
+            self.with_boundary_wires(near, only.as_ref(), |wires| {
+                wires
+                    .par_iter()
+                    .filter_map(|wire| {
+                        let handle = Self::handle_from_wire_name(&wire.name)?;
+                        let plane = self
+                            .session.document
+                            .get_entity(handle)
+                            .map_or(plane, |entity| plane_under(raised, entity, plane));
+                        let points = || {
+                            wire.points.iter().enumerate().filter_map(|(index, high)| {
+                                let low = wire.points_low.get(index).unwrap_or([0.0; 3]);
+                                let world = glam::DVec3::from_array(std::array::from_fn(|axis| {
+                                    high[axis] as f64 + low[axis] as f64
+                                }));
+                                world.is_finite().then(|| plane.to_local(world))
+                            })
+                        };
+                        let first = points().next()?;
+                        let (mut min, mut max) = (first, first);
+                        for point in points() {
+                            min = min.min(point);
+                            max = max.max(point);
+                        }
+                        (max.z - min.z <= tolerance)
+                            .then(|| (min.z, min.truncate(), max.truncate(), handle))
+                    })
+                    .collect()
+            });
+        flat.sort_by(|a, b| b.0.total_cmp(&a.0));
+        flat.chunk_by(|a, b| a.0 - b.0 <= tolerance)
+            .filter(|level| {
+                let min = level.iter().map(|wire| wire.1).reduce(glam::DVec2::min);
+                let max = level.iter().map(|wire| wire.2).reduce(glam::DVec2::max);
+                at.is_none_or(|at| {
+                    let at = glam::DVec2::from(at);
+                    min.is_some_and(|min| min.cmple(at).all()) && max.is_some_and(|max| max.cmpge(at).all())
+                })
+            })
+            .map(|level| {
+                let height = level[0].0;
+                let mut plane = plane;
+                plane.origin += plane.z.normalize_or(glam::DVec3::Z) * height;
+                let mut handles: Vec<_> = level.iter().map(|wire| wire.3).collect();
+                handles.sort_unstable();
+                handles.dedup();
+                (height, plane, handles)
+            })
+            .collect()
+    }
+
+    /// The plane a hatch of `handles` lies in: `plane`, or the one parallel
+    /// to it that holds all of them when they enclose an area there.
+    pub fn boundary_plane_of(&self, plane: WorkingPlane, handles: &[Handle], gap: f64) -> WorkingPlane {
+        if handles.is_empty() {
+            return plane;
+        }
+        match self.boundary_planes(plane, 1.0e-6, Some(handles), None).as_slice() {
+            [(height, raised, _)]
+                if height.abs() > 1.0e-6
+                    && !boundary_faces(
+                        &self.boundary_sources_for_selection(*raised, 1.0e-6, handles),
+                        gap,
+                    )
+                    .is_empty() =>
+            {
+                *raised
+            }
+            _ => plane,
+        }
+    }
+
+    /// Calls `f` with the drawn wires of boundary candidates whose world XY
+    /// box meets `near` (all of them for `None`).
+    fn with_boundary_wires<R>(
+        &self,
+        near: Option<[f64; 4]>,
+        only: Option<&rustc_hash::FxHashSet<Handle>>,
+        f: impl FnOnce(&[&WireModel]) -> R,
+    ) -> R {
         use crate::scene::model::instance_model::{expand_stub_near_into, expand_stubs};
         let all = if let Some(viewport) = self.session.active_viewport {
             self.model_wires_for_viewport_arc(viewport, 0.0)
@@ -2062,6 +2194,16 @@ impl Scene {
                     .collect()
             }
         };
+        f(&wires)
+    }
+
+    fn boundary_sources_among(
+        &self,
+        wires: &[&WireModel],
+        plane: WorkingPlane,
+        tolerance: f64,
+        hidden_layer_sources: bool,
+    ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
         let raised = &self.session.visibility.raised;
         let wire_started = crate::perf::enabled().then(iced::time::Instant::now);
         // Clip in parallel, merge per handle in order. `filter_map` + `collect`
@@ -2100,8 +2242,6 @@ impl Scene {
         } else {
             self.current_layout_block_handle()
         };
-        // A pick among what is on screen drops them again at once.
-        let hidden_layer_sources = near.is_none() && only.is_none();
         for entity in self.session.document.entities().filter(|_| hidden_layer_sources) {
             let common = entity.common();
             if common.owner_handle != space || sources.contains_key(&common.handle) {
@@ -2300,6 +2440,25 @@ fn faces_with_gaps(mut segments: Vec<Line>, gap: f64) -> Vec<Vec<[f64; 2]>> {
     bounded_faces(&segments, Tolerance::new(WELD_TOLERANCE))
 }
 
+/// The faces the segments enclose once gaps up to `gap`, and what rounding
+/// left open, are bridged.
+fn faces_with_rounding(mut segments: Vec<Line>, gap: f64) -> Vec<Vec<[f64; 2]>> {
+    let bridges = rounding_bridges(&segments, ROUNDING_GAP, Tolerance::new(WELD_TOLERANCE));
+    segments.extend(bridges);
+    faces_with_gaps(segments, gap)
+}
+
+/// Every face that selected objects enclose. Only when there is none, corners
+/// that rounding left open count as closed.
+pub fn selected_faces(segments: Vec<Line>) -> Vec<Vec<[f64; 2]>> {
+    let faces = bounded_faces(&segments, Tolerance::new(WELD_TOLERANCE));
+    if faces.is_empty() {
+        faces_with_rounding(segments, 0.0)
+    } else {
+        faces
+    }
+}
+
 /// Every face the sources enclose, treating gaps up to `gap` as closed.
 pub fn boundary_faces(
     sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
@@ -2325,7 +2484,8 @@ pub fn boundary_faces(
 /// a free way out, and the result has no faces when that way leaves the
 /// drawing.
 ///
-/// Gaps up to `gap` between loose ends count as closed (`gap_bridges`).
+/// Gaps up to `gap` between loose ends count as closed (`gap_bridges`). When
+/// no face holds the point, corners that rounding left open do as well.
 pub fn boundary_faces_around(
     sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
     point: [f64; 2],
@@ -2335,12 +2495,34 @@ pub fn boundary_faces_around(
         .values()
         .map(|source| source.segments.as_slice())
         .collect();
-    faces_around(&sources, point, gap)
+    let faces = faces_around(&sources, point, gap);
+    let holds = |face: &Vec<[f64; 2]>| {
+        contains(&face_curves(face), point, Tolerance::new(WELD_TOLERANCE))
+    };
+    if faces.iter().any(holds) {
+        return faces;
+    }
+    search_around(&sources, point, gap.max(ROUNDING_GAP), |segments| {
+        faces_with_rounding(segments, gap)
+    })
 }
 
-/// [`boundary_faces_around`], on the segments of each source.
+/// [`boundary_faces_around`], on the segments of each source and without
+/// closing what rounding left open.
 pub(super) fn faces_around(sources: &[&[Line]], point: [f64; 2], gap: f64) -> Vec<Vec<[f64; 2]>> {
-    let tolerance = gap.max(WELD_TOLERANCE);
+    search_around(sources, point, gap.max(WELD_TOLERANCE), |segments| {
+        faces_with_gaps(segments, gap)
+    })
+}
+
+/// The search of [`boundary_faces_around`]: `faces_of` gives the faces of the
+/// segments in a box, and joins none that are further apart than `tolerance`.
+fn search_around(
+    sources: &[&[Line]],
+    point: [f64; 2],
+    tolerance: f64,
+    faces_of: impl Fn(Vec<Line>) -> Vec<Vec<[f64; 2]>>,
+) -> Vec<Vec<[f64; 2]>> {
     let boxes: Vec<([f64; 2], [f64; 2], &[Line])> = sources
         .iter()
         .filter_map(|&segments| {
@@ -2392,7 +2574,7 @@ pub(super) fn faces_around(sources: &[&[Line]], point: [f64; 2], gap: f64) -> Ve
             }
             _ => {}
         }
-        let faces = faces_with_gaps(segments, gap);
+        let faces = faces_of(segments);
         let innermost = faces
             .iter()
             .filter(|face| contains(&face_curves(face), point, Tolerance::new(WELD_TOLERANCE)))
@@ -2681,6 +2863,84 @@ mod boundary_xline_tests {
     }
 
     #[test]
+    fn a_line_into_a_circle_leaves_its_outline_whole() {
+        use std::f64::consts::PI;
+        let circle = |radius| {
+            let mut circle = document::entities::Circle::new();
+            circle.radius = radius;
+            EntityType::Circle(circle)
+        };
+        let line = |start: [f64; 2], end: [f64; 2]| {
+            EntityType::Line(document::entities::Line::from_points(
+                document::types::Vector3::new(start[0], start[1], 0.0),
+                document::types::Vector3::new(end[0], end[1], 0.0),
+            ))
+        };
+        let cases = [
+            // A line that ends inside, one that starts on the circle, two of them.
+            (vec![circle(5.0), line([0.0, 1.0], [0.0, 8.0])], 25.0 * PI),
+            (vec![circle(5.0), line([5.0, 0.0], [1.0, 1.0])], 25.0 * PI),
+            (
+                vec![circle(5.0), line([0.3, 1.0], [0.3, 8.0]), line([-8.0, -3.0], [0.0, -3.0])],
+                25.0 * PI,
+            ),
+            // A line that joins the circle to an island in it.
+            (vec![circle(5.0), circle(2.0), line([2.0, 0.0], [5.0, 0.0])], 21.0 * PI),
+        ];
+        for (index, (entities, expected)) in cases.into_iter().enumerate() {
+            let mut scene = Scene::new();
+            for entity in entities {
+                scene.add_entity(entity);
+            }
+            let sources = scene.boundary_sources_on_plane(WorkingPlane::default(), 1e-6);
+            let faces = boundary_faces_around(&sources, [-3.0, -0.5], 0.0);
+            let face = faces
+                .into_iter()
+                .filter(|face| {
+                    contains(&face_curves(face), [-3.0, -0.5], Tolerance::new(WELD_TOLERANCE))
+                })
+                .min_by(|a, b| signed_area(a).total_cmp(&signed_area(b)))
+                .unwrap();
+            let rings = [face];
+            let picked = |_| HatchLoopSource::Picked;
+            let selected = |_| HatchLoopSource::Selected;
+            let mut hatch = document::entities::Hatch::new();
+            for paths in [
+                new_hatch_paths(&rings, picked, &[], &sources, 1e-6),
+                new_hatch_paths(&rings, selected, &[], &sources, 1e-6),
+            ] {
+                assert_eq!(paths.len(), 1, "case {index}");
+                hatch.paths = paths;
+                let area = hatch.area().unwrap_or(0.0);
+                assert!((area - expected).abs() < 1e-6, "case {index}: {area} {:?}", hatch.paths);
+            }
+            let outline =
+                boundary_entities_from_sources(&rings, WorkingPlane::default(), &sources, 1e-6);
+            let [EntityType::LwPolyline(polyline)] = outline.as_slice() else {
+                panic!("case {index}: {outline:?}");
+            };
+            // The area between the corners, and that between each arc and its chord.
+            let vertices = &polyline.vertices;
+            let area = (0..vertices.len())
+                .map(|i| {
+                    let (a, b) = (&vertices[i], &vertices[(i + 1) % vertices.len()]);
+                    let (p, q) = (a.location, b.location);
+                    let sweep = 4.0 * a.bulge.atan();
+                    let segment = if sweep == 0.0 {
+                        0.0
+                    } else {
+                        let radius = (q.x - p.x).hypot(q.y - p.y) / (2.0 * (sweep / 2.0).sin());
+                        radius * radius * (sweep - sweep.sin())
+                    };
+                    (p.x * q.y - q.x * p.y + segment) / 2.0
+                })
+                .sum::<f64>()
+                .abs();
+            assert!((area - expected).abs() < 1e-6, "case {index}: {area} {outline:?}");
+        }
+    }
+
+    #[test]
     fn a_half_disc_keeps_its_flat_side_from_either_start() {
         use document::entities::{BoundaryEdge, LwPolyline, LwVertex};
         use document::types::Vector2;
@@ -2720,6 +2980,48 @@ mod boundary_xline_tests {
                 other => panic!("{vertices:?}: {other:?}"),
             });
             assert_eq!([lines, arcs], [1, 1], "{vertices:?}: {:?}", path.edges);
+        }
+    }
+
+    #[test]
+    fn a_line_cuts_a_closed_spline_into_its_two_sides() {
+        use document::types::Vector3;
+        let mut spline = document::entities::Spline::new();
+        spline.degree = 3;
+        spline.fit_points = [
+            [10.0, 0.0],
+            [7.0, 7.0],
+            [0.0, 8.0],
+            [-7.0, 6.0],
+            [-9.0, 0.0],
+            [-6.0, -7.0],
+            [0.0, -8.0],
+            [7.0, -6.0],
+        ]
+        .map(|[x, y]| Vector3::new(x, y, 0.0))
+        .to_vec();
+        spline.flags.closed = true;
+        spline.flags.periodic = true;
+        let mut scene = Scene::new();
+        scene.add_entity(EntityType::Spline(Box::new(spline)));
+        scene.add_entity(EntityType::Line(document::entities::Line::from_points(
+            Vector3::new(0.0, -20.0, 0.0),
+            Vector3::new(0.0, 20.0, 0.0),
+        )));
+        let sources = scene.boundary_sources_on_plane(WorkingPlane::default(), 1e-6);
+        let faces = boundary_faces_around(&sources, [5.0, 0.0], 0.0);
+        assert_eq!(faces.len(), 2);
+        let mut hatch = document::entities::Hatch::new();
+        for face in &faces {
+            // The spline starts at 10,0: only the right side holds its start.
+            hatch.paths =
+                exact_hatch_paths(std::slice::from_ref(face), &[true], &sources, 1e-6);
+            let [path] = hatch.paths.as_slice() else {
+                panic!("{:?}", hatch.paths);
+            };
+            assert_eq!(path.edges.len(), 2, "{:?}", path.edges);
+            let (area, drawn) = (hatch.area().unwrap(), signed_area(face));
+            assert!((area - drawn).abs() < 0.2, "{area}, drawn {drawn}");
         }
     }
 

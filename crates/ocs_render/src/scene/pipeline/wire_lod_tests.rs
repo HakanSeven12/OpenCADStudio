@@ -451,7 +451,7 @@ fn a_block_level_thins_each_definition_apart_and_keeps_the_rest() {
     ];
     let segments = 400 + 400 + 400 + 200;
     // Step -2: a tolerance of 2 units.
-    let (level, ranges) = stage_block_level(&batches, segments, -2).expect("a level");
+    let (level, ranges) = stage_block_level(&batches, segments, -2, |_| false).expect("a level");
     let (start, count) = ranges[0].expect("batch 0 is thinned");
     assert_eq!(start, 0);
     let joined = (count / 6) as usize;
@@ -481,6 +481,24 @@ fn a_block_level_thins_each_definition_apart_and_keeps_the_rest() {
     assert!((half[0].a()[0] - 90.0).abs() < 1e-9);
     assert!((half[half.len() - 1].b()[0] - 110.0).abs() < 1e-9);
 
+    // Drawn by a run, which draws one buffer: the batch left as it is comes
+    // whole into the level, in its place.
+    let kept = BlockLodBatch {
+        parts: vec![(Arc::clone(&band), 0..400)],
+        segments: 400,
+        thin: None,
+    };
+    let mut batches = batches;
+    batches[1] = kept;
+    let (all, in_runs) = stage_block_level(&batches, segments, -2, |_| true).expect("a level");
+    assert_eq!(in_runs[0], ranges[0]);
+    assert_eq!(in_runs[1], Some((joined as u32 * 6, 2400)));
+    assert_eq!(all.len(), level.len() + 400);
+    assert_eq!(
+        bytemuck::cast_slice::<_, u8>(&all[joined..joined + 400]),
+        bytemuck::cast_slice::<_, u8>(&band.records)
+    );
+
     // A level that would keep most segments is not built.
     let lines = Arc::new(BlockGeometryRecords {
         constant: bytemuck::Zeroable::zeroed(),
@@ -502,7 +520,7 @@ fn a_block_level_thins_each_definition_apart_and_keeps_the_rest() {
         segments: 2,
         thin: Some(Thin::Solid),
     }];
-    assert!(stage_block_level(&corner, 2, -2).is_none());
+    assert!(stage_block_level(&corner, 2, -2, |_| false).is_none());
 }
 
 #[test]

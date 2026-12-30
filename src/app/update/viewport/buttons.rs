@@ -1428,6 +1428,22 @@ impl OpenCADStudio {
                         snap_hit = crate::snap::merge_snap(snap_hit, face_hit, p);
                     }
                 }
+                if !needs_entity_click
+                    && !needs_tan
+                    && !free_point
+                    && self.snapper.is_on_3d(crate::snap::SnapType::CloudNode)
+                {
+                    let cloud_hit = self.tabs[i].scene.point_cloud_snap(
+                        p,
+                        view_rot,
+                        eye,
+                        bounds,
+                        self.snapper.osnap_radius_px,
+                        self.snapper.viewport_clip(),
+                        &self.snapper.cloud_classes,
+                    );
+                    snap_hit = crate::snap::merge_snap(snap_hit, cloud_hit, p);
+                }
                 // Mouse-up must resolve the same original snap as mouse-move;
                 // otherwise the highlighted reference point and committed
                 // STRETCH destination could disagree.
@@ -2156,6 +2172,7 @@ impl OpenCADStudio {
                 self.dyn_ui.dyn_user_reshaped = false;
                 self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
                 self.dyn_ui.dyn_coord_wcs = false;
+                self.dyn_ui.dyn_at_typed = false;
                 self.sync_dyn_fields();
                 self.reset_tracking_after_point();
                 // A running Tangent snap may carry a tangent object; a
@@ -2190,11 +2207,13 @@ impl OpenCADStudio {
                     } else {
                         world_pt
                     };
-                    self.prepare_hatch_boundaries(i, &crate::command::StepInput::Point(fallback_pt));
+                    let pick = crate::command::StepInput::Point(fallback_pt);
+                    self.prepare_hatch_boundaries(i, &pick);
                     let result = self.tabs[i]
                         .active_cmd
                         .as_mut()
                         .map(|c| c.on_point(fallback_pt));
+                    let result = self.hatch_at_another_height(i, &pick).or(result);
                     self.sync_last_point_to_anchor(i);
                     result
                 }

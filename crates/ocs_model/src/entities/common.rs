@@ -1331,6 +1331,32 @@ pub fn mitre_wide_joins(
     }
 }
 
+/// The bands a wide line covers, one for each of its straight segments, mitred where two
+/// meet, with the number of the point that the segment starts from. A point that is not
+/// finite parts the line. `half` is half its width at a point.
+pub fn wide_line_bands(
+    points: &[[f32; 2]],
+    half: impl Fn(usize) -> f32,
+) -> Vec<(usize, Vec<[f32; 2]>)> {
+    let mut segments: Vec<WideSegment> = Vec::new();
+    let mut starts = Vec::new();
+    let mut bands = Vec::new();
+    for (i, ends) in points.windows(2).enumerate() {
+        if !ends.iter().flatten().all(|v| v.is_finite()) {
+            continue;
+        }
+        let segment = (ends[0], ends[1], half(i), half(i + 1), 0.0);
+        if let Some(band) = polyline_segment_fill(segment.0, segment.1, segment.2, segment.3, 0.0) {
+            segments.push(segment);
+            starts.push(i);
+            bands.push(band);
+        }
+    }
+    let closed = segments.len() > 2;
+    mitre_wide_joins(&mut bands, &segments, closed);
+    starts.into_iter().zip(bands).collect()
+}
+
 /// Compute the filled boundary polygon for one polyline segment.
 /// For straight segments: a rectangle/trapezoid.
 /// For arc segments: an arc band (outer arc + reversed inner arc).

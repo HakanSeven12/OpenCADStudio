@@ -45,6 +45,9 @@ impl crate::command::SelectionGathering for HyperlinkSelectCommand {
     fn is_selection_gathering(&self) -> bool {
         true
     }
+    fn gathers_until_enter(&self) -> bool {
+        true
+    }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if handles.is_empty() {
             return CmdResult::Cancel;
@@ -93,6 +96,9 @@ impl CadCommand for PasteAsHyperlinkSelect {
 
 impl crate::command::SelectionGathering for PasteAsHyperlinkSelect {
     fn is_selection_gathering(&self) -> bool {
+        true
+    }
+    fn gathers_until_enter(&self) -> bool {
         true
     }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
@@ -280,6 +286,9 @@ impl CadCommand for DashHyperlinkCommand {
 impl crate::command::SelectionGathering for DashHyperlinkCommand {
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::Select | Step::RemoveSelect)
+    }
+    fn gathers_until_enter(&self) -> bool {
+        true
     }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if handles.is_empty() {

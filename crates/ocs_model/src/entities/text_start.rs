@@ -6,6 +6,10 @@
 //! programs from the start. An edit that changes the letters, or moves the
 //! alignment point alone, therefore takes the start along; until it did, an
 //! edited text stood off its place everywhere else.
+//!
+//! An aligned or fitted text runs between its two points instead. It is drawn
+//! here as large, or as wide, as that takes, and by many other programs with
+//! the height and the width factor it stores, so an edit keeps those as well.
 
 use std::sync::Arc;
 
@@ -109,6 +113,76 @@ impl<'a> Line<'a> {
             (H::Aligned | H::Fit, _) | (H::Left, V::Baseline)
         );
         !given && !self.unplaced && self.height > 0.0
+    }
+
+    /// Whether it runs from its start to its alignment point.
+    fn is_fitted(&self) -> bool {
+        let way = self.alignment - self.start;
+        matches!(self.justification.0, H::Aligned | H::Fit)
+            && !self.unplaced
+            && self.height > 0.0
+            && !self.value.is_empty()
+            && way.x.hypot(way.y) > 1e-9
+    }
+
+    /// The height and width factor that take its letters, as they are measured
+    /// here, from one point to the other, and whether a stand-in was measured
+    /// for a font this computer does not have.
+    fn fitted(&self, document: &Document) -> ([f64; 2], bool) {
+        let mut text = Text::with_value(self.value, self.start).with_height(self.height);
+        (text.horizontal_alignment, text.vertical_alignment) = self.justification;
+        text.alignment_point = Some(self.alignment);
+        text.width_factor = self.width_factor;
+        text.style = self.style.to_owned();
+        let placed = text_run_placement_at_scale(&text, document, 1.0);
+        // The one that an alignment does not change stays as it is, exactly.
+        let size = match self.justification.0 {
+            H::Aligned => [f64::from(placed.height), self.width_factor],
+            _ => [self.height, f64::from(placed.width_factor.abs())],
+        };
+        (size, is_stand_in(&Face::resolve(&placed.font), &placed.font))
+    }
+
+    /// The height and width factor to store after an edit of `before`, when
+    /// they are others than it has.
+    fn refitted(&self, before: Option<&Line<'_>>, document: &Document) -> Option<[f64; 2]> {
+        if !self.is_fitted() || is_vertical(self.style, document) {
+            return None;
+        }
+        let points = |line: &Line<'_>| (line.start, line.alignment, line.justification);
+        if before.is_some_and(|before| {
+            points(before) == points(self) && self.keeps_the_letters_of(before, document)
+        }) {
+            return None;
+        }
+        let share = |[height, width]: [f64; 2], [h, w]: [f64; 2]| (height / h) * (width / w);
+        let own = [self.height, self.width_factor];
+        let (size, stand_in) = self.fitted(document);
+        let mut off = 1.0;
+        match before.filter(|before| before.is_fitted()) {
+            // What the program that wrote it measured for the letters before
+            // differs a little in the same font and more in a stand-in.
+            Some(before) if self.keeps_the_style_of(before, document) => {
+                let was = share(
+                    [before.height, before.width_factor],
+                    before.fitted(document).0,
+                );
+                let most = if stand_in { 0.25 } else { 0.1 };
+                if (was - 1.0).abs() <= most {
+                    off = was;
+                }
+            }
+            Some(_) => {}
+            // A new one can come from a drawing that another program wrote.
+            None if stand_in && (share(own, size) - 1.0).abs() <= 0.25 => return None,
+            None => {}
+        }
+        let size = match self.justification.0 {
+            H::Aligned => [size[0] * off, size[1]],
+            _ => [size[0], size[1] * off],
+        };
+        let differs = (share(own, size) - 1.0).abs() > 1e-5;
+        (differs && size.iter().all(|part| part.is_finite() && *part > 0.0)).then_some(size)
     }
 
     /// The width and height of a letter. A backward text runs, and an upside
@@ -340,6 +414,23 @@ pub fn follow_edit(document: &Document, before: Option<&EntityType>, entity: &mu
     for (_, index, start) in found.starts {
         set_start(entity, index, start);
     }
+    for (_, index, size) in found.sizes {
+        set_size(entity, index, size);
+    }
+}
+
+fn set_size(entity: &mut EntityType, attribute: Option<usize>, [height, width]: [f64; 2]) {
+    let (own_height, own_width) = match (entity, attribute) {
+        (EntityType::Text(t), _) => (&mut t.height, &mut t.width_factor),
+        (EntityType::AttributeDefinition(a), _) => (&mut a.height, &mut a.width_factor),
+        (EntityType::AttributeEntity(a), _) => (&mut a.height, &mut a.width_factor),
+        (EntityType::Insert(insert), Some(index)) => {
+            let a = &mut insert.attributes[index];
+            (&mut a.height, &mut a.width_factor)
+        }
+        _ => return,
+    };
+    (*own_height, *own_width) = (height, width);
 }
 
 fn set_start(entity: &mut EntityType, attribute: Option<usize>, start: Vector3) {
@@ -559,6 +650,8 @@ struct Edit {
 struct Found {
     /// An attribute of a block reference is found by its place in the list.
     starts: Vec<(Handle, Option<usize>, Vector3)>,
+    /// The height and width factor of a text that runs between two points.
+    sizes: Vec<(Handle, Option<usize>, [f64; 2])>,
     scales: Vec<(Handle, Vector2)>,
 }
 
@@ -629,6 +722,12 @@ impl Found {
                 self.starts.push((entity, attribute, settled.start));
             }
         }
+        // At its annotation scales it has points of its own for one height.
+        let scaled = xdictionary
+            .is_some_and(|d| annotation_scales_in_xdictionary(document, d).is_some());
+        if let Some(size) = line.refitted(was, document).filter(|_| !scaled) {
+            self.sizes.push((entity, attribute, size));
+        }
         let edit = was.map(|was| {
             let letters = !line.keeps_the_letters_of(was, document);
             let placed = |line: &Line<'_>| {
@@ -686,6 +785,12 @@ impl Found {
                 set_start(entity, attribute, start);
             }
         }
+        for (handle, attribute, size) in self.sizes {
+            moved.entities.insert(handle);
+            if let Some(entity) = document.get_entity_mut(handle) {
+                set_size(entity, attribute, size);
+            }
+        }
         for (leaf, start) in self.scales {
             let Some(object) = document.objects.get_mut(&leaf) else {
                 continue;
@@ -731,6 +836,71 @@ mod tests {
 
     fn near(a: Vector3, b: Vector3) -> bool {
         (a - b).length() < 1e-3
+    }
+
+    /// The height, or the width factor, that a text between two points stores
+    /// is the one it is drawn with, after each edit of it.
+    #[test]
+    fn a_text_between_two_points_stores_the_size_it_is_drawn_with() {
+        for justification in [H::Aligned, H::Fit] {
+            let mut document = Document::new();
+            let mut text = Text::with_value("hello", Vector3::ZERO).with_height(2.5);
+            text.horizontal_alignment = justification;
+            text.alignment_point = Some(Vector3::new(20.0, 0.0, 0.0));
+            let drawn = |document: &Document, text: &Text| {
+                let placed = text_run_placement_at_scale(text, document, 1.0);
+                [placed.height as f64, placed.width_factor as f64]
+            };
+            let stored = |text: &Text| [text.height, text.width_factor];
+            let alike = |a: [f64; 2], b: [f64; 2]| {
+                (a[0] / b[0] - 1.0).abs() < 1e-4 && (a[1] / b[1] - 1.0).abs() < 1e-4
+            };
+
+            let mut entity = EntityType::Text(Box::new(text.clone()));
+            let first = drawn(&document, &text);
+            assert!(!alike(first, stored(&text)), "it is not stored yet");
+            follow_edit(&document, None, &mut entity);
+            let EntityType::Text(made) = &entity else { unreachable!() };
+            assert!(alike(stored(made), first), "{justification:?}: {:?}", stored(made));
+            let handle = document.add_entity(entity.clone()).expect("added");
+
+            let edits: [fn(&mut Text); 2] = [
+                |text| text.value = "hello again".into(),
+                |text| text.alignment_point = Some(Vector3::new(60.0, 0.0, 0.0)),
+            ];
+            for edit in edits {
+                let before = document.get_entity(handle).expect("the text").clone();
+                if let Some(EntityType::Text(text)) = document.get_entity_mut(handle) {
+                    edit(text);
+                }
+                follow_edits(&mut document, [(handle, Some(&before))]);
+                let after = self::text(&document, handle);
+                let EntityType::Text(before) = &before else { unreachable!() };
+                assert!(!alike(stored(after), stored(before)), "{justification:?}");
+                assert!(
+                    alike(stored(after), drawn(&document, after)),
+                    "{justification:?}: {:?}",
+                    stored(after)
+                );
+            }
+
+            // What another program measured a little otherwise stays that way.
+            let part = usize::from(justification == H::Fit);
+            if let Some(EntityType::Text(text)) = document.get_entity_mut(handle) {
+                match part {
+                    0 => text.height *= 1.05,
+                    _ => text.width_factor *= 1.05,
+                }
+            }
+            let before = document.get_entity(handle).expect("the text").clone();
+            if let Some(EntityType::Text(text)) = document.get_entity_mut(handle) {
+                text.alignment_point = Some(Vector3::new(120.0, 0.0, 0.0));
+            }
+            follow_edits(&mut document, [(handle, Some(&before))]);
+            let EntityType::Text(before) = &before else { unreachable!() };
+            let after = stored(self::text(&document, handle))[part];
+            assert!((after / stored(before)[part] - 2.0).abs() < 1e-3, "{justification:?}: {after}");
+        }
     }
 
     fn text(document: &Document, handle: Handle) -> &Text {

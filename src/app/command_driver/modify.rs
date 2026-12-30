@@ -177,10 +177,12 @@ impl OpenCADStudio {
             self.tabs[i].dirty = true;
             let count = consumed.len();
             let message = match self.tabs[i].scene.session.document.get_entity(source) {
-                Some(document::EntityType::Arc(_)) if count == 1 => {
+                Some(document::EntityType::Arc(_) | document::EntityType::Ellipse(_)) if count == 1 => {
                     crate::tf!("{count} arc joined to source")
                 }
-                Some(document::EntityType::Arc(_)) => crate::tf!("{count} arcs joined to source"),
+                Some(document::EntityType::Arc(_) | document::EntityType::Ellipse(_)) => {
+                    crate::tf!("{count} arcs joined to source")
+                }
                 Some(document::EntityType::Line(_)) if line_source && count == 1 => {
                     crate::tf!("{count} line joined to source")
                 }
@@ -252,6 +254,11 @@ impl OpenCADStudio {
                     {
                         crate::tf!("{count_in} arcs joined into 1 arc").into_owned()
                     }
+                    ([document::EntityType::Ellipse(_)], _)
+                        if all(|e| matches!(e, document::EntityType::Ellipse(_))) =>
+                    {
+                        crate::tf!("{count_in} arcs joined into 1 arc").into_owned()
+                    }
                     (_, 1) if polylines > 0 => {
                         let count = count_in - polylines;
                         if count == 1 {
@@ -313,11 +320,12 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         use crate::modules::draw::modify::break_cmd::break_entity;
+        let up = self.tabs[i].ucs_xform().axes().3;
         let replacement = self.tabs[i]
             .scene
             .session.document
             .get_entity(handle)
-            .and_then(|e| break_entity(e, p1, p2));
+            .and_then(|e| break_entity(e, p1, p2, up));
         match replacement {
             Some(frags) => {
                 let unchanged = frags.len() == 1

@@ -14,6 +14,7 @@ use iced::widget::image::Handle;
 use iced::{Color, Event, Point, Radians, Rectangle, Renderer, Size, Vector, border, window};
 use ocs_plugin_api::dialog::{LonLat, MapTile, MapTileId, MapUpdate, MapView};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -51,8 +52,19 @@ pub(super) fn lonlat([x, y]: World) -> LonLat {
 }
 
 /// The pictures, view and area the plugin gave each map, by control id.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Maps(HashMap<String, Given>);
+#[derive(Debug, Clone, PartialEq)]
+pub struct Maps {
+    given: HashMap<String, Given>,
+    /// The number of the dialog they belong to.
+    dialog: u64,
+}
+
+impl Default for Maps {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self { given: HashMap::new(), dialog: NEXT.fetch_add(1, Ordering::Relaxed) }
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Given {
@@ -69,7 +81,7 @@ impl Maps {
     pub fn take_updates(&mut self, values: &mut HashMap<String, DialogValue>) {
         values.retain(|id, value| match value {
             DialogValue::Map(update) => {
-                self.0.entry(id.clone()).or_default().take(std::mem::take(update));
+                self.given.entry(id.clone()).or_default().take(std::mem::take(update));
                 false
             }
             _ => true,
@@ -77,7 +89,7 @@ impl Maps {
     }
 
     fn get(&self, id: &str) -> Option<&Given> {
-        self.0.get(id)
+        self.given.get(id)
     }
 }
 
@@ -120,6 +132,7 @@ pub(super) fn map_view<'a>(control: &'a DialogControl, maps: &'a Maps) -> Elemen
         area: given.and_then(|given| given.area.as_ref()).unwrap_or(area),
         areas: given.map_or(0, |given| given.areas),
         tiles: given.map(|given| &given.tiles),
+        dialog: maps.dialog,
     };
     let credit = container(iced::widget::text(credit).size(10).color(Color::from_rgb8(40, 40, 40)))
         .padding([1, 5])
@@ -332,6 +345,7 @@ struct Map<'a> {
     area: &'a [LonLat],
     areas: u64,
     tiles: Option<&'a Tiles>,
+    dialog: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -347,7 +361,8 @@ struct State {
     changed: Option<[World; 4]>,
     areas: u64,
     drag: Option<Drag>,
-    asked: Option<Grid>,
+    /// What it asked for last, and for which dialog.
+    asked: Option<(u64, Grid)>,
 }
 
 impl Map<'_> {
@@ -374,10 +389,12 @@ impl Map<'_> {
 
     fn ask(&self, state: &mut State, bounds: Rectangle, shell: &mut Shell<'_, Message>) {
         let grid = state.seen.grid(bounds, state.seen.level());
-        if bounds.width < 1.0 || state.asked == Some(grid) {
+        // A dialog put in the place of this one starts without pictures.
+        let asking = Some((self.dialog, grid));
+        if bounds.width < 1.0 || state.asked == asking {
             return;
         }
-        state.asked = Some(grid);
+        state.asked = asking;
         let lacking = grid.lacking(self.tiles);
         if !lacking.is_empty() {
             self.tell(shell, "tiles", DialogValue::MapTiles(lacking));

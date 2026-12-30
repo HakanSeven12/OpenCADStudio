@@ -286,6 +286,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_navvcubeopacity,
     },
     AppVar {
+        names: &["NAVVCUBEORIENT"],
+        run: setvar_navvcubeorient,
+    },
+    AppVar {
         names: &["COMMANDLINEFADETIME"],
         run: setvar_commandlinefadetime,
     },
@@ -413,6 +417,7 @@ fn setvar_dynpiformat(
                     *flag = (v.trim() == "1") != inverted;
                     app.dyn_ui.dyn_coord_absolute = app.prefs.dyn_pointer_absolute;
                     app.dyn_ui.dyn_coord_wcs = false;
+                    app.dyn_ui.dyn_at_typed = false;
                     Ok((format!("{name} = {}", v.trim()), true))
                 }
                 _ => Err("SETVAR: 0 or 1 required.".into()),
@@ -2120,6 +2125,26 @@ fn setvar_navvcubeopacity(
         },
         None => Ok((
             format!("NAVVCUBEOPACITY = {}", app.prefs.navvcube_opacity),
+            false,
+        )),
+    }
+}
+
+/// NAVVCUBEORIENT: 1 turns the ViewCube with the UCS, 0 keeps it to the world.
+fn setvar_navvcubeorient(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value.as_deref() {
+        Some(v @ ("0" | "1")) => {
+            app.set_viewcube_follows_ucs(v == "1");
+            Ok((format!("NAVVCUBEORIENT = {v}"), true))
+        }
+        Some(_) => Err("SETVAR: 0 or 1 required.".into()),
+        None => Ok((
+            format!("NAVVCUBEORIENT = {}", u8::from(app.prefs.viewcube_follows_ucs)),
             false,
         )),
     }

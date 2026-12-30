@@ -499,14 +499,15 @@ pub enum StyleMsg {
 }
 
 /// Grading Group Properties of group `group`: its information (the
-/// description written to the group's record; the name not: the codec
-/// keeps no writer for it), its automatic surface and volume base surface, and what its gradings
-/// use.
+/// name and the description, written to the group's record), its automatic
+/// surface and volume base surface, and what its gradings use.
 #[derive(Debug, Clone)]
 pub struct GroupPropsWindow {
     pub group: u64,
     pub tab: usize,
     pub name: String,
+    /// The name the group has, the title's (the field's text until Apply).
+    pub written: String,
     pub description: String,
     /// The automatic surface's name, when the group has one.
     pub surface: Option<String>,
@@ -517,6 +518,9 @@ pub struct GroupPropsWindow {
     pub surfaces: Vec<(String, u64)>,
     pub base: usize,
     pub gradings: usize,
+    /// Uses' rows after Gradings: the group's surface, its base and the
+    /// volumes between them, each label with its value.
+    pub properties: Vec<(String, String)>,
     pub criteria: Vec<(String, usize)>,
     pub targets: Vec<String>,
     pub styles: Vec<(String, usize)>,
@@ -660,7 +664,7 @@ impl GradingWindow {
             GradingWindow::Criteria(w) => crate::tf!("Grading Criteria - {}", w.criteria.name).into_owned(),
             GradingWindow::AutoBalance(_) => t!("Auto-Balance Volumes").into_owned(),
             GradingWindow::GradingProps(_) => t!("Grading Properties").into_owned(),
-            GradingWindow::GroupProps(w) => crate::tf!("Grading Group Properties - {}", w.name).into_owned(),
+            GradingWindow::GroupProps(w) => crate::tf!("Grading Group Properties - {}", w.written).into_owned(),
             GradingWindow::Flatten(_) => t!("Flatten").into_owned(),
             GradingWindow::DeleteSurface(_) => t!("Delete Surface").into_owned(),
             GradingWindow::InsertPoint(_) => t!("Insert PVI").into_owned(),
@@ -853,7 +857,7 @@ fn lock_button<'a>(locked: bool, on: Option<GradingDialogMsg>) -> Element<'a, Me
 }
 
 fn field<'a>(value: &str, on: Option<fn(String) -> GradingDialogMsg>) -> Element<'a, Message> {
-    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
+    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(crate::ui::style::form::dimmable_field_style);
     if let Some(on) = on {
         input = input.on_input(move |s| msg(on(s)));
     }
@@ -869,7 +873,8 @@ fn choice<'a>(current: String, options: Vec<String>, on: Option<fn(String) -> Gr
 }
 
 fn icon_button<'a>(icon: &'static [u8], m: Option<GradingDialogMsg>) -> Element<'a, Message> {
-    button(crate::ui::icons::themed(icon, 13.0)).on_press_maybe(m.map(msg)).style(button_style(false)).padding([3, 7]).into()
+    let glyph = if m.is_some() { crate::ui::icons::themed(icon, 13.0) } else { crate::ui::icons::themed_disabled(icon, 13.0) };
+    button(glyph).on_press_maybe(m.map(msg)).style(button_style(false)).padding([3, 7]).into()
 }
 
 fn read_only<'a>(value: String) -> Element<'a, Message> {
@@ -897,6 +902,18 @@ fn error_band<'a>(error: &Option<String>) -> Option<Element<'a, Message>> {
         })
         .into(),
     )
+}
+
+/// A window's scrolling body. The right inset is the scrollbar's gutter,
+/// kept whether or not the bar shows, so a bar that appears (an error
+/// line taking room, say) covers no field.
+fn scroll_body<'a>(body: impl Into<Element<'a, Message>>, h: Length) -> iced::widget::Scrollable<'a, Message> {
+    use crate::ui::style::kit_metrics as km;
+    use iced::widget::scrollable::{Direction, Scrollbar};
+    scrollable(container(body).padding(iced::Padding { right: km::GRID_INSET_R, ..iced::Padding::ZERO }))
+        .direction(Direction::Vertical(Scrollbar::new().width(km::SCROLLBAR_W).scroller_width(km::SCROLL_THUMB_W).margin(0)))
+        .style(crate::ui::kit::scroll_style)
+        .height(h)
 }
 
 /// A window's body (scrolled or not), its error band under it where it is
@@ -1060,7 +1077,7 @@ fn view_create_group(w: &CreateGroupWindow, h: Length) -> Element<'_, Message> {
         }
     };
     let body = column![heading(GROUP_ICON, t!("Create Grading Group").into_owned(), t!("Name and description; the surface and volume settings are on the second page.").into_owned()), tabs, page].spacing(10);
-    framed(scrollable(body).height(h).into(), &w.error, footer("group", Some(msg(GradingDialogMsg::Ok))))
+    framed(scroll_body(body, h).into(), &w.error, footer("group", Some(msg(GradingDialogMsg::Ok))))
 }
 
 /// A label over its control.
@@ -1312,7 +1329,7 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
     ]
     .spacing(6)
     .align_y(iced::Center);
-    framed(scrollable(body).height(h).into(), &w.error, footer.into())
+    framed(scroll_body(body, h).into(), &w.error, footer.into())
 }
 
 /// Style Detail: the list's styles, the one shown's Information or its
@@ -1363,7 +1380,7 @@ fn view_style_detail(w: &GradingStyleDetailWindow, h: Length) -> Element<'_, Mes
     ]
     .spacing(6)
     .align_y(iced::Center);
-    column![scrollable(body).height(h), footer].spacing(10).into()
+    column![scroll_body(body, h), footer].spacing(10).into()
 }
 
 /// A grading drawn in a style's plan colours: a footprint, its daylight
@@ -1778,7 +1795,7 @@ fn view_criteria(w: &CriteriaWindow, h: Length) -> Element<'_, Message> {
         card(t!("Criteria").into_owned(), criteria_grid(c, &w.edits, w.precision, w.unit, GradingDialogMsg::CriteriaParam, Some(GradingDialogMsg::CriteriaLock), None)),
     ]
     .spacing(10);
-    framed(scrollable(body).height(h).into(), &w.error, footer("criteria", Some(msg(GradingDialogMsg::Ok))))
+    framed(scroll_body(body, h).into(), &w.error, footer("criteria", Some(msg(GradingDialogMsg::Ok))))
 }
 
 /// One toolbar button: its icon, tooltip and message.
@@ -2032,7 +2049,7 @@ fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message>
     ]
     .spacing(6)
     .align_y(iced::Center);
-    framed(scrollable(body).height(h).into(), &w.error, footer.into())
+    framed(scroll_body(body, h).into(), &w.error, footer.into())
 }
 
 fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
@@ -2041,9 +2058,6 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
         let mut c = column![].spacing(3);
         for (name, n) in rows {
             c = c.push(value_row(name.clone(), n.to_string()));
-        }
-        if rows.is_empty() {
-            c = c.push(small(t!("None").into_owned()).style(muted_style));
         }
         c.into()
     };
@@ -2068,6 +2082,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     .align_y(iced::Center);
     let uses = column![
         value_row(t!("Gradings").into_owned(), w.gradings.to_string()),
+        column(w.properties.iter().map(|(k, v)| value_row(k.clone(), v.clone()))).spacing(4),
         text(t!("Criteria used").into_owned()).size(11),
         count(&w.criteria),
         text(t!("Target surfaces").into_owned()).size(11),
@@ -2079,7 +2094,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     .spacing(4);
     let summary = crate::tf!("{} gradings · {} criteria · {} styles", w.gradings, w.criteria.len(), w.styles.len()).into_owned();
     let body = column![
-        stacked(t!("Name").into_owned(), field(&w.name, None)),
+        stacked(t!("Name").into_owned(), field(&w.name, Some(GradingDialogMsg::Name))),
         fold(t!("Description").into_owned(), if w.folds.open(Fold::GroupDescription) { String::new() } else { first_line(&w.description) }, Fold::GroupDescription, w.folds, field(&w.description, Some(GradingDialogMsg::DescriptionText))),
         fold(t!("Automatic surface").into_owned(), w.surface.clone().unwrap_or_default(), Fold::GroupSurface, w.folds, surface),
         fold(t!("Volume base surface").into_owned(), if w.base_on { base_name } else { String::new() }, Fold::GroupBase, w.folds, base),
@@ -2099,7 +2114,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     ]
     .spacing(6)
     .align_y(iced::Center);
-    framed(scrollable(body).height(h).into(), &w.error, footer.into())
+    framed(scroll_body(body, h).into(), &w.error, footer.into())
 }
 
 /// The Grading Editor pallet: the grading's values, typed in place.

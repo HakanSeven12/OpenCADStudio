@@ -1766,7 +1766,7 @@ mod block_objects;
 
 /// The box around an entity, for `vla-GetBoundingBox`.
 #[path = "extents.rs"]
-mod extents;
+pub(crate) mod extents;
 
 /// LWPOLYLINE widths: group 43 and the vertex widths.
 #[path = "polyline_width.rs"]
@@ -2998,7 +2998,17 @@ impl DeferredEdits {
                 }
             }
         }
-        for (k, v) in self.vars {
+        // Keep only the last value written for each variable, in its final-write
+        // position, so toggling a variable (e.g. DIMZIN) during an interactive run
+        // does not replay redundant intermediate writes on the host.
+        let mut seen_vars = std::collections::HashSet::new();
+        let mut final_vars = Vec::with_capacity(self.vars.len());
+        for (k, v) in self.vars.into_iter().rev() {
+            if seen_vars.insert(k.to_ascii_uppercase()) {
+                final_vars.push((k, v));
+            }
+        }
+        for (k, v) in final_vars.into_iter().rev() {
             let _ = apply_host_sysvar(host, &k, &v);
         }
         if !self.mods.is_empty() {
@@ -5451,6 +5461,9 @@ impl OpenCadRustBridge {
                 }
             }
             if !pending {
+                if active.coordinator.is_gr_read_active() {
+                    active.coordinator.mark_gr_modified(h);
+                }
                 match self.deferred_entmods_index.get(&h).copied() {
                     Some(idx) => {
                         if let Some(slot) = self.deferred_entmods.get_mut(idx) {
@@ -6063,7 +6076,13 @@ impl CadBridge for OpenCadRustBridge {
             }
         }
 
-        let pauses = norm_args.iter().any(|t| is_pause_token(t));
+        // DTEXT takes its text from the keyboard, not from the routine: with no
+        // text given, the routine goes on when the user has typed it (#6266).
+        let types_text = norm_args[0]
+            .trim()
+            .trim_start_matches(|c| c == '_' || c == '.')
+            .eq_ignore_ascii_case("DTEXT");
+        let pauses = types_text || norm_args.iter().any(|t| is_pause_token(t));
         let res = with_host(|host| {
             if norm_args.len() > 1 {
                 let first_norm = norm_args[0]
@@ -6832,6 +6851,9 @@ impl CadBridge for OpenCadRustBridge {
                     }
                 }
                 if !is_pending {
+                    if active.coordinator.is_gr_read_active() {
+                        active.coordinator.mark_gr_modified(handle);
+                    }
                     // An ATTRIB edit goes to the host as the attribute itself (see the direct path below).
                     let (qh, qent) = match attrib_for_host(Some(&ent), attrib_idx, handle, handle_val, &[], None) {
                         Some(attr) => (Handle::new(handle_val), attr),
@@ -7106,6 +7128,7 @@ impl CadBridge for OpenCadRustBridge {
                 return Ok(());
             }
             let removed_pending = active.coordinator.remove_pending_entity(h);
+            active.coordinator.unmark_gr_modified(h);
             if let Ok(mut guard) = active.doc_snapshot.lock() {
                 if let Some(ref mut doc) = *guard {
                     doc.remove_entity(h);
@@ -8643,9 +8666,33 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn ent_sel(&mut self, prompt: Option<&str>) -> Result<Option<(u64, [f64; 3])>, String> {
+        match self.ent_sel_ex(prompt)? {
+            lisp_cad::bridge::GetInput::Value(v) => Ok(Some(v)),
+            _ => Ok(None),
+        }
+    }
+
+    fn ent_sel_ex(
+        &mut self,
+        prompt: Option<&str>,
+    ) -> Result<lisp_cad::bridge::GetInput<(u64, [f64; 3])>, String> {
+        use crate::interactive::EntityPickResult;
+        use lisp_cad::bridge::GetInput;
+
         self.flush_host_dirty_now();
         flush_lisp_output();
+        let (bits, keywords) = self.init_get_state.take().unwrap_or((0, String::new()));
+        let parsed_kws = parse_initget_keywords(&keywords);
+        // The other bits have no meaning here: Enter ends the pick, also after `(initget 1)`.
+        let allow_arbitrary = (bits & 128) != 0;
+        let allow_text = !parsed_kws.is_empty() || allow_arbitrary;
+
         let p_str = prompt.filter(|s| !s.is_empty()).unwrap_or("Select object: ");
+        let initial_mode = if allow_text {
+            InteractionMode::EntityPickWithText
+        } else {
+            InteractionMode::EntityPick
+        };
         let bridge = if let Some(b) = active_interactive() {
             Some(b)
         } else {
@@ -8653,7 +8700,7 @@ impl CadBridge for OpenCadRustBridge {
             let doc = with_host(|h| Some(h.document().clone())).unwrap_or(None);
             let (b, cmd_box) = LispInteractiveBridge::new(
                 p_str.to_string(),
-                InteractionMode::EntityPick,
+                initial_mode,
                 base_h,
                 doc,
             );
@@ -8671,21 +8718,40 @@ impl CadBridge for OpenCadRustBridge {
         };
 
         if let Some(b) = bridge {
-            let res = b.get_entity(Some(p_str));
-            b.check_cancelled()?;
-            if let Some((_, pt)) = res {
-                self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
-            } else {
-                // Standard CAD ERRNO 52: user pressed Enter without selecting an entity.
-                self.sysvars.insert("ERRNO".into(), DxfValue::Int(52));
+            loop {
+                let res = b.get_entity_or_text(Some(p_str), allow_text);
+                b.check_cancelled()?;
+                match res {
+                    EntityPickResult::Picked(h, pt) => {
+                        self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
+                        return Ok(GetInput::Value((h, pt)));
+                    }
+                    EntityPickResult::Text(text) => {
+                        if let Some(kw) = match_initget_keyword(&parsed_kws, &text) {
+                            return Ok(GetInput::Keyword(kw));
+                        }
+                        if allow_arbitrary {
+                            return Ok(GetInput::Keyword(text));
+                        }
+                        emit_interactive_output("Invalid option keyword.");
+                    }
+                    EntityPickResult::Enter => {
+                        // Standard CAD ERRNO 52: user pressed Enter without selecting an entity.
+                        self.sysvars.insert("ERRNO".into(), DxfValue::Int(52));
+                        return Ok(GetInput::None);
+                    }
+                    EntityPickResult::Cancelled => {
+                        self.sysvars.insert("ERRNO".into(), DxfValue::Int(52));
+                        return Ok(GetInput::None);
+                    }
+                }
             }
-            return Ok(res);
         }
 
         if let Some(h) = self.ent_last() {
-            Ok(Some((h, [0.0, 0.0, 0.0])))
+            Ok(GetInput::Value((h, [0.0, 0.0, 0.0])))
         } else {
-            Ok(None)
+            Ok(GetInput::None)
         }
     }
 
@@ -18112,5 +18178,51 @@ mod ssget_early_filter_tests {
         }
 
         crate::context::set_active_interactive(None);
+    }
+
+    #[test]
+    fn deferred_setvars_coalesces_to_last_write_preserving_order() {
+        use ocs_plugin_api::host::{PluginRequestError, PluginRequestSender};
+        use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+
+        struct RecordingSender(Mutex<Vec<String>>);
+        impl PluginRequestSender for RecordingSender {
+            fn request(&self, req: PluginRequest) -> Result<PluginResponse, PluginRequestError> {
+                match req {
+                    PluginRequest::ExecuteCommand(cmd) => {
+                        self.0.lock().unwrap().push(cmd);
+                        Ok(PluginResponse::Bool(true))
+                    }
+                    _ => Err(PluginRequestError("unused".into())),
+                }
+            }
+        }
+
+        let rec = Arc::new(RecordingSender(Mutex::new(Vec::new())));
+        let mut host = crate::context::DebugHost::new(Some(rec.clone()));
+        let edits = super::DeferredEdits {
+            ticket: 0,
+            tab_id: 0,
+            made: Vec::new(),
+            vars: vec![
+                ("DIMZIN".into(), DxfValue::Int(0)),
+                ("DIMZIN".into(), DxfValue::Int(8)),
+                ("DIMZIN".into(), DxfValue::Int(0)),
+                ("DIMZIN".into(), DxfValue::Int(8)),
+            ],
+            mods: Vec::new(),
+            dels: Vec::new(),
+            end_undo_group: false,
+            selection: None,
+        };
+        edits.apply(&mut host);
+        let cmds = rec.0.lock().unwrap();
+        let dimzin_cmds: Vec<_> = cmds.iter().filter(|c| c.contains("DIMZIN")).collect();
+        assert_eq!(
+            dimzin_cmds.len(),
+            1,
+            "repeated DIMZIN toggles should coalesce to one final SETVAR, got: {dimzin_cmds:?}"
+        );
+        assert!(dimzin_cmds[0].contains("DIMZIN 8"), "{dimzin_cmds:?}");
     }
 }

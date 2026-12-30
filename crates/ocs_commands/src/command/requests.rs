@@ -118,12 +118,22 @@ pub enum XclipAction {
         inverted: bool,
     },
     /// Front and back clipping planes: `Some(None)` removes one, `None`
-    /// leaves it. `rejected` prints that the front plane was not applied.
+    /// leaves it. `rejected` prints that the front plane was not applied, which
+    /// is so too for one that comes out behind the back one.
     Depth {
-        front: Option<Option<f64>>,
-        back: Option<Option<f64>>,
+        front: Option<Option<ClipPlane>>,
+        back: Option<Option<ClipPlane>>,
         rejected: bool,
     },
+}
+
+/// Where a clipping plane of XCLIP lies, parallel to the boundary.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ClipPlane {
+    /// So far before the boundary, or behind it when negative.
+    At(f64),
+    /// Through a point of the drawing.
+    Through(DVec3),
 }
 
 /// A page of a file imported without an underlay (the File option): placed

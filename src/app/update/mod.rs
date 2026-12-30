@@ -1905,6 +1905,10 @@ impl OpenCADStudio {
         // The Selection Sets palette builds its rows again when a set, a
         // layer or an object changed.
         self.refresh_named_selections_palette();
+        // What the Visibility States palette fades follows every change.
+        if self.palettes.bricscad_visibility.show_hidden {
+            self.apply_named_selection_reveal();
+        }
         self.refresh_keynotes_palette();
         self.refresh_view_templates_window();
         let task = Task::batch([task, self.geometry_cleanup_start_job()]);

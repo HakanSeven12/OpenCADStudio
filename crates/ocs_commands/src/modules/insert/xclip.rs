@@ -24,7 +24,7 @@ use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::modules::insert::pdf_clip::{lwpolyline_world_points, PdfClipCommand};
 use crate::modules::layout::mview::MviewCommand;
 use crate::scene::model::wire_model::WireModel;
-pub use crate::command::requests::XclipAction;
+pub use crate::command::requests::{ClipPlane, XclipAction};
 use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +57,8 @@ pub struct XclipCommand {
     inverted: bool,
     points: Vec<DVec3>,
     picked: Option<EntityType>,
-    /// The front plane answered: a distance, or `None` for Remove.
-    front: Option<f64>,
+    /// The front plane answered, or `None` for Remove.
+    front: Option<ClipPlane>,
     /// The plane a new boundary is drawn on.
     plane: WorkingPlane,
 }
@@ -118,7 +118,7 @@ impl XclipCommand {
     }
 
     fn boundary_on(&self, plane: WorkingPlane, world: Vec<DVec3>) -> CmdResult {
-        let plane = Self::plane_through(plane, &world);
+        let plane = Self::kept_plane(plane);
         self.act(XclipAction::New {
             plane,
             boundary: world.iter().map(|p| plane.to_local(*p).truncate().to_array()).collect(),
@@ -126,17 +126,13 @@ impl XclipCommand {
         })
     }
 
-    /// The plane a boundary is kept in: `plane` at the height of its first point, however
-    /// high the others were picked. On a plan that is the drawing's.
-    fn plane_through(plane: WorkingPlane, points: &[DVec3]) -> WorkingPlane {
-        let Some(&first) = points.first() else {
-            return WorkingPlane::default();
-        };
-        if plane.x.abs_diff_eq(DVec3::X, 1e-9) && plane.y.abs_diff_eq(DVec3::Y, 1e-9) {
-            return WorkingPlane::default();
-        }
-        // Its point nearest the origin of the drawing.
-        WorkingPlane { origin: plane.z * first.dot(plane.z), ..plane }
+    /// The plane a boundary is kept in, which its depths are measured from: `plane`,
+    /// however high the points were picked, from its point nearest the origin of the
+    /// drawing. On a plan that is the drawing's.
+    fn kept_plane(plane: WorkingPlane) -> WorkingPlane {
+        let level = plane.x.abs_diff_eq(DVec3::X, 1e-9) && plane.y.abs_diff_eq(DVec3::Y, 1e-9);
+        let axes = if level { WorkingPlane::default() } else { plane };
+        WorkingPlane { origin: axes.z * plane.origin.dot(axes.z), ..axes }
     }
 
     fn option(&mut self, text: &str) -> CmdResult {
@@ -224,7 +220,7 @@ impl XclipCommand {
             }
             (Step::FrontDistance | Step::BackDistance, value) => {
                 match crate::entities::common::parse_typed_length(value) {
-                    Some(d) => self.take_depth(d),
+                    Some(d) => self.take_depth(ClipPlane::At(d)),
                     None => CmdResult::ReportError("Requires numeric distance.".to_string()),
                 }
             }
@@ -232,23 +228,16 @@ impl XclipCommand {
         }
     }
 
-    fn take_depth(&mut self, d: f64) -> CmdResult {
+    fn take_depth(&mut self, at: ClipPlane) -> CmdResult {
         match self.step {
             Step::Front | Step::FrontDistance => {
-                self.front = Some(d);
+                self.front = Some(at);
                 self.step = Step::Back;
                 CmdResult::NeedPoint
             }
-            // A front plane behind the back one is not applied; the back
-            // plane is cleared and the old front one kept.
-            _ if self.front.is_some_and(|front| front < d) => self.act(XclipAction::Depth {
-                front: None,
-                back: Some(None),
-                rejected: true,
-            }),
             _ => self.act(XclipAction::Depth {
                 front: Some(self.front),
-                back: Some(Some(d)),
+                back: Some(Some(at)),
                 rejected: false,
             }),
         }
@@ -348,7 +337,10 @@ impl CadCommand for XclipCommand {
                 let normal = DVec3::new(pl.normal.x, pl.normal.y, pl.normal.z).normalize_or(DVec3::Z);
                 let here = normal.cross(self.plane.z).length() < 1e-6;
                 let plane = if here { self.plane } else { WorkingPlane::of_normal(normal) };
-                self.boundary_on(plane, lwpolyline_world_points(&pl))
+                let points = lwpolyline_world_points(&pl);
+                // And it lies as high as it was drawn.
+                let origin = points.first().copied().unwrap_or(plane.origin);
+                self.boundary_on(WorkingPlane { origin, ..plane }, points)
             }
             _ => CmdResult::ReportError("Invalid object selected.".to_string()),
         }
@@ -366,8 +358,8 @@ impl CadCommand for XclipCommand {
                 self.points.push(pt);
                 CmdResult::NeedPoint
             }
-            // A clip point sets the plane at its height above the boundary.
-            Step::Front | Step::Back => self.take_depth(pt.z),
+            // The plane goes through a clip point.
+            Step::Front | Step::Back => self.take_depth(ClipPlane::Through(pt)),
             _ => CmdResult::NeedPoint,
         }
     }
@@ -629,7 +621,7 @@ mod typed_unit_tests {
             let mut command = XclipCommand::new();
             command.step = Step::FrontDistance;
             let _ = command.on_text_input("1cm");
-            assert_eq!(command.front, Some(10.0));
+            assert_eq!(command.front, Some(ClipPlane::At(10.0)));
         });
     }
 }

@@ -110,6 +110,8 @@ fn snaps_reach_the_strokes_of_a_hatch_and_follow_it() {
         };
         // A move right after another one waits for the cursor to rest.
         app.snap_ui.snap_dwell = None;
+        // Nor does it wait for a frame after a pass that took long here.
+        app.pointer_pulses.move_pass_due = None;
         app.tabs[i].snap_result = None;
         let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(screen.x, screen.y))));
         app.tabs[i].snap_result.is_some_and(|hit| hit.snap_type == SnapType::Midpoint && hit.world.distance(at) < 1e-6)

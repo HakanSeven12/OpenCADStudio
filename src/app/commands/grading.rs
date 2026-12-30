@@ -115,6 +115,15 @@ fn volume_text(doc: &document::Document, v: f64) -> String {
     }
 }
 
+/// The net of a cut and a fill as the volume tools show it: the larger
+/// side, equal at the two places shown being a cut of 0.00.
+fn net_text(doc: &document::Document, cut: f64, fill: f64) -> String {
+    match fill - cut >= 0.005 {
+        true => crate::tf!("Fill: {}", volume_text(doc, fill - cut)).into_owned(),
+        false => crate::tf!("Cut: {}", volume_text(doc, (cut - fill).max(0.0))).into_owned(),
+    }
+}
+
 /// A volume typed in drawing units cubed (a unit mark after it is let be).
 fn volume_of(doc: &document::Document, text: &str) -> Option<f64> {
     let t = text.trim();
@@ -871,12 +880,7 @@ impl OpenCADStudio {
         };
         match grading::volumes(doc, Handle::new(group), base) {
             Ok((cut, fill)) => {
-                // Equal at the two places shown is a cut of 0.00.
-                let net = match fill - cut >= 0.005 {
-                    true => crate::tf!("Fill: {}", volume_text(doc, fill - cut)).into_owned(),
-                    false => crate::tf!("Cut: {}", volume_text(doc, (cut - fill).max(0.0))).into_owned(),
-                };
-                let row = [volume_text(doc, cut), volume_text(doc, fill), net, description];
+                let row = [volume_text(doc, cut), volume_text(doc, fill), net_text(doc, cut, fill), description];
                 self.dialogs.grading_dialogs.volume.history.insert(0, row);
             }
             Err(e) => self.command_line.push_error(&e),
@@ -2029,11 +2033,11 @@ impl OpenCADStudio {
                     set_lock(c, key, on);
                 }
             }
-            G::Name(s) => {
-                if let Some(GradingWindow::CreateGroup(w)) = top {
-                    w.name = s;
-                }
-            }
+            G::Name(s) => match top {
+                Some(GradingWindow::CreateGroup(w)) => w.name = s,
+                Some(GradingWindow::GroupProps(w)) => w.name = s,
+                _ => {}
+            },
             G::OpenName => {
                 if let Some(GradingWindow::CreateGroup(w)) = top {
                     w.name_step = Some(NameStep { text: w.name.clone(), style: w.number_style, start: w.start.to_string(), increment: w.increment.to_string() });
@@ -2219,7 +2223,15 @@ impl OpenCADStudio {
             }
             G::Apply => {
                 if let Some(GradingWindow::GroupProps(w)) = top.cloned() {
-                    self.group_props_apply(&w);
+                    if self.group_props_apply(&w) {
+                        // Measured: the field and the title show the name
+                        // as written.
+                        let name = group_name(&self.tabs[self.active_tab].scene.session.document, Some(w.group));
+                        if let Some(GradingWindow::GroupProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+                            w.name = name.clone();
+                            w.written = name;
+                        }
+                    }
                 }
             }
             G::EditorParam(key, text) => self.grading_editor_value(key, text),
@@ -3042,7 +3054,7 @@ impl OpenCADStudio {
     }
 
     /// Grading Group Properties of `group`.
-    fn open_group_props(&mut self, group: u64) {
+    pub(in crate::app) fn open_group_props(&mut self, group: u64) {
         let i = self.active_tab;
         let undo_depth = self.tabs[i].history.undo_stack.len();
         let unit = self.grading_doc().unit;
@@ -3075,10 +3087,39 @@ impl OpenCADStudio {
                 }
             }
         }
+        // Measured: a grading made elsewhere and kept as its record counts
+        // as one too, with the criteria, style and target it was made with.
+        for (c, style, target) in grading::record_uses(doc, g) {
+            gradings += 1;
+            count(&mut criteria, &c);
+            if !style.is_empty() {
+                count(&mut styles, &style);
+            }
+            let name = surface_text(doc, target.map(|t| t.value()));
+            if !name.is_empty() && !targets.contains(&name) {
+                targets.push(name);
+            }
+        }
+        // Measured: after Gradings, the group's surface, its base and the
+        // volumes between them, all five only when the volumes are had (a
+        // group with no surface, no base or no graded faces shows none).
+        let properties = match (surface, base) {
+            (Some(s), Some(b)) => grading::volumes(doc, g, b).map_or(Vec::new(), |(cut, fill)| {
+                vec![
+                    (crate::t!("Grading Group Surface").into_owned(), surface_text(doc, Some(s.value()))),
+                    (crate::t!("Base Surface").into_owned(), surface_text(doc, Some(b.value()))),
+                    (crate::t!("Cut Volume").into_owned(), volume_text(doc, cut)),
+                    (crate::t!("Fill Volume").into_owned(), volume_text(doc, fill)),
+                    (crate::t!("Net Volume").into_owned(), net_text(doc, cut, fill)),
+                ]
+            }),
+            _ => Vec::new(),
+        };
         let w = GroupPropsWindow {
             group,
             tab: 0,
             name: group_name(doc, Some(group)),
+            written: group_name(doc, Some(group)),
             description: group_description(doc, g),
             surface: surface.map(|s| surface_text(doc, Some(s.value()))),
             // Measured: without a surface the values the group's record
@@ -3090,6 +3131,7 @@ impl OpenCADStudio {
             base: base.and_then(|b| surfaces.iter().position(|s| s.1 == b.value())).unwrap_or(0),
             surfaces,
             gradings,
+            properties,
             criteria,
             targets,
             styles,
@@ -3100,9 +3142,9 @@ impl OpenCADStudio {
         self.grading_window(GradingWindow::GroupProps(w));
     }
 
-    /// Grading Group Properties' Apply (and OK): the tessellation and the
-    /// volume base surface written; `false` (the window stays) when a
-    /// value does not read.
+    /// Grading Group Properties' Apply (and OK): the name, the description,
+    /// the tessellation and the volume base surface written; `false` (the
+    /// window stays) when a value does not read.
     fn group_props_apply(&mut self, w: &GroupPropsWindow) -> bool {
         let i = self.active_tab;
         let read = |s: &str| s.trim().trim_end_matches("(d)").trim().trim_end_matches(|c: char| c.is_alphabetic()).trim().parse::<f64>().ok();
@@ -3111,41 +3153,60 @@ impl OpenCADStudio {
         let (surface, base) = grading::group_surfaces(doc, g);
         let new_base = w.base_on.then(|| w.surfaces.get(w.base).map(|s| Handle::new(s.1))).flatten();
         let described = w.description.trim_end() != group_description(doc, g);
+        // A name left as it was stays as stored, spaces and all.
+        let old = group_name(doc, Some(w.group));
+        // Measured: a new name is trimmed and / \ ; = * ? , " ` turn into
+        // underscores before it is checked.
+        let name = if w.name == old { old.clone() } else { w.name.trim().chars().map(|c| if "/\\;=*?,\"`".contains(c) { '_' } else { c }).collect() };
+        let renamed = name != old;
+        if renamed && name.is_empty() {
+            return self.group_props_refused(crate::t!("The grading group needs a name.").into_owned());
+        }
+        if renamed && groups(doc).iter().any(|x| x.1 != w.group && x.0 == name) {
+            return self.group_props_refused(crate::t!("A grading group with this name already exists.").into_owned());
+        }
+        let rename = |doc: &mut document::Document, to: &str| match renamed {
+            true => c3d::create::set_grading_group_name(doc, g, to).map_err(|e| e.to_string()),
+            false => Ok(()),
+        };
         let Some(surface) = surface else {
             // No surface: the description and the base surface are kept
             // with the group.
-            if new_base == base && !described {
+            if new_base == base && !described && !renamed {
                 return true;
             }
             self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
             let doc = &mut self.tabs[i].scene.session.document;
             let kept = grading::group_settings(doc, g).map_or(grading::TESSELLATION, |s| (s.spacing, s.angle));
-            let done = match described {
+            let done = rename(doc, &name).and_then(|_| match described {
                 true => c3d::create::set_grading_group_settings(doc, g, w.description.trim_end(), kept.0, kept.1).map_err(|e| e.to_string()),
                 false => Ok(()),
-            };
+            });
             return match done.and_then(|_| if new_base == base { Ok(()) } else { grading::set_group_surfaces(doc, g, None, new_base, grading::tessellation_of(doc, g)) }) {
                 Ok(()) => {
                     self.tabs[i].dirty = true;
                     true
                 }
-                Err(e) => self.group_props_failed(e),
+                Err(e) => {
+                    let _ = rename(doc, &old);
+                    self.group_props_failed(e)
+                }
             };
         };
         let (Some(spacing), Some(angle)) = (read(&w.spacing), read(&w.angle)) else {
-            return self.group_props_failed(crate::t!("The tessellation values must be numbers.").into_owned());
+            return self.group_props_refused(crate::t!("The tessellation values must be numbers.").into_owned());
         };
         if !(spacing > 0.0) || !(0.0..90.0).contains(&angle) {
-            return self.group_props_failed(crate::t!("The tessellation values must be numbers.").into_owned());
+            return self.group_props_refused(crate::t!("The tessellation values must be numbers.").into_owned());
         }
         let angle = angle.to_radians();
-        if new_base == base && !described && grading::tessellation_of(doc, g) == (spacing, angle) {
+        if new_base == base && !described && !renamed && grading::tessellation_of(doc, g) == (spacing, angle) {
             return true;
         }
         let retessellated = grading::tessellation_of(doc, g) != (spacing, angle);
         self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
         let doc = &mut self.tabs[i].scene.session.document;
-        let recorded = c3d::create::set_grading_group_settings(doc, g, w.description.trim_end(), spacing, angle).map_err(|e| e.to_string());
+        let recorded = rename(doc, &name).and_then(|_| c3d::create::set_grading_group_settings(doc, g, w.description.trim_end(), spacing, angle).map(|_| ()).map_err(|e| e.to_string()));
         let surfaces = recorded.and_then(|_| grading::set_group_surfaces(doc, g, Some(surface), new_base, (spacing, angle)));
         match surfaces.and_then(|_| if retessellated { grading::rebuild_group_surface(doc, g) } else { Ok(()) }) {
             Ok(()) => {
@@ -3154,12 +3215,21 @@ impl OpenCADStudio {
                 self.grading_modified();
                 true
             }
-            Err(e) => self.group_props_failed(e),
+            Err(e) => {
+                let _ = rename(doc, &old);
+                self.group_props_failed(e)
+            }
         }
     }
 
+    /// A write failed after its undo entry was made: the entry goes.
     fn group_props_failed(&mut self, e: String) -> bool {
         self.discard_last_undo_entry(self.active_tab);
+        self.group_props_refused(e)
+    }
+
+    /// A value is refused before anything is written.
+    fn group_props_refused(&mut self, e: String) -> bool {
         if let Some(GradingWindow::GroupProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
             w.error = Some(e);
         }
@@ -3905,6 +3975,7 @@ impl OpenCADStudio {
             (GradingWindow::CreateGroup(_), "start") => step(M::NameStart(value.into())),
             (GradingWindow::CreateGroup(_), "increment") => step(M::NameIncrement(value.into())),
             (GradingWindow::CreateGroup(_), "description") => m(G::DescriptionText(value.into())),
+            (GradingWindow::GroupProps(_), "name") => m(G::Name(value.into())),
             (GradingWindow::GroupProps(_), "description") => m(G::DescriptionText(value.into())),
             (GradingWindow::CreateGroup(_), "auto_surface") => m(G::AutoSurface(on)),
             (GradingWindow::CreateGroup(_), "use_group_name") => m(G::UseGroupName(on)),

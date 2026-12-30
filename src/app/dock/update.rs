@@ -908,7 +908,10 @@ impl OpenCADStudio {
                 self.palettes.keynotes.show = false;
                 self.palettes.keynotes.edit = None;
             }
-            PanelId::BricscadVisibility => self.palettes.bricscad_visibility.show = false,
+            PanelId::BricscadVisibility => {
+                self.palettes.bricscad_visibility.show = false;
+                self.apply_named_selection_reveal();
+            }
             PanelId::SheetSetManager => {
                 self.sheet_sets.sheet_set.show = false;
                 self.ribbon.set_sheet_set(false);

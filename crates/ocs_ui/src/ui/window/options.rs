@@ -135,6 +135,8 @@ pub struct AppPrefs {
     pub autocomplete: bool,
     /// CMDDESCRIPTIONS: the list shows each command's description.
     pub command_descriptions: bool,
+    /// The kinds the suggestion list leaves out, by their bits.
+    pub suggestion_kinds_hidden: u16,
     /// Show the command line only on the active tab (move it into active detached drawing windows).
     pub command_line_follow_active_tab: bool,
     /// COMMANDLINEOPACITY: command-line panel opacity in percent.
@@ -201,6 +203,7 @@ pub struct AppPrefs {
     pub autosnap_magnet: bool,
     /// NAVVCUBE: show the navigation cube.
     pub show_viewcube: bool,
+    pub viewcube_follows_ucs: bool,
     /// UCSICON: show the UCS icon.
     pub show_ucs_icon: bool,
     /// UCSICON ORigin: draw it at the origin rather than the corner.
@@ -929,6 +932,28 @@ pub fn view_window<'a>(
                 format!("{}%", model_space.grid_opacity.clamp(5, 100)),
             ),
         ));
+        let major_opacity = model_space.resolve_grid_major_opacity();
+        model_rows.push(Setting::new(
+            crate::t!("Major grid line opacity"),
+            slider_value(
+                slider(5..=100, major_opacity, |v0| {
+                    Message::Options(OptionsMsg::GridMajorOpacityChanged(v0))
+                }).style(crate::ui::style::panel_look::slider_style)
+                .step(1),
+                format!("{major_opacity}%"),
+            ),
+        ));
+        let axis_opacity = model_space.grid_axis_opacity.clamp(5, 100);
+        model_rows.push(Setting::new(
+            crate::t!("Grid axis line opacity"),
+            slider_value(
+                slider(5..=100, axis_opacity, |v0| {
+                    Message::Options(OptionsMsg::GridAxisOpacityChanged(v0))
+                }).style(crate::ui::style::panel_look::slider_style)
+                .step(1),
+                format!("{axis_opacity}%"),
+            ),
+        ));
 
         let crosshair_swatch = color_swatch(
             crate::ui::messages::UiColor::Crosshair,
@@ -1190,6 +1215,14 @@ pub fn view_window<'a>(
                     .var("AUTOCOMPLETEMODE")
                     .desc(crate::t!(
                         "List the matching commands and drawing names under the command line as you type. Off, a typed command name or alias runs as typed (AUTOCOMPLETEMODE)."
+                    )),
+                    Setting::new(
+                        crate::t!("Kinds of matches in the list"),
+                        suggestion_kinds(prefs.suggestion_kinds_hidden),
+                    )
+                    .changed(prefs.suggestion_kinds_hidden != 0)
+                    .desc(crate::t!(
+                        "The kinds the list under the command line shows. Without the commands, Enter runs what you typed."
                     )),
                     Setting::new(
                         crate::t!("Show command descriptions"),
@@ -2215,6 +2248,12 @@ pub fn view_window<'a>(
                 )
                 .var("NAVVCUBE"),
                 Setting::new(
+                    crate::t!("Turn the navigation cube with the UCS (NAVVCUBEORIENT)"),
+                    switch(prefs.viewcube_follows_ucs)
+                        .on_toggle(|v0| Message::Panels(PanelsMsg::ViewCubeFollowsUcs(v0))),
+                )
+                .var("NAVVCUBEORIENT"),
+                Setting::new(
                     crate::t!("Show the UCS icon (UCSICON)"),
                     switch(prefs.show_ucs_icon)
                         .on_toggle(|v0| Message::Panels(PanelsMsg::ShowUcsIconChanged(v0))),
@@ -2843,6 +2882,8 @@ pub enum OptionsMsg {
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),
     CommandDescriptionsChanged(bool),
+    /// Show or leave out one kind of match in the suggestion list, by its bit.
+    SuggestionKindToggled(u16),
     CommandLineFollowActiveTabChanged(bool),
     /// Set CURSORTYPE from Options.
     CursorTypeChanged(crate::ui::prefs::CursorType),
@@ -2871,6 +2912,10 @@ pub enum OptionsMsg {
     DeskSpaceBgChanged(String),
     /// Change Grid opacity percentage (5–100).
     GridOpacityChanged(u8),
+    /// Change the opacity percentage of the major grid lines (5–100).
+    GridMajorOpacityChanged(u8),
+    /// Change the opacity percentage of the grid axis lines (5–100).
+    GridAxisOpacityChanged(u8),
     /// Turn the AutoSnap Magnet on or off (the crosshairs lock onto a snap point).
     AutoSnapMagnetChanged(bool),
     /// Toggle "use Shift to add to selection"; this is the inverse of PICKADD.
@@ -2989,4 +3034,22 @@ pub enum OptionsMsg {
     ShowConstraintValuesChanged(bool),
     /// Switch the interface language and redraw localized views.
     LanguageChanged(crate::i18n::Language),
+}
+
+/// A checkbox for each kind of match the suggestion list can show.
+fn suggestion_kinds<'a>(hidden: u16) -> Element<'a, Message> {
+    use crate::ui::command_line::{SuggestionGroup, COMMANDS_BIT};
+    let commands = (COMMANDS_BIT, crate::tr!("cui", "manage-commands"));
+    let groups = SuggestionGroup::ALL.map(|group| (group.bit(), group.label().into_owned()));
+    iced::widget::Column::with_children(std::iter::once(commands).chain(groups).map(|(bit, label)| {
+        iced::widget::checkbox(hidden & bit == 0)
+            .label(label)
+            .size(15)
+            .text_size(12)
+            .style(crate::ui::style::panel_look::checkbox_style)
+            .on_toggle(move |_| Message::Options(OptionsMsg::SuggestionKindToggled(bit)))
+            .into()
+    }))
+    .spacing(4)
+    .into()
 }

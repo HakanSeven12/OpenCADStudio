@@ -446,6 +446,7 @@ fn a_block_arena_keeps_its_levels_while_a_view_draws_them() {
             thin: Some(Thin::Solid),
         }],
         consts,
+        None,
     )
     .expect("worth a level");
     let at = |frame: u64| Now {

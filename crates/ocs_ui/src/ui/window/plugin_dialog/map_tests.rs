@@ -87,3 +87,51 @@ fn a_map_asks_for_its_tiles_and_tells_where_it_was_clicked() {
     assert_eq!(action, "click");
     assert!((points[0][0] - TOWN[0]).abs() < 1e-3 && (points[0][1] - TOWN[1]).abs() < 1e-3, "{points:?}");
 }
+
+/// A dialog that replaces one with the same map has none of its pictures, so
+/// the map asks for them again, also when the first ones never arrived.
+#[test]
+fn a_map_in_a_dialog_that_replaces_another_asks_for_its_tiles() {
+    use iced_test::core::{renderer::Headless, shell, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+
+    let _guard = crate::ui::headless_ui_lock();
+    let settings = iced_test::core::renderer::Settings::default();
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(settings, Some("tiny-skia"))).unwrap();
+    let mut cache = Some(Cache::default());
+    let mut asked = |state: &PluginDialogState| -> Vec<MapTileId> {
+        let mut messages = Vec::new();
+        let size = iced::Size::new(700.0, 500.0);
+        let mut ui = UserInterface::build(state.view(), size, cache.take().unwrap(), &mut renderer);
+        let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now()));
+        let _ = ui.update(
+            &window::Headless,
+            &shell::Waker::noop(),
+            &[redraw],
+            iced::mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut messages,
+        );
+        cache = Some(ui.into_cache());
+        let tiles = messages.into_iter().filter_map(|message| match message {
+            Message::PluginDialog(PluginDialogMsg::ControlEvent(_, _, Some(DialogValue::MapTiles(tiles)))) => Some(tiles),
+            _ => None,
+        });
+        tiles.flatten().collect()
+    };
+    let opened = || {
+        let view = MapView { center: TOWN, zoom: 14.0 };
+        let map = DialogControl::Map { id: "map".into(), height: 300.0, view, area: Vec::new(), credit: String::new() };
+        PluginDialogState::new(DialogDef::new("Place").with_control(map))
+    };
+    let mut first = opened();
+    let tiles = asked(&first);
+    assert!(!tiles.is_empty());
+    assert_eq!(asked(&first), Vec::new(), "asked for once");
+    let pictures = tiles.iter().map(|id| MapTile { id: *id, picture: Vec::new() }).collect();
+    let update = DialogValue::Map(MapUpdate { tiles: pictures, ..MapUpdate::default() });
+    first.update_values(HashMap::from([("map".to_string(), update)]));
+    assert_eq!(asked(&first), Vec::new(), "it has them all");
+    assert_eq!(asked(&opened()), tiles, "the pictures went with the first dialog");
+    assert_eq!(asked(&opened()), tiles, "the pictures never arrived");
+}

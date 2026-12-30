@@ -300,6 +300,9 @@ impl TextCommand {
         text.vertical_alignment = self.vertical;
         text.alignment_point = if self.is_two_point() {
             let second = self.plane.to_local(self.second_point?);
+            // It runs from the first point to the second, whatever the
+            // rotation of the text before it.
+            text.rotation = (second.y - first.y).atan2(second.x - first.x);
             Some(Vector3::new(second.x, second.y, second.z))
         } else if matches!((self.horizontal, self.vertical), (HA::Left, VA::Baseline)) {
             None
@@ -558,8 +561,9 @@ impl CadCommand for TextCommand {
                 let Some(angle) = self.plane.angle(first, point) else {
                     return CmdResult::NeedPoint;
                 };
+                // Only a typed angle is the next text's: one slanted text drawn
+                // with the mouse left every later one slanted (#6266).
                 self.rotation = angle;
-                session().rotation = angle;
                 self.open_editor()
             }
             Step::SecondPoint => {
@@ -837,6 +841,27 @@ mod typed_unit_tests {
         crate::entities::common::set_unit_context(saved);
         assert!((command.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
         session().rotation = saved_rotation;
+    }
+
+    /// A text between two points is stored with their direction, not with the
+    /// rotation of the text written before it.
+    #[test]
+    fn a_fitted_text_is_stored_with_its_own_direction() {
+        let defaults = TextCreationDefaults {
+            style_name: "Standard".into(),
+            height: 2.5,
+            width_factor: 1.0,
+            oblique_angle: 0.0,
+        };
+        for horizontal in [HA::Fit, HA::Aligned] {
+            let mut command = TextCommand::with_defaults(defaults.clone(), Vec::new(), 1.0, 0);
+            command.horizontal = horizontal;
+            command.rotation = 0.7;
+            command.first_point = Some(DVec3::new(2.0, 3.0, 0.0));
+            command.second_point = Some(DVec3::new(2.0, 9.0, 0.0));
+            let text = command.make_entity().unwrap();
+            assert!((text.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        }
     }
 }
 

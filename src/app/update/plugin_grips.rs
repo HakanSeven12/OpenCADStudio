@@ -550,7 +550,11 @@ impl OpenCADStudio {
                 (None, _) => {}
             }
         }
-        let wires = crate::app::plugin_host::convert_preview_wires(response.preview.clone());
+        let (mut wires, entities, _hidden) =
+            crate::app::plugin_host::split_preview_wires(response.preview.clone());
+        if !entities.is_empty() {
+            wires.extend(self.tabs[tab].scene.wires_for_entities(&entities));
+        }
         self.tabs[tab].scene.set_preview_wires(wires);
         self.apply_plugin_grip_live_geometry(tab, &response.live_entities);
         self.tabs[tab].dirty = true;

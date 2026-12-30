@@ -1,6 +1,9 @@
 // Tests for linear_transform.
 use crate::entities::dimension::*;
-use document::entities::{Dimension, DimensionAligned, DimensionLinear};
+use document::entities::{
+    Dimension, DimensionAligned, DimensionAngular2Ln, DimensionAngular3Pt, DimensionDiameter,
+    DimensionLinear, DimensionRadius,
+};
 use document::types::Vector3;
 use document::{Document, Handle};
 use glam::DVec3;
@@ -238,4 +241,81 @@ fn an_aligned_dimension_off_world_z_draws_in_its_own_plane() {
     let mut d = DimensionAligned::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(6.0, 8.0, 0.0));
     d.definition_point = Vector3::new(2.0, 11.0, 0.0);
     assert_draws_turned_with_its_plane(Dimension::Aligned(d));
+}
+
+/// One of each kind that measures a curve or an angle.
+fn curved_kinds() -> Vec<(&'static str, Dimension)> {
+    let at = |x: f64, y: f64| Vector3::new(x, y, 0.0);
+    let mut lines = DimensionAngular2Ln::new(at(0.0, 0.0), at(10.0, 0.0), at(0.0, 10.0));
+    lines.first_point = at(2.0, 0.0);
+    lines.second_point = at(10.0, 0.0);
+    lines.angle_vertex = at(0.0, 2.0);
+    lines.definition_point = at(0.0, 10.0);
+    lines.dimension_arc = at(5.0, 5.0);
+    let mut points = DimensionAngular3Pt::new(at(0.0, 0.0), at(10.0, 0.0), at(0.0, 10.0));
+    points.definition_point = at(5.0, 5.0);
+    vec![
+        ("radius", Dimension::Radius(DimensionRadius::new(at(1.0, 2.0), at(4.0, 6.0)))),
+        ("diameter", Dimension::Diameter(DimensionDiameter::new(at(-3.0, -4.0), at(3.0, 4.0)))),
+        ("angle of two lines", Dimension::Angular2Ln(lines)),
+        ("angle of three points", Dimension::Angular3Pt(points)),
+    ]
+}
+
+fn turned_about_x(dim: &Dimension) -> Dimension {
+    let mut turned = dim.clone();
+    apply_transform(
+        &mut turned,
+        &EntityTransform::Rotate {
+            center: DVec3::ZERO,
+            axis: DVec3::X,
+            angle_rad: FRAC_PI_2,
+        },
+    );
+    turned
+}
+
+/// Radius, diameter and angular dimensions were still laid out in world XY:
+/// the text and arrowheads stood across the plane, and an angle lost its arc.
+#[test]
+fn curved_dimensions_off_world_z_draw_in_their_own_plane() {
+    for (kind, flat) in curved_kinds() {
+        println!("{kind}");
+        assert_draws_turned_with_its_plane(flat);
+    }
+}
+
+/// The text of every kind sits where it sits in the flat dimension.
+#[test]
+fn dimension_text_off_world_z_sits_in_the_plane() {
+    let document = Document::new();
+    let style = document::tables::DimStyle::standard();
+    let turn = glam::DQuat::from_axis_angle(DVec3::X, FRAC_PI_2);
+    let mut kinds = curved_kinds();
+    kinds.push(("linear", horizontal()));
+    let mut aligned = DimensionAligned::new(Vector3::ZERO, Vector3::new(6.0, 8.0, 0.0));
+    aligned.definition_point = Vector3::new(2.0, 11.0, 0.0);
+    kinds.push(("aligned", Dimension::Aligned(aligned)));
+    for (kind, flat) in kinds {
+        let at = |dim: &Dimension| {
+            let p = dimension_text_pos_f64(dim, Some(&style), 0.18, 1.0, Some(&document));
+            DVec3::new(p.x, p.y, p.z)
+        };
+        let (got, want) = (at(&turned_about_x(&flat)), turn * at(&flat));
+        assert!(got.abs_diff_eq(want, 1e-5), "{kind}: expected {want:?}, got {got:?}");
+    }
+}
+
+/// Dragging the text of a dimension takes its line along, up the plane too.
+#[test]
+fn the_dimension_line_follows_its_text_off_world_z() {
+    let turn = glam::DQuat::from_axis_angle(DVec3::X, FRAC_PI_2);
+    let mut flat = horizontal();
+    let (from, to) = (DVec3::new(5.0, 5.0, 0.0), DVec3::new(7.0, 8.0, 0.0));
+    let mut turned = turned_about_x(&flat);
+    keep_dimension_line_with_text(&mut flat, from, to);
+    keep_dimension_line_with_text(&mut turned, turn * from, turn * to);
+    assert_near(definition_point(&flat), DVec3::new(0.0, 8.0, 0.0), "flat");
+    assert_near(definition_point(&turned), DVec3::new(0.0, 0.0, 8.0), "turned");
+    assert_measures_ten(&turned);
 }

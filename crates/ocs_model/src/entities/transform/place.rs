@@ -6,22 +6,28 @@
 //!   where the drawing origin lands.
 //! - A hatch boundary stored as a polyline has bulges, which describe circular
 //!   arcs only. Under an uneven scale they become elliptical arcs.
-//! - A mirror turns an elliptical arc of a hatch boundary around, but the
-//!   library starts it from the wrong side.
+//! - An uneven scale moves the axes of an ellipse. The library keeps the old
+//!   ones for a hatch boundary, and starts a mirrored arc from the wrong side.
 //! - The library sizes the letters and the box of a text, not its columns.
 //! - A multileader without a plane, which hangs its text from its landing, got
 //!   one.
+//! - An underlay kept one scale for both directions, and was never flipped.
 //! - Text out of a mirrored reference is mirrored too, or readable in the same
 //!   place, as MIRRTEXT says.
 
-use document::entities::hatch::{BoundaryEdge, CircularArcEdge, LineEdge, PolylineEdge};
+use document::entities::hatch::{
+    BoundaryEdge, CircularArcEdge, EllipticArcEdge, LineEdge, PolylineEdge,
+};
 use document::entities::{Dimension, Hatch, Insert, MText};
 use document::types::{Matrix3, Transform, Vector2, Vector3};
 use document::{Document, EntityType};
 
+use super::letters::Letters;
 use super::{capture_text_orient, faces_up, make_readable};
 use crate::entities::mtext::carry_columns;
 use crate::entities::multileader::Stood;
+use crate::entities::polyline::{carrying_height, height_from_vertices, height_to_vertices};
+use crate::entities::underlay;
 
 /// Whether the text of `dim` is placed by its style, with no point stored.
 pub fn dimension_text_is_automatic(dim: &Dimension) -> bool {
@@ -34,8 +40,10 @@ pub fn place_entity(entity: &mut EntityType, transform: &Transform) {
     let automatic_text = match entity {
         EntityType::Dimension(dim) => dimension_text_is_automatic(dim),
         EntityType::Hatch(hatch) => {
-            prepare_boundaries(hatch, transform);
-            false
+            split_bulged_boundaries(hatch, transform);
+            let sides = elliptic_sides(hatch, transform);
+            document::Entity::apply_transform(&mut **hatch, transform);
+            return set_elliptic_sides(hatch, &sides);
         }
         EntityType::MText(text) => {
             let (height, columns) = (text.height, text.column_data.clone());
@@ -46,6 +54,12 @@ pub fn place_entity(entity: &mut EntityType, transform: &Transform) {
             let stood = Stood::of(leader);
             document::Entity::apply_transform(&mut **leader, transform);
             return stood.set_right_after(leader, transform);
+        }
+        EntityType::Underlay(underlay) => return underlay::place(underlay, transform),
+        EntityType::Polyline2D(polyline) => {
+            return carrying_height(polyline, |polyline| {
+                document::Entity::apply_transform(polyline, transform);
+            });
         }
         _ => false,
     };
@@ -65,11 +79,14 @@ pub fn explode_insert(
     mut entities: Vec<EntityType>,
 ) -> Vec<EntityType> {
     let transform = insert.get_transform();
+    let mut sides = Vec::new();
     for entity in &mut entities {
         let stored = document.get_entity(entity.common().handle);
         let automatic_text = match stored {
             Some(EntityType::Dimension(stored)) => dimension_text_is_automatic(stored),
-            _ => false,
+            Some(_) => false,
+            // Out of a nested block that was opened: its point is as stored.
+            None => matches!(&*entity, EntityType::Dimension(dim) if dimension_text_is_automatic(dim)),
         };
         match entity {
             // Not a number stays that through the transform, so the pieces
@@ -77,7 +94,10 @@ pub fn explode_insert(
             EntityType::Dimension(dim) if automatic_text => {
                 dim.base_mut().text_middle_point = Vector3::new(f64::NAN, f64::NAN, f64::NAN);
             }
-            EntityType::Hatch(hatch) => prepare_boundaries(hatch, &transform),
+            EntityType::Hatch(hatch) => {
+                split_bulged_boundaries(hatch, &transform);
+                sides.push(elliptic_sides(hatch, &transform));
+            }
             // The way to the base point of the block gave it a plane.
             EntityType::MultiLeader(leader) => {
                 if matches!(stored, Some(EntityType::MultiLeader(stored))
@@ -86,11 +106,13 @@ pub fn explode_insert(
                     leader.context.base_point = Vector3::ZERO;
                 }
             }
+            EntityType::Polyline2D(polyline) => height_to_vertices(polyline),
             _ => {}
         }
     }
     let mut pieces = insert.explode(&entities);
-    // Every copy of the block has its texts and leaders in the same order.
+    super::solids::rebuild_stretched(&entities, &mut pieces, &transform);
+    // Every copy of the block has its texts, leaders and hatches in the same order.
     let texts = entities.iter().filter_map(|entity| match entity {
         EntityType::MText(text) => Some((text.height, &text.column_data)),
         _ => None,
@@ -99,8 +121,23 @@ pub fn explode_insert(
         EntityType::MultiLeader(leader) => Some(Stood::of(leader)),
         _ => None,
     });
-    let (mut texts, mut leaders) = (texts.cycle(), leaders.cycle());
+    let pages = entities.iter().filter_map(|entity| match entity {
+        EntityType::Underlay(page) => {
+            let mut page = page.clone();
+            underlay::place(&mut page, &transform);
+            Some(page)
+        }
+        _ => None,
+    });
+    let (mut texts, mut leaders, mut pages) = (texts.cycle(), leaders.cycle(), pages.cycle());
+    let mut sides = sides.iter().cycle();
     let mirrored = is_mirror(&transform);
+    let letters: Vec<_> = entities
+        .iter()
+        .filter(|entity| matches!(entity, EntityType::Text(_) | EntityType::AttributeDefinition(_)))
+        .map(|entity| Letters::after(entity, &transform))
+        .collect();
+    let mut letters = letters.iter().cycle();
     let was: Vec<_> = entities
         .iter()
         .filter(|entity| mirrored && !document.header.mirror_text && text_normal(entity).is_some())
@@ -108,6 +145,11 @@ pub fn explode_insert(
         .collect();
     let mut was = was.iter().cycle();
     for piece in &mut pieces {
+        if matches!(piece, EntityType::Text(_) | EntityType::AttributeDefinition(_)) {
+            if let Some(Some(letters)) = letters.next() {
+                letters.set(piece);
+            }
+        }
         if let Some(normal) = text_normal(piece).filter(|_| mirrored) {
             match was.next() {
                 Some(Some(was)) if faces_up(&normal) => make_readable(piece, was, true),
@@ -117,6 +159,11 @@ pub fn explode_insert(
         match piece {
             EntityType::Dimension(dim) if dim.base().text_middle_point.x.is_nan() => {
                 dim.base_mut().text_middle_point = Vector3::ZERO;
+            }
+            EntityType::Hatch(hatch) => {
+                if let Some(sides) = sides.next() {
+                    set_elliptic_sides(hatch, sides);
+                }
             }
             EntityType::MText(text) => {
                 if let Some((height, columns)) = texts.next() {
@@ -128,6 +175,13 @@ pub fn explode_insert(
                     stood.set_right_after(leader, &transform);
                 }
             }
+            EntityType::Underlay(page) => {
+                if let Some(placed) = pages.next() {
+                    page.set_scale_xyz(placed.x_scale, placed.y_scale, placed.z_scale);
+                    (page.rotation, page.normal) = (placed.rotation, placed.normal);
+                }
+            }
+            EntityType::Polyline2D(polyline) => height_from_vertices(polyline),
             _ => {}
         }
     }
@@ -178,52 +232,70 @@ pub fn mirror_letters(rotation: &mut f64, flags: &mut i16, paragraph: Option<&mu
     }
 }
 
-/// Ready the boundary of `hatch` for the library's transform.
-fn prepare_boundaries(hatch: &mut Hatch, transform: &Transform) {
-    split_bulged_boundaries(hatch, transform);
-    turn_mirrored_arcs(hatch, transform);
-}
-
-/// The library negates the stored start angle of an arc that a mirror makes
-/// (or leaves) elliptical, although a clockwise edge already stores its angles
-/// mirrored. Negated here first, the angle comes out right.
-fn turn_mirrored_arcs(hatch: &mut Hatch, transform: &Transform) {
+/// The arcs in the boundary of `hatch` as `transform` places them, one entry for each
+/// edge, except that their centres are not moved. The two axes of an ellipse go to
+/// two directions that still describe the ellipse but are seldom its axes, and the
+/// parameter starts from the new ones.
+fn elliptic_sides(hatch: &Hatch, transform: &Transform) -> Vec<Option<EllipticArcEdge>> {
     let plane = Matrix3::arbitrary_axis(hatch.normal);
     let to_new = Matrix3::arbitrary_axis(transform.apply_rotation(hatch.normal).normalize())
         .transpose();
-    let moved = |v: Vector2| {
-        let v = to_new * transform.apply_rotation(plane * Vector3::new(v.x, v.y, 0.0));
+    let moved = |x: f64, y: f64| {
+        let v = to_new * transform.apply_rotation(plane * Vector3::new(x, y, 0.0));
         Vector2::new(v.x, v.y)
     };
-    let (x, y) = (moved(Vector2::new(1.0, 0.0)), moved(Vector2::new(0.0, 1.0)));
-    if x.x * y.y - x.y * y.x >= 0.0 {
-        return;
-    }
-    let (lx, ly) = (x.x.hypot(x.y), y.x.hypot(y.y));
-    let round = (lx - ly).abs() < 1e-10 && (x.x * y.x + x.y * y.y).abs() < 1e-10;
-    for edge in hatch.paths.iter_mut().flat_map(|path| &mut path.edges) {
-        let (start, end, turned) = match edge {
-            BoundaryEdge::CircularArc(arc) if !round => {
-                (&mut arc.start_angle, &mut arc.end_angle, 0.0)
-            }
+    let side = |edge: &BoundaryEdge| {
+        let (mut side, major, ratio) = match edge {
             BoundaryEdge::EllipticArc(arc) => {
-                let major = arc.major_axis_endpoint;
-                let minor = Vector2::new(
-                    -major.y * arc.minor_axis_ratio,
-                    major.x * arc.minor_axis_ratio,
-                );
-                let (major, minor) = (moved(major), moved(minor));
-                // The axes change places: the library takes the minor one on
-                // the other side.
-                let swapped = minor.x.hypot(minor.y) > major.x.hypot(major.y) + 1e-12;
-                let turned = if swapped { std::f64::consts::PI } else { 0.0 };
-                (&mut arc.start_angle, &mut arc.end_angle, turned)
+                (arc.clone(), arc.major_axis_endpoint, arc.minor_axis_ratio)
             }
-            _ => continue,
+            BoundaryEdge::CircularArc(arc) => {
+                let major = Vector2::new(arc.radius, 0.0);
+                let side = EllipticArcEdge {
+                    center: arc.center,
+                    major_axis_endpoint: major,
+                    minor_axis_ratio: 1.0,
+                    start_angle: arc.start_angle,
+                    end_angle: arc.end_angle,
+                    counter_clockwise: arc.counter_clockwise,
+                };
+                (side, major, 1.0)
+            }
+            _ => return None,
         };
-        let sweep = *end - *start;
-        *start = turned - *start;
-        *end = *start + sweep;
+        let (p, q) = (moved(major.x, major.y), moved(-major.y * ratio, major.x * ratio));
+        let turn = 0.5
+            * (2.0 * (p.x * q.x + p.y * q.y))
+                .atan2(p.x * p.x + p.y * p.y - q.x * q.x - q.y * q.y);
+        let (sin, cos) = turn.sin_cos();
+        let long = Vector2::new(p.x * cos + q.x * sin, p.y * cos + q.y * sin);
+        let short = Vector2::new(q.x * cos - p.x * sin, q.y * cos - p.y * sin);
+        let length = long.x.hypot(long.y);
+        if length <= 0.0 || !length.is_finite() {
+            return None;
+        }
+        side.major_axis_endpoint = long;
+        side.minor_axis_ratio = short.x.hypot(short.y) / length;
+        // A clockwise edge stores its angles mirrored. A mirror turns the parameter
+        // and that direction around, which leaves the stored angle as it is.
+        let turn = if side.counter_clockwise { turn } else { -turn };
+        let sweep = side.end_angle - side.start_angle;
+        side.start_angle = (side.start_angle - turn).rem_euclid(std::f64::consts::TAU);
+        side.end_angle = side.start_angle + sweep;
+        side.counter_clockwise ^= p.x * q.y - p.y * q.x < 0.0;
+        Some(side)
+    };
+    hatch.paths.iter().flat_map(|path| &path.edges).map(side).collect()
+}
+
+/// Give the elliptical arcs of `hatch`, moved by the library, the axes and angles in
+/// `sides`. An arc that stayed round is right as it is.
+fn set_elliptic_sides(hatch: &mut Hatch, sides: &[Option<EllipticArcEdge>]) {
+    let edges = hatch.paths.iter_mut().flat_map(|path| &mut path.edges);
+    for (edge, side) in edges.zip(sides) {
+        if let (BoundaryEdge::EllipticArc(edge), Some(side)) = (edge, side) {
+            *edge = EllipticArcEdge { center: edge.center, ..side.clone() };
+        }
     }
 }
 
@@ -436,7 +508,6 @@ mod tests {
     /// scale: the ends and the middle land where the points themselves do.
     #[test]
     fn a_mirrored_elliptic_side_keeps_its_ends() {
-        use document::entities::hatch::EllipticArcEdge;
         for (sx, sy) in [(-1.0, 1.0), (1.0, -1.0), (-0.2, 1.0), (1.0, -5.0)] {
             for counter_clockwise in [true, false] {
                 let edge = BoundaryEdge::EllipticArc(EllipticArcEdge {
@@ -464,6 +535,80 @@ mod tests {
                         "{sx} {sy} {counter_clockwise}: {got:?}, want {want:?}"
                     );
                 }
+            }
+        }
+    }
+
+    /// The same for an ellipse at an angle to the scale, whose axes do not stay square,
+    /// and for a circle that the way there skews. Placed on its own and out of a block
+    /// repeated along a row.
+    #[test]
+    fn an_uneven_scale_finds_the_new_axes_of_an_elliptic_side() {
+        let slanted = |counter_clockwise| {
+            BoundaryEdge::EllipticArc(EllipticArcEdge {
+                center: Vector2::new(5.0, 5.0),
+                major_axis_endpoint: Vector2::new(6.0, 2.0),
+                minor_axis_ratio: 0.5,
+                start_angle: 0.4,
+                end_angle: 2.4,
+                counter_clockwise,
+            })
+        };
+        let hatch_of = |edge: BoundaryEdge| {
+            let mut path = BoundaryPath::external();
+            path.add_edge(edge);
+            let mut hatch = Hatch::new();
+            hatch.paths = vec![path];
+            EntityType::Hatch(Box::new(hatch))
+        };
+        let check = |placed: &EntityType, want: [Vector3; 3], case: &str| {
+            let EntityType::Hatch(hatch) = placed else {
+                unreachable!()
+            };
+            for (got, want) in ends(&hatch.paths[0].edges[0]).iter().zip(want) {
+                assert!(
+                    (got.x - want.x).hypot(got.y - want.y) < 1e-9,
+                    "{case}: {got:?}, want {want:?}"
+                );
+            }
+        };
+        for (sx, sy) in [(2.0, 1.0), (-2.0, 1.0), (1.0, 3.0), (0.25, -1.0)] {
+            for counter_clockwise in [true, false] {
+                let case = format!("{sx} {sy} {counter_clockwise}");
+                let edge = slanted(counter_clockwise);
+                let on = |t: &Transform| ends(&edge).map(|p| t.apply(Vector3::new(p.x, p.y, 0.0)));
+                let scale = Transform::from_scaling(Vector3::new(sx, sy, 1.0));
+                let mut placed = hatch_of(edge.clone());
+                place_entity(&mut placed, &scale);
+                check(&placed, on(&scale), &case);
+
+                let mut insert = Insert::new("FILL", Vector3::new(1.0, 2.0, 0.0));
+                insert.set_x_scale(sx);
+                insert.set_y_scale(sy);
+                insert.column_count = 2;
+                insert.column_spacing = 50.0;
+                let pieces = explode_insert(&Document::new(), &insert, vec![hatch_of(edge.clone())]);
+                assert_eq!(pieces.len(), 2);
+                for (piece, along) in pieces.iter().zip([0.0, 50.0]) {
+                    let step = Transform::from_translation(Vector3::new(along, 0.0, 0.0));
+                    check(piece, on(&insert.get_transform().then(&step)), &case);
+                }
+
+                let round = BoundaryEdge::CircularArc(CircularArcEdge {
+                    center: Vector2::new(5.0, 5.0),
+                    radius: 4.0,
+                    start_angle: 0.4,
+                    end_angle: 2.4,
+                    counter_clockwise,
+                });
+                let skew = Transform::from_rotation(Vector3::UNIT_Z, 0.5).then(&scale);
+                let want = [0.4, 1.4, 2.4].map(|a: f64| {
+                    let a = if counter_clockwise { a } else { -a };
+                    skew.apply(Vector3::new(5.0 + 4.0 * a.cos(), 5.0 + 4.0 * a.sin(), 0.0))
+                });
+                let mut placed = hatch_of(round);
+                place_entity(&mut placed, &skew);
+                check(&placed, want, &case);
             }
         }
     }
@@ -581,6 +726,42 @@ mod tests {
         }
     }
 
+    /// A line of text out of a stretched block takes the height, the width factor
+    /// and the slant it is shown with.
+    #[test]
+    fn text_of_a_stretched_block_keeps_the_letters_it_shows() {
+        use document::entities::Text;
+        let mut document = Document::new();
+        document.header.mirror_text = true;
+        let mut level = Text::with_value("Lamp F", Vector3::new(3.0, 2.0, 0.0));
+        (level.height, level.width_factor) = (2.5, 0.8);
+        let mut turned = level.clone();
+        (turned.rotation, turned.oblique_angle) = (0.4, 0.2);
+        let mut backward = turned.clone();
+        backward.generation_flags = 2;
+        let texts = [level, turned, backward].map(|text| EntityType::Text(Box::new(text)));
+        for (sx, sy, turn) in [(1.0, 2.0, 0.0), (3.0, 1.0, 0.5), (-2.0, 3.0, 0.5), (2.0, -1.0, 0.0)] {
+            let mut insert = Insert::new("LAMP", Vector3::new(20.0, 5.0, 0.0));
+            insert.set_x_scale(sx);
+            insert.set_y_scale(sy);
+            insert.rotation = turn;
+            let transform = insert.get_transform();
+            let pieces = explode_insert(&document, &insert, texts.to_vec());
+            assert_eq!(pieces.len(), texts.len());
+            for (at, (piece, text)) in pieces.iter().zip(&texts).enumerate() {
+                let want: Vec<_> =
+                    letters(text, &document).into_iter().map(|p| transform.apply(p)).collect();
+                assert_close(&letters(piece, &document), &want, &format!("{sx} {sy} {turn} text {at}"));
+            }
+            if (sx, sy, turn) == (1.0, 2.0, 0.0) {
+                let EntityType::Text(level) = &pieces[0] else {
+                    panic!("{pieces:?}");
+                };
+                assert!((level.height - 5.0).abs() < 1e-9 && (level.width_factor - 0.4).abs() < 1e-9);
+            }
+        }
+    }
+
     /// The left, bottom, right and top of the letters of a text, along it.
     fn box_along(entity: &EntityType, document: &Document, angle: f64) -> [f64; 4] {
         let (sin, cos) = angle.sin_cos();
@@ -652,6 +833,59 @@ mod tests {
                     for (got, want) in got.iter().zip(want) {
                         assert!((got - want).abs() < 0.02 * height, "{what}: {got}, want {want}");
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_heavy_polyline_out_of_a_raised_block_keeps_its_height() {
+        use document::entities::{Polyline2D, Vertex2D};
+        let mut polyline = Polyline2D::new();
+        polyline.elevation = 3.0;
+        for (x, y) in [(0.0, 0.0), (10.0, 0.0), (10.0, 6.0)] {
+            polyline.vertices.push(Vertex2D::new(Vector3::new(x, y, 0.0)));
+        }
+        let entity = EntityType::Polyline2D(Box::new(polyline));
+        let mut insert = Insert::new("B", Vector3::new(20.0, 10.0, 4.0));
+        insert.set_z_scale(2.0);
+        let pieces = explode_insert(&Document::new(), &insert, vec![entity.clone()]);
+        let mut placed = entity;
+        place_entity(&mut placed, &insert.get_transform());
+        for piece in pieces.iter().chain([&placed]) {
+            match piece {
+                EntityType::Polyline2D(polyline) => assert_eq!(polyline.elevation, 10.0),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_in_a_mirrored_uneven_block_is_placed_and_exploded_as_shown() {
+        let mut page = document::entities::Underlay::pdf();
+        page.insertion_point = Vector3::new(1.0, 2.0, 0.0);
+        (page.x_scale, page.y_scale) = (2.0, 2.0);
+        let entity = EntityType::Underlay(Box::new(page.clone()));
+        let mut insert = Insert::new("B", Vector3::new(20.0, 10.0, 0.0));
+        insert.set_x_scale(-2.0);
+        insert.set_y_scale(3.0);
+        // A flip, and the page turned over: both show it from behind.
+        for z_scale in [1.0, -1.0] {
+            insert.set_z_scale(z_scale);
+            let transform = insert.get_transform();
+            let mut placed = entity.clone();
+            place_entity(&mut placed, &transform);
+            let pieces = explode_insert(&Document::new(), &insert, vec![entity.clone()]);
+            assert_eq!(pieces.len(), 1);
+            for piece in pieces.iter().chain([&placed]) {
+                let EntityType::Underlay(piece) = piece else {
+                    panic!("{piece:?}");
+                };
+                for corner in [[0.0, 0.0], [8.0, 0.0], [5.0, 6.0]] {
+                    let [x, y, z] = underlay::local_to_world(&page, corner);
+                    let shown = transform.apply(Vector3::new(x, y, z));
+                    let [x, y, z] = underlay::local_to_world(piece, corner);
+                    assert!((Vector3::new(x, y, z) - shown).length() < 1e-9, "{piece:?}");
                 }
             }
         }

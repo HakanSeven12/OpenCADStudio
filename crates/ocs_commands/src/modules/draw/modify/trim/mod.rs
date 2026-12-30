@@ -18,7 +18,7 @@ use crate::modules::draw::fence::{crossing_box_preview, FencePick};
 
 use document::entities::{
     Arc as ArcEnt, Circle as CircleEnt, Ellipse as EllipseEnt, Line as LineEnt, LwPolyline,
-    LwVertex, Ray as RayEnt, Spline as SplineEnt, XLine as XLineEnt,
+    LwVertex, Polyline3D, Ray as RayEnt, Spline as SplineEnt, Vertex3DPolyline, XLine as XLineEnt,
 };
 use document::types::Vector3;
 use document::{EntityType, Handle};
@@ -31,12 +31,13 @@ use ocs_geom::geom2d::{
 };
 
 use crate::entities::curve::{
-    entity_curve_xy, entity_with_lwpolyline_world_xy, entity_with_lwpolyline_world_xy_owned,
+    entity_curve_xy, entity_with_lwpolyline_world_xy_owned, light_polyline, lwpolyline_world_xy,
 };
 
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::draw::modify::spline_ops::{
-    spline_cut, spline_nearest_t, spline_range, spline_to_nurbs, t_to_rel,
+    is_closed_spline, joined_splines, spline_cut, spline_nearest_t, spline_range, spline_to_nurbs,
+    t_to_rel,
 };
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;
@@ -66,6 +67,19 @@ pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
 // ══════════════════════════════════════════════════════════════════════════
 // Geometry helpers
 // ══════════════════════════════════════════════════════════════════════════
+
+/// An object of the drawing the way the cuts are solved on it: polylines in
+/// world XY, and a heavy 2D polyline as the light one it draws.
+fn trim_target(entity: EntityType) -> EntityType {
+    let light = match &entity {
+        EntityType::Polyline2D(heavy) => lwpolyline_world_xy(&light_polyline(heavy)),
+        _ => None,
+    };
+    match light {
+        Some(light) => EntityType::LwPolyline(light),
+        None => entity_with_lwpolyline_world_xy_owned(entity),
+    }
+}
 
 // ── Boundary geometry ─────────────────────────────────────────────────────
 

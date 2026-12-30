@@ -77,6 +77,13 @@ fn normalize_core(raw: &str, fold_case: bool) -> String {
     format!("{prefix}{joined}")
 }
 
+/// Whether a stored reference path needs no host folder to be found.
+pub fn is_full_path(saved: &str) -> bool {
+    let path = normalize_lexical(saved);
+    let bytes = path.as_bytes();
+    path.starts_with('/') || matches!(bytes, [drive, b':', ..] if drive.is_ascii_alphabetic())
+}
+
 /// Lexical path normalization for reference identity. Never touches the
 /// filesystem (canonicalize fails on missing files; NotFound is common).
 /// Backslash→slash, `.`/`..` component cleanup, case-fold on Windows.

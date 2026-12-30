@@ -21,9 +21,8 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.7.0"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=b896927cb45836517d05d1835247b0553ceaf4b2#b896927cb45836517d05d1835247b0553ceaf4b2"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=be2a0cb64880f9ecf627541f7d4478d245ac23b8#be2a0cb64880f9ecf627541f7d4478d245ac23b8"
 dependencies = [
- "anyhow",
  "bitflags 2.13.2",
  "byteorder",
  "encoding_rs",
@@ -33,7 +32,6 @@ dependencies = [
  "itoa",
  "memchr",
  "memmap2",
- "nom 7.1.3",
  "oem_cp",
  "once_cell",
  "rayon",
@@ -132,12 +130,6 @@ checksum = "ae221649c9976a6f6c56ae1facf410f3ddb33cc661c4b7b61020a912d4237fbc"
 dependencies = [
  "libc",
 ]
-
-[[package]]
-name = "anyhow"
-version = "1.0.105"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "arboard"
@@ -2313,12 +2305,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "minimal-lexical"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
-
-[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2423,16 +2409,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
-]
-
-[[package]]
-name = "nom"
-version = "7.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a"
-dependencies = [
- "memchr",
- "minimal-lexical",
 ]
 
 [[package]]
@@ -2917,7 +2893,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=979ca8a1c08348b97ca4ac7e8b628189ee21562a#979ca8a1c08348b97ca4ac7e8b628189ee21562a"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=38605a4656ba5cbc5f754ec2f385f9a856a0fa26#38605a4656ba5cbc5f754ec2f385f9a856a0fa26"
 dependencies = [
  "acadrust",
  "serde",
@@ -4310,7 +4286,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8765b90061cba6c22b5831f675da109ae5561588290f9fa2317adab2714d5a6"
 dependencies = [
  "memchr",
- "nom 8.0.0",
+ "nom",
  "petgraph",
 ]
 

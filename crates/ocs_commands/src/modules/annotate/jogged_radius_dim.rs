@@ -36,6 +36,8 @@ pub struct JoggedRadiusDimensionCommand {
     text: DimensionText,
     picked_entity: Option<EntityType>,
     source_handle: Option<Handle>,
+    /// The working plane: the dimension is read from its side.
+    plane: WorkingPlane,
 }
 
 impl JoggedRadiusDimensionCommand {
@@ -46,6 +48,7 @@ impl JoggedRadiusDimensionCommand {
             text: DimensionText::default(),
             picked_entity: None,
             source_handle: None,
+            plane: WorkingPlane::default(),
         }
     }
 
@@ -70,7 +73,7 @@ impl JoggedRadiusDimensionCommand {
         text_world: DVec3,
         jog_world: DVec3,
     ) -> CmdResult {
-        let plane = source_plane(source);
+        let plane = source_plane(source.facing(self.plane.z.to_array()));
         let center = plane.to_local(dvec(source.center_world()));
         let chord = plane.to_local(chord_world);
         // The picked points belong to the curve's plane, whatever height the
@@ -128,7 +131,9 @@ impl JoggedRadiusDimensionCommand {
 }
 
 impl CadCommand for JoggedRadiusDimensionCommand {
-    fn set_working_plane(&mut self, _plane: WorkingPlane) {}
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        self.plane = plane;
+    }
 
     fn name(&self) -> &'static str {
         "DIMJOGGED"
@@ -289,7 +294,7 @@ impl CadCommand for JoggedRadiusDimensionCommand {
                 chord,
                 ..
             } => {
-                let plane = source_plane(source);
+                let plane = source_plane(source.facing(self.plane.z.to_array()));
                 let chord_local = plane.to_local(chord);
                 let override_local = plane.to_local(override_center);
                 let jog_local = project_jog(override_local, chord_local, plane.to_local(point));

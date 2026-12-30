@@ -1455,6 +1455,7 @@ impl Scene {
         }
 
         let local = EntityTransform::Affine(options.world_to_block);
+        let mut taken = rustc_hash::FxHashMap::default();
         for (old_handle, mut entity) in source_entities {
             crate::entities::dispatch::apply_transform(&mut entity, &local);
             entity = crate::scene::explode::normalize_entity_for_block(entity);
@@ -1474,9 +1475,19 @@ impl Scene {
             // An image draws from its cached model, not the entity (#2149).
             self.reseed_derived_caches(handle);
             member_changes.push((handle, ChangeKind::Added));
-            if options.mode != BlockObjectMode::Retain {
-                self.erase_entities(&[old_handle]);
-            }
+            taken.insert(old_handle, handle);
+        }
+        // The members go with one another before the originals go: a leader still
+        // pointing at the original of its text would be erased with it.
+        let document = &mut self.session.document;
+        ocs_session::copy_fixups::remap_leader_annotations(document, &taken);
+        crate::scene::modify::remap_copied_reactors(document, &taken);
+        self.copy_hatch_associations(&taken);
+        if options.mode != BlockObjectMode::Retain {
+            // Only what the block took: a text left out of it stays when its
+            // leader went in.
+            let originals: Vec<Handle> = taken.into_keys().collect();
+            self.erase_entities_exact(&originals);
         }
 
         self.close_block_definition(name, br_handle, stale_end)?;
@@ -3037,13 +3048,21 @@ impl Scene {
                     return;
                 };
                 let (world_origin, mut boundary) = Self::wipeout_boundary_2d(&wipeout);
-                for clip in &context.clips {
-                    boundary = pick::xclip::clip_hatch_boundary(&boundary, world_origin, clip);
+                // One that does not lie level is cut in its own plane: from above it may have
+                // no area.
+                let [x_axis, y_axis] =
+                    [fill_plane.0.x_axis, fill_plane.0.y_axis].map(glam::DVec3::from);
+                let level = x_axis.cross(y_axis).normalize_or_zero().z.abs() > 1.0 - 1e-9;
+                let from_above = if level { context.clips.as_slice() } else { &[] };
+                for clip in from_above {
+                    let clip = clip.holding(pick::xclip::fill_points(&boundary, world_origin, None));
+                    let outline = clip.outline();
+                    boundary = pick::xclip::clip_hatch_boundary(&boundary, world_origin, outline);
                 }
                 if boundary.len() < 3 {
                     return;
                 }
-                if !context.clips.is_empty() {
+                if !from_above.is_empty() {
                     let Some(local) =
                         Self::wipeout_boundary_at_xy(fill_plane.0, world_origin, &boundary)
                     else {
@@ -3051,7 +3070,8 @@ impl Scene {
                     };
                     fill_plane.1 = local;
                 }
-                for clip in &context.turned_clips {
+                let in_plane = &context.clips[from_above.len()..];
+                for clip in in_plane.iter().chain(&context.turned_clips) {
                     fill_plane.1 = clip.cut_in_plane(&fill_plane.0, &fill_plane.1);
                     boundary =
                         pick::xclip::outline_from_above(&fill_plane.0, world_origin, &fill_plane.1);
@@ -3075,7 +3095,9 @@ impl Scene {
                         matrix[2][1].to_bits(),
                         matrix[2][2].to_bits(),
                     ];
-                    let upright = fill_plane.1.iter().filter(|_| !context.turned_clips.is_empty());
+                    let upright = fill_plane.1.iter().filter(|_| {
+                        !in_plane.is_empty() || !context.turned_clips.is_empty()
+                    });
                     let key = (
                         source.common.handle.value(),
                         linear,

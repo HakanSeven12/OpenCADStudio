@@ -774,8 +774,13 @@ impl OpenCADStudio {
             name.to_string(),
             document::types::Vector3::ZERO,
         )));
-        let deps = crate::app::ClipboardDeps::capture(source, std::slice::from_ref(&probe));
+        let mut deps = crate::app::ClipboardDeps::capture(source, std::slice::from_ref(&probe));
         let i = self.active_tab;
+        ocs_session::clipboard::anonymous::free_names(
+            &self.tabs[i].scene.session.document,
+            &mut deps,
+            &mut [],
+        );
         self.push_undo_snapshot(i, "INSERT");
         self.merge_dependencies(i, &deps);
         let apps =
@@ -810,12 +815,14 @@ impl OpenCADStudio {
         };
         let document = &mut self.tabs[i].scene.session.document;
         let records = block_record_map(document, &deps.blocks);
-        for def in created {
+        for def in &created {
             import_block_def_graph(document, def, &records);
         }
         if let Some(def) = redefined {
             import_block_def_fields(document, def, &records);
         }
+        let named = created.iter().map(|def| (def.source, def.name.as_str()));
+        self.adopt_visibility_parameters(i, source, named);
         self.tabs[i].scene.populate_meshes_from_document();
         self.tabs[i].dirty = true;
         Ok(())
@@ -1302,6 +1309,7 @@ impl OpenCADStudio {
             unnamed,
             units,
             search_path,
+            drawing: self.tabs[self.active_tab].current_path.clone(),
             insertion_points,
         }
     }

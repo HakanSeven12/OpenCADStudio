@@ -251,6 +251,7 @@ impl AppHost<'_> {
                             document::types::Vector3::new(location.x, location.y, location.z),
                         )
                         .map(|source| {
+                            let source = source.facing(DVec3::Z.to_array());
                             if spec.name == "Radius Dimension" {
                                 crate::modules::annotate::radius_dim::radial_dimension_entity(
                                     source, location, None, None,

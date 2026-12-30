@@ -6,6 +6,8 @@
 //   collinear straight run → single Line
 //   planar chain           → LwPolyline (arcs carried as bulges)
 //   chain with varying Z   → Polyline3D (straight segments only)
+//   chain with a 3D polyline → Polyline3D (straight segments only)
+//   arcs of one ellipse    → one elliptical arc, or the whole ellipse
 //
 // Workflow: select objects then press Enter to join.
 
@@ -13,6 +15,7 @@ use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 use glam::DVec3;
 
+use super::corner_plane::{laid_flat, side_plane};
 use crate::command::{CadCommand, CmdResult};
 use crate::t;
 use crate::command::result::DocumentEdit;
@@ -51,16 +54,57 @@ impl JoinCommand {
         self
     }
     fn has_arc_source(&self) -> bool {
-        matches!(&self.source, Some((_, EntityType::Arc(_))))
+        matches!(&self.source, Some((_, EntityType::Arc(_) | EntityType::Ellipse(_))))
     }
+}
+
+/// Whether an ellipse runs all the way round.
+fn is_whole(ellipse: &document::entities::Ellipse) -> bool {
+    let span = (ellipse.end_parameter - ellipse.start_parameter).abs();
+    span < 1e-12 || span >= std::f64::consts::TAU - 1e-6
+}
+
+/// The span of two arcs of one ellipse joined, in the parameters of the
+/// first. The second may measure from the other end of the major axis.
+fn joined_ellipse_span(
+    source: &document::entities::Ellipse,
+    other: &document::entities::Ellipse,
+) -> Option<[f64; 2]> {
+    if is_whole(source) || is_whole(other) {
+        return None;
+    }
+    let vector = |v: &Vector3| DVec3::new(v.x, v.y, v.z);
+    let (major, other_major) = (vector(&source.major_axis), vector(&other.major_axis));
+    let radius = major.length();
+    let turn = if major.dot(other_major) < 0.0 {
+        std::f64::consts::PI
+    } else {
+        0.0
+    };
+    let same_axis = major.distance(if turn > 0.0 { -other_major } else { other_major });
+    let minor_gap = (source.minor_axis_ratio - other.minor_axis_ratio).abs() * radius;
+    if same_axis > JOIN_EPS || minor_gap > JOIN_EPS {
+        return None;
+    }
+    let data = |e: &document::entities::Ellipse, turn: f64| {
+        (
+            [e.center.x, e.center.y, e.center.z],
+            [e.normal.x, e.normal.y, e.normal.z],
+            radius,
+            [e.start_parameter + turn, e.end_parameter + turn],
+        )
+    };
+    ocs_geom::space::source_join::join_cocircular_arcs(data(source, 0.0), data(other, turn), JOIN_EPS)
 }
 
 /// An object JOIN can start from.
 fn joinable_source(entity: &EntityType) -> bool {
     match entity {
         EntityType::Line(_) | EntityType::Arc(_) => true,
+        EntityType::Ellipse(e) => !is_whole(e),
         EntityType::LwPolyline(p) => !p.is_closed,
         EntityType::Polyline2D(p) => !p.is_closed(),
+        EntityType::Polyline3D(p) => !p.is_closed() && !p.flags.spline_fit,
         EntityType::Spline(p) => !p.flags.closed && !p.flags.periodic,
         _ => false,
     }
@@ -80,13 +124,13 @@ impl CadCommand for JoinCommand {
                 t!("JOIN  Select source object or multiple objects to join at once:").into_owned()
             }
             None => t!("JOIN  Select objects to join:").into_owned(),
-            Some(EntityType::Arc(_)) => t!("JOIN  Select arcs to join to source or [cLose]:").into_owned(),
+            Some(EntityType::Arc(_) | EntityType::Ellipse(_)) => t!("JOIN  Select arcs to join to source or [cLose]:").into_owned(),
             Some(EntityType::Line(_)) => t!("JOIN  Select lines to join to source:").into_owned(),
             Some(_) => t!("JOIN  Select objects to join to source:").into_owned(),
         }
     }
     fn options(&self) -> Vec<crate::command::CmdOption> {
-        if matches!(&self.source, Some((_, EntityType::Arc(_)))) {
+        if matches!(&self.source, Some((_, EntityType::Arc(_) | EntityType::Ellipse(_)))) {
             vec![crate::command::CmdOption::new("Close", "L")]
         } else {
             Vec::new()
@@ -110,6 +154,16 @@ impl CadCommand for JoinCommand {
                 circle.thickness = arc.thickness;
                 return Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
                     vec![(*handle, vec![EntityType::Circle(circle)])],
+                    Vec::new(),
+                )));
+            }
+            if let Some((handle, EntityType::Ellipse(arc))) = &self.source {
+                let mut ellipse = arc.clone();
+                ellipse.common.handle = Handle::NULL;
+                ellipse.start_parameter = 0.0;
+                ellipse.end_parameter = std::f64::consts::TAU;
+                return Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
+                    vec![(*handle, vec![EntityType::Ellipse(ellipse)])],
                     Vec::new(),
                 )));
             }
@@ -294,6 +348,19 @@ pub fn join_to_source(
                             }
                         })
                 }
+                (EntityType::Ellipse(a), EntityType::Ellipse(b)) => {
+                    joined_ellipse_span(a, b).map(|span| {
+                        let mut arc = a.clone();
+                        if span[1] >= span[0] + std::f64::consts::TAU {
+                            arc.start_parameter = 0.0;
+                            arc.end_parameter = std::f64::consts::TAU;
+                        } else {
+                            arc.start_parameter = span[0];
+                            arc.end_parameter = span[1].rem_euclid(std::f64::consts::TAU);
+                        }
+                        EntityType::Ellipse(arc)
+                    })
+                }
                 (EntityType::Spline(source), candidate) => {
                     let curve = |s: &document::entities::Spline| {
                         if s.flags.closed || s.flags.periodic {
@@ -369,7 +436,17 @@ pub fn join_to_source(
                         Some(EntityType::Spline(spline))
                     })
                 }
-                (EntityType::LwPolyline(_) | EntityType::Polyline2D(_), _) => {
+                // Joining a 3D polyline would turn the source into one.
+                (
+                    EntityType::LwPolyline(_) | EntityType::Polyline2D(_),
+                    EntityType::Polyline3D(_),
+                ) => None,
+                (
+                    EntityType::LwPolyline(_)
+                    | EntityType::Polyline2D(_)
+                    | EntityType::Polyline3D(_),
+                    _,
+                ) => {
                     join_entities(&[(result.common().handle, &result), (*handle, *candidate)])
                         .and_then(|(_, mut entities)| {
                             let entity = entities.pop()?;
@@ -425,6 +502,9 @@ fn v3(p: DVec3) -> Vector3 {
 }
 
 fn extrusion(entity: &EntityType) -> Option<(f64, DVec3)> {
+    if matches!(entity, EntityType::Polyline3D(_)) {
+        return Some((0.0, DVec3::Z));
+    }
     let mut thickness = crate::scene::view::dispatch::entity_thickness(entity)?;
     let normal = match entity {
         EntityType::Arc(entity) => &entity.normal,
@@ -457,19 +537,25 @@ fn segs_of(e: &EntityType) -> Option<Vec<Seg>> {
             widths: None,
         }]),
         EntityType::Arc(arc) => {
-            // The bulge below assumes the arc lies in a +Z plane; a tilted
-            // or flipped normal would invert the CCW sweep, so reject it.
-            if arc.normal.x.abs() > 1e-6 || arc.normal.y.abs() > 1e-6 || arc.normal.z <= 0.0 {
+            // On a side plane it has no bulge; `join_on_side_planes` lays it flat.
+            if arc.normal.x.abs() > 1e-6 || arc.normal.y.abs() > 1e-6 || arc.normal.z == 0.0 {
                 return None;
             }
-            let (cx, cy, cz) = (arc.center.x, arc.center.y, arc.center.z);
+            // Facing down, X runs the other way and so does the sweep.
+            let side = arc.normal.z.signum();
             let r = arc.radius;
-            let (sa, ea) = (arc.start_angle, arc.end_angle);
-            let swept = (ea - sa).rem_euclid(std::f64::consts::TAU);
+            let at = |angle: f64| {
+                DVec3::new(
+                    side * (arc.center.x + r * angle.cos()),
+                    arc.center.y + r * angle.sin(),
+                    side * arc.center.z,
+                )
+            };
+            let swept = (arc.end_angle - arc.start_angle).rem_euclid(std::f64::consts::TAU);
             Some(vec![Seg {
-                a: DVec3::new(cx + r * sa.cos(), cy + r * sa.sin(), cz),
-                b: DVec3::new(cx + r * ea.cos(), cy + r * ea.sin(), cz),
-                bulge: (swept / 4.0).tan(),
+                a: at(arc.start_angle),
+                b: at(arc.end_angle),
+                bulge: side * (swept / 4.0).tan(),
                 widths: None,
             }])
         }
@@ -534,6 +620,25 @@ fn segs_of(e: &EntityType) -> Option<Vec<Seg>> {
                     .collect(),
             )
         }
+        EntityType::Polyline3D(p) => {
+            if p.is_closed() || p.flags.spline_fit || p.vertices.len() < 2 {
+                return None;
+            }
+            let point = |v: &document::entities::Vertex3DPolyline| {
+                DVec3::new(v.position.x, v.position.y, v.position.z)
+            };
+            Some(
+                p.vertices
+                    .windows(2)
+                    .map(|w| Seg {
+                        a: point(&w[0]),
+                        b: point(&w[1]),
+                        bulge: 0.0,
+                        widths: None,
+                    })
+                    .collect(),
+            )
+        }
         _ => None,
     }
 }
@@ -546,11 +651,24 @@ fn segs_of(e: &EntityType) -> Option<Vec<Seg>> {
 /// when nothing joined. A result carries the handle of the first object of
 /// its chain, which lives on as the result; the other handles go.
 pub fn join_entities(entities: &[(Handle, &EntityType)]) -> Option<(Vec<Handle>, Vec<EntityType>)> {
-    let (mut removed, mut merged) = join_touching(entities).unwrap_or_default();
+    let (mut removed, mut merged) = join_on_side_planes(entities);
+    let level: Vec<(Handle, &EntityType)> = entities
+        .iter()
+        .filter(|(handle, _)| !removed.contains(handle))
+        .copied()
+        .collect();
+    if let Some((gone, made)) = join_touching(&level) {
+        removed.extend(gone);
+        merged.extend(made);
+    }
     let mut rest: Vec<(Handle, &EntityType)> = entities
         .iter()
         .filter(|(handle, entity)| {
-            !removed.contains(handle) && matches!(entity, EntityType::Line(_) | EntityType::Arc(_))
+            !removed.contains(handle)
+                && matches!(
+                    entity,
+                    EntityType::Line(_) | EntityType::Arc(_) | EntityType::Ellipse(_)
+                )
         })
         .copied()
         .collect();
@@ -564,6 +682,37 @@ pub fn join_entities(entities: &[(Handle, &EntityType)]) -> Option<(Vec<Handle>,
         }
     }
     (!removed.is_empty()).then_some((removed, merged))
+}
+
+/// Join what touches in the plane of a curve that is not level. The chains
+/// are built in plan, so the objects of that plane are laid flat for it and
+/// the result is put back.
+fn join_on_side_planes(entities: &[(Handle, &EntityType)]) -> (Vec<Handle>, Vec<EntityType>) {
+    let (mut removed, mut merged) = (Vec::new(), Vec::new());
+    let mut seen: Vec<Handle> = Vec::new();
+    for (handle, entity) in entities {
+        if seen.contains(handle) || removed.contains(handle) {
+            continue;
+        }
+        let Some(frame) = side_plane(entity) else {
+            continue;
+        };
+        let flat: Vec<(Handle, EntityType)> = entities
+            .iter()
+            .filter(|(handle, _)| !removed.contains(handle))
+            .filter_map(|(handle, entity)| {
+                Some((*handle, laid_flat(&frame, &[*entity])?.pop()?))
+            })
+            .collect();
+        seen.extend(flat.iter().map(|(handle, _)| *handle));
+        let pairs: Vec<(Handle, &EntityType)> = flat.iter().map(|(h, e)| (*h, e)).collect();
+        if let Some((gone, mut made)) = join_touching(&pairs) {
+            frame.entities_out(&mut made);
+            removed.extend(gone);
+            merged.extend(made);
+        }
+    }
+    (removed, merged)
 }
 
 /// Why [`join_entities`] joined nothing, for the command-line error.
@@ -647,7 +796,8 @@ fn join_touching(entities: &[(Handle, &EntityType)]) -> Option<(Vec<Handle>, Vec
 /// wherever their endpoints touch — the angle between them is irrelevant.
 /// A collinear straight run collapses to one `Line`; a planar chain
 /// becomes an `LwPolyline` (arcs kept as bulges); a chain with varying Z
-/// becomes a `Polyline3D` (straight segments only). `None` when the
+/// becomes a `Polyline3D` (straight segments only), as does one that holds a
+/// 3D polyline. `None` when the
 /// selection isn't a single connected chain or holds an unsupported entity.
 /// `whole` is false for one chain of a larger selection: the reference then
 /// converts even a collinear run to a polyline.
@@ -693,8 +843,14 @@ fn join_chain(
     let z0 = verts[0].0.z;
     let planar = verts.iter().all(|(p, _)| (p.z - z0).abs() <= JOIN_EPS);
 
+    // A 3D polyline in the chain makes the result one, level or not.
+    let in_space = entities
+        .iter()
+        .any(|(_, entity)| matches!(entity, EntityType::Polyline3D(_)));
+
     // An open run of collinear straight segments collapses back to one Line.
     if whole
+        && !in_space
         && !closed
         && !has_arc
         && chain
@@ -716,7 +872,7 @@ fn join_chain(
         return Some((handles, vec![EntityType::Line(line)]));
     }
 
-    if planar {
+    if planar && !in_space {
         if thickness != 0.0 && normal.x.hypot(normal.y) > 1e-9 {
             return None;
         }
@@ -802,7 +958,7 @@ fn join_chain(
         return Some((handles, vec![EntityType::LwPolyline(pl)]));
     }
 
-    // Non-planar: a 3D polyline carries no bulge, so a curved segment can't
+    // A 3D polyline carries no bulge, so a curved segment can't
     // be represented — refuse rather than silently flatten it.
     if has_arc {
         return None;
@@ -1061,7 +1217,7 @@ mod join_tests {
         arc.start_angle = 198_f64.to_radians();
         arc.end_angle = 105_f64.to_radians();
         let point = DVec3::new(arc.center.x + arc.radius, arc.center.y, 0.0);
-        let parts = break_entity(&EntityType::Arc(arc.clone()), point, point).unwrap();
+        let parts = break_entity(&EntityType::Arc(arc.clone()), point, point, DVec3::Z).unwrap();
         assert_eq!(parts.len(), 2);
 
         for (first, second) in [(0, 1), (1, 0)] {
@@ -1079,6 +1235,57 @@ mod join_tests {
         }
     }
 
+    /// A quarter arc from (10, 0) to (0, 10) and a line on from there to
+    /// (-5, 10), both in the plane of `normal`.
+    fn arc_and_line(normal: Vector3) -> (EntityType, EntityType) {
+        let mut arc = document::entities::Arc::new();
+        arc.radius = 10.0;
+        arc.end_angle = std::f64::consts::FRAC_PI_2;
+        arc.normal = normal;
+        let plane = crate::entities::curve::ocs_plane(normal, 0.0);
+        let at = |x, y| {
+            let [x, y, z] = plane.point_at([x, y]);
+            Vector3::new(x, y, z)
+        };
+        let line = document::entities::Line::from_points(at(0.0, 10.0), at(-5.0, 10.0));
+        (EntityType::Arc(arc), EntityType::Line(line))
+    }
+
+    #[test]
+    fn an_arc_and_a_line_join_whichever_way_their_plane_faces() {
+        for normal in [
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(0.0, 0.0, -1.0),
+            Vector3::new(0.0, -1.0, 0.0),
+            Vector3::new(0.6, 0.0, 0.8),
+        ] {
+            let (arc, line) = arc_and_line(normal);
+            let (gone, made) =
+                join_entities(&[(Handle::new(5), &arc), (Handle::new(6), &line)]).expect("joins");
+            assert_eq!((gone.len(), made.len()), (2, 1), "{normal:?}");
+            let joined = crate::entities::curve::entity_curve(&made[0]).expect("a curve");
+            let plane = crate::entities::curve::ocs_plane(normal, 0.0);
+            let half = 10.0 * std::f64::consts::FRAC_1_SQRT_2;
+            // The start, the middle of the arc, the corner and the end.
+            for at in [[10.0, 0.0], [half, half], [0.0, 10.0], [-5.0, 10.0]] {
+                let point = plane.point_at(at);
+                let t = joined.parameter_at(point).expect("near it");
+                let gap = DVec3::from_array(joined.point_at(t)).distance(DVec3::from_array(point));
+                assert!(gap < 1e-6, "{normal:?} {at:?}: {gap}");
+            }
+        }
+    }
+
+    #[test]
+    fn objects_of_two_planes_do_not_join() {
+        let (arc, _) = arc_and_line(Vector3::new(0.0, -1.0, 0.0));
+        let away = EntityType::Line(document::entities::Line::from_points(
+            Vector3::new(0.0, 0.0, 10.0),
+            Vector3::new(0.0, 5.0, 10.0),
+        ));
+        assert!(join_entities(&[(Handle::new(5), &arc), (Handle::new(6), &away)]).is_none());
+    }
+
     #[test]
     fn complementary_arcs_make_a_circle_in_either_order() {
         let arc = |start, end| {
@@ -1093,6 +1300,75 @@ mod join_tests {
             let (joined, _) = join_to_source(source, &[(Handle::new(8), other)]).unwrap();
             assert!(matches!(joined, EntityType::Circle(c) if c.radius == 0.4));
         }
+    }
+
+    /// An arc of an ellipse with half axes 20 and 5, measured from the other
+    /// end of its major axis when `turned`.
+    fn elliptical_arc(start: f64, end: f64, turned: bool) -> EntityType {
+        let mut arc = document::entities::Ellipse::new();
+        arc.center = Vector3::new(3.0, 4.0, 5.0);
+        arc.minor_axis_ratio = 0.25;
+        let (axis, turn) = if turned { (-20.0, std::f64::consts::PI) } else { (20.0, 0.0) };
+        arc.major_axis = Vector3::new(axis, 0.0, 0.0);
+        arc.start_parameter = start + turn;
+        arc.end_parameter = end + turn;
+        EntityType::Ellipse(Box::new(arc))
+    }
+
+    #[test]
+    fn arcs_of_one_ellipse_join() {
+        for turned in [false, true] {
+            // Touching, then across a gap.
+            for start in [1.5, 2.0] {
+                let (a, b) = (elliptical_arc(0.5, 1.5, false), elliptical_arc(start, 3.0, turned));
+                let (gone, made) =
+                    join_entities(&[(Handle::new(5), &a), (Handle::new(6), &b)]).expect("joins");
+                assert_eq!((gone.len(), made.len()), (2, 1));
+                let EntityType::Ellipse(joined) = &made[0] else {
+                    panic!("expected an elliptical arc");
+                };
+                assert!((joined.start_parameter - 0.5).abs() < 1e-9);
+                assert!((joined.end_parameter - 3.0).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn complementary_arcs_of_an_ellipse_make_it_whole() {
+        let (a, b) = (elliptical_arc(1.0, 4.0, false), elliptical_arc(4.0, 1.0, false));
+        for (source, other) in [(&a, &b), (&b, &a)] {
+            let (joined, _) = join_to_source(source, &[(Handle::new(8), other)]).unwrap();
+            assert!(matches!(joined, EntityType::Ellipse(e) if is_whole(&e)));
+        }
+    }
+
+    #[test]
+    fn arcs_of_two_ellipses_stay_apart() {
+        let a = elliptical_arc(0.5, 1.5, false);
+        let EntityType::Ellipse(other) = elliptical_arc(1.5, 3.0, false) else {
+            unreachable!()
+        };
+        let (mut moved, mut flatter, mut whole) = (other.clone(), other.clone(), other);
+        moved.center.x += 1.0;
+        flatter.minor_axis_ratio = 0.2;
+        whole.start_parameter = 0.0;
+        whole.end_parameter = std::f64::consts::TAU;
+        for other in [moved, flatter, whole] {
+            assert!(join_to_source(&a, &[(Handle::new(8), &EntityType::Ellipse(other))]).is_none());
+        }
+    }
+
+    #[test]
+    fn an_elliptical_arc_source_accepts_the_typed_close_option() {
+        let mut command =
+            JoinCommand::new().with_source(Handle::new(31), elliptical_arc(0.5, 1.5, false));
+        assert!(command.input_kind().wants_text());
+        let Some(CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _))) =
+            command.on_text_input("Close")
+        else {
+            panic!("expected the arc to close");
+        };
+        assert!(matches!(replacements[0].1.pop(), Some(EntityType::Ellipse(e)) if is_whole(&e)));
     }
 
     #[test]
@@ -1136,3 +1412,83 @@ fn is_collinear(verts: &[(DVec3, f64)]) -> bool {
 
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration { names: &["JOIN"] }); // JoinCommand
+
+#[cfg(test)]
+mod space_polyline_tests {
+    use super::*;
+    use document::entities::{Line, Polyline3D};
+
+    fn space_polyline(handle: u64, points: &[[f64; 3]]) -> EntityType {
+        let mut polyline =
+            Polyline3D::from_points(points.iter().map(|p| Vector3::new(p[0], p[1], p[2])).collect());
+        polyline.common.handle = Handle::new(handle);
+        polyline.common.layer = "Pipes".into();
+        EntityType::Polyline3D(Box::new(polyline))
+    }
+
+    fn line(handle: u64, a: [f64; 3], b: [f64; 3]) -> EntityType {
+        let mut line = Line::from_points(
+            Vector3::new(a[0], a[1], a[2]),
+            Vector3::new(b[0], b[1], b[2]),
+        );
+        line.common.handle = Handle::new(handle);
+        EntityType::Line(line)
+    }
+
+    fn points(entity: &EntityType) -> Vec<[f64; 3]> {
+        let EntityType::Polyline3D(polyline) = entity else {
+            panic!("expected a 3D polyline, got {entity:?}")
+        };
+        polyline
+            .vertices
+            .iter()
+            .map(|v| [v.position.x, v.position.y, v.position.z])
+            .collect()
+    }
+
+    #[test]
+    fn a_3d_polyline_takes_in_the_lines_that_touch_it() {
+        let source = space_polyline(1, &[[0.0, 0.0, 0.0], [10.0, 0.0, 5.0]]);
+        let next = line(2, [20.0, 0.0, 5.0], [10.0, 0.0, 5.0]);
+        let last = space_polyline(3, &[[20.0, 0.0, 5.0], [20.0, 10.0, 9.0]]);
+        let expected = vec![
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 5.0],
+            [20.0, 0.0, 5.0],
+            [20.0, 10.0, 9.0],
+        ];
+        let others = [(Handle::new(2), &next), (Handle::new(3), &last)];
+        let (joined, used) = join_to_source(&source, &others).expect("joined to the source");
+        assert_eq!(used.len(), 2);
+        assert_eq!(points(&joined), expected);
+        assert_eq!(joined.common().handle, Handle::new(1));
+        assert_eq!(joined.common().layer, "Pipes");
+
+        let all = [(Handle::new(1), &source), others[0], others[1]];
+        let (_, joined) = join_entities(&all).expect("joined at once");
+        assert_eq!(points(&joined[0]), expected);
+    }
+
+    /// Level or straight, it is still the 3D polyline it was.
+    #[test]
+    fn a_level_3d_polyline_stays_one() {
+        let source = space_polyline(1, &[[0.0, 0.0, 2.0], [10.0, 0.0, 2.0]]);
+        for end in [[20.0, 0.0, 2.0], [10.0, 9.0, 2.0]] {
+            let next = line(2, [10.0, 0.0, 2.0], end);
+            let (joined, _) = join_to_source(&source, &[(Handle::new(2), &next)]).expect("joined");
+            assert_eq!(points(&joined).last(), Some(&end));
+        }
+    }
+
+    #[test]
+    fn a_flat_polyline_does_not_become_a_3d_one() {
+        let mut flat = document::LwPolyline::new();
+        flat.common.handle = Handle::new(1);
+        flat.vertices = [[0.0, 0.0], [10.0, 0.0]]
+            .map(|p| document::entities::LwVertex::new(Vector2::new(p[0], p[1])))
+            .to_vec();
+        let flat = EntityType::LwPolyline(flat);
+        let next = space_polyline(2, &[[10.0, 0.0, 0.0], [20.0, 0.0, 5.0]]);
+        assert!(join_to_source(&flat, &[(Handle::new(2), &next)]).is_none());
+    }
+}

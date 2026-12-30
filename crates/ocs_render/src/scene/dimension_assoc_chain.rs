@@ -62,7 +62,8 @@ pub fn osnap_type_for(snap: crate::snap::SnapType) -> u8 {
         | S::FaceCenter
         | S::Knot
         | S::FacePerpendicular
-        | S::NearestFace => osnap::NONE,
+        | S::NearestFace
+        | S::CloudNode => osnap::NONE,
     }
 }
 

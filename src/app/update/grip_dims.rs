@@ -111,11 +111,14 @@ impl OpenCADStudio {
         if grip.mode != GripEditMode::Radius {
             return None;
         }
-        let (_, original) = self
+        // The first move of the mouse keeps the original; until then the
+        // drawing still has it.
+        let original = self
             .grip_edit
             .grip_originals
             .iter()
-            .find(|(handle, _)| *handle == grip.handle)?;
+            .find_map(|(handle, entity)| (*handle == grip.handle).then_some(entity))
+            .or_else(|| self.tabs[i].scene.session.document.get_entity(grip.handle))?;
         let radius = |at| {
             crate::scene::view::dispatch::grip_menu_point_value(
                 original,

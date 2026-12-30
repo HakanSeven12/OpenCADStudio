@@ -2,6 +2,61 @@ use super::*;
 pub(crate) use crate::entities::doc_edit::define_block_raw_doc;
 pub(crate) use crate::scene::clipboard::kernel::*;
 
+/// Lets `deps`, captured from `source` for `entities`, bring the visibility
+/// parameters of BricsCAD blocks along: with the source to read them from, and
+/// with the blocks that the anonymous copies among theirs were made from.
+pub(crate) fn keep_parametric_source(
+    source: &document::Document,
+    entities: &[document::EntityType],
+    deps: &mut crate::app::ClipboardDeps,
+) {
+    use crate::scene::bricscad_parameters::{original_block, visibility_parameters};
+    let parametric: Vec<Handle> = deps
+        .blocks
+        .iter()
+        .map(|def| def.source)
+        .filter(|block| !visibility_parameters(source, *block).is_empty())
+        .collect();
+    if parametric.is_empty() {
+        return;
+    }
+    let originals: Vec<_> = parametric
+        .iter()
+        .filter_map(|block| original_block(source, *block))
+        .filter(|original| deps.blocks.iter().all(|def| def.source != *original))
+        .filter_map(|original| source.block_records.iter().find(|r| r.handle == original))
+        .map(|record| {
+            let at = document::types::Vector3::ZERO;
+            let insert = document::entities::Insert::new(record.name.clone(), at);
+            document::EntityType::Insert(Box::new(insert))
+        })
+        .collect();
+    if !originals.is_empty() {
+        // Behind the copied objects, whose places in the list count.
+        let entities = [entities, originals.as_slice()].concat();
+        *deps = crate::app::ClipboardDeps::capture(source, &entities);
+    }
+    deps.parametric_source = Some(std::sync::Arc::new(source.clone()));
+}
+
+/// The parametric blocks of `deps` that `document` lacks: the record in their
+/// source and the name a paste gives them here.
+fn parametric_blocks_to_come(
+    document: &document::Document,
+    deps: &crate::app::ClipboardDeps,
+) -> Vec<(Handle, String)> {
+    if deps.parametric_source.is_none() {
+        return Vec::new();
+    }
+    let mut deps = deps.clone();
+    ocs_session::clipboard::anonymous::free_names(document, &mut deps, &mut []);
+    deps.blocks
+        .into_iter()
+        .filter(|def| !document.block_records.contains(&def.name))
+        .map(|def| (def.source, def.name))
+        .collect()
+}
+
 impl OpenCADStudio {
     pub(super) fn handle_copy_to_clipboard(&mut self, handles: Vec<Handle>, base: glam::DVec3) {
         let i = self.active_tab;
@@ -354,6 +409,7 @@ impl OpenCADStudio {
             && deps.text_styles.iter().all(|record| document.text_styles.contains(&record.name))
             && deps.app_ids.iter().all(|record| document.app_ids.contains(&record.name))
             && deps.blocks.iter().all(|record| document.block_records.contains(&record.name))
+            && !ocs_session::clipboard::anonymous::names_clash(document, deps)
             && self.copied.clipboard.iter().all(|entity| {
                 use document::EntityType::*;
                 entity.common().xdictionary_handle.is_none()
@@ -400,6 +456,10 @@ impl OpenCADStudio {
         &mut self,
         i: usize,
     ) -> std::collections::HashMap<Handle, Handle> {
+        let coming = parametric_blocks_to_come(
+            &self.tabs[i].scene.session.document,
+            &self.copied.clipboard_deps,
+        );
         let deps = &self.copied.clipboard_deps;
         let document = &mut self.tabs[i].scene.session.document;
         let first_new_handle = document.next_handle();
@@ -410,6 +470,11 @@ impl OpenCADStudio {
         // rebuild instead of one per definition; same end state as the
         // per-definition bumps `Scene::define_block_raw` used to run.
         let (created, mleaders) = merge_blocks_and_mleader_styles(document, deps, &apps, &images);
+        if let Some(source) = deps.parametric_source.clone() {
+            let named = coming.iter().map(|(from, name)| (*from, name.as_str()));
+            self.adopt_visibility_parameters(i, &source, named);
+        }
+        let deps = &self.copied.clipboard_deps;
         ensure_pasted_image_reactors(&mut self.tabs[i].scene, &[], deps, first_new_handle);
         if created > 0 {
             let mut new_blocks: Vec<Handle> = Vec::new();
@@ -489,6 +554,7 @@ impl OpenCADStudio {
         if deps.keeps_annotation_scales() {
             self.tabs[i].scene.ensure_real_scale_list();
         }
+        let coming = parametric_blocks_to_come(&self.tabs[i].scene.session.document, deps);
         let first_new_handle = self.tabs[i].scene.session.document.next_handle();
         let block_records_before = self.tabs[i].scene.session.document.block_records.len();
         let (by_index, handle_map) = paste_entities_kernel(
@@ -503,6 +569,11 @@ impl OpenCADStudio {
                 self.tabs[i].scene.record_undo_before(handle, None);
             }
         }
+        if let Some(source) = deps.parametric_source.clone() {
+            let named = coming.iter().map(|(from, name)| (*from, name.as_str()));
+            self.adopt_visibility_parameters(i, &source, named);
+        }
+        let deps = &self.copied.clipboard_deps;
         finish_paste_in_scene(
             &mut self.tabs[i].scene,
             deps,

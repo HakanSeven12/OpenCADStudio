@@ -505,12 +505,10 @@ pub(crate) fn tapered_band_verts(band: &[([f64; 2], f64, f64, f64)]) -> Option<&
     let varies = band
         .iter()
         .any(|&(_, _, sw, ew)| (sw - w0).abs() > 1e-9 || (ew - w0).abs() > 1e-9);
-    // Only a genuine, non-zero-width taper takes the per-point path.
-    if varies && w0.max(band.iter().map(|v| v.3).fold(0.0, f64::max)) > 1e-9 {
-        Some(band)
-    } else {
-        None
-    }
+    // Only a genuine, non-zero-width taper takes the per-point path. An arrow may be wide
+    // only where its head starts.
+    let widest = band.iter().fold(0.0, |widest: f64, v| widest.max(v.2).max(v.3));
+    (varies && widest > 1e-9).then_some(band)
 }
 
 fn centerline_metadata(
@@ -1936,5 +1934,19 @@ mod tests {
 
         // Global width must now be VARIES
         assert_eq!(lwpolyline_global_width(&pl), None);
+    }
+
+    /// The shaft of an arrow has no width, nor has the tip of its head: it is wide only
+    /// where the head starts. All of it was drawn as wide as that.
+    #[test]
+    fn an_arrow_is_wide_only_where_its_head_starts() {
+        let mut arrow = make_test_lwpolyline(3, 0.0);
+        arrow.vertices[1].start_width = 2.5;
+        let RenderObject::TaperedLines(points, widths) = to_render(&arrow, true).object else {
+            panic!("a band of one width");
+        };
+        assert_eq!(widths, [0.0, 0.0, 0.0, 2.5, 0.0]);
+        let along: Vec<f64> = points.iter().map(|at| at[0]).filter(|x| x.is_finite()).collect();
+        assert_eq!(along, [0.0, 10.0, 10.0, 20.0]);
     }
 }

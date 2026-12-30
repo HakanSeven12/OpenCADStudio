@@ -432,7 +432,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `3DARRAY` | — | Multi-level structural repetition (floors, grids). Creates a 3-dimensional rectangular array (rows, columns, level polar array around a 3D axis. |
 | `3DFACE` | — | Fundamental legacy 3D surface facet entity. Creates a 3-sided or 4-sided surface planar polygon anywhere in space with optional invisible edges. |
 | `3DMESH` | — | Builds complex organic terrain or curved 3D mesh shells. Creates a free-form 3D polygon mesh defined by an M x N grid of coordinate vertices. |
-| `3DMIRROR` | — | 3DMIRROR [X\|Y\|Z] — add a mirror of the selected solid across a plane. |
+| `3DMIRROR` | — | Mirrors objects across a plane in space: through three points, square to a UCS axis or to a picked direction, or through the middle of a solid. |
 | `3DMOVE` | — | Interactive 3D transformation triad with axis locking. Displays a 3D move coordinate gizmo to constrain translation st along X, Y, or Z axes. |
 | `3DROTATE` | — | Rotates solids around X, Y, or Z gimbal rings. Displays 3D rotation gizmo rings to constrain rotation around a specific coordinate axis in space. |
 | `ALIGN` | `AL` | Aligns objects with other objects in 2D or 3D using 1, 2, or 3 source/destination reference point pairs. *Tip:* Combines Move, Rotate, and Scale into a single operation. At the prompt "Scale objects based on alignment points?", select Yes. |
@@ -944,6 +944,7 @@ Type a name to read it and be prompted for a new value (`OSMODE <4133>`). A dash
 | `MIRRTEXT` | 0 (Off) | Boolean Read/Write | Controls how the MIRROR command reflects text: 0=retains text reading direction (left-to- right), 1=mirrors text backwards like a mirror image. Tip: Always keep MIRRTEXT=0 so mirrored floor plans or symmetrical parts do not produce backwards unreadable notes. |
 | `MSLTSCALE` | 1 (On) | Boolean Read/Write | Scales linetypes displayed on the model tab by the current annotation scale (CANNOSCALE). Tip: Set to 1 so dashed lines preview accurately in Model Space as you change annotation scale. |
 | `NAVVCUBEOPACITY` | 50 | Integer Read/Write | Opacity of the ViewCube in percent (0–100) while the cursor is away from it; it turns fully opaque when the cursor reaches its corner. |
+| `NAVVCUBEORIENT` | 1 | Integer Read/Write | 1 turns the ViewCube with the current UCS; 0 keeps its faces to the world directions, whatever plane you draw on. |
 | `ORTHOMODE` | 0 (Off) | Boolean Read/Write | Constrains cursor movement strictly to horizontal and vertical axes (F8 toggle). Tip: Hold Shift temporarily while drawing to invert Ortho mode on the fly. |
 | `OSMODE` | 4133 | Bitmask Read/Write | Sets running Object Snap (Osnap) modes using bitcode sum (1=Endpoint, 2=Midpoint, 4=Center, 8=Node, 16=Quadrant, 32=Intersection, 64=Insertion, 128=Perpendicular, 256=Tangent, 512=Nearest, 1024=Apparent, 2048=Extension, 4096=Parallel). Tip: Add 16384 to suppress running osnaps without losing your configured bitmask. 0 turns all osnaps off. |
 | `OSNAPZ` | — | — | — |

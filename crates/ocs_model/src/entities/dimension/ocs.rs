@@ -46,79 +46,121 @@ pub fn point_from_origin(point: Vector3, origin: Vector3) -> Vector3 {
     Vector3::new(point.x - origin.x, point.y - origin.y, point.z - origin.z)
 }
 
-/// Same, but keeps the all-zero "not stored" sentinel some base fields use
-/// (text placement and the legacy insertion point). Shifting a zero there
-/// would turn "automatic" into a bogus explicit point at the far origin.
-pub fn stored_point_from_origin(point: Vector3, origin: Vector3) -> Vector3 {
-    if point == Vector3::ZERO {
-        point
-    } else {
-        point_from_origin(point, origin)
-    }
-}
-
 /// `dim` with every definition point moved into the local frame at `origin`.
 /// Measurements, angles and vectors are translation-invariant, so the shifted
 /// dimension reports the same values while its `Vec3` geometry stays small.
 pub fn shift_dimension(dim: &Dimension, origin: Vector3) -> Dimension {
     let mut shifted = dim.clone();
-    let base = shifted.base_mut();
-    base.definition_point = point_from_origin(base.definition_point, origin);
-    base.text_middle_point = stored_point_from_origin(base.text_middle_point, origin);
-    base.insertion_point = stored_point_from_origin(base.insertion_point, origin);
-    match &mut shifted {
+    map_dimension_points(&mut shifted, |point| point_from_origin(point, origin));
+    shifted
+}
+
+/// Moves every point of a dimension with `map`. The text point and the
+/// legacy insertion point keep their all-zero "not stored" value.
+fn map_dimension_points(dim: &mut Dimension, map: impl Fn(Vector3) -> Vector3) {
+    let map_stored = |point: Vector3| if point == Vector3::ZERO { point } else { map(point) };
+    let base = dim.base_mut();
+    base.definition_point = map(base.definition_point);
+    base.text_middle_point = map_stored(base.text_middle_point);
+    base.insertion_point = map_stored(base.insertion_point);
+    match dim {
         Dimension::Aligned(d) => {
-            d.first_point = point_from_origin(d.first_point, origin);
-            d.second_point = point_from_origin(d.second_point, origin);
-            d.definition_point = point_from_origin(d.definition_point, origin);
+            d.first_point = map(d.first_point);
+            d.second_point = map(d.second_point);
+            d.definition_point = map(d.definition_point);
         }
         Dimension::Linear(d) => {
-            d.first_point = point_from_origin(d.first_point, origin);
-            d.second_point = point_from_origin(d.second_point, origin);
-            d.definition_point = point_from_origin(d.definition_point, origin);
+            d.first_point = map(d.first_point);
+            d.second_point = map(d.second_point);
+            d.definition_point = map(d.definition_point);
         }
         Dimension::Radius(d) => {
-            d.definition_point = point_from_origin(d.definition_point, origin);
-            d.angle_vertex = point_from_origin(d.angle_vertex, origin);
+            d.definition_point = map(d.definition_point);
+            d.angle_vertex = map(d.angle_vertex);
         }
         Dimension::Diameter(d) => {
-            d.definition_point = point_from_origin(d.definition_point, origin);
-            d.angle_vertex = point_from_origin(d.angle_vertex, origin);
+            d.definition_point = map(d.definition_point);
+            d.angle_vertex = map(d.angle_vertex);
         }
         Dimension::Angular2Ln(d) => {
-            d.dimension_arc = point_from_origin(d.dimension_arc, origin);
-            d.first_point = point_from_origin(d.first_point, origin);
-            d.second_point = point_from_origin(d.second_point, origin);
-            d.angle_vertex = point_from_origin(d.angle_vertex, origin);
-            d.definition_point = point_from_origin(d.definition_point, origin);
+            d.dimension_arc = map(d.dimension_arc);
+            d.first_point = map(d.first_point);
+            d.second_point = map(d.second_point);
+            d.angle_vertex = map(d.angle_vertex);
+            d.definition_point = map(d.definition_point);
         }
         Dimension::Angular3Pt(d) => {
-            d.definition_point = point_from_origin(d.definition_point, origin);
-            d.first_point = point_from_origin(d.first_point, origin);
-            d.second_point = point_from_origin(d.second_point, origin);
-            d.angle_vertex = point_from_origin(d.angle_vertex, origin);
+            d.definition_point = map(d.definition_point);
+            d.first_point = map(d.first_point);
+            d.second_point = map(d.second_point);
+            d.angle_vertex = map(d.angle_vertex);
         }
         Dimension::Ordinate(d) => {
-            d.definition_point = point_from_origin(d.definition_point, origin);
-            d.feature_location = point_from_origin(d.feature_location, origin);
-            d.leader_endpoint = point_from_origin(d.leader_endpoint, origin);
+            d.definition_point = map(d.definition_point);
+            d.feature_location = map(d.feature_location);
+            d.leader_endpoint = map(d.leader_endpoint);
         }
         Dimension::Arc(d) => {
-            d.definition_point = point_from_origin(d.definition_point, origin);
-            d.first_extension_point = point_from_origin(d.first_extension_point, origin);
-            d.second_extension_point = point_from_origin(d.second_extension_point, origin);
-            d.center_point = point_from_origin(d.center_point, origin);
-            d.first_leader_point = point_from_origin(d.first_leader_point, origin);
-            d.second_leader_point = point_from_origin(d.second_leader_point, origin);
+            d.definition_point = map(d.definition_point);
+            d.first_extension_point = map(d.first_extension_point);
+            d.second_extension_point = map(d.second_extension_point);
+            d.center_point = map(d.center_point);
+            d.first_leader_point = map(d.first_leader_point);
+            d.second_leader_point = map(d.second_leader_point);
         }
         Dimension::LargeRadial(d) => {
-            d.definition_point = point_from_origin(d.definition_point, origin);
-            d.chord_point = point_from_origin(d.chord_point, origin);
-            d.override_center = point_from_origin(d.override_center, origin);
-            d.jog_point = point_from_origin(d.jog_point, origin);
+            d.definition_point = map(d.definition_point);
+            d.chord_point = map(d.chord_point);
+            d.override_center = map(d.override_center);
+            d.jog_point = map(d.jog_point);
         }
     }
-    shifted
+}
+
+/// A dimension in a plane off world Z, moved into that plane's own axes, and
+/// the plane's normal. The builders place lines, arrows and text in XY, so
+/// they work there and the result is mapped back onto the plane. `None` for a
+/// dimension in world XY, and for an ordinate, which reads its own axes.
+pub fn dimension_in_ocs(dim: &Dimension) -> Option<(Dimension, Vector3)> {
+    let normal = dim.base().normal;
+    let length = normal.length();
+    if matches!(dim, Dimension::Ordinate(_)) || !length.is_finite() || length <= 1.0e-12 {
+        return None;
+    }
+    let normal = normal / length;
+    if (normal - Vector3::UNIT_Z).length() <= 1.0e-12 {
+        return None;
+    }
+    let to_ocs = |point: Vector3| {
+        let (x, y, z) = crate::entities::transform::wcs_point_to_ocs(
+            (point.x, point.y, point.z),
+            (normal.x, normal.y, normal.z),
+        );
+        Vector3::new(x, y, z)
+    };
+    // The curved kinds lie flat at the height of the curve they measure.
+    let elevation = match dim {
+        Dimension::Arc(d) => Some(to_ocs(d.center_point).z),
+        Dimension::LargeRadial(d) => Some(to_ocs(d.definition_point).z),
+        _ => None,
+    };
+    let mut local = dim.clone();
+    map_dimension_points(&mut local, |point| {
+        let mut point = to_ocs(point);
+        point.z = elevation.unwrap_or(point.z);
+        point
+    });
+    local.base_mut().normal = Vector3::UNIT_Z;
+    Some((local, normal))
+}
+
+/// A point of the dimension [`dimension_in_ocs`] returned, back in world.
+pub fn point_from_dimension_ocs(point: Vector3, normal: Vector3) -> Vector3 {
+    let (x, y, z) = crate::entities::transform::ocs_point_to_wcs(
+        (point.x, point.y, point.z),
+        (normal.x, normal.y, normal.z),
+    );
+    Vector3::new(x, y, z)
 }
 
 /// Move one wire built in the local frame back to world space, splitting each

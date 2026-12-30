@@ -75,7 +75,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 ## Object snaps
 
-<img src="images/icons/status/osnap.svg" width="20" alt=""> Object snaps pull the cursor to exact points on existing objects. Turn running snaps on or off with **F3**; choose which are active with `OSNAP` (`OS`) or by right-clicking the status bar button.
+<img src="images/icons/status/osnap.svg" width="20" alt=""> Object snaps pull the cursor to exact points on existing objects. Turn running snaps on or off with **F3**; choose which are active with `OSNAP` (`OS`) or by right-clicking the status bar button. The crosshairs jump to the marked point while it is close. To keep them at the pointer, turn off **Magnet** under **Options › Drafting**; a click still takes the marked point.
 
 | | Snap | Override | Snaps to |
 |---|---|---|---|

@@ -203,41 +203,86 @@ fn pick_points_hatches_the_area_clicked() {
 }
 
 /// Pick Points and Select did nothing while a hatch was edited; they add
-/// the areas picked to the hatch, which keeps its own (#5376).
+/// the areas picked to the hatch, which keeps its own (#5376). The tab stays
+/// with what was changed on it, the way of picking stays until another is
+/// chosen, and the area shows before it is added (#6410).
 #[test]
 fn pick_points_and_select_add_a_boundary_to_an_edited_hatch() {
+    use crate::ui::window::hatch_panel::HatchPanelMsg as M;
     for method in ["METHOD 0", "METHOD 1"] {
         let (mut app, squares) = two_squares();
-        let _ = app.dispatch_command("HATCH");
-        app.sync_hatch_ribbon(false);
-        tool(&mut app, "METHOD 0");
-        click(&mut app, 5.0, 5.0);
-        tool(&mut app, "OK");
+        let handle = first_square_hatched(&mut app);
         let i = app.active_tab;
-        let handle = hatches(&app)[0].common.handle;
-        app.tabs[i].scene.session.deselect_all();
-        app.tabs[i].scene.select_entity(handle, true);
         let _ = app.dispatch_command("HATCHEDIT");
         app.sync_hatch_ribbon(false);
-        assert!(shown(&app) && !lit("_HATCHTAB METHOD 0"));
+        let on = |method: &str| lit(&format!("_HATCHTAB {method}"));
+        assert!(shown(&app) && !on("METHOD 0"));
+        let _ = app.update(super::Message::HatchPanel(M::Pattern("ANSI37".into())));
         tool(&mut app, method);
-        if method == "METHOD 0" {
-            click(&mut app, 25.0, 5.0);
-        } else {
-            click(&mut app, 20.0, 5.0);
-        }
-        // Enter ends the selection, then takes the boundary; one more would
-        // repeat HATCHEDIT.
-        for _ in 0..2 {
-            if app.tabs[i].active_cmd.is_some() {
-                let _ = app.on_command_submit();
-            }
-        }
+        assert!(shown(&app) && on(method), "{method}");
+        let area = |app: &OpenCADStudio| {
+            let fills = &app.tabs[i].scene.previews.preview_hatches;
+            fills.iter().map(|fill| fill.boundary.len()).sum::<usize>()
+        };
+        let before = area(&app);
+        let at = if method == "METHOD 0" { 25.0 } else { 20.0 };
+        click(&mut app, at, 5.0);
+        assert!(shown(&app) && on(method), "{method} stays chosen");
+        assert!(area(&app) > before, "{method}: the picked area shows");
+        assert_eq!(bounded_by(&hatches(&app)[0]), vec![squares[0]], "{method}: not written yet");
+        let _ = app.on_command_submit();
         let made = hatches(&app);
-        assert_eq!(made.len(), 1, "{method}");
+        assert_eq!((made.len(), made[0].common.handle), (1, handle), "{method}");
         assert_eq!(bounded_by(&made[0]), vec![squares[0], squares[1]], "{method}");
+        assert_eq!(made[0].pattern.name, "ANSI37", "{method}");
         assert!(app.tabs[i].active_cmd.is_none(), "{method}");
+        // The settings and the area are one step to undo.
+        let _ = app.dispatch_command("U");
+        assert_eq!(bounded_by(&hatches(&app)[0]), vec![squares[0]], "{method}");
+        assert_ne!(hatches(&app)[0].pattern.name, "ANSI37", "{method}");
     }
+}
+
+/// A pick with no boundary around it shows the warning HATCH shows, and the
+/// pick goes on (#6410). Remove boundaries keeps the tab too, and what was
+/// added before.
+#[test]
+fn a_missed_pick_warns_and_removing_goes_with_adding() {
+    let (mut app, squares) = two_squares();
+    first_square_hatched(&mut app);
+    let i = app.active_tab;
+    let _ = app.dispatch_command("HATCHEDIT");
+    app.sync_hatch_ribbon(false);
+    tool(&mut app, "METHOD 0");
+    click(&mut app, 15.0, 5.0);
+    if app.lifecycle.headless {
+        assert!(app.hatch_ui.hatch_boundary_warning.is_none());
+    } else {
+        assert!(app.hatch_ui.hatch_boundary_warning.is_some());
+        app.close_active_modal();
+    }
+    assert!(shown(&app) && lit("_HATCHTAB METHOD 0"));
+    click(&mut app, 25.0, 5.0);
+    tool(&mut app, "REMOVE");
+    assert!(shown(&app) && !lit("_HATCHTAB METHOD 0"));
+    click(&mut app, 0.0, 5.0);
+    tool(&mut app, "OK");
+    assert!(app.tabs[i].active_cmd.is_none());
+    assert_eq!(bounded_by(&hatches(&app)[0]), vec![squares[1]]);
+}
+
+/// A hatch in the first square, selected.
+fn first_square_hatched(app: &mut OpenCADStudio) -> document::Handle {
+    let _ = app.dispatch_command("HATCH");
+    app.sync_hatch_ribbon(false);
+    tool(app, "METHOD 0");
+    click(app, 5.0, 5.0);
+    tool(app, "OK");
+    let i = app.active_tab;
+    let handle = hatches(app)[0].common.handle;
+    app.tabs[i].scene.session.deselect_all();
+    app.tabs[i].scene.select_entity(handle, true);
+    handle
 }
 
 /// A selected hatch shows the tab with its own values; the first change

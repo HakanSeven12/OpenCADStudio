@@ -236,7 +236,6 @@ impl OpenCADStudio {
                 }
                 self.hatch_ui.hatch_drafts = Default::default();
                 self.refresh_area_preview(i);
-                self.refresh_hatch_panel_preview(i);
             }
             _ => self
                 .command_line

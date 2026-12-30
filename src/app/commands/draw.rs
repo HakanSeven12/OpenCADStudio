@@ -205,7 +205,19 @@ impl OpenCADStudio {
                 return self.feed_command(StepInput::Enter);
             }
             M::Cancel => return self.feed_command(StepInput::Escape),
-            M::RemoveBoundaries => return self.feed_command(StepInput::Text("REMOVE".into())),
+            M::RemoveBoundaries => {
+                let started = self.tabs[i]
+                    .active_cmd
+                    .as_mut()
+                    .and_then(|command| command.hatch_panel_mut())
+                    .is_some_and(|panel| panel.begin_hatch_removal());
+                if !started {
+                    return self.feed_command(StepInput::Text("REMOVE".into()));
+                }
+                self.tabs[i].scene.session.deselect_all();
+                self.hatch_reprompt();
+                return Task::none();
+            }
             M::Inherit => {
                 let started = self.tabs[i]
                     .active_cmd
@@ -355,8 +367,12 @@ impl OpenCADStudio {
                     .active_cmd
                     .as_ref()
                     .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_panel_edit()));
-                if let Some((handle, before, after)) = editing {
-                    return self.pick_hatch_boundary(handle, before, after, method);
+                if let Some((handle, ..)) = editing {
+                    // A boundary is drawn only for a new hatch.
+                    if method <= 1 {
+                        self.pick_hatch_boundary(handle, method == 1);
+                    }
+                    return Task::none();
                 }
                 settings.method = method;
             }
@@ -416,49 +432,7 @@ impl OpenCADStudio {
             if let Some(c) = command.hatch_panel_mut() { c.set_hatch_settings(settings) }
         }
         self.refresh_area_preview(i);
-        self.refresh_hatch_panel_preview(i);
         Task::none()
-    }
-
-    /// Pick Points and Select on a hatch being edited: what the panel changed
-    /// is applied, then the areas picked are added to the hatch (#5376).
-    fn pick_hatch_boundary(
-        &mut self,
-        handle: document::Handle,
-        before: crate::modules::draw::draw::hatch::HatchSettings,
-        after: crate::modules::draw::draw::hatch::HatchSettings,
-        method: u8,
-    ) -> Task<Message> {
-        // A boundary is drawn only for a new hatch.
-        if method > 1 {
-            return Task::none();
-        }
-        let i = self.active_tab;
-        if before != after {
-            self.apply_hatch_panel_edit(handle, &before, &after);
-            // Refused (a locked layer): the edit goes on as it was.
-            if self.tabs[i].active_cmd.is_some() {
-                return Task::none();
-            }
-        }
-        let name = self.tabs[i]
-            .scene
-            .models
-            .hatches
-            .get(&handle)
-            .map(|model| model.name.clone())
-            .unwrap_or_default();
-        self.apply_cmd_result(crate::command::CmdResult::Edit(
-            crate::command::result::DocumentEdit::HatcheditApply {
-                handle,
-                name,
-                scale: after.scale as f32,
-                angle: after.angle_deg as f32,
-                operation: crate::command::HatchEditOperation::PickBoundary {
-                    select: method == 1,
-                },
-            },
-        ))
     }
 }
 

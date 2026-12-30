@@ -23,7 +23,7 @@ ribbon: Home tab › Modify panel
 | **Disassociate** (`DI`) | Removes the link between the hatch and its boundary. |
 | **Annotative** (`AN`) | Makes the hatch annotative or not (**Yes**/**No**). |
 | **Recreate boundary** (`B`) | Draws a new boundary around the hatch as a **Region** or **Polyline**, and asks whether to link the hatch to it. |
-| **ADd boundaries** (`AD`) | Adds areas to the hatch, which keeps its own boundaries, pattern and other settings: choose **Internal point** (`I`, or Enter) and pick inside each area, or **Select objects** (`S`) and select closed boundary objects, then press Enter. **Pick Points** and **Select** on the Hatch tab and in the Hatch settings panel do the same. |
+| **ADd boundaries** (`AD`) | Adds areas to the hatch, which keeps its own boundaries, pattern and other settings: choose **Internal point** (`I`, or Enter) and pick inside each area, or **Select objects** (`S`) and select closed boundary objects, then press Enter. The areas picked show filled right away. **Pick Points** and **Select** on the Hatch tab and in the Hatch settings panel do the same; the one you choose stays on until you choose the other, and other settings can be changed in between. **OK** or Enter writes everything in one step. |
 | **REmove boundaries** (`RE`) | Click near each boundary of the hatch to take away, then press Enter. The hatch shows without it as soon as you click. The hatch keeps at least one boundary. **Remove** on the Hatch tab and the Hatch settings panel's **Remove boundaries** button start it too. |
 | **Separate hatches** (`H`) | Splits a hatch with several separate areas into one hatch per area. |
 

@@ -1442,10 +1442,10 @@ impl Scene {
 
     /// HATCHEDIT Add boundaries (#5376): `paths` join the hatch's own loops.
     /// A hatch that is not associative keeps none of their source handles.
-    pub fn add_hatch_paths(&mut self, handle: Handle, paths: Vec<document::entities::BoundaryPath>) {
-        let Some(EntityType::Hatch(hatch)) = self.session.document.get_entity_mut(handle) else {
-            return;
-        };
+    pub fn append_hatch_paths(
+        hatch: &mut document::entities::Hatch,
+        paths: Vec<document::entities::BoundaryPath>,
+    ) {
         for mut path in paths {
             if !hatch.is_associative {
                 path.boundary_handles.clear();
@@ -1455,9 +1455,12 @@ impl Scene {
                 hatch.paths.push(path);
             }
         }
+    }
+
+    /// The objects that bound a hatch changed: which hatches follow which
+    /// objects is worked out again.
+    pub fn forget_hatch_sources(&self) {
         self.caches.associative_hatch_source_cache.borrow_mut().take();
-        self.refresh_fill_model(handle);
-        self.bump_entities(&[(handle, ChangeKind::Modified)]);
     }
 
     /// Keep the source handle on the first region, and add the other regions

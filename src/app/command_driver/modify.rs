@@ -394,40 +394,22 @@ impl OpenCADStudio {
                 .push_error(crate::t!("HATCHEDIT: hatch entity not found.").as_ref());
         } else {
             use crate::command::{CadCommand, HatchEditOperation};
-            let pick = match &operation {
-                HatchEditOperation::PickBoundary { select } => Some(*select),
-                _ => None,
-            };
-            if pick.is_some() || matches!(&operation, HatchEditOperation::BeginAssociate) {
-                let associative = pick.is_none() && matches!(self.tabs[i].scene.session.document.get_entity(handle),Some(document::EntityType::Hatch(h)) if h.is_associative);
+            if let HatchEditOperation::PickBoundary { select } = operation {
+                self.pick_hatch_boundary(handle, select);
+                return Some(Task::none());
+            }
+            if matches!(&operation, HatchEditOperation::BeginAssociate) {
+                let associative = matches!(self.tabs[i].scene.session.document.get_entity(handle),Some(document::EntityType::Hatch(h)) if h.is_associative);
                 if associative {
                     self.command_line
                         .push_info("HATCHEDIT: hatch is already associative.");
                     self.tabs[i].active_cmd = None;
                 } else {
-                    let plane = match self.tabs[i].scene.session.document.get_entity(handle) {
-                        Some(document::EntityType::Hatch(h)) => {
-                            let storage = crate::entities::curve::ocs_plane(h.normal, h.elevation);
-                            crate::command::WorkingPlane::new(
-                                glam::DVec3::from_array(storage.origin),
-                                glam::DVec3::from_array(storage.x_axis),
-                                glam::DVec3::from_array(storage.y_axis),
-                            )
-                        }
-                        _ => self.tabs[i].ucs_xform().working_plane(),
-                    };
-                    let mut sources = self.tabs[i].scene.boundary_sources_on_plane(plane, 1e-6);
-                    sources.remove(&handle);
+                    let (plane, sources) = self.hatch_boundary_sources(i, handle);
                     let command =
                         crate::modules::draw::draw::hatchedit::HatcheditCommand::for_association(
                             handle, name, scale, angle, plane, sources,
                         );
-                    let command = if pick == Some(true) {
-                        command.selecting_objects()
-                    } else {
-                        command
-                    };
-                    let command = if pick.is_some() { command.adding() } else { command };
                     self.tabs[i].scene.session.deselect_all();
                     self.command_line.push_info(&command.prompt());
                     self.tabs[i].active_cmd = Some(Box::new(command));
@@ -622,34 +604,6 @@ impl OpenCADStudio {
                         .scene
                         .edit_hatch_boundary_handles(handle, &handles, false);
                 }
-                HatchEditOperation::RemovePathsAt(points) => {
-                    let removed = match self.tabs[i].scene.session.document.get_entity_mut(handle) {
-                        Some(document::EntityType::Hatch(hatch)) => {
-                            crate::modules::draw::draw::hatchedit::remove_hatch_paths_near(
-                                hatch, &points,
-                            )
-                        }
-                        _ => 0,
-                    };
-                    if removed == 0 {
-                        self.discard_last_undo_entry(i);
-                        self.command_line
-                            .push_error("HATCHEDIT: a hatch keeps at least one boundary.");
-                        self.tabs[i].active_cmd = None;
-                        return Some(Task::none());
-                    }
-                    self.tabs[i].scene.refresh_fill_model(handle);
-                    self.tabs[i]
-                        .scene
-                        .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
-                }
-                HatchEditOperation::AddPaths(paths) => {
-                    if paths.is_empty() {
-                        self.discard_last_undo_entry(i);
-                        return Some(Task::none());
-                    }
-                    self.tabs[i].scene.add_hatch_paths(handle, paths);
-                }
                 HatchEditOperation::AssociatePaths(paths) => {
                     if paths.is_empty()
                         || paths.iter().any(|path| {
@@ -819,8 +773,84 @@ impl OpenCADStudio {
         None
     }
 
-    /// OK on the Hatch panel during HATCHEDIT: what changed on the panel
-    /// goes onto the hatch as one undo step, and HATCHEDIT ends.
+    /// The plane of hatch `handle`, and the objects in it that can bound it.
+    fn hatch_boundary_sources(
+        &self,
+        i: usize,
+        handle: Handle,
+    ) -> (
+        crate::command::WorkingPlane,
+        rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+    ) {
+        let plane = match self.tabs[i].scene.session.document.get_entity(handle) {
+            Some(document::EntityType::Hatch(h)) => {
+                let storage = crate::entities::curve::ocs_plane(h.normal, h.elevation);
+                crate::command::WorkingPlane::new(
+                    glam::DVec3::from_array(storage.origin),
+                    glam::DVec3::from_array(storage.x_axis),
+                    glam::DVec3::from_array(storage.y_axis),
+                )
+            }
+            _ => self.tabs[i].ucs_xform().working_plane(),
+        };
+        let mut sources = self.tabs[i].scene.boundary_sources_on_plane(plane, 1e-6);
+        sources.remove(&handle);
+        (plane, sources)
+    }
+
+    /// Add boundaries of HATCHEDIT, typed or by Pick Points and Select on the
+    /// panel: the running command asks for them, and the panel stays with what
+    /// was changed on it (#5376, #6410).
+    pub(in crate::app) fn pick_hatch_boundary(&mut self, handle: Handle, select: bool) {
+        let i = self.active_tab;
+        if self.reject_locked_edit(i, handle) {
+            return;
+        }
+        let (plane, sources) = self.hatch_boundary_sources(i, handle);
+        self.tabs[i].scene.session.deselect_all();
+        if let Some(panel) = self.tabs[i]
+            .active_cmd
+            .as_mut()
+            .and_then(|command| command.hatch_panel_mut())
+        {
+            panel.pick_hatch_boundaries(plane, sources, select);
+        }
+        self.hatch_reprompt();
+        self.refresh_area_preview(i);
+    }
+
+    /// `hatch` as HATCHEDIT leaves it: the panel's settings, with the picked
+    /// loops added and removed. The number of loops removed.
+    fn edit_hatch(
+        hatch: &mut document::entities::Hatch,
+        before: &crate::modules::draw::draw::hatch::HatchSettings,
+        after: &crate::modules::draw::draw::hatch::HatchSettings,
+        added: Vec<document::entities::BoundaryPath>,
+        removed: &[[f64; 3]],
+    ) -> usize {
+        crate::scene::Scene::append_hatch_paths(hatch, added);
+        let gone = if removed.is_empty() {
+            0
+        } else {
+            crate::modules::draw::draw::hatchedit::remove_hatch_paths_near(hatch, removed)
+        };
+        apply_hatch_panel_props(hatch, before, after);
+        gone
+    }
+
+    /// The loops HATCHEDIT adds, and where it takes loops away.
+    fn hatch_loop_edits(
+        &self,
+        i: usize,
+    ) -> (Vec<document::entities::BoundaryPath>, Vec<[f64; 3]>) {
+        self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.hatch_panel())
+            .map(|panel| (panel.hatch_added_paths(), panel.hatch_removed_at().to_vec()))
+            .unwrap_or_default()
+    }
+
     /// HATCHEDIT's panel shows its edit on the hatch while it is open: the
     /// edited fill stands in for the original until OK or Cancel (#3904).
     pub(in crate::app) fn refresh_hatch_panel_preview(&mut self, i: usize) {
@@ -832,7 +862,8 @@ impl OpenCADStudio {
         let Some((handle, before, after)) = edit else {
             return;
         };
-        if before == after {
+        let (added, removed) = self.hatch_loop_edits(i);
+        if before == after && added.is_empty() && removed.is_empty() {
             self.tabs[i].scene.set_command_preview_hidden(&[]);
             self.tabs[i].scene.set_command_preview_hatches(Vec::new());
             return;
@@ -842,7 +873,7 @@ impl OpenCADStudio {
         else {
             return;
         };
-        apply_hatch_panel_props(&mut hatch, &before, &after);
+        Self::edit_hatch(&mut hatch, &before, &after, added, &removed);
         let models = self.tabs[i]
             .scene
             .edited_hatch_preview(handle, &document::EntityType::Hatch(hatch));
@@ -850,6 +881,9 @@ impl OpenCADStudio {
         self.tabs[i].scene.set_command_preview_hatches(models);
     }
 
+    /// OK on the Hatch panel during HATCHEDIT, or Enter: what changed on the
+    /// panel and the loops picked go onto the hatch as one undo step, and
+    /// HATCHEDIT ends.
     pub(in crate::app) fn apply_hatch_panel_edit(
         &mut self,
         handle: document::Handle,
@@ -863,7 +897,9 @@ impl OpenCADStudio {
             app.tabs[i].scene.clear_preview_wire();
             app.restore_pre_cmd_tangent();
         };
-        if before == after {
+        let (added, removed) = self.hatch_loop_edits(i);
+        let loops = !added.is_empty() || !removed.is_empty();
+        if before == after && !loops {
             finish(self);
             return;
         }
@@ -889,10 +925,19 @@ impl OpenCADStudio {
             self.command_line.push_error("HATCHEDIT: layer not found.");
             return;
         }
-        self.push_undo_snapshot(i, "HATCHEDIT");
         let separate = after.separate && !before.separate;
         let source_layer = hatch.common.layer.clone();
-        apply_hatch_panel_props(&mut hatch, before, after);
+        let adds = !added.is_empty();
+        let gone = Self::edit_hatch(&mut hatch, before, after, added, &removed);
+        if gone == 0 && !removed.is_empty() {
+            self.command_line
+                .push_error("HATCHEDIT: a hatch keeps at least one boundary.");
+            if before == after && !adds {
+                finish(self);
+                return;
+            }
+        }
+        self.push_undo_snapshot(i, "HATCHEDIT");
         // A hatch on a locked layer takes no edit: it goes to its new layer once it is separated.
         let new_layer = std::mem::replace(&mut hatch.common.layer, source_layer);
         if !separate {
@@ -901,6 +946,11 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .update_entity(document::EntityType::Hatch(hatch));
+        if loops {
+            // The boundary objects were selected for this edit only.
+            self.tabs[i].scene.session.deselect_all();
+            self.tabs[i].scene.forget_hatch_sources();
+        }
         if after.annotative != before.annotative {
             crate::scene::annotative::set_entity_annotative(
                 &mut self.tabs[i].scene.session.document,

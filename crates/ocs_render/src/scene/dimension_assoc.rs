@@ -2543,6 +2543,10 @@ impl Scene {
                         continue;
                     };
 
+                    // A dimension read from the other side of the arc's plane
+                    // runs from the arc's end to its start.
+                    let radial = radial.running_from(dpoint(first), dpoint(second));
+
                     let old_center = arc.center_point;
                     let old_definition = arc.definition_point;
                     let old_plane = plane_from_normal(old_center, arc.base.normal);

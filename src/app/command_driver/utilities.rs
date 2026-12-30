@@ -2050,6 +2050,9 @@ impl OpenCADStudio {
             // VPORTS SAVE/RESTORE take their name on the same line.
             || tokens[0].eq_ignore_ascii_case("VPORTS")
             || tokens[0].eq_ignore_ascii_case("-VPORTS")
+            // SETVAR <name> [value] sets or queries a variable on one line; bare
+            // SETVAR still opens the two-step prompt.
+            || tokens[0].eq_ignore_ascii_case("SETVAR")
             // GROUP editing (`GROUP RENAME/ADD/REMOVE ...`) takes its names
             // and handles on one line; a bare `GROUP <name>` still creates a
             // group through the interactive command.

@@ -121,7 +121,7 @@ impl HostApi for HostSession<'_> {
     fn start_interactive(&mut self, command: Box<dyn ocs_plugin_api::host::InteractiveCommand>) {
         let dialog = command.modal_dialog();
         self.app.tabs[self.tab].active_cmd =
-            Some(Box::new(PluginInteractiveAdapter { inner: command }));
+            Some(Box::new(PluginInteractiveAdapter::new(command)));
         self.app.sync_plugin_drafting_base(self.tab);
         if let Some(def) = dialog {
             self.app.open_plugin_dialog_on_tab(self.tab, def, None);

@@ -73,6 +73,18 @@ fn plugin_step_text(kind: ocs_plugin_api::host::InteractiveInputKind, text: &str
 /// built-in tool.
 pub(super) struct PluginInteractiveAdapter {
     pub(super) inner: Box<dyn ocs_plugin_api::host::InteractiveCommand>,
+    cached_preview_entities: Vec<document::EntityType>,
+    cached_preview_hidden: Vec<Handle>,
+}
+
+impl PluginInteractiveAdapter {
+    pub(super) fn new(inner: Box<dyn ocs_plugin_api::host::InteractiveCommand>) -> Self {
+        Self {
+            inner,
+            cached_preview_entities: Vec::new(),
+            cached_preview_hidden: Vec::new(),
+        }
+    }
 }
 
 impl crate::command::CadCommand for PluginInteractiveAdapter {
@@ -125,7 +137,10 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
             self.inner.on_cursor_move([pt.x, pt.y, pt.z])
         })
         .unwrap_or_default();
-        convert_preview_wires(raw_wires)
+        let (wires, entities, hidden) = split_preview_wires(raw_wires);
+        self.cached_preview_entities = entities;
+        self.cached_preview_hidden = hidden;
+        wires
     }
     fn input_kind(&self) -> crate::command::InputKind {
         crate::plugin::guard("InteractiveCommand::input_kind", || self.inner.input_kind())
@@ -207,6 +222,28 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
 
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for PluginInteractiveAdapter {
+    fn preview_entities(
+        &mut self,
+        _document: &document::Document,
+        _pt: glam::DVec3,
+    ) -> Vec<document::EntityType> {
+        self.cached_preview_entities.clone()
+    }
+
+    fn preview_hidden_handles(&self) -> &[Handle] {
+        &self.cached_preview_hidden
     }
 }
 
@@ -328,6 +365,10 @@ pub(crate) struct PluginProcessInteractiveAdapter {
     is_done: bool,
     /// The event of the step the host runs next (`CmdResult::PluginStep`).
     pending: Option<ocs_plugin_api::ipc::protocol::InteractiveEvent>,
+    /// Native entity previews returned by the latest `on_cursor_move` call (API v116).
+    cached_preview_entities: Vec<document::EntityType>,
+    /// Source entity handles hidden while `cached_preview_entities` are shown.
+    cached_preview_hidden: Vec<Handle>,
 }
 
 impl PluginProcessInteractiveAdapter {
@@ -355,6 +396,8 @@ impl PluginProcessInteractiveAdapter {
             drafting_base,
             is_done: false,
             pending: None,
+            cached_preview_entities: Vec::new(),
+            cached_preview_hidden: Vec::new(),
         }
     }
 
@@ -381,6 +424,8 @@ impl PluginProcessInteractiveAdapter {
                 | crate::command::CmdResult::Cancel
         ) {
             self.is_done = true;
+            self.cached_preview_entities.clear();
+            self.cached_preview_hidden.clear();
         } else {
             self.refresh();
         }
@@ -403,6 +448,8 @@ impl PluginProcessInteractiveAdapter {
     }
 
     fn cancel(&mut self) {
+        self.cached_preview_entities.clear();
+        self.cached_preview_hidden.clear();
         if !self.is_done {
             self.is_done = true;
             use ocs_plugin_api::ipc::protocol::InteractiveEvent;
@@ -457,6 +504,8 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
                 | crate::command::CmdResult::Cancel
         ) {
             self.is_done = true;
+            self.cached_preview_entities.clear();
+            self.cached_preview_hidden.clear();
         } else {
             self.refresh();
         }
@@ -485,7 +534,10 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             .process
             .on_cursor_move(self.command_id, [pt.x, pt.y, pt.z])
             .unwrap_or_default();
-        convert_preview_wires(raw_wires)
+        let (wires, entities, hidden) = split_preview_wires(raw_wires);
+        self.cached_preview_entities = entities;
+        self.cached_preview_hidden = hidden;
+        wires
     }
     fn input_kind(&self) -> crate::command::InputKind {
         plugin_input_kind_to_host(self.input_kind)
@@ -554,6 +606,14 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
     }
 
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
+        Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+
+    fn preview_extras_mut(&mut self) -> Option<&mut dyn crate::command::PreviewExtras> {
         Some(self)
     }
 }
@@ -672,23 +732,32 @@ impl crate::command::PluginCommand for PluginProcessInteractiveAdapter {
     }
 }
 
-/// Convert plugin-declared preview wires to scene wire models. Shared by the
-/// interactive-command previews and the custom-grip drag previews (API v11).
-pub(in crate::app) fn convert_preview_wires(
+/// Convert plugin-declared preview wires into scene wire models, plus any
+/// native entity previews (`PreviewWire::Entity`, API v116, capped at
+/// `MAX_PLUGIN_PREVIEW_ENTITIES`) and non-null source handles to hide while
+/// those previews are active.
+pub(in crate::app) fn split_preview_wires(
     raw_wires: Vec<ocs_plugin_api::host::PreviewWire>,
-) -> Vec<crate::scene::model::wire_model::WireModel> {
+) -> (
+    Vec<crate::scene::model::wire_model::WireModel>,
+    Vec<document::EntityType>,
+    Vec<Handle>,
+) {
     use crate::scene::model::wire_model::{TangentGeom, WireModel};
-    use ocs_plugin_api::host::PreviewWire;
+    use ocs_plugin_api::host::{PreviewWire, MAX_PLUGIN_PREVIEW_ENTITIES};
 
-    raw_wires
-        .into_iter()
-        .filter_map(|w| match w {
+    let mut wires = Vec::new();
+    let mut entities = Vec::new();
+    let mut hidden = Vec::new();
+
+    for w in raw_wires {
+        match w {
             PreviewWire::Polyline { points, color } => {
                 if points.len() < 2 {
-                    return None;
+                    continue;
                 }
                 let c = color.unwrap_or(WireModel::CYAN);
-                Some(WireModel::solid_f64("rubber_band".into(), points, c, false))
+                wires.push(WireModel::solid_f64("rubber_band".into(), points, c, false));
             }
             PreviewWire::Circle {
                 center,
@@ -696,7 +765,7 @@ pub(in crate::app) fn convert_preview_wires(
                 color,
             } => {
                 if radius <= 0.0 || !radius.is_finite() {
-                    return None;
+                    continue;
                 }
                 let c = color.unwrap_or(WireModel::CYAN);
                 // Two opposite diameter points ensure OCS's viewport frame-cache
@@ -713,7 +782,7 @@ pub(in crate::app) fn convert_preview_wires(
                     axis_y: [0.0, 1.0, 0.0],
                     radius,
                 });
-                Some(wire)
+                wires.push(wire);
             }
             PreviewWire::Arc {
                 center,
@@ -723,7 +792,7 @@ pub(in crate::app) fn convert_preview_wires(
                 color,
             } => {
                 if radius <= 0.0 || !radius.is_finite() {
-                    return None;
+                    continue;
                 }
                 let c = color.unwrap_or(WireModel::CYAN);
                 // Start and end points along the circumference ensure OCS's viewport
@@ -749,10 +818,44 @@ pub(in crate::app) fn convert_preview_wires(
                     start_angle: start_angle_rad,
                     end_angle: end_angle_rad,
                 });
-                Some(wire)
+                wires.push(wire);
             }
-        })
-        .collect()
+            PreviewWire::Entity(entity) => {
+                if entities.len() >= MAX_PLUGIN_PREVIEW_ENTITIES {
+                    continue;
+                }
+                let h = entity.common().handle;
+                if !h.is_null() && !hidden.contains(&h) {
+                    hidden.push(h);
+                }
+                entities.push(*entity);
+            }
+        }
+    }
+
+    (wires, entities, hidden)
+}
+
+/// Convert plugin-declared preview wires to scene wire models. Shared by the
+/// interactive-command previews and the custom-grip drag previews (API v11).
+pub(in crate::app) fn convert_preview_wires(
+    raw_wires: Vec<ocs_plugin_api::host::PreviewWire>,
+) -> Vec<crate::scene::model::wire_model::WireModel> {
+    split_preview_wires(raw_wires).0
+}
+
+impl crate::command::PreviewExtras for PluginProcessInteractiveAdapter {
+    fn preview_entities(
+        &mut self,
+        _document: &document::Document,
+        _pt: glam::DVec3,
+    ) -> Vec<document::EntityType> {
+        self.cached_preview_entities.clone()
+    }
+
+    fn preview_hidden_handles(&self) -> &[Handle] {
+        &self.cached_preview_hidden
+    }
 }
 
 fn plugin_step_to_result(step: ocs_plugin_api::host::CommandStep) -> crate::command::CmdResult {
@@ -857,12 +960,10 @@ mod typed_unit_tests {
 
     fn handed_on(kind: InteractiveInputKind, typed: &str) -> String {
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let mut adapter = PluginInteractiveAdapter {
-            inner: Box::new(Step {
-                kind,
-                seen: Arc::clone(&seen),
-            }),
-        };
+        let mut adapter = PluginInteractiveAdapter::new(Box::new(Step {
+            kind,
+            seen: Arc::clone(&seen),
+        }));
         let _ = adapter.on_text_input(typed);
         let text = seen.lock().unwrap().pop();
         text.expect("the plugin is handed the text")
@@ -886,9 +987,10 @@ mod typed_unit_tests {
     /// What the plugin was handed, `None` when the host kept the text.
     fn offered(kind: InteractiveInputKind, typed: &str) -> Option<String> {
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let mut adapter = PluginInteractiveAdapter {
-            inner: Box::new(Step { kind, seen: Arc::clone(&seen) }),
-        };
+        let mut adapter = PluginInteractiveAdapter::new(Box::new(Step {
+            kind,
+            seen: Arc::clone(&seen),
+        }));
         assert_eq!(adapter.input_kind(), crate::command::InputKind::Point, "{typed}");
         let taken = adapter.on_text_input(typed).is_some();
         let text = seen.lock().unwrap().pop();
@@ -910,6 +1012,58 @@ mod typed_unit_tests {
         assert_eq!(offered(number, "25").as_deref(), Some("25"));
         assert_eq!(offered(number, "=3/2").as_deref(), Some("1.5"));
         assert_eq!(offered(number, "45d30'").as_deref(), Some("45d30'"));
+    }
+
+    #[test]
+    fn preview_wire_entity_extracts_text_hidden_handles_cap_and_tessellates_glyphs() {
+        use ocs_plugin_api::host::{PreviewWire, MAX_PLUGIN_PREVIEW_ENTITIES};
+
+        let mut txt = document::entities::Text::new();
+        txt.value = "ALIGN".into();
+        txt.height = 2.5;
+        txt.insertion_point = document::types::Vector3::new(10.0, 20.0, 0.0);
+        txt.common.handle = Handle::new(0x123);
+
+        let mut mt = document::entities::MText::default();
+        mt.value = "MULTI".into();
+        mt.height = 3.0;
+        mt.insertion_point = document::types::Vector3::new(5.0, 6.0, 0.0);
+        mt.common.handle = Handle::NULL;
+
+        let raw = vec![
+            PreviewWire::line([0.0; 3], [1.0, 0.0, 0.0], None),
+            PreviewWire::entity(document::EntityType::Text(Box::new(txt.clone()))),
+            PreviewWire::entity(document::EntityType::MText(Box::new(mt))),
+        ];
+        // Verify IPC serde roundtrip on PreviewWire::Entity
+        let json = serde_json::to_string(&raw).expect("serialize PreviewWire::Entity");
+        let roundtripped: Vec<PreviewWire> =
+            serde_json::from_str(&json).expect("deserialize PreviewWire::Entity");
+        let (wires, entities, hidden) = split_preview_wires(roundtripped);
+        assert_eq!(wires.len(), 1);
+        assert_eq!(entities.len(), 2);
+        assert_eq!(
+            hidden,
+            vec![Handle::new(0x123)],
+            "only non-null handles should be hidden"
+        );
+
+        // Verify Scene::wires_for_entities produces real GPU SDF text vertices
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let tessellated = app.tabs[app.active_tab].scene.wires_for_entities(&entities);
+        let text_vert_count: usize = tessellated.iter().map(|w| w.text_verts.len()).sum();
+        assert!(
+            text_vert_count > 0,
+            "Scene::wires_for_entities must produce GPU text_verts for PreviewWire::Entity Text/MText"
+        );
+
+        // Verify MAX_PLUGIN_PREVIEW_ENTITIES cap is enforced
+        let flooded: Vec<PreviewWire> = (0..(MAX_PLUGIN_PREVIEW_ENTITIES + 10))
+            .map(|_| PreviewWire::entity(document::EntityType::Text(Box::new(txt.clone()))))
+            .collect();
+        let (_, capped, _) = split_preview_wires(flooded);
+        assert_eq!(capped.len(), MAX_PLUGIN_PREVIEW_ENTITIES);
     }
 }
 

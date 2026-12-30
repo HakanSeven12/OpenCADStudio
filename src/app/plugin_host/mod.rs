@@ -96,7 +96,7 @@ pub(in crate::app) use self::classes::{
 pub(crate) use self::entities::image_pixels;
 pub(crate) use self::interactive::PluginProcessInteractiveAdapter;
 pub(crate) use self::interactive::PluginStepStandIn;
-pub(in crate::app) use self::interactive::convert_preview_wires;
+pub(in crate::app) use self::interactive::{convert_preview_wires, split_preview_wires};
 pub use self::quad::plugin_quad_panels;
 use self::validation::resolve_toggle_panel_id;
 

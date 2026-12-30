@@ -494,13 +494,14 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         prompt: Option<&str>,
     ) -> Result<Value, LispError> {
         let mut br = bridge.lock().unwrap_or_else(|e| e.into_inner());
-        match br.ent_sel(prompt).map_err(LispError::Cad)? {
-            Some((h, pt)) => {
+        match br.ent_sel_ex(prompt).map_err(LispError::Cad)? {
+            crate::bridge::GetInput::Value((h, pt)) => {
                 let pt_val =
                     Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]);
                 Ok(Value::from_slice(&[Value::Ename(h), pt_val]))
             }
-            None => Ok(Value::Nil),
+            crate::bridge::GetInput::Keyword(kw) => Ok(Value::Str(kw)),
+            crate::bridge::GetInput::None => Ok(Value::Nil),
         }
     }
 

@@ -285,6 +285,8 @@ pub struct DialogDef {
     pub width: Option<f32>,
     #[serde(default)]
     pub validate_on_submit: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled: Vec<String>,
 }
 
 impl DialogDef {
@@ -296,6 +298,7 @@ impl DialogDef {
             cancel_label: "Cancel".to_string(),
             width: None,
             validate_on_submit: false,
+            disabled: Vec::new(),
         }
     }
 }

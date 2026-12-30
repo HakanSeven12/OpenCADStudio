@@ -143,7 +143,8 @@ fn a_dialog_is_drawn_from_its_tiles() {
     assert!(svg.contains("<line x1=\"1\" y1=\"2\" x2=\"3\" y2=\"4\" stroke=\"#0000ff\""), "{svg}");
     assert!(matches!(control(&def, "pos"), DialogControl::Slider { default, max, .. } if default == 5.0 && max == 50.0));
     assert!(matches!(control(&def, "msg"), DialogControl::Label { text, .. } if text == "ready"));
-    assert!(def.rows.iter().all(|r| find(&r.controls, "off").is_none()), "a disabled button is text");
+    assert!(matches!(control(&def, "off"), DialogControl::Button { .. }));
+    assert!(def.disabled.contains(&"off".to_string()), "disabled button opens in def.disabled");
 }
 
 #[test]
@@ -234,10 +235,20 @@ fn a_picture_or_an_enabled_tile_draws_the_dialog_again() {
         DialogActionResponse::ReplaceDialog(d) => (**d).clone(),
         other => panic!("{other:?}"),
     };
-    assert!(matches!(control(&drawn(0), "off"), DialogControl::Button { .. }));
+    assert_eq!(updates(&a[0]).get("off:enabled"), Some(&DialogValue::Enabled(true)));
     assert!(matches!(control(&drawn(1), "pic"), DialogControl::Svg { svg, .. } if svg.contains("#00ff00")));
     assert!(matches!(control(&drawn(2), "names"), DialogControl::ListBox { options, .. } if options == ["new"]));
     assert!(updates(&a[3]).is_empty(), "nothing changed the second time");
+}
+
+#[test]
+fn disabled_toggle_opens_as_disabled_checkbox() {
+    let mut r = Run::new("disabled_toggle");
+    r.eval(r#"(progn (new_dialog "demo" id) (mode_tile "both" 1))"#);
+    assert_eq!(r.eval("(start_dialog)"), Value::Int(0));
+    let def = r.shown(0);
+    assert!(matches!(control(&def, "both"), DialogControl::Checkbox { default: true, .. }));
+    assert!(def.disabled.contains(&"both".to_string()));
 }
 
 #[test]

@@ -26,6 +26,14 @@ pub enum PointOrTextResult {
     Cancelled,
 }
 
+#[derive(Debug, Clone)]
+pub enum EntityPickResult {
+    Picked(u64, [f64; 3]),
+    Text(String),
+    Enter,
+    Cancelled,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InteractionMode {
     Point,
@@ -36,6 +44,8 @@ pub enum InteractionMode {
     /// `grread`: a point, or Enter as a key.
     GrRead,
     EntityPick,
+    /// `entsel` with `initget` keywords or arbitrary input enabled.
+    EntityPickWithText,
     Selection,
     Text { free_text: bool },
     /// A number step: the host reads the typed text as a number of this
@@ -194,6 +204,13 @@ pub fn entity_preview_wires(
                 out.push(PreviewWire::new(pts));
             }
         }
+        EntityType::Text(_) | EntityType::MText(_) => {
+            if depth == 0 {
+                out.push(PreviewWire::entity(ent.clone()));
+            } else if let Some([bl, br, tr, tl]) = crate::rust_lisp::extents::text_box_corners(ent) {
+                out.push(PreviewWire::new(vec![bl, br, tr, tl, bl]));
+            }
+        }
         EntityType::Insert(ins) => {
             let Some(doc) = doc else { return };
             if depth >= 3 {
@@ -226,6 +243,7 @@ pub fn entity_preview_wires(
                         let sweep = if turn < 1e-12 { std::f64::consts::TAU } else { turn };
                         (arc_points(center, radius, start_angle_rad, sweep), color)
                     }
+                    PreviewWire::Entity(_) => continue,
                 };
                 out.push(PreviewWire::Polyline { points: points.into_iter().map(xf).collect(), color });
             }
@@ -482,6 +500,9 @@ pub struct InteractiveCoordinator {
     pub gr_staging: Mutex<Vec<PreviewWire>>,
     /// Outline wires of the entities the worker holds pending, as of the last committed frame.
     pub gr_entity_wires: Mutex<Vec<PreviewWire>>,
+    /// Existing document entities modified in-place while `grread` is active, so their
+    /// live preview outlines track the cursor until the command finishes.
+    gr_modified_handles: Mutex<Vec<Handle>>,
     /// Counts committed frames; a cursor move waits for it to advance so the preview matches the cursor.
     pub gr_frame: AtomicU64,
     pub gr_track_cursor: AtomicBool,
@@ -533,6 +554,7 @@ impl InteractiveCoordinator {
             gr_vectors: Mutex::new(Vec::new()),
             gr_staging: Mutex::new(Vec::new()),
             gr_entity_wires: Mutex::new(Vec::new()),
+            gr_modified_handles: Mutex::new(Vec::new()),
             gr_frame: AtomicU64::new(0),
             gr_track_cursor: AtomicBool::new(false),
             answered_move: AtomicBool::new(false),
@@ -613,6 +635,29 @@ impl InteractiveCoordinator {
         }
     }
 
+    pub fn is_gr_read_active(&self) -> bool {
+        self.gr_track_cursor.load(Ordering::SeqCst)
+            || self
+                .mode
+                .lock()
+                .ok()
+                .is_some_and(|m| *m == InteractionMode::GrRead)
+    }
+
+    pub fn mark_gr_modified(&self, handle: Handle) {
+        if let Ok(mut list) = self.gr_modified_handles.lock() {
+            if !list.contains(&handle) {
+                list.push(handle);
+            }
+        }
+    }
+
+    pub fn unmark_gr_modified(&self, handle: Handle) {
+        if let Ok(mut list) = self.gr_modified_handles.lock() {
+            list.retain(|h| *h != handle);
+        }
+    }
+
     /// Publish the staged vectors and the pending entities' outlines as the frame the host draws.
     /// Called when the worker waits for input.
     pub fn commit_gr_frame(&self) {
@@ -625,10 +670,28 @@ impl InteractiveCoordinator {
             .lock()
             .map(|l| l.clone())
             .unwrap_or_default();
+        let mod_handles: Vec<Handle> = self
+            .gr_modified_handles
+            .lock()
+            .map(|l| l.clone())
+            .unwrap_or_default();
         let mut wires = Vec::new();
         if let Ok(guard) = self.doc_snapshot.lock() {
             for e in &ents {
-                entity_preview_wires(e, guard.as_ref(), 0, &mut wires);
+                // Pending entities do not exist in the host document yet, so emit
+                // them with Handle::NULL (nothing in the host document should be hidden).
+                let mut preview_ent = e.clone();
+                preview_ent.common_mut().handle = Handle::NULL;
+                entity_preview_wires(&preview_ent, guard.as_ref(), 0, &mut wires);
+            }
+            if let Some(doc) = guard.as_ref() {
+                for h in mod_handles {
+                    // Existing document entities modified in-place keep their real
+                    // handle so the host hides the stationary original during preview.
+                    if let Some(e) = doc.get_entity(h) {
+                        entity_preview_wires(e, Some(doc), 0, &mut wires);
+                    }
+                }
             }
         }
         if let Ok(mut w) = self.gr_entity_wires.lock() {
@@ -990,7 +1053,7 @@ impl InteractiveCoordinator {
 
     pub fn wants_object_pick(&self) -> bool {
         if let Ok(m) = self.mode.lock() {
-            matches!(*m, InteractionMode::EntityPick)
+            matches!(*m, InteractionMode::EntityPick | InteractionMode::EntityPickWithText)
         } else {
             false
         }
@@ -1144,6 +1207,9 @@ impl InteractiveCoordinator {
 
     /// The step of a routine that ended.
     fn finished_step(&self) -> CommandStep {
+        if let Ok(mut list) = self.gr_modified_handles.lock() {
+            list.clear();
+        }
         if self.get_error().is_some() {
             return CommandStep::Cancel;
         }
@@ -1214,7 +1280,7 @@ impl InteractiveCoordinator {
             let _ = self.send_response(InteractiveResponse::Point(pt));
             dbg_trace("handle_point: sent InteractiveResponse::Point to worker");
             return self.wait_for_step();
-        } else if mode == InteractionMode::EntityPick {
+        } else if matches!(mode, InteractionMode::EntityPick | InteractionMode::EntityPickWithText) {
             let mut closest: Option<(u64, f64)> = None;
             if let Ok(guard) = self.doc_snapshot.lock() {
                 if let Some(doc) = guard.as_ref() {
@@ -1311,7 +1377,7 @@ impl InteractiveCoordinator {
         dbg_trace(&format!("handle_object_pick: mode={:?}", mode));
 
         match mode {
-            InteractionMode::EntityPick => {
+            InteractionMode::EntityPick | InteractionMode::EntityPickWithText => {
                 if let Some(step) = self.drain_stale_status() {
                     return step;
                 }
@@ -1464,7 +1530,7 @@ impl InteractiveCoordinator {
             Some(InteractionMode::PointWithText { number }) => {
                 ocs_plugin_api::host::InteractiveInputKind::PointOrText { number }
             }
-            Some(InteractionMode::GrRead) => {
+            Some(InteractionMode::GrRead | InteractionMode::EntityPickWithText) => {
                 ocs_plugin_api::host::InteractiveInputKind::PointOrText { number: None }
             }
             _ => ocs_plugin_api::host::InteractiveInputKind::Point,
@@ -1488,6 +1554,7 @@ impl InteractiveCoordinator {
                     | InteractionMode::PointOrNumber
                     | InteractionMode::PointWithText { .. }
                     | InteractionMode::GrRead
+                    | InteractionMode::EntityPickWithText
             )
         );
         if !is_text {
@@ -1911,17 +1978,30 @@ impl LispInteractiveBridge {
     }
 
     pub fn get_entity(&self, prompt: Option<&str>) -> Option<(u64, [f64; 3])> {
+        match self.get_entity_or_text(prompt, false) {
+            EntityPickResult::Picked(handle, pt) => Some((handle, pt)),
+            _ => None,
+        }
+    }
+
+    pub fn get_entity_or_text(&self, prompt: Option<&str>, allow_text: bool) -> EntityPickResult {
         if let Some(p) = prompt {
             self.coordinator.set_prompt(p.to_string());
         }
-        self.coordinator.set_mode(InteractionMode::EntityPick);
+        self.coordinator.set_mode(if allow_text {
+            InteractionMode::EntityPickWithText
+        } else {
+            InteractionMode::EntityPick
+        });
         self.check_advance_step();
 
         let debug_active = self.switch_focus_to_cad_for_input();
         let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
         let res = match self.receive(&rx) {
-            Ok(InteractiveResponse::EntityPick { handle, pt }) => Some((handle, pt)),
-            _ => None,
+            Ok(InteractiveResponse::EntityPick { handle, pt }) => EntityPickResult::Picked(handle, pt),
+            Ok(InteractiveResponse::Text(t)) => EntityPickResult::Text(t),
+            Ok(InteractiveResponse::Enter) => EntityPickResult::Enter,
+            _ => EntityPickResult::Cancelled,
         };
         drop(rx);
         self.restore_focus_to_ide_after_input(debug_active);
@@ -2693,5 +2773,103 @@ mod tests {
             other => panic!("expected real block insert to commit in session 2, got {other:?}"),
         }
         h2.join().unwrap();
+    }
+
+    #[test]
+    fn entity_pick_with_text_accepts_keywords_and_object_picks() {
+        let (bridge, _cmd) = LispInteractiveBridge::new(
+            "Select text [New/Settings] <Exit>: ".to_string(),
+            InteractionMode::EntityPickWithText,
+            100,
+            None,
+        );
+        let worker = Arc::clone(&bridge);
+        let handle = std::thread::spawn(move || {
+            let r1 = worker.get_entity_or_text(Some("Select text [New/Settings] <Exit>: "), true);
+            let r2 = worker.get_entity_or_text(Some("Select text [New/Settings] <Exit>: "), true);
+            worker.finish();
+            (r1, r2)
+        });
+
+        assert!(matches!(bridge.coordinator.wait_for_step(), CommandStep::NeedPoint));
+        assert!(bridge.coordinator.wants_object_pick());
+        assert_eq!(
+            bridge.coordinator.input_kind(),
+            ocs_plugin_api::host::InteractiveInputKind::PointOrText { number: None }
+        );
+        assert!(matches!(
+            bridge.coordinator.handle_text_input("Settings"),
+            CommandStep::NeedPoint
+        ));
+        assert!(matches!(
+            bridge.coordinator.handle_object_pick(Handle::new(42), [1.0, 2.0, 0.0]),
+            CommandStep::Done
+        ));
+
+        let (r1, r2) = handle.join().unwrap();
+        assert!(matches!(r1, EntityPickResult::Text(ref s) if s == "Settings"));
+        assert!(matches!(r2, EntityPickResult::Picked(42, [x, y, _]) if (x - 1.0).abs() < 1e-9 && (y - 2.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn text_and_mtext_emit_preview_wires_and_track_grread_modifications() {
+        use ocs_plugin_api::host::codec::entities::{MText, Text};
+        use ocs_plugin_api::host::codec::types::Vector3;
+
+        let mut txt = Text::new();
+        txt.value = "HELLO".to_string();
+        txt.insertion_point = Vector3::new(10.0, 20.0, 0.0);
+        txt.height = 2.5;
+        txt.rotation = std::f64::consts::FRAC_PI_2;
+        let mut wires = Vec::new();
+        entity_preview_wires(&EntityType::Text(Box::new(txt.clone())), None, 0, &mut wires);
+        assert_eq!(wires.len(), 1);
+        match &wires[0] {
+            PreviewWire::Entity(ent) => match ent.as_ref() {
+                EntityType::Text(t) => {
+                    assert_eq!(t.value, "HELLO");
+                    assert!((t.insertion_point.x - 10.0).abs() < 1e-9);
+                    assert!((t.insertion_point.y - 20.0).abs() < 1e-9);
+                }
+                other => panic!("expected Text entity preview, got {other:?}"),
+            },
+            other => panic!("expected PreviewWire::Entity, got {other:?}"),
+        }
+
+        let mut mt = MText::default();
+        mt.value = "ALIGN".to_string();
+        mt.insertion_point = Vector3::new(5.0, 6.0, 0.0);
+        mt.height = 3.0;
+        let mut m_wires = Vec::new();
+        entity_preview_wires(&EntityType::MText(Box::new(mt)), None, 0, &mut m_wires);
+        assert_eq!(m_wires.len(), 1);
+        assert!(matches!(
+            &m_wires[0],
+            PreviewWire::Entity(ent) if matches!(ent.as_ref(), EntityType::MText(_))
+        ));
+
+        // Existing text modified in-place during grread should appear in gr_entity_wires
+        // with its real handle preserved (so the host hides the stationary original),
+        // while a newly added pending text emits Handle::NULL.
+        let mut doc = CadDocument::new();
+        let h = doc.add_entity(EntityType::Text(Box::new(txt.clone()))).unwrap();
+        let (bridge, _cmd) = LispInteractiveBridge::new(
+            String::new(),
+            InteractionMode::GrRead,
+            doc.next_handle(),
+            Some(doc),
+        );
+        bridge.add_pending_entity(EntityType::Text(Box::new(txt)));
+        bridge.coordinator.mark_gr_modified(h);
+        bridge.coordinator.commit_gr_frame();
+        let drawn = bridge.coordinator.gr_entity_wires.lock().unwrap().clone();
+        assert_eq!(drawn.len(), 2, "expected pending and modified text previews");
+        match (&drawn[0], &drawn[1]) {
+            (PreviewWire::Entity(pending_ent), PreviewWire::Entity(mod_ent)) => {
+                assert!(pending_ent.common().handle.is_null(), "pending text must use Handle::NULL");
+                assert_eq!(mod_ent.common().handle, h, "modified text must keep its source handle");
+            }
+            other => panic!("expected two PreviewWire::Entity items, got {other:?}"),
+        }
     }
 }

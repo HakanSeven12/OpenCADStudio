@@ -20,7 +20,7 @@ use super::stdlib::builtin_prototypes;
 use crate::bridge::CadBridge;
 use crate::ui_types::{
     DialogActionResponse, DialogControl, DialogDef, DialogEvent, DialogResponse, DialogRow, DialogValue,
-    HorizontalAlign, TextStyle, VerticalAlign,
+    HorizontalAlign, VerticalAlign,
 };
 
 /// Pixels per unit of a tile's `width` and `height`, for pictures.
@@ -149,9 +149,6 @@ struct Control {
     tile: usize,
     shown: Shown,
     enabled: bool,
-    /// Drawn as a control. A tile that is disabled when the dialog is drawn is
-    /// drawn as text: a definition cannot say that a control is disabled.
-    live: bool,
 }
 
 #[derive(Default)]
@@ -459,6 +456,11 @@ impl OpenDialog {
         def.cancel_label = cancel.map(|i| self.tiles[i].label()).unwrap_or_default();
         def.validate_on_submit = true;
         def.width = Some((self.width(0) * CHAR_WIDTH + 40.0).clamp(280.0, 1100.0));
+        for (id, c) in &drawn.controls {
+            if !c.enabled && !matches!(self.tiles[c.tile].kind.as_str(), "text" | "image") {
+                def.disabled.push(id.clone());
+            }
+        }
         drawn.submit = def.submit_label.clone();
         (def, drawn)
     }
@@ -493,33 +495,10 @@ impl OpenDialog {
         let shown = Shown::Choice(options.clone(), index);
         let id = if i == 0 { "#0".to_string() } else { t.id.clone() };
         let horizontal = t.kind.ends_with("row");
-        let control = if enabled {
-            DialogControl::RadioGroup { id: id.clone(), label: String::new(), options, default_index: index, horizontal }
-        } else {
-            DialogControl::Label { id: id.clone(), text: self.as_text(i, &shown), align_h: None }
-        };
-        drawn.controls.insert(id, Control { tile: i, shown, enabled, live: enabled });
+        let control =
+            DialogControl::RadioGroup { id: id.clone(), label: String::new(), options, default_index: index, horizontal };
+        drawn.controls.insert(id, Control { tile: i, shown, enabled });
         control
-    }
-
-    /// What a disabled control shows, as text.
-    fn as_text(&self, i: usize, shown: &Shown) -> String {
-        let label = self.tiles[i].label();
-        let with_label = |v: &str| match (label.is_empty(), label.ends_with(':')) {
-            (true, _) => v.to_string(),
-            (_, true) => format!("{label} {v}"),
-            _ => format!("{label}: {v}"),
-        };
-        match shown {
-            Shown::Text(s) if self.tiles[i].kind == "text" => s.clone(),
-            Shown::Text(_) if self.tiles[i].text("password_char").is_some() => with_label("***"),
-            Shown::Text(s) => with_label(s),
-            Shown::Bool(b) => format!("[{}] {label}", if *b { "x" } else { " " }),
-            Shown::Number(n) => with_label(&n.to_string()),
-            Shown::Choice(o, n) => with_label(o.get(*n).map(String::as_str).unwrap_or("")),
-            Shown::Multi(o, n) => with_label(&n.iter().filter_map(|&n| o.get(n).cloned()).collect::<Vec<_>>().join(", ")),
-            Shown::Fixed(_) => label,
-        }
     }
 
     fn control(&self, i: usize, off: &[bool], drawn: &mut Drawn) -> Option<DialogControl> {
@@ -554,20 +533,17 @@ impl OpenDialog {
         let control = match (t.kind.as_str(), &shown) {
             ("text", Shown::Text(s)) => DialogControl::Label { id: id.clone(), text: s.clone(), align_h },
             ("image", Shown::Fixed(svg)) => DialogControl::Svg { id: id.clone(), svg: svg.clone(), height },
-            ("image_button", Shown::Fixed(svg)) if enabled => DialogControl::ImageButton {
+            ("image_button", Shown::Fixed(svg)) => DialogControl::ImageButton {
                 id: id.clone(),
                 label: Some(label).filter(|l| !l.is_empty()),
                 svg: svg.clone(),
                 height,
                 action: None,
             },
-            ("image_button", Shown::Fixed(svg)) => DialogControl::Svg { id: id.clone(), svg: svg.clone(), height },
-            ("button", _) if enabled => {
+            ("button", _) => {
                 let width = t.num("width").map(|w| (w as f32 * CHAR_WIDTH).clamp(20.0, 600.0));
                 DialogControl::Button { id: id.clone(), label, action: None, align_h: None, width }
             }
-            ("button", _) => DialogControl::StyledText { text: label, style: TextStyle::Muted, align_h },
-            _ if !enabled => DialogControl::Label { id: id.clone(), text: self.as_text(i, &shown), align_h },
             (_, Shown::Text(s)) if t.text("password_char").is_some() => {
                 DialogControl::Password { id: id.clone(), label, default: s.clone() }
             }
@@ -588,8 +564,7 @@ impl OpenDialog {
             (_, Shown::Multi(o, n)) => self.list_box(t, label, o.clone(), n.clone()),
             (_, Shown::Fixed(_)) => return None,
         };
-        let live = enabled || matches!(t.kind.as_str(), "text" | "image");
-        drawn.controls.insert(id, Control { tile: i, shown, enabled, live });
+        drawn.controls.insert(id, Control { tile: i, shown, enabled });
         Some(control)
     }
 
@@ -642,7 +617,7 @@ impl OpenDialog {
                 self.read(inner);
                 continue;
             }
-            let Some(c) = self.drawn.controls.get_mut(id).filter(|c| c.live) else { continue };
+            let Some(c) = self.drawn.controls.get_mut(id) else { continue };
             let new = match (&c.shown, v) {
                 (Shown::Text(_), DialogValue::Text(s)) => Shown::Text(s.clone()),
                 (Shown::Bool(_), DialogValue::Bool(b)) => Shown::Bool(*b),
@@ -706,13 +681,10 @@ impl OpenDialog {
         let (def, new) = self.draw();
         let same_tiles = new.controls.len() == self.drawn.controls.len()
             && new.controls.iter().all(|(id, n)| {
-                self.drawn.controls.get(id).is_some_and(|o| {
-                    (o.live || !n.enabled)
-                        && match (&o.shown, &n.shown) {
-                            (Shown::Fixed(a), Shown::Fixed(b)) => a == b,
-                            (Shown::Multi(a, _), Shown::Multi(b, _)) => a == b,
-                            _ => true,
-                        }
+                self.drawn.controls.get(id).is_some_and(|o| match (&o.shown, &n.shown) {
+                    (Shown::Fixed(a), Shown::Fixed(b)) => a == b,
+                    (Shown::Multi(a, _), Shown::Multi(b, _)) => a == b,
+                    _ => true,
                 })
             });
         if std::mem::take(&mut self.redraw) || !same_tiles || new.submit != self.drawn.submit {
@@ -722,13 +694,11 @@ impl OpenDialog {
         let mut values = HashMap::new();
         for (id, n) in new.controls {
             let o = &self.drawn.controls[&id];
-            let live = o.live;
-            if n.enabled != o.enabled && live && !matches!(self.tiles[n.tile].kind.as_str(), "text" | "image") {
+            if n.enabled != o.enabled && !matches!(self.tiles[n.tile].kind.as_str(), "text" | "image") {
                 values.insert(format!("{id}:enabled"), DialogValue::Enabled(n.enabled));
             }
             if n.shown != o.shown {
                 let v = match &n.shown {
-                    s if !live => DialogValue::Text(self.as_text(n.tile, s)),
                     Shown::Text(s) => DialogValue::Text(s.clone()),
                     Shown::Bool(b) => DialogValue::Bool(*b),
                     Shown::Number(v) => DialogValue::Number(*v),
@@ -743,7 +713,7 @@ impl OpenDialog {
                 };
                 values.insert(id.clone(), v);
             }
-            self.drawn.controls.insert(id, Control { live, ..n });
+            self.drawn.controls.insert(id, n);
         }
         DialogActionResponse::UpdateValues(values)
     }

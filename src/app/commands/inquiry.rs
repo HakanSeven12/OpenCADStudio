@@ -653,6 +653,21 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
         document::EntityType::Leader(l) => {
             points(&mut l.vertices.iter().map(|v| world_point(*v)))
         }
+        document::EntityType::PolyfaceMesh(m) => format!(
+            "{}={}  {}={}\n    {}",
+            crate::t!("Vertices"),
+            m.vertices.len(),
+            crate::t!("Faces"),
+            m.faces.len(),
+            points(&mut m.vertices.iter().map(|v| world_point(v.location)))
+        ),
+        document::EntityType::PolygonMesh(m) => format!(
+            "{}={} x {}\n    {}",
+            crate::t!("Vertices"),
+            m.m_vertex_count,
+            m.n_vertex_count,
+            points(&mut m.vertices.iter().map(|v| world_point(v.location)))
+        ),
         document::EntityType::Ray(document::entities::Ray { base_point, direction: along, .. })
         | document::EntityType::XLine(document::entities::XLine {
             base_point,
@@ -829,6 +844,28 @@ mod list_details_tests {
                 "(3.0000,0.0000,4.0000)",
                 "(3.0000,5.0000,4.0000)",
                 "Length=10.0000",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_polyface_mesh_is_listed_with_its_name_and_vertices() {
+        let mut mesh = document::entities::PolyfaceMesh::new();
+        mesh.add_vertex_xyz(0.0, 0.0, 1.0);
+        mesh.add_vertex_xyz(4.0, 0.0, 1.0);
+        mesh.add_vertex_xyz(4.0, 3.0, 2.0);
+        mesh.add_triangle(1, 2, 3);
+        let entity = EntityType::PolyfaceMesh(Box::new(mesh));
+        assert_eq!(crate::entities::names::dxf_name(&entity), "POLYFACEMESH");
+        let listed = details(entity);
+        let lines: Vec<_> = listed.lines().map(str::trim).take(4).collect();
+        assert_eq!(
+            lines,
+            [
+                "Vertices=3  Faces=1",
+                "(0.0000,0.0000,1.0000)",
+                "(4.0000,0.0000,1.0000)",
+                "(4.0000,3.0000,2.0000)",
             ]
         );
     }

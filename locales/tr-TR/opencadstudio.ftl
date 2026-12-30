@@ -15126,6 +15126,7 @@ grading-cmd =
     .gr-cut-fill-turn-elevation-read-only = Kazı/dolgu geçişi (kotu salt okunur)
     .gr-rows-selected = __ocs_fmt_0__ satır seçili
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = Bu özellik çizgisinin sitesinde derecelendirme var: değiştirmek derecelendirmelerin yeniden kurulmasını gerektirir ve bu henüz desteklenmiyor. Değişiklik yapılmadı.
+    .gr-elev-unwritten = Bu özellik çizgisinin sitesinde henüz yeniden yazılamayan derecelendirmeler var. Değişiklik yapılmadı.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = Derecelendirme grubunun yüzeyi yeniden oluşturulmadı: bu araçların hesaplayamadığı derecelendirmeler içeriyor.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = Derecelendirme grubunun yüzeyi yeniden oluşturulmadı: yüzey tüm yüzlerini tutamıyor.
     .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = Alanın yay kenarı var: dolgu bu alanı henüz dolduramıyor.

@@ -15199,6 +15199,7 @@ grading-cmd =
     .gr-cut-fill-turn-elevation-read-only = 挖填方轉折點 (高程唯讀)
     .gr-rows-selected = 已選取 __ocs_fmt_0__ 列
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = 此地勢線的工址已進行整地：變更它會重建其整地，目前尚不支援此功能。 未進行變更。
+    .gr-elev-unwritten = This feature line's site keeps gradings that cannot be written again yet. The change was not made.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = 整地群組的曲面不會重新建構：它包含這些工具無法計算的整地。
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = 分級群組的地形未重新建立：其地形無法容納所有面。
     .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = 此區域具有弧形邊緣：填補目前尚無法填滿它。

@@ -416,3 +416,4 @@
 - **STRETCH:** object snap is off while you pick the objects to stretch, so the corners of the window stay where you click. It is on again for the base point and the second point (#6291).
 - **Properties palette:** the swatch of `ByLayer` shows the colour of the object's layer, as on the ribbon. With objects on layers of different colours it stays grey (#6369).
 - **Hatch tab:** a value typed for an edit you cancel with Esc is gone from its box when you select the hatch again (#6370).
+- **Ctrl+A, Ctrl+C and Ctrl+X** work on the drawing also while the cursor is in the command line, as long as nothing is typed there. Before, the empty command line took them and nothing happened (#6372, #6360).

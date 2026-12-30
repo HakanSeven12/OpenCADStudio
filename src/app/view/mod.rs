@@ -1022,6 +1022,11 @@ pub(crate) fn window_event_with_context(
             if status == Status::Ignored || crate::app::shortcuts::is_global_key(&shortcut) {
                 return Some(Message::Shortcut(ShortcutMsg::Pressed(shortcut)));
             }
+            // Only in the main window: there one field at a time has the focus,
+            // while a field of another window leaves the command line its own.
+            if is_main && crate::app::shortcuts::is_text_chord(&shortcut) {
+                return Some(Message::CommandLine(CommandLineMsg::ChordProbe(shortcut)));
+            }
             // A text field captured the key. SPACE rebound away from
             // COMMANDSPACE still fires from the command line, but
             // only there: other fields keep typing spaces. This

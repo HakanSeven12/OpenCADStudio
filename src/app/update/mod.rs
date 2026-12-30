@@ -52,7 +52,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::ArrowKeyPressed { .. }
             | Message::CommandLine(CommandLineMsg::ArrowProbe { .. })
             | Message::CommandLine(CommandLineMsg::ArrowResolved { .. })
-            | Message::CommandLine(CommandLineMsg::SpaceProbe)
+            | Message::CommandLine(CommandLineMsg::SpaceProbe | CommandLineMsg::ChordProbe(_))
             | Message::CommandLine(CommandLineMsg::SpaceResolved)
             | Message::CommandLine(CommandLineMsg::DynTabNext)
             | Message::CommandLine(CommandLineMsg::DynTabPrev)

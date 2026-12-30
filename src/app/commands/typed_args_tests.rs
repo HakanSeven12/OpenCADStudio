@@ -292,3 +292,37 @@ fn a_chain_goes_on_from_a_stretched_dimension_line() {
         assert!(lines[1].0 >= expected, "{chain}: the next one: {lines:?}");
     }
 }
+
+/// CHPROP asks for the next property until Enter; all of them are one step,
+/// and a value a property cannot hold leaves the others alone.
+#[test]
+fn chprop_takes_several_properties() {
+    let mut app = millimetre_drawing();
+    let i = app.active_tab;
+    let _ = app.automation_op(r#"{"op":"run","cmd":"-LAYER NEW Walls"}"#);
+    let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
+    let line = |app: &OpenCADStudio| {
+        app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|e| matches!(e, document::EntityType::Line(_)))
+            .expect("the line")
+            .common()
+            .clone()
+    };
+    let before = line(&app);
+    app.tabs[i].scene.session.deselect_all();
+    let _ = app.run_command_line("CHPROP ALL \"\" C 1 LA walls LTS nought LT ByBlock \"\"");
+    assert!(app.tabs[i].active_cmd.is_none(), "Enter ends it");
+    let after = line(&app);
+    assert_eq!(after.color, document::types::Color::from_index(1));
+    assert_eq!(after.layer, "Walls");
+    assert_eq!(after.linetype_scale, before.linetype_scale);
+    assert!(after.linetype.eq_ignore_ascii_case("ByBlock"));
+
+    let _ = app.run_command_line("U");
+    let undone = line(&app);
+    assert_eq!((undone.color, &undone.layer, &undone.linetype), (before.color, &before.layer, &before.linetype));
+}

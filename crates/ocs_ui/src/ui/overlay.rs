@@ -11,6 +11,7 @@ use iced::mouse;
 use iced::widget::canvas;
 use iced::{Color, Element, Length, Point, Size, Theme};
 
+use crate::ui::grid_lines::{LineLayer, PixelGrid};
 use crate::ui::prefs::CursorType;
 
 use crate::ui::prefs::IsoPlane;
@@ -486,17 +487,32 @@ pub struct CrosshairOptions {
 /// Rendering style for the viewport grid.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GridStyle {
+    /// Opacity percentage of the minor lines.
     pub opacity: u8,
+    /// Opacity percentage of the major lines.
+    pub major_opacity: u8,
+    /// Opacity percentage of the axis lines.
+    pub axis_opacity: u8,
     pub bg_luminance: f32,
     pub color: [f32; 3],
     /// Draw the coloured X/Y axis lines through the grid origin.
     pub axes: bool,
 }
 
+impl GridStyle {
+    /// The opacity of major lines without one of their own: one and a half
+    /// times that of the minor lines, a clear hierarchy without glare.
+    pub fn major_opacity_following(opacity: u8) -> u8 {
+        (u16::from(opacity) * 3 / 2).min(100) as u8
+    }
+}
+
 impl Default for GridStyle {
     fn default() -> Self {
         Self {
             opacity: 18,
+            major_opacity: 27,
+            axis_opacity: 30,
             bg_luminance: 0.15,
             color: [0.80, 0.80, 0.80],
             axes: true,
@@ -838,6 +854,8 @@ pub struct GridParams {
     pub step_y: f32,
     /// Draw every Nth line as a brighter major line. < 2 disables majors.
     pub major_every: u32,
+    /// How far the minor lines are faded in, 0..=1 (see [`grid_fade`]).
+    pub fade: f32,
     /// Grid origin in absolute world f64 and the active UCS axis directions.
     /// The grid always lies on the active UCS XY plane. Plain WCS passes
     /// `(ZERO, X, Y, Z)`.
@@ -892,6 +910,8 @@ pub struct GridKey {
     /// Identity of the wipeout set that masks the grid (`Arc` address, 0 =
     /// none). The scene hands out a new `Arc` whenever a wipeout changes.
     pub masks: usize,
+    /// Where the physical pixels lie: the lines are placed on them.
+    pub pixels: PixelGrid,
 }
 
 impl GridKey {
@@ -904,6 +924,7 @@ impl GridKey {
             bounds,
             style,
             masks: 0,
+            pixels: PixelGrid::default(),
         }
     }
 }
@@ -1168,6 +1189,7 @@ impl GridCanvasState {
     ) -> canvas::Geometry {
         let mut panes = self.panes.borrow_mut();
         let pane = panes[index].get_or_insert_with(|| PaneCache::new(key.clone()));
+        let pixels = key.pixels;
         pane.key = key;
         pane.cache.clear();
         pane.cache.draw_with_bounds(renderer, clip, |frame| {
@@ -1179,11 +1201,13 @@ impl GridCanvasState {
                 params.step_x,
                 params.step_y,
                 params.major_every,
+                params.fade,
                 params.origin,
                 params.axes,
                 params.limits,
                 style,
                 masks.as_deref().map_or(&[], |m| &m[..]),
+                pixels,
             )
         })
     }
@@ -1358,7 +1382,7 @@ pub fn compute_grid_steps(
         // this axis's own base (returning the other axis's base mixed X/Y).
         let mut guard = 0;
         while s * px_per_unit < MIN_GRID_PX && guard < 32 {
-            s *= 5.0;
+            s *= GRID_GROWTH as f32;
             guard += 1;
             if !s.is_finite() || s > 1e9 {
                 return base;
@@ -1367,6 +1391,26 @@ pub fn compute_grid_steps(
         s
     };
     (adapt(bx, bx), adapt(by, by))
+}
+
+/// How far the minor lines of an adaptive grid are faded in, 0..=1.
+///
+/// The adaptive spacing grows fivefold at once when lines come closer than
+/// `MIN_GRID_PX`. The minor lines are gone by then and the major ones have the
+/// look of the minor lines they turn into, so nothing jumps at the change.
+pub fn grid_fade(
+    steps: (f32, f32),
+    distance: f32,
+    fov_y: f32,
+    bounds: iced::Rectangle,
+    adaptive: bool,
+) -> f32 {
+    let gap = steps.0.min(steps.1) * bounds.height / (2.0 * distance * (fov_y * 0.5).tan());
+    if !adaptive || !gap.is_finite() || gap <= 0.0 {
+        return 1.0;
+    }
+    let t = ((gap - MIN_GRID_PX) / (FULL_GRID_PX - MIN_GRID_PX)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Parameters for the screen-space UCS icon drawn in the viewport corner.
@@ -1465,6 +1509,10 @@ impl canvas::Program<Message> for GridCanvas {
             // change here — that is the per-pane win.
             let mut key = GridKey::from_grids(std::slice::from_ref(g), clip, self.style);
             key.masks = grid_masks_id(&self.masks);
+            key.pixels = PixelGrid {
+                scale: crate::ui::icons::pixel_scale(),
+                origin: bounds.position(),
+            };
             let geometry = if state.pane_reuses(index, &key) {
                 state.draw_cached(index, renderer, clip)
             } else {
@@ -4025,6 +4073,10 @@ impl canvas::Program<Message> for SelectionCanvas {
 
 /// Minimum pixel gap between adjacent grid lines before stepping up to next spacing.
 const MIN_GRID_PX: f32 = 20.0;
+/// Pixel gap from which minor lines have their full opacity.
+const FULL_GRID_PX: f32 = 45.0;
+/// The factor by which the adaptive spacing grows.
+const GRID_GROWTH: u32 = 5;
 /// Stop an infinite perspective grid before adjacent lines merge at the horizon.
 const MIN_HORIZON_GRID_PX: f32 = 5.0;
 
@@ -4037,91 +4089,89 @@ fn draw_grid(
     step_x: f32,
     step_y: f32,
     major_every: u32,
+    fade: f32,
     grid_origin: glam::DVec3,
     grid_axes: (Vec3, Vec3, Vec3),
     limits: Option<(glam::DVec2, glam::DVec2)>,
     style: GridStyle,
     masks: &[crate::scene::model::hatch_model::HatchModel],
+    pixels: PixelGrid,
 ) {
-    let alpha = (style.opacity as f32 / 100.0).clamp(0.02, 1.0);
-    // Major lines stay subtle: ~1.5x the minor alpha with a slightly heavier
-    // stroke, matching the reference hierarchy without glaring.
-    let major_alpha = (alpha * 1.5).clamp(0.03, 1.0);
+    // Nominal widths in logical pixels, drawn as whole physical pixels: what a
+    // line loses in width on a coarse screen it loses in opacity instead. The
+    // web build keeps the full opacity it always had.
+    let width = |nominal: f32| (nominal * pixels.scale).round().max(1.0) as i32;
+    let cover = |nominal: f32| {
+        if cfg!(target_arch = "wasm32") {
+            1.0
+        } else {
+            (nominal * pixels.scale).min(1.0)
+        }
+    };
+    let opacity = |percent: u8| (f32::from(percent) / 100.0).clamp(0.02, 1.0);
+    let minor_alpha = opacity(style.opacity) * cover(0.5);
+    let major_alpha = opacity(style.major_opacity) * cover(0.75);
     let [r, g, b] = style.color;
-    // The web build draws canvas geometry without MSAA, and a stroke thinner
-    // than a pixel then misses the pixel centres along whole rows and columns,
-    // so bands of grid lines vanished (#3671). One pixel always covers them.
-    let (minor_width, major_width) = if cfg!(target_arch = "wasm32") {
-        (1.0, 1.0)
-    } else {
-        (0.5, 0.75)
-    };
-    let minor_stroke = canvas::Stroke {
-        width: minor_width,
-        style: canvas::Style::Solid(Color { r, g, b, a: alpha }),
-        ..Default::default()
-    };
-    let major_stroke = canvas::Stroke {
-        width: major_width,
-        style: canvas::Style::Solid(Color {
-            r,
-            g,
-            b,
-            a: major_alpha,
-        }),
-        ..Default::default()
-    };
-    let mut geometry = grid_segments(
-        view_rot,
-        eye,
-        bounds,
-        step_x,
-        step_y,
-        major_every,
-        grid_origin,
-        grid_axes,
-        limits,
-    );
     let screen_masks = project_grid_masks(masks, view_rot, eye, bounds);
-    if !screen_masks.is_empty() {
-        geometry.segments =
-            mask_grid_segments(std::mem::take(&mut geometry.segments), &screen_masks);
-        geometry.major_segments =
-            mask_grid_segments(std::mem::take(&mut geometry.major_segments), &screen_masks);
-    }
-    if !geometry.segments.is_empty() {
-        let path = canvas::Path::new(|builder| {
-            for (p0, p1) in &geometry.segments {
-                builder.move_to(*p0);
-                builder.line_to(*p1);
-            }
-        });
-        frame.stroke(&path, minor_stroke);
-    }
-    if !geometry.major_segments.is_empty() {
-        let path = canvas::Path::new(|builder| {
-            for (p0, p1) in &geometry.major_segments {
-                builder.move_to(*p0);
-                builder.line_to(*p1);
-            }
-        });
-        frame.stroke(&path, major_stroke);
-    }
-    if style.axes && geometry.axis_extent > 0.0 {
-        let (gx, gy, gz) = grid_axes;
-        let extent = (geometry.axis_extent + step_x.max(step_y)) * 1.5;
-        draw_axes(
-            frame,
+    let masked = |segments: Vec<(Point, Point)>| {
+        if screen_masks.is_empty() {
+            segments
+        } else {
+            mask_grid_segments(segments, &screen_masks)
+        }
+    };
+    let line_layer = |segments, a| LineLayer {
+        segments: masked(segments),
+        color: Color { r, g, b, a },
+        width: width(0.5),
+    };
+    let segments = |growth: f32| {
+        grid_segments(
             view_rot,
             eye,
             bounds,
-            extent.max(10.0),
+            step_x * growth,
+            step_y * growth,
+            major_every,
             grid_origin,
-            (gx, gy, gz),
-            style.bg_luminance,
-            &screen_masks,
-        );
+            grid_axes,
+            limits,
+        )
+    };
+    let geometry = segments(1.0);
+    let mut layers = Vec::with_capacity(6);
+    if style.axes && geometry.axis_extent > 0.0 {
+        let extent = (geometry.axis_extent + step_x.max(step_y)) * 1.5;
+        let axes = axes_segments(view_rot, eye, bounds, extent.max(10.0), grid_origin, grid_axes);
+        let y_green = if style.bg_luminance > 0.5 { 0.60 } else { 0.85 };
+        let a = opacity(style.axis_opacity);
+        for (segments, (r, g, b)) in mask_axes_segments(axes, bounds, &screen_masks)
+            .into_iter()
+            .zip([(0.90, 0.20, 0.20), (0.20, y_green, 0.20), (0.20, 0.40, 0.90)])
+        {
+            layers.push(LineLayer {
+                segments,
+                color: Color { r, g, b, a },
+                width: width(1.0),
+            });
+        }
     }
+    // While the minor lines fade, the major lines that turn into minor ones at
+    // the next spacing go over to that look; the others stay major.
+    if fade < 1.0 && major_every == GRID_GROWTH {
+        let next = segments(GRID_GROWTH as f32);
+        layers.push(line_layer(next.major_segments, major_alpha));
+        layers.push(line_layer(
+            next.segments,
+            minor_alpha + (major_alpha - minor_alpha) * fade,
+        ));
+    } else {
+        layers.push(line_layer(geometry.major_segments, major_alpha));
+    }
+    if fade > 0.0 {
+        layers.push(line_layer(geometry.segments, minor_alpha * fade));
+    }
+    super::grid_lines::draw(frame, &layers, pixels);
 }
 
 /// Captured inputs and derived clip-space constants for one grid projection.
@@ -4647,6 +4697,17 @@ impl GridProjection {
             };
             gap >= MIN_HORIZON_GRID_PX
         };
+        if self.row_w_norm == 0.0 {
+            // A parallel view spaces the lines evenly over the whole plane, so
+            // one point answers for all of them.
+            if visible(0.5) {
+                out.push((
+                    Point::new(p0.x + self.bounds.x, p0.y + self.bounds.y),
+                    Point::new(p1.x + self.bounds.x, p1.y + self.bounds.y),
+                ));
+            }
+            return;
+        }
         let find_transition = |mut low: f32, mut high: f32, low_visible: bool| {
             for _ in 0..14 {
                 let middle = (low + high) * 0.5;
@@ -4962,45 +5023,6 @@ pub fn grid_segments(
 
 // ── Coloured UCS axes ──────────────────────────────────────────────────────
 
-#[allow(clippy::too_many_arguments)]
-fn draw_axes(
-    frame: &mut canvas::Frame,
-    view_rot: Mat4,
-    eye: glam::DVec3,
-    bounds: iced::Rectangle,
-    extent: f32,
-    origin: glam::DVec3,
-    axes: (Vec3, Vec3, Vec3),
-    bg_luminance: f32,
-    masks: &[Vec<Vec<Point>>],
-) {
-    let axis_stroke = |r: f32, g: f32, b: f32| canvas::Stroke {
-        width: 1.5,
-        style: canvas::Style::Solid(Color { r, g, b, a: 0.85 }),
-        ..Default::default()
-    };
-    let y_green = if bg_luminance > 0.5 { 0.60 } else { 0.85 };
-    let axes = axes_segments(view_rot, eye, bounds, extent, origin, axes);
-    for (pieces, (r, g, bl)) in mask_axes_segments(axes, bounds, masks).into_iter().zip([
-        (0.90, 0.20, 0.20),
-        (0.20, y_green, 0.20),
-        (0.20, 0.40, 0.90),
-    ]) {
-        if pieces.is_empty() {
-            continue;
-        }
-        frame.stroke(
-            &canvas::Path::new(|p| {
-                for (a, b) in &pieces {
-                    p.move_to(*a);
-                    p.line_to(*b);
-                }
-            }),
-            axis_stroke(r, g, bl),
-        );
-    }
-}
-
 /// Cut the wipeout masks out of the axis lines. Axis segments are placed with
 /// the pane offset while masks are pane-local: shift, cut, shift back. One
 /// entry per input axis (same order), so the X/Y/Z colours stay matched.
@@ -5021,7 +5043,7 @@ fn mask_axes_segments(
         .collect()
 }
 
-/// Pure geometry for [`draw_axes`]: per-axis canvas-space segments in X/Y/Z
+/// Pure geometry for the coloured axes: per-axis canvas-space segments in X/Y/Z
 /// order after the eye-plane guard and frame clip. An axis with either end
 /// behind the eye is absent entirely (#46) — screen-space clipping of a
 /// mirror-wrapped segment would be garbage, same policy as grid lines.
@@ -7192,6 +7214,7 @@ mod grid_key_tests {
             step_x: 80.0,
             step_y: 80.0,
             major_every: 5,
+            fade: 1.0,
             origin: glam::DVec3::new(0.0, 0.0, 0.0),
             axes: (Vec3::X, Vec3::Y, Vec3::Z),
             limits: None,
@@ -7263,6 +7286,15 @@ mod grid_key_tests {
             GridKey::from_grids(&[p], baseline_bounds, GridStyle::default()),
             baseline_key,
             "step_y change must invalidate"
+        );
+
+        // fade: minor lines fading while zooming
+        let mut p = baseline_params();
+        p.fade = 0.5;
+        assert_ne!(
+            GridKey::from_grids(&[p], baseline_bounds, GridStyle::default()),
+            baseline_key,
+            "fade change must invalidate"
         );
 
         // major_every: major-line frequency change
@@ -7434,6 +7466,39 @@ mod grid_key_tests {
             None,
         );
         assert!(!g.segments.is_empty(), "grid lines expected");
+    }
+
+    /// Zooming out, the minor lines are gone when the spacing changes, and no
+    /// line is at half opacity for long: full well before the next change.
+    #[test]
+    fn minor_lines_fade_out_before_the_spacing_changes() {
+        let bounds = iced::Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 1600.0,
+            height: 900.0,
+        };
+        let at = |distance: f32| {
+            let steps = compute_grid_steps(10.0, 10.0, distance, 0.6, bounds, true);
+            (steps.0, grid_fade(steps, distance, 0.6, bounds, true))
+        };
+        let (mut distance, mut last) = (500.0_f32, at(500.0));
+        let mut changes = 0;
+        while distance < 500_000.0 {
+            distance *= 1.002;
+            let now = at(distance);
+            if now.0 > last.0 {
+                changes += 1;
+                assert!(last.1 < 0.01, "minor lines still at {} when they go", last.1);
+                assert_eq!(now.1, 1.0, "the new minor lines start at full opacity");
+            } else {
+                assert!(now.1 <= last.1 && last.1 - now.1 < 0.02, "a jump in the fade");
+            }
+            last = now;
+        }
+        assert!(changes >= 3);
+        // A fixed spacing never fades.
+        assert_eq!(grid_fade((10.0, 10.0), 1e6, 0.6, bounds, false), 1.0);
     }
 
     /// Every-Nth line lands in `major_segments`, the rest in `segments`.
@@ -7624,6 +7689,66 @@ mod grid_segments_tests {
         assert!(a.y.min(b.y) <= 1e-2 && a.y.max(b.y) >= 600.0 - 1e-2);
     }
 
+    /// A parallel view, looking down or orbited, spaces the lines of a family
+    /// evenly: every point of a line gives the answer its middle gives, which
+    /// is the only one `trim_line` asks for.
+    #[test]
+    fn a_parallel_view_shows_a_grid_line_whole_or_not_at_all() {
+        let (_, _, bounds) = top_view();
+        let proj = glam::camera::rh::proj::directx::orthographic(
+            -400.0, 400.0, -300.0, 300.0, 0.1, 5000.0,
+        );
+        let (mut shown, mut hidden) = (0, 0);
+        for from in [
+            Vec3::new(0.0, 0.0, 1.0),
+            Vec3::new(0.5, -0.8, 0.6),
+            Vec3::new(0.9, 0.3, 0.25),
+            Vec3::new(0.1, -1.0, 0.12),
+        ] {
+            let eye = from.normalize() * 1000.0;
+            let up = if from.x == 0.0 { Vec3::Y } else { Vec3::Z };
+            // Relative to the eye, as the camera's own matrix is.
+            let view = proj * glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -eye, up);
+            let grid = GridProjection::new(
+                view,
+                eye.as_dvec3(),
+                bounds,
+                20.0,
+                20.0,
+                5,
+                glam::DVec3::ZERO,
+                (Vec3::X, Vec3::Y, Vec3::Z),
+            );
+            assert_eq!(grid.row_w_norm, 0.0, "a parallel view has no vanishing point");
+            for (family, value) in [(0, 0.0), (0, 60.0), (1, 0.0), (1, -40.0)] {
+                let Some((p0, p1)) = grid.project_line(family, value) else {
+                    continue;
+                };
+                let visible = |t: f32| {
+                    let at = p0.lerp(p1, t);
+                    let (world, p, clip) = grid.unproject(at.x, at.y).expect("on the plane");
+                    grid.grid_gap(p, clip, world, family)
+                        .is_some_and(|gap| gap >= MIN_HORIZON_GRID_PX)
+                };
+                let middle = visible(0.5);
+                for i in 0..=16 {
+                    assert_eq!(visible(i as f32 / 16.0), middle, "{from} {family} {i}");
+                }
+                let mut out = Vec::new();
+                grid.trim_line(family, p0, p1, &mut out);
+                if middle {
+                    shown += 1;
+                    let point = |p: glam::Vec2| Point::new(p.x + bounds.x, p.y + bounds.y);
+                    assert_eq!(out, vec![(point(p0), point(p1))]);
+                } else {
+                    hidden += 1;
+                    assert!(out.is_empty());
+                }
+            }
+        }
+        assert!(shown > 4 && hidden > 0, "{shown} shown, {hidden} hidden");
+    }
+
     #[test]
     fn clip_world_line_stops_at_the_limits_rectangle() {
         let grid = projection(10.0, 10.0, 5);
@@ -7754,6 +7879,7 @@ mod grid_canvas_state_tests {
             step_x,
             step_y: 10.0,
             major_every: 5,
+            fade: 1.0,
             origin: glam::DVec3::ZERO,
             axes: (Vec3::X, Vec3::Y, Vec3::Z),
             limits: None,

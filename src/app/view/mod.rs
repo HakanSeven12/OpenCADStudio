@@ -1551,6 +1551,13 @@ impl OpenCADStudio {
                         step_x,
                         step_y,
                         major_every: spacing.major_every,
+                        fade: crate::ui::overlay::grid_fade(
+                            (step_x, step_y),
+                            cam.distance,
+                            cam.fov_y,
+                            bounds,
+                            self.prefs.grid_adaptive,
+                        ),
                         origin,
                         axes,
                         limits,
@@ -1575,6 +1582,12 @@ bg={bg_ms:.1}ms n={view_count}"
                 } else {
                     self.theme.model_space.grid_opacity
                 },
+                major_opacity: if in_block_editor {
+                    crate::ui::overlay::GridStyle::major_opacity_following(38)
+                } else {
+                    self.theme.model_space.resolve_grid_major_opacity()
+                },
+                axis_opacity: self.theme.model_space.grid_axis_opacity,
                 bg_luminance: bg_lum,
                 color: if in_block_editor {
                     [0.27, 0.48, 0.91]

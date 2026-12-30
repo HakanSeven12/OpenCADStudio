@@ -335,6 +335,18 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::GridMajorOpacityChanged(opacity) => {
+                self.theme.model_space.grid_major_opacity = Some(opacity.clamp(5, 100));
+                self.sync_model_space_theme(false);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            OptionsMsg::GridAxisOpacityChanged(opacity) => {
+                self.theme.model_space.grid_axis_opacity = opacity.clamp(5, 100);
+                self.sync_model_space_theme(false);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::PageSetupOnNewLayoutChanged(enabled) => {
                 self.plot_ui.plot_dialog.page_setup_on_new_layout = enabled;
                 self.persist_settings_if_changed();

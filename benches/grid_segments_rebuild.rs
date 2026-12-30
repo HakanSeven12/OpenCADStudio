@@ -92,6 +92,7 @@ fn frame_params(
         step_x,
         step_y,
         major_every: 5,
+        fade: 1.0,
         origin: DVec3::ZERO,
         axes: (glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z),
         limits: None,

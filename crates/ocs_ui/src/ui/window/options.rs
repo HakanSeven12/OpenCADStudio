@@ -928,6 +928,28 @@ pub fn view_window<'a>(
                 format!("{}%", model_space.grid_opacity.clamp(5, 100)),
             ),
         ));
+        let major_opacity = model_space.resolve_grid_major_opacity();
+        model_rows.push(Setting::new(
+            crate::t!("Major grid line opacity"),
+            slider_value(
+                slider(5..=100, major_opacity, |v0| {
+                    Message::Options(OptionsMsg::GridMajorOpacityChanged(v0))
+                }).style(crate::ui::style::panel_look::slider_style)
+                .step(1),
+                format!("{major_opacity}%"),
+            ),
+        ));
+        let axis_opacity = model_space.grid_axis_opacity.clamp(5, 100);
+        model_rows.push(Setting::new(
+            crate::t!("Grid axis line opacity"),
+            slider_value(
+                slider(5..=100, axis_opacity, |v0| {
+                    Message::Options(OptionsMsg::GridAxisOpacityChanged(v0))
+                }).style(crate::ui::style::panel_look::slider_style)
+                .step(1),
+                format!("{axis_opacity}%"),
+            ),
+        ));
 
         let crosshair_swatch = color_swatch(
             crate::ui::messages::UiColor::Crosshair,
@@ -2885,6 +2907,10 @@ pub enum OptionsMsg {
     DeskSpaceBgChanged(String),
     /// Change Grid opacity percentage (5–100).
     GridOpacityChanged(u8),
+    /// Change the opacity percentage of the major grid lines (5–100).
+    GridMajorOpacityChanged(u8),
+    /// Change the opacity percentage of the grid axis lines (5–100).
+    GridAxisOpacityChanged(u8),
     /// Turn the AutoSnap Magnet on or off (the crosshairs lock onto a snap point).
     AutoSnapMagnetChanged(bool),
     /// Toggle "use Shift to add to selection"; this is the inverse of PICKADD.

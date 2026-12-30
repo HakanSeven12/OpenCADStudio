@@ -1924,6 +1924,8 @@ impl OpenCADStudio {
                     "INSERT" => ElevationMsg::Insert,
                     "RELATIVE" => ElevationMsg::Relative(arg.into()),
                     "PICKRELATIVE" => ElevationMsg::PickRelative,
+                    // The panel's close button.
+                    "CLOSE" => return self.dock_set_open(PanelId::GradingElevationEditor, false),
                     // `GRADEAHEAD <row> <grade>` / `GRADEBACK <row> <grade>`: typed, then Enter.
                     "GRADEAHEAD" | "GRADEBACK" => {
                         let ahead = name == "GRADEAHEAD";

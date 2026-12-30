@@ -204,7 +204,7 @@ fn the_preview_of_a_side_plane_fillet_lies_on_that_plane() {
         .on_hover_entity(Handle::new(2), ucs.to_wcs(DVec3::new(20.0, 8.0, 0.0)));
     assert!(wires.iter().any(|wire| wire.name.starts_with("fillet_arc")));
     for wire in &wires {
-        for point in wire.geom().points.as_slice().iter().filter(|p| p[1].is_finite()) {
+        for point in wire.geom.points.as_slice().iter().filter(|p| p[1].is_finite()) {
             assert!((point[1] - 40.0).abs() < 1e-3, "{}: {point:?}", wire.name);
         }
     }

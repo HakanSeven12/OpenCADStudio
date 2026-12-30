@@ -353,6 +353,8 @@
 - **External references** with full paths can be reloaded and bound in a drawing that was never saved (#6327). *([@insanedps](https://github.com/insanedps))*
 - **HATCH** and **BOUNDARY** leave lines that end inside the area out of its outline; a line that ran into a circle made the area 0 (#6328). *([@insanedps](https://github.com/insanedps))*
 - **STRETCH** and **PEDIT** Close and Open fit a spline-fit polyline to its frame again, so the curve stays smooth (#6329). *([@insanedps](https://github.com/insanedps))*
+- **XBIND** takes names with spaces in quotes: `XBIND part layer "Wall lines"` (#6330). *([@insanedps](https://github.com/insanedps))*
+- `-XREF Attach` and `-INSERT` look for a typed file name next to the drawing first (#6331). *([@insanedps](https://github.com/insanedps))*
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

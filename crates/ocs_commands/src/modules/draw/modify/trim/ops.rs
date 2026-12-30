@@ -87,7 +87,6 @@ pub fn ellipse_span(orig: &EllipseEnt, (ta, tb): (f64, f64)) -> Option<EntityTyp
 }
 
 /// Extend an Ellipse arc to the nearest boundary (along the arc direction).
-
 pub fn extend_ellipse(orig: &EllipseEnt, t_click: f64, geos: &[Geo]) -> Option<EntityType> {
     let t0 = orig.start_parameter;
     let mut t1 = orig.end_parameter;
@@ -103,21 +102,23 @@ pub fn extend_ellipse(orig: &EllipseEnt, t_click: f64, geos: &[Geo]) -> Option<E
     let (nx, ny) = (orig.major_axis.x / a, orig.major_axis.y / a);
     let cx = orig.center.x;
     let cy = orig.center.y;
-    let ts = ellipse_seg_ts(cx, cy, a, b, nx, ny, t0, t1, orig.common.handle, geos);
+    if span >= TAU - 1e-9 {
+        return None; // already a full ellipse
+    }
+    // As for a circular arc: crossings around the FULL ellipse, re-expressed
+    // relative to the arc's own span, so that t > 1 walks past the end and
+    // wraps around toward the start.
+    let ts = ellipse_seg_ts(cx, cy, a, b, nx, ny, t0, t0 + TAU, orig.common.handle, geos)
+        .into_iter()
+        .map(|t| t * TAU / span)
+        .filter(|&t| t > 1.0 + 1e-6 && t < TAU / span - 1e-6);
     let extend_end = t_click >= 0.5;
-
-    let best = if extend_end {
-        ts.into_iter()
-            .filter(|&t| t > 1.0 + 1e-6)
-            .min_by(|x, y| x.partial_cmp(y).unwrap())
+    let best_t = if extend_end {
+        ts.min_by(f64::total_cmp)
     } else {
-        ts.into_iter()
-            .filter(|&t| t < -1e-6)
-            .max_by(|x, y| x.partial_cmp(y).unwrap())
-    };
-
-    let best_t = best?;
-    let new_param = t0 + span * best_t;
+        ts.max_by(f64::total_cmp)
+    }?;
+    let new_param = norm(t0 + span * best_t);
     let mut e = orig.clone();
     e.common.handle = Handle::NULL;
     if extend_end {

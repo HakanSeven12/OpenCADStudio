@@ -15,13 +15,35 @@ use document::Handle;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
-use crate::modules::draw::fence::FencePick;
+use crate::modules::draw::fence::preview_path_3d_styled;
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::HostRequest;
 
 /// The step a path picked from a box clicked at the empty command prompt
 /// relaunches into: it only records the set as the Previous selection.
 pub const IMPLIED_PATH_DONE: &str = "_SELECT_PATH_DONE";
+
+/// A fence or polygon picked point by point. It keeps the height of its
+/// points: in a UCS standing on edge that is one of its two directions.
+#[derive(Default)]
+struct PathPick {
+    points: Vec<DVec3>,
+    /// A polygon, which closes back to its first point.
+    closed: bool,
+}
+
+impl PathPick {
+    /// Two points for a fence to cut with, three for a polygon to enclose with.
+    fn is_usable(&self) -> bool {
+        self.points.len() >= if self.closed { 3 } else { 2 }
+    }
+
+    /// The picked path, brought back to its first point when it is a polygon.
+    fn path(&self) -> Vec<DVec3> {
+        let first = self.points.first().filter(|_| self.closed);
+        self.points.iter().chain(first).copied().collect()
+    }
+}
 
 pub struct SelectObjectsCommand {
     prompt_cmd: String,
@@ -37,7 +59,7 @@ pub struct SelectObjectsCommand {
     /// A Fence / WPolygon / CPolygon path being picked point by point. While
     /// one is under way the host must send clicks here as points rather than
     /// treating them as picks, which is what `is_selection_gathering` reports.
-    pick: Option<FencePick>,
+    pick: Option<PathPick>,
     /// Whether the polygon being picked takes what it merely touches. Ignored
     /// by a fence, which has no inside to speak of.
     pick_crossing: bool,
@@ -259,7 +281,7 @@ impl CadCommand for SelectObjectsCommand {
             return t!(
                 "%{mode}: pick points (%{count} placed, Enter to apply):",
                 mode = label,
-                count = pick.len()
+                count = pick.points.len()
             )
             .into_owned();
         }
@@ -336,7 +358,7 @@ impl CadCommand for SelectObjectsCommand {
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         if let Some(pick) = self.pick.as_mut() {
-            pick.push([pt.x, pt.y]);
+            pick.points.push(pt);
         }
         CmdResult::NeedPoint
     }
@@ -375,16 +397,16 @@ impl CadCommand for SelectObjectsCommand {
                 Some(CmdResult::Request(HostRequest::OpenAutoConstrainSettings))
             }
             "F" | "FENCE" => {
-                self.pick = Some(FencePick::fence());
+                self.pick = Some(PathPick::default());
                 Some(CmdResult::NeedPoint)
             }
             "CP" | "CPOLYGON" => {
-                self.pick = Some(FencePick::polygon());
+                self.pick = Some(PathPick { closed: true, ..PathPick::default() });
                 self.pick_crossing = true;
                 Some(CmdResult::NeedPoint)
             }
             "WP" | "WPOLYGON" => {
-                self.pick = Some(FencePick::polygon());
+                self.pick = Some(PathPick { closed: true, ..PathPick::default() });
                 self.pick_crossing = false;
                 Some(CmdResult::NeedPoint)
             }
@@ -394,9 +416,15 @@ impl CadCommand for SelectObjectsCommand {
 
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
         match &self.pick {
-            Some(pick) if !pick.is_empty() => {
+            Some(pick) if !pick.points.is_empty() => {
                 let window_polygon = pick.closed && !self.pick_crossing;
-                vec![pick.preview_styled([pt.x, pt.y], "select_fence", !window_polygon)]
+                vec![preview_path_3d_styled(
+                    &pick.points,
+                    pt,
+                    pick.closed,
+                    "select_fence",
+                    !window_polygon,
+                )]
             }
             _ => vec![],
         }
@@ -551,7 +579,6 @@ impl crate::command::SelectionOptions for SelectObjectsCommand {
             .as_ref()
             .map(|pick| crate::command::SelectionPath {
                 points: pick.points.clone(),
-                points_3d: Vec::new(),
                 closed: pick.closed,
                 crossing: self.pick_crossing,
                 implied: self.pending_cmd == IMPLIED_PATH_DONE,

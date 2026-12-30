@@ -298,7 +298,7 @@ impl OpenCADStudio {
                 Change::Feature(vertices) => {
                     let doc = &mut scene.session.document;
                     let done = match copy {
-                        None => c3d::set_feature_line_vertices(doc, h, vertices).map_err(|e| e.to_string()).and_then(|()| crate::scene::grading::footprint_changed(doc, h)),
+                        None => crate::scene::grading::set_line_vertices(doc, h, vertices),
                         // A site of its own: beside the original it would
                         // cross it.
                         Some(layer) => {

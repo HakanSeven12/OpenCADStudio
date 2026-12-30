@@ -3473,6 +3473,27 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
     failed.map_or(Ok(footprints.len()), Err)
 }
 
+/// Writes a feature line's new points and works out again the gradings it
+/// is the footprint of. A line no grading of these tools grades from is
+/// written with the gradings as the drawing's records, so a site's
+/// container keeps them as they were (a grading taken back holds the
+/// site's container as it stood then); they are taken back again after.
+/// A change the records refuse is made as before, on the gradings of these
+/// tools.
+pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c3d::FeatureLineVertex]) -> Result<(), String> {
+    if !document.entities().any(|e| link_of(e).is_some_and(|l| l.footprint == feature)) {
+        let mut real = document.clone();
+        write_real_gradings(&mut real);
+        if c3d::set_feature_line_vertices(&mut real, feature, vertices).is_ok() {
+            adopt_real_gradings(&mut real);
+            *document = real;
+            return Ok(());
+        }
+    }
+    c3d::set_feature_line_vertices(document, feature, vertices).map_err(|e| e.to_string())?;
+    footprint_changed(document, feature)
+}
+
 /// Works out again the gradings of `footprint` (its elevations changed)
 /// and rebuilds their groups.
 pub fn footprint_changed(document: &mut Document, footprint: Handle) -> Result<(), String> {

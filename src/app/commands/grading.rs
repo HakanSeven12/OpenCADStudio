@@ -3570,7 +3570,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.push_undo_snapshot(i, "GRADINGELEVEDITOR");
         let doc = &mut self.tabs[i].scene.session.document;
-        let result = c3d::set_feature_line_vertices(doc, feature, vertices).map_err(|e| e.to_string()).and_then(|()| grading::footprint_changed(doc, feature));
+        let result = grading::set_line_vertices(doc, feature, vertices);
         match result {
             Ok(()) => {
                 self.tabs[i].dirty = true;

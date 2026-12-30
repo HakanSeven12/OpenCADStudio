@@ -5012,7 +5012,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF : impossible de recharger la référence imbriquée '__ocs_fmt_0__'. Rechargez-la dans son dessin hôte.
     .xref-cannot-attach-nested-reference = XREF : impossible d'attacher la référence imbriquée '__ocs_fmt_0__'. Attachez-la dans son dessin hôte.
     .xref-cannot-set-path-type-nested-reference = XREF : impossible de définir le type de chemin pour la référence imbriquée '__ocs_fmt_0__'. Définissez-le dans son dessin hôte.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__ : le rechargement s'applique uniquement aux références de dessin.
     .xref-bound = XREF : lié "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF : lié "__ocs_fmt_0__" avec __ocs_fmt_1__ poignées de style non réaffectées (voir les limitations de liaison).
     .xref-cannot-bind-nested-reference = XREF : impossible de lier la référence imbriquée '__ocs_fmt_0__'. Liez-la dans son dessin hôte.

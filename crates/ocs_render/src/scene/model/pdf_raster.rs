@@ -1,7 +1,7 @@
 //! Cross-platform PDF underlay rasterisation.
 
 use std::mem::size_of;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
@@ -16,7 +16,16 @@ pub use crate::media::pdf_source::{page_size_inches, PageAdjust, PdfPage};
 /// happen at this layer - pdf_source cannot reach it.)
 pub fn register_source(path: &str, bytes: Arc<Vec<u8>>) {
     crate::media::pdf_source::register_source(path, bytes);
-    crate::scene::model::pdf_vector::forget(path);
+    forget_region(path);
+    crate::scene::model::underlay_vector::forget(path);
+}
+
+/// Forget everything read from the underlay file `path`, its registered
+/// bytes included: the file itself is read next.
+pub fn forget(path: &str) {
+    crate::media::pdf_source::forget_source(path);
+    forget_region(path);
+    crate::scene::model::underlay_vector::forget(path);
 }
 pub use crate::media::pdf_source::{
     adjusted_cache, page_cache, source_bytes, AdjustKey, BudgetedRasterCache, PageKey,
@@ -37,6 +46,7 @@ const MAX_PRINT_RASTER_PIXELS: f64 = 268_435_456.0;
 /// registry insert so derived bytes count against the source budget too.
 pub fn register_derived_source(key: &str, bytes: Arc<Vec<u8>>) {
     crate::media::pdf_source::insert_source(key, bytes);
+    forget_region(key);
     crate::scene::model::pdf_vector::forget(key);
 }
 
@@ -79,6 +89,18 @@ pub fn rasterize_page_print(path: &str, page: &str) -> Option<Arc<PdfPage>> {
 /// Longest side of a zoomed-in region raster, pixels.
 pub const REGION_SIDE: f64 = 4096.0;
 
+type RegionKey = (String, String, [u64; 4], u32);
+
+/// The last region drawn by [`rasterize_page_region`].
+static LAST_REGION: Mutex<Option<(RegionKey, Option<Arc<PdfPage>>)>> = Mutex::new(None);
+
+fn forget_region(path: &str) {
+    let mut last = LAST_REGION.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_ref().is_some_and(|(key, _)| crate::media::pdf_source::made_from(&key.0, path)) {
+        *last = None;
+    }
+}
+
 /// Part of a page for display at `dpi`: `region` is min x, min y, max x,
 /// max y in page inches from the lower-left corner of the shown page. The
 /// last region is kept, so other entities' reseeds do not draw it again.
@@ -89,22 +111,19 @@ pub fn rasterize_page_region(
     region: [f64; 4],
     dpi: f32,
 ) -> Option<Arc<PdfPage>> {
-    type RegionKey = (String, String, [u64; 4], u32);
-    static LAST: OnceLock<Mutex<Option<(RegionKey, Option<Arc<PdfPage>>)>>> = OnceLock::new();
     let key = (
         path.to_string(),
         page.to_string(),
         region.map(f64::to_bits),
         dpi.to_bits(),
     );
-    let last = LAST.get_or_init(|| Mutex::new(None));
-    if let Some((k, hit)) = last.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+    if let Some((k, hit)) = LAST_REGION.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         if *k == key {
             return hit.clone();
         }
     }
     let built = region_uncached(path, page, region, dpi);
-    *last.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, built.clone()));
+    *LAST_REGION.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, built.clone()));
     built
 }
 

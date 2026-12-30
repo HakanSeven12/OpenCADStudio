@@ -5002,7 +5002,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: a(z) „__ocs_fmt_0__” beágyazott hivatkozás nem tölthető újra. Töltse újra a befogadó rajzban.
     .xref-cannot-attach-nested-reference = XREF: a(z) „__ocs_fmt_0__” beágyazott hivatkozás nem csatolható. Csatolja a befogadó rajzban.
     .xref-cannot-set-path-type-nested-reference = XREF: a(z) „__ocs_fmt_0__” beágyazott hivatkozás útvonaltípusa nem állítható be. Állítsa be a befogadó rajzban.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: az újratöltés csak rajzhivatkozásokra vonatkozik.
     .xref-bound = XREF: „__ocs_fmt_0__” beágyazva.
     .xref-bound-with-unremapped-handles = XREF: „__ocs_fmt_0__” beágyazva __ocs_fmt_1__ át nem rendelt stílusazonosítóval (lásd a beágyazás korlátait).
     .xref-cannot-bind-nested-reference = XREF: a(z) „__ocs_fmt_0__” beágyazott hivatkozás nem ágyazható be. Ágyazza be a befogadó rajzban.

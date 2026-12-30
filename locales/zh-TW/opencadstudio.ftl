@@ -5007,7 +5007,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF：無法重新載入巢狀參考 ‘__ocs_fmt_0__’。請在主控圖面中重新載入它。
     .xref-cannot-attach-nested-reference = XREF：無法附加巢狀參考 ‘__ocs_fmt_0__’。請在主控圖面中附加它。
     .xref-cannot-set-path-type-nested-reference = XREF：無法為巢狀參考 ‘__ocs_fmt_0__’ 設定路徑類型。請在主控圖面中設定它。
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__：重新載入僅適用於圖面參考。
     .xref-bound = XREF：已繫結 「__ocs_fmt_0__」。
     .xref-bound-with-unremapped-handles = XREF：已繫結 「__ocs_fmt_0__」，包含 __ocs_fmt_1__ 個未重新對應的控制代碼（參見繫結限制）。
     .xref-cannot-bind-nested-reference = XREF：無法繫結巢狀參考 ‘__ocs_fmt_0__’。請在主控圖面中繫結它。

@@ -2085,6 +2085,7 @@ impl OpenCADStudio {
                 return self.dispatch_command("XRELOAD");
                 #[cfg(not(target_arch = "wasm32"))]
                 {
+                    self.reload_file_refs(self.active_tab);
                     if let Some(task) = self.start_ifc_reload(None, Vec::new()) {
                         return task;
                     }

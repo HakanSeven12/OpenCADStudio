@@ -4975,7 +4975,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: iç içe referans '__ocs_fmt_0__' yeniden yüklenemez. Ana çiziminde yeniden yükleyin.
     .xref-cannot-attach-nested-reference = XREF: iç içe referans '__ocs_fmt_0__' eklenemez. Ana çiziminde ekleyin.
     .xref-cannot-set-path-type-nested-reference = XREF: iç içe referans '__ocs_fmt_0__' için yol türü ayarlanamaz. Ana çiziminde ayarlayın.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: yeniden yükleme yalnızca çizim referansları için geçerlidir.
     .xref-bound = XREF: "__ocs_fmt_0__" bağlandı.
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" bağlandı, __ocs_fmt_1__ yeniden eşlenmemiş stil tutamaçları (bağlama sınırlamalarına bakın).
     .xref-cannot-bind-nested-reference = XREF: iç içe referans '__ocs_fmt_0__' bağlanamaz. Ana çiziminde bağlayın.

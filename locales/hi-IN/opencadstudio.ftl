@@ -4996,7 +4996,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: नेस्टेड संदर्भ '__ocs_fmt_0__' पुनः लोड नहीं कर सकता। इसे अपने होस्ट ड्राइंग में पुनः लोड करें।
     .xref-cannot-attach-nested-reference = XREF: नेस्टेड संदर्भ '__ocs_fmt_0__' संलग्न नहीं कर सकता। इसे अपने होस्ट ड्राइंग में संलग्न करें।
     .xref-cannot-set-path-type-nested-reference = XREF: नेस्टेड संदर्भ '__ocs_fmt_0__' के लिए पथ प्रकार सेट नहीं कर सकता। इसे अपने होस्ट ड्राइंग में सेट करें।
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: पुनः लोड करना केवल ड्राइंग संदर्भों पर लागू होता है।
     .xref-bound = XREF: "__ocs_fmt_0__" बाइंड किया गया।
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" को __ocs_fmt_1__ अनरेमैप्ड स्टाइल हैंडल के साथ बाइंड किया गया (बाइंड सीमाएँ देखें)।
     .xref-cannot-bind-nested-reference = XREF: नेस्टेड संदर्भ '__ocs_fmt_0__' बाइंड नहीं कर सकता। इसे अपने होस्ट ड्राइंग में बाइंड करें।

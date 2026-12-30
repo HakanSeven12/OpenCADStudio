@@ -5022,7 +5022,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: ບໍ່ສາມາດໂຫຼດຄືນການອ້າງອີງຊ້ອນໃນ '__ocs_fmt_0__' ໄດ້. ໃຫ້ໂຫຼດຄືນໃນຮູບແຕ້ມຕົ້ນທາງຂອງມັນ.
     .xref-cannot-attach-nested-reference = XREF: ບໍ່ສາມາດແນບການອ້າງອີງຊ້ອນໃນ '__ocs_fmt_0__' ໄດ້. ໃຫ້ແນບໃນຮູບແຕ້ມຕົ້ນທາງຂອງມັນ.
     .xref-cannot-set-path-type-nested-reference = XREF: ບໍ່ສາມາດຕັ້ງປະເພດເສັ້ນທາງສໍາລັບການອ້າງອີງຊ້ອນໃນ '__ocs_fmt_0__' ໄດ້. ໃຫ້ຕັ້ງໃນຮູບແຕ້ມຕົ້ນທາງຂອງມັນ.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: ການໂຫຼດຄືນໃໝ່ໃຊ້ໄດ້ກັບການອ້າງອີງຮູບແຕ້ມເທົ່ານັ້ນ.
     .xref-bound = XREF: ຜູກມັດ "__ocs_fmt_0__" ແລ້ວ.
     .xref-bound-with-unremapped-handles = XREF: ຜູກມັດ "__ocs_fmt_0__" ພ້ອມກັບ __ocs_fmt_1__ ຕົວຈັດການຮູບແບບທີ່ຍັງບໍ່ໄດ້ເຊື່ອມໂຍງຄືນ (ເບິ່ງຂໍ້ຈໍາກັດການຜູກມັດ).
     .xref-cannot-bind-nested-reference = XREF: ບໍ່ສາມາດຜູກມັດການອ້າງອີງຊ້ອນໃນ '__ocs_fmt_0__' ໄດ້. ໃຫ້ຜູກມັດໃນຮູບແຕ້ມຕົ້ນທາງຂອງມັນ.

@@ -5027,7 +5027,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: không thể tải lại tham chiếu lồng nhau '__ocs_fmt_0__'. Tải lại nó trong bản vẽ chứa của nó.
     .xref-cannot-attach-nested-reference = XREF: không thể đính kèm tham chiếu lồng nhau '__ocs_fmt_0__'. Đính kèm nó trong bản vẽ chứa của nó.
     .xref-cannot-set-path-type-nested-reference = XREF: không thể đặt loại đường dẫn cho tham chiếu lồng nhau '__ocs_fmt_0__'. Đặt nó trong bản vẽ chứa của nó.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: tải lại chỉ áp dụng cho bản vẽ tham chiếu.
     .xref-bound = XREF: đã bind "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: đã bind "__ocs_fmt_0__" với __ocs_fmt_1__ handle kiểu chưa được ánh xạ lại (xem các hạn chế của bind).
     .xref-cannot-bind-nested-reference = XREF: không thể liên kết tham chiếu lồng nhau '__ocs_fmt_0__'. Liên kết nó trong bản vẽ chứa của nó.

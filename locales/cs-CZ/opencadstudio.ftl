@@ -5015,7 +5015,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: vnořenou referenci „__ocs_fmt_0__“ nelze znovu načíst. Načtěte ji znovu v jejím hostitelském výkresu.
     .xref-cannot-attach-nested-reference = XREF: vnořenou referenci „__ocs_fmt_0__“ nelze připojit. Připojte ji v jejím hostitelském výkresu.
     .xref-cannot-set-path-type-nested-reference = XREF: pro vnořenou referenci „__ocs_fmt_0__“ nelze nastavit typ cesty. Nastavte jej v jejím hostitelském výkresu.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: opětovné načtení platí pouze pro výkresové reference.
     .xref-bound = XREF: „__ocs_fmt_0__“ svázána.
     .xref-bound-with-unremapped-handles = XREF: „__ocs_fmt_0__“ svázána, nepřemapovaných úchytů stylů: __ocs_fmt_1__ (viz omezení svázání).
     .xref-cannot-bind-nested-reference = XREF: vnořenou referenci „__ocs_fmt_0__“ nelze svázat. Svažte ji v jejím hostitelském výkresu.

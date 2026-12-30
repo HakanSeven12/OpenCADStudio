@@ -5021,7 +5021,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: içki '__ocs_fmt_0__' havolasini qayta yuklab bölmaydi. Uni asosiy çizmada qayta yuklang.
     .xref-cannot-attach-nested-reference = XREF: içki '__ocs_fmt_0__' havolasini biriktirib bölmaydi. Uni asosiy çizmada biriktiring.
     .xref-cannot-set-path-type-nested-reference = XREF: içki '__ocs_fmt_0__' havolasi uçun yöl turini belgilab bölmaydi. Uni asosiy çizmada belgilang.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: qayta yuklaş faqat çizma havolalariga qöllaniladi.
     .xref-bound = XREF: "__ocs_fmt_0__" biriktirib boğlandi (Bind).
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" __ocs_fmt_1__ ta qayta xaritalanmagan uslub tutqiçlari bilan biriktirildi (bind çeklovlariga qarang).
     .xref-cannot-bind-nested-reference = XREF: içki '__ocs_fmt_0__' havolasini biriktirib bölmaydi. Uni asosiy çizmada biriktiring.

@@ -4984,7 +4984,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: 无法重新加载嵌套参照 '__ocs_fmt_0__'。请在宿主图形中重新加载它。
     .xref-cannot-attach-nested-reference = XREF: 无法附着嵌套参照 '__ocs_fmt_0__'。请在宿主图形中附着它。
     .xref-cannot-set-path-type-nested-reference = XREF: 无法为嵌套参照 '__ocs_fmt_0__' 设置路径类型。请在宿主图形中设置它。
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__：重新加载仅适用于图形参照。
     .xref-bound = XREF: 已绑定 "__ocs_fmt_0__"。
     .xref-bound-with-unremapped-handles = XREF: 已绑定 "__ocs_fmt_0__"，包含 __ocs_fmt_1__ 个未重新映射的样式手柄（参见绑定限制）。
     .xref-cannot-bind-nested-reference = XREF: 无法绑定嵌套参照 '__ocs_fmt_0__'。请在宿主图形中绑定它。

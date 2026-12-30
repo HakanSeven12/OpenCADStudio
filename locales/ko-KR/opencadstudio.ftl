@@ -5011,7 +5011,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: 중첩 참조 '__ocs_fmt_0__'을(를) 다시 로드할 수 없습니다. 호스트 도면에서 다시 로드하세요.
     .xref-cannot-attach-nested-reference = XREF: 중첩 참조 '__ocs_fmt_0__'을(를) 첨부할 수 없습니다. 호스트 도면에서 첨부하세요.
     .xref-cannot-set-path-type-nested-reference = XREF: 중첩 참조 '__ocs_fmt_0__'의 경로 유형을 설정할 수 없습니다. 호스트 도면에서 설정하세요.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: 다시 로드는 도면 참조에만 적용됩니다.
     .xref-bound = XREF: "__ocs_fmt_0__" 바인드됨.
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" 바인드됨, __ocs_fmt_1__개의 재매핑되지 않은 스타일 핸들 (바인드 제한사항 참조).
     .xref-cannot-bind-nested-reference = XREF: 중첩 참조 '__ocs_fmt_0__'을(를) 바인드할 수 없습니다. 호스트 도면에서 바인드하세요.

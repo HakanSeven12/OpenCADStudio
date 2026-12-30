@@ -248,18 +248,17 @@ async fn open_path_with_phase_attempt(
                                 });
                             callback
                         };
-                        crate::io::xref::register_underlay_sources(&doc, base_dir);
-                        // That registration (in ocs_io, below the render
-                        // layer) can replace bytes at a stored underlay path
-                        // without going through pdf_raster::register_source,
-                        // where pdf_vector::forget lives. Forget here so
-                        // converted vectors from previous bytes at those
-                        // paths cannot replay.
+                        // The underlay files are read as they are now: what
+                        // was read from them before (attached, or in a
+                        // drawing opened earlier) may be out of date.
                         for object in doc.objects.values() {
                             if let document::objects::ObjectType::UnderlayDefinition(def) = object {
-                                crate::scene::model::pdf_vector::forget(&def.file_path);
+                                if crate::io::xref::resolve_path(&def.file_path, base_dir).is_some() {
+                                    crate::scene::model::pdf_raster::forget(&def.file_path);
+                                }
                             }
                         }
+                        crate::io::xref::register_underlay_sources(&doc, base_dir);
                         crate::io::xref::resolve_xrefs_with_preview(
                             &mut doc,
                             base_dir,

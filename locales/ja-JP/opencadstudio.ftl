@@ -4997,7 +4997,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: ネストされた参照 '__ocs_fmt_0__' を再読み込みできません。ホスト図面で再読み込みしてください。
     .xref-cannot-attach-nested-reference = XREF: ネストされた参照 '__ocs_fmt_0__' をアタッチできません。ホスト図面でアタッチしてください。
     .xref-cannot-set-path-type-nested-reference = XREF: ネストされた参照 '__ocs_fmt_0__' のパスタイプを設定できません。ホスト図面で設定してください。
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: 再読み込みは図面参照にのみ適用されます。
     .xref-bound = XREF: "__ocs_fmt_0__" をバインドしました。
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" を __ocs_fmt_1__ 個の未再マップのスタイルハンドルでバインドしました（バインド制限を参照）。
     .xref-cannot-bind-nested-reference = XREF: ネストされた参照 '__ocs_fmt_0__' をバインドできません。ホスト図面でバインドしてください。

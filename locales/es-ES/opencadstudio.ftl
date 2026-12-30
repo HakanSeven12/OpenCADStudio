@@ -5012,7 +5012,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: no se puede recargar la referencia anidada '__ocs_fmt_0__'. Recárguela en su dibujo host.
     .xref-cannot-attach-nested-reference = XREF: no se puede adjuntar la referencia anidada '__ocs_fmt_0__'. Adjuntela en su dibujo host.
     .xref-cannot-set-path-type-nested-reference = XREF: no se puede establecer el tipo de ruta para la referencia anidada '__ocs_fmt_0__'. Establézcalo en su dibujo host.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: la recarga se aplica solo a referencias de dibujo.
     .xref-bound = XREF: vinculado "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: vinculado "__ocs_fmt_0__" con __ocs_fmt_1__ manejadores de estilo sin reasignar (consulte las limitaciones de vinculación).
     .xref-cannot-bind-nested-reference = XREF: no se puede vincular la referencia anidada '__ocs_fmt_0__'. Vinculéla en su dibujo host.

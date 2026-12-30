@@ -5011,7 +5011,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: ei voi ladata uudelleen sisäkkäistä viittausta '__ocs_fmt_0__'. Lataa se uudelleen isäntäpiirroksessa.
     .xref-cannot-attach-nested-reference = XREF: ei voi liittää sisäkkäistä viittausta '__ocs_fmt_0__'. Liitä se isäntäpiirrokseen.
     .xref-cannot-set-path-type-nested-reference = XREF: ei voi asettaa polkutyyppiä sisäkkäiselle viittaukselle '__ocs_fmt_0__'. Aseta se isäntäpiirroksessa.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: lataaminen uudelleen koskee vain piirrosviittauksia.
     .xref-bound = XREF: sidottu "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: sidottu "__ocs_fmt_0__" __ocs_fmt_1__ uudelleenohjaamattomalla tyylikahvalla (katso sidonnan rajoitukset).
     .xref-cannot-bind-nested-reference = XREF: ei voi sitoa sisäkkäistä viittausta '__ocs_fmt_0__'. Sido se isäntäpiirrokseen.

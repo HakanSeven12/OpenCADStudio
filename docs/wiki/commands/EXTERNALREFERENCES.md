@@ -11,7 +11,7 @@ web: The panel is read-only in the web app: you cannot attach or refresh files f
 
 ## In the panel
 - The toolbar's **Attach** button picks a drawing to attach, as [`XATTACH`](XATTACH-Command) does. Its arrow opens a menu with one row per kind of file: **Attach DWG**, **Attach DXF**, **Attach Image**, **Embed Image (in drawing)**, **Attach DWF**, **Attach DGN**, **Attach PDF** and **Attach Point Cloud**.
-- The **Refresh** button updates the list; its arrow has **Reload All References**.
+- The **Refresh** button updates the list: a file that changed since it was loaded shows **Stale**. **Reload** on its row, or **Reload All References** under the arrow of the button, reads the file again. This covers drawings, underlays, images and point clouds.
 - **File References** lists every reference with its status (Loaded, Unloaded, Not found, Unresolved, and so on), size, type, date and saved path. Switch between **List** and **Tree** view.
 - Right-click a reference to **Open**, **Attach...**, **Unload**, **Reload** or **Detach** it, or change its path (**Select New Path**, **Find and Replace...**, **Make Absolute**, **Make Relative**, **Remove Path**).
 - After a click in the list, Up and Down select the reference above or below, in the order shown, as a click does. They stop at the first and the last reference. A click in the drawing or a typed command gives the keys back.

@@ -5010,7 +5010,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: kan geneste verwijzing '__ocs_fmt_0__' niet herladen. Herlaad deze in de hosttekening.
     .xref-cannot-attach-nested-reference = XREF: kan geneste verwijzing '__ocs_fmt_0__' niet koppelen. Koppel deze in de hosttekening.
     .xref-cannot-set-path-type-nested-reference = XREF: kan padtype niet instellen voor geneste verwijzing '__ocs_fmt_0__'. Stel dit in in de hosttekening.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: opnieuw laden geldt alleen voor tekeningreferenties.
     .xref-bound = XREF: "__ocs_fmt_0__" ingevoegd.
     .xref-bound-with-unremapped-handles = XREF: "__ocs_fmt_0__" ingevoegd met __ocs_fmt_1__ niet-hertoegewezen stijlgrepen (zie bindingsbeperkingen).
     .xref-cannot-bind-nested-reference = XREF: kan geneste verwijzing '__ocs_fmt_0__' niet invoegen. Voeg deze in in de hosttekening.

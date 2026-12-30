@@ -5011,7 +5011,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: nie można przeładować zagnieżdżonego odwołania '__ocs_fmt_0__'. Przeładuj je w rysunku nadrzędnym.
     .xref-cannot-attach-nested-reference = XREF: nie można dołączyć zagnieżdżonego odwołania '__ocs_fmt_0__'. Dołącz je w swoim rysunku nadrzędnym.
     .xref-cannot-set-path-type-nested-reference = XREF: nie można ustawić typu ścieżki dla zagnieżdżonego odwołania '__ocs_fmt_0__'. Ustaw go w rysunku nadrzędnym.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: przeładowanie dotyczy tylko odwołań do rysunków.
     .xref-bound = XREF: powiązano "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: powiązano "__ocs_fmt_0__" z __ocs_fmt_1__ nieprzypisanymi uchwytami stylu (patrz ograniczenia wiązania).
     .xref-cannot-bind-nested-reference = XREF: nie można powiązać zagnieżdżonego odwołania '__ocs_fmt_0__'. Powiąż je w rysunku nadrzędnym.

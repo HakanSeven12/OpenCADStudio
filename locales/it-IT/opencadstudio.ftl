@@ -5011,7 +5011,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: impossibile ricaricare il riferimento nidificato '__ocs_fmt_0__'. Ricaricarlo nel suo disegno host.
     .xref-cannot-attach-nested-reference = XREF: impossibile allegare il riferimento nidificato '__ocs_fmt_0__'. Allegarlo nel suo disegno host.
     .xref-cannot-set-path-type-nested-reference = XREF: impossibile impostare il tipo di percorso per il riferimento nidificato '__ocs_fmt_0__'. Impostarlo nel suo disegno host.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: il ricaricamento si applica solo ai riferimenti di disegno.
     .xref-bound = XREF: associato "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: associato "__ocs_fmt_0__" con __ocs_fmt_1__ maniglie di stile non rimappate (vedere i limiti di associazione).
     .xref-cannot-bind-nested-reference = XREF: impossibile associare il riferimento nidificato '__ocs_fmt_0__'. Associarlo nel suo disegno host.

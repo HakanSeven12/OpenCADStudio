@@ -5014,7 +5014,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: невозможно перезагрузить вложенную ссылку '__ocs_fmt_0__'. Перезагрузите ее в основном чертеже.
     .xref-cannot-attach-nested-reference = XREF: невозможно присоединить вложенную ссылку '__ocs_fmt_0__'. Присоедините ее в основном чертеже.
     .xref-cannot-set-path-type-nested-reference = XREF: невозможно установить тип пути для вложенной ссылки '__ocs_fmt_0__'. Установите его в основном чертеже.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: перезагрузка применяется только к ссылкам на чертежи.
     .xref-bound = XREF: включен "__ocs_fmt_0__".
     .xref-bound-with-unremapped-handles = XREF: включен "__ocs_fmt_0__" с __ocs_fmt_1__ непереопределенными стилевыми маркерами (см. ограничения включения).
     .xref-cannot-bind-nested-reference = XREF: невозможно включить вложенную ссылку '__ocs_fmt_0__'. Включите ее в основном чертеже.

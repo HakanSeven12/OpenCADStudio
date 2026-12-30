@@ -8027,7 +8027,6 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "XREF: cannot reload nested reference '{}'. Reload it in its host drawing." => Some(("insert", "xref-cannot-reload-nested-reference")),
         "XREF: cannot attach nested reference '{}'. Attach it in its host drawing." => Some(("insert", "xref-cannot-attach-nested-reference")),
         "XREF: cannot set path type for nested reference '{}'. Set it in its host drawing." => Some(("insert", "xref-cannot-set-path-type-nested-reference")),
-        "{}: reload applies to drawing references only." => Some(("insert", "reload-applies-to-drawing-references-only")),
         "XREF: \"{}\" set to Attach." => Some(("insert", "xref-set-to-attach")),
         "External References" => Some(("insert", "xref-manager-title")),
         "XATTACH: cannot attach the host drawing into itself." => Some(("insert", "xref-self-attach-blocked")),

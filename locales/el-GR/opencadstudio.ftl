@@ -5035,7 +5035,6 @@ insert =
     .xref-cannot-reload-nested-reference = XREF: cannot reload nested reference '__ocs_fmt_0__'. Reload it in its host drawing.
     .xref-cannot-attach-nested-reference = XREF: cannot attach nested reference '__ocs_fmt_0__'. Attach it in its host drawing.
     .xref-cannot-set-path-type-nested-reference = XREF: cannot set path type for nested reference '__ocs_fmt_0__'. Set it in its host drawing.
-    .reload-applies-to-drawing-references-only = __ocs_fmt_0__: reload applies to drawing references only.
     .xref-manager-title = Εξωτερικές αναφορές
     .xref-self-attach-blocked = XATTACH: cannot attach the host drawing into itself.
     .xref-overlays-drawing-references-only = XREF: overlays apply to drawing references only.

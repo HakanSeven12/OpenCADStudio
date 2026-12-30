@@ -11,7 +11,7 @@ use crate::t;
 use document::Handle;
 use glam::DVec3;
 use ocs_geom::geom2d::{
-    bounded_faces, contains, ring_nesting_depths, signed_area, Curve, Line, Tolerance,
+    contains, ring_nesting_depths, signed_area, Curve, Line, Tolerance,
 };
 pub use crate::entities::hatch::{HatchFill, HatchPrefs, HatchSettings};
 pub use crate::entities::hatch::GRADIENT_COLORS;
@@ -839,7 +839,7 @@ impl HatchCommand {
                 segments.extend(source.segments.iter().copied());
             }
         }
-        self.object_regions = bounded_faces(&segments, Tolerance::new(1.0e-6))
+        self.object_regions = crate::scene::selected_faces(segments)
             .into_iter()
             .map(|ring| vec![ring])
             .collect();
@@ -2638,7 +2638,8 @@ impl crate::command::HatchPanel for HatchCommand {
                 picked_hatch_rings(&faces, xy).is_some()
             }
             StepInput::SelectionComplete(_) => {
-                !crate::scene::boundary_faces(&sources, 1.0e-6).is_empty()
+                let segments = sources.values().flat_map(|source| source.segments.iter().copied());
+                !crate::scene::selected_faces(segments.collect()).is_empty()
             }
             _ => false,
         };

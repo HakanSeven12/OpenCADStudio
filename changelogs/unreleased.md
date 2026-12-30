@@ -224,6 +224,7 @@
 - **Recovery copy:** pictures and references beside the drawing are found when its autosave copy is opened (#6190). A picture that a relative path no longer reaches is looked for in its subfolder beside the drawing (#6191).
 - **Mesh parts** (vertices and faces of a polyface mesh) keep the data of other programs when a DWG is saved in another version, and their copies keep it too (hakanaktt/acadrust#1987).
 - **Annotative objects:** rebuilding their scales leaves no data behind of the records it removes (hakanaktt/acadrust#1989).
+- **Hatch in drawings from other programs:** `HATCH`, `GRADIENT`, `BOUNDARY` and the quick area measurement find an outline whose corners are open only by rounding, up to 0.0001 units, instead of reporting that no closed boundary could be determined (#6363).
 - **HATCHEDIT:** **Separate** in the panel and on the ribbon now divides the hatch when you confirm. The first region keeps the hatch it was, holes stay with their region, and one undo brings the single hatch back. Annotative hatches keep their scales, each with its own boundary (#6186).
 - **OFFSET:** a closed polyline of straight lines keeps sharp corners on the inside too where a step is shorter than the distance. A piece of an arc could be left there (#6186).
 - **Linux, Wayland with an NVIDIA card:** the window no longer waits for the display's vsync when Vulkan was chosen automatically, because it could stay frozen after the screen had been off. `ICED_PRESENT_MODE=vsync` brings the old behaviour back (#6185).

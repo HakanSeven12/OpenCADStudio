@@ -186,6 +186,77 @@ pub fn gap_bridges(segments: &[Line], gap: f64, tolerance: Tolerance) -> Vec<Lin
         .collect()
 }
 
+/// Short lines across the places where segments nearly meet: an end that is
+/// more than `tolerance` but at most `reach` from another segment gets a line
+/// to it, to the end of that segment when that is within reach too.
+///
+/// Unlike [`gap_bridges`] the end need not be loose, so a corner where two
+/// segments meet and a third one stops beside them is closed as well. It is
+/// meant for what rounded coordinates leave open, with a `reach` far below
+/// anything drawn on purpose.
+pub fn rounding_bridges(segments: &[Line], reach: f64, tolerance: Tolerance) -> Vec<Line> {
+    let weld = tolerance.linear();
+    let bounds: Vec<Bounds> = segments.iter().copied().map(Bounds::of).collect();
+    let vertical = sweep_on_y(&bounds, reach);
+    let key = |b: &Bounds| if vertical { b.min.y } else { b.min.x };
+    let far = |b: &Bounds| if vertical { b.max.y } else { b.max.x };
+    let mut order: Vec<usize> = (0..segments.len()).collect();
+    order.sort_by(|&a, &b| key(&bounds[a]).total_cmp(&key(&bounds[b])));
+
+    let mut bridges: Vec<(f64, Line)> = Vec::new();
+    let mut active: Vec<usize> = Vec::new();
+    for index in order {
+        let front = key(&bounds[index]);
+        active.retain(|&other| far(&bounds[other]) + reach >= front);
+        for &other in &active {
+            if !bounds[index].overlaps(bounds[other], reach) {
+                continue;
+            }
+            for (from, to) in [(index, other), (other, index)] {
+                let (a, b) = (Vec2::from(segments[to].start), Vec2::from(segments[to].end));
+                for end in [segments[from].start, segments[from].end] {
+                    let p = Vec2::from(end);
+                    let away = p.distance_to_segment(a, b);
+                    if away <= weld || away > reach {
+                        continue;
+                    }
+                    let corner = if p.distance(a) <= p.distance(b) { a } else { b };
+                    let along = b - a;
+                    let at = if p.distance(corner) <= reach {
+                        corner
+                    } else {
+                        a + along * ((p - a).dot(along) / along.length_squared())
+                    };
+                    bridges.push((p.distance(at), Line { start: end, end: at.to_array() }));
+                }
+            }
+        }
+        active.push(index);
+    }
+    // One way between two places is enough: a second one would enclose a
+    // sliver with the first.
+    bridges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let place = |p: [f64; 2]| p.map(|v| (v / weld).round() as i64);
+    let mut joined: HashMap<[i64; 2], [i64; 2]> = HashMap::new();
+    let root = |joined: &HashMap<[i64; 2], [i64; 2]>, mut at: [i64; 2]| {
+        while let Some(&next) = joined.get(&at) {
+            at = next;
+        }
+        at
+    };
+    bridges
+        .into_iter()
+        .filter_map(|(_, line)| {
+            let a = root(&joined, place(line.start));
+            let b = root(&joined, place(line.end));
+            (a != b).then(|| {
+                joined.insert(a, b);
+                line
+            })
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy)]
 pub struct TaggedLine {
     pub line: Line,

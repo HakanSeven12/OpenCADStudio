@@ -4,7 +4,7 @@ use super::*;
 
 use ocs_geom::geom2d::{
     bounded_faces, closest_point, contains, distance_to, gap_bridges, intersect,
-    ring_nesting_depths, segment_crossing, signed_area, triangulate, Curve, Line, SegmentCrossing,
+    ring_nesting_depths, rounding_bridges, segment_crossing, signed_area, triangulate, Curve, Line, SegmentCrossing,
     Tolerance, Transform as CurveTransform,
 };
 
@@ -20,6 +20,12 @@ pub struct BoundarySource {
 
 /// Boundary welding tolerance for tessellated wires.
 pub(super) const WELD_TOLERANCE: f64 = 1.0e-6;
+
+/// How far apart the objects of a closed outline may end up by rounding. A
+/// file with six decimals, or an arc of a large radius, leaves corners a few
+/// 1e-6 open (#6363). As far as JOIN closes them, far below a gap drawn on
+/// purpose.
+const ROUNDING_GAP: f64 = 1.0e-4;
 
 #[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
@@ -2434,6 +2440,25 @@ fn faces_with_gaps(mut segments: Vec<Line>, gap: f64) -> Vec<Vec<[f64; 2]>> {
     bounded_faces(&segments, Tolerance::new(WELD_TOLERANCE))
 }
 
+/// The faces the segments enclose once gaps up to `gap`, and what rounding
+/// left open, are bridged.
+fn faces_with_rounding(mut segments: Vec<Line>, gap: f64) -> Vec<Vec<[f64; 2]>> {
+    let bridges = rounding_bridges(&segments, ROUNDING_GAP, Tolerance::new(WELD_TOLERANCE));
+    segments.extend(bridges);
+    faces_with_gaps(segments, gap)
+}
+
+/// Every face that selected objects enclose. Only when there is none, corners
+/// that rounding left open count as closed.
+pub fn selected_faces(segments: Vec<Line>) -> Vec<Vec<[f64; 2]>> {
+    let faces = bounded_faces(&segments, Tolerance::new(WELD_TOLERANCE));
+    if faces.is_empty() {
+        faces_with_rounding(segments, 0.0)
+    } else {
+        faces
+    }
+}
+
 /// Every face the sources enclose, treating gaps up to `gap` as closed.
 pub fn boundary_faces(
     sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
@@ -2459,7 +2484,8 @@ pub fn boundary_faces(
 /// a free way out, and the result has no faces when that way leaves the
 /// drawing.
 ///
-/// Gaps up to `gap` between loose ends count as closed (`gap_bridges`).
+/// Gaps up to `gap` between loose ends count as closed (`gap_bridges`). When
+/// no face holds the point, corners that rounding left open do as well.
 pub fn boundary_faces_around(
     sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
     point: [f64; 2],
@@ -2469,12 +2495,34 @@ pub fn boundary_faces_around(
         .values()
         .map(|source| source.segments.as_slice())
         .collect();
-    faces_around(&sources, point, gap)
+    let faces = faces_around(&sources, point, gap);
+    let holds = |face: &Vec<[f64; 2]>| {
+        contains(&face_curves(face), point, Tolerance::new(WELD_TOLERANCE))
+    };
+    if faces.iter().any(holds) {
+        return faces;
+    }
+    search_around(&sources, point, gap.max(ROUNDING_GAP), |segments| {
+        faces_with_rounding(segments, gap)
+    })
 }
 
-/// [`boundary_faces_around`], on the segments of each source.
+/// [`boundary_faces_around`], on the segments of each source and without
+/// closing what rounding left open.
 pub(super) fn faces_around(sources: &[&[Line]], point: [f64; 2], gap: f64) -> Vec<Vec<[f64; 2]>> {
-    let tolerance = gap.max(WELD_TOLERANCE);
+    search_around(sources, point, gap.max(WELD_TOLERANCE), |segments| {
+        faces_with_gaps(segments, gap)
+    })
+}
+
+/// The search of [`boundary_faces_around`]: `faces_of` gives the faces of the
+/// segments in a box, and joins none that are further apart than `tolerance`.
+fn search_around(
+    sources: &[&[Line]],
+    point: [f64; 2],
+    tolerance: f64,
+    faces_of: impl Fn(Vec<Line>) -> Vec<Vec<[f64; 2]>>,
+) -> Vec<Vec<[f64; 2]>> {
     let boxes: Vec<([f64; 2], [f64; 2], &[Line])> = sources
         .iter()
         .filter_map(|&segments| {
@@ -2526,7 +2574,7 @@ pub(super) fn faces_around(sources: &[&[Line]], point: [f64; 2], gap: f64) -> Ve
             }
             _ => {}
         }
-        let faces = faces_with_gaps(segments, gap);
+        let faces = faces_of(segments);
         let innermost = faces
             .iter()
             .filter(|face| contains(&face_curves(face), point, Tolerance::new(WELD_TOLERANCE)))

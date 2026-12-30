@@ -5108,6 +5108,42 @@ mod vpclip_polygonal_tests {
     }
 
     #[test]
+    fn a_typed_point_on_its_frame_finds_an_underlay() {
+        use printpdf::{Mm, PdfDocument, PdfPage, PdfSaveOptions};
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        // A page of 10 by 8 inches.
+        let mut pdf = PdfDocument::new("typed pick");
+        pdf.pages.push(PdfPage::new(Mm(254.0), Mm(203.2), Vec::new()));
+        let bytes = pdf.save(&PdfSaveOptions::default(), &mut Vec::new());
+        let path = "memory://typed-pick.pdf";
+        crate::scene::model::pdf_raster::register_source(path, std::sync::Arc::new(bytes));
+        let drawing = &mut app.tabs[i].scene.session.document;
+        let definition = drawing.allocate_handle();
+        drawing.objects.insert(
+            definition,
+            document::objects::ObjectType::UnderlayDefinition(
+                document::objects::UnderlayDefinition::pdf(path, "1"),
+            ),
+        );
+        let mut underlay = document::entities::Underlay::pdf();
+        underlay.definition_handle = definition;
+        let handle = app.tabs[i]
+            .scene
+            .add_entity(EntityType::Underlay(Box::new(underlay)));
+        let _ = app.run_command_line("ZOOM W -5,-5 20,20");
+        let there = |app: &OpenCADStudio| {
+            app.tabs[i].scene.session.document.get_entity(handle).is_some()
+        };
+        let _ = app.run_command_line("ERASE 5,12 \"\"");
+        app.tabs[i].active_cmd = None;
+        assert!(there(&app));
+        let _ = app.run_command_line("ERASE 0,4 \"\"");
+        assert!(!there(&app));
+    }
+
+    #[test]
     fn vpclip_clips_a_viewport_to_a_drawn_polygon() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);

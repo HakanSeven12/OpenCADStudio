@@ -14,6 +14,7 @@ use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 use glam::DVec3;
 
+use super::corner_plane::{laid_flat, side_plane};
 use crate::command::{CadCommand, CmdResult};
 use crate::t;
 use crate::command::result::DocumentEdit;
@@ -472,19 +473,25 @@ fn segs_of(e: &EntityType) -> Option<Vec<Seg>> {
             widths: None,
         }]),
         EntityType::Arc(arc) => {
-            // The bulge below assumes the arc lies in a +Z plane; a tilted
-            // or flipped normal would invert the CCW sweep, so reject it.
-            if arc.normal.x.abs() > 1e-6 || arc.normal.y.abs() > 1e-6 || arc.normal.z <= 0.0 {
+            // On a side plane it has no bulge; `join_on_side_planes` lays it flat.
+            if arc.normal.x.abs() > 1e-6 || arc.normal.y.abs() > 1e-6 || arc.normal.z == 0.0 {
                 return None;
             }
-            let (cx, cy, cz) = (arc.center.x, arc.center.y, arc.center.z);
+            // Facing down, X runs the other way and so does the sweep.
+            let side = arc.normal.z.signum();
             let r = arc.radius;
-            let (sa, ea) = (arc.start_angle, arc.end_angle);
-            let swept = (ea - sa).rem_euclid(std::f64::consts::TAU);
+            let at = |angle: f64| {
+                DVec3::new(
+                    side * (arc.center.x + r * angle.cos()),
+                    arc.center.y + r * angle.sin(),
+                    side * arc.center.z,
+                )
+            };
+            let swept = (arc.end_angle - arc.start_angle).rem_euclid(std::f64::consts::TAU);
             Some(vec![Seg {
-                a: DVec3::new(cx + r * sa.cos(), cy + r * sa.sin(), cz),
-                b: DVec3::new(cx + r * ea.cos(), cy + r * ea.sin(), cz),
-                bulge: (swept / 4.0).tan(),
+                a: at(arc.start_angle),
+                b: at(arc.end_angle),
+                bulge: side * (swept / 4.0).tan(),
                 widths: None,
             }])
         }
@@ -580,7 +587,16 @@ fn segs_of(e: &EntityType) -> Option<Vec<Seg>> {
 /// when nothing joined. A result carries the handle of the first object of
 /// its chain, which lives on as the result; the other handles go.
 pub fn join_entities(entities: &[(Handle, &EntityType)]) -> Option<(Vec<Handle>, Vec<EntityType>)> {
-    let (mut removed, mut merged) = join_touching(entities).unwrap_or_default();
+    let (mut removed, mut merged) = join_on_side_planes(entities);
+    let level: Vec<(Handle, &EntityType)> = entities
+        .iter()
+        .filter(|(handle, _)| !removed.contains(handle))
+        .copied()
+        .collect();
+    if let Some((gone, made)) = join_touching(&level) {
+        removed.extend(gone);
+        merged.extend(made);
+    }
     let mut rest: Vec<(Handle, &EntityType)> = entities
         .iter()
         .filter(|(handle, entity)| {
@@ -598,6 +614,37 @@ pub fn join_entities(entities: &[(Handle, &EntityType)]) -> Option<(Vec<Handle>,
         }
     }
     (!removed.is_empty()).then_some((removed, merged))
+}
+
+/// Join what touches in the plane of a curve that is not level. The chains
+/// are built in plan, so the objects of that plane are laid flat for it and
+/// the result is put back.
+fn join_on_side_planes(entities: &[(Handle, &EntityType)]) -> (Vec<Handle>, Vec<EntityType>) {
+    let (mut removed, mut merged) = (Vec::new(), Vec::new());
+    let mut seen: Vec<Handle> = Vec::new();
+    for (handle, entity) in entities {
+        if seen.contains(handle) || removed.contains(handle) {
+            continue;
+        }
+        let Some(frame) = side_plane(entity) else {
+            continue;
+        };
+        let flat: Vec<(Handle, EntityType)> = entities
+            .iter()
+            .filter(|(handle, _)| !removed.contains(handle))
+            .filter_map(|(handle, entity)| {
+                Some((*handle, laid_flat(&frame, &[*entity])?.pop()?))
+            })
+            .collect();
+        seen.extend(flat.iter().map(|(handle, _)| *handle));
+        let pairs: Vec<(Handle, &EntityType)> = flat.iter().map(|(h, e)| (*h, e)).collect();
+        if let Some((gone, mut made)) = join_touching(&pairs) {
+            frame.entities_out(&mut made);
+            removed.extend(gone);
+            merged.extend(made);
+        }
+    }
+    (removed, merged)
 }
 
 /// Why [`join_entities`] joined nothing, for the command-line error.
@@ -1118,6 +1165,57 @@ mod join_tests {
             assert!((result.start_angle - arc.start_angle).abs() < 1e-12);
             assert!((result.end_angle - arc.end_angle).abs() < 1e-12);
         }
+    }
+
+    /// A quarter arc from (10, 0) to (0, 10) and a line on from there to
+    /// (-5, 10), both in the plane of `normal`.
+    fn arc_and_line(normal: Vector3) -> (EntityType, EntityType) {
+        let mut arc = document::entities::Arc::new();
+        arc.radius = 10.0;
+        arc.end_angle = std::f64::consts::FRAC_PI_2;
+        arc.normal = normal;
+        let plane = crate::entities::curve::ocs_plane(normal, 0.0);
+        let at = |x, y| {
+            let [x, y, z] = plane.point_at([x, y]);
+            Vector3::new(x, y, z)
+        };
+        let line = document::entities::Line::from_points(at(0.0, 10.0), at(-5.0, 10.0));
+        (EntityType::Arc(arc), EntityType::Line(line))
+    }
+
+    #[test]
+    fn an_arc_and_a_line_join_whichever_way_their_plane_faces() {
+        for normal in [
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(0.0, 0.0, -1.0),
+            Vector3::new(0.0, -1.0, 0.0),
+            Vector3::new(0.6, 0.0, 0.8),
+        ] {
+            let (arc, line) = arc_and_line(normal);
+            let (gone, made) =
+                join_entities(&[(Handle::new(5), &arc), (Handle::new(6), &line)]).expect("joins");
+            assert_eq!((gone.len(), made.len()), (2, 1), "{normal:?}");
+            let joined = crate::entities::curve::entity_curve(&made[0]).expect("a curve");
+            let plane = crate::entities::curve::ocs_plane(normal, 0.0);
+            let half = 10.0 * std::f64::consts::FRAC_1_SQRT_2;
+            // The start, the middle of the arc, the corner and the end.
+            for at in [[10.0, 0.0], [half, half], [0.0, 10.0], [-5.0, 10.0]] {
+                let point = plane.point_at(at);
+                let t = joined.parameter_at(point).expect("near it");
+                let gap = DVec3::from_array(joined.point_at(t)).distance(DVec3::from_array(point));
+                assert!(gap < 1e-6, "{normal:?} {at:?}: {gap}");
+            }
+        }
+    }
+
+    #[test]
+    fn objects_of_two_planes_do_not_join() {
+        let (arc, _) = arc_and_line(Vector3::new(0.0, -1.0, 0.0));
+        let away = EntityType::Line(document::entities::Line::from_points(
+            Vector3::new(0.0, 0.0, 10.0),
+            Vector3::new(0.0, 5.0, 10.0),
+        ));
+        assert!(join_entities(&[(Handle::new(5), &arc), (Handle::new(6), &away)]).is_none());
     }
 
     #[test]

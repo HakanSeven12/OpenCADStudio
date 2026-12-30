@@ -148,7 +148,7 @@ fn fillet_rounds_curves_on_a_side_plane() {
     );
     same_on_a_wall(
         "circle and line",
-        fillet(3.0),
+        fillet(6.0),
         &[circle(0.0, 0.0, 10.0), line(20.0, -30.0, 20.0, 30.0)],
         [(1, 10.0, 0.0), (2, 20.0, 8.0)],
     );
@@ -196,7 +196,7 @@ fn the_preview_of_a_side_plane_fillet_lies_on_that_plane() {
         with_handle(line(20.0, -30.0, 20.0, 30.0), 2),
     ];
     frame.entities_out(&mut objects);
-    let mut command = FilletCommand::new(3.0, objects);
+    let mut command = FilletCommand::new(6.0, objects);
     command.on_entity_pick(Handle::new(1), ucs.to_wcs(DVec3::new(10.0, 0.0, 0.0)));
     let wires = command
         .hover_entity_mut()

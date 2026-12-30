@@ -259,6 +259,30 @@ fn a_feature_line_is_changed_or_copied() {
     assert_eq!(points(&app, f), [0.0, 0.0]);
 }
 
+/// A line's new points leave a neighbour's grading in place, a graded line
+/// takes its grading along, and undo brings back every entity.
+#[test]
+fn undo_brings_back_a_graded_site() {
+    use crate::scene::grading::{create, Link, Side, Spec, Target};
+    let mut app = app();
+    let i = app.active_tab;
+    let doc = &mut app.tabs[i].scene.session.document;
+    let site = c3d::add_site(doc, "Site", "").unwrap();
+    let graded = c3d::add_feature_line(doc, site, "FL1", &[v(10.0, 20.0, 0.0), v(60.0, 20.0, 0.0)], None).unwrap();
+    let lone = c3d::add_feature_line(doc, site, "FL2", &[v(10.0, 70.0, 0.0), v(60.0, 70.0, 0.0)], None).unwrap();
+    let group = c3d::create::add_grading_group_named(doc, "Group").unwrap();
+    let spec = Spec { target: Target::Distance(5.0), cut_grade: 0.5, fill_grade: 0.5, grade: -0.5, side: Side::Right, range: None };
+    create(doc, Link { footprint: graded, group, criteria: "Grade to Distance".into(), spec, grades: [false; 3], styles: Default::default(), anchor: None, kept: None }, "0").unwrap();
+    for line in [lone, graded] {
+        let before = everything(&app);
+        run(&mut app, &format!("CHANGEELEVATION LEVEL 7 OBJECT {:X}", line.value()));
+        let points = c3d::feature_line_vertices(&app.tabs[i].scene.session.document, line).unwrap();
+        assert!(points.iter().all(|p| (p.point.z - 7.0).abs() < 1e-6));
+        undo(&mut app);
+        assert!(everything(&app) == before, "undo of {line:?}");
+    }
+}
+
 /// The new 3D polyline keeps its handle and extended data through a save.
 #[test]
 fn a_saved_drawing_holds_the_changes() {

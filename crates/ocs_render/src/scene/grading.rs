@@ -3499,7 +3499,8 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
 /// them) taken back alone, so a site's container keeps the others as they
 /// were (a grading taken back holds the container as it stood then); all
 /// are taken back again after. A change the records refuse is made as
-/// before, on the gradings of these tools.
+/// before, on the gradings of these tools. One refused there too leaves the
+/// drawing as it was.
 pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c3d::FeatureLineVertex]) -> Result<(), String> {
     let mut real = document.clone();
     write_real_gradings(&mut real);
@@ -3518,11 +3519,35 @@ pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c
     if graded_from(&real).is_empty() && c3d::set_feature_line_vertices(&mut real, feature, vertices).is_ok() && footprint_changed(&mut real, feature).is_ok() {
         write_real_gradings(&mut real);
         adopt_real_gradings(&mut real);
-        *document = real;
+        put_in_place(document, real);
         return Ok(());
     }
-    c3d::set_feature_line_vertices(document, feature, vertices).map_err(|e| e.to_string())?;
-    footprint_changed(document, feature)
+    let mut next = document.clone();
+    c3d::set_feature_line_vertices(&mut next, feature, vertices).map_err(|e| e.to_string())?;
+    footprint_changed(&mut next, feature)?;
+    put_in_place(document, next);
+    Ok(())
+}
+
+/// Puts `next`, a changed copy of `document`, in its place. The open undo
+/// step sees only edits of the drawing itself, not of a copy: every entity
+/// that changed, went or came is told to it first.
+fn put_in_place(document: &mut Document, next: Document) {
+    let was: Vec<Handle> = document.entities().map(|e| e.common().handle).collect();
+    for h in was {
+        let Some(before) = document.get_entity_arc(h) else { continue };
+        if !next.get_entity_arc(h).is_some_and(|after| std::sync::Arc::ptr_eq(&before, &after)) {
+            document.replace_entity_arc(h, before);
+        }
+    }
+    for h in next.entities().map(|e| e.common().handle) {
+        if document.get_entity(h).is_none() {
+            if let Some(made) = next.get_entity_arc(h) {
+                document.restore_entity_arc(made);
+            }
+        }
+    }
+    *document = next;
 }
 
 /// Works out again the gradings of `footprint` (its elevations changed)

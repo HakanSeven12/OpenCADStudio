@@ -154,6 +154,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
         self.point_input.last_point = None;
+        self.point_input.last_entered_point = None;
         // Points collected in the space being left are meaningless in the new
         // one.
         self.clear_accepted_snaps();
@@ -168,6 +169,7 @@ impl OpenCADStudio {
         self.dyn_ui.dyn_user_reshaped = false;
         self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
         self.dyn_ui.dyn_coord_wcs = false;
+        self.dyn_ui.dyn_at_typed = false;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.grip_edit.grip_pending = None;
@@ -1363,6 +1365,7 @@ impl OpenCADStudio {
             self.dyn_ui.dyn_user_reshaped = false;
             self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
             self.dyn_ui.dyn_coord_wcs = false;
+            self.dyn_ui.dyn_at_typed = false;
             self.sync_dyn_fields();
             self.reset_tracking_after_point();
             self.push_ucs_to_cmd(i);
@@ -2517,7 +2520,7 @@ impl OpenCADStudio {
         if !kw.contains(',') {
             if let (Ok(distance), Some(anchor)) = (
                 kw.parse::<f64>(),
-                self.point_input.last_point.or(self.point_input.last_entered_point),
+                self.point_input.last_point.or_else(|| self.last_entered_point(i)),
             ) {
                 let toward = self.tabs[i].last_cursor_world - anchor;
                 let toward = glam::DVec3::new(toward.x, toward.y, 0.0);
@@ -2831,7 +2834,7 @@ impl OpenCADStudio {
         let (coord, kind) = crate::app::helpers::parse_coord(token)?;
         let ucs = &self.tabs[i].active_ucs.clone().filter(|_| !kind.is_world());
         Some(
-            match (kind.is_relative(), self.point_input.last_point) {
+            match (kind.is_relative(), self.relative_input_base(i)) {
                 (true, Some(base)) => {
                     base + match ucs {
                         Some(value) => crate::app::helpers::ucs_rotate_vec(coord, value),

@@ -1216,6 +1216,9 @@ pub(crate) struct DynInputUi {
     dyn_coord_absolute: bool,
     /// With `dyn_coord_absolute`: typed `*`, the coordinates are world ones.
     dyn_coord_wcs: bool,
+    /// `@` was typed for the current point: Enter with no values after it
+    /// takes the last point itself.
+    dyn_at_typed: bool,
 }
 
 
@@ -1238,8 +1241,13 @@ pub(crate) struct PointInput {
     /// Selectable groups the reported selection step touched.
     pub(crate) last_pick_groups: usize,
     /// The last point entered by any command (LASTPOINT): a bare distance
-    /// at a selection prompt measures from it when the prompt has none yet.
-    pub(crate) last_entered_point: Option<glam::DVec3>,
+    /// at a selection prompt, and a typed `@` at a first point, measure from
+    /// it when the prompt has none yet. With the drawing (tab id and document
+    /// generation) it is in.
+    pub(crate) last_entered_point: Option<((u64, u64), glam::DVec3)>,
+    /// The drawing (tab id and document generation) the last command started
+    /// in, whose points `last_point` holds.
+    last_point_drawing: (u64, u64),
     /// The first corner of a window typed at a selection prompt, keyed by
     /// the gathering command, until the opposite corner is typed.
     pub(crate) typed_window_corner: Option<(usize, glam::DVec3)>,
@@ -3406,12 +3414,14 @@ impl OpenCADStudio {
                 dyn_user_reshaped: false,
                 dyn_coord_absolute: false,
                 dyn_coord_wcs: false,
+                dyn_at_typed: false,
             },
             point_input: PointInput {
                 pre_cmd_tangent: None,
                 last_pick: None,
                 last_pick_groups: 0,
                 last_entered_point: None,
+                last_point_drawing: (0, 0),
                 typed_window_corner: None,
                 last_point: None,
                 vp_snap_frame: None,

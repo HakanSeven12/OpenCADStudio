@@ -2156,6 +2156,7 @@ impl OpenCADStudio {
                 self.dyn_ui.dyn_user_reshaped = false;
                 self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
                 self.dyn_ui.dyn_coord_wcs = false;
+                self.dyn_ui.dyn_at_typed = false;
                 self.sync_dyn_fields();
                 self.reset_tracking_after_point();
                 // A running Tangent snap may carry a tangent object; a

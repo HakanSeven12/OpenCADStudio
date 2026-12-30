@@ -549,8 +549,10 @@ impl OpenCADStudio {
         // Reset the last committed point so the first click of the new command
         // is not constrained by ortho/polar relative to a previous command's endpoint.
         if let Some(point) = self.point_input.last_point.take() {
-            self.point_input.last_entered_point = Some(point);
+            self.point_input.last_entered_point = Some((self.point_input.last_point_drawing, point));
         }
+        self.point_input.last_point_drawing =
+            (self.tabs[i].id, self.tabs[i].document_generation);
         // A new command collects its own points, so the previous command's
         // accepted snaps must not leak into it.
         self.clear_accepted_snaps();
@@ -573,6 +575,7 @@ impl OpenCADStudio {
         self.dyn_ui.dyn_user_reshaped = false;
         self.dyn_ui.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
         self.dyn_ui.dyn_coord_wcs = false;
+        self.dyn_ui.dyn_at_typed = false;
         self.tabs[i].dyn_fields.clear();
         self.tabs[i].dyn_active = 0;
     }

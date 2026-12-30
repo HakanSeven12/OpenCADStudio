@@ -181,7 +181,8 @@ pub(super) fn drop_target<'a>(
 ) -> Element<'a, Message> {
     // Always the same shape, so the row keeps its state as a drag starts.
     let mut area = iced::widget::mouse_area(row);
-    let look = drag_look(ctx.state.drag.as_ref(), &target).map(|on| {
+    let drag = ctx.state.drag.as_ref().filter(|_| ctx.state.dragging());
+    let look = drag_look(drag, &target).map(|on| {
         if on {
             iced::mouse::Interaction::Grabbing
         } else {
@@ -211,12 +212,26 @@ pub(super) fn drag_look(drag: Option<&Drag>, target: &TreeTarget) -> Option<bool
             ) || matches!(target, T::PanelPart(_, part) if !matches!(part, Part::Entry(..))),
         );
     }
+    if let Drag::Item(of, _) = drag {
+        return Some(super::pick::takes(*of, target));
+    }
     let Drag::Row(from) = drag else {
         // A tool goes into any page's list, not onto the file's own rows.
-        return Some(!matches!(
-            target,
-            T::Group | T::Partial(_) | T::FileGroup(_) | T::WsRoot | T::WsEntry(_)
-        ));
+        // Of a workspace's lists it goes into On Switch.
+        return Some(match target {
+            T::WsNode(_, which) | T::WsItem(_, which, _) => {
+                *which == crate::ui::cui::edit_workspace::WsList::OnSwitch
+            }
+            _ => !matches!(
+                target,
+                T::Group
+                    | T::Partial(_)
+                    | T::FileGroup(_)
+                    | T::WsRoot
+                    | T::WsEntry(_)
+                    | T::WsSide(..)
+            ),
+        });
     };
     if from == target {
         return Some(true);
@@ -554,7 +569,7 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
         // tab.
         match node {
             // Pages of rows of their own, without a tree.
-            Node::Keyboard | Node::Aliases => {}
+            Node::ObjectProps | Node::Keyboard | Node::Aliases => {}
             Node::Toolbars => {
                 // By their shown title: their order does nothing.
                 let mut toolbars: Vec<&Toolbar> = ctx

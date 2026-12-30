@@ -46,6 +46,13 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         },
         quick_props_on: app.prefs.quick_properties,
         quick_props_float: app.prefs.quick_properties_float,
+        quick_props: crate::ui::window::drafting_settings::QuickPropsPrefs {
+            listed: app.prefs.quick_properties_listed,
+            quadrant: app.prefs.quick_properties_quadrant,
+            distance: app.prefs.quick_properties_distance,
+            collapse: app.prefs.quick_properties_collapse,
+            rows: app.prefs.quick_properties_rows,
+        },
         selection_cycling_on: app.selection_ui.selection_cycling > 0,
         selection_cycling_list: app.selection_ui.selection_cycling.abs() != 1,
     };
@@ -204,6 +211,12 @@ impl OpenCADStudio {
         }
         self.prefs.quick_properties = state.quick_props_on;
         self.prefs.quick_properties_float = state.quick_props_float;
+        let quick = state.quick_props;
+        self.prefs.quick_properties_listed = quick.listed;
+        self.prefs.quick_properties_quadrant = quick.quadrant;
+        self.prefs.quick_properties_distance = quick.distance;
+        self.prefs.quick_properties_collapse = quick.collapse;
+        self.prefs.quick_properties_rows = quick.rows;
         self.toggle_selection_cycling(state.selection_cycling_on);
         // SELECTIONCYCLING 2 shows the list box, 1 only the badge (with Tab
         // and Shift+Space); a negative mode keeps its kind while off.
@@ -263,6 +276,13 @@ mod tests {
             },
             quick_props_on: false,
             quick_props_float: false,
+            quick_props: crate::ui::window::drafting_settings::QuickPropsPrefs {
+                listed: false,
+                quadrant: 0,
+                distance: 12,
+                collapse: false,
+                rows: 3,
+            },
             selection_cycling_on: false,
             selection_cycling_list: true,
         };
@@ -320,6 +340,13 @@ mod tests {
             },
             quick_props_on: false,
             quick_props_float: false,
+            quick_props: crate::ui::window::drafting_settings::QuickPropsPrefs {
+                listed: false,
+                quadrant: 0,
+                distance: 12,
+                collapse: false,
+                rows: 3,
+            },
             selection_cycling_on: false,
             selection_cycling_list: true,
         };

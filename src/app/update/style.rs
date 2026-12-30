@@ -1072,13 +1072,15 @@ impl OpenCADStudio {
                 value: crate::ui::style::tablestyle::color_code(color),
             })),
             Some(crate::app::ColorPickTarget::Properties) => {
-                return self.set_property_color(color, name);
+                return self.with_color_owner(|app| app.set_property_color(color, name));
             }
             Some(crate::app::ColorPickTarget::PropertiesBg) => {
-                Some(Message::Prop(PropMsg::BgColorChanged(color)))
+                return self.with_color_owner(|app| app.update_prop(PropMsg::BgColorChanged(color)));
             }
             Some(crate::app::ColorPickTarget::PropertiesField(field)) => {
-                Some(Message::Prop(PropMsg::ColorFieldChanged { field, color }))
+                return self.with_color_owner(|app| {
+                    app.update_prop(PropMsg::ColorFieldChanged { field, color })
+                });
             }
             Some(crate::app::ColorPickTarget::GraphPort(port)) => Some(Message::Graph(
                 crate::ui::node_graph::GraphMsg::Set(port, crate::app::control::color_value(color)),

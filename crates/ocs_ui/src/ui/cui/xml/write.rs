@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use super::names::{cli_command, control_name, KeyCombo};
+use super::props::write_properties;
 use super::{close, open, tag_of, text_element, write_kept, CUSTOM_GROUP};
 use crate::ui::cui::command::{self, CommandDef};
 use crate::ui::cui::ribbon::{PanelItem, PanelRow, RibbonPanelDef, RibbonTabDef};
@@ -19,6 +20,7 @@ enum Home {
     PopMenus,
     Toolbars,
     Ribbon,
+    Properties,
     MenuRoot,
 }
 
@@ -27,6 +29,7 @@ fn home(raw: &str) -> Home {
         "CommonConfiguration" | "LSPFiles" => Home::Header,
         "MenuAccelerator" => Home::Accelerators,
         "DoubleClickAction" => Home::DoubleClicks,
+        "PropertyGroup" | "Entity" => Home::Properties,
         "PopMenu" => Home::PopMenus,
         "Toolbar" => Home::Toolbars,
         tag if tag.starts_with("Ribbon") && !tag.ends_with("Root") => Home::Ribbon,
@@ -94,6 +97,7 @@ pub fn write(file: &CuiFile) -> String {
     write_ribbon(&mut out, &file, &kept(Home::Ribbon), 3);
     write_mouse_buttons(&mut out, &file, 3);
     write_double_clicks(&mut out, &file, &kept(Home::DoubleClicks), 3);
+    write_properties(&mut out, &file, &kept(Home::Properties), 3);
     write_kept(&mut out, &kept(Home::MenuRoot), 3);
     close(&mut out, 2, "MenuRoot");
     close(&mut out, 1, "MenuGroup");

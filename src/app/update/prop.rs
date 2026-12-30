@@ -9,7 +9,7 @@ use crate::app::{Message, OpenCADStudio};
 use crate::ui::properties::FieldKey;
 
 impl OpenCADStudio {
-    pub(super) fn update_prop(&mut self, msg: PropMsg) -> Task<Message> {
+    pub(in crate::app) fn update_prop(&mut self, msg: PropMsg) -> Task<Message> {
         // A property action arriving before the redraw must use the new selection.
         if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
             self.refresh_properties();
@@ -554,9 +554,7 @@ impl OpenCADStudio {
                 panel.edit_choice_open = opening.then_some(field);
                 if opening {
                     self.block_dialogs.block_picker_dismissed = false;
-                    return iced::widget::operation::focus(
-                        crate::ui::properties::prop_geom_field_id(field),
-                    );
+                    return iced::widget::operation::focus(panel.field_id(&FieldKey::Geom(field)));
                 }
                 Task::none()
             }
@@ -649,7 +647,9 @@ impl OpenCADStudio {
                         crate::ui::properties::focused_widget_task(|v0| Message::Parameters(ParametersMsg::ManagerFocus(v0))),
                     ]);
                 }
-                if !self.dock_panel_visible(crate::ui::dock::PanelId::Properties)
+                if !self.rollover_open()
+                    && !self.quick_properties_shown(self.active_tab)
+                    && !self.dock_panel_visible(crate::ui::dock::PanelId::Properties)
                     && !self.dock_panel_visible(crate::ui::dock::PanelId::GraphicAttributes)
                 {
                     return rename_blur;
@@ -657,6 +657,7 @@ impl OpenCADStudio {
                 Task::batch([crate::ui::properties::sync_active_field_task(), rename_blur])
             }
             PropMsg::SyncActive(focused) => {
+                let (focused, in_tooltip) = self.rollover_focus(focused);
                 // The field the focus left keeps what was typed into it.
                 let left = self.tabs[self.active_tab]
                     .properties
@@ -669,6 +670,7 @@ impl OpenCADStudio {
                     Some(key) => self.leave_prop_field(key),
                     None => Task::none(),
                 };
+                let commit = Task::batch([in_tooltip, commit]);
                 // The Graphic Attributes linetype scale field behaves like a
                 // Properties field: the first click selects its value.
                 let scale_field = iced::widget::Id::new(
@@ -995,8 +997,16 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            PropMsg::ColorPickerClose => {
+            PropMsg::ComboOpen(false) => {
+                let panel = &mut self.tabs[self.active_tab].properties;
+                panel.combo_open = false;
+                // An Esc that closed the list comes once more, as a shortcut.
+                self.block_dialogs.block_picker_dismissed |= panel.in_tooltip;
+                Task::none()
+            }
+            PropMsg::ColorPickerClose | PropMsg::ComboOpen(true) => {
                 let i = self.active_tab;
+                self.tabs[i].properties.combo_open = matches!(msg, PropMsg::ComboOpen(true));
                 self.tabs[i].properties.color_picker_open = false;
                 self.tabs[i].properties.hatch_pattern_picker_open = false;
                 self.tabs[i].properties.hatch_pattern_search.clear();
@@ -1073,7 +1083,7 @@ impl OpenCADStudio {
     /// A press in the drawing takes the focus from the panel. The typed value
     /// is applied now, before the press can pick another selection (which
     /// would rebuild the panel and drop the value).
-    pub(super) fn commit_active_prop_field(&mut self) -> Task<Message> {
+    pub(in crate::app) fn commit_active_prop_field(&mut self) -> Task<Message> {
         let i = self.active_tab;
         let Some(key) = self.tabs[i].properties.active_field.take() else {
             return Task::none();
@@ -1088,8 +1098,8 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let key = self.tabs[i].properties.active_field.clone()?;
         let commit = self.leave_prop_field(key.clone());
+        let order = self.prop_tab_order(i);
         let panel = &mut self.tabs[i].properties;
-        let order = panel.tab_order();
         let next = match order.iter().position(|k| *k == key) {
             Some(at) if forward => order.get((at + 1) % order.len()),
             Some(at) => order.get((at + order.len() - 1) % order.len()),
@@ -1100,7 +1110,7 @@ impl OpenCADStudio {
             panel.active_field = None;
             return Some(commit);
         };
-        let id = next.widget_id();
+        let id = panel.field_id(&next);
         panel.active_field = Some(next);
         Some(Task::batch([
             commit,

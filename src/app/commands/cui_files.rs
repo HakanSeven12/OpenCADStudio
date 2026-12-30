@@ -387,6 +387,13 @@ impl OpenCADStudio {
                 count = summary.lost_pictures
             ));
         }
+        if summary.unknown_properties > 0 {
+            self.command_line.push_output(&crate::tr!(
+                "cui",
+                "import-unknown-properties",
+                count = summary.unknown_properties
+            ));
+        }
         self.command_line.push_output(&crate::tr!(
             "cui",
             "import-done",

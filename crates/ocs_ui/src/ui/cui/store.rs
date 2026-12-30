@@ -123,6 +123,7 @@ pub fn holds_changes(user: &CuiFile) -> bool {
         && user.accelerators.is_empty()
         && user.double_clicks.is_empty()
         && user.mouse_buttons.is_empty()
+        && user.object_props.is_empty()
         && user.extra.is_empty())
 }
 

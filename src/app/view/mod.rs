@@ -3863,13 +3863,13 @@ bg={bg_ms:.1}ms n={view_count}"
             // Floating (QPLOCATION 1): where it was last dragged.
             // It steps aside once a command runs or something is typed (#2458).
             if i == self.active_tab
-                && self.quick_properties_shown(i)
                 && !tab.is_start
                 && tab.active_cmd.is_none()
                 && self.command_line.input.is_empty()
             {
                 tab.seed_by_layer_color();
-                if let Some(panel) = tab.properties.quick_view() {
+                let shown = self.quick_box(i);
+                if let Some(panel) = shown.and_then(|shown| tab.properties.box_view(&shown)) {
                     viewport_stack = viewport_stack.push(if self.prefs.quick_properties_float {
                         overlay::position_canvas_overlay_clamped(
                             self.quick_properties_pos,
@@ -3878,12 +3878,21 @@ bg={bg_ms:.1}ms n={view_count}"
                             panel,
                         )
                     } else {
-                        position_canvas_overlay_near_cursor(
+                        overlay::position_box_near_cursor(
                             self.quick_properties_anchor,
                             command_line_inset,
+                            f32::from(self.prefs.quick_properties_distance),
+                            overlay::Side {
+                                left: matches!(self.prefs.quick_properties_quadrant, 1 | 2),
+                                above: matches!(self.prefs.quick_properties_quadrant, 0 | 1),
+                            },
+                            None,
                             panel,
                         )
                     });
+                }
+                if let Some(tip) = self.rollover_view(i, command_line_inset) {
+                    viewport_stack = viewport_stack.push(tip);
                 }
             }
 
@@ -4919,6 +4928,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             isolation_active: tab.scene.has_hidden_objects(),
                             transparency_display: tab.scene.display_settings.transparency_display,
                             quick_properties: self.prefs.quick_properties,
+                            rollover_tips: self.prefs.rollover_tips,
                             selection_filter_active: tab.scene.session.selection_filter_active(),
                             selection_cycling: self.selection_ui.selection_cycling > 0,
                             toolbars_locked: self.prefs.lockui > 0,

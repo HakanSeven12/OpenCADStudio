@@ -207,7 +207,7 @@ impl OpenCADStudio {
                 .interaction(match self.dock_ui.dock_drag {
                     Some(DockDrag::FloatSize { edge, .. }) => edge.interaction(),
                     Some(DockDrag::Split { .. }) => iced::mouse::Interaction::ResizingVertically,
-                    Some(DockDrag::Move { .. } | DockDrag::QuickProperties) => {
+                    Some(DockDrag::Move { .. } | DockDrag::QuickProperties | DockDrag::Rollover) => {
                         iced::mouse::Interaction::Grabbing
                     }
                     // Widths, the Layer Manager column and the xref drags.

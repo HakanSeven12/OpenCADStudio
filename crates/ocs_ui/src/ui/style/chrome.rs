@@ -12,21 +12,25 @@
 
 use iced::{Color, Theme};
 
-/// `bg` moved towards `fg` by `t` per channel, clamped to the colour range.
+/// `bg` moved towards `fg` by `t` per channel, clamped to the colour range,
+/// as solid as `bg`.
 pub fn mix(bg: Color, fg: Color, t: f32) -> Color {
     let channel = |b: f32, f: f32| (b + (f - b) * t).clamp(0.0, 1.0);
     Color {
         r: channel(bg.r, fg.r),
         g: channel(bg.g, fg.g),
         b: channel(bg.b, fg.b),
-        a: 1.0,
+        a: bg.a,
     }
 }
 
 /// A text colour: the background mixed towards the text by `t`.
 fn token(theme: &Theme, t: f32) -> Color {
     let background = theme.palette().background.base;
-    mix(background.color, background.text, t)
+    Color {
+        a: background.text.a,
+        ..mix(background.color, background.text, t)
+    }
 }
 
 /// A surface `step` of OKLCH lightness away from the background.
@@ -167,7 +171,56 @@ pub fn lit_border(theme: &Theme) -> Color {
 /// Palette background, its title bar, the open strip group and the active
 /// drawing tab.
 pub fn surface(theme: &Theme) -> Color {
-    panel(theme)
+    // See-through, only the frame of the box paints it: once more in every
+    // cell would make it solid again.
+    if opacity(theme) < 1.0 {
+        Color::TRANSPARENT
+    } else {
+        panel(theme)
+    }
+}
+
+/// How solid what is drawn in `theme` is (see [`see_through`]).
+pub fn opacity(theme: &Theme) -> f32 {
+    theme.palette().background.base.text.a
+}
+
+/// `theme` for a box that lets the drawing through: all of it, its texts
+/// too, `opacity` solid.
+pub fn see_through(theme: &Theme, opacity: f32) -> Theme {
+    use iced::theme::palette::{Pair, Swatch};
+    let mut palette = *theme.palette();
+    let fade = |pair: &mut Pair, fill: f32| {
+        pair.color.a *= fill;
+        pair.text.a *= opacity;
+    };
+    let background = &mut palette.background;
+    for pair in [
+        &mut background.base,
+        &mut background.weakest,
+        &mut background.weaker,
+        &mut background.weak,
+        &mut background.neutral,
+        &mut background.strong,
+        &mut background.stronger,
+        &mut background.strongest,
+    ] {
+        // Bars and lines lie on the frame, which is there already.
+        fade(pair, opacity / 2.0);
+    }
+    let swatches: [&mut Swatch; 5] = [
+        &mut palette.primary,
+        &mut palette.secondary,
+        &mut palette.success,
+        &mut palette.warning,
+        &mut palette.danger,
+    ];
+    for swatch in swatches {
+        for pair in [&mut swatch.base, &mut swatch.weak, &mut swatch.strong] {
+            fade(pair, opacity);
+        }
+    }
+    Theme::custom_with_fn("See-through", theme.seed(), move |_| palette)
 }
 
 /// Category bars, property grid lines, the combo field, the splitter.
@@ -194,13 +247,13 @@ pub fn strip_divider(theme: &Theme) -> Color {
 /// Name cell of the selected property row: the accent at 38 % over the
 /// surface.
 pub fn row_selected(theme: &Theme) -> Color {
-    mix(surface(theme), accent(theme), 0.38)
+    mix(panel(theme), accent(theme), 0.38)
 }
 
 /// A selected row in a window that is not the active one: the accent
 /// toned down, as the desktop shows an inactive window's selection.
 pub fn row_selected_inactive(theme: &Theme) -> Color {
-    mix(surface(theme), accent(theme), 0.16)
+    mix(panel(theme), accent(theme), 0.16)
 }
 
 /// Inactive drawing tab.

@@ -437,7 +437,7 @@ impl OpenCADStudio {
         // the cursor, so clearing the menu state on every exit
         // would close the menu the moment it opens. Outside-click
         // dismiss is handled in `ViewportLeftPress`.
-        Task::none()
+        self.rollover_leave()
     }
 
 }

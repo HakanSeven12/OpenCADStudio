@@ -8,7 +8,7 @@ web: Available in the web app.
 ## Usage
 Start the command, or right-click a toolbar and choose **Customize…** to open the window on that toolbar. **Customize…** at the bottom of the right-click menu in the drawing opens it on that menu, and **Customize…** in Interface Settings opens it on the ribbon or the toolbars, as the layout shows. **Customize…** in the ribbon's right-click menu opens it on your ribbon panels, with the panel of your tab on show picked.
 
-The pages are listed in a column on the left: under Interface **Workspaces**, **Ribbon**, **Toolbars**, **Quick Access Toolbar**, **Menus** and **Shortcut Menus** (the right-click menus), under Input **Mouse**, **Keyboard shortcuts** and **Command aliases**. A page shows its tree, the properties of what is picked and the **Command List** side by side; above them the toolbar, ribbon tab or panel, or Quick Access Toolbar shows as it is on screen. The search box in the Command List finds commands; Enter (or F3) goes to the next match. After a click in the tree, the **Command List** or the **Keyboard shortcuts** rows, Up and Down pick the row above or below, as a click on it does; typing elsewhere in the window gives the arrow keys back to the field. Each partial customization file you loaded is a group of its own in the tree, under the main file's; right-click its name to save or unload it. Each group folds shut by its caret, as do the Ribbon page's **Tabs** and **Panels**.
+The pages are listed in a column on the left: under Interface **Workspaces**, **Ribbon**, **Toolbars**, **Quick Access Toolbar**, **Menus** and **Shortcut Menus** (the right-click menus), under Input **Mouse**, **Keyboard shortcuts** and **Command aliases**, and under Objects **Properties**. A page shows its tree, the properties of what is picked and the **Command List** side by side; above them the toolbar, ribbon tab or panel, or Quick Access Toolbar shows as it is on screen. The search box in the Command List finds commands; Enter (or F3) goes to the next match. After a click in the tree, the **Command List** or the **Keyboard shortcuts** rows, Up and Down pick the row above or below, as a click on it does; typing elsewhere in the window gives the arrow keys back to the field. Each partial customization file you loaded is a group of its own in the tree, under the main file's; right-click its name to save or unload it. Each group folds shut by its caret, as do the Ribbon page's **Tabs** and **Panels**.
 
 A section of properties you changed is marked *edited*; its button puts it back as it was.
 
@@ -19,21 +19,22 @@ Each command is defined once: its name, macro, help and images. Toolbar buttons,
 
 - The **Command List** is a tree: the main file (OCS) and each partial file you loaded, with their **toolboxes** (Draw, Modify, Dimensions, …) and the tools in each. A shipped tool you changed is marked *edited*. Each row folds by its caret; the search above narrows the tree and opens what it finds, commands without a button or menu item too.
 - **Plugins**, at the end of the tree, has a toolbox for each loaded plugin, with the commands and lists of its ribbon tabs and the commands it has no button for. Drag or double-click them like the other tools. They belong to the plugin, so they have no properties here, and they are gone when the plugin is.
-- Click a tool to see its properties. Drag it into the tree of the page, or double-click it to add it after the picked row; the new button or menu item refers to that tool.
+- Click a tool to see its properties. Drag it into the tree of the page, or double-click it to add it after the picked row; the new button or menu item refers to that tool. Its right-click menu has the same as its first row, named after where it goes: **Add to toolbar**, **Add to menu**, **Add to ribbon panel** and so on.
 - Click a file to see its name and where it is kept; click a toolbox to rename it (type the name, press Enter).
 - A row's right-click menu also opens from the **⋯** button at its end, shown while the pointer is on the row or the row is picked.
 - Right-click a file to load or create a partial file, unload it, or **New toolbox…**. Right-click a toolbox for **Add tool…** (title, help, command and image) or **Delete**; right-click a tool for **Add tool…** after it, or **Delete**. A toolbox is only deleted when it is empty, and a tool only when no menu, toolbar or shortcut uses it and it did not come with OCS; otherwise a message says why.
 - Drag a tool onto another toolbox to move it there (the toolbox opens), or onto a tool to put it in that place.
 - Changes to the main file's toolboxes are kept in your customization file; a partial file's toolboxes go in that file (see [Partial files](#partial-files)).
 
-A command's properties are **Name**, **Command ID** (fixed), **Command** (the macro), **Command name** (a name of its own to type it by at the command line; empty: it is typed as the command its macro starts), **Help**, **Small** and **Large image** (the button beside it opens the **Tool image** dialog: a built-in icon, a picture file of your own, up to three letters, or none), and **Used in** (how many places use it and, per kind, which: toolbars, ribbon panels, menus, double-clicks and mouse buttons; a click on **+25** shows the rest of a long row, a double-click on a place opens it). Changing them changes every place. A shipped command you changed has **Revert to default**; a tool of your own, or a partial file's, has **Delete tool**, as in its right-click menu. Picking a button or menu item in the tree shows its command's properties, with its own properties above them.
+A command's properties are **Name**, **Command ID** (fixed), **Command** (the macro), **Command name** (a name of its own to type it by at the command line; empty: it is typed as the command its macro starts), **Help**, **Small** and **Large image** (the button beside it opens the **Tool image** dialog: a built-in icon, a picture file of your own, up to three letters, or none), and **Used in** (per kind, which places use it: toolbars, ribbon panels, menus, double-clicks and mouse buttons; a click on **+25** shows the rest of a long row, a double-click on a place opens it). Changing them changes every place. A shipped command you changed has **Revert to default**; a tool of your own, or a partial file's, has **Delete tool**, as in its right-click menu. Picking a button or menu item in the tree shows its command's properties, with its own properties above them.
 
 ## Toolbars
 - **New toolbar…**: type a name and press Enter. The new toolbar floats and shows.
 - **Add tool**: pick a toolbar, type a command or macro (`LINE`, `ZOOM E`, `^C^C_LINE`) and press Enter. The tool goes after the picked item.
-- **Add flyout**, **Add control**, **Add separator**: put one after the picked item. Then pick the toolbar the flyout opens, or the kind of control, in its properties.
+- **Add flyout…**, **Add control…**, **Add separator**: put one after the picked item. For a flyout you first pick the toolbar it opens, for a control its kind; type in the search box to narrow the list, and double-click one to take it. You can change either later in its properties.
 - To put an item first, add it and drag it up, or right-click it and choose **Move up**.
 - **Move up**, **Move down**, **Delete**: change the picked item.
+- **Duplicate** (right-click a toolbar) makes a copy of your own, named *… copy*, that floats and shows. The toolbar it is made from stays as it is.
 - **Revert to default**: puts back a toolbar that comes with OCS as it was.
 
 A tool added by typing a command, or with the **Add tool** dialog, refers to the command with that macro; when its help or image differs, it gets a command of its own.
@@ -74,6 +75,7 @@ A menu label may hold DIESEL too: `$(if,$(getvar,GRIDMODE),!.)&Grid` ticks **Gri
 - **New menu…**: type a name and press Enter. The menu shows at the end of the menu bar.
 - Pick a menu or one of its items, then **Add item** (a command or macro), **Add submenu** or **Add separator**. The new entry goes after the picked one; drag it, or choose **Move up**, to put it before.
 - **Move up**, **Move down**, **Delete**, and **Revert to default** for a menu that comes with OCS.
+- **Duplicate** (right-click a menu) makes a copy of your own at the end of the menu bar.
 - A menu item has its own **Label** (empty: the command's name) and the **Shortcut** shown next to it, then its command's properties. An `&` before a letter of a label makes it the letter <kbd>Alt</kbd> opens it with.
 
 ## Quick Access Toolbar
@@ -94,7 +96,8 @@ The right-click menus in the drawing, edited like the menus of the menu bar:
 OCS has object menus for text, blocks, xrefs, polylines, splines, arrays, dimensions, leaders, hatches, images, PDF, DWF and DGN underlays, point clouds, meshes, surfaces, center marks and centerlines, viewports and OLE objects.
 
 - Drag commands from the Command List into a menu, or add an item, a submenu (one level deep) or a separator after the picked row. Move, drag or delete rows; a menu item has its own **Label** and its command's properties.
-- **New shortcut menu…** (right-click **Shortcut Menus**) makes a menu for a kind of object, for one or for several. **Delete** removes a menu of your own; **Revert to default** puts back a menu that comes with OCS.
+- **New shortcut menu…** (right-click **Shortcut Menus**) makes a menu of your own. Type its title and choose what it shows for. With **Objects**, tick the kinds of object: **One** for a single selected object, **Several** for more of that kind. With **General**, tick where it is used, such as with nothing selected. The line at the bottom says what the menu shows for, or what is still to tick. **Other name** is for an object OCS does not list; OCS keeps the name in the file but shows the menu only for names it knows. **Edit menu aliases** changes the ticks later. **Delete** removes a menu of your own; **Revert to default** puts back a menu that comes with OCS.
+- **Duplicate** (right-click a menu) makes a copy of your own. It shows for nothing yet: say what for with **Edit menu aliases**.
 - Some parts are filled in when the menu opens and are not in the list: the running command's options, **Recent Input** and **Snap Overrides** in Command; the last command in **Repeat**, Recent Input after it, what **Undo** and **Redo** undo, your saved selection filters after **Filter…**, and a picked constraint's row in Default and Edit. A row whose command cannot run now is greyed, and so is a row whose command OCS does not have yet.
 - A partial file's right-click menus are listed under that file. In a workspace of the file its menu shows alone, or OCS's when the file has none for it. In OCS's and your own workspaces OCS's menu shows, followed by the file's rows that it lacks and that OCS can run. A menu the current workspace does not use says so in its properties.
 - Changes you made to the right-click menu in an earlier version are carried over into your Default and Edit menus.
@@ -108,7 +111,7 @@ What the mouse buttons run, and what a double-click on an object does.
 - A command on the plain right button replaces the shortcut menu, Enter and the quad menu. It runs when you let go of the button without dragging.
 - The middle button runs a command only while [`MBUTTONPAN`](MBUTTONPAN-System-Variable) is 0; its properties say how that stands. With the plain middle button that is the snap menu.
 
-**Double-click actions** has a row for each kind of object: a text opens for editing, a hatch in **Hatch Edit**, a block in the Block Editor, a line or circle shows its properties. A double-click on the border of a viewport maximizes it; inside it you still enter the viewport.
+**Double-click actions** has a row for each kind of object: a text opens for editing, a hatch in **Hatch Edit**, a block in the Block Editor, a line or circle shows its Quick Properties. A double-click on the border of a viewport maximizes it; inside it you still enter the viewport.
 
 - Drag a command onto a row, or right-click it and choose **Change command…**. A double-click on a tool of the Command List gives it to the picked row.
 - **Do nothing** leaves a double-click on that kind of object without an effect. **Clear** takes the command off a button.
@@ -118,16 +121,34 @@ What the mouse buttons run, and what a double-click on an object does.
 - **Revert to default** puts back what OCS has. An action you added yourself has **Delete**.
 - A partial file's buttons and actions are listed under that file. They count only where OCS and you have none; a grey row is not in use.
 
+## Properties
+Which properties Quick Properties ([`QPMODE`](QPMODE-System-Variable)) and the tooltip on an object ([`ROLLOVERTIPS`](ROLLOVERTIPS-System-Variable)) show.
+
+1. Pick a kind of object on the left, such as **Circle**, or a group such as **Dimension** to change every kind in it at once. The arrow of a group shows its kinds.
+2. Tick the properties to show in the table: under **Quick** for Quick Properties, under **Tooltip** for the tooltip. Beside the table both show as they will look.
+3. Choose **Apply** and select an object, or hold the pointer on it, to see the result.
+
+- **All objects** changes every kind of object at once, also those you set before; the parts of objects keep theirs. A dash in a box means that only some kinds show the property, or only the closed objects of one.
+- A kind you changed is marked. **Revert to default** above the table puts back what OCS has.
+- **Kinds of objects**, **Parts of objects** and the categories of properties fold shut with their arrow.
+- At a group the table has the properties that every kind in it has.
+- The copy button above the table has **Copy Quick to Tooltip** and **Copy Tooltip to Quick**, which give one place the list of the other.
+- The eye above the table leaves a kind of object out of Quick Properties: the panel does not open for it while `QPMODE` is 2. While it is 1 the panel shows the properties of **Other objects** for it. A tick under **Quick** lists the kind again.
+- **Parts of objects** has the lists for the faces, edges and vertices of solids, surfaces, meshes, regions and polylines, which the tooltip shows while you hold <kbd>Ctrl</kbd>.
+- Some properties, such as the area of a polyline, show only when the object is closed. Polylines, ellipses and splines have **Open** and **Closed** under them for that; a dash at the kind itself means that only the closed ones show it. What the open ones show, the closed ones show too.
+
+  For example, tick **Length** under **Open** and **Area** under **Closed** of a polyline: an open polyline shows its length, a closed one its length and its area.
+
 ## Ribbon
 The ribbon's tabs and panels come from the main customization file, like the toolbars and menus. On the **Ribbon** page you change them and build your own:
 
 - **Panels**: right-click **Panels** and choose **New panel**. A panel has its **Panel Dialog Box Launcher**, a **Row** and the **‹SLIDEOUT›** line. Drag commands from the right into a row, or right-click a row for **Add command button…**, **Add split button…** and **Add toggle button…**, which pick the command in the Add tool dialog (an available tool, or a new one). The same menu has **Add row** (after the picked row), **Add sub-panel** (rows stacked beside the other items of a row), a control or a separator, **Copy**, **Paste**, **Move up**, **Move down** and **Delete**. Drag an item to move it, also into a sub-panel. A row folds shut by its caret and is dragged to another place, before another row or onto another panel. Rows below the ‹SLIDEOUT› line show only when the panel is opened from its title; drag a row past the line to put it there.
-- **Tabs**: right-click **Tabs** and choose **New tab**, then right-click the tab and choose **Add panel…** to pick a panel from the list, or drag a panel onto it, or **Copy** a panel and **Paste** it on the tab. Right-click a panel on a tab for **Add panel…** (after it), **Move up**, **Move down** and **Remove**. **My Tools** comes with OCS. A tab without panels does not show; a new tab is added to the workspace in use.
+- **Tabs**: right-click **Tabs** and choose **New tab**, then pick the tab: the column on the right lists all panels, with a search box. Drag a panel onto the tab, or double-click it; the **+** above the list makes a new panel. You can also right-click the tab and choose **Add panel…**, or **Copy** a panel and **Paste** it on the tab. **Duplicate** makes a copy of the tab with the same panels: a change to one of those panels shows on both tabs. Right-click a panel on a tab for **Add panel…** (after it), **Duplicate** (a copy of the panel, after it), **Move up**, **Move down** and **Remove**. **My Tools** comes with OCS. A tab without panels does not show; a new tab is added to the workspace in use. Right-click a tab of the ribbon itself and choose **Customize…** to open the window on that tab; anywhere else on the ribbon it opens on the tab on show.
 - **Labels and titles**: a tab and a panel have a **Label**, the text the ribbon shows, and a **Title**, the name the tree shows. The panels that come with OCS are titled after their tab (*Home 2D - Modify*, *Annotate - Text*) and the tabs shown for a state start with *Contextual*.
 - **Tabs and panels that come with OCS** are listed with the main file's and change like your own. A changed one is kept in your customization file; right-click it and choose **Revert** to put it back as it comes with OCS. They cannot be deleted. **Duplicate** or **Copy** one to start a panel of your own from it.
-- **Contextual Tab States**, after Tabs and Panels, lists **Text editor**, **Table cell**, **Block editor**, **Hatch**, **Image selected** and **Layout** with the tabs that show only while you edit multiline text, pick table cells, edit a block, make or edit a hatch, have only images selected, or are on a layout. Drag a tab onto a state to add it there; right-click a tab under a state and choose **Remove** to take it off. A tab on no state shows all the time.
+- **Contextual Tab States**, after Tabs and Panels, lists **Text editor**, **Table cell**, **Block editor**, **Hatch**, **Image selected** and **Layout** with the tabs that show only while you edit multiline text, pick table cells, edit a block, make or edit a hatch, have only images selected, or are on a layout. Pick a state to list all tabs on the right, and drag or double-click one to add it there; right-click a tab under a state and choose **Remove** to take it off. A tab on no state shows all the time.
 
-The picked panel shows in **Panel Preview** as the ribbon draws it, its slideout open. While you drag a row or a command the pointer is a grabbing hand, and shows where it can't be let go. Double-click a panel on a tab to open it under **Panels**, also while Panels is folded shut.
+The picked panel shows in **Panel Preview** as the ribbon draws it, its slideout open. While you drag a row or a command the pointer is a grabbing hand, and shows where it can't be let go. Double-click a panel on a tab to open it under **Panels**, also while Panels is folded shut. **‹ Back to** with the name of the tab, under the page's title, goes back to the tab, and folds the panel shut again if it was before.
 
 | Element | Properties |
 |---|---|
@@ -152,17 +173,20 @@ Right-click a ribbon button and choose **Add to My Tools** to put its command on
 ## Workspaces
 The **Workspaces** node lists the workspaces and separators in the order the switch lists show them. Drag a row to move it. Unfold a workspace to see its **Menus**, **Toolbars**, **Palettes**, **Ribbon Tabs** and **On Switch** tools. Double-click a menu, toolbar or ribbon tab of yours there to open it on its own page.
 
+The column on the right follows the row you pick: all menus, toolbars, palettes or ribbon tabs, or the Command List for **On Switch**. They stand under the file they come from, OCS or a partial file, which folds as in the Command List. Pick a menu, toolbar, palette or tab of the workspace and the list goes to it. Drag one into the workspace, or double-click it to add it after the picked row. Or right-click it and choose **Add to workspace**. One that is in the list already is only picked. The **+** above the list makes a new menu, toolbar or ribbon tab: type its title, and it is added to the workspace and opens on its own page.
+
 Right-click menus:
 
 | Row | Choices |
 |---|---|
 | **Workspaces** | New workspace…, Add separator |
 | A workspace or separator | New workspace…, Duplicate (a workspace), Add separator, Delete, Move up, Move down |
-| Menus, Toolbars, Ribbon Tabs | Add menu, Add toolbar, Add ribbon tab… |
+| Menus, Toolbars, Ribbon Tabs | Add menu…, Add toolbar…, Add ribbon tab…: pick one from a list with a search box; what the workspace has already is left out. New menu…, New toolbar…, New tab…: make one, put it in the workspace and open it on its own page |
 | A menu, toolbar or tab | Show (ticked while it shows), Add another after it, Remove, Move up, Move down |
 | On Switch | Add tool… |
 | An On Switch tool | Add tool…, Delete tool, Move up, Move down |
-| Palettes | every palette OCS has, each with its properties; no right-click menu |
+| Palettes, Left, Right, Floating | Add palette…: to that side; at Palettes itself, to the right |
+| A palette | Add palette…, Remove (a switch to the workspace then leaves the palette as it is) |
 
 A new workspace starts with the default workspace's menus, toolbars and ribbon tabs, and leaves the palettes as they are. Delete asks first; the last workspace cannot be deleted.
 

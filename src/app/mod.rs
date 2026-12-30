@@ -51,6 +51,9 @@ mod block_feedback;
 mod block_grip_set;
 mod block_lookup;
 mod block_parameter_properties;
+mod quick_properties;
+mod rollover;
+mod property_box_vars;
 mod block_properties;
 mod block_properties_table;
 #[cfg(test)]
@@ -858,6 +861,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) space_mouse: SpaceMouseState,
     /// The quad menu (`QuadMenu`).
     pub(crate) quad_menu: QuadMenu,
+    /// The tooltip with the properties of the object under the pointer.
+    rollover: rollover::Rollover,
     /// Pointer state of the palette docks (`DockInteraction`).
     pub(crate) dock_ui: DockInteraction,
     /// The plugin host (`PluginHost`).
@@ -4204,6 +4209,7 @@ impl OpenCADStudio {
                     service
                 },
             },
+            rollover: rollover::Rollover::default(),
             quad_menu: QuadMenu {
                 quad_panels: Vec::new(),
                 quad_hover_since: None,

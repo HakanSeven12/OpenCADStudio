@@ -4,7 +4,7 @@ related: SELECT, SELECTALL, DESELECT
 ---
 
 ## Usage
-1. Type `SELECTPREVIOUS`.
+1. Type `SELECTPREVIOUS`, or press Ctrl+Shift+L.
 2. The previous selection set is selected again. The command line reports how many objects are selected.
 
 ## Notes

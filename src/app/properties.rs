@@ -191,15 +191,19 @@ impl super::DocumentTab {
     /// Tell the Properties panel which colour ByLayer stands for: read from
     /// the drawing at every draw, so it follows a layer's new colour.
     pub(super) fn seed_by_layer_color(&self) {
+        self.seed_by_layer_color_of(&self.properties);
+    }
+
+    /// [`Self::seed_by_layer_color`] for `panel`, the tooltip's too.
+    pub(super) fn seed_by_layer_color_of(&self, panel: &crate::ui::PropertiesPanel) {
         let layers = &self.scene.session.document.layers;
-        let mut colors = self
-            .properties
+        let mut colors = panel
             .shown_layers
             .iter()
             .map(|name| layers.get(name).map(|layer| layer.color));
         let first = colors.next().flatten();
         let one = first.filter(|_| colors.all(|color| color == first));
-        self.properties
+        panel
             .by_layer_color
             .set(one.map(|color| crate::ui::properties::acad_color_display(color).0));
     }
@@ -2702,7 +2706,81 @@ impl OpenCADStudio {
             with_unit_context(units, || view_frame_rows(&tab.scene, &ucs));
     }
 
+    /// The number rows of `sections` that a named parameter can drive, each
+    /// with the one that does.
+    pub(super) fn property_links(
+        &self,
+        i: usize,
+        handles: &[Handle],
+        sections: &[crate::scene::model::object::PropSection],
+    ) -> rustc_hash::FxHashMap<&'static str, Option<String>> {
+        use crate::entities::property_link::{links, Target};
+        use crate::scene::model::object::PropValue;
+        let mut out = rustc_hash::FxHashMap::default();
+        let parameters = self.tabs[i].scene.named_parameters();
+        if parameters.is_empty() {
+            return out;
+        }
+        let doc = &self.tabs[i].scene.session.document;
+        let entities: Vec<_> = handles.iter().filter_map(|h| doc.get_entity(*h)).collect();
+        let Some((first, rest)) = entities.split_first() else {
+            return out;
+        };
+        for row in sections.iter().flat_map(|section| &section.props) {
+            let Some(target) = Target::for_field(first, row.field) else {
+                continue;
+            };
+            let linkable = entities.iter().all(|entity| {
+                Target::for_field(entity, row.field) == Some(target)
+                    && (target != Target::MTextHeight
+                        || !crate::entities::annotative::is_annotative(doc, entity))
+            });
+            if matches!(
+                row.value,
+                PropValue::EditText(_) | PropValue::EditNumber(..)
+            ) && linkable
+            {
+                out.insert(row.field, None);
+            }
+        }
+        // A multiple selection shows a source only when every object shares it.
+        for link in links(doc, first).filter(|link| parameters.contains(link.name)) {
+            let shared = rest.iter().all(|entity| {
+                links(doc, entity)
+                    .any(|other| other.target == link.target && other.name == link.name)
+            });
+            if shared {
+                out.insert(link.target.field(), Some(link.name.to_owned()));
+            }
+        }
+        out
+    }
+
+    /// The cells picked in the one selected table, as the range and the
+    /// number of the first.
+    pub(super) fn picked_table_cells(
+        &self,
+        i: usize,
+        selected: &[Handle],
+    ) -> Option<((usize, usize, usize, usize), usize)> {
+        let session = &self.tabs[i].scene.session;
+        let cells = session.selection_set.table_cells?;
+        let [handle] = selected else { return None };
+        let EntityType::Table(table) = session.document.get_entity(*handle)? else {
+            return None;
+        };
+        (cells.table == *handle).then(|| {
+            let (row, column, _, _) = cells.range();
+            (cells.range(), row * table.column_count() + column)
+        })
+    }
+
     pub(super) fn refresh_properties(&mut self) {
+        // An edit in the tooltip has its panel in this one's place; both are
+        // rebuilt when it is done.
+        if self.rollover.puts_off_refresh() {
+            return;
+        }
         if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
             self.pointer_pulses.properties_refresh_pending = None;
         }
@@ -2831,17 +2909,11 @@ impl OpenCADStudio {
         };
         // Picked table cells: the panel shows the first picked cell.
         let mut prop_vertex = prop_vertex;
-        let mut picked_range = None;
-        if let (Some(cells), [handle]) = (self.tabs[i].scene.session.selection_set.table_cells, cur_handles.as_slice()) {
-            if let (true, Some(document::EntityType::Table(table))) = (
-                cells.table == *handle,
-                self.tabs[i].scene.session.document.get_entity(*handle),
-            ) {
-                let (row, column, _, _) = cells.range();
-                prop_vertex = row * table.column_count() + column;
-                prop_vertex_indicator_active = true;
-                picked_range = Some(cells.range());
-            }
+        let picked = self.picked_table_cells(i, &cur_handles);
+        let picked_range = picked.map(|(range, _)| range);
+        if let Some((_, first)) = picked {
+            prop_vertex = first;
+            prop_vertex_indicator_active = true;
         }
         crate::entities::table::set_prop_cell_range(picked_range);
         crate::scene::view::dispatch::set_prop_current_vertex(prop_vertex);
@@ -4029,43 +4101,7 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
                 }
             }
             panel.shown_layers = shown_layers.into_iter().collect();
-            if !self.tabs[i].scene.named_parameters().is_empty() {
-                let doc = &self.tabs[i].scene.session.document;
-                let entities: Vec<_> = property_handles.iter().filter_map(|h| doc.get_entity(*h)).collect();
-                if let Some((first, rest)) = entities.split_first() {
-                    use crate::entities::property_link::{links, Target};
-                    let parameters = self.tabs[i].scene.named_parameters();
-                    for row in panel.sections.iter().flat_map(|section| &section.props) {
-                        let Some(target) = Target::for_field(first, row.field) else {
-                            continue;
-                        };
-                        let linkable = entities.iter().all(|entity| {
-                            Target::for_field(entity, row.field) == Some(target)
-                                && (target != Target::MTextHeight
-                                    || !crate::entities::annotative::is_annotative(doc, entity))
-                        });
-                        if matches!(
-                            row.value,
-                            PropValue::EditText(_) | PropValue::EditNumber(..)
-                        ) && linkable
-                        {
-                            panel.property_links.insert(row.field, None);
-                        }
-                    }
-                    // A multiple selection shows a source only when every object shares it.
-                    for link in links(doc, first).filter(|link| parameters.contains(link.name)) {
-                        let shared = rest.iter().all(|entity| {
-                            links(doc, entity)
-                                .any(|other| other.target == link.target && other.name == link.name)
-                        });
-                        if shared {
-                            panel
-                                .property_links
-                                .insert(link.target.field(), Some(link.name.to_owned()));
-                        }
-                    }
-                }
-            }
+            panel.property_links = self.property_links(i, property_handles, &panel.sections);
             let locked_only = !property_handles.is_empty()
                 && property_handles
                     .iter()
@@ -4162,6 +4198,10 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
         });
         if keeps_choice {
             new_panel.open_choice = old_panel.open_choice;
+        }
+        if same_selection {
+            new_panel.quick.closed = old_panel.quick.closed;
+            new_panel.quick.unfolded = old_panel.quick.unfolded;
         }
 
         // Right under General: the user's own values come before what the
@@ -4706,7 +4746,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         i: usize,
         selected: &[(Handle, &EntityType)],
     ) -> Option<crate::scene::model::object::PropSection> {
-        use crate::entities::common::{format_length, ro_prop};
+        use crate::entities::common::ro_prop;
         let handles: Vec<Handle> = selected.iter().map(|(handle, _)| *handle).collect();
         let found = self.tabs[i].scene.sub_measure(&handles);
         let mut props = Vec::new();
@@ -4723,6 +4763,18 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         if props.is_empty() {
             return None;
         }
+        props.extend(self.part_rows(i, &found));
+        Some(crate::scene::model::object::PropSection { title: t!("Selected parts").into_owned(), props })
+    }
+
+    /// What picked or pointed at parts measure.
+    pub(super) fn part_rows(
+        &self,
+        i: usize,
+        found: &crate::scene::sub_select::SubMeasure,
+    ) -> Vec<crate::scene::model::object::Property> {
+        use crate::entities::common::{format_length, ro_prop};
+        let mut props = Vec::new();
         let plane = if self.tabs[i].editing_model_space() {
             self.tabs[i].ucs_xform().working_plane()
         } else {
@@ -4755,7 +4807,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 crate::entities::common::format_area(found.area),
             ));
         }
-        Some(crate::scene::model::object::PropSection { title: t!("Selected parts").into_owned(), props })
+        props
     }
 
     /// Enumerate one entity's built-in grips exactly as the selection cache
@@ -5657,7 +5709,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
     }
 }
 
-fn make_sections_read_only(
+pub(super) fn make_sections_read_only(
     sections: &mut [crate::scene::model::object::PropSection],
     keep: &[&str],
 ) {

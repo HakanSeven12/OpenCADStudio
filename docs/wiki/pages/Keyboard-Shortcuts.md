@@ -13,7 +13,7 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 | F5 | Next isoplane |
 | F6 | Dynamic UCS on/off |
 | F7 | Grid on/off |
-| F8 | Ortho on/off |
+| F8, Ctrl+L | Ortho on/off |
 | F9 | Snap on/off |
 | F10 | Polar tracking on/off |
 | F11 | Object snap tracking on/off |
@@ -46,6 +46,7 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 | Ctrl+V | Paste |
 | Ctrl+Shift+V | Paste as block |
 | Ctrl+A | Select all |
+| Ctrl+Shift+L | Select the previous selection again |
 | Delete | Erase the selection |
 | Ctrl+F | Find and replace |
 | Ctrl+H, Ctrl+Shift+A | Group selection on/off |
@@ -58,6 +59,7 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 | Key | Action |
 |---|---|
 | Ctrl+1 | Properties palette |
+| Ctrl+Shift+P | Quick Properties on/off |
 | Ctrl+9 | Command line on/off |
 | Ctrl+0 | Clean screen |
 | Ctrl+R | Next viewport |

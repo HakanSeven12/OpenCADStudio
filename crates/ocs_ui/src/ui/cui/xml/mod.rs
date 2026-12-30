@@ -57,7 +57,9 @@
 //! (the Quad, double-click actions, docked panels, a control it lacks) is
 //! kept as its source text and written back where it was.
 
+mod class_props;
 mod names;
+mod props;
 mod read;
 mod write;
 

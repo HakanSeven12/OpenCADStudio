@@ -88,6 +88,7 @@ The status bar shows the cursor coordinates and buttons for the drafting aids. C
 | <img src="images/icons/status/selcycle.svg" width="20" alt=""> | Selection Cycling | Ctrl+W |
 | <img src="images/icons/status/filter.svg" width="20" alt=""> | Selection Filtering | |
 | <img src="images/icons/status/quickprops.svg" width="20" alt=""> | Quick Properties | |
+| <img src="images/icons/status/rollovertips.svg" width="20" alt=""> | Rollover Tips | |
 | <img src="images/icons/status/isolate.svg" width="20" alt=""> | Isolate Objects | |
 | <img src="images/icons/status/cleanscreen.svg" width="20" alt=""> | Clean Screen | Ctrl+0 |
 
@@ -132,7 +133,11 @@ The **Quad** is a compact menu at the cursor. Hover an object or select some, an
 
 The **Properties** palette (Ctrl+1) lists the properties of the selected objects, grouped as General, Geometry, Text and so on, and lets you change them. With several kinds of objects selected, pick the kind from the list at the top, or edit what they all share.
 
-**Quick Properties** shows a small panel with the most used properties next to the selection; turn it on from the status bar.
+**Quick Properties** shows a small panel with the most used properties next to the selection; turn it on from the status bar. A double-click on a line, a circle or another object without an editor of its own opens it for that object.
+
+**Rollover Tips.** Rest the cursor on an object to see its main properties in a tooltip. Move into the tooltip to change a value; it changes the object under the cursor. Drag the tooltip by its title to keep it open. Hold **Ctrl** over a solid or a polyline for a face, an edge or a vertex. The Rollover Tips button on the status bar turns it off, and [`ROLLOVERTIPS`](ROLLOVERTIPS-System-Variable) and its relatives have the settings.
+
+The **Properties** page of the Customize window ([`CUI`](CUI-Command)) sets, for each kind of object, which properties the two show.
 
 ## Colour theme
 

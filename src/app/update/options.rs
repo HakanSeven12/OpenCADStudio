@@ -602,6 +602,14 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::RolloverChanged(tips) => {
+                self.prefs.rollover_tips = tips.on;
+                self.prefs.rollover_opacity = tips.opacity;
+                self.prefs.rollover_selection_set = tips.selection_set;
+                self.prefs.rollover_params = tips.params;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::PickFirstToggled(enabled) => {
                 self.set_pick_first(enabled);
                 self.persist_settings_if_changed();

@@ -9,6 +9,7 @@ use super::names::{
 use super::{attr, child_text, yes, CuiError, Node, Reader};
 use crate::ui::cui::command::CommandDef;
 use crate::ui::cui::ids::shortcut_menu_id;
+use crate::ui::cui::object_props::Which;
 use crate::ui::cui::ribbon::{
     ButtonStyle, Collapse, PanelItem, PanelRow, RibbonPanelDef, RibbonTabDef, SplitBehavior,
     SplitDef, SubRows,
@@ -238,6 +239,9 @@ impl<'a, 'input> Reader<'a, 'input> {
                         }
                     }
                 }
+                "PropertiesRoot" => self.properties_root(root, file),
+                "QuickPropertiesRoot" => self.class_props(root, Which::Quick, file),
+                "RolloverTooltipRoot" => self.class_props(root, Which::Rollover, file),
                 _ => file.extra.push(self.raw(root)),
             }
         }
@@ -784,7 +788,7 @@ fn style_attr(node: Node<'_, '_>) -> ButtonStyle {
 
 /// The elements in `node`, without the version stamps (`ModifiedRev`)
 /// other programs put in each of them.
-fn elements<'a, 'input: 'a>(node: Node<'a, 'input>) -> impl Iterator<Item = Node<'a, 'input>> + 'a {
+pub(super) fn elements<'a, 'input: 'a>(node: Node<'a, 'input>) -> impl Iterator<Item = Node<'a, 'input>> + 'a {
     node.children()
         .filter(|c| c.is_element() && !c.has_tag_name("ModifiedRev"))
 }

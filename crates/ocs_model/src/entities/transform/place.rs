@@ -107,6 +107,7 @@ pub fn explode_insert(
         }
     }
     let mut pieces = insert.explode(&entities);
+    super::solids::rebuild_stretched(&entities, &mut pieces, &transform);
     // Every copy of the block has its texts, leaders and hatches in the same order.
     let texts = entities.iter().filter_map(|entity| match entity {
         EntityType::MText(text) => Some((text.height, &text.column_data)),

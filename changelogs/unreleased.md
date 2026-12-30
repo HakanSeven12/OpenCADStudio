@@ -333,6 +333,8 @@
 - **TRIM**, **EXTEND** and **EXTRIM** work on heavy 2D polylines and on 3D polylines, and a trimmed polyline keeps the widths of its segments. *([@insanedps](https://github.com/insanedps))* (#6282)
 - **PEDIT** and **JOIN** take 3D polylines. *([@insanedps](https://github.com/insanedps))* (#6283)
 - **STRETCH** works on circles, texts, blocks, heavy polylines and hatches that face down. *([@insanedps](https://github.com/insanedps))* (#6284)
+- **STRETCH** moves the vertices and corners in the window of multilines, 2D solids, 3D faces, leaders and multileaders, and moves rays, construction lines, tables, tolerances, images, underlays, shapes and attribute definitions by their insertion point. It passed over them (#6310). *([@insanedps](https://github.com/insanedps))*
+- **EXPLODE** of a spline-fit polyline gives the curve only, without the hidden frame that shapes it (#6311). *([@insanedps](https://github.com/insanedps))*
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

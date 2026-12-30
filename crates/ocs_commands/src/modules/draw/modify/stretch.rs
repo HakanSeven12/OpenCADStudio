@@ -15,6 +15,9 @@
 //     Circle      : move the whole entity if its center is inside the window.
 //     Insert      : move the whole entity if its insertion point is inside.
 //     Spline      : control and fit points inside move.
+//     MLine, Solid, 3D face, leaders: vertices or corners inside move.
+//     Ray, XLine, table, tolerance, image, underlay, shape: moved whole by
+//                   the one point that holds them.
 //     All others  : left as they are.
 
 use crate::t;

@@ -19,12 +19,18 @@ const MAX_WIRES: usize = 96_000;
 // Only prepare a new exact window after a pause in the input stream.
 // A resident one can be drawn immediately after a shorter quiet period.
 const PREPARE_MS: u128 = 45;
+// Keep the exact pass beyond the native 130 ms navigation LOD interval.
 const RESIDENT_MS: u128 = 145;
 const QUIET_MS: u128 = 280;
 // Even a resident overview can be expensive to draw. Do not start a
 // full GPU pass in the short gap between successive zoom-out ticks.
 const OVERVIEW_MS: u128 = 420;
 const FALLBACK_MS: u128 = 420;
+// For model tiles only: small and medium prepared windows, and
+// moderate zoom-outs which already have their full-detail buffers.
+const SMALL_DETAIL_MS: u128 = 165;
+const MEDIUM_DETAIL_MS: u128 = 215;
+const MODEL_OVERVIEW_MS: u128 = 320;
 
 pub(super) struct Detail {
     pub wires: Vec<WireModel>,
@@ -39,6 +45,9 @@ struct Restore {
     source: std::sync::Weak<Vec<WireModel>>,
     window: OverlayWindow,
     job: std::thread::JoinHandle<Detail>,
+    // A scheduling hint only. The actual result still requires a finished
+    // worker and an exact source and window match.
+    count: Arc<AtomicUsize>,
 }
 
 impl Restore {
@@ -64,6 +73,8 @@ impl Restore {
         let source = Arc::downgrade(wires);
         let wires = Arc::clone(wires);
         let order = Arc::clone(order);
+        let count = Arc::new(AtomicUsize::new(usize::MAX));
+        let size = Arc::clone(&count);
         let job = std::thread::Builder::new()
             .name("plan-detail".into())
             .spawn(move || {
@@ -71,6 +82,7 @@ impl Restore {
                 let mut omitted = Some(Vec::new());
                 let (wires, parts) =
                     order.collect_visible(&wires, Some(window), &mut omitted, tile);
+                size.store(wires.len(), Ordering::Relaxed);
                 Detail {
                     wires,
                     parts,
@@ -82,6 +94,7 @@ impl Restore {
             source,
             window,
             job,
+            count,
         })
     }
 
@@ -99,6 +112,7 @@ pub(super) struct Motion {
     close: Option<(OverlayWindow, Arc<OnceLock<Plan>>)>,
     restore: Option<Restore>,
     zooming_out: bool,
+    model_tile: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -146,7 +160,9 @@ impl Motion {
         view: OverlayWindow,
         source: &Arc<Vec<WireModel>>,
         order: &Arc<OverlayOrder>,
+        model_tile: bool,
     ) {
+        self.model_tile = model_tile;
         // Remember the attempt even on a fallback path: in particular do
         // not rebuild a styled source on every redraw of a small viewport.
         let ready = self.ready.get_or_insert_with(Default::default);
@@ -362,6 +378,37 @@ impl Motion {
         self.restore = None;
     }
 
+    // A large zoom-out can be expensive even when all buffers are
+    // resident. Preserve the long gap for sheets and the biggest plans.
+    fn quiet_ms(&self, resident: Option<usize>) -> u128 {
+        if let Some(count) = resident {
+            if self.zooming_out && count >= MIN_WIRES {
+                if self.model_tile && count < 4 * MIN_WIRES {
+                    return MODEL_OVERVIEW_MS;
+                }
+                return OVERVIEW_MS;
+            }
+            return RESIDENT_MS;
+        }
+        let Some(work) = &self.restore else {
+            return QUIET_MS;
+        };
+        if !work.job.is_finished() {
+            return FALLBACK_MS;
+        }
+        self.prepared_ms(work.count.load(Ordering::Relaxed))
+    }
+
+    fn prepared_ms(&self, count: usize) -> u128 {
+        if self.model_tile && count < MIN_WIRES {
+            SMALL_DETAIL_MS
+        } else if self.model_tile && count < 3 * MIN_WIRES {
+            MEDIUM_DETAIL_MS
+        } else {
+            QUIET_MS
+        }
+    }
+
     pub(super) fn for_view(
         &mut self,
         view: OverlayWindow,
@@ -378,21 +425,7 @@ impl Motion {
         }
         let plan = self.plan(view)?;
         let last = self.moved?;
-        let quiet = if let Some(count) = resident_wires {
-            if self.zooming_out && count >= MIN_WIRES {
-                OVERVIEW_MS
-            } else {
-                RESIDENT_MS
-            }
-        } else if self
-            .restore
-            .as_ref()
-            .is_some_and(|work| !work.job.is_finished())
-        {
-            FALLBACK_MS
-        } else {
-            QUIET_MS
-        };
+        let quiet = self.quiet_ms(resident_wires);
         if !dragging && now.duration_since(last).as_millis() >= quiet {
             return None;
         }
@@ -723,6 +756,7 @@ mod tests {
         assert!(!task.matches(&Arc::new(wires.as_ref().clone()), window));
         assert!(!task.matches(&wires, view));
         let ready = task.job.join().unwrap();
+        assert_eq!(task.count.load(Ordering::Relaxed), ready.wires.len());
         let (normal, parts) = order.visible(&wires, Some(window));
         assert_eq!(ready.omitted.unwrap(), vec![1]);
         assert_eq!(ready.parts.len(), 1);
@@ -766,6 +800,35 @@ mod tests {
         close.world_per_pixel /= 5.0;
         assert!(motion.for_view(close, later, false, Some(0)).is_none());
         assert!(!motion.tighten_after_preview(first, close, 3 * MIN_WIRES));
+    }
+
+    #[test]
+    fn finished_model_windows_use_the_actual_visible_count() {
+        let mut motion = Motion {
+            model_tile: true,
+            ..Default::default()
+        };
+        assert_eq!(motion.prepared_ms(MIN_WIRES - 1), 165);
+        assert_eq!(motion.prepared_ms(MIN_WIRES), 215);
+        assert_eq!(motion.prepared_ms(3 * MIN_WIRES), QUIET_MS);
+        assert_eq!(motion.prepared_ms(usize::MAX), QUIET_MS);
+        motion.model_tile = false;
+        assert_eq!(motion.prepared_ms(0), QUIET_MS);
+    }
+
+    #[test]
+    fn only_a_moderate_model_zoom_out_can_use_the_shorter_delay() {
+        let mut motion = Motion {
+            zooming_out: true,
+            model_tile: true,
+            ..Default::default()
+        };
+        assert_eq!(motion.quiet_ms(Some(MIN_WIRES - 1)), RESIDENT_MS);
+        assert_eq!(motion.quiet_ms(Some(MIN_WIRES)), 320);
+        assert_eq!(motion.quiet_ms(Some(4 * MIN_WIRES)), OVERVIEW_MS);
+        assert_eq!(motion.quiet_ms(None), QUIET_MS);
+        motion.model_tile = false;
+        assert_eq!(motion.quiet_ms(Some(MIN_WIRES)), OVERVIEW_MS);
     }
 
     #[test]

@@ -9781,15 +9781,15 @@ impl Scene {
             if let Some(view) = visible.filter(|_| interactive && inst.active && !cached.motion.started()) {
                 if styled {
                     let (wires, slots) = styled_source();
-                    cached.motion.prepare(view, wires, slots);
+                    cached.motion.prepare(view, wires, slots, false);
                 } else if let Some(order) = &cached.order {
                     if order.source.as_ptr() == Arc::as_ptr(all_wires) {
-                        cached.motion.prepare(view, all_wires, &order.slots);
+                        cached.motion.prepare(view, all_wires, &order.slots, inst.tile_idx.is_some());
                     } else {
                         // A regenerated view set may have the same content
                         // id. Never index a new allocation with old slots.
                         let slots = Arc::new(self.overlay_order(all_wires, included));
-                        cached.motion.prepare(view, all_wires, &slots);
+                        cached.motion.prepare(view, all_wires, &slots, inst.tile_idx.is_some());
                     }
                 }
             }
@@ -10015,6 +10015,8 @@ fn a_window_reuses_unchanged_chunks_without_shifting_their_wire_order() {
     let (_, sheet) = order.visible(&wires, OverlayWindow::for_view(&view));
     assert_eq!(sheet.len(), 1);
     assert_eq!(near.len() + 1, far.len());
+    // The widened window is one element over a power of two.
+    assert_eq!(far.capacity(), far.len());
     assert_eq!(parts.len(), 8);
     assert_ne!(parts[0].key, widened[0].key);
     assert_eq!(parts[1].key, widened[1].key);
@@ -10365,7 +10367,7 @@ impl OverlayOrder {
         let mut test = OverlayIndex::test(self.index.get().and_then(Option::as_ref), wires, window);
         let mut visible = |&slot: &usize| {
             if test(slot) {
-                return Some(wires[slot].clone());
+                return Some(slot);
             }
             if let Some(slots) = omitted {
                 if slots.len() < 4096 {
@@ -10376,8 +10378,23 @@ impl OverlayOrder {
             }
             None
         };
+        // Growing a large vector of WireModels can retain close to twice
+        // the size of the visible set. Count in compact source slots first
+        // for bounded, interactive-size orders, then clone each wire once.
+        let compact = window.is_some() && plan_motion::eligible(self)
+            && self.bytes() <= 8 << 20 && !Scene::low_memory_viewing();
+        let mut slots = Vec::new();
         let mut ordered = Vec::new();
-        let mut parts = Vec::new();
+        let mut append = |members: &[usize]| {
+            let hits = members.iter().filter_map(&mut visible);
+            if compact {
+                slots.extend(hits);
+                slots.len()
+            } else {
+                ordered.extend(hits.map(|i| wires[i].clone()));
+                ordered.len()
+            }
+        };
         // Divide in source order, before culling. Entering or leaving a
         // narrow strip must not invalidate an entire large layer's upload.
         // Unchanged slices are found by their usual content hash, so they
@@ -10389,20 +10406,24 @@ impl OverlayOrder {
         } else {
             usize::MAX
         };
+        let mut ranges = Vec::new();
+        let mut start = 0;
         for members in self.shared.iter().flat_map(|group| group.chunks(chunk)) {
-            let start = ordered.len();
-            ordered.extend(members.iter().filter_map(&mut visible));
-            if ordered.len() == start {
-                continue;
+            let end = append(members);
+            if end > start {
+                ranges.push(start..end);
+                start = end;
             }
-            let mut hasher = rustc_hash::FxHasher::default();
-            hash_overlay_part(&ordered[start..], &mut hasher);
-            parts.push(OverlayPart {
-                key: std::hash::Hasher::finish(&hasher) | 1,
-                range: start..ordered.len(),
-            });
         }
-        ordered.extend(self.own.iter().filter_map(visible));
+        append(&self.own);
+        if compact {
+            ordered = slots.into_iter().map(|i| wires[i].clone()).collect();
+        }
+        let parts = ranges.into_iter().map(|range| {
+            let mut hasher = rustc_hash::FxHasher::default();
+            hash_overlay_part(&ordered[range.clone()], &mut hasher);
+            OverlayPart { key: std::hash::Hasher::finish(&hasher) | 1, range }
+        }).collect();
         (ordered, parts)
     }
 }

@@ -1033,6 +1033,14 @@ pub fn dynamic_dimension_lock_anchor(
 /// The two ends of an angular dimension's arc, each with the direction
 /// pointing away from the arc: where a dynamic angle's triangle grips sit.
 pub fn angular_arc_ends(dim: &Dimension) -> Option<[(glam::DVec3, glam::DVec3); 2]> {
+    if let Some((local, normal)) = dimension_in_ocs(dim) {
+        let world = |v: glam::DVec3| {
+            let v = point_from_dimension_ocs(Vector3::new(v.x, v.y, v.z), normal);
+            glam::DVec3::new(v.x, v.y, v.z)
+        };
+        return angular_arc_ends(&local)
+            .map(|ends| ends.map(|(point, away)| (world(point), world(away))));
+    }
     let (vertex, start, end, radius) = angular_dimension_frame(dim)?;
     let point = |angle: f32| {
         let p = vertex + Vec3::new(angle.cos(), angle.sin(), 0.0) * radius;
@@ -1052,6 +1060,9 @@ pub fn angular_arc_ends(dim: &Dimension) -> Option<[(glam::DVec3, glam::DVec3); 
 }
 
 pub fn dimension_text_natural_rotation(dim: &Dimension) -> f64 {
+    if let Some((local, _)) = dimension_in_ocs(dim) {
+        return dimension_text_natural_rotation(&local);
+    }
     let angle =
         match dim {
             Dimension::Linear(d) => d.rotation,
@@ -1133,6 +1144,10 @@ pub enum TextSide {
 /// right do not depend on the order the extension lines were picked in; a
 /// vertical dimension reads upwards.
 pub fn justified_text_position(document: &Document, dim: &Dimension, side: TextSide) -> Option<Vector3> {
+    if let Some((local, normal)) = dimension_in_ocs(dim) {
+        return justified_text_position(document, &local, side)
+            .map(|position| point_from_dimension_ocs(position, normal));
+    }
     let (first, second, axis) = match dim {
         Dimension::Linear(d) => (d.first_point, d.second_point, (d.rotation.cos(), d.rotation.sin())),
         Dimension::Aligned(d) => {
@@ -1159,6 +1174,10 @@ pub fn justified_text_position(document: &Document, dim: &Dimension, side: TextS
 
 /// [`automatic_text_position`], with DIMJUST `beside` in place of the style's.
 fn styled_text_position(document: &Document, dim: &Dimension, beside: Option<i16>) -> Option<Vector3> {
+    if let Some((local, normal)) = dimension_in_ocs(dim) {
+        return styled_text_position(document, &local, beside)
+            .map(|position| point_from_dimension_ocs(position, normal));
+    }
     let source = dimension_source_style(document, dim)?;
     let mut style = resolved_dimension_style(source, dim, document);
     if let Some(beside) = beside {
@@ -1456,6 +1475,10 @@ pub fn dimension_text_pos_f64(
     dim_scale: f64,
     document: Option<&Document>,
 ) -> Vector3 {
+    if let Some((local, normal)) = dimension_in_ocs(dim) {
+        let position = dimension_text_pos_f64(&local, style, text_height, dim_scale, document);
+        return point_from_dimension_ocs(position, normal);
+    }
     let base = dim.base();
 
     // DIMTAD: 0=centred (on the line), 1=above, 4=below. 2 (outside, i.e. the

@@ -2450,6 +2450,12 @@ fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], un
 /// [`made_link`]) is taken the same way, on its own: one that does not
 /// take back stays the drawing's record.
 pub fn adopt_real_gradings(document: &mut Document) {
+    adopt_gradings_from(document, 0);
+}
+
+/// [`adopt_real_gradings`] for the grading records from handle `from` on
+/// (the infills only from the first).
+fn adopt_gradings_from(document: &mut Document, from: u64) {
     // The infill records first (their elements stand among the gradings'):
     // each taken back and drawn as the infill it keeps, on its layer; the
     // record stays its face's. One that does not take back stays a record.
@@ -2471,6 +2477,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
         },
         _ => usize::MAX,
     };
+    infills.retain(|_| from == 0);
     infills.sort_by_cached_key(|i| member_at(document, i));
     let (start, mut back) = (document.clone(), Vec::new());
     for (real, infill, layer) in infills.into_iter().rev() {
@@ -2501,6 +2508,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
         .collect();
     let own: Vec<Handle> = made.iter().map(|r| r.0).collect();
     records.extend(made);
+    records.retain(|r| r.0.value() >= from);
     if records.is_empty() {
         return;
     }
@@ -3474,21 +3482,32 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
 }
 
 /// Writes a feature line's new points and works out again the gradings it
-/// is the footprint of. A line no grading of these tools grades from is
-/// written with the gradings as the drawing's records, so a site's
-/// container keeps them as they were (a grading taken back holds the
-/// site's container as it stood then); they are taken back again after.
-/// A change the records refuse is made as before, on the gradings of these
-/// tools.
+/// is the footprint of. The line is written with the gradings as the
+/// drawing's records, those it grades from (and the ones written after
+/// them) taken back alone, so a site's container keeps the others as they
+/// were (a grading taken back holds the container as it stood then); all
+/// are taken back again after. A change the records refuse is made as
+/// before, on the gradings of these tools.
 pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c3d::FeatureLineVertex]) -> Result<(), String> {
-    if !document.entities().any(|e| link_of(e).is_some_and(|l| l.footprint == feature)) {
-        let mut real = document.clone();
+    let mut real = document.clone();
+    write_real_gradings(&mut real);
+    let graded_from = |document: &Document| -> Vec<u64> {
+        document
+            .entities()
+            .filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
+            .map(|e| e.common().handle)
+            .filter(|h| c3d::create::grade_to_distance_of(document, *h).is_some_and(|g| g.feature_line == feature))
+            .map(|h| h.value())
+            .collect()
+    };
+    if let Some(from) = graded_from(&real).into_iter().min() {
+        adopt_gradings_from(&mut real, from);
+    }
+    if graded_from(&real).is_empty() && c3d::set_feature_line_vertices(&mut real, feature, vertices).is_ok() && footprint_changed(&mut real, feature).is_ok() {
         write_real_gradings(&mut real);
-        if c3d::set_feature_line_vertices(&mut real, feature, vertices).is_ok() {
-            adopt_real_gradings(&mut real);
-            *document = real;
-            return Ok(());
-        }
+        adopt_real_gradings(&mut real);
+        *document = real;
+        return Ok(());
     }
     c3d::set_feature_line_vertices(document, feature, vertices).map_err(|e| e.to_string())?;
     footprint_changed(document, feature)

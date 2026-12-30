@@ -1386,9 +1386,10 @@ impl OpenCADStudio {
                 state.node = Node::Workspaces;
                 None
             }
-            TreeTarget::WsEntry(_) | TreeTarget::WsNode(..) | TreeTarget::WsItem(..) => {
-                Some(Msg::Ws(WsEdit::Select(target.clone())))
-            }
+            TreeTarget::WsEntry(_)
+            | TreeTarget::WsNode(..)
+            | TreeTarget::WsSide(..)
+            | TreeTarget::WsItem(..) => Some(Msg::Ws(WsEdit::Select(target.clone()))),
             TreeTarget::DoubleClick(_) | TreeTarget::MouseButton(..) => {
                 Some(Msg::Mouse(MouseEdit::Select(target.clone())))
             }

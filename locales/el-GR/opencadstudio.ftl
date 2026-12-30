@@ -14047,6 +14047,7 @@ cui =
     .row-title-hint = Εμφανίζεται πάνω από τα κουμπιά της σειράς όταν υπάρχουν πολλές σειρές κάτω από τη γραμμή <SLIDEOUT>.
     .new-panel-title = Πίνακας { $n }
     .new-tab-title = Καρτέλα { $n }
+    .copied-name = { $name } copy
     .item-split = Διαιρούμενο κουμπί: { $target }
     .add-split = Προσθήκη διαιρούμενου κουμπιού…
     .split-behavior = Συμπεριφορά

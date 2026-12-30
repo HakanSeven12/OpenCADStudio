@@ -14046,6 +14046,7 @@ cui =
     .row-title-hint = <SLIDEOUT> çizig‘i ostida bir neçta qator bölsa, qator tugmalari ustida körinadi.
     .new-panel-title = Panel { $n }
     .new-tab-title = Varaqa { $n }
+    .copied-name = { $name } copy
     .item-split = Bölingan tugma: { $target }
     .add-split = Bölingan tugma qöşiş…
     .split-behavior = Xatti-harakat

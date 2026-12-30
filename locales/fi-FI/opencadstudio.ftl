@@ -14044,6 +14044,7 @@ cui =
     .row-title-hint = Näkyy rivin painikkeiden yläpuolella, kun <SLIDEOUT>-viivan alla on useita rivejä.
     .new-panel-title = Paneeli { $n }
     .new-tab-title = Välilehti { $n }
+    .copied-name = { $name } copy
     .item-split = Jaettu painike: { $target }
     .add-split = Lisää jaettu painike…
     .split-behavior = Toiminta

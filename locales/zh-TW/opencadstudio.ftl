@@ -14091,6 +14091,7 @@ cui =
     .row-title-hint = 當 <SLIDEOUT> 線下方有多列時，顯示在該列按鈕的上方。
     .new-panel-title = 面板 { $n }
     .new-tab-title = 頁籤 { $n }
+    .copied-name = { $name } copy
     .item-split = 分割按鈕: { $target }
     .add-split = 新增分割按鈕…
     .split-behavior = 行為

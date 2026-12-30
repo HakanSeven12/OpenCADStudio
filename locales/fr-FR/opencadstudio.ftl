@@ -14047,6 +14047,7 @@ cui =
     .row-title-hint = S'affiche au-dessus des boutons de la ligne lorsqu'il y a plusieurs lignes sous la ligne <SLIDEOUT>.
     .new-panel-title = Groupe { $n }
     .new-tab-title = Onglet { $n }
+    .copied-name = { $name } copy
     .item-split = Bouton divisé : { $target }
     .add-split = Ajouter un bouton divisé…
     .split-behavior = Comportement

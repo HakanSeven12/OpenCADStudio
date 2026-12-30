@@ -13959,6 +13959,7 @@ cui =
     .row-title-hint = <SLIDEOUT> çizgisinin altında birden çok satır varsa satırın düğmelerinin üstünde görünür.
     .new-panel-title = Panel { $n }
     .new-tab-title = Sekme { $n }
+    .copied-name = { $name } copy
     .item-split = Bölünmüş düğme: { $target }
     .add-split = Bölünmüş düğme ekle…
     .split-behavior = Davranış

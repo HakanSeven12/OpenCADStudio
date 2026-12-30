@@ -14044,6 +14044,7 @@ cui =
     .row-title-hint = Hiện phía trên các nút của hàng khi có nhiều hàng dưới đường <SLIDEOUT>.
     .new-panel-title = Bảng { $n }
     .new-tab-title = Tab { $n }
+    .copied-name = { $name } copy
     .item-split = Nút chia: { $target }
     .add-split = Thêm nút chia…
     .split-behavior = Hành vi

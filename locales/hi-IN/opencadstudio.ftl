@@ -14031,6 +14031,7 @@ cui =
     .row-title-hint = जब <SLIDEOUT> रेखा के नीचे कई पंक्तियाँ हों, तब यह पंक्ति के बटनों के ऊपर दिखता है।
     .new-panel-title = पैनल { $n }
     .new-tab-title = टैब { $n }
+    .copied-name = { $name } copy
     .item-split = स्प्लिट बटन: { $target }
     .add-split = स्प्लिट बटन जोड़ें…
     .split-behavior = व्यवहार

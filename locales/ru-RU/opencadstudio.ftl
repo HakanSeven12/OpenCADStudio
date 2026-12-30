@@ -14052,6 +14052,7 @@ cui =
     .row-title-hint = Показывается над кнопками строки, когда ниже линии <SLIDEOUT> несколько строк.
     .new-panel-title = Панель { $n }
     .new-tab-title = Вкладка { $n }
+    .copied-name = { $name } copy
     .item-split = Разделённая кнопка: { $target }
     .add-split = Добавить разделённую кнопку…
     .split-behavior = Поведение

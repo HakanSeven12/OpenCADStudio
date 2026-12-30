@@ -14046,6 +14046,7 @@ cui =
     .row-title-hint = Shows above the row's buttons when there are several rows below the <SLIDEOUT> line.
     .new-panel-title = Panel { $n }
     .new-tab-title = Tab { $n }
+    .copied-name = { $name } copy
     .item-split = Split button: { $target }
     .add-split = Add split button…
     .split-behavior = Behavior

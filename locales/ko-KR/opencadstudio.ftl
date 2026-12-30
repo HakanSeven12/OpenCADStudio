@@ -14036,6 +14036,7 @@ cui =
     .row-title-hint = <SLIDEOUT> 선 아래에 행이 여러 개 있으면 행의 버튼 위에 표시됩니다.
     .new-panel-title = 패널 { $n }
     .new-tab-title = 탭 { $n }
+    .copied-name = { $name } copy
     .item-split = 분할 버튼: { $target }
     .add-split = 분할 버튼 추가…
     .split-behavior = 동작

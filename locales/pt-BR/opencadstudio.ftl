@@ -14047,6 +14047,7 @@ cui =
     .row-title-hint = Aparece acima dos botões da linha quando há várias linhas abaixo da linha <SLIDEOUT>.
     .new-panel-title = Painel { $n }
     .new-tab-title = Guia { $n }
+    .copied-name = { $name } copy
     .item-split = Botão dividido: { $target }
     .add-split = Adicionar botão dividido…
     .split-behavior = Comportamento

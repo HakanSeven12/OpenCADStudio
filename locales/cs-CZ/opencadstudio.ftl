@@ -14054,6 +14054,7 @@ cui =
     .row-title-hint = Zobrazí se nad tlačítky řádku, když je pod čárou <SLIDEOUT> více řádků.
     .new-panel-title = Panel { $n }
     .new-tab-title = Karta { $n }
+    .copied-name = { $name } copy
     .item-split = Dělené tlačítko: { $target }
     .add-split = Přidat dělené tlačítko…
     .split-behavior = Chování

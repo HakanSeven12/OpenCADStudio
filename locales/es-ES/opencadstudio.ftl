@@ -14047,6 +14047,7 @@ cui =
     .row-title-hint = Aparece encima de los botones de la fila cuando hay varias filas bajo la línea <SLIDEOUT>.
     .new-panel-title = Grupo { $n }
     .new-tab-title = Ficha { $n }
+    .copied-name = { $name } copy
     .item-split = Botón dividido: { $target }
     .add-split = Añadir botón dividido…
     .split-behavior = Comportamiento

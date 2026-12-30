@@ -7,10 +7,14 @@ use super::edit_ribbon::{add_panel_copy, fresh_alias};
 use super::ids::{new_id, toolbar_alias, IdKind};
 use super::{CuiFile, Menu, MenuItem, Toolbar, ToolbarItem, ToolbarPos};
 
-/// The name of a copy of `title`: `"<title> copy"`, numbered when `taken`
-/// holds it.
+/// The name of a copy of `title`: `"<title> copy"`, in the user's language.
+pub(super) fn copy_name(title: &str) -> String {
+    crate::i18n::plain(crate::tr!("cui", "copied-name", name = title.trim()))
+}
+
+/// [`copy_name`], numbered when `taken` holds it.
 fn copy_title(title: &str, taken: impl Fn(&str) -> bool) -> String {
-    unique(&format!("{} copy", title.trim()), taken)
+    unique(&copy_name(title), taken)
 }
 
 /// A copy of toolbar `alias`, floating and shown as a new one is: its alias.
@@ -150,7 +154,7 @@ pub fn ribbon_panel(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{main_cui, merge::Cui, shortcut, xml};
+    use super::super::{main_cui, merge::Cui, ribbon::PanelItem, shortcut, xml};
     use super::*;
 
     fn menu_ids(menu: &Menu, out: &mut Vec<String>) {
@@ -165,7 +169,7 @@ mod tests {
     }
 
     /// Every ID a copy of its own has to have: of the toolbars, menus, tabs
-    /// and panels, and of the items of toolbars and menus.
+    /// and panels, and of the items of toolbars, menus and panels.
     fn ids(cui: &CuiFile) -> Vec<String> {
         let mut out = Vec::new();
         for toolbar in &cui.toolbars {
@@ -180,7 +184,19 @@ mod tests {
             menu_ids(menu, &mut out);
         }
         out.extend(cui.ribbon_tabs.iter().map(|t| t.alias.clone()));
-        out.extend(cui.ribbon_panels.iter().map(|p| p.alias.clone()));
+        for panel in &cui.ribbon_panels {
+            out.push(panel.alias.clone());
+            for item in panel.rows.iter().flat_map(|row| &row.items) {
+                match item {
+                    PanelItem::Button { tool, .. } => out.push(tool.id.clone()),
+                    PanelItem::Split(split) => {
+                        out.push(split.id.clone());
+                        out.extend(split.tools.iter().map(|tool| tool.id.clone()));
+                    }
+                    _ => {}
+                }
+            }
+        }
         out
     }
 
@@ -195,7 +211,12 @@ mod tests {
         };
         let mut user = CuiFile::default();
         let before = resolved(&user);
-        let (tab, panel) = (&before.ribbon_tabs[0].alias, &before.ribbon_panels[0].alias);
+        let tab = &before.ribbon_tabs[0].alias;
+        let with_split = before.ribbon_panels.iter().find(|panel| {
+            let mut items = panel.rows.iter().flat_map(|row| &row.items);
+            items.any(|item| matches!(item, PanelItem::Split(_)))
+        });
+        let panel = &with_split.unwrap().alias;
         type Make = fn(&mut CuiFile, &CuiFile, &str) -> Result<String, EditError>;
         let all: [(Make, &str); 5] = [
             (toolbar, "TB_Draw"),
@@ -218,9 +239,8 @@ mod tests {
         assert!(copies.len() > 10, "{copies:?}");
         let shipped = ids(&before);
         assert!(!copies.iter().any(|id| shipped.contains(id)), "{copies:?}");
-        let count = copies.len();
         copies.sort();
-        copies.dedup();
-        assert_eq!(copies.len(), count);
+        let twice: Vec<_> = copies.windows(2).filter(|two| two[0] == two[1]).collect();
+        assert!(twice.is_empty(), "{twice:?}");
     }
 }

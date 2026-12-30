@@ -265,7 +265,7 @@ pub fn copy_workspace(
     at: Option<usize>,
 ) -> Result<usize, EditError> {
     let from = resolved.workspace(name).ok_or(EditError::Missing)?;
-    let title = free_name(resolved, &format!("{} copy", from.name));
+    let title = free_name(resolved, &super::duplicate::copy_name(&from.name));
     let id = new_workspace_id(&title, |id| has_id(resolved, id));
     let copy = Workspace {
         name: title,

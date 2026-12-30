@@ -396,9 +396,14 @@ impl OpenCADStudio {
     /// out.
     pub(in crate::app) fn known_default_keys(&self) -> std::collections::BTreeSet<String> {
         let editor = &self.shortcut_editor;
+        // Only the keys loading leaves to that file (see `apply_config`):
+        // one a loaded file gives another command is known as taken out.
+        let shipped = defaults_in_cui();
         let in_cui = |key: &String| {
             let action = editor.cui_bindings.get(key);
-            action.is_some() && action == editor.shortcut_bindings.get(key)
+            shipped.contains_key(key)
+                && action.is_some()
+                && action == editor.shortcut_bindings.get(key)
         };
         default_bindings()
             .into_keys()
@@ -1290,6 +1295,30 @@ mod cui_key_tests {
         app.cui.set_user(Default::default());
         start(&mut app, before);
         assert_eq!(keys(&app)[7], None);
+
+        // A default only the settings have, taken out, whose key a loaded
+        // file gives another command: gone with that file, it stays out.
+        app.shortcut_editor.shortcut_bindings.remove("F3");
+        app.cui.set_user(crate::ui::cui::CuiFile {
+            commands: vec![crate::ui::cui::command::CommandDef {
+                id: "f3".into(),
+                name: "F3".into(),
+                macro_: "^C^C_CIRCLE".into(),
+                ..Default::default()
+            }],
+            accelerators: vec![crate::ui::cui::Accelerator {
+                key: "F3".into(),
+                command: "f3".into(),
+            }],
+            ..Default::default()
+        });
+        app.cui_changed();
+        let f3 = |app: &OpenCADStudio| app.shortcut_editor.shortcut_bindings.get("F3").cloned();
+        assert_eq!(f3(&app).as_deref(), Some("CIRCLE"));
+        let saved = app.current_config().shortcuts;
+        app.cui.set_user(Default::default());
+        start(&mut app, saved);
+        assert_eq!(f3(&app), None);
         let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
     }
 

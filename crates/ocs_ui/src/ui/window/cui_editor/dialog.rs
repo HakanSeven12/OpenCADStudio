@@ -340,46 +340,50 @@ fn ok_cancel<'a>(ok: bool) -> Element<'a, Message> {
     ])
 }
 
+/// A dialog that asks one name: of a new toolbar, menu, workspace or toolbox,
+/// or of a workspace copied to a partial file.
+fn title_dialog<'a>(kind: &TitleFor, title: &str) -> Element<'a, Message> {
+    let heading = match kind {
+        TitleFor::Toolbar(_) => crate::tr!("cui", "new-toolbar"),
+        TitleFor::Menu(_) => crate::tr!("cui", "new-menu"),
+        TitleFor::Submenu => crate::tr!("cui", "add-submenu"),
+        TitleFor::Workspace(_) => crate::tr!("cui", "new-workspace"),
+        TitleFor::InWorkspace { which, .. } => {
+            super::workspaces::new_label(*which).unwrap_or_default()
+        }
+        TitleFor::Toolbox(_) => crate::tr!("cui", "new-toolbox"),
+        TitleFor::WorkspaceCopy { .. } => crate::tr!("cui", "copy-to-partial"),
+    };
+    let label = match kind {
+        TitleFor::Workspace(_) | TitleFor::WorkspaceCopy { .. } => {
+            crate::tr!("cui", "ws-name")
+        }
+        TitleFor::Toolbox(_) => crate::tr!("cui", "prop-name"),
+        _ => crate::tr!("cui", "prop-title"),
+    };
+    let title_row = (label, input("", title, Msg::DialogTitle).into());
+    let mut body = column![look::form_surface(vec![title_row])].spacing(10);
+    if let TitleFor::WorkspaceCopy { along, .. } = kind {
+        if !along.is_empty() {
+            let list = along.join(", ");
+            let text = crate::tr!("cui", "ws-copy-along", list = list);
+            body = body.push(look::note(text, false));
+        }
+        body = body.push(look::note(crate::tr!("cui", "ws-copy-not"), false));
+    }
+    look::popover(
+        heading,
+        msg(Msg::Dialog(None)),
+        body,
+        Some(ok_cancel(!title.trim().is_empty())),
+        TITLE_W,
+    )
+}
+
 pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
     let close = msg(Msg::Dialog(None));
     let popover = match dialog {
-        Dialog::Title(kind, title) => {
-            let heading = match kind {
-                TitleFor::Toolbar(_) => crate::tr!("cui", "new-toolbar"),
-                TitleFor::Menu(_) => crate::tr!("cui", "new-menu"),
-                TitleFor::Submenu => crate::tr!("cui", "add-submenu"),
-                TitleFor::Workspace(_) => crate::tr!("cui", "new-workspace"),
-                TitleFor::InWorkspace { which, .. } => {
-                    super::workspaces::new_label(*which).unwrap_or_default()
-                }
-                TitleFor::Toolbox(_) => crate::tr!("cui", "new-toolbox"),
-                TitleFor::WorkspaceCopy { .. } => crate::tr!("cui", "copy-to-partial"),
-            };
-            let label = match kind {
-                TitleFor::Workspace(_) | TitleFor::WorkspaceCopy { .. } => {
-                    crate::tr!("cui", "ws-name")
-                }
-                TitleFor::Toolbox(_) => crate::tr!("cui", "prop-name"),
-                _ => crate::tr!("cui", "prop-title"),
-            };
-            let title_row = (label, input("", title, Msg::DialogTitle).into());
-            let mut body = column![look::form_surface(vec![title_row])].spacing(10);
-            if let TitleFor::WorkspaceCopy { along, .. } = kind {
-                if !along.is_empty() {
-                    let list = along.join(", ");
-                    let text = crate::tr!("cui", "ws-copy-along", list = list);
-                    body = body.push(look::note(text, false));
-                }
-                body = body.push(look::note(crate::tr!("cui", "ws-copy-not"), false));
-            }
-            look::popover(
-                heading,
-                close,
-                body,
-                Some(ok_cancel(!title.trim().is_empty())),
-                TITLE_W,
-            )
-        }
+        Dialog::Title(kind, title) => title_dialog(kind, title),
         Dialog::Tool {
             create,
             picked,

@@ -14045,6 +14045,7 @@ cui =
     .row-title-hint = Steht über den Schaltflächen der Zeile, wenn unter der Linie <SLIDEOUT> mehrere Zeilen stehen.
     .new-panel-title = Gruppe { $n }
     .new-tab-title = Registerkarte { $n }
+    .copied-name = { $name } copy
     .item-split = Teilschaltfläche: { $target }
     .add-split = Teilschaltfläche hinzufügen…
     .split-behavior = Verhalten

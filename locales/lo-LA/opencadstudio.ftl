@@ -14038,6 +14038,7 @@ cui =
     .row-title-hint = ສະແດງຢູ່ເທິງປຸ່ມຂອງແຖວ ເມື່ອມີຫຼາຍແຖວຢູ່ລຸ່ມເສັ້ນ <SLIDEOUT>.
     .new-panel-title = ແຜງ { $n }
     .new-tab-title = ແຖບ { $n }
+    .copied-name = { $name } copy
     .item-split = ປຸ່ມແບ່ງ: { $target }
     .add-split = ເພີ່ມປຸ່ມແບ່ງ…
     .split-behavior = ພຶດຕິກຳ

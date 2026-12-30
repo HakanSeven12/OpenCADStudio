@@ -14012,6 +14012,7 @@ cui =
     .row-title-hint = 当 <SLIDEOUT> 线下方有多行时，显示在该行按钮的上方。
     .new-panel-title = 面板 { $n }
     .new-tab-title = 选项卡 { $n }
+    .copied-name = { $name } copy
     .item-split = 拆分按钮: { $target }
     .add-split = 添加拆分按钮…
     .split-behavior = 行为

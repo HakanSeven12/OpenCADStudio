@@ -14049,6 +14049,7 @@ cui =
     .row-title-hint = Widoczny nad przyciskami wiersza, gdy poniżej linii <SLIDEOUT> jest kilka wierszy.
     .new-panel-title = Panel { $n }
     .new-tab-title = Karta { $n }
+    .copied-name = { $name } copy
     .item-split = Przycisk dzielony: { $target }
     .add-split = Dodaj przycisk dzielony…
     .split-behavior = Zachowanie

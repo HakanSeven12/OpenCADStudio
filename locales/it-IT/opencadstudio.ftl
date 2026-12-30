@@ -14046,6 +14046,7 @@ cui =
     .row-title-hint = Compare sopra i pulsanti della riga quando ci sono più righe sotto la linea <SLIDEOUT>.
     .new-panel-title = Gruppo { $n }
     .new-tab-title = Scheda { $n }
+    .copied-name = { $name } copy
     .item-split = Pulsante diviso: { $target }
     .add-split = Aggiungi pulsante diviso…
     .split-behavior = Comportamento

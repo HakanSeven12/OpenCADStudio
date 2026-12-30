@@ -1098,12 +1098,16 @@ pub fn page_card<'a, M: 'a>(
     .into()
 }
 
+/// The text size of a page's hint, and the height of its line.
+const PAGE_HINT: f32 = 13.0;
+pub const PAGE_HINT_LINE: f32 = PAGE_HINT * 1.3;
+
 /// The page's title over its one-line hint.
 pub fn page_header<'a, M: 'a>(
     title: impl IntoFragment<'a>,
     hint: impl IntoFragment<'a>,
 ) -> Element<'a, M> {
-    page_header_over(title, text(hint).size(13).color(MUTED()))
+    page_header_over(title, text(hint).size(PAGE_HINT).color(MUTED()))
 }
 
 /// The page's title over `line`, in place of its hint.

@@ -1056,14 +1056,11 @@ pub(super) fn back_link<'a>(ctx: &Ctx<'a>) -> Option<Element<'a, Message>> {
     let words = move |color: iced::Color| {
         iced::widget::text(label.clone())
             .size(crate::ui::style::text::UI_LARGE)
-            .line_height(iced::Pixels(BACK_LINE))
+            .line_height(iced::Pixels(crate::ui::style::panel_look::PAGE_HINT_LINE))
             .color(color)
     };
     Some(super::props::quiet_link(words, msg(Msg::BackToTab)))
 }
-
-/// The height of a page's hint line (13 at the usual line height).
-const BACK_LINE: f32 = 16.9;
 
 /// The room between a panel and its slide-out in the preview, and under
 /// the slide-out's heading.

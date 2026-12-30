@@ -14025,6 +14025,7 @@ cui =
     .row-title-hint = A sor gombjai fölött látszik, ha több sor van a <SLIDEOUT> vonal alatt.
     .new-panel-title = Panel { $n }
     .new-tab-title = Lap { $n }
+    .copied-name = { $name } copy
     .item-split = Osztott gomb: { $target }
     .add-split = Osztott gomb hozzáadása…
     .split-behavior = Viselkedés

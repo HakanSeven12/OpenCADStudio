@@ -14022,6 +14022,7 @@ cui =
     .row-title-hint = <SLIDEOUT> の線より下に複数の行があるとき、行のボタンの上に表示されます。
     .new-panel-title = パネル { $n }
     .new-tab-title = タブ { $n }
+    .copied-name = { $name } copy
     .item-split = 分割ボタン: { $target }
     .add-split = 分割ボタンを追加…
     .split-behavior = 動作

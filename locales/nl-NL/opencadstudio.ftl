@@ -14045,6 +14045,7 @@ cui =
     .row-title-hint = Staat boven de knoppen van de rij als er meer dan één rij onder de lijn <UITSCHUIFDEEL> staat.
     .new-panel-title = Paneel { $n }
     .new-tab-title = Tabblad { $n }
+    .copied-name = { $name } kopie
     .item-split = Splitsknop: { $target }
     .add-split = Splitsknop toevoegen…
     .split-behavior = Gedrag

@@ -14054,6 +14054,7 @@ cui =
     .row-title-hint = يظهر فوق أزرار الصف عند وجود عدة صفوف أسفل خط <SLIDEOUT>.
     .new-panel-title = لوحة { $n }
     .new-tab-title = علامة تبويب { $n }
+    .copied-name = { $name } copy
     .item-split = زر مقسوم: { $target }
     .add-split = إضافة زر مقسوم…
     .split-behavior = السلوك

@@ -1539,6 +1539,13 @@ impl OpenCADStudio {
                         step_x,
                         step_y,
                         major_every: spacing.major_every,
+                        fade: crate::ui::overlay::grid_fade(
+                            (step_x, step_y),
+                            cam.distance,
+                            cam.fov_y,
+                            bounds,
+                            self.prefs.grid_adaptive,
+                        ),
                         origin,
                         axes,
                         limits,

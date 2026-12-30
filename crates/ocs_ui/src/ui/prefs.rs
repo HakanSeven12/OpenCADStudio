@@ -544,6 +544,12 @@ pub struct ModelSpaceThemeConfig {
     pub custom_desk_bg: Option<[u8; 3]>,
     /// Grid opacity percentage (5–100, default 18%).
     pub grid_opacity: u8,
+    /// Opacity percentage of the major grid lines (5–100). `None` keeps them
+    /// at one and a half times the opacity of the minor lines.
+    pub grid_major_opacity: Option<u8>,
+    /// Opacity percentage of the coloured axis lines through the grid origin
+    /// (5–100).
+    pub grid_axis_opacity: u8,
     /// SELECTIONAREA: whether selection marquees have a translucent shaded fill.
     pub selection_area: bool,
     /// SELECTIONAREAOPACITY: transparency percentage of selection areas (0–100, default 12%).
@@ -721,6 +727,8 @@ impl Default for ModelSpaceThemeConfig {
             custom_paper_bg: None,
             custom_desk_bg: None,
             grid_opacity: 18,
+            grid_major_opacity: None,
+            grid_axis_opacity: 30,
             selection_area: true,
             selection_opacity: 12,
             selection_window_color: 0,
@@ -761,6 +769,15 @@ impl Default for ModelSpaceThemeConfig {
 }
 
 impl ModelSpaceThemeConfig {
+    /// The opacity percentage the major grid lines are drawn with.
+    pub fn resolve_grid_major_opacity(&self) -> u8 {
+        self.grid_major_opacity
+            .unwrap_or_else(|| {
+                crate::ui::overlay::GridStyle::major_opacity_following(self.grid_opacity)
+            })
+            .clamp(5, 100)
+    }
+
     /// Resolve active model space canvas background as [f32; 4] based on current theme.
     pub fn resolve_model_bg(&self, theme: &iced::Theme) -> [f32; 4] {
         let rgb = match self.mode {
@@ -1007,6 +1024,36 @@ pub enum StackPosition {
     #[default]
     Center,
     Bottom,
+}
+
+#[cfg(test)]
+mod grid_opacity_tests {
+    use super::ModelSpaceThemeConfig;
+
+    #[test]
+    fn major_lines_follow_the_grid_opacity_until_they_get_their_own() {
+        let mut config = ModelSpaceThemeConfig::default();
+        assert_eq!(config.resolve_grid_major_opacity(), 27);
+        config.grid_opacity = 40;
+        assert_eq!(config.resolve_grid_major_opacity(), 60);
+        config.grid_opacity = 90;
+        assert_eq!(config.resolve_grid_major_opacity(), 100);
+        config.grid_major_opacity = Some(12);
+        assert_eq!(config.resolve_grid_major_opacity(), 12);
+    }
+
+    #[test]
+    fn the_opacities_survive_a_save_and_old_settings_load_without_them() {
+        let mut config = ModelSpaceThemeConfig::default();
+        config.grid_major_opacity = Some(33);
+        config.grid_axis_opacity = 44;
+        let json = serde_json::to_string(&config).unwrap();
+        let back: ModelSpaceThemeConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!((back.grid_major_opacity, back.grid_axis_opacity), (Some(33), 44));
+        let old: ModelSpaceThemeConfig = serde_json::from_str(r#"{"grid_opacity": 72}"#).unwrap();
+        assert_eq!((old.grid_opacity, old.grid_major_opacity), (72, None));
+        assert_eq!(old.grid_axis_opacity, ModelSpaceThemeConfig::default().grid_axis_opacity);
+    }
 }
 
 #[cfg(test)]

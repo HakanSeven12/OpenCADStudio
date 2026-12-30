@@ -486,17 +486,32 @@ pub struct CrosshairOptions {
 /// Rendering style for the viewport grid.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GridStyle {
+    /// Opacity percentage of the minor lines.
     pub opacity: u8,
+    /// Opacity percentage of the major lines.
+    pub major_opacity: u8,
+    /// Opacity percentage of the axis lines.
+    pub axis_opacity: u8,
     pub bg_luminance: f32,
     pub color: [f32; 3],
     /// Draw the coloured X/Y axis lines through the grid origin.
     pub axes: bool,
 }
 
+impl GridStyle {
+    /// The opacity of major lines without one of their own: one and a half
+    /// times that of the minor lines, a clear hierarchy without glare.
+    pub fn major_opacity_following(opacity: u8) -> u8 {
+        (u16::from(opacity) * 3 / 2).min(100) as u8
+    }
+}
+
 impl Default for GridStyle {
     fn default() -> Self {
         Self {
             opacity: 18,
+            major_opacity: 27,
+            axis_opacity: 30,
             bg_luminance: 0.15,
             color: [0.80, 0.80, 0.80],
             axes: true,
@@ -4044,9 +4059,7 @@ fn draw_grid(
     masks: &[crate::scene::model::hatch_model::HatchModel],
 ) {
     let alpha = (style.opacity as f32 / 100.0).clamp(0.02, 1.0);
-    // Major lines stay subtle: ~1.5x the minor alpha with a slightly heavier
-    // stroke, matching the reference hierarchy without glaring.
-    let major_alpha = (alpha * 1.5).clamp(0.03, 1.0);
+    let major_alpha = (style.major_opacity as f32 / 100.0).clamp(0.02, 1.0);
     let [r, g, b] = style.color;
     // The web build draws canvas geometry without MSAA, and a stroke thinner
     // than a pixel then misses the pixel centres along whole rows and columns,
@@ -4119,6 +4132,7 @@ fn draw_grid(
             grid_origin,
             (gx, gy, gz),
             style.bg_luminance,
+            (style.axis_opacity as f32 / 100.0).clamp(0.02, 1.0),
             &screen_masks,
         );
     }
@@ -4972,11 +4986,12 @@ fn draw_axes(
     origin: glam::DVec3,
     axes: (Vec3, Vec3, Vec3),
     bg_luminance: f32,
+    alpha: f32,
     masks: &[Vec<Vec<Point>>],
 ) {
     let axis_stroke = |r: f32, g: f32, b: f32| canvas::Stroke {
-        width: 1.5,
-        style: canvas::Style::Solid(Color { r, g, b, a: 0.85 }),
+        width: 1.0,
+        style: canvas::Style::Solid(Color { r, g, b, a: alpha }),
         ..Default::default()
     };
     let y_green = if bg_luminance > 0.5 { 0.60 } else { 0.85 };

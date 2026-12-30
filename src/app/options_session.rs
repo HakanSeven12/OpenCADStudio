@@ -258,7 +258,8 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             reset!(settings: ui_scale_percent)
         }
         S::ModelSpace => {
-            reset!(model_space: mode, custom_bg, custom_paper_bg, custom_desk_bg, grid_opacity)
+            reset!(model_space: mode, custom_bg, custom_paper_bg, custom_desk_bg, grid_opacity,
+                grid_major_opacity, grid_axis_opacity)
         }
         S::Crosshair => reset!(settings: cursor_size, cursor_type, crosshair_color,
             snap_marker_color, command_text_color),

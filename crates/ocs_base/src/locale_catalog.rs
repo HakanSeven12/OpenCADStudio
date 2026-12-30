@@ -8907,6 +8907,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Paper background" => Some(("common", "paper-background")),
         "Desk surround" => Some(("common", "desk-surround")),
         "Grid opacity" => Some(("common", "grid-opacity")),
+        "Major grid line opacity" => Some(("common", "major-grid-line-opacity")),
+        "Grid axis line opacity" => Some(("common", "grid-axis-line-opacity")),
         "Canvas background, grid, and default line colors automatically adapt to the active theme." => Some(("common", "canvas-background-grid-and-default-line-colors-automatically-adapt-to-the-active-them")),
         "Model space canvas remains locked to classic CAD dark charcoal (#212830)." => Some(("common", "model-space-canvas-remains-locked-to-classic-cad-dark-charcoal-212830")),
         "Custom background colors set above are applied to Model and Paper space." => Some(("common", "custom-background-colors-set-above-are-applied-to-model-and-paper-space")),

@@ -3863,6 +3863,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 && tab.active_cmd.is_none()
                 && self.command_line.input.is_empty()
             {
+                tab.seed_by_layer_color();
                 if let Some(panel) = tab.properties.quick_view() {
                     viewport_stack = viewport_stack.push(if self.prefs.quick_properties_float {
                         overlay::position_canvas_overlay_clamped(

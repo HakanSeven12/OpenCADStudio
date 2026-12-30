@@ -3938,9 +3938,17 @@
       </MenuMacro>
       <MenuMacro UID="powerdim">
         <Macro>
-          <Name>ISO Fit</Name>
+          <Name>Power Dimension</Name>
           <Command>^C^C_POWERDIM</Command>
           <Image ID="power_dimension"/>
+          <CLICommand>POWERDIM</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdim_update">
+        <Macro>
+          <Name>ISO Fit</Name>
+          <Command>^C^C_POWERDIM _UPDATE</Command>
+          <Image ID="limits"/>
           <CLICommand>POWERDIM</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5813,6 +5821,158 @@
           <Command>_HATCHTAB CANCEL</Command>
           <Image ID="mt_cancel"/>
           <CLICommand>_HATCHTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_angular">
+        <Macro>
+          <Name>Angular</Name>
+          <Command>_POWERDIMTAB ANGULAR</Command>
+          <Image ID="dim_angular"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_baseline">
+        <Macro>
+          <Name>Baseline</Name>
+          <Command>_POWERDIMTAB BASELINE</Command>
+          <Image ID="dim_baseline"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_continue">
+        <Macro>
+          <Name>Continue</Name>
+          <Command>_POWERDIMTAB CONTINUE</Command>
+          <Image ID="dim_continue"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_ordinate">
+        <Macro>
+          <Name>Ordinate</Name>
+          <Command>_POWERDIMTAB ORDINATE</Command>
+          <Image ID="dim_ordinate"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_chamfer">
+        <Macro>
+          <Name>Chamfer</Name>
+          <Command>_POWERDIMTAB CHAMFER</Command>
+          <Image ID="chamfer"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_fit_hole7">
+        <Macro>
+          <Name>H7</Name>
+          <Command>_POWERDIMTAB H7</Command>
+          <Image ID="power_dimension"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_fit_hole8">
+        <Macro>
+          <Name>H8</Name>
+          <Command>_POWERDIMTAB H8</Command>
+          <Image ID="power_dimension"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_fit_shaftg6">
+        <Macro>
+          <Name>g6</Name>
+          <Command>_POWERDIMTAB g6</Command>
+          <Image ID="power_dimension"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_fit_shafth6">
+        <Macro>
+          <Name>h6</Name>
+          <Command>_POWERDIMTAB h6</Command>
+          <Image ID="power_dimension"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_fit_shaftk6">
+        <Macro>
+          <Name>k6</Name>
+          <Command>_POWERDIMTAB k6</Command>
+          <Image ID="power_dimension"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_fit_pair">
+        <Macro>
+          <Name>H7/g6</Name>
+          <Command>_POWERDIMTAB H7/g6</Command>
+          <Image ID="power_dimension"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_zone">
+        <Macro>
+          <Name>Zone</Name>
+          <Command>_POWERDIMTAB ZONE</Command>
+          <Image ID="power_dimension"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_deviations">
+        <Macro>
+          <Name>Deviations</Name>
+          <Command>_POWERDIMTAB DEVIATIONS</Command>
+          <Image ID="tolerance"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_both">
+        <Macro>
+          <Name>Both</Name>
+          <Command>_POWERDIMTAB BOTH</Command>
+          <Image ID="power_dimension"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_limits">
+        <Macro>
+          <Name>Limits</Name>
+          <Command>_POWERDIMTAB LIMITS</Command>
+          <Image ID="limits"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_prefix">
+        <Macro>
+          <Name>Prefix</Name>
+          <Command>_POWERDIMTAB PREFIX</Command>
+          <Image ID="text"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_suffix">
+        <Macro>
+          <Name>Suffix</Name>
+          <Command>_POWERDIMTAB SUFFIX</Command>
+          <Image ID="text"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_clear">
+        <Macro>
+          <Name>Clear</Name>
+          <Command>_POWERDIMTAB CLEAR</Command>
+          <Image ID="clear_tool"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="powerdimtab_ok">
+        <Macro>
+          <Name>Finish</Name>
+          <Command>_POWERDIMTAB OK</Command>
+          <Image ID="mt_ok"/>
+          <CLICommand>_POWERDIMTAB</CLICommand>
         </Macro>
       </MenuMacro>
     </MacroGroup>
@@ -23265,7 +23425,8 @@
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="surfsym" ButtonStyle="LargeWithText" KeyTip="SF"/>
               <RibbonCommandButton MenuMacroID="weldsym" ButtonStyle="LargeWithText" KeyTip="WS"/>
-              <RibbonCommandButton MenuMacroID="powerdim" ButtonStyle="LargeWithText" KeyTip="IF"/>
+              <RibbonCommandButton MenuMacroID="powerdim" ButtonStyle="LargeWithText" KeyTip="PD"/>
+              <RibbonCommandButton MenuMacroID="powerdim_update" ButtonStyle="LargeWithText" KeyTip="IF"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateLeaders" Text="Leaders" OcsSlideId="leaders_extension" OcsLauncher="MLEADERSTYLE" OcsLauncherText="Multileader Style" OcsLauncherAnchor="LEADER_LAUNCHER" OcsLauncherKeyTip="MS" KeyTip="LE">
@@ -24280,6 +24441,100 @@
               <RibbonCommandButton MenuMacroID="hatchtab_cancel" ButtonStyle="LargeWithText" KeyTip="CX"/>
             </RibbonRow>
           </RibbonPanelSource>
+          <RibbonPanelSource UID="rpPowerDimDimension" Text="Dimension" KeyTip="DI">
+            <Name>Power Dimension - Dimension</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_angular" ButtonStyle="SmallWithText" KeyTip="AN"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_baseline" ButtonStyle="SmallWithText" KeyTip="BA"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_continue" ButtonStyle="SmallWithText" KeyTip="CO"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_ordinate" ButtonStyle="SmallWithText" KeyTip="OR"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_chamfer" ButtonStyle="SmallWithText" KeyTip="CH"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpPowerDimFit" Text="ISO Fit" KeyTip="FI">
+            <Name>Power Dimension - ISO Fit</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_fit_hole7" ButtonStyle="SmallWithText" KeyTip="H7"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_fit_hole8" ButtonStyle="SmallWithText" KeyTip="H8"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_fit_shaftg6" ButtonStyle="SmallWithText" KeyTip="G6"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_fit_shafth6" ButtonStyle="SmallWithText" KeyTip="S6"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_fit_shaftk6" ButtonStyle="SmallWithText" KeyTip="K6"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_fit_pair" ButtonStyle="SmallWithText" KeyTip="HG"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpPowerDimDisplay" Text="Display" KeyTip="DY">
+            <Name>Power Dimension - Display</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_zone" ButtonStyle="SmallWithText" KeyTip="ZO"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_deviations" ButtonStyle="SmallWithText" KeyTip="DE"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_both" ButtonStyle="SmallWithText" KeyTip="BO"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_limits" ButtonStyle="SmallWithText" KeyTip="LI"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpPowerDimText" Text="Text" KeyTip="TE">
+            <Name>Power Dimension - Text</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_prefix" ButtonStyle="SmallWithText" KeyTip="PF"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_suffix" ButtonStyle="SmallWithText" KeyTip="SU"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="powerdimtab_clear" ButtonStyle="SmallWithText" KeyTip="CR"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpPowerDimClose" Text="Close" KeyTip="CL">
+            <Name>Power Dimension - Close</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="powerdimtab_ok" ButtonStyle="LargeWithText" KeyTip="OK"/>
+            </RibbonRow>
+          </RibbonPanelSource>
           <RibbonPanelSource UID="rpImageTabAdjust" Text="Adjust" KeyTip="AD">
             <Name>Image - Adjust</Name>
             <RibbonRow>
@@ -24655,6 +24910,14 @@
             <RibbonPanelSourceReference PanelId="rpHatchEditorOptions"/>
             <RibbonPanelSourceReference PanelId="rpHatchEditorClose"/>
           </RibbonTabSource>
+          <RibbonTabSource UID="rtPowerDim" Text="Power Dimension" KeyTip="PD">
+            <Name>Contextual Power Dimension</Name>
+            <RibbonPanelSourceReference PanelId="rpPowerDimDimension"/>
+            <RibbonPanelSourceReference PanelId="rpPowerDimFit"/>
+            <RibbonPanelSourceReference PanelId="rpPowerDimDisplay"/>
+            <RibbonPanelSourceReference PanelId="rpPowerDimText"/>
+            <RibbonPanelSourceReference PanelId="rpPowerDimClose"/>
+          </RibbonTabSource>
           <RibbonTabSource UID="rtImageTab" Text="Image" KeyTip="IM">
             <Name>Contextual Image</Name>
             <RibbonPanelSourceReference PanelId="rpImageTabAdjust"/>
@@ -24678,6 +24941,7 @@
           <RibbonTabSelector Rule="OnTableCell" Tabs="rtTableCell"/>
           <RibbonTabSelector Rule="OnBlockEdit" Tabs="rtBlockEditor"/>
           <RibbonTabSelector Rule="OnHatchEdit" Tabs="rtHatchEditor"/>
+          <RibbonTabSelector Rule="OnPowerDim" Tabs="rtPowerDim"/>
           <RibbonTabSelector Rule="OnImageSelect" Tabs="rtImageTab"/>
           <RibbonTabSelector Rule="OnLayout" Tabs="rtLayout"/>
         </RibbonTabSelectors>

@@ -701,7 +701,10 @@ impl OpenCADStudio {
             title_hovered: self.dock_ui.dock_title_hover == Some(id),
         };
         match id {
-            crate::ui::dock::PanelId::Properties => tab.properties.view(width, chrome),
+            crate::ui::dock::PanelId::Properties => {
+                tab.seed_by_layer_color();
+                tab.properties.view(width, chrome)
+            }
             crate::ui::dock::PanelId::GraphicAttributes => {
                 crate::ui::window::graphic_attributes::view(
                     &self.palettes.graphic_attributes,

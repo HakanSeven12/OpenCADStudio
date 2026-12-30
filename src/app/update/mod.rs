@@ -1192,6 +1192,7 @@ impl OpenCADStudio {
                 || cells_picked
                 || crate::ui::ribbon::text_editor::open();
             self.sync_hatch_ribbon(blocked);
+            self.sync_power_dim_ribbon();
             // The Image tab follows a selection of raster images only.
             self.sync_image_tab(blocked);
         }

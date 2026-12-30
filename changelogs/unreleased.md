@@ -198,6 +198,10 @@
 
 - Polar angles can be measured from the segment you just drew instead of the X axis of the UCS: **Relative to last segment** on the **Polar Tracking** page of `DSETTINGS`, or `POLARMODE` 1. It works in `LINE`, `PLINE`, `3DPOLY` and `MLINE` (#6150).
 
+## Power dimensions
+
+- **`POWERDIM` makes dimensions too:** hover an object and the dimension it gets shows, click it or two points, and place the line: it locks at even distances from the object and from the dimensions beside it. A new dimension that lies over others moves them outwards. Then type a fit (`H7`, `H7/g6`) or a tolerance (`±0.1`, `+0.2/-0.1`), or add a prefix or a suffix, also from the new **Power Dimension** tab that shows meanwhile. **cHamfer** dimensions a chamfer as `2 x 45°`. Giving several dimensions one fit is now the option **uPdate**, or start the command with them selected (#6371).
+
 ## Find and Replace
 
 - The window has a new layout, in the look of **Options**: where to look and all options by name in a column on the left, the texts and the results beside it. Nothing moves when an option is pressed, and a larger window gives its room to the results (#6165).
@@ -410,3 +414,5 @@
 - **EXPLODE** turns a table into its lines and texts. *([@insanedps](https://github.com/insanedps))* (#6304)
 - A text placed with Align or Fit keeps its direction when it gets another justification. *([@insanedps](https://github.com/insanedps))* (#6305)
 - **STRETCH:** object snap is off while you pick the objects to stretch, so the corners of the window stay where you click. It is on again for the base point and the second point (#6291).
+- **Properties palette:** the swatch of `ByLayer` shows the colour of the object's layer, as on the ribbon. With objects on layers of different colours it stays grey (#6369).
+- **Hatch tab:** a value typed for an edit you cancel with Esc is gone from its box when you select the hatch again (#6370).

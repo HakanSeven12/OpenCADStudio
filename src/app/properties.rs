@@ -187,6 +187,24 @@ fn plugin_edit_section(
     crate::scene::model::object::PropSection { title, props }
 }
 
+impl super::DocumentTab {
+    /// Tell the Properties panel which colour ByLayer stands for: read from
+    /// the drawing at every draw, so it follows a layer's new colour.
+    pub(super) fn seed_by_layer_color(&self) {
+        let layers = &self.scene.session.document.layers;
+        let mut colors = self
+            .properties
+            .shown_layers
+            .iter()
+            .map(|name| layers.get(name).map(|layer| layer.color));
+        let first = colors.next().flatten();
+        let one = first.filter(|_| colors.all(|color| color == first));
+        self.properties
+            .by_layer_color
+            .set(one.map(|color| crate::ui::properties::acad_color_display(color).0));
+    }
+}
+
 impl OpenCADStudio {
     /// Put the sections plugins gave for the current selection of tab `i`
     /// (`HostApi::set_selection_properties`) at the end of its Properties
@@ -3991,6 +4009,26 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             } else {
                 &property_handles
             };
+            // The layers ByLayer speaks of on the Color row: those of the
+            // objects shown, or the current one.
+            let mut shown_layers = rustc_hash::FxHashSet::default();
+            {
+                let session = &self.tabs[i].scene.session;
+                for handle in property_handles.iter().take(MAX_PROP_AGGREGATE) {
+                    if let Some(entity) = session.document.get_entity(*handle) {
+                        shown_layers.insert(entity.common().layer.clone());
+                    }
+                }
+                if property_handles.is_empty() {
+                    let current = &session.document.header.current_layer_name;
+                    shown_layers.insert(if current.is_empty() {
+                        self.tabs[i].active_layer.clone()
+                    } else {
+                        current.clone()
+                    });
+                }
+            }
+            panel.shown_layers = shown_layers.into_iter().collect();
             if !self.tabs[i].scene.named_parameters().is_empty() {
                 let doc = &self.tabs[i].scene.session.document;
                 let entities: Vec<_> = property_handles.iter().filter_map(|h| doc.get_entity(*h)).collect();

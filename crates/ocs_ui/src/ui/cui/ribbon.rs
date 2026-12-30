@@ -102,6 +102,8 @@ pub enum ContextRule {
     BlockEdit,
     /// A hatch is made or edited.
     HatchEdit,
+    /// POWERDIM runs.
+    PowerDim,
     /// Only raster images are selected.
     ImageSelect,
     /// A layout is current.
@@ -111,11 +113,12 @@ pub enum ContextRule {
 }
 
 impl ContextRule {
-    pub const KNOWN: [ContextRule; 6] = [
+    pub const KNOWN: [ContextRule; 7] = [
         ContextRule::TextEdit,
         ContextRule::TableCell,
         ContextRule::BlockEdit,
         ContextRule::HatchEdit,
+        ContextRule::PowerDim,
         ContextRule::ImageSelect,
         ContextRule::LayoutOpen,
     ];
@@ -127,6 +130,7 @@ impl ContextRule {
             ContextRule::TableCell => "OnTableCell",
             ContextRule::BlockEdit => "OnBlockEdit",
             ContextRule::HatchEdit => "OnHatchEdit",
+            ContextRule::PowerDim => "OnPowerDim",
             ContextRule::ImageSelect => "OnImageSelect",
             ContextRule::LayoutOpen => "OnLayout",
             ContextRule::Other(name) => name,
@@ -140,6 +144,7 @@ impl ContextRule {
             ContextRule::TableCell => crate::tr!("cui", "state-table-cell"),
             ContextRule::BlockEdit => crate::tr!("cui", "state-block-edit"),
             ContextRule::HatchEdit => crate::tr!("cui", "state-hatch-edit"),
+            ContextRule::PowerDim => crate::tr!("cui", "state-power-dim"),
             ContextRule::ImageSelect => crate::tr!("cui", "state-image-select"),
             ContextRule::LayoutOpen => crate::tr!("cui", "state-layout"),
             ContextRule::Other(name) => name.clone(),

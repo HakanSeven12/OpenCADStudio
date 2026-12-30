@@ -157,6 +157,16 @@ impl OpenCADStudio {
                 self.edit_cui(|user, resolved| {
                     ew::set_ref_shown(user, resolved, &name, which, index, shown)
                 });
+                // It may come up under Not placed: picked there.
+                if which == WsList::Panels {
+                    let resolved = self.cui.resolved();
+                    let panels = resolved.workspace(&name).map(ew::panels_of);
+                    let side = panels.and_then(|p| p.get(index).map(PaletteSide::of));
+                    if let (Some(side), Some(state)) = (side, self.cui_editor.as_mut()) {
+                        state.open_ws.insert(side_key(&name, side));
+                    }
+                    self.set_ws_pick(Some(TreeTarget::WsItem(name, which, index)));
+                }
             }
             WsEdit::Draft(field, text) => {
                 // Typing in another field takes the first one's draft in.

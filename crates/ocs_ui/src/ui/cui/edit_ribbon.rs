@@ -216,18 +216,26 @@ pub fn new_tab(user: &mut CuiFile, resolved: &CuiFile, title: &str) -> String {
     alias
 }
 
-/// Delete panel `alias` of the user's, and take it off every tab.
+/// Delete panel `alias`, and take it off every tab. One of the shipped file
+/// (among `elsewhere`) stays marked as taken out, and the tabs leave it out
+/// (see `merge::take_out_deleted`): put back, it is where it was.
 pub fn delete_panel(
     user: &mut CuiFile,
     resolved: &CuiFile,
     elsewhere: &[&CuiFile],
     alias: &str,
 ) -> Result<(), EditError> {
-    if elsewhere
-        .iter()
-        .any(|file| file.ribbon_panel(alias).is_some())
-    {
-        return Err(EditError::Shipped);
+    if let Some(shipped) = elsewhere.iter().find_map(|file| file.ribbon_panel(alias)) {
+        user.ribbon_panels
+            .retain(|p| !p.alias.eq_ignore_ascii_case(alias));
+        user.ribbon_panels.push(RibbonPanelDef {
+            alias: shipped.alias.clone(),
+            title: shipped.title.clone(),
+            tree_name: shipped.tree_name.clone(),
+            deleted: true,
+            ..RibbonPanelDef::default()
+        });
+        return Ok(());
     }
     let before = user.ribbon_panels.len();
     user.ribbon_panels
@@ -249,19 +257,38 @@ pub fn delete_panel(
     Ok(())
 }
 
-/// Delete tab `alias` of the user's. My Tools and a partial file's tabs
-/// stay.
+/// Whether tab `alias` stays whatever the user does: My Tools, and those of
+/// the shipped file (`main`) that come up by themselves, as while text is
+/// edited.
+pub fn tab_stays(main: &CuiFile, alias: &str) -> bool {
+    alias.eq_ignore_ascii_case(MY_TOOLS)
+        || main
+            .tab_rules
+            .iter()
+            .any(|rule| rule.tabs.iter().any(|t| t.eq_ignore_ascii_case(alias)))
+}
+
+/// Delete tab `alias` (see [`tab_stays`]). One of the shipped file (among
+/// `elsewhere`) stays marked as taken out, as a panel does.
 pub fn delete_tab(
     user: &mut CuiFile,
     elsewhere: &[&CuiFile],
     alias: &str,
 ) -> Result<(), EditError> {
-    if alias.eq_ignore_ascii_case(MY_TOOLS)
-        || elsewhere
-            .iter()
-            .any(|file| file.ribbon_tab(alias).is_some())
-    {
+    if elsewhere.iter().any(|file| tab_stays(file, alias)) {
         return Err(EditError::Shipped);
+    }
+    if let Some(shipped) = elsewhere.iter().find_map(|file| file.ribbon_tab(alias)) {
+        user.ribbon_tabs
+            .retain(|t| !t.alias.eq_ignore_ascii_case(alias));
+        user.ribbon_tabs.push(RibbonTabDef {
+            alias: shipped.alias.clone(),
+            title: shipped.title.clone(),
+            tree_name: shipped.tree_name.clone(),
+            deleted: true,
+            ..RibbonTabDef::default()
+        });
+        return Ok(());
     }
     let before = user.ribbon_tabs.len();
     user.ribbon_tabs

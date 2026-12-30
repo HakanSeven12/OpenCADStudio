@@ -443,6 +443,17 @@ pub fn delete_toolbar(files: Files<'_>, alias: &str) -> Result<(), EditError> {
         .toolbars
         .retain(|t| !same(&group_alias(&group, &t.alias), alias));
     files.user.toolbars.retain(|t| !same(&t.alias, alias));
+    // The flyout buttons that open it go too.
+    if let Some(own) = without_group(&group, alias) {
+        for toolbar in &mut partial.toolbars {
+            toolbar.items.retain(|item| !super::edit::opens(item, own));
+        }
+    }
+    for toolbar in &mut files.user.toolbars {
+        toolbar
+            .items
+            .retain(|item| !super::edit::opens(item, alias));
+    }
     Ok(())
 }
 
@@ -513,10 +524,9 @@ pub fn delete_workspace(partials: &mut [CuiFile], id: &str) -> bool {
         return false;
     };
     let partial = &mut partials[at];
-    let (gone, kept): (Vec<Workspace>, Vec<Workspace>) =
-        std::mem::take(&mut partial.workspaces)
-            .into_iter()
-            .partition(|w| same(w.uid(), id));
+    let (gone, kept): (Vec<Workspace>, Vec<Workspace>) = std::mem::take(&mut partial.workspaces)
+        .into_iter()
+        .partition(|w| same(w.uid(), id));
     partial.workspaces = kept;
     if let Some(list) = &mut partial.workspace_list {
         list.retain(|e| e.is_separator() || !gone.iter().any(|w| same(&e.name, &w.name)));

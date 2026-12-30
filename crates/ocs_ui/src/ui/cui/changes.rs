@@ -368,12 +368,15 @@ fn toolbar_and_menu_changes(base: &CuiFile, user: &CuiFile, out: &mut Vec<Change
         if before == Some(toolbar) {
             continue;
         }
+        let Some((toolbar, kind)) = shown_as(toolbar, before, toolbar.deleted) else {
+            continue;
+        };
         out.push(Change {
             part: Part::Toolbar(toolbar.alias.clone()),
             heading: None,
             children: Vec::new(),
             title: crate::ui::toolbars::button::title(&toolbar.title),
-            kind: kind_of(before.is_some()),
+            kind,
             positional: before.is_some_and(|before| only_moved(before, toolbar)),
             props: toolbar_props(before, toolbar),
         });
@@ -492,12 +495,15 @@ fn ribbon_changes(base: &CuiFile, user: &CuiFile, out: &mut Vec<Change>) {
         if before == Some(tab) {
             continue;
         }
+        let Some((tab, kind)) = shown_as(tab, before, tab.deleted) else {
+            continue;
+        };
         out.push(Change {
             part: Part::RibbonTab(tab.alias.clone()),
             heading: None,
             children: Vec::new(),
             title: tab.tree_title().to_string(),
-            kind: kind_of(before.is_some()),
+            kind,
             positional: false,
             props: vec![
                 prop(
@@ -533,12 +539,15 @@ fn ribbon_changes(base: &CuiFile, user: &CuiFile, out: &mut Vec<Change>) {
         if before == Some(panel) {
             continue;
         }
+        let Some((panel, kind)) = shown_as(panel, before, panel.deleted) else {
+            continue;
+        };
         out.push(Change {
             part: Part::RibbonPanel(panel.alias.clone()),
             heading: None,
             children: Vec::new(),
             title: panel.tree_title().to_string(),
-            kind: kind_of(before.is_some()),
+            kind,
             positional: false,
             props: vec![
                 prop(
@@ -584,6 +593,15 @@ fn ribbon_changes(base: &CuiFile, user: &CuiFile, out: &mut Vec<Change>) {
             ],
         });
     }
+}
+
+/// How the user's element `now` is listed: one taken out (`deleted`) as it
+/// was, and not at all when OCS does not have it any more.
+fn shown_as<'c, T>(now: &'c T, before: Option<&'c T>, deleted: bool) -> Option<(&'c T, Kind)> {
+    if deleted {
+        return before.map(|before| (before, Kind::Removed));
+    }
+    Some((now, kind_of(before.is_some())))
 }
 
 /// The titles of the panels `aliases` names, in order.
@@ -866,6 +884,57 @@ pub fn revert_order(entries: &mut [&Part]) {
     });
 }
 
+/// Take out of the user's file what is as the main and partial files
+/// (`below`) have it: an element changed back entry by entry, or by hand,
+/// is no change any more, and follows its file again. Whether anything
+/// went.
+pub fn drop_unchanged(user: &mut CuiFile, below: &CuiFile) -> bool {
+    /// Those of `list` that are not `as_below`; whether any went.
+    fn keep<T>(list: &mut Vec<T>, as_below: impl Fn(&T) -> bool) -> bool {
+        let before = list.len();
+        list.retain(|one| !as_below(one));
+        list.len() != before
+    }
+    fn in_list<T: PartialEq>(list: &[T], one: &T) -> bool {
+        list.contains(one)
+    }
+    let mut gone = keep(&mut user.toolbars, |t| below.toolbar(&t.alias) == Some(t));
+    gone |= keep(&mut user.menus, |m| in_list(&below.menus, m));
+    gone |= keep(&mut user.shortcut_menus, |m| {
+        in_list(&below.shortcut_menus, m)
+    });
+    gone |= keep(&mut user.ribbon_tabs, |t| {
+        below.ribbon_tab(&t.alias) == Some(t)
+    });
+    gone |= keep(&mut user.ribbon_panels, |p| {
+        below.ribbon_panel(&p.alias) == Some(p)
+    });
+    gone |= keep(&mut user.tab_rules, |r| below.tab_rule(&r.rule) == Some(r));
+    gone |= keep(&mut user.commands, |c| below.command(&c.id) == Some(c));
+    gone |= keep(&mut user.double_clicks, |d| {
+        let was = below.double_click(&d.kind);
+        was.is_some_and(|was| was.name == d.name && was.command == d.command)
+    });
+    for group in user.mouse_buttons.clone() {
+        for button in super::mouse::BUTTONS {
+            let was = below.mouse_button(&group.alias, button);
+            let was = was.map(|s| s.command.as_str()).unwrap_or_default();
+            if group
+                .slot(button)
+                .is_some_and(|now| now.command.eq_ignore_ascii_case(was))
+            {
+                super::mouse::drop_slot(&mut user.mouse_buttons, &group.alias, button);
+                gone = true;
+            }
+        }
+    }
+    if user.qat.is_some() && user.qat == below.qat {
+        user.qat = None;
+        gone = true;
+    }
+    gone
+}
+
 /// Take the user's change to `part` back out of the user's file: the
 /// element is as the main and partial files (`below`) have it again (or
 /// gone, when it was the user's own); one entry of it goes back alone. A
@@ -925,7 +994,7 @@ fn children(cui: &Cui, part: &Part) -> Vec<Change> {
     let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
     match part {
         Part::Workspace(name) => workspace_children(below, user, part, name),
-        Part::Toolbar(alias) => match user.toolbar(alias) {
+        Part::Toolbar(alias) => match user.toolbar(alias).filter(|t| !t.deleted) {
             Some(now) => list_children(
                 part,
                 ("items", None),
@@ -970,7 +1039,7 @@ fn children(cui: &Cui, part: &Part) -> Vec<Change> {
             ),
             None => Vec::new(),
         },
-        Part::RibbonTab(alias) => match user.ribbon_tab(alias) {
+        Part::RibbonTab(alias) => match user.ribbon_tab(alias).filter(|t| !t.deleted) {
             Some(now) => list_children(
                 part,
                 ("panels", None),
@@ -989,7 +1058,7 @@ fn children(cui: &Cui, part: &Part) -> Vec<Change> {
             ),
             None => Vec::new(),
         },
-        Part::RibbonPanel(alias) => match user.ribbon_panel(alias) {
+        Part::RibbonPanel(alias) => match user.ribbon_panel(alias).filter(|p| !p.deleted) {
             Some(now) => row_changes(
                 part,
                 below

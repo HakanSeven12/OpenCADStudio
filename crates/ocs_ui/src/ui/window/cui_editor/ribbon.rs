@@ -7,8 +7,9 @@ use iced::widget::Space;
 use iced::Element;
 
 use super::pick::PickInto;
-use super::props::{prop_head, prop_head_edited, prop_note, prop_row, Prop};
+use super::props::{places_prop, prop_head, prop_head_edited, prop_note, prop_row, Prop, UsedAt};
 use super::{look, msg, Ctx, Dialog, Msg, Node, TreeTarget};
+use crate::ui::cui::edit_workspace::WsList;
 use crate::ui::cui::partial_move::What;
 use crate::ui::cui::ribbon::{
     ButtonStyle, ContextRule, PanelItem, PanelRow, Part, RibbonPanelDef, SplitEntry, MY_TOOLS,
@@ -273,6 +274,45 @@ fn tab_title(tab: &crate::ui::cui::ribbon::RibbonTabDef) -> String {
     } else {
         crate::ui::toolbars::button::title(tab.tree_title())
     }
+}
+
+/// Where panel `alias` is used: on which tabs.
+fn panel_uses(ctx: &Ctx<'_>, alias: &str) -> Vec<UsedAt> {
+    let on = |tab: &crate::ui::cui::ribbon::RibbonTabDef| {
+        let mut panels = tab.panels.iter();
+        let at = panels.position(|p| p.eq_ignore_ascii_case(alias))?;
+        Some((
+            crate::tr!("cui", "tab-props"),
+            tab_title(tab),
+            TreeTarget::RibbonTabPanel(tab.alias.clone(), at),
+        ))
+    };
+    ctx.cui.ribbon_tabs.iter().filter_map(on).collect()
+}
+
+/// Where tab `alias` is used: the states it shows for, and the workspaces
+/// that show it.
+fn tab_uses(ctx: &Ctx<'_>, alias: &str) -> Vec<UsedAt> {
+    let mut out = Vec::new();
+    for rule in &ContextRule::KNOWN {
+        let mut tabs = ctx.cui.tab_rule(rule).into_iter().flat_map(|r| &r.tabs);
+        if let Some(at) = tabs.position(|tab| tab.eq_ignore_ascii_case(alias)) {
+            out.push((
+                crate::tr!("cui", "contextual-states"),
+                rule.label(),
+                TreeTarget::TabRuleTab(rule.key().to_string(), at),
+            ));
+        }
+    }
+    let for_state = !out.is_empty();
+    let shown = super::workspaces::uses_in(ctx, WsList::Ribbon, alias);
+    // One without a list shows every tab but those of a state.
+    out.extend(
+        shown
+            .into_iter()
+            .filter(|(_, _, target)| !for_state || !matches!(target, TreeTarget::WsNode(..))),
+    );
+    out
 }
 
 /// The picture (if it has one) and the title of row `target` of this page,
@@ -568,6 +608,82 @@ pub(super) fn state_rows<'a>(ctx: &Ctx<'a>, out: &mut Vec<Element<'a, Message>>)
     }
 }
 
+/// The right-click menu of a panel's `part`: a row, an item, an entry of a
+/// split button's list, the launcher or the slideout line. `paste_item`: an
+/// item was copied.
+fn part_items(ctx: &Ctx<'_>, alias: &str, part: &Part, paste_item: bool) -> Vec<Item> {
+    if *part == Part::Launcher {
+        let pick = RibbonEdit::AddPick(AddKind::Command);
+        let mut out = vec![dialog_item(crate::tr!("cui", "pick-launcher"), pick)];
+        if ctx
+            .cui
+            .ribbon_panel(alias)
+            .is_some_and(|p| p.launcher.is_some())
+        {
+            out.push(item!("remove", RibbonEdit::Delete));
+        }
+        return out;
+    }
+    let mut out = vec![
+        item!("add-row", RibbonEdit::NewRow),
+        item!("add-sub-panel", RibbonEdit::NewSubPanel),
+        item!("add-command", RibbonEdit::AddPick(AddKind::Command)),
+        item!("add-split", RibbonEdit::AddPick(AddKind::Split)),
+        item!("add-toggle", RibbonEdit::AddPick(AddKind::Toggle)),
+        pick_item(
+            format!("{}…", crate::tr!("cui", "add-control")),
+            PickInto::Control,
+        ),
+        item!("add-separator", RibbonEdit::AddSeparator),
+        item!("paste", RibbonEdit::Paste).enabled(paste_item),
+    ];
+    match part {
+        Part::Item(..) => {
+            out.insert(7, item!("copy", RibbonEdit::Copy));
+            out.push(Item::Separator);
+            out.push(item!("move-up", RibbonEdit::Move(true)));
+            out.push(item!("move-down", RibbonEdit::Move(false)));
+            out.push(item!("delete", RibbonEdit::Delete));
+        }
+        Part::Row(_) => {
+            out.push(Item::Separator);
+            out.push(item!("move-up", RibbonEdit::Move(true)));
+            out.push(item!("move-down", RibbonEdit::Move(false)));
+            out.push(item!("delete", RibbonEdit::Delete));
+        }
+        // The launcher has a menu of its own, above.
+        Part::Launcher | Part::Slideout => {
+            out.push(Item::Separator);
+            out.push(item!("delete", RibbonEdit::Delete));
+        }
+        Part::Entry(..) => {
+            return vec![
+                dialog_item(
+                    crate::tr!("cui", "add-entry"),
+                    RibbonEdit::AddPick(AddKind::Command),
+                ),
+                item!("add-separator", RibbonEdit::AddSeparator),
+                Item::Separator,
+                item!("move-up", RibbonEdit::Move(true)),
+                item!("move-down", RibbonEdit::Move(false)),
+                item!("delete", RibbonEdit::Delete),
+            ];
+        }
+    }
+    out
+}
+
+/// "Add ribbon tab…" to those shown for the state of rule `key`.
+fn add_state_tab(key: &str) -> Item {
+    let label = format!("{}…", crate::tr!("cui", "ws-add-tab"));
+    pick_item(label, PickInto::State(key.to_string()))
+}
+
+/// A row that opens a dialog, which its "…" says.
+fn dialog_item(label: String, e: RibbonEdit) -> Item {
+    Item::new(format!("{label}…"), edit(e))
+}
+
 /// The right-click menu of a ribbon row; `None` when `target` is none.
 pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
     let paste_panel = matches!(ctx.state.ribbon_clip, Some(RibbonClip::Panel(_)));
@@ -584,7 +700,7 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
             vec![item!("new-tab", RibbonEdit::NewTab)]
         }
         // A partial file's: a new one in that file.
-        TreeTarget::RibbonNode(node, Some(group)) => {
+        TreeTarget::RibbonNode(node @ (Node::RibbonTabs | Node::RibbonPanels), Some(group)) => {
             let tab = *node == Node::RibbonTabs;
             let label = if tab {
                 crate::tr!("cui", "new-tab")
@@ -611,7 +727,7 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                 item!("revert", RibbonEdit::Revert)
                     .enabled(shipped && ctx.user.ribbon_tab(alias).is_some()),
                 item!("delete", RibbonEdit::Delete)
-                    .enabled(ctx.main.ribbon_tab(alias).is_none() && !my_tools),
+                    .enabled(!crate::ui::cui::edit_ribbon::tab_stays(ctx.main, alias)),
             ];
             if !my_tools {
                 let what = What::Tab(alias.clone());
@@ -622,11 +738,19 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
         }
         TreeTarget::TabRule(key) => {
             let rule = ContextRule::from_key(key);
-            vec![item!("revert", RibbonEdit::Revert).enabled(
-                ctx.user.tab_rule(&rule).is_some() && ctx.below_user.tab_rule(&rule).is_some(),
-            )]
+            vec![
+                add_state_tab(key),
+                Item::Separator,
+                item!("revert", RibbonEdit::Revert).enabled(
+                    ctx.user.tab_rule(&rule).is_some() && ctx.below_user.tab_rule(&rule).is_some(),
+                ),
+            ]
         }
-        TreeTarget::TabRuleTab(..) => vec![item!("remove-from-state", RibbonEdit::Delete)],
+        TreeTarget::TabRuleTab(key, _) => vec![
+            add_state_tab(key),
+            Item::Separator,
+            item!("remove-from-state", RibbonEdit::Delete),
+        ],
         TreeTarget::RibbonTabPanel(tab, index) => {
             // Edit panel…: the panel itself, picked in the Panels list.
             let panel = ctx
@@ -669,54 +793,34 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                 item!("revert", RibbonEdit::Revert)
                     .enabled(shipped && ctx.user.ribbon_panel(alias).is_some()),
                 super::tree_menu::to_partial(ctx, What::Panel(alias.clone()), alias, !shipped),
-                item!("delete", RibbonEdit::Delete).enabled(ctx.main.ribbon_panel(alias).is_none()),
+                item!("delete", RibbonEdit::Delete),
             ]
         }
-        TreeTarget::PanelPart(_, part) => {
-            let mut out = vec![
-                item!("add-row", RibbonEdit::NewRow),
-                item!("add-sub-panel", RibbonEdit::NewSubPanel),
-                item!("add-command", RibbonEdit::AddPick(AddKind::Command)),
-                item!("add-split", RibbonEdit::AddPick(AddKind::Split)),
-                item!("add-toggle", RibbonEdit::AddPick(AddKind::Toggle)),
-                pick_item(
-                    format!("{}…", crate::tr!("cui", "add-control")),
-                    PickInto::Control,
-                ),
-                item!("add-separator", RibbonEdit::AddSeparator),
-                item!("paste", RibbonEdit::Paste).enabled(paste_item),
-            ];
-            match part {
-                Part::Item(..) => {
-                    out.insert(7, item!("copy", RibbonEdit::Copy));
-                    out.push(Item::Separator);
-                    out.push(item!("move-up", RibbonEdit::Move(true)));
-                    out.push(item!("move-down", RibbonEdit::Move(false)));
-                    out.push(item!("delete", RibbonEdit::Delete));
-                }
-                Part::Row(_) => {
-                    out.push(Item::Separator);
-                    out.push(item!("move-up", RibbonEdit::Move(true)));
-                    out.push(item!("move-down", RibbonEdit::Move(false)));
-                    out.push(item!("delete", RibbonEdit::Delete));
-                }
-                Part::Launcher | Part::Slideout => {
-                    out.push(Item::Separator);
-                    out.push(item!("delete", RibbonEdit::Delete));
-                }
-                Part::Entry(..) => {
-                    return Some(vec![
-                        item!("add-separator", RibbonEdit::AddSeparator),
-                        Item::Separator,
-                        item!("move-up", RibbonEdit::Move(true)),
-                        item!("move-down", RibbonEdit::Move(false)),
-                        item!("delete", RibbonEdit::Delete),
-                    ]);
-                }
-            }
-            out
-        }
+        TreeTarget::PanelPart(alias, part) => part_items(ctx, alias, part, paste_item),
         _ => return None,
+    })
+}
+
+/// The top of the tool dialog while it picks the command of the picked
+/// panel's launcher: which panel.
+pub(super) fn launcher_dialog<'a>(ctx: &Ctx<'a>) -> Option<super::mouse::DialogTop<'a>> {
+    if !matches!(ctx.state.node, Node::RibbonTabs | Node::RibbonPanels) {
+        return None;
+    }
+    let Some(TreeTarget::PanelPart(alias, Part::Launcher)) = &ctx.state.ribbon_pick else {
+        return None;
+    };
+    let panel = ctx.cui.ribbon_panel(alias)?;
+    let name = crate::ui::toolbars::button::title(panel.tree_title());
+    let name = iced::widget::text(name)
+        .size(crate::ui::style::text::UI)
+        .color(crate::ui::style::panel_look::MUTED());
+    Some(super::mouse::DialogTop {
+        title: crate::tr!("cui", "pick-launcher"),
+        rows: vec![(crate::tr!("cui", "panel-props"), name.into())],
+        note: None,
+        ready: true,
+        change: true,
     })
 }
 
@@ -1140,6 +1244,7 @@ pub(super) fn props<'a>(ctx: &Ctx<'a>) -> Vec<Prop<'a>> {
                     crate::tr!("cui", "keytip"),
                     field(ctx, Field::KeyTip, &tab.keytip),
                 ));
+                out.push(places_prop(ctx, alias, tab_uses(ctx, alias)));
                 out.push(prop_note(crate::tr!("cui", "tab-hint"), false));
             }
         }
@@ -1175,6 +1280,7 @@ pub(super) fn props<'a>(ctx: &Ctx<'a>) -> Vec<Prop<'a>> {
                     crate::tr!("cui", "keytip"),
                     field(ctx, Field::KeyTip, &panel.keytip),
                 ));
+                out.push(places_prop(ctx, alias, panel_uses(ctx, alias)));
             }
         }
         TreeTarget::PanelPart(alias, part) => {
@@ -1186,11 +1292,17 @@ pub(super) fn props<'a>(ctx: &Ctx<'a>) -> Vec<Prop<'a>> {
                     out.push(prop_head(crate::tr!("cui", "launcher")));
                     out.push(prop_row(
                         crate::tr!("cui", "launcher-command"),
-                        field(
-                            ctx,
-                            Field::Launcher,
-                            panel.launcher.as_deref().unwrap_or(""),
-                        ),
+                        iced::widget::row![
+                            field(
+                                ctx,
+                                Field::Launcher,
+                                panel.launcher.as_deref().unwrap_or(""),
+                            ),
+                            super::props::more_button(edit(RibbonEdit::AddPick(AddKind::Command))),
+                        ]
+                        .spacing(4)
+                        .align_y(iced::Center)
+                        .into(),
                     ));
                     out.push(prop_row(
                         crate::tr!("cui", "keytip"),

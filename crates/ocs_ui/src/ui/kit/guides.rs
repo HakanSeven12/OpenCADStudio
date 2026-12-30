@@ -44,6 +44,17 @@ struct Lines {
     shown: Option<std::ops::Range<usize>>,
 }
 
+/// What a press sends on the picked row of a keyed tree and on the rows it
+/// belongs with (see [`Guides::around`]).
+pub struct Around {
+    pub picked: Message,
+    /// Its siblings above and below, and the rows it sits in, each the
+    /// nearest first.
+    pub above: Vec<Message>,
+    pub below: Vec<Message>,
+    pub parents: Vec<Message>,
+}
+
 impl Guides {
     /// The lines of a tree whose rows Up and Down step through: a press on
     /// a row sends `wrap` of what the row sends (so the window can tell
@@ -120,6 +131,35 @@ impl Guides {
         }?;
         let press = lines.presses[to].clone()?;
         Some((press, to, count))
+    }
+
+    /// The picked row of a keyed tree, its siblings and the rows it sits in,
+    /// those that can be pressed.
+    pub fn around(&self) -> Option<Around> {
+        let lines = self.0.borrow();
+        let at = lines.picked?;
+        let depth = *lines.depths.get(at)?;
+        let press = |i: usize| lines.presses.get(i).cloned().flatten();
+        let siblings = |rows: &mut dyn Iterator<Item = usize>| -> Vec<Message> {
+            rows.take_while(|i| lines.depths[*i] >= depth)
+                .filter(|i| lines.depths[*i] == depth)
+                .filter_map(press)
+                .collect()
+        };
+        let mut parents = Vec::new();
+        let mut level = depth;
+        for i in (0..at).rev() {
+            if lines.depths[i] < level {
+                level = lines.depths[i];
+                parents.extend(press(i));
+            }
+        }
+        Some(Around {
+            picked: press(at)?,
+            above: siblings(&mut (0..at).rev()),
+            below: siblings(&mut (at + 1..lines.depths.len())),
+            parents,
+        })
     }
 
     /// The level of row `index`'s line drawn bright, if any: the picked

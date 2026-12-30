@@ -697,7 +697,7 @@ fn write_menu<'m>(
 }
 
 fn write_toolbar(out: &mut String, toolbar: &Toolbar, depth: usize) {
-    let attrs = [
+    let mut attrs = vec![
         ("ToolbarOrient", toolbar.pos.key().to_string()),
         (
             "ToolbarVisible",
@@ -715,6 +715,9 @@ fn write_toolbar(out: &mut String, toolbar: &Toolbar, depth: usize) {
         ("xval", toolbar.x.to_string()),
         ("yval", toolbar.y.to_string()),
     ];
+    if toolbar.deleted {
+        attrs.push(("OcsDeleted", "1".to_string()));
+    }
     open(out, depth, "Toolbar", &attrs, false);
     text_element(out, depth + 1, "Alias", &toolbar.alias);
     text_element(out, depth + 1, "Name", &toolbar.title);
@@ -842,6 +845,9 @@ fn write_ribbon_panel(out: &mut String, panel: &RibbonPanelDef, depth: usize) {
         if !value.is_empty() {
             attrs.push((name, value.clone()));
         }
+    }
+    if panel.deleted {
+        attrs.push(("OcsDeleted", "1".to_string()));
     }
     open(out, depth, "RibbonPanelSource", &attrs, false);
     text_element(out, depth + 1, "Name", panel.tree_title());
@@ -1010,6 +1016,9 @@ fn write_ribbon_tab(out: &mut String, tab: &RibbonTabDef, depth: usize) {
     let mut attrs = vec![("UID", tab.alias.clone()), ("Text", tab.title.clone())];
     if !tab.keytip.is_empty() {
         attrs.push(("KeyTip", tab.keytip.clone()));
+    }
+    if tab.deleted {
+        attrs.push(("OcsDeleted", "1".to_string()));
     }
     open(out, depth, "RibbonTabSource", &attrs, false);
     text_element(out, depth + 1, "Name", tab.tree_title());

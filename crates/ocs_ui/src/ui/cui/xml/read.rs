@@ -271,6 +271,7 @@ impl<'a, 'input> Reader<'a, 'input> {
             y: self.num_attr(node, "yval", 0.0f32)?,
             items: self.toolbar_items(node),
             extra: Vec::new(),
+            deleted: attr(node, "OcsDeleted") == "1",
         })
     }
 
@@ -382,6 +383,7 @@ impl<'a, 'input> Reader<'a, 'input> {
             launcher_anchor: attr(node, "OcsLauncherAnchor").to_string(),
             launcher_keytip: attr(node, "OcsLauncherKeyTip").to_string(),
             slide_id: attr(node, "OcsSlideId").to_string(),
+            deleted: attr(node, "OcsDeleted") == "1",
             ..RibbonPanelDef::default()
         };
         for child in elements(node) {
@@ -495,6 +497,7 @@ impl<'a, 'input> Reader<'a, 'input> {
             title,
             tree_name,
             keytip: attr(node, "KeyTip").to_string(),
+            deleted: attr(node, "OcsDeleted") == "1",
             ..RibbonTabDef::default()
         };
         for child in elements(node) {

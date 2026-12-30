@@ -2308,22 +2308,6 @@ impl OpenCADStudio {
     /// What a Fence / WPolygon / CPolygon catches. The hit test lives here,
     /// where the camera and the drawing's geometry are; everything after it
     /// matches what a lasso does, Remove included.
-    fn path_pick_handles(
-        &mut self,
-        i: usize,
-        path: &[[f64; 2]],
-        closed: bool,
-        crossing: bool,
-    ) -> Vec<Handle> {
-        let pts_3d: Vec<glam::DVec3> = path
-            .iter()
-            .map(|p| glam::DVec3::new(p[0], p[1], 0.0))
-            .collect();
-        self.path_pick_handles_3d(i, &pts_3d, closed, crossing)
-    }
-
-    /// 3D world-space counterpart of [`Self::path_pick_handles`], preserving
-    /// Z coordinates when picking in an active UCS or 3D plane.
     pub(super) fn path_pick_handles_3d(
         &mut self,
         i: usize,
@@ -2377,14 +2361,7 @@ impl OpenCADStudio {
         let bit = if path.implied { 1 } else { 2 };
         let navigating =
             self.tabs[i].orbit_mode || self.tabs[i].pan_mode || self.tabs[i].zoom_dynamic_mode;
-        let mut points_3d = if !path.points_3d.is_empty() {
-            path.points_3d
-        } else {
-            path.points
-                .iter()
-                .map(|p| glam::DVec3::new(p[0], p[1], 0.0))
-                .collect()
-        };
+        let mut points_3d = path.points;
         points_3d.push(cursor);
         let enough = if path.closed { 3 } else { 2 };
         if self.theme.model_space.selection_preview & bit == 0 || navigating || points_3d.len() < enough
@@ -2407,13 +2384,13 @@ impl OpenCADStudio {
 
     fn handle_select_by_path(
         &mut self,
-        path: Vec<[f64; 2]>,
+        path: Vec<glam::DVec3>,
         closed: bool,
         crossing: bool,
     ) -> Task<Message> {
         let i = self.active_tab;
         self.tabs[i].scene.set_box_hover_highlights(&[]);
-        let handles = self.path_pick_handles(i, &path, closed, crossing);
+        let handles = self.path_pick_handles_3d(i, &path, closed, crossing);
         self.point_input.last_pick = Some((handles.clone(), self.selection_ui.select_remove_mode));
         if self.selection_ui.select_remove_mode {
             for h in &handles {

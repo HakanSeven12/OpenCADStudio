@@ -2054,7 +2054,7 @@ pub enum CmdResult {
     /// only what it actually cuts. The host owns the hit test, so the command
     /// hands over the geometry rather than the answer. (#596)
     SelectByPath {
-        path: Vec<[f64; 2]>,
+        path: Vec<DVec3>,
         closed: bool,
         crossing: bool,
     },
@@ -2418,10 +2418,7 @@ impl CommandSuggestion {
 /// [`CadCommand::selection_path`].
 pub struct SelectionPath {
     /// Vertices placed so far, in drawing coordinates.
-    pub points: Vec<[f64; 2]>,
-    /// Same path in world 3D, preserving UCS/Z. Empty for purely 2D paths —
-    /// the host falls back to `points` in that case.
-    pub points_3d: Vec<DVec3>,
+    pub points: Vec<DVec3>,
     /// A polygon (closed) rather than a fence.
     pub closed: bool,
     /// Also catch what crosses the edge, not only what lies inside.

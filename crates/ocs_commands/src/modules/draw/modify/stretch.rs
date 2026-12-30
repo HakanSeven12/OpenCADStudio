@@ -1415,8 +1415,7 @@ impl crate::command::SelectionOptions for StretchCommand {
             return None;
         }
         Some(SelectionPath {
-            points: mode.pts.iter().map(|p| [p.x, p.y]).collect(),
-            points_3d: mode.pts.clone(),
+            points: mode.pts.clone(),
             closed: mode.kind != StretchSelectKind::Fence,
             crossing: mode.kind != StretchSelectKind::WPolygon,
             implied: false,

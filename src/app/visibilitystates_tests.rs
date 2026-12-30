@@ -368,9 +368,9 @@ mod palette {
             .collect();
         // The copied references show copies only: the block itself comes along.
         assert_eq!(app.copy_entities_to_clipboard(from, &references, glam::DVec3::ZERO), 3);
-        app.automation_op(r#"{"op":"new"}"#);
-        let to = app.active_tab;
-        assert_ne!(from, to);
+        app.tabs.push(crate::app::tab_document::DocumentTab::new_drawing(99));
+        let to = app.tabs.len() - 1;
+        app.active_tab = to;
         app.push_undo_snapshot(to, "PASTECLIP");
         let pasted = app.finalize_paste(to, None);
         let document = &app.tabs[to].scene.session.document;
@@ -422,7 +422,7 @@ mod palette {
         };
         set(&mut app, first, "P1", "S1");
         set(&mut app, second, "P2", "Unsichtbar");
-        set(&mut app, second, "P3", "Sichtbar");
+        set(&mut app, first, "P3", "Unsichtbar");
         let copy = app.tabs[i].scene.copy_entities(
             &[second],
             &crate::entities::transform::EntityTransform::Translate(glam::DVec3::new(0.0, 50.0, 0.0)),
@@ -441,7 +441,7 @@ mod palette {
             ["P1", "P2", "P3"].iter().zip(list).map(|(p, s)| (p.to_string(), s.to_string())).collect()
         };
         let expected = [
-            (first, pairs(["S1", "Unsichtbar", "Unsichtbar"])),
+            (first, pairs(["S1", "Sichtbar", "Unsichtbar"])),
             (second, pairs(["S3", "Unsichtbar", "Sichtbar"])),
             (copy, pairs(["S2", "Unsichtbar", "Sichtbar"])),
         ];

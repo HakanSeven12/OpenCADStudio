@@ -638,7 +638,7 @@ fn emit_image(
     let mut width = image.width;
     let mut height = image.height;
     // With plot transparency on the existing image opacity supplies the fade.
-    // Otherwise blend only IMAGE fade toward paper white in the pixels.
+    // Otherwise blend only the fade toward paper white in the pixels.
     let paper_fade = if options.transparency {
         0
     } else {
@@ -775,19 +775,19 @@ fn emit_image(
             })
         });
     // A PDF underlay's page goes in as it is in its file.
+    let page_opacity = plot.plotted_opacity(options.transparency);
     let page_form = plot.underlay_page.as_ref().filter(|_| affine).and_then(|page| {
-        let blended = page.white_clear || (options.transparency && image.opacity < 1.0);
+        let blended = page.white_clear || page_opacity < 1.0;
         underlays.add(&page.source, page.page, blended, options.pdf_layers)
     });
     if let (Some((name, [page_w, page_h])), Some(page)) = (page_form, &plot.underlay_page) {
         ops.push(Op::SaveGraphicsState);
         let mut state = ExtendedGraphicsState::default();
         let mut blended = false;
-        if options.transparency && image.opacity < 1.0 {
-            let alpha = image.opacity.clamp(0.0, 1.0);
+        if page_opacity < 1.0 {
             state = state
-                .with_current_fill_alpha(alpha)
-                .with_current_stroke_alpha(alpha);
+                .with_current_fill_alpha(page_opacity)
+                .with_current_stroke_alpha(page_opacity);
             blended = true;
         }
         if page.white_clear {

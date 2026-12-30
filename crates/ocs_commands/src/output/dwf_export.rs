@@ -1019,11 +1019,7 @@ fn emit_image(stream: &mut Stream, plot: &PlotImage, context: &Context) -> Resul
     {
         return Err("Cannot plot bitmap: invalid coordinates, clip boundary, or opacity.".into());
     }
-    let opacity = if context.options.transparency {
-        image.opacity.clamp(0.0, 1.0) as f64
-    } else {
-        1.0
-    };
+    let opacity = f64::from(plot.plotted_opacity(context.options.transparency));
     if opacity <= 0.0 {
         return Ok(());
     }
@@ -3124,6 +3120,11 @@ mod tests {
         // Without plotted transparency the image is as solid as its pixels.
         let opaque = stream_images(&page(pictures(vec![faded]), 297.0, 210.0));
         assert_eq!(opaque[0].pixels[3], 255);
+        // Its fade shows either way.
+        let mut faded = picture(&[RED; 4], 2, QUAD);
+        faded.raster_fade = 50;
+        let pale = stream_images(&page(pictures(vec![faded]), 297.0, 210.0));
+        assert!((127..=128).contains(&pale[0].pixels[3]), "{}", pale[0].pixels[3]);
 
         // Pixels that are all clear draw nothing; with the image's alpha
         // off they are as solid as their colour.

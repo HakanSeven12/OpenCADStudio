@@ -10386,6 +10386,7 @@ impl Scene {
                     image,
                     raster_fade: match entity {
                         EntityType::RasterImage(raster) => raster.fade.min(100),
+                        EntityType::Underlay(underlay) => underlay.fade.min(100),
                         _ => 0,
                     },
                     region_adjustments: match entity {

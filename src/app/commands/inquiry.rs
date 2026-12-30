@@ -784,13 +784,30 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
             )
             .into_owned()
         }
-        document::EntityType::Spline(s) => crate::tf!(
-            "{} ctrl pts  degree={}  closed={}",
-            s.control_points.len(),
-            s.degree,
-            s.flags.closed
-        )
-        .into_owned(),
+        // A spline through points may carry no control points at all.
+        document::EntityType::Spline(s) if crate::entities::spline::shows_fit_points(s) => {
+            let closed = s.flags.closed || s.flags.periodic;
+            format!(
+                "{}={}  {}={}  {}={}\n    {}",
+                crate::t!("Number of fit points"),
+                s.fit_points.len(),
+                crate::t!("Degree"),
+                s.degree,
+                crate::t!("Closed"),
+                if closed { crate::t!("Yes") } else { crate::t!("No") },
+                points(&mut s.fit_points.iter().map(|p| world_point(*p)))
+            )
+        }
+        document::EntityType::Spline(s) => format!(
+            "{}\n    {}",
+            crate::tf!(
+                "{} ctrl pts  degree={}  closed={}",
+                s.control_points.len(),
+                s.degree,
+                s.flags.closed
+            ),
+            points(&mut s.control_points.iter().map(|p| world_point(*p)))
+        ),
         // An ellipse stores its center in world coordinates.
         document::EntityType::Ellipse(e) => {
             let [x, y, _] = xyz(world_point(e.center));
@@ -866,6 +883,28 @@ mod list_details_tests {
                 "(0.0000,0.0000,1.0000)",
                 "(4.0000,0.0000,1.0000)",
                 "(4.0000,3.0000,2.0000)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_spline_is_listed_with_the_points_it_was_drawn_through() {
+        let mut spline = document::entities::Spline::new();
+        spline.degree = 3;
+        spline.fit_points = vec![
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(5.0, 5.0, 0.0),
+            Vector3::new(10.0, 0.0, 2.0),
+        ];
+        let listed = details(EntityType::Spline(Box::new(spline)));
+        let lines: Vec<_> = listed.lines().map(str::trim).take(4).collect();
+        assert_eq!(
+            lines,
+            [
+                "Number of fit points=3  Degree=3  Closed=No",
+                "(0.0000,0.0000,0.0000)",
+                "(5.0000,5.0000,0.0000)",
+                "(10.0000,0.0000,2.0000)",
             ]
         );
     }

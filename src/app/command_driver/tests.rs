@@ -2199,6 +2199,9 @@ mod xref_and_sheet_set_tests;
 mod selection_and_attribute_sync_tests;
 
 #[cfg(test)]
+mod block_link_tests;
+
+#[cfg(test)]
 mod text_mask_tests {
     use crate::app::OpenCADStudio;
 

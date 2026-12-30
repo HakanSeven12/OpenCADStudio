@@ -1417,7 +1417,20 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                         ))
                     })
                     .collect();
+                let members = app
+                    .copied
+                    .clipboard
+                    .iter()
+                    .map(|entity| entity.common().handle)
+                    .zip(entity_handles.iter().copied())
+                    .collect();
                 let scene = &mut app.tabs[i].scene;
+                ocs_session::copy_fixups::remap_leader_annotations(
+                    &mut scene.session.document,
+                    &members,
+                );
+                crate::scene::modify::remap_copied_reactors(&mut scene.session.document, &members);
+                scene.copy_hatch_associations(&members);
                 for (root, source, target) in remaps {
                     super::super::command_driver::remap_ext_subtree_reference(
                         &mut scene.session.document,

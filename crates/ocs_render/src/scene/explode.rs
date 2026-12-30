@@ -189,7 +189,14 @@ fn explode_entity_in_context(
                 .filter(|entity| {
                     !crate::entities::construction::is_construction(entity.common())
                 })
-                .map(normalize_insert_entity);
+                .map(normalize_insert_entity)
+                .map(|mut piece| {
+                    // Its text is the one in the block, which is not this leader's.
+                    if let EntityType::Leader(leader) = &mut piece {
+                        leader.annotation_handle = Handle::NULL;
+                    }
+                    piece
+                });
             // An associative array explodes into copies of its source
             // objects, not into one reference per item.
             let source = crate::scene::assoc_array::array_of_insert(document, ins.common.handle)
@@ -771,6 +778,10 @@ pub fn apply_explode_replacements(
     let exploded = replacements.len();
     let handles: Vec<Handle> = replacements.iter().map(|(h, _)| *h).collect();
     let links = dynamic_member_links(&scene.session.document, &handles);
+    let members: Vec<((Vec<EntityType>, usize), usize)> = replacements
+        .iter()
+        .map(|(handle, pieces)| (linked_members(&scene.session.document, *handle), pieces.len()))
+        .collect();
     scene.erase_entities_exact(&handles);
     // One geometry bump for every piece: a bump each overflowed the change
     // journal past 256 pieces and rebuilt every derived cache in full.
@@ -779,7 +790,94 @@ pub fn apply_explode_replacements(
     if !links.is_empty() {
         relink_dynamic_pieces(&mut scene.session.document, &added, &links);
     }
+    let mut rest = added.as_slice();
+    for ((members, copies), count) in members {
+        let (pieces, after) = rest.split_at(count.min(rest.len()));
+        if !members.is_empty() {
+            relink_block_pieces(scene, &members, copies, pieces);
+        }
+        rest = after;
+    }
     exploded
+}
+
+/// The members of the block a reference shows, when some of them go by others: a
+/// leader by its text, an associative hatch by its boundary. With how many copies of
+/// them the reference shows.
+fn linked_members(document: &Document, source: Handle) -> (Vec<EntityType>, usize) {
+    let Some(EntityType::Insert(insert)) = document.get_entity(source) else {
+        return (Vec::new(), 0);
+    };
+    let members: Vec<EntityType> = insert
+        .block_entities_from_document(document)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|member| !crate::entities::construction::is_construction(member.common()))
+        .collect();
+    let linked = members.iter().any(|member| match member {
+        EntityType::Leader(leader) => !leader.annotation_handle.is_null(),
+        EntityType::Hatch(hatch) => hatch.is_associative,
+        _ => false,
+    });
+    let copies = insert.row_count.max(1) as usize * insert.column_count.max(1) as usize;
+    (if linked { members } else { Vec::new() }, copies)
+}
+
+/// The pieces of a block go with one another as the members did, never with the
+/// members themselves: erasing a piece would take objects out of the definition.
+/// The pieces come copy by copy, those of one kind in the order of the members; a
+/// kind that did not come out one for one is left on its own.
+fn relink_block_pieces(
+    scene: &mut crate::scene::Scene,
+    members: &[EntityType],
+    copies: usize,
+    pieces: &[Handle],
+) {
+    use std::mem::discriminant;
+    let document = &scene.session.document;
+    let landed: Vec<(Handle, &EntityType)> = pieces
+        .iter()
+        .filter_map(|&piece| document.get_entity(piece).map(|entity| (piece, entity)))
+        .collect();
+    let mut maps = vec![rustc_hash::FxHashMap::<Handle, Handle>::default(); copies];
+    let mut alone = Vec::new();
+    for member in members {
+        let kind = discriminant(member);
+        let sources: Vec<Handle> = members
+            .iter()
+            .filter(|other| discriminant(*other) == kind)
+            .map(|other| other.common().handle)
+            .collect();
+        // Once for each kind.
+        if sources[0] != member.common().handle {
+            continue;
+        }
+        let landed: Vec<Handle> = landed
+            .iter()
+            .filter(|(_, entity)| discriminant(*entity) == kind)
+            .map(|(piece, _)| *piece)
+            .collect();
+        if landed.len() != sources.len() * copies {
+            alone.extend(landed);
+            continue;
+        }
+        for (map, landed) in maps.iter_mut().zip(landed.chunks(sources.len())) {
+            map.extend(sources.iter().copied().zip(landed.iter().copied()));
+        }
+    }
+    // Tied to nothing it knows, a hatch lets go of the boundary in the block.
+    maps.extend(alone.into_iter().map(|piece| [(piece, piece)].into_iter().collect()));
+    for map in &maps {
+        scene.copy_hatch_associations(map);
+        for member in members {
+            let EntityType::Leader(leader) = member else { continue };
+            if let (Some(&leader), Some(&text)) =
+                (map.get(&leader.common.handle), map.get(&leader.annotation_handle))
+            {
+                scene.link_leader_annotation(leader, text);
+            }
+        }
+    }
 }
 
 /// The graphs of the dynamic references nested in the exploded block

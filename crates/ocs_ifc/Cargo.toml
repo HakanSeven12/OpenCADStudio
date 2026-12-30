@@ -29,6 +29,8 @@ bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawin
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = "0.4"
+ifc-lite-core = "=30.0.0"
+ifc-lite-processing = "=30.0.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189", features = ["worker"] }

@@ -9,7 +9,7 @@ use super::*;
 use crate::entities::point_cloud_align::CloudAlign;
 use crate::modules::civil::cloud_align::test_scans::file;
 use crate::modules::civil::cloud_compare::run::NOT_MEASURED;
-use crate::modules::civil::cloud_compare::settings::{Field, Typed, Way};
+use crate::modules::civil::cloud_compare::settings::{Field, Kept, Typed, Way};
 use crate::modules::civil::cloud_compare::{APP, LAYER_LEGEND, PICKED};
 use crate::scene::model::point_cloud::test_held_lock;
 use crate::ui::window::cloud_compare::{CloudCompareMsg as M, Work};
@@ -189,7 +189,7 @@ fn the_points_are_coloured_and_what_is_kept_is_one_undo_step() {
     assert!(legend > 10, "{:?}", site.work().said);
     let handle = cloud(&site.app).1;
     let kept = Typed::read(site.document(), handle).expect("the settings");
-    assert_eq!((kept.0.get(Field::LimitsAbove), kept.1.value()), ("20, 50", super::surfaces::surfaces(site.document())[0].1));
+    assert_eq!((kept.0.get(Field::LimitsAbove), &kept.1), ("20, 50", &Kept::Surface(Handle::new(super::surfaces::surfaces(site.document())[0].1))));
     // again: the old legend goes, and it still is up to date
     assert!(!site.outdated());
     site.say(M::Keep);

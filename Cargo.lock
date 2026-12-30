@@ -5036,6 +5036,8 @@ dependencies = [
  "bim-drawing-ifc",
  "bincode",
  "getrandom 0.4.3",
+ "ifc-lite-core",
+ "ifc-lite-processing",
  "log",
  "opencaddocument",
  "rustc-hash 2.1.3",

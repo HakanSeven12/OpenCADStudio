@@ -443,7 +443,13 @@ pub fn extract_sub_polyline(poly: &LwPolyline, s0: f64, s1: f64) -> Option<LwPol
     };
     let seg_bulge = |i: usize| -> f64 { poly.vertices[i % n].bulge };
 
-    let mut raw_verts: Vec<(f64, f64, f64)> = Vec::new();
+    // The width at `u` along a segment; both ends 0 leave it to the polyline.
+    let width = |i: usize, u: f64| {
+        let v = &poly.vertices[i % n];
+        v.start_width + u * (v.end_width - v.start_width)
+    };
+
+    let mut raw_verts: Vec<LwVertex> = Vec::new();
     let mut curr = s0;
     while curr < s1 - 1e-9 {
         let seg_idx_unwrapped = curr.floor() as usize;
@@ -469,7 +475,11 @@ pub fn extract_sub_polyline(poly: &LwPolyline, s0: f64, s1: f64) -> Option<LwPol
                 let sp = [p0[0] + u_a * (p1[0] - p0[0]), p0[1] + u_a * (p1[1] - p0[1])];
                 (sp, 0.0)
             };
-            raw_verts.push((start_pt[0], start_pt[1], sub_bulge));
+            let mut vertex = LwVertex::from_coords(start_pt[0], start_pt[1]);
+            vertex.bulge = sub_bulge;
+            vertex.start_width = width(seg, u_a);
+            vertex.end_width = width(seg, u_b);
+            raw_verts.push(vertex);
         }
         curr = end_curr;
     }
@@ -488,24 +498,27 @@ pub fn extract_sub_polyline(poly: &LwPolyline, s0: f64, s1: f64) -> Option<LwPol
             [p0[0] + u * (p1[0] - p0[0]), p0[1] + u * (p1[1] - p0[1])]
         }
     };
-    raw_verts.push((end_pt[0], end_pt[1], 0.0));
+    raw_verts.push(LwVertex::from_coords(end_pt[0], end_pt[1]));
 
     // Filter out coincident consecutive points to prevent degenerate zero-length segments
-    let mut clean_verts: Vec<(f64, f64, f64)> = Vec::new();
-    for (x, y, b) in raw_verts {
+    let mut clean_verts: Vec<LwVertex> = Vec::new();
+    for vertex in raw_verts {
         if let Some(last) = clean_verts.last_mut() {
-            if (last.0 - x).hypot(last.1 - y) < 1e-6 {
-                if last.2 == 0.0 {
-                    last.2 = b;
+            let (from, to) = (&last.location, &vertex.location);
+            if (from.x - to.x).hypot(from.y - to.y) < 1e-6 {
+                if last.bulge == 0.0 {
+                    last.bulge = vertex.bulge;
                 }
+                last.start_width = vertex.start_width;
+                last.end_width = vertex.end_width;
                 continue;
             }
         }
-        clean_verts.push((x, y, b));
+        clean_verts.push(vertex);
     }
 
     if let Some(last) = clean_verts.last_mut() {
-        last.2 = 0.0;
+        last.bulge = 0.0;
     }
 
     if clean_verts.len() < 2 {
@@ -515,14 +528,7 @@ pub fn extract_sub_polyline(poly: &LwPolyline, s0: f64, s1: f64) -> Option<LwPol
     let mut new_poly = poly.clone();
     new_poly.common.handle = Handle::NULL;
     new_poly.is_closed = false;
-    new_poly.vertices = clean_verts
-        .into_iter()
-        .map(|(x, y, b)| {
-            let mut v = LwVertex::from_coords(x, y);
-            v.bulge = b;
-            v
-        })
-        .collect();
+    new_poly.vertices = clean_verts;
     Some(new_poly)
 }
 

@@ -3573,6 +3573,26 @@ fn a_heavy_polyline_is_trimmed_and_extended_like_a_light_one() {
 }
 
 #[test]
+fn a_trimmed_polyline_keeps_the_widths_of_its_segments() {
+    // An arrow: 1 wide up to x = 10, then from 4 down to a point at x = 20.
+    let mut arrow = LwPolyline::new();
+    arrow.vertices = [(0.0, 1.0, 1.0), (10.0, 4.0, 0.0), (20.0, 0.0, 0.0)]
+        .map(|(x, start, end)| {
+            let mut vertex = LwVertex::from_coords(x, 0.0);
+            (vertex.start_width, vertex.end_width) = (start, end);
+            vertex
+        })
+        .to_vec();
+    let widths = |poly: &LwPolyline| -> Vec<(f64, f64, f64)> {
+        poly.vertices.iter().map(|v| (v.location.x, v.start_width, v.end_width)).collect()
+    };
+    let tail = extract_sub_polyline(&arrow, 0.5, 1.5).unwrap();
+    assert_eq!(widths(&tail), [(5.0, 1.0, 1.0), (10.0, 4.0, 2.0), (15.0, 0.0, 0.0)]);
+    let head = extract_sub_polyline(&arrow, 1.25, 2.0).unwrap();
+    assert_eq!(widths(&head), [(12.5, 3.0, 0.0), (20.0, 0.0, 0.0)]);
+}
+
+#[test]
 fn extrim_keeps_the_arcs_of_a_heavy_polyline() {
     // Drawn from below, so the arc runs the other way seen from above.
     for facing in [1.0, -1.0] {

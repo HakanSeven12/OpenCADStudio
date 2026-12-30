@@ -319,3 +319,4 @@
 - **Plugins (API v115):** `DialogDef::fit_window` gives a dialog that follows another one a window of its own size. *([@Nozzit](https://github.com/Nozzit))* (#6260)
 - **`NAVVCUBEORIENT`** 0 keeps the ViewCube to the world directions, also while you sketch or draw on another plane; 1, as before, turns it with the UCS. **Options** › **Modeling** › **Display Tools** has it too (#6273).
 - The preset views (**SE Isometric** and the others) always show the model upright. After a corner of the ViewCube was clicked on another plane they could leave it upside down (#6273).
+- **TRIM**, **EXTEND**, **EXTRIM**, **FILLET** and **CHAMFER** work on a circle, an arc or an ellipse whose plane faces straight down, as mirroring in a side view and many imported drawings leave them. The wrong side was removed, or no crossing was found. *([@insanedps](https://github.com/insanedps))* (#6274)

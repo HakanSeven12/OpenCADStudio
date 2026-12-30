@@ -3008,7 +3008,7 @@ pub enum OptionsMsg {
 fn suggestion_kinds<'a>(hidden: u16) -> Element<'a, Message> {
     use crate::ui::command_line::{SuggestionGroup, COMMANDS_BIT};
     let commands = (COMMANDS_BIT, crate::tr!("cui", "manage-commands"));
-    let groups = SuggestionGroup::ALL.map(|group| (group.bit(), group.label()));
+    let groups = SuggestionGroup::ALL.map(|group| (group.bit(), group.label().into_owned()));
     iced::widget::Column::with_children(std::iter::once(commands).chain(groups).map(|(bit, label)| {
         iced::widget::checkbox(hidden & bit == 0)
             .label(label)

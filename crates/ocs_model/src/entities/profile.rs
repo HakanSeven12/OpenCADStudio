@@ -112,9 +112,8 @@ pub fn profile_pieces(curve: &Curve, closed: bool) -> Option<Vec<Curve>> {
 pub fn planar_polygon_entity(entity: &EntityType) -> Option<PlanarCurve> {
     let (points, closed) = match entity {
         EntityType::Polyline3D(value) => (
-            value
-                .vertices
-                .iter()
+            crate::entities::polyline::drawn_vertices3d(value)
+                .into_iter()
                 .map(|vertex| [vertex.position.x, vertex.position.y, vertex.position.z])
                 .collect::<Vec<_>>(),
             value.is_closed(),
@@ -302,8 +301,10 @@ pub fn embedded_path(entity: &EntityType) -> Option<EmbeddedEntity> {
             polyline.elevation = value.elevation;
             polyline.normal = value.normal;
             polyline.is_closed = value.is_closed();
-            polyline.vertices = value
-                .vertices
+            // The frame of a spline-fit polyline is stored, not drawn.
+            polyline.vertices = crate::entities::polyline::drawn_vertices2d(value)
+                .as_deref()
+                .unwrap_or(&value.vertices)
                 .iter()
                 .map(|vertex| {
                     let mut converted =
@@ -317,9 +318,8 @@ pub fn embedded_path(entity: &EntityType) -> Option<EmbeddedEntity> {
         EntityType::Spline(value) => Some(EmbeddedEntity::Spline(value.as_ref().clone())),
         EntityType::Helix(value) => Some(EmbeddedEntity::Spline(value.spline.clone())),
         EntityType::Polyline3D(value) if value.vertices.len() >= 2 => {
-            let mut points = value
-                .vertices
-                .iter()
+            let mut points = crate::entities::polyline::drawn_vertices3d(value)
+                .into_iter()
                 .map(|vertex| vertex.position)
                 .collect::<Vec<_>>();
             if value.is_closed() && points.first() != points.last() {

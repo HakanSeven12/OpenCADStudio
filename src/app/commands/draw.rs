@@ -1133,6 +1133,8 @@ fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     let hatch_start = perf_hatch.then(iced::time::Instant::now);
     let (plane, ucs) = hatch_planes(app, i);
     let selected = app.tabs[i].scene.selected_handles_in_order();
+    let gap = app.prefs.hatch_gap_tolerance;
+    let plane = app.tabs[i].scene.boundary_plane_of(plane, &selected, gap);
     let sources_started = crate::perf::enabled().then(iced::time::Instant::now);
     let boundary_sources = app.tabs[i].scene.boundary_sources_for_selection(plane, 1.0e-6, &selected);
     let sources_ms = crate::perf::elapsed_ms(sources_started);
@@ -1312,13 +1314,15 @@ fn start_boundary(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
     } else {
         crate::command::WorkingPlane::default()
     };
-    let sources = app.tabs[i].scene.boundary_sources_on_screen(plane, 1.0e-6);
-    let selected = app.tabs[i]
+    let selected: Vec<_> = app.tabs[i]
         .scene
         .selected_entities()
         .iter()
         .map(|(handle, _)| *handle)
         .collect();
+    let gap = app.prefs.hatch_gap_tolerance;
+    let plane = app.tabs[i].scene.boundary_plane_of(plane, &selected, gap);
+    let sources = app.tabs[i].scene.boundary_sources_on_screen(plane, 1.0e-6);
     let new_cmd =
         BoundaryCommand::new(sources, selected, plane, app.prefs.hatch_gap_tolerance);
     let areas = app.take_picked_areas(i);

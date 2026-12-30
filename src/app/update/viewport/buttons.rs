@@ -2191,11 +2191,13 @@ impl OpenCADStudio {
                     } else {
                         world_pt
                     };
-                    self.prepare_hatch_boundaries(i, &crate::command::StepInput::Point(fallback_pt));
+                    let pick = crate::command::StepInput::Point(fallback_pt);
+                    self.prepare_hatch_boundaries(i, &pick);
                     let result = self.tabs[i]
                         .active_cmd
                         .as_mut()
                         .map(|c| c.on_point(fallback_pt));
+                    let result = self.hatch_at_another_height(i, &pick).or(result);
                     self.sync_last_point_to_anchor(i);
                     result
                 }

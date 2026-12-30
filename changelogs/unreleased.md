@@ -228,6 +228,7 @@
 - **Hatch in drawings from other programs:** `HATCH`, `GRADIENT`, `BOUNDARY` and the quick area measurement find an outline whose corners are open only by rounding, up to 0.0001 units, instead of reporting that no closed boundary could be determined (#6363).
 - **HATCHEDIT:** **Separate** in the panel and on the ribbon now divides the hatch when you confirm. The first region keeps the hatch it was, holes stay with their region, and one undo brings the single hatch back. Annotative hatches keep their scales, each with its own boundary (#6186).
 - **OFFSET:** a closed polyline of straight lines keeps sharp corners on the inside too where a step is shorter than the distance. A piece of an arc could be left there (#6186).
+- **OFFSET** of a polyline with many short segments no longer puts tiny half circles between them.
 - **Linux, Wayland with an NVIDIA card:** the window no longer waits for the display's vsync when Vulkan was chosen automatically, because it could stay frozen after the screen had been off. `ICED_PRESENT_MODE=vsync` brings the old behaviour back (#6185).
 - **Windows:** the program closes again after a text was edited with **Spell Check** on. Its window stayed on the screen (#6182).
 - **Dialogs:** what you type while a dialog's window is still opening no longer ends in the command line or acts on the drawing. Esc closes the dialog (#6184).

@@ -10,6 +10,9 @@ pub mod break_cmd;
 pub mod bvstate;
 pub mod copy;
 pub mod delete;
+mod corner_plane;
+#[cfg(test)]
+mod corner_plane_tests;
 pub mod entity_index;
 pub mod explode;
 pub mod fillet;

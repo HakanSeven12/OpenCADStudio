@@ -80,7 +80,8 @@ impl ProjectionFrame {
             .collect()
     }
 
-    fn entities_out(&self, entities: &mut [EntityType]) {
+    /// Entities made in the frame, turned back to world.
+    pub fn entities_out(&self, entities: &mut [EntityType]) {
         let Some(frame) = self.0 else {
             return;
         };

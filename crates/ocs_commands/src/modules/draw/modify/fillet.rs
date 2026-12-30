@@ -35,7 +35,9 @@ use crate::modules::draw::defaults;
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;
 
+use super::corner_plane::{laid_flat, side_plane};
 use super::entity_index::ModifyEntityIndex;
+use super::trim::ProjectionFrame;
 use crate::command::result::DocumentEdit;
 
 // ── Dropdown constants ─────────────────────────────────────────────────────
@@ -2234,6 +2236,23 @@ fn trim_line_to_point(line: &LineEnt, isect: [f64; 2], click: [f64; 2]) -> Optio
 // ── Chamfer ────────────────────────────────────────────────────────────────
 
 /// The picked object cannot be used: says so and asks again.
+/// The plane of the first picked curve that lies on a side plane, and the
+/// picked objects laid flat in it, if they all lie there.
+fn side_plane_of(
+    all_entities: &[EntityType],
+    index: &ModifyEntityIndex,
+    handles: &[Handle],
+) -> Option<(ProjectionFrame, Option<Vec<EntityType>>)> {
+    let mut picked: Vec<&EntityType> = Vec::with_capacity(handles.len());
+    for (k, handle) in handles.iter().enumerate() {
+        if !handles[..k].contains(handle) {
+            picked.push(index.get(all_entities, *handle)?);
+        }
+    }
+    let frame = picked.iter().find_map(|entity| side_plane(entity))?;
+    Some((frame, laid_flat(&frame, &picked)))
+}
+
 fn not_filleted() -> CmdResult {
     CmdResult::ReportError(
         t!("Select a line, an arc, a circle, a curve or a 2D polyline.").into_owned(),
@@ -2451,6 +2470,77 @@ impl FilletCommand {
             Some((h1, e1, click1)) => FilletStep::Second { h1, e1, click1 },
             None => FilletStep::First,
         };
+    }
+
+    /// The picked objects laid flat when one of them is a curve on a side
+    /// plane, with a FILLET at its first pick to work on them. The outer
+    /// `None` leaves the pick to the plan code, the inner one says that the
+    /// objects do not lie in one plane.
+    fn on_side_plane(&self, handles: &[Handle]) -> Option<Option<(ProjectionFrame, Self)>> {
+        let (frame, entities) = side_plane_of(&self.all_entities, &self.entity_index, handles)?;
+        Some(entities.map(|entities| {
+            let entity_index = ModifyEntityIndex::build(&entities);
+            let flat = Self {
+                radius: self.radius,
+                trim: self.trim,
+                step: FilletStep::First,
+                all_entities: entities,
+                entity_index,
+                resume_second: None,
+                multiple: false,
+                made: 0,
+            };
+            (frame, flat)
+        }))
+    }
+
+    /// [`Self::on_side_plane`] with the first pick made, for the second one on
+    /// `handle`.
+    fn second_on_side_plane(&self, handle: Handle) -> Option<Option<(ProjectionFrame, Self)>> {
+        let FilletStep::Second { h1, click1, .. } = &self.step else {
+            return None;
+        };
+        Some(self.on_side_plane(&[*h1, handle])?.map(|(frame, mut flat)| {
+            flat.on_entity_pick(*h1, frame.point(*click1));
+            (frame, flat)
+        }))
+    }
+
+    /// A pick with a curve on a side plane, worked out in that plane; `None`
+    /// for the picks the plan code takes.
+    fn pick_on_side_plane(&mut self, handle: Handle, pt: DVec3) -> Option<CmdResult> {
+        if matches!(self.step, FilletStep::First) {
+            let (frame, mut flat) = self.on_side_plane(&[handle])??;
+            let result = flat.on_entity_pick(handle, frame.point(pt));
+            if let FilletStep::Second { h1, e1, .. } = flat.step {
+                self.step = FilletStep::Second { h1, e1, click1: pt };
+            }
+            return Some(result);
+        }
+        let Some((frame, mut flat)) = self.second_on_side_plane(handle)? else {
+            return Some(not_filleted());
+        };
+        let result = flat.on_entity_pick(handle, frame.point(pt));
+        if matches!(flat.step, FilletStep::First) {
+            self.step = FilletStep::First;
+            self.resume_second = None;
+        }
+        Some(match result {
+            CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _)) => {
+                for (_, entities) in &mut replacements {
+                    frame.entities_out(entities);
+                }
+                self.continue_after_fillet(replacements)
+            }
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(mut added)) => {
+                frame.entities_out(&mut added);
+                match added.pop() {
+                    Some(arc) => self.continue_after_addition(arc),
+                    None => CmdResult::NeedPoint,
+                }
+            }
+            other => other,
+        })
     }
 
     fn continue_after_fillet(
@@ -2706,6 +2796,9 @@ impl CadCommand for FilletCommand {
         if handle.is_null() {
             return CmdResult::NeedPoint;
         }
+        if let Some(result) = self.pick_on_side_plane(handle, pt) {
+            return result;
+        }
         let click = [pt.x, pt.y]; // drawing plane is world XY
 
         match &self.step {
@@ -2945,6 +3038,13 @@ impl crate::command::CommitPreferences for FilletCommand {
 
 impl crate::command::HoverEntity for FilletCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        let side = match &self.step {
+            FilletStep::First => self.on_side_plane(&[handle]),
+            _ => self.second_on_side_plane(handle),
+        };
+        if let Some((frame, mut flat)) = side.flatten() {
+            return frame.wires(flat.on_hover_entity(handle, frame.point(pt)));
+        }
         let mut result = None;
         let mut wires = self.hover_preview(handle, pt, &mut result);
         // The first pick keeps a selection halo until the second one; the
@@ -2972,6 +3072,10 @@ impl crate::command::PreviewExtras for FilletCommand {
         let FilletStep::Second { h1, click1, .. } = &self.step else {
             return vec![];
         };
+        if let Some((frame, mut flat)) = self.on_side_plane(&[*h1]).flatten() {
+            flat.on_entity_pick(*h1, frame.point(*click1));
+            return frame.wires(flat.persistent_preview_wires());
+        }
         pick_halo(
             self.entity_index.get(&self.all_entities, *h1),
             [click1.x, click1.y],
@@ -3245,7 +3349,8 @@ enum ChamferStep {
     SecondPoly {
         h1: Handle,
         poly: LwPolyline,
-        click1: [f64; 2],
+        /// In world space, as for a line.
+        click1: DVec3,
     },
 }
 
@@ -3302,6 +3407,81 @@ impl ChamferCommand {
             multiple: false,
             made: 0,
         }
+    }
+
+    /// The picked objects laid flat when a polyline among them lies on a side
+    /// plane, with a CHAMFER at its first pick to work on them; see
+    /// [`FilletCommand::on_side_plane`].
+    fn on_side_plane(&self, handles: &[Handle]) -> Option<Option<(ProjectionFrame, Self)>> {
+        let (frame, entities) = side_plane_of(&self.all_entities, &self.entity_index, handles)?;
+        Some(entities.map(|entities| {
+            let entity_index = ModifyEntityIndex::build(&entities);
+            let flat = Self {
+                dist1: self.dist1,
+                dist2: self.dist2,
+                length: self.length,
+                angle: self.angle,
+                by_angle: self.by_angle,
+                trim: self.trim,
+                step: ChamferStep::First,
+                all_entities: entities,
+                entity_index,
+                resume_pick: None,
+                multiple: false,
+                made: 0,
+            };
+            (frame, flat)
+        }))
+    }
+
+    fn first_pick(&self) -> Option<(Handle, DVec3)> {
+        match &self.step {
+            ChamferStep::Second { h1, click1, .. }
+            | ChamferStep::SecondPoly { h1, click1, .. } => Some((*h1, *click1)),
+            _ => None,
+        }
+    }
+
+    /// [`Self::on_side_plane`] with the first pick made, for the second one on
+    /// `handle`.
+    fn second_on_side_plane(&self, handle: Handle) -> Option<Option<(ProjectionFrame, Self)>> {
+        let (h1, click1) = self.first_pick()?;
+        Some(self.on_side_plane(&[h1, handle])?.map(|(frame, mut flat)| {
+            flat.on_entity_pick(h1, frame.point(click1));
+            (frame, flat)
+        }))
+    }
+
+    /// A pick with a polyline on a side plane, worked out in that plane;
+    /// `None` for the picks the plan code takes.
+    fn pick_on_side_plane(&mut self, handle: Handle, pt: DVec3) -> Option<CmdResult> {
+        if matches!(self.step, ChamferStep::First) {
+            let (frame, mut flat) = self.on_side_plane(&[handle])??;
+            let result = flat.on_entity_pick(handle, frame.point(pt));
+            if let ChamferStep::SecondPoly { h1, poly, .. } = flat.step {
+                self.step = ChamferStep::SecondPoly { h1, poly, click1: pt };
+            }
+            return Some(result);
+        }
+        let Some((frame, mut flat)) = self.second_on_side_plane(handle)? else {
+            return Some(CmdResult::ReportError(
+                t!("Select a line or a 2D polyline.").into_owned(),
+            ));
+        };
+        let result = flat.on_entity_pick(handle, frame.point(pt));
+        if matches!(flat.step, ChamferStep::First) {
+            self.step = ChamferStep::First;
+            self.resume_pick = None;
+        }
+        Some(match result {
+            CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _)) => {
+                for (_, entities) in &mut replacements {
+                    frame.entities_out(entities);
+                }
+                self.commit(replacements)
+            }
+            other => other,
+        })
     }
 
     fn cut(&self) -> ChamferCut {
@@ -3760,6 +3940,9 @@ impl CadCommand for ChamferCommand {
         if handle.is_null() {
             return CmdResult::NeedPoint;
         }
+        if let Some(result) = self.pick_on_side_plane(handle, pt) {
+            return result;
+        }
         let click = [pt.x, pt.y];
 
         match &self.step {
@@ -3810,7 +3993,7 @@ impl CadCommand for ChamferCommand {
                         self.step = ChamferStep::SecondPoly {
                             h1: handle,
                             poly: p.clone(),
-                            click1: click,
+                            click1: pt,
                         };
                     }
                     _ => {
@@ -3831,7 +4014,7 @@ impl CadCommand for ChamferCommand {
                 }
                 let h1 = *h1;
                 let poly = poly.clone();
-                let click1 = *click1;
+                let click1 = [click1.x, click1.y];
                 if handle != h1 {
                     let Some(e2) = self.second_object(handle, click) else {
                         return CmdResult::ReportError(
@@ -3988,13 +4171,20 @@ impl crate::command::CommitPreferences for ChamferCommand {
 
 impl crate::command::HoverEntity for ChamferCommand {
     fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        let side = match &self.step {
+            ChamferStep::First => self.on_side_plane(&[handle]),
+            _ => self.second_on_side_plane(handle),
+        };
+        if let Some((frame, mut flat)) = side.flatten() {
+            return frame.wires(flat.on_hover_entity(handle, frame.point(pt)));
+        }
         let mut result = None;
         let mut wires = self.hover_preview(handle, pt, &mut result);
         // The first pick keeps a selection halo until the second one; the
         // candidate under the cursor gets the hover halo.
         let (h1, click1) = match &self.step {
             ChamferStep::Second { h1, click1, .. } => (*h1, [click1.x, click1.y]),
-            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, *click1),
+            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, [click1.x, click1.y]),
             _ => return wires,
         };
         let candidate = match &self.step {
@@ -4021,9 +4211,15 @@ impl crate::command::HoverEntity for ChamferCommand {
 impl crate::command::PreviewExtras for ChamferCommand {
     /// The first pick's selection halo, kept until the second pick.
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
+        if let Some((h1, click1)) = self.first_pick() {
+            if let Some((frame, mut flat)) = self.on_side_plane(&[h1]).flatten() {
+                flat.on_entity_pick(h1, frame.point(click1));
+                return frame.wires(flat.persistent_preview_wires());
+            }
+        }
         let (handle, click) = match &self.step {
             ChamferStep::Second { h1, click1, .. } => (*h1, [click1.x, click1.y]),
-            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, *click1),
+            ChamferStep::SecondPoly { h1, click1, .. } => (*h1, [click1.x, click1.y]),
             _ => return vec![],
         };
         pick_halo(
@@ -4125,19 +4321,20 @@ impl ChamferCommand {
                 if !self.trim {
                     return vec![];
                 }
+                let click1 = [click1.x, click1.y];
                 if handle != *h1 {
                     let Some(e2) = self.second_object(handle, click) else {
                         return vec![];
                     };
-                    let e1 = FilletEntity::from_lwpoly(poly, *h1, *click1);
+                    let e1 = FilletEntity::from_lwpoly(poly, *h1, click1);
                     return self.preview_polyline_chamfer(
-                        (*h1, &e1, *click1),
+                        (*h1, &e1, click1),
                         (handle, &e2, click),
                         result,
                     );
                 }
                 if let Some(new_poly) =
-                    chamfer_lwpoly_corner(poly, *click1, click, self.cut())
+                    chamfer_lwpoly_corner(poly, click1, click, self.cut())
                 {
                     return vec![result_wire("chamfer_poly", new_poly)];
                 }

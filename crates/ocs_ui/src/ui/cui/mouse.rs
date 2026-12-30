@@ -125,7 +125,7 @@ pub fn file_kind(kind: &str) -> &str {
 }
 
 /// The kind that answers for `kind` when it has no action of its own.
-fn stand_in(kind: &str) -> Option<&'static str> {
+pub(super) fn stand_in(kind: &str) -> Option<&'static str> {
     Some(match kind {
         "MTEXT" => "TEXT",
         "DYNBLOCKREF" | "PARAMBLOCKREF" => "BLOCKREF",

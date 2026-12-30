@@ -2546,6 +2546,8 @@ fn sync_dimension_base_points_and_collect_pending(doc: &mut Document) -> Vec<Han
         .iter()
         .map(|record| record.name.to_ascii_lowercase())
         .collect();
+    let in_definitions: rustc_hash::FxHashSet<Handle> =
+        constraint_dimensions_in_definitions(doc).into_iter().collect();
     let dimensions: Vec<(Handle, Option<Vector3>, bool)> = doc
         .entities()
         .filter_map(|entity| {
@@ -2564,6 +2566,9 @@ fn sync_dimension_base_points_and_collect_pending(doc: &mut Document) -> Vec<Han
                 Dimension::Angular2Ln(_) => None,
             };
             let base = dimension.base();
+            if in_definitions.contains(&base.common.handle) {
+                return None;
+            }
             let needs_sync = definition_point.filter(|point| *point != base.definition_point);
             let block_missing = base.block_name.trim().is_empty()
                 || !existing_blocks.contains(&base.block_name.to_ascii_lowercase());
@@ -2731,8 +2736,46 @@ fn definition_points(dim: &Dimension) -> Vec<EntityType> {
         .collect()
 }
 
+/// The dimensions of dynamic dimensional constraints inside block
+/// definitions.
+fn constraint_dimensions_in_definitions(doc: &Document) -> Vec<Handle> {
+    let spaces: rustc_hash::FxHashSet<Handle> = doc
+        .block_records
+        .iter()
+        .filter(|record| record.is_layout() || record.is_model_space() || record.is_paper_space())
+        .map(|record| record.handle)
+        .collect();
+    doc.entities()
+        .filter_map(|entity| match entity {
+            EntityType::Dimension(dimension) => Some(&dimension.base().common),
+            _ => None,
+        })
+        .filter(|common| {
+            common.layer.eq_ignore_ascii_case(crate::entities::dimension::DYNAMIC_DIMENSION_LAYER)
+                && !common.owner_handle.is_null()
+                && !spaces.contains(&common.owner_handle)
+        })
+        .map(|common| common.handle)
+        .collect()
+}
+
+/// A constraint's dimension inside a block definition has no picture block, as
+/// in the reference application's own drawings: it refuses a DXF whose
+/// definition names a `*D` block that comes later in the file (#6376).
+fn leave_constraint_pictures_out(doc: &mut Document) {
+    for handle in constraint_dimensions_in_definitions(doc) {
+        if let Some(EntityType::Dimension(dimension)) = doc.get_entity_mut(handle) {
+            let base = dimension.base_mut();
+            if base.block_name.to_ascii_uppercase().starts_with("*D") {
+                base.block_name.clear();
+            }
+        }
+    }
+}
+
 /// Build missing anonymous dimension geometry blocks before writing.
 pub fn bake_dimension_blocks(doc: &mut Document) {
+    leave_constraint_pictures_out(doc);
     drop_detached_dimension_blocks(doc);
     // Keep group-10 in step and find missing blocks in one entity pass. Existing
     // `*D` blocks are the save cache: only invalidated/new dimensions enter the

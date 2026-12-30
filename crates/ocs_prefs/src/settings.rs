@@ -979,6 +979,27 @@ pub struct UserSettings {
     pub quick_properties_float: bool,
     /// Where the floating Quick Properties panel sits (top-left).
     pub quick_properties_pos: [f32; 2],
+    /// QPMODE 2: Quick Properties shows for the kinds of object in its list
+    /// only.
+    pub quick_properties_listed: bool,
+    /// The side of the cursor Quick Properties opens at: 0 right above, 1
+    /// left above, 2 left below, 3 right below.
+    pub quick_properties_quadrant: u8,
+    /// How far from the cursor it opens, in pixels.
+    pub quick_properties_distance: u16,
+    /// Show the first [`Self::quick_properties_rows`] rows until the pointer
+    /// is in the box.
+    pub quick_properties_collapse: bool,
+    pub quick_properties_rows: u8,
+    /// ROLLOVERTIPS: rest on an object to see its properties.
+    pub rollover_tips: bool,
+    /// ROLLOVEROPACITY: how solid that box is, in percent.
+    pub rollover_opacity: u8,
+    /// ROLLOVERSELECTIONSET: what it shows of a selection: 0 nothing, 1 what
+    /// every object has, 2 what the objects share.
+    pub rollover_selection_set: u8,
+    /// ROLLOVERPARAMS: it shows the parameters of a block.
+    pub rollover_params: bool,
     /// Interface language preference. `System` negotiates against the
     /// platform locale on every launch.
     pub language: crate::i18n::Language,
@@ -1464,6 +1485,15 @@ impl Default for UserSettings {
             quick_properties: false,
             quick_properties_float: false,
             quick_properties_pos: [40.0, 40.0],
+            quick_properties_listed: false,
+            quick_properties_quadrant: 0,
+            quick_properties_distance: 12,
+            quick_properties_collapse: false,
+            quick_properties_rows: 3,
+            rollover_tips: true,
+            rollover_opacity: 100,
+            rollover_selection_set: 2,
+            rollover_params: true,
             language: crate::i18n::Language::default(),
             cliprompt_lines: 3,
             commandline_fade_ms: 3000,

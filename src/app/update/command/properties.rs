@@ -1903,12 +1903,13 @@ impl OpenCADStudio {
         let reason = crate::ui::style::panel_look::number_error(&text, kind.entry_kind());
         let key = crate::ui::properties::FieldKey::Geom(field);
         let panel = &mut self.tabs[i].properties;
+        let id = panel.field_id(&key);
         panel.edit_buf.insert(key.clone(), text);
         panel.active_field = Some(key);
         if let Some(reason) = reason {
             self.command_line.push_error(&reason);
         }
-        iced::widget::operation::focus(crate::ui::properties::prop_geom_field_id(field))
+        iced::widget::operation::focus(id)
     }
 
     /// A size of the selected walls, doors, windows or multi-view blocks.

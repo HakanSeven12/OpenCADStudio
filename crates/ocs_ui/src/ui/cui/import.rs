@@ -11,7 +11,7 @@ use super::merge::{put, same_key, Cui};
 use super::rename::{menu_ids, renamed, Renames};
 use super::ribbon::{ContextRule, MY_TOOLS};
 use super::share::{self, Shared};
-use super::{command, main_cui, mouse, xml, CuiFile, Menu, ToolbarItem, WsListEntry, WsRef};
+use super::{command, main_cui, mouse, object_props, xml, CuiFile, Menu, ToolbarItem, WsListEntry, WsRef};
 
 /// A row of the list to pick from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -83,6 +83,8 @@ pub struct Summary {
     pub count: usize,
     /// Pictures that could not be kept.
     pub lost_pictures: usize,
+    /// The properties of objects the file shows that OCS does not have.
+    pub unknown_properties: usize,
 }
 
 impl Incoming {
@@ -102,8 +104,17 @@ impl Incoming {
             // The switch list is one row, whatever changed in it.
             let part = match change.part {
                 Part::Child(parent, _) => *parent,
+                // The properties shown come in as a whole.
+                Part::ObjectProps(_) => Part::ObjectProps(object_props::ALL.to_string()),
                 part => part,
             };
+            if matches!(part, Part::ObjectProps(_)) {
+                if !found.iter().any(|(p, ..)| *p == part) {
+                    let title = crate::tr!("cui", "props-of-objects");
+                    found.push((part, title, change.kind));
+                }
+                continue;
+            }
             // Another program's list only orders its own workspaces.
             if part == Part::SwitchList && (!exported || found.iter().any(|(p, ..)| *p == part)) {
                 continue;
@@ -259,9 +270,12 @@ impl Incoming {
         }
         // Written and read, as the user's file is at the next start: the
         // places get IDs that go with their new names.
+        let object_props = std::mem::take(&mut taken.file.object_props);
         if let Ok(read) = xml::read(&xml::write(&taken.file)) {
             taken.file = read;
         }
+        // Not these: OCS's form does not have what the file was silent about.
+        taken.file.object_props = object_props;
         let had_list = user.workspace_list.is_some();
         if ticked.contains(&Item::Shortcuts) {
             self.take_keys(user, resolved, &taken, clash);
@@ -312,6 +326,10 @@ impl Incoming {
                     mouse::set_slot(&mut user.mouse_buttons, &group.alias, button, slot);
                 }
             }
+        }
+        if !file.object_props.is_empty() {
+            summary.unknown_properties = object_props::unknown(&file.object_props);
+            object_props::take(user, resolved, main_cui(), file.object_props);
         }
         self.put_workspaces(user, resolved, file.workspaces, &mut summary);
         if ticked.contains(&Item::Part(Part::SwitchList)) && (!had_list || clash == Clash::Replace)
@@ -607,6 +625,7 @@ impl Taken {
         file.workspaces.append(&mut one.workspaces);
         file.tab_rules.append(&mut one.tab_rules);
         mouse::lay_over(file, one.double_clicks, one.mouse_buttons);
+        object_props::lay_over(file, one.object_props);
         if one.qat.is_some() {
             file.qat = one.qat;
         }
@@ -778,6 +797,7 @@ fn can_copy(part: &Part) -> bool {
                 | Part::SwitchList
                 | Part::DoubleClick(_)
                 | Part::MouseButton(..)
+                | Part::ObjectProps(_)
         )
 }
 
@@ -812,6 +832,12 @@ fn only(part: &Part, file: &CuiFile) -> Option<CuiFile> {
         Part::MouseButton(alias, button) => {
             let slot = file.mouse_button(alias, *button)?.clone();
             mouse::set_slot(&mut out.mouse_buttons, alias, *button, slot);
+        }
+        Part::ObjectProps(_) => {
+            if file.object_props.is_empty() {
+                return None;
+            }
+            out.object_props = file.object_props.clone();
         }
         Part::Keys(_) | Part::Partial(_) | Part::Child(..) => return None,
     }

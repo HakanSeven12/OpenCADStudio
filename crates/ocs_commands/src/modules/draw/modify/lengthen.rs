@@ -104,7 +104,7 @@ impl CadCommand for LengthenCommand {
                     },
                 )
             }
-            LenState::Value(ValueMode::Delta) => format!(
+            LenState::Value(ValueMode::Delta) => crate::tf!(
                 "LENGTHEN  Enter delta length <{}>:",
                 crate::entities::prompt_values::length(
                     LENGTHEN_DEFAULTS
@@ -113,8 +113,8 @@ impl CadCommand for LengthenCommand {
                         .unwrap_or_else(|e| e.into_inner())
                         .delta
                 )
-            ),
-            LenState::Value(ValueMode::Total) => format!(
+            ).into_owned(),
+            LenState::Value(ValueMode::Total) => crate::tf!(
                 "LENGTHEN  Enter total length <{}>:",
                 crate::entities::prompt_values::length(
                     LENGTHEN_DEFAULTS
@@ -123,8 +123,8 @@ impl CadCommand for LengthenCommand {
                         .unwrap_or_else(|e| e.into_inner())
                         .total
                 )
-            ),
-            LenState::Value(ValueMode::Percent) => format!(
+            ).into_owned(),
+            LenState::Value(ValueMode::Percent) => crate::tf!(
                 "LENGTHEN  Enter percentage length <{}>:",
                 crate::entities::prompt_values::decimal(
                     LENGTHEN_DEFAULTS
@@ -133,8 +133,8 @@ impl CadCommand for LengthenCommand {
                         .unwrap_or_else(|e| e.into_inner())
                         .percent
                 )
-            ),
-            LenState::Value(ValueMode::DeltaAngle) => format!(
+            ).into_owned(),
+            LenState::Value(ValueMode::DeltaAngle) => crate::tf!(
                 "LENGTHEN  Enter delta angle <{}>:",
                 crate::entities::prompt_values::angle(
                     LENGTHEN_DEFAULTS.with(|value| *value)
@@ -143,8 +143,8 @@ impl CadCommand for LengthenCommand {
                         .delta_angle
                         .to_radians(),
                 )
-            ),
-            LenState::Value(ValueMode::TotalAngle) => format!(
+            ).into_owned(),
+            LenState::Value(ValueMode::TotalAngle) => crate::tf!(
                 "LENGTHEN  Enter total angle <{}>:",
                 crate::entities::prompt_values::angle(
                     LENGTHEN_DEFAULTS.with(|value| *value)
@@ -153,7 +153,7 @@ impl CadCommand for LengthenCommand {
                         .total_angle
                         .to_radians(),
                 )
-            ),
+            ).into_owned(),
             LenState::DynamicPoint { .. } => "LENGTHEN  Specify new end point:".into(),
             LenState::Apply(_) | LenState::DynamicPick | LenState::Value(ValueMode::Dynamic) => {
                 t!("LENGTHEN  Select an object to change or [Undo]:").into_owned()

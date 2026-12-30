@@ -207,7 +207,8 @@ pub fn text_button_style(primary: bool) -> impl Fn(&Theme, button::Status) -> bu
     move |theme: &Theme, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         let disabled = matches!(status, button::Status::Disabled);
-        let background = match (primary, hovered) {
+        // A main button takes the accent colour once it works.
+        let background = match (primary && !disabled, hovered) {
             (true, false) => chrome::accent(theme),
             (true, true) => chrome::mix(chrome::accent(theme), chrome::strong(theme), 0.15),
             (false, false) => chrome::surface_raised(theme),

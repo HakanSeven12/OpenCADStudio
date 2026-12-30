@@ -494,12 +494,12 @@ pub(crate) fn publish_runnable() {
     crate::ui::runnable::publish_app(starts_something);
 }
 
-/// Whether `cmd` is a tool of the Hatch or the Text Editor tab: it changes
+/// Whether `cmd` is a tool of the Hatch, the POWERDIM or the Text Editor tab: it changes
 /// what is being made and starts no command.
 pub(in crate::app) fn is_context_tool(cmd: &str) -> bool {
     matches!(
         cmd.split_whitespace().next(),
-        Some(crate::modules::hatch_editor::VERB | "_MTED")
+        Some(crate::modules::hatch_editor::VERB | crate::modules::annotate::powerdim::VERB | "_MTED")
     )
 }
 
@@ -614,6 +614,9 @@ impl OpenCADStudio {
         if let Some(task) = self.dispatch_hatch_tool(cmd) {
             return task;
         }
+        if let Some(task) = self.dispatch_power_dim_tool(cmd) {
+            return task;
+        }
         // Another command ends the in-place text editor, keeping what was
         // typed (#4160); a transparent command leaves it open.
         if self.text_inline.is_some() && !cmd.trim_start().starts_with('\'') {
@@ -657,6 +660,9 @@ impl OpenCADStudio {
             return task;
         }
         if let Some(task) = self.dispatch_hatch_tool(cmd) {
+            return task;
+        }
+        if let Some(task) = self.dispatch_power_dim_tool(cmd) {
             return task;
         }
         if self.mtext_editor.is_some() {
@@ -1469,6 +1475,7 @@ pub fn is_transparent(cmd: &str) -> bool {
                 | "TOOLPALETTES"
                 | "TOOLPALETTESCLOSE"
                 | "TP"
+                | "QUICKPROPERTIES"
                 // Help about the running command must not end it.
                 | "HELP"
         )
@@ -2001,6 +2008,10 @@ inventory::submit!(crate::command::CommandRegistration {
         "WINDOWSAREACOLOR",
         "WINDOWAREACOLOR",
         "CROSSINGAREACOLOR",
+        "ROLLOVEROPACITY",
+        "ROLLOVERPARAMS",
+        "ROLLOVERSELECTIONSET",
+        "ROLLOVERTIPS",
         "SELECTIONPREVIEW",
         "SELECTIONPREVIEWLIMIT",
         "PREVIEWFILTER",

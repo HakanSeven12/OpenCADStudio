@@ -82,7 +82,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "38605a4656ba5cbc5f754ec2f385f9a856a0fa26", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "a5dd54970e481fb35c19a72facc048db013160a9", features = ["serde", "mline-pilot", "toolsets"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -203,8 +203,8 @@ block2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSString", "NSObject", "NSNotification", "NSThread", "NSEnumerator"] }
 
 [patch.crates-io]
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
 
 # The pinned iced revision plus upstream 478c363df: a mesh clipped out of its
 # layer did not advance the index offset, so every later mesh in that layer
@@ -235,22 +235,25 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adf
 # Fork-only (#5946): the gradient shaders unpack their 16-bit floats with plain
 # integer math; OpenGL on older GeForce cards (nvc0) failed to compile
 # `unpackHalf2x16`, and older OpenGL versions do not have it.
+# Fork-only: the triangle pass ends with the scissor on its whole target. The
+# MSAA resolve on OpenGL obeys the scissor (gfx-rs/wgpu#10620), so a canvas
+# that went away, such as a tooltip preview, stayed on screen.
 # Drop the upstream picks when iced is bumped past them.
 [patch."https://github.com/iced-rs/iced.git"]
-iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
-iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "af65ade593994adff2fe0045a204b567503fe95f" }
 
 # iced's winit plus two fork-only changes: on Android a mouse reports as a
 # mouse (hover, every button, the wheel) instead of as a finger (#4331); on

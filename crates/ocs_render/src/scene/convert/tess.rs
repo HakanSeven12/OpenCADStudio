@@ -918,7 +918,7 @@ fn text_width(document: &document::Document, t: &convert::proxy_graphics::ProxyT
     let factor = if t.width_factor > 0.0 { t.width_factor as f32 } else { 1.0 };
     let (height, oblique) = (t.height as f32, t.oblique as f32);
     let face = crate::text::font_face::Face::resolve(&font);
-    if face.ttf_family().is_some() && !crate::text::web_font::requires_shaping(&t.text) {
+    if face.is_typeface() && !crate::text::web_font::requires_shaping(&t.text) {
         let bold = t.typeface.as_ref().is_some_and(|f| f.bold);
         return crate::text::glyph_quads::layout_glyph_quads_shared(height, 0.0, factor, oblique, 1.0, &font, bold, &t.text).1.into();
     }
@@ -1048,7 +1048,7 @@ fn proxy_preview_wires(
             1.0
         };
         let face = crate::text::font_face::Face::resolve(&font);
-        if face.ttf_family().is_some() && !crate::text::web_font::requires_shaping(&t.text) {
+        if face.is_typeface() && !crate::text::web_font::requires_shaping(&t.text) {
             glyphs
                 .entry(t.style)
                 .or_default()
@@ -1169,6 +1169,8 @@ fn proxy_preview_wires(
                     bold,
                     font,
                     adv_width,
+                    shear: oblique.tan(),
+                    mirrored: false,
                 });
             }
         }

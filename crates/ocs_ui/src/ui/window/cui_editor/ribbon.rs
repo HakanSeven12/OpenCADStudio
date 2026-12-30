@@ -3,11 +3,12 @@
 //! preview. The panels that come with OCS are listed greyed: they can be
 //! duplicated or copied, not changed.
 
-use iced::widget::{text_input, Space};
+use iced::widget::Space;
 use iced::Element;
 
+use super::pick::PickInto;
 use super::props::{prop_head, prop_head_edited, prop_note, prop_row, Prop};
-use super::{msg, Ctx, Msg, Node, TreeTarget};
+use super::{look, msg, Ctx, Dialog, Msg, Node, TreeTarget};
 use crate::ui::cui::partial_move::What;
 use crate::ui::cui::ribbon::{
     ButtonStyle, ContextRule, PanelItem, PanelRow, Part, RibbonPanelDef, SplitEntry, MY_TOOLS,
@@ -15,7 +16,17 @@ use crate::ui::cui::ribbon::{
 use crate::ui::cui::ControlKind;
 use crate::ui::kit::menu::Item;
 use crate::ui::message::Message;
-use crate::ui::style::panel_look as pl;
+
+/// A panel opened from a tab, to go back to that tab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Back {
+    pub tab: String,
+    /// The panel's place on the tab.
+    pub index: usize,
+    pub panel: String,
+    /// It was folded shut under Panels: going back folds it again.
+    pub was_shut: bool,
+}
 
 /// An edit on the Ribbon tab.
 #[derive(Clone, Debug)]
@@ -30,7 +41,8 @@ pub enum RibbonEdit {
     NewIn(String, bool),
     NewRow,
     NewSubPanel,
-    AddControl,
+    /// A control, after the picked part.
+    AddControl(ControlKind),
     Delete,
     /// A tab or panel of the files below the user's back as they have it.
     Revert,
@@ -55,10 +67,6 @@ pub enum RibbonEdit {
     /// "Add command/split/toggle button…": a tool picked in the tool
     /// dialog goes in after the picked part, as that kind of button.
     AddPick(AddKind),
-    /// "Add panel…": at the tab's end (`None`), or at a place on it.
-    PickPanel(Option<usize>),
-    /// A panel picked in that list.
-    PanelPicked(String),
     /// The title in the Customize tree.
     TreeName(String),
     KeyTip(String),
@@ -443,7 +451,7 @@ pub fn tree_rows<'a>(
                     let label = panel_title(ctx, alias);
                     let target = TreeTarget::RibbonTabPanel(tab.alias.clone(), index);
                     // A double-click opens the panel on the Panels node.
-                    let reveal = msg(Msg::Reveal(TreeTarget::RibbonPanel(alias.clone())));
+                    let reveal = msg(Msg::OpenTabPanel(tab.alias.clone(), index));
                     out.push(super::tree::drop_target(
                         ctx,
                         row_line(ctx, label, 3, target.clone())
@@ -513,6 +521,11 @@ macro_rules! item {
     ($key:literal, $e:expr) => {
         Item::new(crate::tr!("cui", $key), edit($e))
     };
+}
+
+/// A menu row that opens a list to pick from.
+fn pick_item(label: String, into: PickInto) -> Item {
+    Item::new(label, msg(Msg::Dialog(Some(Dialog::Pick(into, None)))))
 }
 
 /// The Contextual Tab States: each state, and the tabs that show while it
@@ -587,8 +600,12 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
             let shipped = ctx.below_user.ribbon_tab(alias).is_some();
             let my_tools = alias.eq_ignore_ascii_case(MY_TOOLS);
             let mut out = vec![
-                item!("add-panel", RibbonEdit::PickPanel(None)),
+                pick_item(
+                    crate::tr!("cui", "add-panel"),
+                    PickInto::Tab(alias.clone(), None),
+                ),
                 Item::Separator,
+                item!("duplicate", RibbonEdit::Duplicate),
                 item!("paste", RibbonEdit::Paste).enabled(paste_panel),
                 Item::Separator,
                 item!("revert", RibbonEdit::Revert)
@@ -618,18 +635,22 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                 .and_then(|tab| tab.panels.get(*index))
                 .cloned();
             let edit_panel = match panel {
-                Some(alias) => Item::new(
+                Some(_) => Item::new(
                     crate::tr!("cui", "edit-panel"),
-                    msg(Msg::Reveal(TreeTarget::RibbonPanel(alias))),
+                    msg(Msg::OpenTabPanel(tab.clone(), *index)),
                 ),
                 None => {
                     Item::new(crate::tr!("cui", "edit-panel"), msg(Msg::MenuClose)).enabled(false)
                 }
             };
             vec![
-                item!("add-panel", RibbonEdit::PickPanel(Some(*index + 1))),
+                pick_item(
+                    crate::tr!("cui", "add-panel"),
+                    PickInto::Tab(tab.clone(), Some(*index + 1)),
+                ),
                 edit_panel,
                 Item::Separator,
+                item!("duplicate", RibbonEdit::Duplicate),
                 item!("move-up", RibbonEdit::Move(true)),
                 item!("move-down", RibbonEdit::Move(false)),
                 item!("remove", RibbonEdit::Delete),
@@ -658,7 +679,10 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                 item!("add-command", RibbonEdit::AddPick(AddKind::Command)),
                 item!("add-split", RibbonEdit::AddPick(AddKind::Split)),
                 item!("add-toggle", RibbonEdit::AddPick(AddKind::Toggle)),
-                item!("add-control", RibbonEdit::AddControl),
+                pick_item(
+                    format!("{}…", crate::tr!("cui", "add-control")),
+                    PickInto::Control,
+                ),
                 item!("add-separator", RibbonEdit::AddSeparator),
                 item!("paste", RibbonEdit::Paste).enabled(paste_item),
             ];
@@ -712,17 +736,14 @@ pub fn shown_help<'s>(state: &'s super::State, help: &'s str) -> &'s str {
 
 /// [`field`] showing `hint` greyed while it is empty.
 fn hinted_field<'a>(ctx: &Ctx<'a>, which: Field, value: &str, hint: &str) -> Element<'a, Message> {
-    let shown = match &ctx.state.ribbon_draft {
-        Some((field, text)) if *field == which => text.as_str(),
-        _ => value,
-    };
-    text_input(hint, shown)
-        .on_input(move |s| edit(RibbonEdit::Draft(which, s)))
-        .on_submit(edit(RibbonEdit::Commit))
-        .size(13)
-        .padding(super::props::FIELD_PAD)
-        .style(pl::input_style)
-        .into()
+    look::draft_input(
+        &ctx.state.ribbon_draft,
+        &which,
+        value,
+        hint,
+        move |s| edit(RibbonEdit::Draft(which, s)),
+        edit(RibbonEdit::Commit),
+    )
 }
 
 /// A list of `options`; picking sends `pick(value)`.
@@ -849,13 +870,7 @@ fn split_picture<'a>(ctx: &Ctx<'a>, split: &crate::ui::cui::ribbon::SplitDef) ->
     prop_row(
         crate::tr!("cui", "prop-image"),
         iced::widget::row![
-            iced::widget::container(
-                text_input("", &shown)
-                    .size(13)
-                    .padding(super::props::FIELD_PAD)
-                    .style(pl::input_style)
-            )
-            .width(iced::Length::Fill),
+            look::input("", &shown),
             super::props::more_button(msg(Msg::Dialog(Some(super::Dialog::Picture(Box::new(
                 open
             )))))),
@@ -1031,6 +1046,22 @@ pub fn preview<'a>(ctx: &Ctx<'a>) -> Option<(Element<'a, Message>, bool)> {
     ))
 }
 
+/// "‹ Back to Home", under the page's title: the tab the panel was opened
+/// from, the panel picked there.
+pub(super) fn back_link<'a>(ctx: &Ctx<'a>) -> Option<Element<'a, Message>> {
+    let back = ctx.state.ribbon_back.as_ref()?;
+    let tab = tab_title(ctx.cui.ribbon_tab(&back.tab)?);
+    let label = format!("‹ {}", crate::tr!("cui", "back-to-tab", tab = tab));
+    // As high as the hint it stands in for, so nothing below moves.
+    let words = move |color: iced::Color| {
+        iced::widget::text(label.clone())
+            .size(crate::ui::style::text::UI_LARGE)
+            .line_height(iced::Pixels(crate::ui::style::panel_look::PAGE_HINT_LINE))
+            .color(color)
+    };
+    Some(super::props::quiet_link(words, msg(Msg::BackToTab)))
+}
+
 /// The room between a panel and its slide-out in the preview, and under
 /// the slide-out's heading.
 const SLIDE_GAP: f32 = 16.0;
@@ -1062,9 +1093,7 @@ fn tab_preview<'a>(
                     tab.alias.clone(),
                     index,
                 ))),
-                Some(super::msg(Msg::Reveal(TreeTarget::RibbonPanel(
-                    panel.alias.clone(),
-                )))),
+                Some(super::msg(Msg::OpenTabPanel(tab.alias.clone(), index))),
                 picked == Some(index),
             )
         })

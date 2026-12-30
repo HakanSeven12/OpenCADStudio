@@ -44,10 +44,10 @@ impl CadCommand for GeomConstraintCommand {
     }
 
     fn prompt(&self) -> String {
-        format!(
+        crate::tf!(
             "GEOMCONSTRAINT  Enter constraint type [Horizontal/Vertical/Perpendicular/Parallel/Tangent/Smooth/Coincident/Concentric/Collinear/Symmetric/Equal/Fix] <{}>:",
             self.default
-        )
+        ).into_owned()
     }
 
     fn options(&self) -> Vec<CmdOption> {

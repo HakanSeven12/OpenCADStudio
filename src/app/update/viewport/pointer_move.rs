@@ -1715,6 +1715,7 @@ impl OpenCADStudio {
         // quad already open closes once the cursor drifts or leaves the
         // entity. `rest_ms = 0`: the cursor only just moved.
         self.quad_hover_step(i, p, 0);
+        self.rollover_move(i);
 
         // Throttle: while a plain point pick is active and the cursor is still
         // settling, defer the full snap pass to SnapDwellTick. Keep discrete
@@ -2965,6 +2966,12 @@ impl OpenCADStudio {
                             }
                         }
                         p.extend(halo);
+                    }
+                    let as_dimension = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                        command.hover_entity().is_some_and(|c| c.hover_shows_dimension())
+                    });
+                    if as_dimension {
+                        p.extend(self.dimension_preview_wires(i, hover_point).unwrap_or_default());
                     }
                 }
                 p

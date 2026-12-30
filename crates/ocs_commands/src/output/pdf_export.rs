@@ -6453,6 +6453,7 @@ mod tests {
                             bold: false,
                             font: "txt".into(),
                             adv_width: 10.0 * text.chars().count().max(1) as f32,
+                            ..Default::default()
                         }],
                         ..Default::default()
                     }
@@ -6627,6 +6628,7 @@ mod tests {
             // Laid advance exactly equals natural at cap height, so k = 1:
             // adv = height * Σw / (upem * cap) = 10*1220/(1000*0.7).
             adv_width: 10.0 * 1220.0 / (1000.0 * 0.7),
+            ..Default::default()
         };
         assert!((sub.width_factor(&run) - 1.0).abs() < 1e-4);
         let mut wide = run.clone();
@@ -7355,6 +7357,7 @@ mod tests {
                     bold: false,
                     font: "Helvetica".to_string(),
                     adv_width: 10.0,
+                    ..Default::default()
                 }],
                 ..Default::default()
             }

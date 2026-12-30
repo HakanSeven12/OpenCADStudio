@@ -300,9 +300,13 @@ impl OpenCADStudio {
                     RibbonMenuMsg::MyToolsControl(kind) => {
                         Some(Message::Ribbon(RibbonMsg::MyToolsControl(*kind)))
                     }
-                    RibbonMenuMsg::Customize => Some(Message::Ribbon(RibbonMsg::CustomizeOpen)),
+                    RibbonMenuMsg::Customize(None) => Some(Message::Ribbon(RibbonMsg::CustomizeOpen)),
                     _ => None,
                 };
+                if let RibbonMenuMsg::Customize(Some(tab)) = msg {
+                    self.ribbon.close_menu();
+                    return self.customize_ribbon_tab(tab);
+                }
                 let reset = matches!(msg, RibbonMenuMsg::Reset);
                 if self.ribbon.on_menu(msg) {
                     self.save_config();
@@ -740,6 +744,7 @@ impl OpenCADStudio {
             // (docs/quad-menu.md); the glue lives next to the context-menu
             // router it mirrors.
             Message::Quad(quad) => self.on_quad_msg(quad),
+            Message::Rollover(msg) => self.on_rollover(msg),
             Message::QuadOption(option) => self.on_quad_option(option),
 
             Message::QSelect(msg) => self.update_quick_select(msg),

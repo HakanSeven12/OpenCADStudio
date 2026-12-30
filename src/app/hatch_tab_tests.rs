@@ -277,6 +277,13 @@ fn a_selected_hatch_shows_the_tab_and_a_change_edits_it() {
     assert!(app.running_hatch_settings().is_some() && shown(&app));
     tool(&mut app, "OK");
     assert_eq!(hatches(&app)[0].pattern.name, "ANSI37");
+    // What was typed for a cancelled edit does not stay in the boxes (#6370).
+    app.tabs[i].scene.select_entity(made.common.handle, true);
+    let _ = app.update(super::Message::HatchPanel(M::Scale("7".into())));
+    assert!(app.hatch_ui.hatch_drafts.scale.is_some());
+    let _ = app.feed_command(crate::command::StepInput::Escape);
+    app.sync_hatch_ribbon(false);
+    assert!(app.hatch_ui.hatch_drafts.scale.is_none());
 }
 
 /// The options of the grip in the middle of a hatch follow the cursor, as

@@ -45,10 +45,10 @@ impl CadCommand for PointCloudStylizeCommand {
 
     fn prompt(&self) -> String {
         let last = LAST.with(|value| *value).lock().map(|v| *v).unwrap_or(0);
-        format!(
+        crate::tf!(
             "Enter a stylization option [RGB/Object color/Intensity/Elevation/Normal/Classification] <{}>:",
             OPTIONS[last].0
-        )
+        ).into_owned()
     }
 
     fn options(&self) -> Vec<CmdOption> {

@@ -1520,7 +1520,14 @@ impl PluginPanelState {
                             .center_y(Fill)
                             .width(Fill),
                     )
-                    .style(kit::text_button_style(is_selected))
+                    // The picked row shows as such while its list is off, too.
+                    .style(move |theme, status| {
+                        let mut style = kit::text_button_style(is_selected)(theme, status);
+                        if is_selected && matches!(status, button::Status::Disabled) {
+                            style.background = Some(crate::ui::style::chrome::accent(theme).into());
+                        }
+                        style
+                    })
                     .height(Length::Fixed(km::ROW_H))
                     .padding([0.0, km::CELL_PAD_X])
                     .width(Fill);

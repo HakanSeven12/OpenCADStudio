@@ -863,6 +863,15 @@ pub(crate) fn window_event_with_context(
             if let Some(keytip) = crate::ui::ribbon::keytip_key_pressed(&key, modifiers, repeat) {
                 return keytip;
             }
+            // The focused field has taken the letter; the text editor on the
+            // drawing also wants to know its key (#6368).
+            if status == Status::Captured {
+                if let Some((letter, key)) =
+                    crate::app::text_inline::arabic_key(text.as_deref(), &physical_key, modifiers.shift())
+                {
+                    return Some(Message::TextInline(crate::ui::messages::TextInlineMsg::TypedKey(letter, key)));
+                }
+            }
             #[cfg(target_arch = "wasm32")]
             let accel = modifiers.command();
             // AltGr reaches Windows apps as Ctrl+Alt, and a macOS
@@ -1012,6 +1021,11 @@ pub(crate) fn window_event_with_context(
             }
             if status == Status::Ignored || crate::app::shortcuts::is_global_key(&shortcut) {
                 return Some(Message::Shortcut(ShortcutMsg::Pressed(shortcut)));
+            }
+            // Only in the main window: there one field at a time has the focus,
+            // while a field of another window leaves the command line its own.
+            if is_main && crate::app::shortcuts::is_text_chord(&shortcut) {
+                return Some(Message::CommandLine(CommandLineMsg::ChordProbe(shortcut)));
             }
             // A text field captured the key. SPACE rebound away from
             // COMMANDSPACE still fires from the command line, but
@@ -3070,7 +3084,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 .as_ref()
                 .map(|c| match (&self.point_ui.point_name, c.point_field()) {
                     (crate::app::civil::PointName::Asking, Some(_)) => crate::t!("Enter a point name:").into_owned(),
-                    _ => c.prompt(),
+                    _ => crate::t!(c.prompt()).into_owned(),
                 })
                 .unwrap_or_default();
             // Dynamic input shows only the current prompt, not preceding
@@ -3125,7 +3139,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let box_step = self.box_corner_step();
             let prompt = match &tab.active_cmd {
                 _ if box_step.is_some() => box_step.as_ref().map(|(text, _)| text.clone()).unwrap_or_default(),
-                Some(command) => command.prompt(),
+                Some(command) => crate::t!(command.prompt()).into_owned(),
                 None if self.pending.pending_setvar.is_some() => {
                     self.command_line.history.last().map(|entry| entry.text.clone()).unwrap_or_default()
                 }
@@ -3849,12 +3863,13 @@ bg={bg_ms:.1}ms n={view_count}"
             // Floating (QPLOCATION 1): where it was last dragged.
             // It steps aside once a command runs or something is typed (#2458).
             if i == self.active_tab
-                && self.quick_properties_shown(i)
                 && !tab.is_start
                 && tab.active_cmd.is_none()
                 && self.command_line.input.is_empty()
             {
-                if let Some(panel) = tab.properties.quick_view() {
+                tab.seed_by_layer_color();
+                let shown = self.quick_box(i);
+                if let Some(panel) = shown.and_then(|shown| tab.properties.box_view(&shown)) {
                     viewport_stack = viewport_stack.push(if self.prefs.quick_properties_float {
                         overlay::position_canvas_overlay_clamped(
                             self.quick_properties_pos,
@@ -3863,12 +3878,22 @@ bg={bg_ms:.1}ms n={view_count}"
                             panel,
                         )
                     } else {
-                        position_canvas_overlay_near_cursor(
+                        overlay::position_box_near_cursor(
                             self.quick_properties_anchor,
                             command_line_inset,
+                            f32::from(self.prefs.quick_properties_distance),
+                            overlay::Side {
+                                left: matches!(self.prefs.quick_properties_quadrant, 1 | 2),
+                                above: matches!(self.prefs.quick_properties_quadrant, 0 | 1),
+                            },
+                            None,
+                            Some(self.quick_properties_seen.clone()),
                             panel,
                         )
                     });
+                }
+                if let Some(tip) = self.rollover_view(i, command_line_inset) {
+                    viewport_stack = viewport_stack.push(tip);
                 }
             }
 
@@ -4904,6 +4929,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             isolation_active: tab.scene.has_hidden_objects(),
                             transparency_display: tab.scene.display_settings.transparency_display,
                             quick_properties: self.prefs.quick_properties,
+                            rollover_tips: self.prefs.rollover_tips,
                             selection_filter_active: tab.scene.session.selection_filter_active(),
                             selection_cycling: self.selection_ui.selection_cycling > 0,
                             toolbars_locked: self.prefs.lockui > 0,
@@ -5681,6 +5707,11 @@ impl OpenCADStudio {
             || self.palettes.graphic_attributes.hatch_editor.is_some()
         {
             event::listen_with(hatch_pattern_key_event)
+        } else if self.rollover_picks_pattern() {
+            event::listen_with(|event, status, window| match hatch_pattern_key_event(event, status, window)? {
+                Message::Prop(msg) => Some(Message::Rollover(crate::ui::properties::RolloverMsg::Row(msg))),
+                other => Some(other),
+            })
         } else {
             Subscription::none()
         };

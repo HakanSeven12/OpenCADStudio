@@ -10,6 +10,7 @@ use crate::ui::cui::partial_move::What;
 use crate::ui::cui::{partial, ControlKind, CuiFile, Image, Toolbar, ToolbarItem};
 use crate::ui::message::Message;
 use crate::ui::window::cui_editor::mouse::MouseEdit;
+use crate::ui::window::cui_editor::pick;
 use crate::ui::window::cui_editor::tree::menu_key;
 use crate::ui::window::cui_editor::workspaces::WsEdit;
 use crate::ui::window::cui_editor::{
@@ -54,6 +55,7 @@ fn dialog_edit(state: &mut crate::ui::window::cui_editor::State, msg: Msg) {
             }
             state.dialog = dialog;
             state.dialog_search.clear();
+            state.dialog_scroll = 0.0;
             state.dialog_at = iced::Vector::ZERO;
             state.dialog_grab = None;
         }
@@ -72,6 +74,12 @@ fn dialog_edit(state: &mut crate::ui::window::cui_editor::State, msg: Msg) {
         Msg::DialogTitle(text) => {
             if let Some(Dialog::Title(_, title)) = state.dialog.as_mut() {
                 *title = text;
+            }
+        }
+        Msg::DialogScroll(offset) => state.dialog_scroll = offset,
+        Msg::DialogPicked(id) => {
+            if let Some(Dialog::Pick(_, picked)) = state.dialog.as_mut() {
+                *picked = Some(id);
             }
         }
         Msg::DialogCreate(on) => {
@@ -614,7 +622,10 @@ impl OpenCADStudio {
                 )
             })
         };
+        // What the right column lists.
+        let listed = |app: &Self| app.cui_editor.as_ref().map(|state| pick::column_of(state));
         let before = shown(self);
+        let before_list = listed(self);
         let before_pick = picked(self);
         let mut task = self.update_cui_editor_msg(msg);
         let pressed = self.cui_editor.as_ref().is_none_or(|s| s.row_pressed);
@@ -629,16 +640,40 @@ impl OpenCADStudio {
                         || now.1 .1.is_some()
                         || now.1 .2.is_some()
                         || now.2 .0.is_some());
-                let state = self.cui_editor.as_mut().filter(|_| made);
-                if let Some(state) = state.filter(|s| s.tools_pick == before.2 .1) {
-                    state.tools_pick = None;
+                if let Some(state) = self.cui_editor.as_mut().filter(|_| made) {
+                    state.command_pick = None;
+                    if state.tools_pick == before.2 .1 {
+                        state.tools_pick = None;
+                    }
                 }
             }
         }
+        let moved = picked(self) != before_pick;
+        if moved {
+            self.cui_pick_moved();
+        }
         self.with_cui_draft(Self::show_cui_long_text);
+        if !matches!(listed(self), None | Some(pick::Column::Hint)) && listed(self) != before_list {
+            // Another list there: from its top, then to what is lit.
+            if let Some(state) = self.cui_editor.as_mut() {
+                state.item_search.clear();
+            }
+            let top = self.command_list_to_top();
+            let lit = if listed(self) == Some(pick::Column::Commands) {
+                self.with_cui_draft(Self::reveal_tool)
+            } else {
+                self.with_cui_draft(Self::reveal_item)
+            };
+            task = Task::batch([task, top.chain(lit)]);
+        } else if moved {
+            // The same list: to what the row picked now stands for.
+            task = Task::batch([task, self.with_cui_draft(Self::reveal_item)]);
+        }
         if !pressed && picked(self) != before_pick {
-            // What was just made or moved: in view.
-            task = Task::batch([task, self.with_cui_draft(Self::show_picked_row)]);
+            // What was just made or moved: in view, its command lit.
+            let row = self.with_cui_draft(Self::show_picked_row);
+            let command = self.with_cui_draft(Self::reveal_tool);
+            task = Task::batch([task, row, command]);
         }
         if shown(self) == before {
             return task;
@@ -945,6 +980,10 @@ impl OpenCADStudio {
 
     /// A message that edits the window's working copy (swapped in).
     fn update_cui_draft(&mut self, msg: Msg) -> Task<Message> {
+        if matches!(msg, Msg::Duplicate) {
+            self.cui_duplicate();
+            return Task::none();
+        }
         let msg = match self.update_cui_tools(msg) {
             Ok(task) => return task,
             Err(msg) => msg,
@@ -1030,7 +1069,7 @@ impl OpenCADStudio {
 
     /// Add `draft` after the picked row, as a tool with its title, help and
     /// image.
-    fn add_tool_draft(&mut self, draft: ToolDraft) -> Task<Message> {
+    pub(super) fn add_tool_draft(&mut self, draft: ToolDraft) -> Task<Message> {
         // On the Workspaces page: an On Switch tool.
         if let Some(state) = self
             .cui_editor
@@ -1073,7 +1112,7 @@ impl OpenCADStudio {
     /// A tool dragged from the Command List, let go over `target`: it
     /// goes after that item (into a submenu, at a toolbar's end), with its
     /// title, help and image.
-    fn drop_tool(&mut self, tool: ToolDraft, target: TreeTarget) -> Task<Message> {
+    pub(super) fn drop_tool(&mut self, tool: ToolDraft, target: TreeTarget) -> Task<Message> {
         let Some(state) = self.cui_editor.as_mut() else {
             return Task::none();
         };
@@ -1111,7 +1150,7 @@ impl OpenCADStudio {
     /// A control dragged from the Command List, let go over `target`:
     /// it goes after that item of a toolbar or the Quick Access Toolbar,
     /// or into the ribbon panel part.
-    fn drop_control(&mut self, kind: ControlKind, target: TreeTarget) {
+    pub(super) fn drop_control(&mut self, kind: ControlKind, target: TreeTarget) {
         match target {
             TreeTarget::Toolbar(_) | TreeTarget::ToolbarItem(..) => {
                 let (alias, item) = match target {
@@ -1145,7 +1184,7 @@ impl OpenCADStudio {
 
     /// A tree row dragged onto another of its kind takes its place (see
     /// `edit::move_item_to` and its siblings), and stays picked.
-    fn move_row(&mut self, from: TreeTarget, to: TreeTarget) {
+    pub(super) fn move_row(&mut self, from: TreeTarget, to: TreeTarget) {
         if from == to {
             return;
         }
@@ -1233,11 +1272,11 @@ impl OpenCADStudio {
                 state.menu_below = true;
             }
             Msg::PartialMenu => state.partial_menu = true,
-            Msg::TreeMenu(target) => self.cui_tree_menu(target),
+            Msg::TreeMenu(target) => return Ok(self.cui_tree_menu(target)),
             Msg::MoreMenu(target, to_corner) => {
                 state.menu_at = state.menu_at.map(|at| at + to_corner);
                 state.menu_below = true;
-                self.cui_tree_menu(target);
+                return Ok(self.cui_tree_menu(target));
             }
             Msg::FoldTree(key) => {
                 toggle(&mut state.folded, key);
@@ -1276,6 +1315,8 @@ impl OpenCADStudio {
             | Msg::DialogTitle(_)
             | Msg::DialogCreate(_)
             | Msg::DialogPick(..)
+            | Msg::DialogPicked(_)
+            | Msg::DialogScroll(_)
             | Msg::DialogField(..) => {
                 let opened = matches!(msg, Msg::Dialog(Some(Dialog::Picture(_))));
                 dialog_edit(state, msg);
@@ -1306,26 +1347,6 @@ impl OpenCADStudio {
                 state.drag = None;
                 state.drag_at = None;
             }
-            Msg::AddTool(tool) => {
-                state.drag = None;
-                state.drag_at = None;
-                return Ok(self.add_tool_draft(tool));
-            }
-            Msg::DropOn(target) => {
-                state.drag_at = None;
-                return Ok(match state.drag.take() {
-                    Some(Drag::Tool(tool)) => self.drop_tool(tool, target),
-                    Some(Drag::Control(kind)) => {
-                        self.drop_control(kind, target);
-                        Task::none()
-                    }
-                    Some(Drag::Row(from)) => {
-                        self.move_row(from, target);
-                        Task::none()
-                    }
-                    None => Task::none(),
-                });
-            }
             Msg::NewPartial => {
                 state.list = None;
                 state.tree_menu = None;
@@ -1343,15 +1364,16 @@ impl OpenCADStudio {
                     ));
                 }
             }
-            other => return Err(other),
+            other => return self.update_cui_list(other),
         }
         Ok(Task::none())
     }
 
     /// A right-click on a tree row: the row is picked and its menu opens.
-    fn cui_tree_menu(&mut self, target: TreeTarget) {
+    /// Its command shows in the Command List, as with a click on the row.
+    fn cui_tree_menu(&mut self, target: TreeTarget) -> Task<Message> {
         let Some(state) = self.cui_editor.as_mut() else {
-            return;
+            return Task::none();
         };
         let select = match &target {
             TreeTarget::Group | TreeTarget::Partial(_) | TreeTarget::RibbonNode(..) => None,
@@ -1364,11 +1386,20 @@ impl OpenCADStudio {
                 state.node = Node::Workspaces;
                 None
             }
-            TreeTarget::WsEntry(_) | TreeTarget::WsNode(..) | TreeTarget::WsItem(..) => {
-                Some(Msg::Ws(WsEdit::Select(target.clone())))
-            }
+            TreeTarget::WsEntry(_)
+            | TreeTarget::WsNode(..)
+            | TreeTarget::WsSide(..)
+            | TreeTarget::WsItem(..) => Some(Msg::Ws(WsEdit::Select(target.clone()))),
             TreeTarget::DoubleClick(_) | TreeTarget::MouseButton(..) => {
                 Some(Msg::Mouse(MouseEdit::Select(target.clone())))
+            }
+            TreeTarget::PluginTool(_) => None,
+            TreeTarget::Listed(of, id) => {
+                if *of != crate::ui::window::cui_editor::pick::Of::Controls {
+                    state.item_pick = Some(id.clone());
+                }
+                state.tools_pick = None;
+                None
             }
             // The Command List's rows: picked there, not dragged.
             TreeTarget::FileGroup(_) | TreeTarget::Toolbox(_) => {
@@ -1389,9 +1420,13 @@ impl OpenCADStudio {
         state.list = None;
         state.tree_menu = Some(target);
         state.partial_menu = false;
-        if let Some(select) = select {
-            let _ = self.update_cui_node(select);
-        }
+        let Some(select) = select else {
+            return Task::none();
+        };
+        state.command_pick = None;
+        state.tools_pick = None;
+        let _ = self.update_cui_node(select);
+        self.reveal_tool()
     }
 
     /// Open `target` on its page, picked and scrolled into view (a
@@ -1504,6 +1539,11 @@ impl OpenCADStudio {
                 self.ws_add_workspace(&title, at);
                 return Task::none();
             }
+            TitleFor::InWorkspace {
+                workspace,
+                which,
+                at,
+            } => return self.ws_new_item(&title, &workspace, which, at),
             TitleFor::Toolbox(group) => {
                 self.cui_add_toolbox(group, &title);
                 return Task::none();
@@ -1627,12 +1667,8 @@ impl OpenCADStudio {
                 return self.update_cui_editor(Msg::DeleteAnswer(true));
             }
             Dialog::Notice(..) => {}
-            Dialog::PickTab(name, at, Some(id)) => self.ws_pick_tab_ok(&name, at, &id),
-            Dialog::PickTab(name, at, None) => state.dialog = Some(Dialog::PickTab(name, at, None)),
-            Dialog::PickPanel(tab, at, Some(alias)) => self.ribbon_pick_panel_ok(tab, at, &alias),
-            Dialog::PickPanel(tab, at, None) => {
-                state.dialog = Some(Dialog::PickPanel(tab, at, None))
-            }
+            Dialog::Pick(into, Some(id)) => return self.cui_put(into, &id),
+            Dialog::Pick(into, None) => state.dialog = Some(Dialog::Pick(into, None)),
             Dialog::Import(import) => {
                 if import.ticked.is_empty() {
                     state.dialog = Some(Dialog::Import(import));
@@ -1661,7 +1697,7 @@ impl OpenCADStudio {
     }
 
     /// A message for the picked node.
-    fn update_cui_node(&mut self, msg: Msg) -> Task<Message> {
+    pub(super) fn update_cui_node(&mut self, msg: Msg) -> Task<Message> {
         let Some(node) = self.cui_editor.as_ref().map(|s| s.node) else {
             return Task::none();
         };
@@ -1705,6 +1741,10 @@ impl OpenCADStudio {
                 Err(msg) => msg,
             },
             Node::MouseButtons | Node::DoubleClick => match self.update_cui_mouse(msg) {
+                Ok(task) => return task,
+                Err(msg) => msg,
+            },
+            Node::ObjectProps => match self.update_cui_object_props(msg) {
                 Ok(task) => return task,
                 Err(msg) => msg,
             },
@@ -1763,16 +1803,14 @@ impl OpenCADStudio {
                     state.command_draft.clear();
                 }
             }
-            Msg::AppendFlyout => {
+            Msg::AppendFlyout(target) => {
                 let (Some(alias), _) = self.cui_pick() else {
                     return Ok(Task::none());
                 };
-                // It opens the Zoom flyout's toolbar until another is picked.
-                let target = "TB_FlyZoom";
-                let flyout = edit::new_flyout(self.cui.resolved(), &alias, target);
+                let flyout = edit::new_flyout(self.cui.resolved(), &alias, &target);
                 self.append_item(flyout);
             }
-            Msg::AppendControl => self.append_item(edit::new_control(ControlKind::Layer)),
+            Msg::AppendControl(kind) => self.append_item(edit::new_control(kind)),
             Msg::AppendSeparator => self.append_item(ToolbarItem::Separator),
             Msg::Delete => {
                 let (Some(alias), picked) = self.cui_pick() else {
@@ -2239,7 +2277,7 @@ impl OpenCADStudio {
                     insert(self, tool);
                 }
             }
-            Msg::AppendControl => insert(self, edit::new_control(ControlKind::Layer)),
+            Msg::AppendControl(kind) => insert(self, edit::new_control(kind)),
             Msg::AppendSeparator => insert(self, ToolbarItem::Separator),
             Msg::Delete => {
                 if let Some(index) = picked {
@@ -2581,9 +2619,12 @@ mod tests {
         assert!(app.toolbar_layout().is_shown("TB_MyToolbar"));
         assert!(!app.cui_editor.as_ref().unwrap().folded.contains(&fold));
         add_command(&mut app, "LINE");
-        editor(&mut app, Msg::AppendFlyout);
+        editor(&mut app, Msg::AppendFlyout("TB_FlyZoom".into()));
         editor(&mut app, Msg::AppendSeparator);
-        editor(&mut app, Msg::AppendControl);
+        editor(
+            &mut app,
+            Msg::AppendControl(crate::ui::cui::ControlKind::Layer),
+        );
         let toolbar = app.cui.resolved().toolbar("TB_MyToolbar").cloned().unwrap();
         assert!(
             matches!(&toolbar.items[0], ToolbarItem::Tool(t) if crate::ui::cui::command::same_macro(&t.command, "LINE"))
@@ -2636,8 +2677,11 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.open_customize(Some("TB_Draw".into()));
         add_toolbar(&mut app, "Mine");
-        editor(&mut app, Msg::AppendControl);
-        editor(&mut app, Msg::AppendFlyout);
+        editor(
+            &mut app,
+            Msg::AppendControl(crate::ui::cui::ControlKind::Layer),
+        );
+        editor(&mut app, Msg::AppendFlyout("TB_FlyZoom".into()));
         editor(&mut app, Msg::SelectItem("TB_Mine".into(), 0));
         editor(&mut app, Msg::AppendSeparator);
         let items =
@@ -3045,7 +3089,8 @@ mod tests {
             &mut app,
             ws(WsEdit::Add("Classic".into(), WsList::Toolbars, Some(0))),
         );
-        editor(&mut app, ws(WsEdit::RefId(alias.clone())));
+        editor(&mut app, Msg::DialogPicked(alias.clone()));
+        editor(&mut app, Msg::DialogOk);
         editor(&mut app, Msg::Apply);
         assert!(app.toolbar_layout().is_shown(&alias));
         let _ = crate::ui::cui::store::save_user(&Default::default());

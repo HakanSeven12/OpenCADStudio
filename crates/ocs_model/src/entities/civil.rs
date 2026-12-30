@@ -925,12 +925,33 @@ fn baseline_runs(data: &ToolsetEntity, document: &document::Document) -> Option<
     Some(corridor_read(data).0?.baselines.iter().map(run).collect())
 }
 
-/// Where a point of a built station is. Offsets are positive to the right
-/// of the alignment.
-fn on_baseline((start, run, profile): &BaselineRun, at: &c3d::CorridorPoint) -> Option<[f64; 3]> {
-    let (p, d) = point_at(run, at.station - start)?;
-    let base = elevation_at(profile, at.station).unwrap_or(0.0);
-    Some([p.x + d.y * at.offset, p.y - d.x * at.offset, base + at.elevation])
+/// Where the points of built stations are on a baseline. The points of one
+/// station follow each other, so its place is looked for once.
+struct OnBaseline<'a> {
+    run: &'a BaselineRun,
+    /// The station asked for last, its point, direction and elevation.
+    last: Option<(f64, Option<(Vector2, Vector2, f64)>)>,
+}
+
+impl<'a> OnBaseline<'a> {
+    fn new(run: &'a BaselineRun) -> Self {
+        Self { run, last: None }
+    }
+
+    /// Offsets are positive to the right of the alignment.
+    fn place(&mut self, at: &c3d::CorridorPoint) -> Option<[f64; 3]> {
+        let (start, run, profile) = self.run;
+        let found = match self.last {
+            Some((station, found)) if station == at.station => found,
+            _ => {
+                let found = point_at(run, at.station - start).map(|(p, d)| (p, d, elevation_at(profile, at.station).unwrap_or(0.0)));
+                self.last = Some((at.station, found));
+                found
+            }
+        };
+        let (p, d, base) = found?;
+        Some([p.x + d.y * at.offset, p.y - d.x * at.offset, base + at.elevation])
+    }
 }
 
 /// The links of the corridor's applied subassemblies at each built station,
@@ -946,9 +967,10 @@ fn corridor_links(data: &ToolsetEntity, handles: &[u64], document: &document::Do
         let mut out = Vec::new();
         for section in data.corridor_sections() {
             let Some(Some(run)) = runs.get(section.baseline) else { continue };
+            let mut baseline = OnBaseline::new(run);
             for applied in section.subassemblies {
                 for link in applied.links {
-                    let points: Option<Vec<[f64; 3]>> = link.points.iter().map(|&i| on_baseline(run, applied.points.get(i)?)).collect();
+                    let points: Option<Vec<[f64; 3]>> = link.points.iter().map(|&i| baseline.place(applied.points.get(i)?)).collect();
                     if let Some(points) = points.filter(|p| p.len() >= 2) {
                         out.push((link.codes, points));
                     }
@@ -2409,7 +2431,8 @@ fn surface_name_of(document: &document::Document, h: u64) -> String {
 }
 
 fn shown_stations(alignment: Option<&ToolsetEntity>) -> impl Fn(f64) -> f64 {
-    let equations = alignment.map(|a| a.alignment_station_equations()).unwrap_or_default();
+    // Reading them solves the whole alignment, and every label asks.
+    let equations = alignment.map(|a| cached(a, 0xC0Eu64 << 48, |a| Some(a.alignment_station_equations()))).unwrap_or_default();
     move |raw| display_station(&equations, raw)
 }
 

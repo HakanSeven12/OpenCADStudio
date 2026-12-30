@@ -809,6 +809,77 @@ impl Scene {
             .collect()
     }
 
+    /// What part `key` of `handle` is and measures.
+    pub fn measure_part(&self, handle: Handle, key: u32) -> SubMeasure {
+        let mut out = SubMeasure::default();
+        let entity = self.session.document.get_entity(handle);
+        if let (Some(entity), Some(object)) = (entity, self.parts(handle)) {
+            self.measure_key(handle, entity, &object, key, &mut out);
+        }
+        out
+    }
+
+    /// Add part `key` of `object` to `out`.
+    fn measure_key(
+        &self,
+        handle: Handle,
+        entity: &EntityType,
+        object: &Parts,
+        key: u32,
+        out: &mut SubMeasure,
+    ) {
+        if key & SUB_PART_VERTEX != 0 {
+            out.vertices += 1;
+            out.vertex = object.vertex(key);
+            return;
+        }
+        if let Parts::Path(path) = object {
+            out.segments += 1;
+            out.length += path.segment_length(key as usize);
+            let points = path.segment(key as usize);
+            out.ends = points.first().zip(points.last()).map(|(a, b)| (DVec3::from_array(*a), DVec3::from_array(*b)));
+            return;
+        }
+        let index = key & !SUB_PART_EDGE;
+        let body = self.models.solid_models.get(&handle);
+        if key & SUB_PART_EDGE != 0 {
+            out.edges += 1;
+            let chords = |count| {
+                let points = match (entity, body) {
+                    (EntityType::Mesh(mesh), _) => object.mesh_vertices(key)
+                        .into_iter()
+                        .filter_map(|v| mesh_vertex(mesh, v).map(|p| p.to_array()))
+                        .collect(),
+                    (_, Some(body)) => ocs_solid::model::edge_points(body, index, count).unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                (ocs_geom::space::polygon::chain_length(&points), points)
+            };
+            let (coarse, points) = chords(256);
+            // The error of a chain of chords falls with the square of
+            // their number: twice as many tell what is left of it.
+            out.length += (4.0 * chords(512).0 - coarse) / 3.0;
+            out.ends = points.first().zip(points.last()).map(|(a, b)| (DVec3::from_array(*a), DVec3::from_array(*b)));
+        } else {
+            out.faces += 1;
+            out.area += match (entity, body) {
+                (EntityType::Mesh(mesh), _) => {
+                    let corners: Vec<DVec3> =
+                        object.mesh_vertices(key).into_iter().filter_map(|v| mesh_vertex(mesh, v)).collect();
+                    (2..corners.len())
+                        .map(|k| (corners[k - 1] - corners[0]).cross(corners[k] - corners[0]))
+                        .sum::<DVec3>()
+                        .length()
+                        * 0.5
+                }
+                (_, Some(body)) => ocs_solid::model::face_sheet(body, &[index])
+                    .and_then(|sheet| ocs_solid::model::mass_properties(&sheet).ok())
+                    .map_or(0.0, |found| found.area),
+                _ => 0.0,
+            };
+        }
+    }
+
     /// What the picked parts of `handles` are and measure.
     pub fn sub_measure(&self, handles: &[Handle]) -> SubMeasure {
         let set = &self.session.selection_set;
@@ -827,56 +898,7 @@ impl Scene {
                 continue;
             };
             for key in keys {
-                if key & SUB_PART_VERTEX != 0 {
-                    out.vertices += 1;
-                    out.vertex = object.vertex(key);
-                    continue;
-                }
-                if let Parts::Path(path) = &object {
-                    out.segments += 1;
-                    out.length += path.segment_length(key as usize);
-                    let points = path.segment(key as usize);
-                    out.ends = points.first().zip(points.last()).map(|(a, b)| (DVec3::from_array(*a), DVec3::from_array(*b)));
-                    continue;
-                }
-                let index = key & !SUB_PART_EDGE;
-                let body = self.models.solid_models.get(&handle);
-                if key & SUB_PART_EDGE != 0 {
-                    out.edges += 1;
-                    let chords = |count| {
-                        let points = match (entity, body) {
-                            (EntityType::Mesh(mesh), _) => object.mesh_vertices(key)
-                                .into_iter()
-                                .filter_map(|v| mesh_vertex(mesh, v).map(|p| p.to_array()))
-                                .collect(),
-                            (_, Some(body)) => ocs_solid::model::edge_points(body, index, count).unwrap_or_default(),
-                            _ => Vec::new(),
-                        };
-                        (ocs_geom::space::polygon::chain_length(&points), points)
-                    };
-                    let (coarse, points) = chords(256);
-                    // The error of a chain of chords falls with the square of
-                    // their number: twice as many tell what is left of it.
-                    out.length += (4.0 * chords(512).0 - coarse) / 3.0;
-                    out.ends = points.first().zip(points.last()).map(|(a, b)| (DVec3::from_array(*a), DVec3::from_array(*b)));
-                } else {
-                    out.faces += 1;
-                    out.area += match (entity, body) {
-                        (EntityType::Mesh(mesh), _) => {
-                            let corners: Vec<DVec3> =
-                                object.mesh_vertices(key).into_iter().filter_map(|v| mesh_vertex(mesh, v)).collect();
-                            (2..corners.len())
-                                .map(|k| (corners[k - 1] - corners[0]).cross(corners[k] - corners[0]))
-                                .sum::<DVec3>()
-                                .length()
-                                * 0.5
-                        }
-                        (_, Some(body)) => ocs_solid::model::face_sheet(body, &[index])
-                            .and_then(|sheet| ocs_solid::model::mass_properties(&sheet).ok())
-                            .map_or(0.0, |found| found.area),
-                        _ => 0.0,
-                    };
-                }
+                self.measure_key(handle, entity, &object, key, &mut out);
             }
         }
         if out.vertices != 1 || out.segments + out.edges + out.faces > 0 {

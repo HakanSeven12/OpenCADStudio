@@ -197,14 +197,14 @@ impl CadCommand for FitTransformCommand {
         match self.step {
             Step::Gathering => "TRANSFORM  Select objects:".into(),
             Step::Source if self.sources.len() < 2 => {
-                format!("TRANSFORM  Specify source point {}:", self.sources.len() + 1)
+                crate::tf!("TRANSFORM  Specify source point {}:", self.sources.len() + 1).into_owned()
             }
-            Step::Source => format!(
+            Step::Source => crate::tf!(
                 "TRANSFORM  Specify source point {} or <done>:",
                 self.sources.len() + 1
-            ),
+            ).into_owned(),
             Step::Destination => {
-                format!("TRANSFORM  Specify destination point {}:", self.sources.len())
+                crate::tf!("TRANSFORM  Specify destination point {}:", self.sources.len()).into_owned()
             }
             Step::Kind => "TRANSFORM  Transformation [Helmert / Affine] <Helmert>:".into(),
             Step::Apply if self.affine => format!(

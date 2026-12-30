@@ -171,6 +171,13 @@ pub(super) fn is_global_key(key: &str) -> bool {
             && !matches!(key.rsplit('+').next(), Some("A" | "C" | "V" | "X")))
 }
 
+/// The chords a text field takes for its own text. The empty command line has
+/// none, so there they are the drawing's (#6372). Ctrl+V is not one: the
+/// field leaves it to the paste shortcut, which looks at the focus itself.
+pub(super) fn is_text_chord(key: &str) -> bool {
+    key.starts_with(ACCEL) && matches!(key.rsplit('+').next(), Some("A" | "C" | "X"))
+}
+
 pub(super) fn is_named_key(key: &str) -> bool {
     matches!(
         key,
@@ -341,7 +348,69 @@ fn cui_key_bindings(file: &crate::ui::cui::CuiFile) -> FxHashMap<String, String>
     out
 }
 
+/// Default keys of the settings that the shipped customization file took over
+/// after the others. Settings from before that keep them, or know them as
+/// taken out.
+const KEYS_MOVED_LATER: [&str; 2] = ["CTRL+H", "CTRL+SHIFT+P"];
+
+/// The default keys the shipped customization file gives the same command:
+/// the settings do not keep these.
+pub(in crate::app) fn defaults_in_cui() -> FxHashMap<String, String> {
+    let shipped = cui_key_bindings(crate::ui::cui::main_cui());
+    default_bindings()
+        .into_iter()
+        .filter(|(key, action)| shipped.get(key) == Some(action))
+        .collect()
+}
+
+/// The default keys the user took out of the `saved` settings, which the
+/// customization file must not bring back.
+pub(in crate::app) fn keys_taken_out(
+    saved: &crate::app::config::ShortcutConfig,
+) -> FxHashSet<String> {
+    let missing = saved
+        .known_defaults
+        .iter()
+        .filter(|key| !saved.bindings.contains_key(*key));
+    let later = |key: &str| KEYS_MOVED_LATER.contains(&key);
+    if saved.keys_in_cui {
+        return missing.filter(|key| later(key)).cloned().collect();
+    }
+    // An earlier version saved settings whose keys were in the customization
+    // file: it took them all for taken out. Nobody takes out every one.
+    let mut in_cui = defaults_in_cui();
+    in_cui.retain(|key, _| !later(key));
+    let lost = !in_cui
+        .iter()
+        .any(|(key, action)| saved.bindings.get(key) == Some(action));
+    missing
+        .filter(|key| !lost || !in_cui.contains_key(*key))
+        .cloned()
+        .collect()
+}
+
 impl OpenCADStudio {
+    /// The default keys the settings were offered, without those the
+    /// customization file has now: an earlier version, which does not read
+    /// that file, then offers these again instead of taking them for taken
+    /// out.
+    pub(in crate::app) fn known_default_keys(&self) -> std::collections::BTreeSet<String> {
+        let editor = &self.shortcut_editor;
+        // Only the keys loading leaves to that file (see `apply_config`):
+        // one a loaded file gives another command is known as taken out.
+        let shipped = defaults_in_cui();
+        let in_cui = |key: &String| {
+            let action = editor.cui_bindings.get(key);
+            shipped.contains_key(key)
+                && action.is_some()
+                && action == editor.shortcut_bindings.get(key)
+        };
+        default_bindings()
+            .into_keys()
+            .filter(|key| editor.replaced_keys.contains_key(key) || !in_cui(key))
+            .collect()
+    }
+
     /// Objects overlap under the cursor, or a vertex is in its reach: Tab,
     /// Shift+Tab and Shift+Space have something to cycle.
     fn can_cycle_selection(&self) -> bool {
@@ -518,7 +587,7 @@ impl OpenCADStudio {
             }
         }
         for (key, action) in &new {
-            if editor.removed_keys.contains(key) {
+            if editor.removed_keys.contains(key) && !own.contains(key) {
                 continue;
             }
             match bindings.get(key) {
@@ -705,9 +774,11 @@ impl OpenCADStudio {
 
     /// Settings from before the keys of commands were kept in the
     /// customization file: the keys the user gave its commands (not the
-    /// shipped ones) move into the user's file, once.
+    /// shipped ones) move into the user's file, once. A shipped key taken
+    /// out in the settings is taken out there too.
     pub(in crate::app) fn migrate_shortcut_keys(&mut self) {
-        if std::mem::replace(&mut self.shortcut_editor.keys_in_cui, true) {
+        let moved = std::mem::replace(&mut self.shortcut_editor.keys_in_cui, true);
+        if moved && self.shortcut_editor.removed_keys.is_empty() {
             return;
         }
         let defaults = default_bindings();
@@ -717,7 +788,7 @@ impl OpenCADStudio {
             .shortcut_editor
             .shortcut_bindings
             .iter()
-            .filter(|(key, action)| defaults.get(*key) != Some(*action))
+            .filter(|(key, action)| !moved && defaults.get(*key) != Some(*action))
             .collect();
         own.sort();
         let mut accelerators = self.cui.user().accelerators.clone();
@@ -730,6 +801,10 @@ impl OpenCADStudio {
             let (Some(action), Some(text)) = (file_keys.get(key), cui_key_text(key)) else {
                 continue;
             };
+            // One the user's own file gives stays.
+            if self.cui.user().accelerators.iter().any(|a| same_key(&a.key, &text)) {
+                continue;
+            }
             let Some(id) = by_action.get(action) else {
                 continue;
             };
@@ -900,7 +975,8 @@ impl OpenCADStudio {
                 self.cycle_selection_highlight(true);
                 return Task::none();
             }
-            "QPTOGGLE" => Message::StatusBar(StatusBarMsg::ToggleQuickProperties),
+            // Not by way of the command: that would end the one running.
+            "QPTOGGLE" | "QUICKPROPERTIES" => Message::StatusBar(StatusBarMsg::ToggleQuickProperties),
             "TOGGLEGROUPS" => {
                 let header = &mut self.tabs[self.active_tab].scene.session.document.header;
                 header.pick_style ^= 1;
@@ -954,6 +1030,8 @@ impl OpenCADStudio {
             // The multiline text editor keeps its own history.
             "UNDO" if self.mtext_editor.is_some() => Message::MText(MTextMsg::Undo),
             "REDO" if self.mtext_editor.is_some() => Message::MText(MTextMsg::Redo),
+            // The selection does not change while text is edited.
+            "SELECTPREVIOUS" if self.mtext_editor.is_some() => return Task::none(),
             // In the text editor Ctrl+F inserts a field instead of finding.
             "FIND" if self.mtext_editor.is_some() => Message::MText(MTextMsg::InsertField),
             // Ctrl+X cuts the editor's selected text, not drawing objects.
@@ -1150,6 +1228,98 @@ mod cui_key_tests {
         app.cui.set_user(Default::default());
         app.cui_changed();
         assert_eq!(bound(&app), before);
+        let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+    }
+
+    /// The settings of this version opened in an earlier one, which does not
+    /// read the customization file, and then here again: no key is lost, and
+    /// one the user took out stays out. So with settings saved before this
+    /// version kept its list of known keys right.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn keys_survive_an_earlier_version_and_back() {
+        use crate::app::config::ShortcutConfig;
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+        let mut app = OpenCADStudio::new_for_test();
+        app.cui_changed();
+        app.take_in_keys(&std::collections::BTreeMap::from([
+            ("CTRL+K".into(), String::new()),
+            ("CTRL+H".into(), String::new()),
+            ("CTRL+J".into(), "CIRCLE".into()),
+        ]));
+        let keys = |app: &OpenCADStudio| {
+            let bound = |key: &str| app.shortcut_editor.shortcut_bindings.get(key).cloned();
+            ["CTRL+C", "CTRL+V", "F1", "CTRL+SHIFT+P", "CTRL+L", "CTRL+J", "CTRL+K", "CTRL+H"].map(bound)
+        };
+        let all = keys(&app);
+        assert!(all[..6].iter().all(Option::is_some), "{all:?}");
+        assert_eq!(all[6..], [None, None]);
+        // What an earlier version makes of the settings: it offers the
+        // defaults it does not find in the list, and lists them all.
+        let earlier = |saved: ShortcutConfig| {
+            let mut out = saved.clone();
+            for (key, action) in super::default_bindings() {
+                if !saved.known_defaults.contains(&key) {
+                    out.bindings.entry(key).or_insert(action);
+                }
+            }
+            out.known_defaults = super::default_bindings().into_keys().collect();
+            out.keys_in_cui = false;
+            out
+        };
+        let start = |app: &mut OpenCADStudio, shortcuts: ShortcutConfig| {
+            let mut config = app.current_config();
+            config.shortcuts = shortcuts;
+            app.shortcut_editor.keys_in_cui = false;
+            app.apply_config(config);
+            app.migrate_shortcut_keys();
+            app.cui_changed();
+        };
+        let saved = app.current_config().shortcuts;
+        let there = earlier(saved.clone());
+        assert!(there.bindings.contains_key("CTRL+C"));
+        assert!(!there.bindings.contains_key("CTRL+K"));
+        start(&mut app, there);
+        assert_eq!(keys(&app), all);
+
+        // The list as it was saved before: with every default in it, and the
+        // two keys that were still in the settings.
+        let mut before = saved;
+        before.known_defaults = super::default_bindings().into_keys().collect();
+        before.bindings.insert("CTRL+SHIFT+P".into(), "QPTOGGLE".into());
+        start(&mut app, earlier(before.clone()));
+        assert_eq!(keys(&app), all);
+
+        // Ctrl+H taken out while the settings had it stays out, now that the
+        // customization file has it.
+        app.cui.set_user(Default::default());
+        start(&mut app, before);
+        assert_eq!(keys(&app)[7], None);
+
+        // A default only the settings have, taken out, whose key a loaded
+        // file gives another command: gone with that file, it stays out.
+        app.shortcut_editor.shortcut_bindings.remove("F3");
+        app.cui.set_user(crate::ui::cui::CuiFile {
+            commands: vec![crate::ui::cui::command::CommandDef {
+                id: "f3".into(),
+                name: "F3".into(),
+                macro_: "^C^C_CIRCLE".into(),
+                ..Default::default()
+            }],
+            accelerators: vec![crate::ui::cui::Accelerator {
+                key: "F3".into(),
+                command: "f3".into(),
+            }],
+            ..Default::default()
+        });
+        app.cui_changed();
+        let f3 = |app: &OpenCADStudio| app.shortcut_editor.shortcut_bindings.get("F3").cloned();
+        assert_eq!(f3(&app).as_deref(), Some("CIRCLE"));
+        let saved = app.current_config().shortcuts;
+        app.cui.set_user(Default::default());
+        start(&mut app, saved);
+        assert_eq!(f3(&app), None);
         let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
     }
 
@@ -1457,6 +1627,27 @@ mod tests {
         rows.iter()
             .map(|(k, c)| (k.to_string(), c.to_string()))
             .collect()
+    }
+
+    /// Ctrl+A in the command line is the drawing's while nothing is typed
+    /// there (#6372).
+    #[test]
+    fn a_chord_the_empty_command_line_took_runs_in_the_drawing() {
+        let all = format!("{ACCEL}+A");
+        assert!(is_text_chord(&all) && !is_global_key(&all));
+        assert!(!is_text_chord(&format!("{ACCEL}+V")) && !is_text_chord("A"));
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line("LINE 0,0 10,0 ");
+        let mut selected = |typed: &str| {
+            let i = app.active_tab;
+            app.tabs[i].scene.session.deselect_all();
+            app.command_line.input = typed.into();
+            let _ = app.update(Message::CommandLine(CommandLineMsg::ChordResolved(all.clone())));
+            app.tabs[i].scene.session.selection_set.selected.len()
+        };
+        assert_eq!(selected(""), 1);
+        assert_eq!(selected("LINE"), 0, "the text typed is selected instead");
     }
 
     #[test]

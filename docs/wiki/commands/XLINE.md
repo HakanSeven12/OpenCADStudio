@@ -1,6 +1,6 @@
 ---
 summary: Creates construction lines that run to infinity in both directions.
-related: RAY, LINE, OFFSET
+related: XLINELAYER, RAY, LINE, OFFSET
 ribbon: Home tab › Draw panel (slide-out, Construction Line)
 ---
 
@@ -19,4 +19,5 @@ ribbon: Home tab › Draw panel (slide-out, Construction Line)
 | **Offset** (`O`) | Asks `Specify offset distance or [Through] <Through>:`, then `Select a line object:` (a line, ray or construction line) and the side to offset to. With **Through** (`T`) you pick a point the parallel line passes through instead. |
 
 ## Notes
+- New ones go on the layer set by `XLINELAYER`, or on the current layer when it is not set.
 - Angles and distances can also be given with Dynamic Input.

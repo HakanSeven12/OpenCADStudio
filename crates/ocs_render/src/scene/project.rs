@@ -329,7 +329,7 @@ impl Scene {
             // hit-test / snap geometry lands in the same paper frame the wire is
             // drawn in — otherwise snaps and the click-AABB stay in model (UTM)
             // space and the cursor never reaches them.
-            let proj_abs = |ax: f64, ay: f64, az: f64| -> [f32; 3] {
+            let proj_abs_f64 = |ax: f64, ay: f64, az: f64| -> [f64; 3] {
                 let mp_x = ax - display_center_x;
                 let mp_y = ay - display_center_y;
                 let mp_z = az - display_center_z;
@@ -339,22 +339,19 @@ impl Scene {
                     let d_vd = mp_x * view_fwd_d.0 + mp_y * view_fwd_d.1 + mp_z * view_fwd_d.2;
                     let fwd = camera_dist_d - d_vd;
                     if fwd <= 0.001 {
-                        return [f32::NAN; 3];
+                        return [f64::NAN; 3];
                     }
                     let factor = camera_dist_d / fwd;
                     [
-                        (pcx_d + u * factor * scale_d) as f32,
-                        (pcy_d + v * factor * scale_d) as f32,
-                        pcz,
+                        pcx_d + u * factor * scale_d,
+                        pcy_d + v * factor * scale_d,
+                        f64::from(pcz),
                     ]
                 } else {
-                    [
-                        (pcx_d + u * scale_d) as f32,
-                        (pcy_d + v * scale_d) as f32,
-                        pcz,
-                    ]
+                    [pcx_d + u * scale_d, pcy_d + v * scale_d, f64::from(pcz)]
                 }
             };
+            let proj_abs = |ax: f64, ay: f64, az: f64| proj_abs_f64(ax, ay, az).map(|v| v as f32);
             let in_vp = |x: f32, y: f32| x >= vp_x0 && x <= vp_x1 && y >= vp_y0 && y <= vp_y1;
             // DVIEW Clip: depth toward the eye from the target, kept between
             // the back and front planes the viewport switches on — the cut the
@@ -664,19 +661,14 @@ impl Scene {
                     Vec::new()
                 };
                 // Searchable runs ride the same projection through the shared
-                // helper (origin map + height/advance scale), then cull by
+                // helper, then cull by
                 // run-rect overlap — a run straddling the viewport edge is
                 // kept, where origin-only culling would drop visible text.
                 let mut searchable_text = wire.searchable_text.clone();
                 if !searchable_text.is_empty() {
                     crate::scene::model::wire_model::map_searchable_runs(
                         &mut searchable_text,
-                        &|p| {
-                            let q = proj_abs(p[0], p[1], p[2]);
-                            [q[0] as f64, q[1] as f64, q[2] as f64]
-                        },
-                        scale as f64,
-                        0.0,
+                        &|p| proj_abs_f64(p[0], p[1], p[2]),
                     );
                     searchable_text.retain(|run| {
                         run.origin.iter().all(|v| v.is_finite())

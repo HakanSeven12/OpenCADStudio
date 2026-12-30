@@ -102,6 +102,11 @@ impl OpenCADStudio {
     /// `blocked`: an editor of its own holds the ribbon.
     pub(in crate::app) fn sync_hatch_ribbon(&mut self, blocked: bool) {
         let running = self.running_hatch_settings();
+        // What was typed belongs to the command it was typed for: a hatch
+        // that is only selected shows its own values (#6370).
+        if running.is_none() {
+            self.hatch_ui.hatch_drafts = Default::default();
+        }
         let editing = running.is_none()
             || self.tabs[self.active_tab]
                 .active_cmd

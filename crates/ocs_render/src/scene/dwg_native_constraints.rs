@@ -100,7 +100,10 @@ impl<'a> GroupBuilder<'a> {
         });
     }
 
-    /// Returns the whole-geometry node for an entity, creating it once.
+    /// Returns the whole-geometry node for an entity, creating it once. The
+    /// `geometry_node_id` of a node is the rigid set it belongs to, 0 for
+    /// none: with its own number there the reference application drops the
+    /// constraint (#6378).
     fn geometry_node(&mut self, handle: Handle) -> Option<i32> {
         if let Some(existing) = self.entities.get(&handle) {
             if existing.geometry_node_id != 0 {
@@ -116,7 +119,7 @@ impl<'a> GroupBuilder<'a> {
                     "AcConstrainedPoint",
                     AssocConstraintNodeData::Point {
                         geometry_dependency: Handle::NULL,
-                        geometry_node_id: node_id,
+                        geometry_node_id: 0,
                         point: Some(point.location),
                     },
                 );
@@ -126,7 +129,7 @@ impl<'a> GroupBuilder<'a> {
                 "AcConstrainedPoint",
                 AssocConstraintNodeData::Point {
                     geometry_dependency: Handle::NULL,
-                    geometry_node_id: node_id,
+                    geometry_node_id: 0,
                     point: Some(insert.insert_point),
                 },
             ),
@@ -135,7 +138,7 @@ impl<'a> GroupBuilder<'a> {
                 "AcConstrainedPoint",
                 AssocConstraintNodeData::Point {
                     geometry_dependency: Handle::NULL,
-                    geometry_node_id: node_id,
+                    geometry_node_id: 0,
                     point: Some(text.insertion_point),
                 },
             ),
@@ -144,7 +147,7 @@ impl<'a> GroupBuilder<'a> {
                 "AcConstrainedPoint",
                 AssocConstraintNodeData::Point {
                     geometry_dependency: Handle::NULL,
-                    geometry_node_id: node_id,
+                    geometry_node_id: 0,
                     point: Some(text.insertion_point),
                 },
             ),
@@ -153,7 +156,7 @@ impl<'a> GroupBuilder<'a> {
                 "AcConstrainedPoint",
                 AssocConstraintNodeData::Point {
                     geometry_dependency: Handle::NULL,
-                    geometry_node_id: node_id,
+                    geometry_node_id: 0,
                     point: Some(attribute.insertion_point),
                 },
             ),
@@ -162,7 +165,7 @@ impl<'a> GroupBuilder<'a> {
                 "AcConstrainedPoint",
                 AssocConstraintNodeData::Point {
                     geometry_dependency: Handle::NULL,
-                    geometry_node_id: node_id,
+                    geometry_node_id: 0,
                     point: Some(attribute.insertion_point),
                 },
             ),
@@ -171,7 +174,7 @@ impl<'a> GroupBuilder<'a> {
                 "AcConstrainedPoint",
                 AssocConstraintNodeData::Point {
                     geometry_dependency: Handle::NULL,
-                    geometry_node_id: node_id,
+                    geometry_node_id: 0,
                     point: Some(table.insertion_point),
                 },
             ),
@@ -188,7 +191,7 @@ impl<'a> GroupBuilder<'a> {
                 last.status = 1;
                 last.data = AssocConstraintNodeData::BoundedLine {
                     geometry_dependency: Handle::NULL,
-                    geometry_node_id: node_id,
+                    geometry_node_id: 0,
                     point,
                     direction,
                     is_ray: false,
@@ -202,7 +205,7 @@ impl<'a> GroupBuilder<'a> {
                     "AcConstrainedBoundedLine",
                     AssocConstraintNodeData::BoundedLine {
                         geometry_dependency: Handle::NULL,
-                        geometry_node_id: node_id,
+                        geometry_node_id: 0,
                         point: ray.base_point,
                         direction: ray.direction,
                         is_ray: true,
@@ -217,7 +220,7 @@ impl<'a> GroupBuilder<'a> {
                     "AcConstrainedLine",
                     AssocConstraintNodeData::Line {
                         geometry_dependency: Handle::NULL,
-                        geometry_node_id: node_id,
+                        geometry_node_id: 0,
                         point: line.base_point,
                         direction: line.direction,
                     },
@@ -231,7 +234,7 @@ impl<'a> GroupBuilder<'a> {
                     "AcConstrainedCircle",
                     AssocConstraintNodeData::Circle {
                         geometry_dependency: Handle::NULL,
-                        geometry_node_id: node_id,
+                        geometry_node_id: 0,
                         center: c.center,
                         normal: c.normal,
                         direction: Vector3::new(axis_x.0, axis_x.1, axis_x.2),
@@ -257,7 +260,7 @@ impl<'a> GroupBuilder<'a> {
                     "AcConstrainedArc",
                     AssocConstraintNodeData::Arc {
                         geometry_dependency: Handle::NULL,
-                        geometry_node_id: node_id,
+                        geometry_node_id: 0,
                         center: a.center,
                         normal: a.normal,
                         direction,
@@ -291,7 +294,7 @@ impl<'a> GroupBuilder<'a> {
                 let data = if e.is_full() {
                     AssocConstraintNodeData::Ellipse {
                         geometry_dependency: Handle::NULL,
-                        geometry_node_id: node_id,
+                        geometry_node_id: 0,
                         center: e.center,
                         major_axis: e.major_axis,
                         axis_ratio: e.minor_axis_ratio,
@@ -299,7 +302,7 @@ impl<'a> GroupBuilder<'a> {
                 } else {
                     AssocConstraintNodeData::BoundedEllipse {
                         geometry_dependency: Handle::NULL,
-                        geometry_node_id: node_id,
+                        geometry_node_id: 0,
                         center: e.center,
                         major_axis: e.major_axis,
                         axis_ratio: e.minor_axis_ratio,
@@ -330,7 +333,7 @@ impl<'a> GroupBuilder<'a> {
                     "AcConstrainedSpline",
                     AssocConstraintNodeData::Spline {
                         geometry_dependency: Handle::NULL,
-                        geometry_node_id: node_id,
+                        geometry_node_id: 0,
                         rational,
                         periodic: spline.flags.periodic,
                         degree: curve.degree() as i32,
@@ -358,7 +361,7 @@ impl<'a> GroupBuilder<'a> {
                         "AcConstrainedImplicitPoint",
                         AssocConstraintNodeData::ImplicitPoint {
                             geometry_dependency: Handle::NULL,
-                            geometry_node_id: point_id,
+                            geometry_node_id: 0,
                             point: None,
                             point_type: implicit_point_type::DEFINE,
                             point_index: point_index as i32,
@@ -422,7 +425,7 @@ impl<'a> GroupBuilder<'a> {
             "AcConstrainedBoundedLine",
             AssocConstraintNodeData::BoundedLine {
                 geometry_dependency: Handle::NULL,
-                geometry_node_id: node_id,
+                geometry_node_id: 0,
                 point: start,
                 direction: delta.normalize(),
                 is_ray: false,
@@ -509,7 +512,7 @@ impl<'a> GroupBuilder<'a> {
             "AcConstrainedImplicitPoint",
             AssocConstraintNodeData::ImplicitPoint {
                 geometry_dependency: Handle::NULL,
-                geometry_node_id: node_id,
+                geometry_node_id: 0,
                 point: None,
                 point_type,
                 point_index: -1,
@@ -617,7 +620,7 @@ impl<'a> GroupBuilder<'a> {
                 "AcConstrainedBoundedLine",
                 AssocConstraintNodeData::BoundedLine {
                     geometry_dependency: Handle::NULL,
-                    geometry_node_id: node_id,
+                    geometry_node_id: 0,
                     point: start,
                     direction: (end - start).normalize(),
                     is_ray: false,
@@ -633,7 +636,7 @@ impl<'a> GroupBuilder<'a> {
                 "AcConstrainedArc",
                 AssocConstraintNodeData::Arc {
                     geometry_dependency: Handle::NULL,
-                    geometry_node_id: node_id,
+                    geometry_node_id: 0,
                     center: Vector3::new(arc.center[0], arc.center[1], start.z),
                     normal: Vector3::UNIT_Z,
                     direction: Vector3::UNIT_X,
@@ -664,7 +667,7 @@ impl<'a> GroupBuilder<'a> {
             "AcConstrainedDatumLine",
             AssocConstraintNodeData::Line {
                 geometry_dependency: Handle::NULL,
-                geometry_node_id: node_id,
+                geometry_node_id: 0,
                 point: Vector3::ZERO,
                 direction: if direction.length_squared() > 1.0e-24 {
                     direction.normalize()
@@ -1184,7 +1187,7 @@ impl Allocator<'_> {
         entity: Handle,
         dependency_id: i32,
     ) -> Handle {
-        self.insert_associative(
+        let handle = self.insert_associative(
             group_handle,
             "ACDBASSOCGEOMDEPENDENCY",
             "AcDbAssocGeomDependency",
@@ -1215,7 +1218,34 @@ impl Allocator<'_> {
                     ..Default::default()
                 },
             })),
-        )
+        );
+        self.attach_reactor(entity, handle);
+        handle
+    }
+
+    /// Have `entity` name the dependency `handle` on it as a reactor; without
+    /// it the reference application drops the constraint.
+    fn attach_reactor(&mut self, entity: Handle, handle: Handle) {
+        // Earlier materializations' dependencies are gone by now; drop
+        // their reactor entries before adding this one.
+        let live: Vec<Handle> = self
+            .document
+            .get_entity(entity)
+            .map(|entity| {
+                entity
+                    .common()
+                    .reactors
+                    .iter()
+                    .copied()
+                    .filter(|reactor| self.document.objects.contains_key(reactor))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(entity) = self.document.get_entity_mut(entity) {
+            let reactors = &mut entity.common_mut().reactors;
+            *reactors = live;
+            reactors.push(handle);
+        }
     }
 
     /// Returns the `AssocVariable` handle for `name`, creating it once per scope.
@@ -1340,26 +1370,7 @@ impl Allocator<'_> {
                 ..Default::default()
             }),
         );
-        // Earlier materializations' dependencies are gone by now; drop
-        // their reactor entries before adding this one.
-        let live: Vec<Handle> = self
-            .document
-            .get_entity(dimension)
-            .map(|entity| {
-                entity
-                    .common()
-                    .reactors
-                    .iter()
-                    .copied()
-                    .filter(|reactor| self.document.objects.contains_key(reactor))
-                    .collect()
-            })
-            .unwrap_or_default();
-        if let Some(entity) = self.document.get_entity_mut(dimension) {
-            let reactors = &mut entity.common_mut().reactors;
-            *reactors = live;
-            reactors.push(handle);
-        }
+        self.attach_reactor(dimension, handle);
         handle
     }
 }
@@ -2530,6 +2541,61 @@ fn sync_retained_group_constraints(document: &mut Document, set: &ParametricCons
     }
 }
 
+/// The named variables of a network that have to stay as they are (#6379):
+/// those a user parameter of the block refers to by handle, and those whose
+/// value is no number, which the parameter table can't hold and which a placed
+/// copy of the block is read by name for.
+fn variables_read_by_name_or_handle(document: &Document, network: Handle) -> Vec<Handle> {
+    let Some(ObjectType::Associative(AssociativeObject {
+        data: AssociativeData::Network(network),
+        ..
+    })) = document.objects.get(&network)
+    else {
+        return Vec::new();
+    };
+    let named: Vec<(Handle, bool)> = network
+        .actions
+        .iter()
+        .filter_map(|action| match document.objects.get(&action.dependency) {
+            Some(ObjectType::Associative(AssociativeObject {
+                data: AssociativeData::Variable(variable),
+                ..
+            })) if !variable.name.trim().is_empty() => Some((
+                action.dependency,
+                !matches!(
+                    variable.value.value,
+                    AssocEvalValue::Real(_)
+                        | AssocEvalValue::Long(_)
+                        | AssocEvalValue::Short(_)
+                        | AssocEvalValue::Byte(_)
+                ),
+            )),
+            _ => None,
+        })
+        .collect();
+    if named.is_empty() {
+        return Vec::new();
+    }
+    let by_handle: rustc_hash::FxHashSet<Handle> = document
+        .objects
+        .values()
+        .filter_map(|object| match object {
+            ObjectType::DynamicBlock(object) => match &object.data {
+                document::objects::DynamicBlockData::UserParameter(user) => {
+                    Some(user.associated_variable)
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    named
+        .into_iter()
+        .filter(|(handle, other)| *other || by_handle.contains(handle))
+        .map(|(handle, _)| handle)
+        .collect()
+}
+
 fn detach_preserved_scope(
     document: &mut Document,
     owner: Handle,
@@ -2612,11 +2678,11 @@ fn detach_preserved_scope(
             )
         })
         .collect();
-    if preserved_groups.is_empty() && foreign_actions.is_empty() {
+    let mut variable_handles = variables_read_by_name_or_handle(document, network_handle);
+    if preserved_groups.is_empty() && foreign_actions.is_empty() && variable_handles.is_empty() {
         return (FxHashMap::default(), Vec::new(), Vec::new());
     }
 
-    let mut variable_handles = Vec::new();
     // The named variables the kept actions read keep their handles.
     for object in document.objects.values() {
         let ObjectType::Associative(AssociativeObject {
@@ -3928,7 +3994,8 @@ fn materialize_scope(
             }
             DrivingValue::Literal(_) => (format!("d{node_id}"), resolved.to_string()),
         };
-        node_names.insert(node_id, name.clone());
+        // As the dimension reads: `width=10`.
+        node_names.insert(node_id, format!("{name}={formula}"));
         let variable_handle = allocator.variable(
             network_handle,
             &name,
@@ -3977,7 +4044,7 @@ fn materialize_scope(
         allocator.insert_associative_at(
             group_handle,
             network_handle,
-            "ASSOC2DCONSTRAINTGROUP",
+            "ACDBASSOC2DCONSTRAINTGROUP",
             "AcDbAssoc2dConstraintGroup",
             AssociativeData::ConstraintGroup(Box::new(group)),
         );
@@ -4634,6 +4701,8 @@ fn hash_vector(vector: &Vector3, hasher: &mut FxHasher) {
 
 #[cfg(test)]
 mod raw_dependents_tests;
+#[cfg(test)]
+mod user_parameter_tests;
 
 #[cfg(test)]
 mod tests {

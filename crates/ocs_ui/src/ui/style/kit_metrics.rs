@@ -83,6 +83,11 @@ pub const CATEGORY_GAP: f32 = 3.0;
 pub const CATEGORY_H: f32 = 18.0;
 /// Fixed width of the name column (the value column takes the rest).
 pub const NAME_COL_W: f32 = 118.0;
+/// Most width of a name column made to fit its names (a property box).
+pub const NAME_COL_MOST_W: f32 = 240.0;
+/// Least and most width of a value column made to fit its values.
+pub const VALUE_COL_LEAST_W: f32 = 60.0;
+pub const VALUE_COL_MOST_W: f32 = 280.0;
 /// Indent before the name (no grid lines in it).
 pub const INDENT: f32 = 14.0;
 /// Inset of the grid from the palette's left edge (aligned with the object
@@ -209,9 +214,6 @@ const _: () = {
 /// visible before it has reported its own (the Customize window's Command
 /// List).
 pub const LIST_FIRST_VIEW_H: f32 = 480.0;
-/// The height of a form's list to pick one entry from (the Customize
-/// window's New Object Menu).
-pub const FORM_PICK_LIST_H: f32 = 220.0;
 pub const FORM_W: f32 = 290.0;
 /// Height of a row, a section bar and a choice field.
 pub const FORM_ROW_H: f32 = 18.0;
@@ -313,6 +315,8 @@ mod tests {
 /// widths (the properties take the rest).
 pub const CUI_TREE_W: f32 = 290.0;
 pub const CUI_LIST_W: f32 = 270.0;
+/// The Properties page: the width of a column of ticks.
+pub const PROPS_TICK_W: f32 = 72.0;
 /// The room inside each column of the Customize window's surface: left
 /// and top, right and bottom.
 pub const CUI_COLUMN_PAD: [f32; 2] = [8.0, 6.0];

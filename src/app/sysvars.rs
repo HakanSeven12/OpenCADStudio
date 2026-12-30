@@ -238,6 +238,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_selectionpreviewlimit,
     },
     AppVar {
+        names: &["ROLLOVERTIPS", "ROLLOVEROPACITY", "ROLLOVERSELECTIONSET", "ROLLOVERPARAMS"],
+        run: crate::app::property_box_vars::setvar_rollover,
+    },
+    AppVar {
         names: &["PREVIEWFILTER"],
         run: setvar_previewfilter,
     },
@@ -4752,7 +4756,7 @@ fn setvar_view_grid(
             (persp as i32).to_string()
         }
         "GRIDMODE" => (app.panels_shown.show_grid as i32).to_string(),
-        "QPMODE" => (app.prefs.quick_properties as i32).to_string(),
+        "QPMODE" => app.quick_properties_mode().to_string(),
         "QPLOCATION" => (app.prefs.quick_properties_float as i32).to_string(),
         "SNAPMODE" | "SNAPTYPE" | "SNAPISOPAIR" | "POLARANG" | "POLARMODE" | "FACETRES" => {
             app.setting_text(i, &name).unwrap_or_default()
@@ -4784,9 +4788,12 @@ fn setvar_view_grid(
                 return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGrid)));
             }
         }
-        // 2 (only objects with configured properties) shows the
-        // panel for every object, as no per-type list exists.
+        // 0 keeps which of the two it was, for the button that turns it on.
         ("QPMODE", "0" | "1" | "2") => {
+            if value != "0" {
+                app.prefs.quick_properties_listed = value == "2";
+                app.persist_settings_if_changed();
+            }
             if (value != "0") != app.prefs.quick_properties {
                 return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleQuickProperties)));
             }

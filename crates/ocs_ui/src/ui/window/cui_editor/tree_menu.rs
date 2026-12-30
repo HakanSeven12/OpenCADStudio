@@ -2,6 +2,7 @@
 //! start a partial file and add a toolbar or menu; on a toolbar or a menu,
 //! add what goes in it; on an item, add after it, move it, delete it.
 
+use super::pick::PickInto;
 use super::{msg, Ctx, Dialog, Msg, Node, TitleFor, TreeTarget};
 use crate::ui::cui::partial_move::What;
 use crate::ui::kit::menu::Item;
@@ -16,6 +17,11 @@ fn append_context_menu(file: Option<String>) -> Msg {
     Msg::Dialog(Some(Dialog::ContextMenu(Box::new(
         super::context_menu::CtxDraft::new(file),
     ))))
+}
+
+/// The window with a list to pick from.
+fn pick(into: PickInto) -> Msg {
+    Msg::Dialog(Some(Dialog::Pick(into, None)))
 }
 
 fn title_dialog(kind: TitleFor) -> Msg {
@@ -95,6 +101,54 @@ pub(super) fn to_partial(ctx: &Ctx<'_>, what: What, alias: &str, own: bool) -> I
     Item::submenu(label, msg(Msg::PartialMenu), files).open(ctx.state.partial_menu)
 }
 
+/// The page's row that adds one of the right column's: the `cui` key of
+/// where it goes, and whether the row picked in the tree takes it; `None`
+/// on a page that takes none.
+fn add_to(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<(&'static str, bool)> {
+    use TreeTarget as T;
+    let state = ctx.state;
+    Some(match state.node {
+        Node::Toolbars => ("add-to-toolbar", state.toolbar.is_some()),
+        Node::Qat => ("add-to-qat", true),
+        Node::Menus => ("add-to-menu", state.menu.is_some()),
+        Node::ShortcutMenus => ("add-to-shortcut-menu", state.menu.is_some()),
+        Node::RibbonTabs | Node::RibbonPanels => match &state.ribbon_pick {
+            Some(T::RibbonTab(_) | T::RibbonTabPanel(..)) => ("add-to-tab", true),
+            Some(T::TabRule(_) | T::TabRuleTab(..)) => ("add-to-state", true),
+            picked => (
+                "add-to-panel",
+                matches!(picked, Some(T::RibbonPanel(_) | T::PanelPart(..))),
+            ),
+        },
+        Node::Workspaces => match target {
+            T::Listed(of, id) => ("add-to-workspace", !super::pick::is_placed(ctx, *of, id)),
+            _ => ("add-to-on-switch", true),
+        },
+        Node::MouseButtons | Node::DoubleClick => match &state.mouse_pick {
+            Some(T::MouseButton(..)) => ("use-for-button", true),
+            picked => (
+                "use-for-double-click",
+                matches!(picked, Some(T::DoubleClick(_))),
+            ),
+        },
+        Node::ObjectProps | Node::Keyboard | Node::Aliases => return None,
+    })
+}
+
+/// The row that puts `target` of the right column where the tree's pick is,
+/// as a double-click on it does: it says where that is.
+fn add_to_item(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Item> {
+    let (key, on) = add_to(ctx, target)?;
+    let add = match target {
+        TreeTarget::Tool(id) => Msg::AddTool(super::tools::command_draft(ctx.cui.command(id)?)),
+        TreeTarget::PluginTool(draft) => Msg::AddTool((**draft).clone()),
+        TreeTarget::Listed(of, id) => Msg::AddItem(*of, id.clone()),
+        _ => return None,
+    };
+    let label = crate::i18n::loader().get_attr("cui", key);
+    Some(Item::new(label, msg(add)).enabled(on))
+}
+
 /// The right-click menu of a row of the Command List: a file, a toolbox
 /// or a tool.
 fn tools_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
@@ -112,7 +166,10 @@ fn tools_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             item!("delete", Msg::DeleteToolbox(name.clone())),
         ],
         TreeTarget::Tool(id) => {
-            let mut out = Vec::new();
+            let mut out: Vec<Item> = add_to_item(ctx, target).into_iter().collect();
+            if !out.is_empty() {
+                out.push(Item::Separator);
+            }
             if let Some(command) = ctx.cui.command(id) {
                 let after = ctx
                     .cui
@@ -146,7 +203,7 @@ fn append_items(ctx: &Ctx<'_>, into: Option<String>, out: &mut Vec<Item>) {
         Node::Qat if into.is_none() => {
             out.push(Item::Separator);
             out.push(item!(dialog "add-tool", add_tool()));
-            out.push(item!("add-control", Msg::AppendControl));
+            out.push(item!(dialog "add-control", pick(PickInto::Control)));
             out.push(item!("add-separator", Msg::AppendSeparator));
         }
         Node::ShortcutMenus => {
@@ -165,9 +222,11 @@ fn append_items(ctx: &Ctx<'_>, into: Option<String>, out: &mut Vec<Item>) {
 /// the menu itself is made only where it can be empty.
 pub fn has_items(ctx: &Ctx<'_>, target: &TreeTarget) -> bool {
     match target {
-        TreeTarget::WsSide(..) | TreeTarget::WsNode(..) | TreeTarget::WsItem(..) => {
-            !items(ctx, target).is_empty()
-        }
+        TreeTarget::WsSide(..)
+        | TreeTarget::WsNode(..)
+        | TreeTarget::WsItem(..)
+        | TreeTarget::PluginTool(_)
+        | TreeTarget::Listed(..) => !items(ctx, target).is_empty(),
         _ => true,
     }
 }
@@ -193,6 +252,9 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         TreeTarget::FileGroup(_) | TreeTarget::Toolbox(_) | TreeTarget::Tool(_) => {
             tools_items(ctx, target)
         }
+        TreeTarget::PluginTool(_) | TreeTarget::Listed(..) => {
+            add_to_item(ctx, target).into_iter().collect()
+        }
         TreeTarget::Group => {
             let mut out = partial_items();
             append_items(ctx, None, &mut out);
@@ -210,10 +272,11 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             let edited = ctx.user.toolbar(alias).is_some();
             let mut out = vec![
                 item!(dialog "add-tool", add_tool()),
-                item!("add-flyout", Msg::AppendFlyout),
-                item!("add-control", Msg::AppendControl),
+                item!(dialog "add-flyout", pick(PickInto::Flyout)),
+                item!(dialog "add-control", pick(PickInto::Control)),
                 item!("add-separator", Msg::AppendSeparator),
                 Item::Separator,
+                item!("duplicate", Msg::Duplicate),
             ];
             if shipped {
                 out.push(item!("revert", Msg::Revert).enabled(edited));
@@ -227,11 +290,11 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         TreeTarget::ToolbarItem(..) | TreeTarget::QatItem(_) => {
             let mut out = vec![
                 item!(dialog "add-tool", add_tool()),
-                item!("add-control", Msg::AppendControl),
+                item!(dialog "add-control", pick(PickInto::Control)),
                 item!("add-separator", Msg::AppendSeparator),
             ];
             if matches!(target, TreeTarget::ToolbarItem(..)) {
-                out.insert(1, item!("add-flyout", Msg::AppendFlyout));
+                out.insert(1, item!(dialog "add-flyout", pick(PickInto::Flyout)));
             }
             edits(&mut out, true);
             out
@@ -250,6 +313,7 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
                     || ctx.user.shortcut_menu(top).is_some())
                     && shipped;
                 out.push(Item::Separator);
+                out.push(item!("duplicate", Msg::Duplicate));
                 out.push(item!("revert", Msg::Revert).enabled(edited));
                 let (what, below) = if shortcut {
                     let below = ctx.below_user.shortcut_menu(top).is_some();
@@ -306,7 +370,7 @@ pub fn picked(ctx: &Ctx<'_>) -> TreeTarget {
         Node::RibbonTabs | Node::RibbonPanels => state.ribbon_pick.clone(),
         Node::Workspaces => return state.ws_pick.clone().unwrap_or(TreeTarget::WsRoot),
         Node::MouseButtons | Node::DoubleClick => state.mouse_pick.clone(),
-        Node::Keyboard | Node::Aliases => None,
+        Node::ObjectProps | Node::Keyboard | Node::Aliases => None,
     };
     picked.unwrap_or_else(|| match &state.tools_pick {
         Some(file @ TreeTarget::Partial(_)) => file.clone(),
@@ -419,7 +483,7 @@ fn page_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             vec![item!(dialog "new-context-menu", append_context_menu(into))]
         }
         Node::MouseButtons | Node::DoubleClick => vec![super::mouse::add_item(into)],
-        Node::Keyboard | Node::Aliases => Vec::new(),
+        Node::ObjectProps | Node::Keyboard | Node::Aliases => Vec::new(),
     }
 }
 
@@ -438,7 +502,7 @@ pub(super) fn icon_of(key: &str) -> Option<&'static [u8]> {
         "save-partial" | "save-partial-as" => art::SAVE,
         "export" => art::UPLOAD,
         "import" => art::DOWNLOAD,
-        "show-file" => art::EXTERNAL,
+        "show-file" | "copy-to-partial" | "move-to-partial" => art::EXTERNAL,
         "edit-panel" | "change-command" => art::EDIT,
         "add-panel" => art::PANELS,
         "delete" | "ws-delete" | "ws-delete-tool" => art::TRASH,
@@ -475,14 +539,25 @@ const ROW_KEYS: &[&str] = &[
     "add-sub-panel",
     "add-submenu",
     "add-toggle",
+    "add-to-menu",
+    "add-to-on-switch",
+    "add-to-panel",
+    "add-to-qat",
+    "add-to-shortcut-menu",
+    "add-to-state",
+    "add-to-tab",
+    "add-to-toolbar",
+    "add-to-workspace",
     "add-tool",
     "change-command",
     "copy",
+    "copy-to-partial",
     "delete",
     "duplicate",
     "edit-panel",
     "load-partial",
     "move-down",
+    "move-to-partial",
     "move-up",
     "new-context-menu",
     "new-menu",
@@ -498,6 +573,7 @@ const ROW_KEYS: &[&str] = &[
     "save-partial",
     "save-partial-as",
     "ws-add-menu",
+    "ws-add-palette",
     "ws-add-tab",
     "ws-add-toolbar",
     "ws-delete",
@@ -521,7 +597,7 @@ fn row_text(key: &str) -> String {
 pub fn decorate(items: Vec<Item>) -> Vec<Item> {
     let keys: Vec<(&str, String)> = ROW_KEYS.iter().map(|key| (*key, row_text(key))).collect();
     let key_of = |item: &Item| match item {
-        Item::Action { label, .. } => keys
+        Item::Action { label, .. } | Item::Submenu { label, .. } => keys
             .iter()
             .find(|(_, text)| text == bare(label))
             .map(|(key, _)| *key),

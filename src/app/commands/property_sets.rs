@@ -181,10 +181,14 @@ impl OpenCADStudio {
             .ok_or_else(|| crate::t!("No property set of that name.").into_owned())
     }
 
-    /// The selected objects that can be changed.
+    /// The selected objects that can be changed, or the one a tooltip is of.
     fn property_set_targets(&self, i: usize) -> Vec<Handle> {
         let scene = &self.tabs[i].scene;
-        scene.selected_handles_in_order().into_iter().filter(|handle| !scene.is_layer_locked(*handle)).collect()
+        let objects = match self.property_target_override {
+            Some(handle) => vec![handle],
+            None => scene.selected_handles_in_order(),
+        };
+        objects.into_iter().filter(|handle| !scene.is_layer_locked(*handle)).collect()
     }
 
     /// Brings the tags that show `properties` up to date.

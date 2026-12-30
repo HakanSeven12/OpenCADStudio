@@ -32,6 +32,16 @@ impl GeometryReplay {
 /// How long the geometry rests before views ask for levels of detail.
 pub(crate) const GEOMETRY_QUIET_MS: u128 = 300;
 
+/// Whether two states of an entity differ at most in their reactors.
+fn same_but_reactors(before: &EntityType, after: &EntityType) -> bool {
+    if before.common().reactors == after.common().reactors {
+        return before == after;
+    }
+    let mut before = before.clone();
+    before.common_mut().reactors.clone_from(&after.common().reactors);
+    before == *after
+}
+
 impl Scene {
     /// Push one delta onto the journal, evicting the oldest past the cap and
     /// raising the floor so a consumer that fell behind falls back to a full
@@ -1816,7 +1826,8 @@ impl Scene {
     }
 
     /// The delta names what moved. A `Modified` handle whose entity is
-    /// byte-identical to the pre-solve copy is dropped — the solver
+    /// identical to the pre-solve copy, but for the reactors its constraints
+    /// gave it, is dropped — the solver
     /// considered it and left it alone — while added and removed handles,
     /// and anything the refresh pass appended after the snapshot, are
     /// always named.
@@ -1835,7 +1846,9 @@ impl Scene {
                     return true;
                 }
                 match before.iter().find(|(h, _)| h == handle) {
-                    Some((_, snapshot)) => document.get_entity(*handle) != Some(snapshot),
+                    Some((_, snapshot)) => document
+                        .get_entity(*handle)
+                        .is_none_or(|entity| !same_but_reactors(snapshot, entity)),
                     None => true,
                 }
             })
@@ -2474,4 +2487,3 @@ impl Scene {
             .is_some_and(|t| t.elapsed().as_millis() < Self::NAV_SETTLE_MS + 130)
     }
 }
-

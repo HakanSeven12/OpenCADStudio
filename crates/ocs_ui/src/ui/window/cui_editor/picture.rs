@@ -3,7 +3,7 @@
 //! small and a large one), 1 to 3 letters, or none (then its command's
 //! icon shows, if it has one).
 
-use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced::widget::{button, column, container, row, scrollable, text, Space};
 use iced::{Background, Border, Element, Length, Theme};
 
 use super::look;
@@ -13,7 +13,6 @@ use crate::ui::kit;
 use crate::ui::message::Message;
 use crate::ui::style::kit_metrics as km;
 use crate::ui::style::panel_look as pl;
-use crate::ui::style::panel_look::input_style as field_style;
 use crate::ui::style::text as ui_text;
 
 /// The window's width, the height of the page under the switch (four
@@ -254,7 +253,7 @@ pub fn view<'a>(draft: &PicDraft) -> Element<'a, Message> {
         PicKind::Builtin => builtin_view(draft),
         PicKind::File => file_view(draft),
         PicKind::Text => text_view(draft),
-        PicKind::None => note(crate::tr!("cui", "pic-none-hint"), false),
+        PicKind::None => look::note(crate::tr!("cui", "pic-none-hint"), false),
     };
     let ready = draft.images().is_some();
     look::popover(
@@ -276,14 +275,6 @@ pub fn view<'a>(draft: &PicDraft) -> Element<'a, Message> {
     )
 }
 
-/// One line of muted text (red for what went wrong), outside a surface.
-fn note<'a>(line: String, wrong: bool) -> Element<'a, Message> {
-    text(line)
-        .size(12)
-        .color(if wrong { pl::DANGER() } else { pl::MUTED() })
-        .into()
-}
-
 /// The built-in icons in a grid with their names, the search as the
 /// box's top row, as in the Command List.
 fn builtin_view<'a>(draft: &PicDraft) -> Element<'a, Message> {
@@ -302,6 +293,7 @@ fn builtin_view<'a>(draft: &PicDraft) -> Element<'a, Message> {
         grid = grid.push(row(cells).spacing(GRID_GAP));
     }
     look::search_list(
+        crate::tr!("cui", "search-list"),
         &draft.search,
         |s| edit(PicEdit::Search(s)),
         scrollable(container(grid).padding(GRID_GAP)).id(iced::widget::Id::new(PIC_GRID_ID)),
@@ -389,10 +381,10 @@ fn file_view<'a>(draft: &PicDraft) -> Element<'a, Message> {
     }
     let mut parts = vec![look::form_surface(rows)];
     if let Some(why) = draft.refused.clone() {
-        parts.push(note(why, true));
+        parts.push(look::note(why, true));
     }
     if cfg!(target_arch = "wasm32") {
-        parts.push(note(crate::tr!("cui", "pic-no-files"), true));
+        parts.push(look::note(crate::tr!("cui", "pic-no-files"), true));
     }
     column(parts).spacing(8).into()
 }
@@ -430,14 +422,8 @@ fn file_row<'a>(file: &str, large: bool) -> Element<'a, Message> {
 /// The letters typed, with what they may be under the field.
 fn text_view<'a>(draft: &PicDraft) -> Element<'a, Message> {
     let field = column![
-        text_input("", &draft.text)
-            .on_input(|t| edit(PicEdit::Text(t)))
-            .size(13)
-            .padding([5, 8])
-            .style(field_style),
-        text(crate::tr!("cui", "pic-text-hint"))
-            .size(12)
-            .color(pl::MUTED()),
+        look::input("", &draft.text).on_input(|t| edit(PicEdit::Text(t))),
+        look::note(crate::tr!("cui", "pic-text-hint"), false),
     ]
     .spacing(4);
     look::form_surface(vec![(crate::tr!("cui", "pic-text-row"), field.into())])

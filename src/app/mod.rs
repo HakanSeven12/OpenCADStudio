@@ -51,6 +51,9 @@ mod block_feedback;
 mod block_grip_set;
 mod block_lookup;
 mod block_parameter_properties;
+mod quick_properties;
+mod rollover;
+mod property_box_vars;
 mod block_properties;
 mod block_properties_table;
 #[cfg(test)]
@@ -74,6 +77,8 @@ mod hatch_imperial_tests;
 mod hatch_boundary_source_tests;
 #[cfg(test)]
 mod hatch_tab_tests;
+#[cfg(test)]
+mod power_dim_tests;
 #[cfg(test)]
 mod measurement_setvar_tests;
 #[cfg(test)]
@@ -856,6 +861,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) space_mouse: SpaceMouseState,
     /// The quad menu (`QuadMenu`).
     pub(crate) quad_menu: QuadMenu,
+    /// The tooltip with the properties of the object under the pointer.
+    rollover: rollover::Rollover,
     /// Pointer state of the palette docks (`DockInteraction`).
     pub(crate) dock_ui: DockInteraction,
     /// The plugin host (`PluginHost`).
@@ -883,6 +890,8 @@ pub(super) struct OpenCADStudio {
     snapper: Snapper,
     /// Canvas-space cursor position where Quick Properties was last opened.
     quick_properties_anchor: Point,
+    /// Where the panel was drawn beside it.
+    quick_properties_seen: crate::scene::pick::selection_state::MenuPlacement,
     /// The drawing and the object a double-click showed Quick Properties
     /// for while the setting is off; it goes with the selection.
     quick_properties_for: Option<(u64, document::Handle)>,
@@ -3269,6 +3278,8 @@ pub(super) struct PendingSaveFailure {
     continuation: SaveContinuation,
     set_current_path: bool,
     error: String,
+    /// The file or its lock is held by someone else, not refused by the disk.
+    in_use: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -4200,6 +4211,7 @@ impl OpenCADStudio {
                     service
                 },
             },
+            rollover: rollover::Rollover::default(),
             quad_menu: QuadMenu {
                 quad_panels: Vec::new(),
                 quad_hover_since: None,
@@ -4306,6 +4318,7 @@ impl OpenCADStudio {
             win_size: (1280.0, 720.0),
             snapper: Snapper::default(),
             quick_properties_anchor: Point::new(12.0, 12.0),
+            quick_properties_seen: Default::default(),
             quick_properties_for: None,
             quick_properties_pos: Point::new(40.0, 40.0),
             graph_file_reader: crate::app::node_graph::files::read_file,

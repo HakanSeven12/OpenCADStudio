@@ -105,7 +105,8 @@ pub(crate) fn readable(c: Color, bg: Color, min: f32) -> Color {
     let mut t = 0.0;
     let mut out = c;
     while contrast(out, bg) < min && t < 1.0 {
-        t += 0.02;
+        // Never past `far`: the steps add up to a little over 1.
+        t = (t + 0.02_f32).min(1.0);
         out = mix(c, far, t);
     }
     out
@@ -567,7 +568,19 @@ pub fn button_style(
     }
 }
 
+/// A window's main button: the accent colour once it works. Until then it
+/// has no fill, quieter than the buttons beside it.
 pub fn primary_style(_: &Theme, st: button::Status) -> button::Style {
+    if st == button::Status::Disabled {
+        return button::Style {
+            background: None,
+            text_color: FAINT(),
+            border: border(BORDER(), 6.0),
+            shadow: Shadow::default(),
+            snap: true,
+            focus_ring: None,
+        };
+    }
     button_style(
         ACCENT(),
         ACCENT_HOVER(),
@@ -1085,17 +1098,26 @@ pub fn page_card<'a, M: 'a>(
     .into()
 }
 
+/// The text size of a page's hint, and the height of its line.
+const PAGE_HINT: f32 = 13.0;
+pub const PAGE_HINT_LINE: f32 = PAGE_HINT * 1.3;
+
 /// The page's title over its one-line hint.
 pub fn page_header<'a, M: 'a>(
     title: impl IntoFragment<'a>,
     hint: impl IntoFragment<'a>,
 ) -> Element<'a, M> {
-    column![
-        text(title).size(20).color(TEXT()),
-        text(hint).size(13).color(MUTED()),
-    ]
-    .spacing(2)
-    .into()
+    page_header_over(title, text(hint).size(PAGE_HINT).color(MUTED()))
+}
+
+/// The page's title over `line`, in place of its hint.
+pub fn page_header_over<'a, M: 'a>(
+    title: impl IntoFragment<'a>,
+    line: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    column![text(title).size(20).color(TEXT()), line.into()]
+        .spacing(2)
+        .into()
 }
 
 /// A list row: optional picture, a name, an optional grey second line, and
@@ -1642,6 +1664,22 @@ pub fn check<'a, M: Clone + 'a>(mark: Mark, msg: Option<M>) -> Element<'a, M> {
             Some(art::CHECK),
         ),
     };
+    check_box(fill, edge, glyph, msg)
+}
+
+/// An empty [`check`] of something that is off as a whole: faint, and
+/// still there to press.
+pub fn check_faint<'a, M: Clone + 'a>(msg: M) -> Element<'a, M> {
+    let edge = Color { a: 0.4, ..BORDER() };
+    check_box(Color::TRANSPARENT, edge, None, Some(msg))
+}
+
+fn check_box<'a, M: Clone + 'a>(
+    fill: Color,
+    edge: Color,
+    glyph: Option<&'static [u8]>,
+    msg: Option<M>,
+) -> Element<'a, M> {
     let inner: Element<'a, M> = match glyph {
         Some(g) => ui_icon(g, 12.0, Color::WHITE),
         None => Space::new().into(),

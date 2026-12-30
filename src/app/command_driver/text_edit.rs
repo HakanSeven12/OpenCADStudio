@@ -180,35 +180,10 @@ impl OpenCADStudio {
                         Operation::Rotate(degrees) => {
                             dimension.base_mut().text_rotation = degrees.to_radians();
                         }
-                        Operation::Fit(zone, display) => {
-                            let prefix = match &**dimension {
-                                document::entities::Dimension::Diameter(_) => "%%c",
-                                document::entities::Dimension::Radius(_) => "R",
-                                _ => "",
-                            };
-                            let fitted = matches!(
-                                &**dimension,
-                                document::entities::Dimension::Linear(_)
-                                    | document::entities::Dimension::Aligned(_)
-                                    | document::entities::Dimension::Diameter(_)
-                                    | document::entities::Dimension::Radius(_)
-                            )
-                            .then(|| dimension.measurement())
-                            .and_then(|size| {
-                                crate::modules::annotate::iso_fit::dimension_text(zone, *display, size)
-                            });
-                            match fitted {
-                                Some(text) => {
-                                    let text = if *display == crate::modules::annotate::iso_fit::Display::Limits {
-                                        format!("{prefix}{text}")
-                                    } else {
-                                        text
-                                    };
-                                    dimension.base_mut().set_text_override(Some(text));
-                                }
-                                None => refused += 1,
-                            }
-                        }
+                        Operation::Text(text) => match text.override_of(dimension) {
+                            Some(text) => dimension.base_mut().set_text_override(text),
+                            None => refused += 1,
+                        },
                         Operation::Oblique(degrees) => match &mut **dimension {
                             document::entities::Dimension::Linear(value) => {
                                 value.ext_line_rotation = degrees.to_radians();
@@ -241,6 +216,18 @@ impl OpenCADStudio {
                     .as_ref(),
                 );
             }
+        }
+        // POWERDIM goes on with the dimension it just toleranced.
+        let goes_on = self.tabs[i].active_cmd.as_ref().and_then(|command| {
+            command
+                .dimension_input()
+                .is_some_and(|input| input.is_power_dimension())
+                .then(|| (command.prompt(), command.options()))
+        });
+        if let Some((prompt, options)) = goes_on {
+            self.command_line.push_info(&prompt);
+            self.command_line.set_step_options(options);
+            return;
         }
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;

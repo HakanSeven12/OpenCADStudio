@@ -942,8 +942,10 @@ impl CommandLine {
     pub fn push_warning(&mut self, msg: &str) {
         self.push(EntryKind::Warning, format!("*{}*  {msg}", t!("Warning")));
     }
+    /// A command's prompt comes here in English and is shown translated: most
+    /// commands return a plain literal, whose text the catalog has (#6390).
     pub fn push_info(&mut self, msg: &str) {
-        self.push(EntryKind::Info, format_info(msg));
+        self.push(EntryKind::Info, format_info(&crate::t!(msg)));
     }
 
     /// Enter a quiet machine replay scope (API v13): command-line echo is
@@ -985,6 +987,7 @@ impl CommandLine {
     /// step-transition code already pushes the prompt as an `Info` line, so
     /// the matching tail entry is pinned in place rather than duplicated.
     pub fn set_step_prompt(&mut self, prompt: Option<String>) {
+        let prompt = prompt.map(|prompt| crate::t!(prompt).into_owned());
         if prompt == self.step_prompt {
             return;
         }
@@ -3140,6 +3143,12 @@ pub enum CommandLineMsg {
     /// A text field captured SPACE while it is rebound away from
     /// COMMANDSPACE; run the binding only if the command input has focus.
     SpaceProbe,
+    /// A text field took this chord (Ctrl+A, Ctrl+C, Ctrl+X) for its text:
+    /// ask whether it was the command line.
+    ChordProbe(String),
+    /// It was the command line: with nothing typed there, the chord is the
+    /// drawing's.
+    ChordResolved(String),
     /// The command input has focus: drop the space it just typed and run the
     /// SPACE binding.
     SpaceResolved,

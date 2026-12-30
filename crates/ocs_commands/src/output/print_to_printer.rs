@@ -1103,7 +1103,7 @@ fn gdi_raster_print(
 ) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateDCW, DeleteDC, GetDeviceCaps, SetStretchBltMode, StretchDIBits, BITMAPINFO,
+        CreateDCW, DeleteDC, GetDeviceCaps, ResetDCW, SetStretchBltMode, StretchDIBits, BITMAPINFO,
         BITMAPINFOHEADER, BI_RGB, COLORONCOLOR, DEVMODEW, DIB_RGB_COLORS, HORZRES, LOGPIXELSX,
         LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY,
         VERTRES,
@@ -1127,14 +1127,21 @@ fn gdi_raster_print(
     }
     let device = device.to_string();
 
+    // Several layouts sent together are the pages of one file. One page is
+    // held at a time: at 300 DPI a set of large sheets would not fit.
+    let source = path.to_string_lossy();
+    let count = crate::scene::model::pdf_raster::page_count(&source).unwrap_or(1).max(1);
     // A plot is printed once; the on-screen memo of PDF pages must not keep
     // a 300 DPI raster of every job for the rest of the session.
-    let page = crate::scene::model::pdf_raster::rasterize_page_at_dpi_uncached(
-        &path.to_string_lossy(),
-        "1",
-        GDI_PRINT_DPI,
-    )
-    .ok_or_else(|| "Could not rasterise the plot for direct printing.".to_string())?;
+    let rasterize = |number: usize| {
+        crate::scene::model::pdf_raster::rasterize_page_at_dpi_uncached(
+            &source,
+            &number.to_string(),
+            GDI_PRINT_DPI,
+        )
+        .ok_or_else(|| "Could not rasterise the plot for direct printing.".to_string())
+    };
+    let first = rasterize(1)?;
 
     let winspool = wide("WINSPOOL");
     let device_wide = wide(&device);
@@ -1142,10 +1149,14 @@ fn gdi_raster_print(
     // DEVMODE: the raster's size decides both, and the driver's default must
     // not override them (a landscape A3 plot into the driver's portrait A4
     // used to shrink and misorient the output).
-    let sheet_w_mm = f64::from(page.width) / f64::from(GDI_PRINT_DPI) * 25.4;
-    let sheet_h_mm = f64::from(page.height) / f64::from(GDI_PRINT_DPI) * 25.4;
-    let sheet = devmode_sheet_for(&device, sheet_w_mm, sheet_h_mm);
-    let dm_buf = oriented_printer_devmode(&device_wide, page.width > page.height, sheet);
+    let devmode_of = |width: u32, height: u32| {
+        let sheet_w_mm = f64::from(width) / f64::from(GDI_PRINT_DPI) * 25.4;
+        let sheet_h_mm = f64::from(height) / f64::from(GDI_PRINT_DPI) * 25.4;
+        let sheet = devmode_sheet_for(&device, sheet_w_mm, sheet_h_mm);
+        oriented_printer_devmode(&device_wide, width > height, sheet)
+    };
+    let mut dc_sheet = (first.width, first.height);
+    let dm_buf = devmode_of(first.width, first.height);
     let init = dm_buf
         .as_ref()
         .map(|b| b.as_ptr().cast::<DEVMODEW>())
@@ -1165,55 +1176,6 @@ fn gdi_raster_print(
     }
 
     let result = (|| -> Result<(), String> {
-        // SAFETY: hdc is a valid printer DC; each capability is a documented index.
-        let caps = |index: u32| unsafe { GetDeviceCaps(hdc, index as i32) };
-        let (page_w, page_h) = (caps(HORZRES), caps(VERTRES));
-        let (dpi_x, dpi_y) = (caps(LOGPIXELSX), caps(LOGPIXELSY));
-        let (offset_x, offset_y) = (caps(PHYSICALOFFSETX), caps(PHYSICALOFFSETY));
-        let (physical_w, physical_h) = (caps(PHYSICALWIDTH), caps(PHYSICALHEIGHT));
-        if page_w <= 0 || page_h <= 0 {
-            return Err("Printer reported no printable area.".into());
-        }
-
-        // BGRA, top-down — what StretchDIBits expects for BI_RGB 32bpp.
-        let mut bgra = page.pixels.as_ref().clone();
-        for px in bgra.chunks_exact_mut(4) {
-            px.swap(0, 2);
-        }
-
-        let mut src_w = page.width;
-        let mut src_h = page.height;
-        // Drivers whose DEVMODE could not be set (v4 class drivers may fail
-        // the DocumentProperties query) keep their default orientation. When
-        // that mismatches the plot sheet, rotating the raster 90° keeps the
-        // plot at full size on the page instead of shrinking it to fit.
-        if (page_w > page_h) != (src_w > src_h) {
-            bgra = rotate_rgba90(&bgra, src_w, src_h);
-            std::mem::swap(&mut src_w, &mut src_h);
-        }
-
-        // The raster is the whole sheet, and the plot already sits inside
-        // the printer's margins on it: print it at true size, its corner on
-        // the paper's corner, so 1:1 measures 1:1 on paper (#1651). The DC's
-        // origin is the printable area's corner. A sheet larger than the
-        // paper the driver took is fitted inside the printable area instead.
-        let true_w = (f64::from(src_w) * f64::from(dpi_x) / f64::from(GDI_PRINT_DPI)) as i32;
-        let true_h = (f64::from(src_h) * f64::from(dpi_y) / f64::from(GDI_PRINT_DPI)) as i32;
-        let fits_paper = dpi_x > 0
-            && dpi_y > 0
-            && f64::from(true_w) <= f64::from(physical_w) * 1.01
-            && f64::from(true_h) <= f64::from(physical_h) * 1.01;
-        let (draw_w, draw_h, x, y) = if fits_paper {
-            (true_w.max(1), true_h.max(1), -offset_x, -offset_y)
-        } else {
-            let fit_w = f64::from(page_w) / f64::from(src_w);
-            let fit_h = f64::from(page_h) / f64::from(src_h);
-            let scale = fit_w.min(fit_h);
-            let draw_w = (f64::from(src_w) * scale).max(1.0) as i32;
-            let draw_h = (f64::from(src_h) * scale).max(1.0) as i32;
-            (draw_w, draw_h, (page_w - draw_w) / 2, (page_h - draw_h) / 2)
-        };
-
         let doc_name = wide(job_name);
         // An optional redirect writes the spooled output to a file instead of
         // the physical tray — how "Microsoft Print to PDF" prints silently,
@@ -1235,22 +1197,84 @@ fn gdi_raster_print(
                 windows_sys::Win32::Foundation::GetLastError()
             }));
         }
-        unsafe { SetStretchBltMode(hdc, COLORONCOLOR) };
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: src_w as i32,
-                // Negative height: top-down rows, no vertical flip needed.
-                biHeight: -(src_h as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB,
-                biSizeImage: bgra.len() as u32,
-                ..Default::default()
-            },
-            bmiColors: [Default::default()],
-        };
-        for _ in 0..copies.max(1) {
+        // The whole set once per copy, each page on a sheet of its own size.
+        let mut first = Some(first);
+        for number in (0..copies.max(1)).flat_map(|_| 1..=count) {
+            let page = match first.take() {
+                Some(page) => page,
+                None => rasterize(number)?,
+            };
+            if dc_sheet != (page.width, page.height) {
+                if let Some(devmode) = devmode_of(page.width, page.height) {
+                    // SAFETY: between pages, with a DEVMODE that outlives the
+                    // call; a driver that refuses it keeps the sheet it has.
+                    unsafe { ResetDCW(hdc, devmode.as_ptr().cast::<DEVMODEW>()) };
+                }
+                dc_sheet = (page.width, page.height);
+            }
+            // SAFETY: hdc is a valid printer DC; each capability is a documented index.
+            let caps = |index: u32| unsafe { GetDeviceCaps(hdc, index as i32) };
+            let (page_w, page_h) = (caps(HORZRES), caps(VERTRES));
+            let (dpi_x, dpi_y) = (caps(LOGPIXELSX), caps(LOGPIXELSY));
+            let (offset_x, offset_y) = (caps(PHYSICALOFFSETX), caps(PHYSICALOFFSETY));
+            let (physical_w, physical_h) = (caps(PHYSICALWIDTH), caps(PHYSICALHEIGHT));
+            if page_w <= 0 || page_h <= 0 {
+                return Err("Printer reported no printable area.".into());
+            }
+
+            // BGRA, top-down — what StretchDIBits expects for BI_RGB 32bpp.
+            let mut bgra = page.pixels.as_ref().clone();
+            for px in bgra.chunks_exact_mut(4) {
+                px.swap(0, 2);
+            }
+
+            let mut src_w = page.width;
+            let mut src_h = page.height;
+            // Drivers whose DEVMODE could not be set (v4 class drivers may fail
+            // the DocumentProperties query) keep their default orientation. When
+            // that mismatches the plot sheet, rotating the raster 90° keeps the
+            // plot at full size on the page instead of shrinking it to fit.
+            if (page_w > page_h) != (src_w > src_h) {
+                bgra = rotate_rgba90(&bgra, src_w, src_h);
+                std::mem::swap(&mut src_w, &mut src_h);
+            }
+
+            // The raster is the whole sheet, and the plot already sits inside
+            // the printer's margins on it: print it at true size, its corner on
+            // the paper's corner, so 1:1 measures 1:1 on paper (#1651). The DC's
+            // origin is the printable area's corner. A sheet larger than the
+            // paper the driver took is fitted inside the printable area instead.
+            let true_w = (f64::from(src_w) * f64::from(dpi_x) / f64::from(GDI_PRINT_DPI)) as i32;
+            let true_h = (f64::from(src_h) * f64::from(dpi_y) / f64::from(GDI_PRINT_DPI)) as i32;
+            let fits_paper = dpi_x > 0
+                && dpi_y > 0
+                && f64::from(true_w) <= f64::from(physical_w) * 1.01
+                && f64::from(true_h) <= f64::from(physical_h) * 1.01;
+            let (draw_w, draw_h, x, y) = if fits_paper {
+                (true_w.max(1), true_h.max(1), -offset_x, -offset_y)
+            } else {
+                let fit_w = f64::from(page_w) / f64::from(src_w);
+                let fit_h = f64::from(page_h) / f64::from(src_h);
+                let scale = fit_w.min(fit_h);
+                let draw_w = (f64::from(src_w) * scale).max(1.0) as i32;
+                let draw_h = (f64::from(src_h) * scale).max(1.0) as i32;
+                (draw_w, draw_h, (page_w - draw_w) / 2, (page_h - draw_h) / 2)
+            };
+
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: src_w as i32,
+                    // Negative height: top-down rows, no vertical flip needed.
+                    biHeight: -(src_h as i32),
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    biSizeImage: bgra.len() as u32,
+                    ..Default::default()
+                },
+                bmiColors: [Default::default()],
+            };
             if unsafe { StartPage(hdc) } <= 0 {
                 return Err(format!("Could not start a print page (code {}).", unsafe {
                     windows_sys::Win32::Foundation::GetLastError()
@@ -1288,6 +1312,10 @@ fn gdi_raster_print(
                     "Could not finish a print page (code {}).",
                     unsafe { windows_sys::Win32::Foundation::GetLastError() }
                 ));
+            }
+            // The only page of a job with copies is not rasterised again.
+            if count == 1 {
+                first = Some(page);
             }
         }
         if unsafe { EndDoc(hdc) } <= 0 {
@@ -1758,6 +1786,28 @@ mod printer_properties_tests {
                 None => panic!("spooled output should rasterise"),
             }
         }
+    }
+
+    /// Several layouts sent together are the pages of one file (#6380).
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn every_page_of_a_plot_reaches_the_printer() {
+        use printpdf::{Mm, PdfDocument, PdfPage as OutputPage, PdfSaveOptions};
+
+        let mut document = PdfDocument::new("three sheets");
+        for width in [210.0, 210.0, 105.0] {
+            document.pages.push(OutputPage::new(Mm(width), Mm(148.0), Vec::new()));
+        }
+        let bytes = document.save(&PdfSaveOptions::default(), &mut Vec::new());
+        let plot = std::env::temp_dir().join("ocs_gdi_pages_source.pdf");
+        std::fs::write(&plot, &bytes).unwrap();
+        let printed = std::env::temp_dir().join("ocs_gdi_pages_output.pdf");
+        let _ = std::fs::remove_file(&printed);
+
+        let _spooler = SPOOLER.lock().unwrap_or_else(|e| e.into_inner());
+        super::gdi_raster_print(&plot, "Microsoft Print to PDF", 1, Some(&printed), "pages").unwrap();
+        spooled_page(&printed);
+        assert_eq!(lopdf::Document::load(&printed).unwrap().get_pages().len(), 3);
     }
 
     /// "Microsoft Print to PDF" titles its file with the spooler job name:

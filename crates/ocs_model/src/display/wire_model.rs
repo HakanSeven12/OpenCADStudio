@@ -496,6 +496,12 @@ pub struct SearchableTextRun {
     /// annotation scale applied). Drives `Tz` width-matching and run-level
     /// culling at export; scaled alongside `height` by every transform.
     pub adv_width: f32,
+    /// How far the letters lean along the baseline for each unit of height
+    /// (the tangent of the oblique angle, positive to the right).
+    pub shear: f32,
+    /// The letters are drawn mirrored: their tops point to the right of the
+    /// baseline, not to its left.
+    pub mirrored: bool,
 }
 
 impl SearchableTextRun {
@@ -2004,7 +2010,7 @@ impl WireModel {
         }
         {
             let (dx, dy, dz) = (delta.x, delta.y, delta.z);
-            out.map_text_layout(&|p| [p[0] + dx, p[1] + dy, p[2] + dz], 1.0, 0.0);
+            out.map_text_layout(&|p| [p[0] + dx, p[1] + dy, p[2] + dz]);
         }
         out
     }
@@ -2522,15 +2528,10 @@ impl WireModel {
     /// transforming one without the other strands invisible text away from its
     /// outlines. Every geometric remap of text (block expand, OCS→WCS, paper
     /// projection, preview drags) MUST go through here so the rule — origins
-    /// via `map`, cap height and advance scaled by `height_scale`, rotation
-    /// shifted by `rot_delta` — lives in exactly one place instead of being
+    /// via `map`, everything else read off what `map` makes of the run's
+    /// baseline and height — lives in exactly one place instead of being
     /// re-implemented (and drifted) per call site.
-    pub fn map_text_layout(
-        &mut self,
-        map: &dyn Fn([f64; 3]) -> [f64; 3],
-        height_scale: f64,
-        rot_delta: f32,
-    ) {
+    pub fn map_text_layout(&mut self, map: &dyn Fn([f64; 3]) -> [f64; 3]) {
         if !self.text_verts.is_empty() {
             let geom = self.geom_mut();
             geom.text_verts = map_text_verts(&geom.text_verts, |x, y, z| {
@@ -2538,23 +2539,18 @@ impl WireModel {
                 (p[0], p[1], p[2])
             });
         }
-        self.map_searchable_runs(map, height_scale, rot_delta);
+        self.map_searchable_runs(map);
     }
 
     /// Remap only the searchable runs (origin, cap height, advance, rotation).
     /// Used where the quads need custom handling (per-vertex colour, per-quad
     /// culling) but the runs must follow the same geometry — same rule as
     /// [`Self::map_text_layout`], runs half.
-    pub fn map_searchable_runs(
-        &mut self,
-        map: &dyn Fn([f64; 3]) -> [f64; 3],
-        height_scale: f64,
-        rot_delta: f32,
-    ) {
+    pub fn map_searchable_runs(&mut self, map: &dyn Fn([f64; 3]) -> [f64; 3]) {
         if self.searchable_text.is_empty() {
             return;
         }
-        map_searchable_runs(&mut self.searchable_text, map, height_scale, rot_delta);
+        map_searchable_runs(&mut self.searchable_text, map);
     }
 
     fn clear_searchable_text(&mut self) {
@@ -2571,22 +2567,54 @@ impl WireModel {
     }
 }
 
-/// Remap a run slice geometrically: origins via `map`, cap height and advance
-/// scaled by `height_scale`, rotation shifted by `rot_delta`. The single rule
-/// behind [`WireModel::map_text_layout`] and [`WireModel::map_searchable_runs`];
-/// batch code (block expand) maps runs it appends to shared entries through
-/// this so the geometry can never drift from the method pair.
-pub fn map_searchable_runs(
-    runs: &mut [SearchableTextRun],
-    map: &dyn Fn([f64; 3]) -> [f64; 3],
-    height_scale: f64,
-    rot_delta: f32,
-) {
+/// Remap a run slice geometrically: origins via `map`, and the size, turn,
+/// lean and mirroring from what `map` makes of the run's baseline and of its
+/// letters' height. So a block scaled unevenly stretches its text as it does
+/// the outlines. The single rule behind [`WireModel::map_text_layout`] and
+/// [`WireModel::map_searchable_runs`]; batch code (block expand) maps runs it
+/// appends to shared entries through this so the geometry can never drift
+/// from the method pair.
+pub fn map_searchable_runs(runs: &mut [SearchableTextRun], map: &dyn Fn([f64; 3]) -> [f64; 3]) {
+    use glam::DVec3;
     for run in runs {
-        run.origin = map(run.origin);
-        run.height = (run.height as f64 * height_scale) as f32;
-        run.adv_width = (run.adv_width as f64 * height_scale) as f32;
-        run.rotation += rot_delta;
+        let origin = DVec3::from(run.origin);
+        let at = DVec3::from(map(run.origin));
+        run.origin = at.into();
+        // Measured over the height: far from zero a shorter step loses digits.
+        let step = f64::from(run.height);
+        if !(step > 0.0 && step.is_finite() && at.is_finite()) {
+            continue;
+        }
+        let (sin, cos) = f64::from(run.rotation).sin_cos();
+        let along = DVec3::new(cos, sin, 0.0);
+        let square = DVec3::new(-sin, cos, 0.0) * if run.mirrored { -1.0 } else { 1.0 };
+        let up = square + along * f64::from(run.shear);
+        let seen = |way: DVec3| (DVec3::from(map((origin + way * step).into())) - at) / step;
+        let (new_along, new_up) = (seen(along), seen(up));
+        let (wide, moved) = (new_along.length(), |a: DVec3, b: DVec3| (a - b).abs().max_element());
+        if !(new_along.is_finite() && new_up.is_finite()) || wide < 1e-9 {
+            continue;
+        }
+        // Only moved: what is left is rounding.
+        if moved(new_along, along).max(moved(new_up, up)) < 1e-6 {
+            continue;
+        }
+        let new_way = new_along / wide;
+        let tall = new_up.reject_from_normalized(new_way).length();
+        run.adv_width = (f64::from(run.adv_width) * wide) as f32;
+        run.height = (step * tall) as f32;
+        let flat = new_along.truncate();
+        if flat.length() < 1e-6 * wide {
+            continue;
+        }
+        run.rotation = flat.y.atan2(flat.x) as f32;
+        // A run has no plane of its own: seen from the side it stays upright.
+        let across = new_way.truncate().perp_dot(new_up.truncate());
+        let level = new_along.z.abs() < 1e-3 * wide && new_up.z.abs() < 1e-3 * new_up.length();
+        if level && tall > 1e-9 {
+            run.mirrored = across < 0.0;
+            run.shear = (new_up.dot(new_way) / tall) as f32;
+        }
     }
 }
 
@@ -3113,15 +3141,65 @@ mod tests {
             bold: false,
             font: "txt".into(),
             adv_width: 8.0,
+            ..Default::default()
         });
         // Uniform scale ×2 about the origin plus translation: quads and runs
         // must agree afterwards (the lockstep this helper exists to enforce).
-        wire.map_text_layout(&|p| [p[0] * 2.0 + 1.0, p[1] * 2.0, p[2]], 2.0, 0.5);
+        wire.map_text_layout(&|p| [p[0] * 2.0 + 1.0, p[1] * 2.0, p[2]]);
         let run = &wire.searchable_text[0];
         assert_eq!(run.origin, [21.0, 40.0, 0.0]);
         assert!((run.height - 10.0).abs() < 1e-4);
         assert!((run.adv_width - 16.0).abs() < 1e-4);
-        assert!((run.rotation - 0.5).abs() < 1e-6);
+        assert_eq!(run.rotation, 0.0);
+    }
+
+    /// What a map makes of a run agrees with what it makes of the corners of
+    /// the box the run stands for: stretched, turned, sheared or mirrored.
+    #[test]
+    fn a_mapped_run_stands_where_its_corners_go() {
+        let corners = |run: &SearchableTextRun| {
+            let (sin, cos) = f64::from(run.rotation).sin_cos();
+            let (wide, tall) = (f64::from(run.adv_width), f64::from(run.height));
+            let side = if run.mirrored { -tall } else { tall };
+            let lean = f64::from(run.shear) * tall;
+            let [x, y, _] = run.origin;
+            [
+                [x + cos * wide, y + sin * wide],
+                [x - sin * side + cos * lean, y + cos * side + sin * lean],
+            ]
+        };
+        let maps: [[f64; 4]; 5] = [
+            [1.0, 0.0, 0.0, 2.0],
+            [2.0, 0.0, 0.0, 1.0],
+            [-1.0, 0.0, 0.0, 1.0],
+            [0.6, -1.6, 0.8, 1.2],
+            [1.0, 0.0, 0.0, -3.0],
+        ];
+        for [a, b, c, d] in maps {
+            for rotation in [0.0, 0.7, 3.0] {
+                for (shear, mirrored) in [(0.0, false), (0.3, false), (0.3, true)] {
+                    let map = |p: [f64; 3]| {
+                        [500_000.0 + a * p[0] + b * p[1], 4_000_000.0 + c * p[0] + d * p[1], p[2]]
+                    };
+                    let run = SearchableTextRun {
+                        origin: [3.0, 2.0, 0.0],
+                        height: 2.5,
+                        adv_width: 12.0,
+                        rotation,
+                        shear,
+                        mirrored,
+                        ..Default::default()
+                    };
+                    let mut runs = [run.clone()];
+                    map_searchable_runs(&mut runs, &map);
+                    for (now, before) in corners(&runs[0]).iter().zip(corners(&run)) {
+                        let goal = map([before[0], before[1], 0.0]);
+                        let off = (now[0] - goal[0]).hypot(now[1] - goal[1]);
+                        assert!(off < 1e-4, "{off} {rotation} {shear} {mirrored} {:?}", runs[0]);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -8649,6 +8649,24 @@ DEAD
         assert!((anchor - glam::DVec3::new(0.0, 10.0, 0.0)).length() < 1e-9);
     }
 
+    /// A command that ends without dropping its preview leaves no tracking
+    /// line in the drawing (#6374).
+    #[test]
+    fn a_tracking_guide_goes_with_the_command_that_showed_it() {
+        let mut app = from_line_test_app();
+        let wire = |name: &str| {
+            crate::scene::WireModel::solid_f64(name.into(), vec![[0.0; 3], [1.0, 0.0, 0.0]], [1.0; 4], false)
+        };
+        let i = app.active_tab;
+        app.tabs[i].scene.set_preview_wires(vec![wire("kept"), wire("__otrack_guide__")]);
+        let left = |app: &OpenCADStudio| app.tabs[i].scene.previews.preview_wires.len();
+        let _ = app.update(Message::Noop);
+        assert_eq!(left(&app), 2, "the running command keeps it");
+        app.tabs[i].active_cmd = None;
+        let _ = app.update(Message::Noop);
+        assert_eq!(left(&app), 1);
+    }
+
     #[test]
     fn from_direct_distance_starts_line() {
         for tracked in [false, true] {

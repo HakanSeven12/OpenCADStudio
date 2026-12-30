@@ -5866,26 +5866,9 @@ fn emit_wire(
                 bg_rule: 0.0,
             });
     }
-    // Searchable runs follow the same insert transform: origin via the full
-    // matrix, cap height by the mean XY scale, rotation by the transformed
-    // X-axis angle — so block-instance text plots searchable at its placed
-    // size and angle, not its block-local one.
-    //
-    // Notes (review V2): `sx`/`sy` are axis *lengths* (always ≥ 0), so a
-    // mirrored insert (`sx = -1`) yields length 1, not a zero mean — there is
-    // no 0.1 pt collapse. Mirroring folds into `rotation += π` (readable
-    // invisible text) rather than a reflected `Tm`: the visible outlines
-    // carry the true mirror. Non-uniform scale, width factor, oblique and
-    // tracking are approximated by the mean scale here; exact reproduction
-    // needs `Tz`/`Tc`/skewed `Tm` (follow-up — selection-only mismatch on the
-    // invisible layer, never a visual defect).
+    // Searchable runs follow the same insert transform as the outlines, an
+    // uneven scale, a mirroring and a turn included.
     if !lw.details().searchable_text.is_empty() {
-        let x_axis = accum_xform.apply_rotation(Vector3::new(1.0, 0.0, 0.0));
-        let y_axis = accum_xform.apply_rotation(Vector3::new(0.0, 1.0, 0.0));
-        let sx = (x_axis.x * x_axis.x + x_axis.y * x_axis.y + x_axis.z * x_axis.z).sqrt();
-        let sy = (y_axis.x * y_axis.x + y_axis.y * y_axis.y + y_axis.z * y_axis.z).sqrt();
-        let mean_scale = ((sx + sy) * 0.5).max(1e-6);
-        let rot_delta = (x_axis.y).atan2(x_axis.x);
         let base_len = entry.searchable_text.len();
         entry
             .searchable_text
@@ -5896,8 +5879,6 @@ fn emit_wire(
                 let v = accum_xform.apply(Vector3::new(p[0], p[1], p[2]));
                 [v.x, v.y, v.z]
             },
-            mean_scale,
-            rot_delta as f32,
         );
         for run in &mut entry.searchable_text[base_len..] {
             run.color = final_color;

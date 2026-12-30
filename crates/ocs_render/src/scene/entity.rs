@@ -1479,6 +1479,7 @@ impl Scene {
         }
         // The members go with one another before the originals go: a leader still
         // pointing at the original of its text would be erased with it.
+        self.own_extension_dictionaries(&taken);
         let document = &mut self.session.document;
         ocs_session::copy_fixups::remap_leader_annotations(document, &taken);
         crate::scene::modify::remap_copied_reactors(document, &taken);
@@ -1542,6 +1543,38 @@ impl Scene {
             &[name.to_string()],
         );
         Ok(insert_handle)
+    }
+
+    /// Give each member taken into a block (`taken`: original to member) an
+    /// extension dictionary of its own: the member came with a reference to
+    /// the original's, which still named the original as its owner (#6385).
+    fn own_extension_dictionaries(&mut self, taken: &rustc_hash::FxHashMap<Handle, Handle>) {
+        let mut roots: Vec<(Handle, Handle, Handle)> = taken
+            .iter()
+            .filter_map(|(&old, &new)| {
+                let root = self.session.document.get_entity(new)?.common().xdictionary_handle?;
+                Some((old, new, root))
+            })
+            .collect();
+        if roots.is_empty() {
+            return;
+        }
+        roots.sort_unstable_by_key(|(old, ..)| old.value());
+        let none = rustc_hash::FxHashMap::default();
+        for (old, new, root) in roots {
+            let copy = ocs_session::Session::clone_xdict_tree(
+                &mut self.session.document,
+                old,
+                root,
+                new,
+                &none,
+                &none,
+                &mut Vec::new(),
+            );
+            if let Some(entity) = self.session.document.get_entity_mut(new) {
+                entity.common_mut().xdictionary_handle = copy;
+            }
+        }
     }
 
     /// Finish the definition `name`: append an ENDBLK whose handle follows

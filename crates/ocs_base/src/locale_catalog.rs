@@ -8769,6 +8769,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "3D Modeling" => Some(("common", "modeling-3d")),
         "Display Tools" => Some(("common", "display-tools")),
         "Show the navigation cube (NAVVCUBE)" => Some(("common", "show-the-navigation-cube-navvcube")),
+        "Turn the navigation cube with the UCS (NAVVCUBEORIENT)" => Some(("common", "turn-the-navigation-cube-with-the-ucs-navvcubeorient")),
         "Show the UCS icon (UCSICON)" => Some(("common", "show-the-ucs-icon-ucsicon")),
         "Place the UCS icon at the origin (UCSICON ORigin)" => Some(("common", "place-the-ucs-icon-at-the-origin-ucsicon-origin")),
         "Display Resolution" => Some(("common", "display-resolution")),

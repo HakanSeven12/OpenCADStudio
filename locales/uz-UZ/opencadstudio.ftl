@@ -2112,6 +2112,7 @@ common =
     .modeling-3d = 3D modellaştiriş
     .display-tools = Körsatiş asboblari
     .show-the-navigation-cube-navvcube = Navigatsiya kubini körsatiş (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Navigatsiya kubini UCS bilan birga buriş (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = UCS belgisini körsatiş (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = UCS belgisini boşlanğiç nuqtaga joylaştiriş (UCSICON ORigin)
     .display-resolution = Körsatiş aniqligi

@@ -2114,6 +2114,7 @@ common =
     .modeling-3d = Mô hình 3D
     .display-tools = Công cụ hiển thị
     .show-the-navigation-cube-navvcube = Hiển thị khối điều hướng (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Xoay khối điều hướng theo UCS (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = Hiển thị biểu tượng UCS (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = Đặt biểu tượng UCS tại gốc tọa độ (UCSICON ORigin)
     .display-resolution = Độ phân giải hiển thị

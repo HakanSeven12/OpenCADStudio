@@ -2117,6 +2117,7 @@ common =
     .modeling-3d = 3D-моделирование
     .display-tools = Инструменты отображения
     .show-the-navigation-cube-navvcube = Показывать куб навигации (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Поворачивать куб навигации вместе с ПСК (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = Показывать значок ПСК (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = Размещать значок ПСК в начале координат (UCSICON ORigin)
     .display-resolution = Разрешение отображения

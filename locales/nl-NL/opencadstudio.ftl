@@ -2111,6 +2111,7 @@ common =
     .modeling-3d = 3D-modelleren
     .display-tools = Weergavegereedschappen
     .show-the-navigation-cube-navvcube = Navigatiekubus tonen (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Navigatiekubus met het BCS meedraaien (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = BCS-pictogram tonen (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = BCS-pictogram op de oorsprong plaatsen (UCSICON ORigin)
     .display-resolution = Weergaveresolutie

@@ -8379,7 +8379,7 @@ impl Scene {
             live_map: show_interaction.then(|| self.map_in_view(inst, &uniforms)).flatten(),
             uniforms,
             view_dir: (inst.camera.rotation * glam::Vec3::NEG_Z).normalize_or(glam::Vec3::NEG_Z),
-            cam_rotation: inst.camera.view_rotation_mat() * self.viewcube_ucs_mat(),
+            cam_rotation: inst.camera.view_rotation_mat() * self.cube_mat(),
             compass_rotation: inst.camera.view_rotation_mat(),
             // Only the active viewport gets the hovered-region highlight.
             hover_region: if inst.active { hover_region } else { None },
@@ -8470,7 +8470,7 @@ impl Scene {
         cursor: mouse::Cursor,
     ) {
         let pos = cursor.position_in(bounds);
-        let cam_rotation = self.view_state.camera.borrow().view_rotation_mat() * self.viewcube_ucs_mat();
+        let cam_rotation = self.view_state.camera.borrow().view_rotation_mat() * self.cube_mat();
         if let Some(p) = pos {
             let tile = self.active_model_tile_bounds(bounds.width, bounds.height);
             state.hover_region = hover_id(

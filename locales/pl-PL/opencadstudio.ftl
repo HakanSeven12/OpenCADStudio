@@ -2112,6 +2112,7 @@ common =
     .modeling-3d = Modelowanie 3D
     .display-tools = Narzędzia wyświetlania
     .show-the-navigation-cube-navvcube = Pokaż kostkę nawigacji (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Obracaj kostkę nawigacji razem z LUW (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = Pokaż ikonę LUW (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = Umieść ikonę LUW w początku układu (UCSICON ORigin)
     .display-resolution = Rozdzielczość wyświetlania

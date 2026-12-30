@@ -41,7 +41,7 @@ The **View** tab and the navigation bar have buttons for <img src="images/icons/
 
 <img src="images/icons/orbit.svg" width="20" alt=""> `3DORBIT` (`3O`) turns the view around the model. Shift with the middle button does the same without starting a command.
 
-The <img src="images/icons/viewcube.svg" width="20" alt=""> **ViewCube** in the corner of the drawing shows which way you are looking. Click a face, edge or corner to look from there; drag it to orbit. `NAVVCUBE` shows or hides it.
+The <img src="images/icons/viewcube.svg" width="20" alt=""> **ViewCube** in the corner of the drawing shows which way you are looking. Click a face, edge or corner to look from there; drag it to orbit. `NAVVCUBE` shows or hides it. The cube turns with the current UCS; [`NAVVCUBEORIENT`](NAVVCUBEORIENT-System-Variable) 0 keeps it to the world directions, also while you sketch on another plane.
 
 Preset views are on the **View** tab:
 

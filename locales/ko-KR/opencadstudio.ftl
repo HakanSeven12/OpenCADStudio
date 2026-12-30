@@ -2112,6 +2112,7 @@ common =
     .modeling-3d = 3D 모델링
     .display-tools = 표시 도구
     .show-the-navigation-cube-navvcube = 탐색 큐브 표시 (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = 탐색 큐브를 UCS에 맞춰 회전 (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = UCS 아이콘 표시 (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = UCS 아이콘을 원점에 배치 (UCSICON ORigin)
     .display-resolution = 표시 해상도

@@ -2100,6 +2100,7 @@ common =
     .modeling-3d = 3D モデリング
     .display-tools = 表示ツール
     .show-the-navigation-cube-navvcube = ナビゲーション キューブを表示 (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = ナビゲーション キューブを UCS に合わせて回転 (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = UCS アイコンを表示 (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = UCS アイコンを原点に配置 (UCSICON ORigin)
     .display-resolution = 表示解像度

@@ -2113,6 +2113,7 @@ common =
     .modeling-3d = Modelado 3D
     .display-tools = Herramientas de visualización
     .show-the-navigation-cube-navvcube = Mostrar el cubo de navegación (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Girar el cubo de navegación con el SCP (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = Mostrar el icono SCP (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = Situar el icono SCP en el origen (UCSICON ORigin)
     .display-resolution = Resolución de visualización

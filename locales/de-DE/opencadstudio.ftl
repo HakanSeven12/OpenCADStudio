@@ -2113,6 +2113,7 @@ common =
     .modeling-3d = 3D-Modellierung
     .display-tools = Anzeigewerkzeuge
     .show-the-navigation-cube-navvcube = Navigationswürfel anzeigen (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Navigationswürfel mit dem BKS drehen (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = BKS-Symbol anzeigen (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = BKS-Symbol am Ursprung platzieren (UCSICON ORigin)
     .display-resolution = Anzeigeauflösung

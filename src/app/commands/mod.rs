@@ -1962,6 +1962,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "COMMANDLINEFADETIME",
         "COMMANDLINEOPACITY",
         "NAVVCUBEOPACITY",
+        "NAVVCUBEORIENT",
         "MENUBAR",
         "STATUSBAR",
         "TOOLBUTTONSIZE",

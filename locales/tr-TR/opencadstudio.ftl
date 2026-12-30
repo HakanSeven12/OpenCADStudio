@@ -2095,6 +2095,7 @@ common =
     .modeling-3d = 3B modelleme
     .display-tools = Görüntüleme araçları
     .show-the-navigation-cube-navvcube = Gezinme küpünü göster (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Gezinme küpünü UCS ile döndür (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = UCS simgesini göster (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = UCS simgesini başlangıç noktasına yerleştir (UCSICON ORigin)
     .display-resolution = Görüntüleme çözünürlüğü

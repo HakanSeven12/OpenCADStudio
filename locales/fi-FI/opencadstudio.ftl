@@ -2112,6 +2112,7 @@ common =
     .modeling-3d = 3D-mallinnus
     .display-tools = Näyttötyökalut
     .show-the-navigation-cube-navvcube = Näytä navigointikuutio (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Käännä navigointikuutio UCS:n mukana (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = Näytä UCS-kuvake (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = Sijoita UCS-kuvake origoon (UCSICON ORigin)
     .display-resolution = Näytön tarkkuus

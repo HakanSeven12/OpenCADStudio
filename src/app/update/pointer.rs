@@ -542,7 +542,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.clear_navigation_hover(i);
                 self.tabs[i].scene.remember_current_view();
-                let r_ucs = self.tabs[i].scene.viewcube_ucs_mat();
+                let r_ucs = self.tabs[i].scene.cube_mat();
                 if self.tabs[i].scene.session.active_viewport.is_some() {
                     self.tabs[i]
                         .scene

@@ -462,6 +462,34 @@ mod tests {
         }
     }
 
+    /// A preset sets a model upright that is on its head, as a corner of the cube clicked
+    /// on another plane leaves it. NAVVCUBEORIENT 0 keeps the
+    /// cube, and what a click on it shows, to the world all along.
+    #[test]
+    fn presets_are_upright_and_the_cube_can_keep_to_the_world() {
+        use crate::scene::CubeRegion;
+        let mut app = app();
+        let i = app.active_tab;
+        let up = |app: &OpenCADStudio| app.tabs[i].scene.view_state.camera.borrow().rotation * glam::Vec3::Y;
+        app.automation_op(r#"{"op":"run","command":"VIEW SEISO"}"#);
+        app.tabs[i].scene.view_state.camera.borrow_mut().roll_by(std::f32::consts::PI);
+        assert!(up(&app).z < -0.5, "on its head: {}", up(&app));
+        app.automation_op(r#"{"op":"run","command":"VIEW SEISO"}"#);
+        assert!(up(&app).z > 0.5, "upright: {}", up(&app));
+
+        app.automation_op(r#"{"op":"run","command":"UCS X 90"}"#);
+        let top = CubeRegion::Face(crate::scene::pipeline::viewcube::FACE_TOP);
+        let gaze = |app: &OpenCADStudio| app.tabs[i].scene.view_state.camera.borrow().rotation * glam::Vec3::Z;
+        let _ = app.on_view_cube_snap(top);
+        assert!(gaze(&app).z.abs() < 1e-3, "the plane of the UCS: {}", gaze(&app));
+        app.automation_op(r#"{"op":"run","command":"NAVVCUBEORIENT 0"}"#);
+        assert!(!app.prefs.viewcube_follows_ucs);
+        assert_eq!(app.tabs[i].scene.cube_mat(), glam::Mat4::IDENTITY);
+        assert_ne!(app.tabs[i].scene.viewcube_ucs_mat(), glam::Mat4::IDENTITY);
+        let _ = app.on_view_cube_snap(top);
+        assert!(gaze(&app).z > 0.999, "the top of the world: {}", gaze(&app));
+    }
+
     #[test]
     fn spacemouse_refreshes_a_live_command_at_a_stationary_pointer() {
         let mut app = app();

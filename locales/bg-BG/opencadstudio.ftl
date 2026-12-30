@@ -2112,6 +2112,7 @@ common =
     .modeling-3d = 3D моделиране
     .display-tools = Инструменти за изглед
     .show-the-navigation-cube-navvcube = Показвай навигационния куб (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Завъртай навигационния куб с ПКС (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = Показвай иконата на ПКС (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = Поставяй иконата на ПКС в началото (UCSICON ORigin)
     .display-resolution = Разделителна способност на изгледа

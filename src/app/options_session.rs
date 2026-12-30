@@ -316,7 +316,7 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             reset!(settings: snap_angle_deg, polar_increment_deg, polar_relative, autosnap_magnet);
             reset!(model_space: snap_marker_size)
         }
-        S::DisplayTools => reset!(settings: show_viewcube, show_ucs_icon, ucs_icon_at_origin),
+        S::DisplayTools => reset!(settings: show_viewcube, viewcube_follows_ucs, show_ucs_icon, ucs_icon_at_origin),
         S::Folders => reset!(settings: fonts_folder, plot_styles_folder, support_folders),
         S::Templates => reset!(settings: qnew_template),
         #[cfg(not(target_arch = "wasm32"))]

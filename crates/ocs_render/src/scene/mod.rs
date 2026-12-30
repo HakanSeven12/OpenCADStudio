@@ -5309,6 +5309,8 @@ pub struct ViewState {
     /// The cube's opacity this frame: 1 while the cursor is over the
     /// navigation corner, else NAVVCUBEOPACITY.
     pub viewcube_opacity: std::cell::Cell<f32>,
+    /// NAVVCUBEORIENT 0: the cube keeps to the world whatever the UCS is.
+    pub viewcube_on_world: std::cell::Cell<bool>,
     /// Interaction-LOD state: `camera_generation` seen on the previous frame and
     /// the wall time it last changed. Used to detect "the view is actively being
     /// panned / zoomed / orbited" so the expensive per-pixel hatch pass can be
@@ -5372,6 +5374,7 @@ impl ViewState {
             viewcube_hover: std::cell::Cell::new(None),
             // NAVVCUBEOPACITY default until the first cursor move.
             viewcube_opacity: std::cell::Cell::new(0.5),
+            viewcube_on_world: std::cell::Cell::new(false),
             nav_last_gen: std::cell::Cell::new(0),
             nav_changed_at: std::cell::Cell::new(None),
             plan_preview_at: std::cell::Cell::new(None),

@@ -2118,6 +2118,7 @@ common =
     .modeling-3d = 3D modelování
     .display-tools = Nástroje zobrazení
     .show-the-navigation-cube-navvcube = Zobrazit navigační kostku (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Otáčet navigační kostku s USS (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = Zobrazit ikonu USS (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = Umístit ikonu USS do počátku (UCSICON ORigin)
     .display-resolution = Rozlišení zobrazení

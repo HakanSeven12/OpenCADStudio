@@ -2118,6 +2118,7 @@ common =
     .modeling-3d = ການສ້າງແບບຈຳລອງ 3D
     .display-tools = ເຄື່ອງມືການສະແດງຜົນ
     .show-the-navigation-cube-navvcube = ສະແດງກ້ອນນຳທາງ (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = ໝຸນກ້ອນນຳທາງຕາມ UCS (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = ສະແດງໄອຄອນ UCS (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = ວາງໄອຄອນ UCS ໄວ້ທີ່ຈຸດກຳເນີດ (UCSICON ORigin)
     .display-resolution = ຄວາມລະອຽດການສະແດງຜົນ

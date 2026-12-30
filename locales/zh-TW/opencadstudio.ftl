@@ -2112,6 +2112,7 @@ common =
     .modeling-3d = 3D 塑型
     .display-tools = 顯示工具
     .show-the-navigation-cube-navvcube = 顯示導覽方塊（NAVVCUBE）
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = 導覽方塊隨 UCS 旋轉（NAVVCUBEORIENT）
     .show-the-ucs-icon-ucsicon = 顯示 UCS 圖示（UCSICON）
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = 將 UCS 圖示置於原點（UCSICON ORigin）
     .display-resolution = 顯示解析度

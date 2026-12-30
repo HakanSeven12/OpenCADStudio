@@ -2111,6 +2111,7 @@ common =
     .modeling-3d = 3D modellezés
     .display-tools = Megjelenítési eszközök
     .show-the-navigation-cube-navvcube = Navigációs kocka megjelenítése (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = A navigációs kocka forduljon az UCS-sel (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = UCS-ikon megjelenítése (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = UCS-ikon elhelyezése az origóban (UCSICON ORigin)
     .display-resolution = Megjelenítési felbontás

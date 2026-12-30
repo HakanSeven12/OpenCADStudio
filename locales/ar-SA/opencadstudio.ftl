@@ -2129,6 +2129,7 @@ common =
     .modeling-3d = النمذجة ثلاثية الأبعاد
     .display-tools = أدوات العرض
     .show-the-navigation-cube-navvcube = إظهار مكعب التنقل (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = تدوير مكعب التنقل مع نظام الإحداثيات (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = إظهار أيقونة نظام الإحداثيات (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = وضع أيقونة نظام الإحداثيات عند نقطة الأصل (UCSICON ORigin)
     .display-resolution = دقة العرض

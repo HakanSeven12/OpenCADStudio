@@ -193,6 +193,7 @@ impl OpenCADStudio {
                                         | "XNOTIFYTIME"
                                         | "COMMANDLINEOPACITY"
                                         | "NAVVCUBEOPACITY"
+                                        | "NAVVCUBEORIENT"
                                         | "MENUBAR"
                                         | "STATUSBAR"
                                         | "TOOLBUTTONSIZE"

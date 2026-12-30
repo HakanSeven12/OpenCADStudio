@@ -2113,6 +2113,7 @@ common =
     .modeling-3d = Modélisation 3D
     .display-tools = Outils d'affichage
     .show-the-navigation-cube-navvcube = Afficher le cube de navigation (NAVVCUBE)
+    .turn-the-navigation-cube-with-the-ucs-navvcubeorient = Tourner le cube de navigation avec le SCU (NAVVCUBEORIENT)
     .show-the-ucs-icon-ucsicon = Afficher l'icône SCU (UCSICON)
     .place-the-ucs-icon-at-the-origin-ucsicon-origin = Placer l'icône SCU à l'origine (UCSICON ORigin)
     .display-resolution = Résolution d'affichage

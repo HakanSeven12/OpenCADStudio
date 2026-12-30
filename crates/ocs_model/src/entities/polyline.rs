@@ -1106,6 +1106,21 @@ pub fn polyline3d_controls(pl: &Polyline3D) -> Vec<document::entities::Vertex3DP
         .collect()
 }
 
+/// The vertices a 3D polyline draws through: the samples of a spline-fit one,
+/// without the frame that shapes it, or else every vertex.
+pub fn drawn_vertices3d(pl: &Polyline3D) -> Vec<&document::entities::Vertex3DPolyline> {
+    let samples: Vec<_> = pl
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.flags & POLY3D_SPLINE_POINT != 0)
+        .collect();
+    if samples.is_empty() {
+        pl.vertices.iter().collect()
+    } else {
+        samples
+    }
+}
+
 fn polyline3d_wire_points(pl: &Polyline3D) -> Vec<[f64; 3]> {
     let curve: Vec<[f64; 3]> = pl
         .vertices

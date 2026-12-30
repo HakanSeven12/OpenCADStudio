@@ -2629,8 +2629,9 @@ fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         .iter()
         .filter(|entry| entry.parent_key.is_none())
         .collect();
-    let mut words = rest.split_whitespace();
-    let Some(pattern) = words.next() else {
+    // A name with a space in it, or one that reads like a symbol type, is quoted.
+    let mut words = crate::app::command_driver::quoted_words(rest).into_iter();
+    let Some(pattern) = words.next().map(crate::app::command_driver::unquote) else {
         if direct.is_empty() {
             app.command_line
                 .push_info(crate::t!("No drawing references to bind from.").as_ref());
@@ -2683,7 +2684,7 @@ fn start_xbind_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize) -
             continue;
         }
         match kind {
-            Some(kind) => requests.push((kind, word.trim_matches('"').to_string())),
+            Some(kind) => requests.push((kind, crate::app::command_driver::unquote(word).to_string())),
             None => {
                 parse_error = Some(word.to_string());
                 break;

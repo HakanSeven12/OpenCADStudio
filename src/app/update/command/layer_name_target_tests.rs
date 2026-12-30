@@ -1021,6 +1021,30 @@ fn layer_select_all_respects_filters_and_releases_the_shortcut_to_the_drawing() 
         .contains(&line));
 }
 
+/// #6372: after a click in the table the pointer goes to the drawing, and
+/// Ctrl+A takes the objects there; back over the table it takes the layers.
+#[test]
+fn ctrl_a_with_the_pointer_in_the_drawing_selects_its_objects() {
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    let _ = app.dispatch_command("LAYERS");
+    let line = select_line_on(&mut app, "ZULU", 0.0);
+    app.tabs[i].scene.session.deselect_all();
+    let _ = app.update(Message::Layer(LayerMsg::Select("ALPHA".into())));
+    let _ = app.update(Message::Layer(LayerMsg::DragEnd));
+    let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(20.0, 20.0))));
+    let key = || Message::Shortcut(ShortcutMsg::Pressed("CTRL+A".into()));
+    let _ = app.update(key());
+    assert_eq!(selected(&app), ["ALPHA"]);
+    let picked = |app: &OpenCADStudio| app.tabs[i].scene.session.selection_set.selected.contains(&line);
+    assert!(cfg!(target_os = "macos") || picked(&app));
+    app.tabs[i].scene.session.deselect_all();
+    let _ = app.update(Message::Viewport(ViewportMsg::Exit));
+    let _ = app.update(key());
+    assert_eq!(selected(&app), ["0", "ALPHA", "ZULU"]);
+    assert!(!picked(&app));
+}
+
 #[test]
 fn layer_menu_inverts_the_list_and_isolates_the_selected_layers() {
     let mut app = app_with_zulu_alpha();

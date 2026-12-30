@@ -105,6 +105,19 @@ fn all_reaches_a_command_whose_reader_takes_every_word() {
     assert_eq!(lines(&a), [10.0]);
 }
 
+/// Ctrl+A at "Select objects:" answers the command, which goes on (#6372).
+#[test]
+fn ctrl_a_adds_every_object_to_the_running_commands_selection() {
+    use crate::ui::messages::SelectionEditMsg;
+    let mut a = app(&["LINE 0,0 10,0 ", "LINE 0,5 20,5 "]);
+    let _ = a.dispatch_command("ERASE");
+    let _ = a.update(crate::app::Message::SelectionEdit(SelectionEditMsg::SelectAllShortcut));
+    assert!(a.tabs[a.active_tab].active_cmd.is_some());
+    assert_eq!(lines(&a).len(), 2);
+    let _ = a.feed_active_cmd("");
+    assert!(lines(&a).is_empty());
+}
+
 #[test]
 fn a_coordinate_on_a_dimension_picks_it() {
     for at in ["2,3", "5,3"] {

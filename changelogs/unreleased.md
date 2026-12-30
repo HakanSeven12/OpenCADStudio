@@ -430,6 +430,7 @@
 - **Properties palette:** the swatch of `ByLayer` shows the colour of the object's layer, as on the ribbon. With objects on layers of different colours it stays grey (#6369).
 - **Hatch tab:** a value typed for an edit you cancel with Esc is gone from its box when you select the hatch again (#6370).
 - **Ctrl+A, Ctrl+C and Ctrl+X** work on the drawing also while the cursor is in the command line, as long as nothing is typed there. Before, the empty command line took them and nothing happened (#6372, #6360).
+- **Ctrl+A selects the objects when the pointer is in the drawing**, also after a click in the Layer Manager; before, it selected the layers until you clicked in the drawing. While a command asks for objects, it adds them all to that command; before, it ended the command (#6372).
 - **Tracking lines** go when the command that showed them ends. In the Block Editor the line used to place a **Visibility** parameter stayed in the drawing (#6374).
 - **DXF files other programs refused:** a block with a dimensional constraint (#6376) and a multiline text with the drawing window's colour behind it (#6377) open now. The vertices of 3D polylines and polygon meshes have the linetype and true colour of their polyline (#6386), and a new object no longer gets a handle the draw order uses (#6384).
 - **Dimensional constraints** made here stay in the drawing when another program opens it (#6378). A dynamic block keeps the text property its size list reads (#6379).

@@ -1049,14 +1049,17 @@ impl DockState {
     /// Guarantee every known `PanelId` has a settings entry, so rendering and
     /// resize never hit a missing configuration. Also a cheap heal for configs
     /// written by an older version (or edited by hand): a panel placed twice
-    /// keeps only its first placement.
+    /// keeps only its first placement, and one in a window of its own none.
     pub fn ensure_settings(&mut self) {
         for id in PanelId::ALL {
             self.panels
                 .entry(id)
                 .or_insert_with(|| DockPanel::for_id(id));
         }
-        let mut seen = std::collections::BTreeSet::new();
+        // A pallet in a window of its own has no place in the main window. The
+        // settings file leaves the docked places to the workspace, so the
+        // default ones stand here, with Properties docked.
+        let mut seen: std::collections::BTreeSet<PanelId> = self.detached.keys().copied().collect();
         for side in [DockSide::Left, DockSide::Right] {
             let groups = self.groups_mut(side);
             for g in groups.iter_mut() {
@@ -2468,6 +2471,19 @@ mod tests {
         let json = serde_json::to_string(&state).unwrap();
         let back: DockState = serde_json::from_str(&json).unwrap();
         assert_eq!(back, state);
+    }
+
+    /// A settings file names no docked places (the workspace keeps them), so
+    /// it loads with the default ones: a pallet in a window of its own must
+    /// not be docked as well.
+    #[test]
+    fn a_pallet_in_its_own_window_is_not_docked_too_after_a_restart() {
+        let json = r#"{"detached":{"properties":{"x":null,"y":null,"w":273.0,"h":420.0}}}"#;
+        let mut state: DockState = serde_json::from_str(json).unwrap();
+        state.ensure_settings();
+        assert!(state.is_separate(PanelId::Properties));
+        assert_eq!(state.location(PanelId::Properties), None);
+        assert!(state.location(PanelId::BlockPalette).is_some(), "the others stay");
     }
 
     #[test]

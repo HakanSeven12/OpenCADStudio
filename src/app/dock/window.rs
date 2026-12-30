@@ -283,6 +283,7 @@ impl OpenCADStudio {
                     window: dragged,
                     system,
                     torn_out: false,
+                    os_moved,
                     ..
                 },
             ..
@@ -291,6 +292,12 @@ impl OpenCADStudio {
             return Task::none();
         };
         if dragged != window {
+            return Task::none();
+        }
+        // The compositor has the drag already, but motion it sent before it
+        // took over still arrives. A second drag would end the first while
+        // it runs, a protocol error that makes the compositor close the app.
+        if system && os_moved {
             return Task::none();
         }
         let Some((_, os)) = self.pallet_window(window) else {
@@ -1102,11 +1109,24 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.update_wayland_pallet_preview(position);
+        let hold = self.dragged_pallet_resizable(false);
         if self.dock_ui.dock_workspace_origin.is_none() {
-            workspace_origin().map(|at| Message::Dock(DockMsg::WorkspaceOrigin(at)))
+            hold.chain(workspace_origin().map(|at| Message::Dock(DockMsg::WorkspaceOrigin(at))))
         } else {
-            Task::none()
+            hold
         }
+    }
+
+    /// Whether the pallet window being dragged can be resized. Not while it
+    /// is over the main window: at the edge of the screen the compositor
+    /// would tile a resizable window and cancel the drop, just where a
+    /// maximized main window docks its pallets.
+    fn dragged_pallet_resizable(&self, on: bool) -> Task<Message> {
+        self.dock_ui
+            .dock_drag
+            .and_then(|drag| drag.own_window())
+            .filter(|window| self.pallet_window(*window).is_some())
+            .map_or_else(Task::none, |window| iced::window::set_resizable(window, on))
     }
 
     /// Wayland DnD moved inside `window`: update the tab-bar or dock preview.
@@ -1122,15 +1142,16 @@ impl OpenCADStudio {
     }
 
     /// Wayland DnD left `window`: hide any active tab-bar or dock preview.
-    pub(crate) fn on_window_drag_left(&mut self, window: iced::window::Id) {
+    pub(crate) fn on_window_drag_left(&mut self, window: iced::window::Id) -> Task<Message> {
         if Some(window) != self.windows.main_window {
-            return;
+            return Task::none();
         }
         self.windows.tab_bar_drop_hover = None;
         self.dock_ui.dock_drag_last = None;
         if let Some(DockDrag::Move { target, .. }) = self.dock_ui.dock_drag.as_mut() {
             *target = None;
         }
+        self.dragged_pallet_resizable(true)
     }
 
     /// Wayland DnD payload dropped onto `window`: re-attach a detached drawing
@@ -1170,6 +1191,7 @@ impl OpenCADStudio {
         let grab = drag_info.map_or(Vector::ZERO, |(_, g, _)| g);
         let bar = drag_info.map_or(crate::app::config::DockSide::Left, |(_, _, b)| b);
         let target = self.dock_main_local_target(panel, position, grab, bar);
+        let release = self.dragged_pallet_resizable(true);
         let placement = self
             .windows
             .os_windows
@@ -1181,7 +1203,7 @@ impl OpenCADStudio {
         self.dock_ui.dock_tear_undo = None;
         self.dock_ui.wayland_drag_origin = None;
         let Some(target) = target else {
-            return Task::none();
+            return release;
         };
         self.dock_ui.dock.detached.remove(&panel);
         match target {
@@ -1211,13 +1233,18 @@ impl OpenCADStudio {
     }
 
     /// Wayland `start_drag` completed: clear any remaining drag preview state.
-    pub(crate) fn on_window_drag_finished(&mut self, _outcome: iced::window::DragOutcome) {
+    pub(crate) fn on_window_drag_finished(
+        &mut self,
+        _outcome: iced::window::DragOutcome,
+    ) -> Task<Message> {
+        let release = self.dragged_pallet_resizable(true);
         self.dock_ui.dock_drag = None;
         self.dock_ui.dock_drag_last = None;
         self.dock_ui.dock_tear_undo = None;
         self.dock_ui.wayland_drag_origin = None;
         self.windows.tab_bar_drop_hover = None;
         self.windows.wayland_active_drag_tab = None;
+        release
     }
 
     fn update_wayland_pallet_preview(&mut self, main_pos: Point) {

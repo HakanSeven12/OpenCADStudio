@@ -63,6 +63,8 @@ struct Tip {
     outside: bool,
     /// The view it was opened in.
     camera: u64,
+    /// The drawing and the selection its values were read from.
+    read: (u64, u64),
 }
 
 #[derive(Default)]
@@ -154,7 +156,12 @@ impl OpenCADStudio {
         };
         let dragging = {
             let sel = tab.scene.selection.borrow();
-            sel.input.left_dragging || sel.input.right_dragging || sel.input.middle_down
+            // A window or lasso between its two clicks is a drag too.
+            sel.input.left_dragging
+                || sel.input.right_dragging
+                || sel.input.middle_down
+                || sel.gesture.box_anchor.is_some()
+                || sel.gesture.poly_active
         };
         self.prefs.rollover_tips
             && i == self.active_tab
@@ -164,6 +171,8 @@ impl OpenCADStudio {
             && !dragging
             && self.command_line.input.is_empty()
             && !self.context_menu_open()
+            && !self.quad_open()
+            && !self.client_pick_pending(i)
             && !self.editing_text_without_pick(i)
             && self.grip_edit.grip_popup.is_none()
             // One of the two at a time.
@@ -208,10 +217,17 @@ impl OpenCADStudio {
             over: false,
             outside: false,
             camera: self.tabs[i].scene.epochs.camera_generation,
+            read: self.rollover_source(i),
         };
         if self.rollover_box(i, &tip).has_rows(&tip.panel) {
             self.rollover.tip = Some(Box::new(tip));
         }
+    }
+
+    /// What the values of a tooltip in drawing `i` are read from, by its state.
+    fn rollover_source(&self, i: usize) -> (u64, u64) {
+        let scene = &self.tabs[i].scene;
+        (scene.epochs.geometry_epoch, scene.session.selection_set.selection_generation)
     }
 
     /// The pointer is on `target`: one closed elsewhere may show again.
@@ -292,6 +308,28 @@ impl OpenCADStudio {
             self.rollover.tip = None;
         } else if moved || on_grip || !self.rollover_allowed(i) {
             return self.rollover_apply();
+        } else if tip.read != self.rollover_source(i) {
+            // Changed from elsewhere: an undo, another selection.
+            let (target, vertex) = (tip.target, tip.panel.prop_vertex);
+            let busy = tip.busy();
+            let selected = &self.tabs[i].scene.session.selection_set.selected;
+            let stands = match target {
+                Target::Selection(handle) => selected.len() > 1 && selected.contains(&handle),
+                Target::Object(_) | Target::Part(..) => true,
+            };
+            if !stands {
+                self.rollover.tip = None;
+            } else if !busy {
+                let panel = self.rollover_panel(i, target, vertex);
+                let read = self.rollover_source(i);
+                self.rollover.tip = self.rollover.tip.take().zip(panel).map(|(mut tip, mut panel)| {
+                    panel.expanded_groups = std::mem::take(&mut tip.panel.expanded_groups);
+                    panel.selected_row = tip.panel.selected_row.take();
+                    *tip.panel = panel;
+                    tip.read = read;
+                    tip
+                });
+            }
         }
         Task::none()
     }
@@ -377,6 +415,9 @@ impl OpenCADStudio {
                 let task = self.update(Message::ColorWindow(msg));
                 self.property_target_override = before;
                 self.rollover.picks_color = true;
+                if let Some(tip) = self.rollover.tip.as_mut() {
+                    tip.panel.close_popups();
+                }
                 return task;
             }
             RolloverMsg::Scales => {
@@ -461,6 +502,11 @@ impl OpenCADStudio {
         (other, task)
     }
 
+    /// Whether the tooltip shows its list of hatch patterns.
+    pub(in crate::app) fn rollover_picks_pattern(&self) -> bool {
+        self.rollover.tip.as_ref().is_some_and(|tip| tip.panel.hatch_pattern_picker_open)
+    }
+
     /// Whether a tooltip is open.
     pub(in crate::app) fn rollover_open(&self) -> bool {
         self.rollover.tip.is_some()
@@ -504,6 +550,7 @@ impl OpenCADStudio {
                 // The edit took the object away.
                 None => return task,
             }
+            tip.read = self.rollover_source(i);
         }
         self.seed_prop_focus(i, None);
         self.rollover.tip = Some(tip);
@@ -544,6 +591,9 @@ impl OpenCADStudio {
                 panel.edit_buf.clear();
                 panel.active_field = None;
                 panel.selected_row = None;
+                // Its fields are not the palette's, though of the same objects.
+                panel.in_tooltip = true;
+                panel.field_key_by_id = crate::ui::properties::tooltip_field_key_map(&panel.sections);
                 Some(panel)
             }
             Target::Part(handle, key) => {
@@ -689,6 +739,7 @@ impl OpenCADStudio {
                 GAP,
                 overlay::Side::default(),
                 Some(tip.placed.clone()),
+                None,
                 view,
             ),
         })

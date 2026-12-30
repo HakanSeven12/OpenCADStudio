@@ -890,6 +890,8 @@ pub(super) struct OpenCADStudio {
     snapper: Snapper,
     /// Canvas-space cursor position where Quick Properties was last opened.
     quick_properties_anchor: Point,
+    /// Where the panel was drawn beside it.
+    quick_properties_seen: crate::scene::pick::selection_state::MenuPlacement,
     /// The drawing and the object a double-click showed Quick Properties
     /// for while the setting is off; it goes with the selection.
     quick_properties_for: Option<(u64, document::Handle)>,
@@ -4316,6 +4318,7 @@ impl OpenCADStudio {
             win_size: (1280.0, 720.0),
             snapper: Snapper::default(),
             quick_properties_anchor: Point::new(12.0, 12.0),
+            quick_properties_seen: Default::default(),
             quick_properties_for: None,
             quick_properties_pos: Point::new(40.0, 40.0),
             graph_file_reader: crate::app::node_graph::files::read_file,

@@ -298,14 +298,20 @@ impl OpenCADStudio {
 
     /// Palette `id` to side `side` of workspace `name`: picked there.
     pub(super) fn ws_place_palette(&mut self, name: &str, side: PaletteSide, id: &str) {
-        let index = self.cui.resolved().workspace(name).and_then(|w| {
+        let found = self.cui.resolved().workspace(name).and_then(|w| {
             let panels = ew::panels_of(w);
-            panels.iter().position(|p| p.id.eq_ignore_ascii_case(id))
+            let index = panels.iter().position(|p| p.id.eq_ignore_ascii_case(id))?;
+            let there = PaletteSide::of(&panels[index]) == side
+                && panels[index].display == crate::ui::cui::Tristate::On;
+            Some((index, there))
         });
-        let Some(index) = index else {
+        let Some((index, there)) = found else {
             return;
         };
-        self.ws_set_side(name, index, Some(side));
+        // One that is there already is only picked: it keeps its place.
+        if !there {
+            self.ws_set_side(name, index, Some(side));
+        }
         if let Some(state) = self.cui_editor.as_mut() {
             state.open_ws.insert(side_key(name, side));
         }

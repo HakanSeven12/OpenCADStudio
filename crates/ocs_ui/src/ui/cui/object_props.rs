@@ -692,7 +692,12 @@ impl CuiFile {
             };
         }
         let (mut on, mut off) = (false, false);
-        for props in self.object_props.iter().filter(|p| is_in(kind, &p.kind)) {
+        let within = members(kind).unwrap_or_default();
+        let is_in = |of: &str| match kind {
+            ALL => !is_part(of),
+            _ => within.iter().any(|k| k.eq_ignore_ascii_case(of)),
+        };
+        for props in self.object_props.iter().filter(|p| is_in(&p.kind)) {
             let Some(list) = props.list(which).filter(|_| has(&props.kind)) else {
                 continue;
             };
@@ -916,7 +921,14 @@ pub(super) fn fill(out: &mut CuiFile, partial: &[ObjectProps]) {
 /// The user's lists in place of those in `out`; a kind they do not name
 /// keeps its own.
 pub(super) fn lay_over(out: &mut CuiFile, user: Vec<ObjectProps>) {
-    for props in user {
+    for mut props in user {
+        // The place its file says nothing of stays as it is.
+        if let (Some(silent), Some(now)) = (props.silent, out.object_props(&props.kind)) {
+            match silent {
+                Which::Quick => props.quick.clone_from(&now.quick),
+                Which::Rollover => props.rollover.clone_from(&now.rollover),
+            }
+        }
         put(&mut out.object_props, props);
     }
 }

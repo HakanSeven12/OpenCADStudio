@@ -572,11 +572,12 @@ fn a_text_in_a_stretched_block_is_written_as_it_is_drawn(#[case] scale: [f64; 2]
     text.rotation = turn.to_radians();
     scene(&mut app).add_entity(EntityType::Text(Box::new(text)));
     run(&mut app, "SELECT ALL \"\"");
-    run(&mut app, "-BLOCK STRETCHED 0,0,0 D \"\"");
-    let mut insert = Insert::new("STRETCHED".to_string(), Vector3::new(20.0, 5.0, 0.0));
+    run(&mut app, "-BLOCK STRETCHED 0,0,0 P \"\"");
+    let insert = the_block(&mut app);
     insert.set_x_scale(scale[0]);
     insert.set_y_scale(scale[1]);
-    scene(&mut app).add_entity(EntityType::Insert(Box::new(insert)));
+    let whole = insert.common.handle;
+    scene(&mut app).bump_entities(&[(whole, crate::scene::ChangeKind::Modified)]);
     // Where the baseline starts and ends and where a capital's top is, with
     // the foot of the same capital.
     let placed = |app: &mut OpenCADStudio| {
@@ -590,7 +591,6 @@ fn a_text_in_a_stretched_block_is_written_as_it_is_drawn(#[case] scale: [f64; 2]
         [foot, foot + way * wide, foot + up * tall]
     };
     let block = placed(&mut app);
-    let whole = the_block(&mut app).common.handle;
     scene(&mut app).select_entity(whole, true);
     run(&mut app, "EXPLODE");
     let apart = placed(&mut app);

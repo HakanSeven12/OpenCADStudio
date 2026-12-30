@@ -975,7 +975,8 @@ impl OpenCADStudio {
                 self.cycle_selection_highlight(true);
                 return Task::none();
             }
-            "QPTOGGLE" => Message::StatusBar(StatusBarMsg::ToggleQuickProperties),
+            // Not by way of the command: that would end the one running.
+            "QPTOGGLE" | "QUICKPROPERTIES" => Message::StatusBar(StatusBarMsg::ToggleQuickProperties),
             "TOGGLEGROUPS" => {
                 let header = &mut self.tabs[self.active_tab].scene.session.document.header;
                 header.pick_style ^= 1;

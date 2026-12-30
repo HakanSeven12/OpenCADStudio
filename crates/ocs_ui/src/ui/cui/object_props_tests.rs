@@ -214,3 +214,18 @@ fn the_lists_of_other_files_are_read_by_class() {
         read.object_props
     );
 }
+
+/// A group in the group of all that this version does not know comes back out
+/// of a save, with what is in it.
+#[test]
+fn an_unknown_group_inside_is_kept() {
+    let group = "<PropertyGroup Name=\"Hologram\"><Rollover><Property ID=\"Depth\"/></Rollover></PropertyGroup>";
+    let read = file(&format!(
+        "<PropertiesRoot><PropertyGroup Name=\"Entity\">{group}\
+         <Rollover><Property ID=\"Color\"/></Rollover></PropertyGroup></PropertiesRoot>"
+    ));
+    assert!(!read.object_props.is_empty());
+    let again = xml::write(&read);
+    assert!(again.contains(group), "{again}");
+    assert_eq!(xml::read(&again).expect("reads back").extra, read.extra);
+}

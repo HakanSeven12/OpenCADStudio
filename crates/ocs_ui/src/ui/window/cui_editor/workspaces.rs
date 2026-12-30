@@ -411,7 +411,7 @@ pub fn side_key(name: &str, side: PaletteSide) -> String {
 }
 
 /// The Palettes list: a node per side, its palettes A to Z. What a switch
-/// leaves as it is is not listed.
+/// leaves as it is is not listed, but for the picked one.
 fn palette_rows<'a>(ctx: &Ctx<'a>, workspace: &'a Workspace, out: &mut Vec<Element<'a, Message>>) {
     let name = workspace.name.clone();
     let panels = crate::ui::cui::edit_workspace::panels_of(workspace);
@@ -420,7 +420,13 @@ fn palette_rows<'a>(ctx: &Ctx<'a>, workspace: &'a Workspace, out: &mut Vec<Eleme
             .iter()
             .enumerate()
             .filter(|(_, p)| PaletteSide::of(p) == side)
-            .filter(|(_, p)| side != PaletteSide::Unplaced || p.display != Tristate::Keep)
+            .filter(|(index, p)| {
+                let picked = || TreeTarget::WsItem(name.clone(), WsList::Panels, *index);
+                side != PaletteSide::Unplaced
+                    || p.display != Tristate::Keep
+                    || p.state.is_some()
+                    || ctx.state.ws_pick.as_ref() == Some(&picked())
+            })
             .map(|(index, p)| {
                 let (label, known) = panel_label(p);
                 (index, label, known)

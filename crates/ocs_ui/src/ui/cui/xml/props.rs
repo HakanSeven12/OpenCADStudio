@@ -11,7 +11,7 @@ impl<'a, 'input> Reader<'a, 'input> {
         for node in elements(root) {
             let name = attr(node, "Name");
             let known = node.has_tag_name("PropertyGroup")
-                && self.property_group(node, name, &mut file.object_props);
+                && self.property_group(node, name, &mut file.object_props, &mut file.extra);
             if !known {
                 file.extra.push(self.raw(node));
             }
@@ -20,12 +20,14 @@ impl<'a, 'input> Reader<'a, 'input> {
     }
 
     /// Read a `PropertyGroup`, the kinds in it before what it says of all of
-    /// them. `false`: OCS does not know it.
+    /// them. `false`: OCS does not know it. A group in it that OCS does not
+    /// know goes to `kept`.
     fn property_group(
         &self,
         node: Node<'a, 'input>,
         name: &str,
         lists: &mut Vec<ObjectProps>,
+        kept: &mut Vec<String>,
     ) -> bool {
         if !props::is_group(name) {
             return false;
@@ -37,7 +39,9 @@ impl<'a, 'input> Reader<'a, 'input> {
             } else if child.has_tag_name("Entity") && !name.is_empty() {
                 props::say(lists, props::kind_from_file(name), &said(child));
             } else if child.has_tag_name("PropertyGroup") {
-                self.property_group(child, name, lists);
+                if !self.property_group(child, name, lists, kept) {
+                    kept.push(self.raw(child));
+                }
             }
         }
         props::say_group(lists, name, &said(node));

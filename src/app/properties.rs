@@ -5779,7 +5779,6 @@ pub(super) fn make_sections_read_only(
                 if *value { t!("On") } else { t!("Off") }.into_owned()
             }
         };
-        property.field = "locked_read_only";
         property.value = if let PropValue::ChoiceWithTooltip { tooltip, .. } = &property.value {
             PropValue::ReadOnlyWithTooltip {
                 value: text,

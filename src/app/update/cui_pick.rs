@@ -17,6 +17,13 @@ impl OpenCADStudio {
     /// A message of the lists on the right, and what is let go on the tree:
     /// `Err` gives back one that is not theirs.
     pub(super) fn update_cui_list(&mut self, msg: Msg) -> Result<Task<Message>, Msg> {
+        // These pick another row: what was typed for the one picked goes in.
+        if matches!(
+            msg,
+            Msg::AddItem(..) | Msg::DropOn(_) | Msg::OpenTabPanel(..) | Msg::BackToTab
+        ) {
+            self.commit_ribbon_draft();
+        }
         let Some(state) = self.cui_editor.as_mut() else {
             return Ok(Task::none());
         };

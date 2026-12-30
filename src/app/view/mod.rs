@@ -3887,6 +3887,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 above: matches!(self.prefs.quick_properties_quadrant, 0 | 1),
                             },
                             None,
+                            Some(self.quick_properties_seen.clone()),
                             panel,
                         )
                     });
@@ -5706,6 +5707,11 @@ impl OpenCADStudio {
             || self.palettes.graphic_attributes.hatch_editor.is_some()
         {
             event::listen_with(hatch_pattern_key_event)
+        } else if self.rollover_picks_pattern() {
+            event::listen_with(|event, status, window| match hatch_pattern_key_event(event, status, window)? {
+                Message::Prop(msg) => Some(Message::Rollover(crate::ui::properties::RolloverMsg::Row(msg))),
+                other => Some(other),
+            })
         } else {
             Subscription::none()
         };

@@ -246,7 +246,7 @@ impl OpenCADStudio {
                     // Lift the panel from the cursor where it was drawn.
                     self.prefs.quick_properties_float = true;
                     self.quick_properties_pos =
-                        self.quick_properties_anchor + iced::Vector::new(12.0, 12.0);
+                        self.quick_properties_seen.get().unwrap_or(self.quick_properties_anchor);
                 }
                 self.dock_ui.dock_drag = Some(crate::ui::dock::DockDrag::QuickProperties);
                 self.dock_ui.dock_drag_last = None;

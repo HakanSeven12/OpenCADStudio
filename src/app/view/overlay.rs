@@ -1798,6 +1798,7 @@ pub(in crate::app) fn position_canvas_overlay_clamped<'a>(
         offset,
         passive: false,
         placed: None,
+        seen: None,
         flyout_back: None,
     })
 }
@@ -1823,6 +1824,7 @@ pub(super) fn position_canvas_overlay_placed<'a>(
         offset,
         passive: false,
         placed: Some(placed),
+        seen: None,
         flyout_back: None,
     })
 }
@@ -1845,6 +1847,7 @@ fn position_menu_flyout<'a>(
         offset: Vector::ZERO,
         passive: false,
         placed: None,
+        seen: None,
         flyout_back: Some(back),
     })
 }
@@ -1856,17 +1859,18 @@ pub(super) fn position_canvas_overlay_near_cursor<'a>(
     bottom_inset: f32,
     panel: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    position_box_near_cursor(cursor, bottom_inset, 12.0, Side::default(), None, panel)
+    position_box_near_cursor(cursor, bottom_inset, 12.0, Side::default(), None, None, panel)
 }
 
 /// [`position_canvas_overlay_near_cursor`], `gap` away at `side`. With
-/// `placed` it stays where it was first fitted.
+/// `placed` it stays where it was first fitted; `seen` is told where it is.
 pub(in crate::app) fn position_box_near_cursor<'a>(
     cursor: iced::Point,
     bottom_inset: f32,
     gap: f32,
     side: Side,
     placed: Option<MenuPlacement>,
+    seen: Option<MenuPlacement>,
     panel: Element<'a, Message>,
 ) -> Element<'a, Message> {
     Element::new(ClampedPin {
@@ -1878,6 +1882,7 @@ pub(in crate::app) fn position_box_near_cursor<'a>(
         offset: Vector::ZERO,
         passive: false,
         placed,
+        seen,
         flyout_back: None,
     })
 }
@@ -1905,6 +1910,7 @@ pub(super) fn grip_tip_overlay<'a>(
         offset: Vector::ZERO,
         passive: true,
         placed: None,
+        seen: None,
         flyout_back: None,
     })
 }
@@ -1937,6 +1943,7 @@ pub(super) fn measurement_overlay<'a>(
         offset: Vector::ZERO,
         passive: true,
         placed: None,
+        seen: None,
         flyout_back: None,
     })
 }
@@ -2144,6 +2151,8 @@ struct ClampedPin<'a> {
     passive: bool,
     /// Where the popup was first fitted: once set, it stays there.
     placed: Option<MenuPlacement>,
+    /// Where the box is, told to whoever asks; it does not hold it there.
+    seen: Option<MenuPlacement>,
     /// A submenu flyout: the width of the menu it opens from, to open on
     /// its left when the right side has no room.
     flyout_back: Option<f32>,
@@ -2245,6 +2254,9 @@ impl Widget<Message, Theme, iced::Renderer> for ClampedPin<'_> {
             },
             None => (x, y),
         };
+        if let Some(seen) = &self.seen {
+            seen.set(Some(iced::Point::new(x, y)));
+        }
         // A flyout opens right of its menu, or left of it when there is no
         // room; it keeps its row's height and moves up only as far as it
         // must, so the menu it opens from never moves (#334).

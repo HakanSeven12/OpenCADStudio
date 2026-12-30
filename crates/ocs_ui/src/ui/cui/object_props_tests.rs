@@ -252,6 +252,39 @@ fn the_lists_of_other_files_are_read_by_class() {
     );
 }
 
+/// An export with one changed kind brings the change over, also when it
+/// takes everything away, and leaves the other kinds of the receiver.
+#[test]
+fn an_export_of_one_kind_brings_its_change() {
+    use crate::ui::cui::main_cui;
+    use crate::ui::cui::share::{pack, Shared};
+    let below = main_cui();
+    let mut sender = CuiFile::default();
+    leave_out(&mut sender, below, below, "TEXT", true);
+    let text = pack(&sender, &Shared::default(), "backup");
+    let mut user = CuiFile::default();
+    set(
+        &mut user,
+        below,
+        below,
+        Which::Rollover,
+        "CIRCLE",
+        "Color",
+        false,
+    );
+    let mut resolved = below.clone();
+    lay_over(&mut resolved, user.object_props.clone());
+    Incoming::new(xml::read(&text).expect("reads")).apply(
+        &mut user,
+        &resolved,
+        &[Item::Part(Part::ObjectProps(ALL.to_string()))].into(),
+        crate::ui::cui::import::Clash::Replace,
+    );
+    assert_eq!(user.object_props("TEXT"), sender.object_props("TEXT"));
+    assert!(user.object_props("TEXT").is_some_and(|p| p.quick.is_none()));
+    assert!(user.object_props("CIRCLE").is_some());
+}
+
 /// A group in the group of all that this version does not know comes back out
 /// of a save, with what is in it.
 #[test]

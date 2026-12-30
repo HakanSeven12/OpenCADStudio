@@ -11,7 +11,9 @@ use super::merge::{put, same_key, Cui};
 use super::rename::{menu_ids, renamed, Renames};
 use super::ribbon::{ContextRule, MY_TOOLS};
 use super::share::{self, Shared};
-use super::{command, main_cui, mouse, object_props, xml, CuiFile, Menu, ToolbarItem, WsListEntry, WsRef};
+use super::{
+    command, main_cui, mouse, object_props, xml, CuiFile, Menu, ToolbarItem, WsListEntry, WsRef,
+};
 
 /// A row of the list to pick from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -104,7 +106,7 @@ impl Incoming {
             // The switch list is one row, whatever changed in it.
             let part = match change.part {
                 Part::Child(parent, _) => *parent,
-                // The properties shown come in as a whole.
+                // The properties shown are one row, for the kinds in the file.
                 Part::ObjectProps(_) => Part::ObjectProps(object_props::ALL.to_string()),
                 part => part,
             };
@@ -214,6 +216,18 @@ impl Incoming {
             let here = here.map(|at| &resolved.commands[*at]);
             let same = theirs == here || theirs == own;
             return self.compared(same, own.is_some(), here.is_some());
+        }
+        if matches!(part, Part::ObjectProps(_)) {
+            let lists = &self.file.object_props;
+            let same = object_props::incoming(resolved, lists, self.exported)
+                .iter()
+                .all(|p| {
+                    resolved
+                        .object_props(&p.kind)
+                        .is_some_and(|h| h.shows_as(p))
+                });
+            let own = lists.iter().any(|p| user.object_props(&p.kind).is_some());
+            return self.compared(same, own, !resolved.object_props.is_empty());
         }
         let theirs = text_of(part, &self.file);
         let (own, here) = (text_of(part, user), text_of(part, resolved));
@@ -329,7 +343,8 @@ impl Incoming {
         }
         if !file.object_props.is_empty() {
             summary.unknown_properties = object_props::unknown(&file.object_props);
-            object_props::take(user, resolved, main_cui(), file.object_props);
+            let lists = object_props::incoming(resolved, &file.object_props, self.exported);
+            object_props::take(user, resolved, main_cui(), lists);
         }
         self.put_workspaces(user, resolved, file.workspaces, &mut summary);
         if ticked.contains(&Item::Part(Part::SwitchList)) && (!had_list || clash == Clash::Replace)

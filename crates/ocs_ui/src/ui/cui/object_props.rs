@@ -96,6 +96,11 @@ pub struct ObjectProps {
 }
 
 impl ObjectProps {
+    /// Whether both places show the same as with `other`.
+    pub(super) fn shows_as(&self, other: &ObjectProps) -> bool {
+        self.rollover == other.rollover && self.quick == other.quick
+    }
+
     fn new(kind: &str) -> Self {
         Self {
             kind: kind.to_string(),
@@ -908,7 +913,9 @@ fn keep(user: &mut CuiFile, below: &CuiFile, mut lists: Vec<ObjectProps>) {
     lists.retain_mut(|props| {
         // In effect it says both.
         props.silent = None;
-        below.object_props(&props.kind) != Some(&*props)
+        !below
+            .object_props(&props.kind)
+            .is_some_and(|shipped| shipped.shows_as(props))
     });
     user.object_props = lists;
 }
@@ -1005,18 +1012,18 @@ pub fn revert(user: &mut CuiFile, resolved: &CuiFile, below: &CuiFile, kind: &st
     keep(user, below, lists);
 }
 
-/// Take `lists` (another file's) over the ones in effect.
-pub(super) fn take(
-    user: &mut CuiFile,
+/// Another file's `lists` as they come in here: what it says nothing of, at
+/// all or at a kind, is as in effect. An `exported` file has the kinds its
+/// user changed, and says all of them on purpose.
+pub(super) fn incoming(
     resolved: &CuiFile,
-    below: &CuiFile,
-    lists: Vec<ObjectProps>,
-) {
-    // What a file says nothing of, at all or at a kind, stays as it is.
-    let has_quick = lists.iter().any(|p| p.quick.is_some());
-    let has_rollover = lists.iter().any(|p| !p.rollover.is_empty());
-    let mut all = resolved.object_props.clone();
-    for mut props in lists {
+    lists: &[ObjectProps],
+    exported: bool,
+) -> Vec<ObjectProps> {
+    let has_quick = exported || lists.iter().any(|p| p.quick.is_some());
+    let has_rollover = exported || lists.iter().any(|p| !p.rollover.is_empty());
+    let mut lists = lists.to_vec();
+    for props in &mut lists {
         let silent = props.silent.take();
         if let Some(now) = resolved.object_props_for(&props.kind) {
             if !has_quick || silent == Some(Which::Quick) {
@@ -1026,6 +1033,20 @@ pub(super) fn take(
                 props.rollover.clone_from(&now.rollover);
             }
         }
+    }
+    lists
+}
+
+/// Take `lists` (see [`incoming`]) over the ones in effect. The kinds they
+/// do not name stay as they are.
+pub(super) fn take(
+    user: &mut CuiFile,
+    resolved: &CuiFile,
+    below: &CuiFile,
+    lists: Vec<ObjectProps>,
+) {
+    let mut all = resolved.object_props.clone();
+    for props in lists {
         put(&mut all, props);
     }
     keep(user, below, all);

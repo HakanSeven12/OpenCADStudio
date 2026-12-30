@@ -180,7 +180,8 @@ impl OpenCADStudio {
                     return self.exit_app();
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                self.os_window_closed(id);
+                return self.os_window_closed(id);
+                #[cfg(target_arch = "wasm32")]
                 Task::none()
             }
 

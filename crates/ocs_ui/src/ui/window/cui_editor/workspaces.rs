@@ -522,7 +522,6 @@ fn new_item(name: &str, which: WsList, at: Option<usize>) -> Option<Item> {
     Some(Item::new(format!("{label}…"), ask))
 }
 
-/// "Add palette…", to side `side`.
 /// "Show palette", ticked when a switch to `workspace` shows palette
 /// `index`; where it goes stays as it is. One the workspace leaves alone is
 /// not ticked.
@@ -549,6 +548,7 @@ pub(super) fn listed_show_palette(ctx: &Ctx<'_>, id: &str) -> Option<Item> {
     Some(show_palette(workspace, index))
 }
 
+/// "Add palette…", to side `side`.
 fn add_palette(name: String, side: PaletteSide) -> Item {
     let into = super::pick::PickInto::Side(name, side);
     Item::new(

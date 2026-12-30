@@ -188,7 +188,7 @@ Right-click menus:
 | Palettes, Left, Right, Floating | Add palette…: to that side; at Palettes itself, to the right |
 | A palette | Show palette (ticked when a switch shows it; where it goes stays as it is), Add palette…, Remove (a switch to the workspace then leaves the palette as it is) |
 
-A new workspace starts with the default workspace's menus, toolbars and ribbon tabs, and leaves the palettes as they are. Delete asks first; the last workspace cannot be deleted.
+A new workspace starts with the default workspace's menus, toolbars and ribbon tabs, and leaves the palettes as they are. The workspaces OCS comes with open Properties, and the palette of their own work: Browser for 3D Modeling, Surface Explorer for Civil. The other palettes stay as you have them. Delete asks first; the last workspace cannot be deleted.
 
 Properties:
 

@@ -1295,8 +1295,9 @@ impl OpenCADStudio {
             .float(crate::ui::dock::FloatPanel::new(panel, x, y, w, h));
         self.dock_ui.dock.raise_float(panel);
         self.windows.os_windows.retain(|window| window.id != id);
+        let dialogs = self.hand_over_dialogs(&[window]);
         self.save_config();
-        Task::batch([iced::window::close(id), self.focus_main_window()])
+        Task::batch([iced::window::close(id), dialogs, self.focus_main_window()])
     }
 
     /// Give the main window the focus (a pallet came back into it).
@@ -1431,17 +1432,13 @@ impl OpenCADStudio {
     }
 
     /// A window of its own went away (closed by us or by the system).
-    pub(crate) fn os_window_closed(&mut self, id: iced::window::Id) {
+    pub(crate) fn os_window_closed(&mut self, id: iced::window::Id) -> Task<Message> {
         unregister_document_window(id);
-        let closed_doc = self
-            .windows
-            .os_windows
-            .iter()
-            .find(|window| window.id == id)
-            .and_then(|window| match window.content {
-                Detached::Document(tab_id) => Some(tab_id),
-                _ => None,
-            });
+        let window = self.windows.os_windows.iter().find(|w| w.id == id).copied();
+        let closed_doc = window.and_then(|window| match window.content {
+            Detached::Document(tab_id) => Some(tab_id),
+            _ => None,
+        });
         self.windows.os_windows.retain(|window| window.id != id);
         if let Some(tab_id) = closed_doc {
             self.windows.detached_tabs.remove(&tab_id);
@@ -1451,6 +1448,7 @@ impl OpenCADStudio {
                 tool.window = None;
             }
         }
+        self.hand_over_dialogs(window.as_slice())
     }
 
     pub(crate) fn os_window_resized(&mut self, id: iced::window::Id, w: f32, h: f32) {

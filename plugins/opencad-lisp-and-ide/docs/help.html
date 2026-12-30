@@ -1949,6 +1949,15 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>vla-GetExtensionDictionary</code></td><td>Returns the extension dictionary of an entity or block definition, for dictsearch...</td><td class="st warn">partial</td><td>raises an error when the object has no extension dictionary, instead of making one</td></tr>
   <tr><td><code>vla-SetCellTextHeight</code></td><td>Sets the text height of one table cell</td><td class="st ran">runs</td><td>setting it works; the matching <code>vla-Get...</code> is not supported, so the value was not read back</td></tr>
   <tr><td><code>vla-SetCellTextStyle</code></td><td>Sets the text style of one table cell; the style must exist</td><td class="st ran">runs</td><td>setting it works; the matching <code>vla-Get...</code> is not supported, so the value was not read back</td></tr>
+  <tr><td><code>vla-GetXData</code></td><td>Reads entity XDATA for an app name (or <code>""</code> for all apps) into ByRef safearray output symbols, or <code>nil</code> when absent</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-SetXData</code></td><td>Writes entity XDATA from parallel group-code and value safearrays/lists, auto-registering <code>1001</code> app names</td><td class="st ok">works</td><td>passing only group <code>1001</code> removes that app's XDATA</td></tr>
+  <tr><td><code>vla-GetInterfaceObject</code></td><td>Creates an ActiveX helper object by ProgID (<code>AcCmColor</code>)</td><td class="st ok">works</td><td>supports <code>vla-SetRGB</code>, <code>vla-SetNames</code>, <code>vla-SetColorBookColor</code>, <code>ColorIndex</code>, <code>Red</code>/<code>Green</code>/<code>Blue</code>, <code>EntityColor</code>, <code>ColorName</code>, <code>BookName</code></td></tr>
+  <tr><td><code>vla-get-TrueColor</code></td><td>Gets or sets (<code>vla-put-TrueColor</code>) an entity's <code>AcCmColor</code> object (ACI, RGB, and color-book names)</td><td class="st ok">works</td><td><code>vla-SetColorBookColor</code> stores names only; call <code>vla-SetRGB</code> first for RGB</td></tr>
+  <tr><td><code>vla-CopyObjects</code></td><td>Copies VLA objects into ModelSpace, PaperSpace, or a block definition</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-Explode</code></td><td>Explodes a non-array block reference into its component entities</td><td class="st warn">partial</td><td>works on block references (including non-uniform scales and normals); polylines and array inserts are not supported</td></tr>
+  <tr><td><code>vla-get-ActiveSpace</code></td><td>Gets or sets (<code>vla-put-ActiveSpace</code>) the active space: <code>1</code> (model) or <code>0</code> (paper)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-MSpace</code></td><td>Gets or sets (<code>vla-put-MSpace</code>) floating model space state (<code>:vlax-true</code> / <code>:vlax-false</code>)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-TextStyles</code></td><td>Returns the document's TextStyles collection (<code>Name</code>, <code>Height</code>, <code>Width</code>, <code>ObliqueAngle</code>, <code>FontFile</code>, <code>BigFontFile</code>)</td><td class="st ok">works</td><td></td></tr>
   </table>
 </section>
 
@@ -1992,9 +2001,9 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>getorient</code></td><td>Prompts the user for an absolute orientation angle in radians (0 always east)</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>getstring</code></td><td>Prompts the user to enter a text string at the command line</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>getkword</code></td><td>Prompts the user for one of the keywords previously established by (initget)</td><td class="st ok">works</td><td></td></tr>
-  <tr><td><code>initget</code></td><td>Initializes input constraints (bits: 1=no null, 2=no zero, 4=no negative) and...</td><td class="st warn">partial</td><td>bits and keywords work, except a keyword at <code>entsel</code>, which is refused</td></tr>
-  <tr><td><code>grread</code></td><td>Reads raw input events during interactive commands: (2 keycode), (3 click-pt), (5...</td><td class="st nc">not checked</td><td>needs live mouse and keyboard events</td></tr>
-  <tr><td><code>entsel</code></td><td>Prompts the user to select a single entity in the viewport and returns a list...</td><td class="st warn">partial</td><td>the pick works; a keyword from <code>initget</code> is refused with "Invalid point."</td></tr>
+  <tr><td><code>initget</code></td><td>Initializes input constraints (bits: 1=no null, 2=no zero, 4=no negative) and...</td><td class="st ok">works</td><td>bits and keywords work; <code>entsel</code> honors keywords and ignores bits per spec</td></tr>
+  <tr><td><code>grread</code></td><td>Reads raw input events during interactive commands: (2 keycode), (3 click-pt), (5...</td><td class="st nc">not checked</td><td>supports live cursor tracking, keyboard input, and GPU <code>Text</code>/<code>MText</code> preview in the GUI</td></tr>
+  <tr><td><code>entsel</code></td><td>Prompts the user to select a single entity in the viewport and returns a list...</td><td class="st ok">works</td><td>honors <code>initget</code> keywords; Enter returns <code>nil</code> with <code>ERRNO</code> 52</td></tr>
   <tr><td><code>nentsel</code></td><td>Prompts the user to select a single entity or nested subentity in the viewport and...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>nentselp</code></td><td>Prompts the user to select an entity or nested subentity (with optional prompt...</td><td class="st ok">works</td><td></td></tr>
   </table>
@@ -2027,14 +2036,13 @@ selected entry: " (vl-princ-to-string pick)))
   <h2><span class="num">!</span>Known limits</h2>
   <p>Found while running the checks above. The second column gives a workaround where there is one.</p>
   <table class="ref"><tr><th>Where</th><th>What happens and what to do</th></tr>
-  <tr><td>Keywords at entsel</td><td><code>entsel</code> refuses a keyword set with <code>initget</code>: "Invalid point." Ask with <code>getkword</code> first.</td></tr>
   <tr><td>getpoint with a base point</td><td>A typed <code>@2,3</code> does not count from the base point (base 1,1 gives 2,3 instead of 3,4), also after setting <code>LASTPOINT</code>. Type the full coordinates or pick the point.</td></tr>
   <tr><td>Dimension variables</td><td>After <code>setvar</code> of <code>DIMSCALE</code>, <code>DIMTXT</code>, <code>DIMASZ</code>, <code>DIMLFAC</code>, <code>DIMDEC</code>, <code>DIMGAP</code> or <code>DIMEXO</code>, <code>getvar</code> still gives the old value. A new dimension did use the <code>DIMSCALE</code> and <code>DIMTXT</code> that were set. Keep the value in your own variable.</td></tr>
   <tr><td>SNAPUNIT, UCSICON, UCSNAME</td><td><code>setvar</code> of <code>SNAPUNIT</code> and <code>UCSICON</code> is not kept; <code>(getvar "UCSNAME")</code> gives <code>nil</code> in the world UCS, not <code>""</code>.</td></tr>
   <tr><td>Erased objects</td><td><code>entget</code> raises an error instead of returning <code>nil</code>, and <code>entdel</code> does not bring the object back. Put the call inside <code>vl-catch-all-apply</code>, or do not keep enames of erased objects.</td></tr>
   <tr><td>entmod of a tblsearch list</td><td>Raises an error, because the list has no ename. Use <code>(entget (tblobjname "LAYER" name))</code>.</td></tr>
   <tr><td>TRIM and EXTEND from command</td><td>They start in the quick form: <code>(command "_.TRIM" pick "")</code>. The older order (edges, Enter, picks) does nothing; use the <code>"_T"</code> option of TRIM or <code>"_B"</code> of EXTEND to give the edges.</td></tr>
-  <tr><td>ActiveX</td><td><code>vla-ZoomExtents</code> is not supported, use <code>(command "_.ZOOM" "_E")</code>; <code>vla-Explode</code> of a polyline, <code>vla-GetCellTextHeight</code> and <code>vla-GetCellTextStyle</code> are not supported; <code>vlax-ldata-put</code> takes a dictionary name, not an ename or object.</td></tr>
+  <tr><td>ActiveX</td><td><code>vla-ZoomExtents</code> is not supported, use <code>(command "_.ZOOM" "_E")</code>; <code>vla-Explode</code> supports non-array block references (polylines and array inserts are not supported); <code>vla-SetColorBookColor</code> stores names only without looking up RGB; <code>vla-GetCellTextHeight</code> and <code>vla-GetCellTextStyle</code> are not supported; <code>vlax-ldata-put</code> takes a dictionary name, not an ename or object.</td></tr>
   </table>
 </section>
 

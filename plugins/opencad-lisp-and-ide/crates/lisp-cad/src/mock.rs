@@ -299,8 +299,11 @@ impl CadBridge for MockCadBridge {
                             if let DxfValue::XData(xapps) = val {
                                 let kept: Vec<_> = xapps
                                     .into_iter()
-                                    .filter(|(name, _)| {
-                                        apps.iter().any(|p| crate::dxf::dxf_wildcard_match(name, p))
+                                    .filter(|(name, recs)| {
+                                        !recs.is_empty()
+                                            && apps
+                                                .iter()
+                                                .any(|p| crate::dxf::dxf_wildcard_match(name, p))
                                     })
                                     .collect();
                                 if !kept.is_empty() {

@@ -237,6 +237,7 @@
 - **Linux, Wayland with an NVIDIA card:** the window no longer waits for the display's vsync when Vulkan was chosen automatically, because it could stay frozen after the screen had been off. `ICED_PRESENT_MODE=vsync` brings the old behaviour back (#6185).
 - **Windows:** the program closes again after a text was edited with **Spell Check** on. Its window stayed on the screen (#6182).
 - **Dialogs:** what you type while a dialog's window is still opening no longer ends in the command line or acts on the drawing. Esc closes the dialog (#6184).
+- **OpenGL:** the animated preview of a tooltip, the hatch pattern previews and other small pictures no longer stay on the screen after they close or move.
 - **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
 - **Palettes:** Quick Profile, Surface Explorer, Create Parcels, Create Gradings and the grading editors are open again after a restart when they were open before (#6152).
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).

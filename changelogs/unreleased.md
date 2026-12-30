@@ -366,6 +366,9 @@
 - **HATCH**, **GRADIENT** and **BOUNDARY** find an outline that lies above or below the plane of the UCS and take its height (#6343). *([@insanedps](https://github.com/insanedps))*
 - Radius, diameter and angular dimensions draw in their own plane in a UCS that is turned off world Z, and the dimension line follows its text there (#6344). *([@insanedps](https://github.com/insanedps))*
 - **EXTEND** works on elliptical arcs (#6345). *([@insanedps](https://github.com/insanedps))*
+- **JOIN** joins arcs of one ellipse, and its Close option completes one (#6347). *([@insanedps](https://github.com/insanedps))*
+- **LIST**, **MASSPROP** and the Properties palette measure an elliptical arc closed by its chord, as **AREA** does (#6346). *([@insanedps](https://github.com/insanedps))*
+- Grading Group Properties replaces the characters a group name can't hold with underscores, and the scrollbar of the grading windows no longer covers the fields (#6348). *([@ramox81](https://github.com/ramox81))*
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

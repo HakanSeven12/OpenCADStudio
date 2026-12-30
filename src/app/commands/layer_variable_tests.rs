@@ -1,5 +1,5 @@
-//! HATCHLAYER, HPLAYER, REVCLOUDLAYER, TABLELAYER and VIEWPORTLAYER: the commands they govern
-//! put new objects on their layers; other objects keep their own.
+//! HATCHLAYER, HPLAYER, REVCLOUDLAYER, TABLELAYER, VIEWPORTLAYER and XLINELAYER: the
+//! commands they govern put new objects on their layers; other objects keep their own.
 
 use crate::app::OpenCADStudio;
 use crate::command::StepInput;
@@ -418,4 +418,34 @@ fn the_layer_picked_in_the_hatch_panel_comes_before_hatchlayer() {
     let _ = app.feed_active_cmd("");
 
     assert_eq!(new_hatch_layers(&app, &before), ["Walls"]);
+}
+
+#[test]
+fn new_construction_lines_and_rays_go_on_xlinelayer() {
+    let mut app = new_app();
+    let _ = app.run_command_line("XLINELAYER Construction");
+    for (command, count) in [
+        ("XLINE 0,0 10,0 10,10 \"\"", 2),
+        ("XLINE H 0,5 \"\"", 1),
+        ("RAY 0,0 5,9 \"\"", 1),
+    ] {
+        let before = handles(&app);
+        let _ = app.run_command_line(command);
+        let added = new_handles(&app, &before);
+        assert_eq!(added.len(), count, "{command}");
+        for handle in added {
+            assert_eq!(layer_of(&app, handle), "Construction", "{command}");
+        }
+    }
+    let i = app.active_tab;
+    assert_eq!(app.tabs[i].active_layer, "Current", "the current layer stays");
+
+    // Other objects keep the current layer, and "." ends it.
+    for command in ["LINE 0,0 1,1 \"\"", "XLINELAYER .", "XLINE 0,0 10,0 \"\""] {
+        let before = handles(&app);
+        let _ = app.run_command_line(command);
+        for handle in new_handles(&app, &before) {
+            assert_eq!(layer_of(&app, handle), "Current", "{command}");
+        }
+    }
 }

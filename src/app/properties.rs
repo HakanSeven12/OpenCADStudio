@@ -5314,7 +5314,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             // DIMLAYER and MLEADERLAYER put new dimensions and
             // multileaders on their own layers; the other layer variables
             // put new hatches, external references and the new objects of
-            // REVCLOUD, TABLE and MVIEW on theirs.
+            // REVCLOUD, TABLE, MVIEW, XLINE and RAY on theirs.
             let xref = match &entity {
                 document::EntityType::Insert(insert) => self.tabs[i]
                     .scene

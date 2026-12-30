@@ -164,6 +164,7 @@
 ## Layer Manager
 
 - **Layer Properties Manager** on the Layers toolbar now opens the manager. The ribbon button reveals a collapsed manager. `LAYERS` shows the manager in Clean Screen and expands its separate window if it has folded to the title bar. A layer created with `LAYER NEW` appears in both lists right away (#6238).
+- **`XLINELAYER`:** new construction lines and rays go on the layer you set with it, whatever layer is current, as `DIMLAYER` and `TEXTLAYER` do for dimensions and texts (#6366).
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
 ## Civil palettes

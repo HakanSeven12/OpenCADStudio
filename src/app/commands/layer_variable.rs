@@ -1,14 +1,15 @@
-//! DIMLAYER, MLEADERLAYER, HATCHLAYER, XREFLAYER, REVCLOUDLAYER, TABLELAYER
-//! and VIEWPORTLAYER: the layer new dimensions, multileaders, hatches,
-//! external references, revision clouds, tables and viewports go on. Kept in the drawing's variable dictionary; "." (or
-//! empty) means the current layer.
+//! DIMLAYER, MLEADERLAYER, HATCHLAYER, XREFLAYER, REVCLOUDLAYER, TABLELAYER,
+//! VIEWPORTLAYER and XLINELAYER: the layer new dimensions, multileaders,
+//! hatches, external references, revision clouds, tables, viewports and
+//! construction lines go on. Kept in the drawing's variable dictionary; "."
+//! (or empty) means the current layer.
 
 use crate::app::{Message, OpenCADStudio};
 use iced::Task;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
-inventory::submit!(crate::modules::registry::VariableNames(|| vec!["DIMLAYER", "HATCHLAYER", "MLEADERLAYER", "REVCLOUDLAYER", "TABLELAYER", "VIEWPORTLAYER", "XREFLAYER"]));
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["DIMLAYER", "HATCHLAYER", "MLEADERLAYER", "REVCLOUDLAYER", "TABLELAYER", "VIEWPORTLAYER", "XLINELAYER", "XREFLAYER"]));
 
 const NAMES: &[&str] = &[
     "DIMLAYER",
@@ -18,16 +19,18 @@ const NAMES: &[&str] = &[
     "REVCLOUDLAYER",
     "TABLELAYER",
     "VIEWPORTLAYER",
+    "XLINELAYER",
 ];
 
 /// The layer variable for the new objects of the running command `command`:
-/// REVCLOUD, TABLE and MVIEW (which also places the VPORTS arrangements of a
-/// layout).
+/// REVCLOUD, TABLE, MVIEW (which also places the VPORTS arrangements of a
+/// layout), XLINE and RAY.
 pub(crate) fn command_layer_variable(command: &str) -> Option<&'static str> {
     match command {
         "REVCLOUD" => Some("REVCLOUDLAYER"),
         "TABLE" | "-TABLE" => Some("TABLELAYER"),
         "MVIEW" => Some("VIEWPORTLAYER"),
+        "XLINE" | "RAY" => Some("XLINELAYER"),
         _ => None,
     }
 }

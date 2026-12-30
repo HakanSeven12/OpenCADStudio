@@ -100,7 +100,7 @@ pub fn color_display_name(c: AcadColor) -> String {
 pub fn swatch<'a>(bg: Color) -> Element<'a, Message> {
     container(text("").width(13).height(13))
         .style(move |theme: &Theme| container::Style {
-            background: Some(Background::Color(bg)),
+            background: Some(Background::Color(bg.scale_alpha(chrome::opacity(theme)))),
             border: Border {
                 color: chrome::border(theme),
                 width: crate::ui::style::kit_metrics::line(),

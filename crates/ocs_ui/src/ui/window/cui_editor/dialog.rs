@@ -3,7 +3,7 @@
 //! your customizations" lists the user's changes and the loaded files, to
 //! keep or put back; closing with edits not applied asks whether to apply them.
 
-use iced::widget::{column, container, mouse_area, scrollable, text_input, Space};
+use iced::widget::{column, container, mouse_area, scrollable, Space};
 use iced::{Element, Length};
 
 use super::look;
@@ -13,7 +13,6 @@ use crate::ui::kit;
 use crate::ui::message::Message;
 use crate::ui::style::kit_metrics as km;
 use crate::ui::style::panel_look as pl;
-use crate::ui::style::panel_look::input_style as field_style;
 use crate::ui::style::text as ui_text;
 
 /// "Manage your customizations…": its width, and its lists' height.
@@ -235,14 +234,10 @@ fn manage_dialog<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
         }
     }
     let frame = |content: Element<'a, Message>| {
-        container(
-            scrollable(container(content).padding(iced::Padding {
-                right: 10.0,
-                ..iced::Padding::ZERO
-            }))
-            .direction(iced::widget::scrollable::Direction::Vertical(pl::thin_bar()))
-            .style(pl::scroll_style),
-        )
+        container(look::scroll(
+            container(content).padding(iced::Padding::ZERO.right(10)),
+            pl::thin_bar(),
+        ))
         .width(Length::FillPortion(1))
         .height(Length::Fixed(MANAGE_H))
         .padding(4)
@@ -334,12 +329,9 @@ fn input<'a>(
     value: &str,
     on_input: impl Fn(String) -> Msg + 'a,
 ) -> iced::widget::TextInput<'a, Message> {
-    text_input(placeholder, value)
+    look::dialog_input(placeholder, value)
         .on_input(move |s| msg(on_input(s)))
         .on_submit(msg(Msg::DialogOk))
-        .size(ui_text::UI)
-        .padding([5, 8])
-        .style(field_style)
 }
 
 fn ok_cancel<'a>(ok: bool) -> Element<'a, Message> {
@@ -715,11 +707,12 @@ fn pick_tab_dialog<'a>(ctx: &Ctx<'a>, picked: Option<&str>) -> Element<'a, Messa
     popover(
         crate::tr!("cui", "ws-select-tab"),
         back,
-        kit::form::rows(vec![iced::widget::scrollable(iced::widget::column(list))
-            .direction(iced::widget::scrollable::Direction::Vertical(pl::side_bar()))
-            .style(pl::scroll_style)
-            .height(Length::Fixed(km::FORM_PICK_LIST_H))
-            .into()]),
+        kit::form::rows(vec![look::scroll(
+            iced::widget::column(list),
+            pl::side_bar(),
+        )
+        .height(Length::Fixed(km::FORM_PICK_LIST_H))
+        .into()]),
         Some(ok_cancel(picked.is_some())),
     )
 }

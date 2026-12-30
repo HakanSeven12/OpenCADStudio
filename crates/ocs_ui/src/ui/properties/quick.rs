@@ -9,8 +9,47 @@ use crate::scene::model::object::Property;
 use crate::ui::cui::object_props::{is_part, ObjectProps, Which};
 use crate::ui::messages::ColorWindowMsg;
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
-use crate::ui::style::{kit_metrics as km, panel_icons as art, panel_look as pl};
-use iced::widget::{column, row};
+use crate::ui::style::{kit_metrics as km, panel_look as pl};
+use iced::widget::{column, row, Space};
+
+/// Characters of the title of a box.
+const TITLE_CHARS: usize = 34;
+/// What a value has beside its text: the padding and the border of a field.
+const FIELD_ROOM: f32 = 2.0 * km::CELL_PAD_X + 2.0 * km::LINE;
+/// The same with the arrow of a list.
+const LIST_ROOM: f32 = 28.0;
+/// The same with the swatch of a colour and the arrow.
+const SWATCH_ROOM: f32 = 48.0;
+/// The same with the two arrows of a stepper.
+const STEPPER_ROOM: f32 = 56.0;
+
+/// The width of `text` in a row.
+fn wide(text: &str) -> f32 {
+    crate::ui::ribbon::text_width(text, ui_text::UI, iced::Font::default())
+}
+
+/// The width of the widest of `options`. A drawing can have thousands of
+/// layers or blocks, and this is asked on every draw: only the ones with the
+/// most characters are measured, and remembered.
+fn widest<S: AsRef<str>>(options: impl Iterator<Item = S>) -> f32 {
+    const MEASURED: usize = 6;
+    let mut longest: Vec<(usize, S)> = Vec::with_capacity(MEASURED + 1);
+    for option in options {
+        let chars = option.as_ref().chars().count();
+        if longest.len() == MEASURED && longest.last().is_some_and(|(n, _)| *n >= chars) {
+            continue;
+        }
+        let at = longest.partition_point(|(n, _)| *n >= chars);
+        longest.insert(at, (chars, option));
+        longest.truncate(MEASURED);
+    }
+    longest
+        .iter()
+        .map(|(_, option)| {
+            crate::ui::style::text_metrics::width(option.as_ref(), ui_text::UI, false)
+        })
+        .fold(0.0, f32::max)
+}
 
 /// How the box of a panel stands, until another selection is made.
 #[derive(Clone, Debug, Default)]
@@ -73,8 +112,9 @@ pub struct PropBox<'a> {
     pub block_parameters: bool,
     /// Folded to this many rows.
     pub fold: Option<usize>,
-    /// How solid the box is, 1 for no drawing through it.
-    pub opacity: f32,
+    /// The theme of a box that lets the drawing through (see
+    /// [`crate::ui::style::chrome::see_through`]); none for a solid one.
+    pub see_through: Option<Theme>,
 }
 
 impl PropBox<'_> {
@@ -127,7 +167,14 @@ impl PropertiesPanel {
         }
         let quick = shown.which == Which::Quick;
         self.rendering_quick.set(true);
-        self.rendering_width.set(QUICK_W);
+        let [name_w, value_w] = self.column_widths(shown);
+        // The frame and the lines beside the two columns.
+        let around = 2.0 * km::line() + 3.0 * km::LINE;
+        let width = (around + name_w + value_w).max(self.title_width());
+        // A list is at least as wide as its field.
+        self.rendering_width
+            .set(width - 2.0 * km::line() + km::GRID_INSET_L + km::GRID_INSET_R);
+        crate::ui::kit::set_name_column(Some(name_w));
         let mut rows = column![];
         let room = shown.fold.unwrap_or(usize::MAX);
         let mut count = 0;
@@ -138,6 +185,7 @@ impl PropertiesPanel {
                 rows = rows.push(row);
             }
         }
+        crate::ui::kit::set_name_column(None);
         self.rendering_quick.set(false);
         let content = Element::from(
             scrollable(rows.width(Length::Fill))
@@ -157,7 +205,7 @@ impl PropertiesPanel {
         } else {
             content.map(RolloverMsg::of_row)
         };
-        let mut body = column![self.box_title(quick), content].spacing(0);
+        let mut body = column![self.box_title(quick), title_line(), content].spacing(0);
         if count > room {
             body = body.push(
                 container(
@@ -168,26 +216,47 @@ impl PropertiesPanel {
                 .padding([km::TOOL_GAP, km::GRID_INSET_L]),
             );
         }
-        let opacity = shown.opacity;
         let frame = container(body)
-            .style(move |theme: &Theme| {
-                let surface = crate::ui::style::chrome::surface(theme);
+            .style(|theme: &Theme| {
+                use crate::ui::style::chrome;
+                let a = chrome::opacity(theme);
                 container::Style {
                     background: Some(Background::Color(Color {
-                        a: surface.a * opacity,
-                        ..surface
+                        a,
+                        ..chrome::panel(theme)
                     })),
-                    text_color: Some(crate::ui::style::chrome::text(theme)),
+                    text_color: Some(chrome::text(theme)),
+                    // The dark contour and the shadow of a floating palette.
                     border: Border {
-                        color: crate::ui::style::chrome::edge(theme),
+                        color: Color {
+                            a,
+                            ..chrome::page(theme)
+                        },
                         width: km::line(),
                         radius: 0.0.into(),
+                    },
+                    // Under a see-through box it would darken the drawing.
+                    shadow: if a < 1.0 {
+                        iced::Shadow::default()
+                    } else {
+                        iced::Shadow {
+                            color: Color {
+                                a: 0.35,
+                                ..Color::BLACK
+                            },
+                            offset: iced::Vector::new(0.0, 4.0),
+                            blur_radius: 14.0,
+                        }
                     },
                     ..Default::default()
                 }
             })
             .padding(km::line())
-            .width(QUICK_W);
+            .width(width);
+        let frame: Element<'_, Message> = match &shown.see_through {
+            Some(theme) => iced::widget::themer(Some(theme.clone()), frame).into(),
+            None => frame.into(),
+        };
         let area = iced::widget::mouse_area(frame);
         Some(if quick {
             area.on_enter(Message::Chrome(ChromeMsg::QuickPropertiesUnfold))
@@ -197,6 +266,123 @@ impl PropertiesPanel {
                 .on_exit(Message::Rollover(RolloverMsg::Over(false)))
                 .into()
         })
+    }
+
+    /// The widths of the two columns that fit the names and the values of the
+    /// rows `shown`, and what the lists of those values hold.
+    fn column_widths(&self, shown: &PropBox<'_>) -> [f32; 2] {
+        let (mut names, mut values) = (0.0_f32, 0.0_f32);
+        for section in self.sections.iter().filter(|section| shown.open(section)) {
+            let mut idx = 0;
+            while idx < section.props.len() {
+                let prop = &section.props[idx];
+                let group = match section.title == "View" {
+                    true => 0,
+                    false => coord_group_len(&section.props, idx),
+                };
+                let of_row = &section.props[idx..idx + group.max(1)];
+                idx += group.max(1);
+                if !shown.shows(prop) {
+                    continue;
+                }
+                if group >= 2 {
+                    let joined: Vec<String> = of_row.iter().map(prop_text_value).collect();
+                    names = names.max(wide(coord_base(&prop.label)) + km::CARET + km::TOOL_GAP);
+                    values = values.max(wide(&joined.join(", ")) + FIELD_ROOM);
+                } else {
+                    names = names.max(wide(&prop.label));
+                    values = values.max(self.value_width(prop));
+                }
+            }
+        }
+        // A pixel to spare: a text that just fits is not cut.
+        let names = names.ceil() + 1.0 + 2.0 * km::CELL_PAD_X;
+        let values = values.ceil() + 1.0;
+        [
+            names.min(km::NAME_COL_MOST_W),
+            values.clamp(km::VALUE_COL_LEAST_W, km::VALUE_COL_MOST_W),
+        ]
+    }
+
+    /// The width the value of `prop` needs with what stands beside it, and
+    /// for a list the longest of its options.
+    fn value_width(&self, prop: &Property) -> f32 {
+        let list = |shown: &str, options: f32| wide(shown).max(options) + LIST_ROOM;
+        let weights = |shown: &str| {
+            let options = lw_options();
+            list(shown, widest(options.iter().map(ToString::to_string)))
+        };
+        let color = |shown: &str| {
+            // The longest of the usual colours, so the box keeps its width
+            // from one colour to the other.
+            let names = ["ByLayer", "ByBlock", "Magenta", "Light Gray"]
+                .into_iter()
+                .map(|name| t!(name));
+            wide(shown).max(widest(names)) + SWATCH_ROOM
+        };
+        match &prop.value {
+            PropValue::BlockNumber { value, .. }
+            | PropValue::EditText(value)
+            | PropValue::EditNumber(value, _)
+            | PropValue::PlainText(value)
+            | PropValue::ReadOnly(value)
+            | PropValue::ReadOnlyWithTooltip { value, .. }
+            | PropValue::AttrText { value, .. }
+            | PropValue::PluginParam { value, .. } => wide(value) + FIELD_ROOM,
+            PropValue::Hyperlink(value) => wide(value) + LIST_ROOM,
+            PropValue::BlockChoice {
+                selected, options, ..
+            } => list(
+                &choice_cell_text(options, *selected),
+                widest(options.iter()),
+            ),
+            PropValue::Choice { selected, options }
+            | PropValue::ChoiceWithTooltip {
+                selected, options, ..
+            } => list(
+                &choice_label(prop.field, selected),
+                widest(
+                    options
+                        .iter()
+                        .map(|option| choice_label(prop.field, option)),
+                ),
+            ),
+            PropValue::EditChoice { value, options }
+            | PropValue::PluginEdit { value, options, .. } => list(value, widest(options.iter())),
+            PropValue::LayerChoice(layer) => list(layer, widest(self.layer_combo.options().iter())),
+            PropValue::LinetypeChoice(linetype) => {
+                let options = self.linetype_items.iter().map(ToString::to_string);
+                list(linetype, widest(options))
+            }
+            PropValue::LwChoice(weight) | PropValue::FieldLwChoice { value: weight, .. } => {
+                weights(&LwItem(*weight).to_string())
+            }
+            PropValue::LwVaries | PropValue::FieldLwVaries { .. } => weights(VARIES_LABEL),
+            PropValue::ColorChoice(value) => color(&t!(acad_color_display(*value).1)),
+            PropValue::NamedColorChoice { name, .. } => color(name),
+            PropValue::ColorVaries => color(VARIES_LABEL),
+            PropValue::HatchPatternChoice(name) => {
+                wide(&crate::ui::text_util::elide(name, 16)) + LIST_ROOM
+            }
+            PropValue::Stepper { display, .. } => wide(display) + STEPPER_ROOM,
+            _ => 0.0,
+        }
+    }
+
+    /// The title of a box, in capitals as on a palette.
+    fn box_name(&self) -> String {
+        crate::ui::text_util::elide(&self.title.to_uppercase(), TITLE_CHARS)
+    }
+
+    /// The width the title of a box needs, its ✕ too.
+    fn title_width(&self) -> f32 {
+        let title =
+            crate::ui::style::text_metrics::width(&self.box_name(), ui_text::UI_TITLE, false);
+        title.ceil()
+            + 1.0
+            + 2.0 * km::TITLE_PAD_X
+            + km::TITLE_BUTTON
+            + 2.0 * (km::TOOL_GAP + km::line())
     }
 
     /// The bar of a box: what is in it, and the ✕.
@@ -215,37 +401,63 @@ impl PropertiesPanel {
             )
         };
         let title = container(
-            text(crate::ui::text_util::elide(&self.title, 34))
-                .size(ui_text::UI)
-                .line_height(crate::ui::style::text::line())
-                .style(muted_text_style),
+            text(self.box_name())
+                .size(ui_text::UI_TITLE)
+                .line_height(ui_text::large_line())
+                .wrapping(iced::widget::text::Wrapping::None)
+                .style(|theme: &Theme| iced::widget::text::Style {
+                    color: Some(crate::ui::style::chrome::title_text(theme)),
+                }),
         )
         .width(Length::Fill)
-        .padding([km::TOOL_GAP, km::GRID_INSET_L]);
+        .height(Length::Fixed(km::TITLE_H))
+        .padding(
+            iced::Padding::ZERO
+                .top(km::TITLE_TEXT_TOP)
+                .left(km::TITLE_PAD_X),
+        );
         // The title moves the box.
         let title = iced::widget::mouse_area(title)
             .on_press(grab)
             .interaction(iced::mouse::Interaction::Grab);
+        let cross = crate::ui::icons::tinted(
+            crate::ui::icons::CLOSE,
+            km::TITLE_ICON,
+            crate::ui::style::chrome::title_text,
+        );
         let cross = iced::widget::tooltip(
-            button(pl::ui_icon(art::CLOSE, km::CARET, pl::MUTED()))
-                .on_press(close)
-                .style(crate::ui::kit::cell_button_style)
-                .padding(km::TOOL_GAP),
+            crate::ui::dock::title_button(cross, close),
             pl::tip_box(tip),
             iced::widget::tooltip::Position::Top,
         );
         container(row![title, cross].align_y(iced::Center))
-            .style(crate::ui::kit::combo_container_style)
+            .style(|theme: &Theme| container::Style {
+                background: Some(Background::Color(crate::ui::kit::form::chrome_band(
+                    theme, true,
+                ))),
+                ..Default::default()
+            })
+            .padding(iced::Padding::ZERO.right(km::TOOL_GAP))
             .width(Length::Fill)
             .into()
     }
+}
+
+/// The dark line under the title of a box.
+fn title_line<'a>() -> Element<'a, Message> {
+    container(Space::new().width(Length::Fill).height(km::line()))
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(crate::ui::style::chrome::page(theme))),
+            ..Default::default()
+        })
+        .into()
 }
 
 impl<'a> PropBox<'a> {
     /// The box of the objects of `kinds` (or parts of one), by the lists of
     /// `cui`.
     pub fn of(which: Which, cui: &'a crate::ui::cui::CuiFile, kinds: &[(String, bool)]) -> Self {
-        use crate::ui::cui::object_props::{OTHER, PARTS};
+        use crate::ui::cui::object_props::{parts_of, OTHER};
         // One left out of the list of Quick Properties shows there, when
         // all kinds do, what any other object does.
         let list = |kind: &str| {
@@ -259,14 +471,15 @@ impl<'a> PropBox<'a> {
                 .iter()
                 .filter_map(|(kind, closed)| Some((list(kind)?, *closed)))
                 .collect(),
-            parts: PARTS
+            parts: kinds
                 .iter()
-                .filter_map(|(kind, _)| cui.object_props(kind))
+                .flat_map(|(kind, _)| parts_of(kind))
+                .filter_map(|part| cui.object_props(part))
                 .collect(),
             general_only: false,
             block_parameters: true,
             fold: None,
-            opacity: 1.0,
+            see_through: None,
         }
     }
 }

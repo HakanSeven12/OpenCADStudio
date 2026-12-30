@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 
 use document::entities as e;
-use document::types::Vector3;
+use document::types::{Color, Vector3};
 use document::{EntityType, Handle};
 
 use crate::entities::common::ro_prop;
@@ -58,8 +58,27 @@ pub fn is_closed(entity: &EntityType) -> bool {
     }
 }
 
+/// The kind of dimension `entity` is; each has properties of its own.
+pub fn dimension_kind(entity: &EntityType) -> Option<&'static str> {
+    use e::Dimension as D;
+    let EntityType::Dimension(dimension) = entity else {
+        return None;
+    };
+    Some(match dimension.as_ref() {
+        D::Aligned(_) => "ALIGNEDDIMENSION",
+        D::Linear(_) => "ROTATEDDIMENSION",
+        D::Radius(_) => "RADIALDIMENSION",
+        D::Diameter(_) => "DIAMETRICDIMENSION",
+        D::Angular2Ln(_) => "2LINEANGULARDIMENSION",
+        D::Angular3Pt(_) => "3POINTANGULARDIMENSION",
+        D::Ordinate(_) => "ORDINATEDIMENSION",
+        D::Arc(_) => "ARCDIMENSION",
+        D::LargeRadial(_) => "RADIALDIMENSIONLARGE",
+    })
+}
+
 /// The sections of an object of `kind` (a key as `CIRCLE`), a row for each
-/// property. Kinds that vary (a dimension) have the rows of every variety.
+/// property.
 /// A kind without a sample has the rows every object has.
 pub fn sections_for(kind: &str) -> Vec<PropSection> {
     let mut out: Vec<PropSection> = Vec::new();
@@ -99,6 +118,25 @@ fn join(out: &mut Vec<PropSection>, section: PropSection) {
     }
 }
 
+fn section_plane() -> EntityType {
+    EntityType::Extended(Box::new(e::ExtendedEntity {
+        common: e::EntityCommon::new(),
+        data: e::ExtendedEntityData::SectionObject(e::SectionObjectData {
+            state: 1,
+            flags: 1,
+            name: String::new(),
+            vertical_direction: Vector3::UNIT_Z,
+            top_height: 0.0,
+            bottom_height: 0.0,
+            indicator_alpha: 0,
+            indicator_color: Color::ByLayer,
+            vertices: Vec::new(),
+            back_line_vertices: Vec::new(),
+            settings_handle: Handle::NULL,
+        }),
+    }))
+}
+
 /// Sample objects of `kind`; the first is the plain one.
 fn samples(kind: &str) -> Vec<EntityType> {
     use e::{Dimension as D, SurfaceKind as S, UnderlayType as U};
@@ -136,14 +174,15 @@ fn samples(kind: &str) -> Vec<EntityType> {
         "PDFUNDERLAY" => underlay(U::Pdf),
         "DWFUNDERLAY" => underlay(U::Dwf),
         "DGNUNDERLAY" => underlay(U::Dgn),
-        "DIMENSION" => {
-            return vec![
-                dim(D::Linear(e::DimensionLinear::new(o, x))),
-                dim(D::Radius(e::DimensionRadius::new(o, x))),
-                dim(D::Angular3Pt(e::DimensionAngular3Pt::new(o, x, y))),
-                dim(D::Ordinate(e::DimensionOrdinate::new(o, x, true))),
-            ];
-        }
+        "2LINEANGULARDIMENSION" => dim(D::Angular2Ln(e::DimensionAngular2Ln::new(o, x, y))),
+        "3POINTANGULARDIMENSION" => dim(D::Angular3Pt(e::DimensionAngular3Pt::new(o, x, y))),
+        "ALIGNEDDIMENSION" => dim(D::Aligned(e::DimensionAligned::new(o, x))),
+        "ARCDIMENSION" => dim(D::Arc(e::DimensionArc::default())),
+        "DIAMETRICDIMENSION" => dim(D::Diameter(e::DimensionDiameter::new(o, x))),
+        "RADIALDIMENSIONLARGE" => dim(D::LargeRadial(e::DimensionLargeRadial::default())),
+        "ORDINATEDIMENSION" => dim(D::Ordinate(e::DimensionOrdinate::new(o, x, true))),
+        "RADIALDIMENSION" => dim(D::Radius(e::DimensionRadius::new(o, x))),
+        "ROTATEDDIMENSION" => dim(D::Linear(e::DimensionLinear::new(o, x))),
         "ELLIPSE" => E::Ellipse(Box::default()),
         "HATCH" => E::Hatch(Box::default()),
         "HELIX" => E::Helix(Box::default()),
@@ -160,6 +199,7 @@ fn samples(kind: &str) -> Vec<EntityType> {
         "POINT" => E::Point(e::Point::default()),
         "RAY" => E::Ray(e::Ray::default()),
         "REGION" => E::Region(Box::default()),
+        "SECTIONOBJECT" => section_plane(),
         "SHAPE" => E::Shape(Box::default()),
         "SOLID" => E::Solid(Box::new(e::Solid::new(o, x, y, y))),
         "SPLINE" => E::Spline(Box::default()),
@@ -192,7 +232,7 @@ fn added(kind: &str) -> Vec<(String, Vec<Property>)> {
             ],
         )),
         "VERTEX" => out.push((t!("Geometry"), vec![row(t!("Position"), "picked_position")])),
-        "DIMENSION" => out.push((
+        kind if kind.contains("DIMENSION") => out.push((
             t!("General"),
             vec![
                 row(t!("Association status"), "association_status"),

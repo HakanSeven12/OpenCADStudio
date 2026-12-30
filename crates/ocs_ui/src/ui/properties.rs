@@ -25,8 +25,6 @@ use iced::{
 // ── Row-height-derived constants ─────────────────────────────────────────
 /// Height of a property row: the palette grid's.
 const ROW_H: f32 = crate::ui::style::kit_metrics::ROW_H;
-/// Width of the Quick Properties panel.
-const QUICK_W: f32 = 260.0;
 const PATTERN_CARD_W: f32 = 158.0;
 const PATTERN_PREVIEW_H: f32 = 58.0;
 pub const PATTERN_PICKER_W: f32 = 348.0;
@@ -1337,6 +1335,7 @@ impl PropertiesPanel {
                     none: true,
                     by_layer: true,
                     by_block: true,
+                    flat: self.rendering_quick.get(),
                     ..Default::default()
                 },
                 |v0| Message::Prop(PropMsg::BgColorChanged(v0)),
@@ -1360,6 +1359,7 @@ impl PropertiesPanel {
                 crate::ui::color_select::ColorExtras {
                     none: true,
                     background: true,
+                    flat: self.rendering_quick.get(),
                     ..Default::default()
                 }
             } else if field.starts_with("dim_")
@@ -1371,12 +1371,14 @@ impl PropertiesPanel {
                 crate::ui::color_select::ColorExtras {
                     by_layer: true,
                     by_block: true,
+                    flat: self.rendering_quick.get(),
                     ..Default::default()
                 }
             } else {
                 crate::ui::color_select::ColorExtras {
                     by_layer: false,
                     by_block: false,
+                    flat: self.rendering_quick.get(),
                     ..Default::default()
                 }
             };
@@ -1403,6 +1405,7 @@ impl PropertiesPanel {
             crate::ui::color_select::ColorExtras {
                 by_layer: true,
                 by_block: true,
+                flat: self.rendering_quick.get(),
                 ..Default::default()
             },
             |v0| Message::Prop(PropMsg::ColorChanged(v0)),
@@ -1418,6 +1421,7 @@ impl PropertiesPanel {
             crate::ui::color_select::ColorExtras {
                 by_layer: true,
                 by_block: true,
+                flat: self.rendering_quick.get(),
                 ..Default::default()
             },
             |v0| Message::Prop(PropMsg::ColorChanged(v0)),
@@ -1603,8 +1607,8 @@ impl PropertiesPanel {
         let field = self.rendering_width.get()
             - km::GRID_INSET_L
             - km::GRID_INSET_R
-            - km::INDENT
-            - km::NAME_COL_W
+            - crate::ui::kit::row_indent()
+            - crate::ui::kit::name_column()
             - 3.0 * km::LINE;
         crate::ui::kit::dropdown_width(labels, field)
     }
@@ -2447,7 +2451,7 @@ fn render_group_row(
             } else {
                 crate::ui::icons::themed_arrow_right(crate::ui::style::kit_metrics::CARET)
             },
-            crate::ui::kit::name_text(crate::ui::text_util::elide(base, NAME_CHARS)),
+            crate::ui::kit::name_text(crate::ui::text_util::elide(base, name_chars())),
         ]
         .spacing(crate::ui::style::kit_metrics::TOOL_GAP)
         .align_y(iced::Center),
@@ -2456,7 +2460,7 @@ fn render_group_row(
     .style(crate::ui::kit::cell_button_style)
     .padding(0)
     .width(Length::Fill);
-    let name = full_label_tooltip(name, base, NAME_CHARS);
+    let name = full_label_tooltip(name, base, name_chars());
     // The field copies the value, so the locally-built `joined` is fine here.
     let value = crate::ui::kit::read_only_field(&joined);
     crate::ui::kit::row_view(
@@ -2723,8 +2727,8 @@ fn prop_row_with_active<'a>(
     widget: Element<'a, Message>,
     active: bool,
 ) -> Element<'a, Message> {
-    let name = crate::ui::kit::name_text(crate::ui::text_util::elide(label, NAME_CHARS));
-    let name = full_label_tooltip(name, label, NAME_CHARS);
+    let name = crate::ui::kit::name_text(crate::ui::text_util::elide(label, name_chars()));
+    let name = full_label_tooltip(name, label, name_chars());
     crate::ui::kit::row_view(
         name,
         widget,
@@ -2735,6 +2739,15 @@ fn prop_row_with_active<'a>(
 
 /// Characters of a name that fit the fixed name column.
 const NAME_CHARS: usize = 20;
+
+/// Characters of a name that fit the column of the rows being built.
+fn name_chars() -> usize {
+    if crate::ui::kit::name_column_fits() {
+        usize::MAX
+    } else {
+        NAME_CHARS
+    }
+}
 
 // ── Color display helper ──────────────────────────────────────────────────
 

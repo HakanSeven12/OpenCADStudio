@@ -8,14 +8,14 @@
 
 use std::rc::Rc;
 
-use iced::widget::{text, text_input};
+use iced::widget::text;
 use iced::Element;
 
 use super::props::{
     command_props, hinted_field, instant_field, prop_head_edited, prop_marked, prop_note,
     read_only, Prop,
 };
-use super::{msg, Ctx, Dialog, Msg, Node, ToolDraft, TreeTarget};
+use super::{look, msg, Ctx, Dialog, Msg, Node, ToolDraft, TreeTarget};
 use crate::ui::cui::command::CommandDef;
 use crate::ui::cui::merge::{group_alias, without_group, Cui, Revision};
 use crate::ui::cui::mouse::{
@@ -648,12 +648,9 @@ pub(super) fn dialog_top<'a>(ctx: &Ctx<'a>, place: &Place) -> DialogTop<'a> {
         text(value).size(ui_text::UI).color(pl::MUTED()).into()
     };
     let input = |hint: &str, value: &str, to: fn(String) -> MouseEdit| -> Element<'a, Message> {
-        text_input(hint, value)
+        look::dialog_input(hint, value)
             .on_input(move |s| msg(Msg::Mouse(to(s))))
             .on_submit(msg(Msg::DialogOk))
-            .size(ui_text::UI)
-            .padding([5, 8])
-            .style(pl::input_style)
             .into()
     };
     match place {

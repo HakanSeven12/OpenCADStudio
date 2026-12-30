@@ -7,5 +7,5 @@ related: ROLLOVERTIPS
 ---
 
 ## Notes
-- The value is a percentage. With a lower value you see the drawing through the background of the tooltip.
+- The value is a percentage. With a lower value the whole tooltip is lighter, its texts too, and you see the drawing through it.
 - The tooltip is solid while the cursor is in it.

@@ -121,14 +121,16 @@ What the mouse buttons run, and what a double-click on an object does.
 ## Properties
 Which properties Quick Properties ([`QPMODE`](QPMODE-System-Variable)) and the tooltip on an object ([`ROLLOVERTIPS`](ROLLOVERTIPS-System-Variable)) show.
 
-Pick a kind of object on the left. The table lists the properties it has, with a tick box for each of the two places; beside it both show as they will look.
+Pick a kind of object on the left, or a group such as **Dimension** to change every kind in it at once; the arrow of a group shows its kinds. The table lists the properties it has, with a tick box for each of the two places; beside it both show as they will look.
 
-- **All objects** changes every kind at once. A dash in its box means that only some kinds show the property.
-- A kind you changed is marked. **Revert to default** puts back what OCS has.
-- **Copy Quick to Tooltip** and **Copy Tooltip to Quick** give one place the list of the other.
-- Take a kind of object out of Quick Properties, and the panel does not open for it while `QPMODE` is 2.
-- **Parts of objects** has the lists for a face, an edge and a vertex, which the tooltip shows while you hold <kbd>Ctrl</kbd>.
-- Some properties, such as the area of a polyline, show only when the object is closed.
+- **All objects** changes every kind of object at once, also those you set before; the parts of objects keep theirs. A dash in a box means that only some kinds show the property, or only the closed objects of one.
+- A kind you changed is marked. **Revert to default** above the table puts back what OCS has.
+- **Kinds of objects**, **Parts of objects** and the categories of properties fold shut with their arrow.
+- At a group the table has the properties that every kind in it has.
+- The copy button above the table has **Copy Quick to Tooltip** and **Copy Tooltip to Quick**, which give one place the list of the other.
+- The eye above the table leaves a kind of object out of Quick Properties: the panel does not open for it while `QPMODE` is 2. While it is 1 the panel shows the properties of **Other objects** for it. A tick under **Quick** lists the kind again.
+- **Parts of objects** has the lists for the faces, edges and vertices of solids, surfaces, meshes, regions and polylines, which the tooltip shows while you hold <kbd>Ctrl</kbd>.
+- Some properties, such as the area of a polyline, show only when the object is closed. Polylines, ellipses and splines have **Open** and **Closed** under them for that; a dash at the kind itself means that only the closed ones show it. What the open ones show, the closed ones show too.
 
 ## Ribbon
 The ribbon's tabs and panels come from the main customization file, like the toolbars and menus. On the **Ribbon** page you change them and build your own:

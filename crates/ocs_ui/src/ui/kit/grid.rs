@@ -118,7 +118,7 @@ pub fn row_view<'a>(
     selected: bool,
     on_select: Option<Message>,
 ) -> Element<'a, Message> {
-    let widths = [Length::Fixed(km::NAME_COL_W), Length::Fill];
+    let widths = [Length::Fixed(name_column()), Length::Fill];
     row_of_widths(name, value, selected, on_select, widths)
 }
 
@@ -161,7 +161,7 @@ fn row_of_widths<'a>(
     };
     column![
         row![
-            Space::new().width(km::INDENT),
+            Space::new().width(row_indent()),
             vline(),
             name_cell,
             vline(),
@@ -170,7 +170,7 @@ fn row_of_widths<'a>(
         ]
         .height(Length::Fixed(km::ROW_H)),
         row![
-            Space::new().width(km::INDENT),
+            Space::new().width(row_indent()),
             line(Length::Fill, Length::Fixed(km::line())),
         ],
     ]
@@ -259,8 +259,13 @@ pub fn scroll_area<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, 
 }
 
 /// A [`scroll_area`] as high as its content, and at most `most`.
-pub fn scroll_area_up_to<'a>(content: impl Into<Element<'a, Message>>, most: f32) -> Element<'a, Message> {
-    grid_scrollable(content).height(Length::Fit.max(most)).into()
+pub fn scroll_area_up_to<'a>(
+    content: impl Into<Element<'a, Message>>,
+    most: f32,
+) -> Element<'a, Message> {
+    grid_scrollable(content)
+        .height(Length::Fit.max(most))
+        .into()
 }
 
 /// A [`scroll_area`] that sends `on_scroll` with its viewport when it
@@ -380,28 +385,68 @@ pub fn combo_container_style(theme: &Theme) -> container::Style {
     }
 }
 
+/// The row being built (see [`building_row`]).
+struct Row {
+    /// The message that selects it.
+    select: Option<Message>,
+    /// Whether it is the selected row.
+    selected: bool,
+    /// The width of its name column, when that is not [`km::NAME_COL_W`].
+    name_w: Option<f32>,
+}
+
 thread_local! {
-    /// The row being built: the message that selects it and whether it is
-    /// the selected row (see [`building_row`]).
-    static ROW: std::cell::RefCell<(Option<Message>, bool)> =
-        const { std::cell::RefCell::new((None, false)) };
+    static ROW: std::cell::RefCell<Row> = const {
+        std::cell::RefCell::new(Row { select: None, selected: false, name_w: None })
+    };
+}
+
+/// Build the next rows with a name column of `width`; `None` for the usual
+/// one.
+pub fn set_name_column(width: Option<f32>) {
+    ROW.with(|row| row.borrow_mut().name_w = width);
+}
+
+/// The width of the name column of the rows being built.
+pub fn name_column() -> f32 {
+    ROW.with(|row| row.borrow().name_w)
+        .unwrap_or(km::NAME_COL_W)
+}
+
+/// Whether the name column of the rows being built is made to fit.
+pub fn name_column_fits() -> bool {
+    ROW.with(|row| row.borrow().name_w.is_some())
+}
+
+/// The room left of the rows being built: none in a box made to fit, which
+/// has no category bars for its rows to stand under.
+pub fn row_indent() -> f32 {
+    if name_column_fits() {
+        0.0
+    } else {
+        km::INDENT
+    }
 }
 
 /// Note the row about to be built: `select` selects it, `selected` says it
 /// is. Row builders read it with [`row_selected`] and [`row_select`], so
 /// the many value widgets need no extra parameters.
 pub fn building_row(select: Option<Message>, selected: bool) {
-    ROW.with(|row| *row.borrow_mut() = (select, selected));
+    ROW.with(|row| {
+        let mut row = row.borrow_mut();
+        row.select = select;
+        row.selected = selected;
+    });
 }
 
 /// Whether the row being built is the selected one.
 pub fn row_selected() -> bool {
-    ROW.with(|row| row.borrow().1)
+    ROW.with(|row| row.borrow().selected)
 }
 
 /// The message selecting the row being built.
 pub fn row_select() -> Option<Message> {
-    ROW.with(|row| row.borrow().0.clone())
+    ROW.with(|row| row.borrow().select.clone())
 }
 
 /// `control` (a combo caret, a pick button) on the selected row only;

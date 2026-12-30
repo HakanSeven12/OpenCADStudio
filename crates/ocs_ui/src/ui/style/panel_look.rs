@@ -1643,6 +1643,22 @@ pub fn check<'a, M: Clone + 'a>(mark: Mark, msg: Option<M>) -> Element<'a, M> {
             Some(art::CHECK),
         ),
     };
+    check_box(fill, edge, glyph, msg)
+}
+
+/// An empty [`check`] of something that is off as a whole: faint, and
+/// still there to press.
+pub fn check_faint<'a, M: Clone + 'a>(msg: M) -> Element<'a, M> {
+    let edge = Color { a: 0.4, ..BORDER() };
+    check_box(Color::TRANSPARENT, edge, None, Some(msg))
+}
+
+fn check_box<'a, M: Clone + 'a>(
+    fill: Color,
+    edge: Color,
+    glyph: Option<&'static [u8]>,
+    msg: Option<M>,
+) -> Element<'a, M> {
     let inner: Element<'a, M> = match glyph {
         Some(g) => ui_icon(g, 12.0, Color::WHITE),
         None => Space::new().into(),

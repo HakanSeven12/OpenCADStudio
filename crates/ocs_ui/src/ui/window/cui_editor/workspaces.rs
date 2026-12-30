@@ -2,11 +2,10 @@
 //! separators, each workspace's Menus, Toolbars, Panels, Ribbon and On
 //! Switch lists, their right-click menus and their properties.
 
-use iced::widget::text_input;
 use iced::Element;
 
 use super::props::{prop_head, prop_marked, prop_note, prop_row, Prop};
-use super::{msg, Ctx, Dialog, Msg, Node, TitleFor, ToolDraft, TreeTarget};
+use super::{look, msg, Ctx, Dialog, Msg, Node, TitleFor, ToolDraft, TreeTarget};
 use crate::ui::cui::edit_workspace::{ref_shown, PaletteSide, WsList};
 use crate::ui::cui::palette_layout::SideFold;
 use crate::ui::cui::partial_move::What;
@@ -16,7 +15,6 @@ use crate::ui::cui::{
 use crate::ui::kit;
 use crate::ui::kit::menu::{Item, Mark};
 use crate::ui::message::Message;
-use crate::ui::style::panel_look as pl;
 
 /// An edit on the Workspaces page.
 #[derive(Clone, Debug)]
@@ -599,17 +597,14 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
 /// A text property. What is typed waits as a draft and takes effect on
 /// Enter (or when another row is picked, or on Apply).
 fn field<'a>(ctx: &Ctx<'a>, which: WsField, value: &str) -> Element<'a, Message> {
-    let shown = match &ctx.state.ws_draft {
-        Some((field, text)) if *field == which => text.clone(),
-        _ => value.to_string(),
-    };
-    text_input("", &shown)
-        .on_input(move |s| edit(WsEdit::Draft(which, s)))
-        .on_submit(edit(WsEdit::Commit))
-        .size(13)
-        .padding(super::props::FIELD_PAD)
-        .style(pl::input_style)
-        .into()
+    look::draft_input(
+        &ctx.state.ws_draft,
+        &which,
+        value,
+        "",
+        move |s| edit(WsEdit::Draft(which, s)),
+        edit(WsEdit::Commit),
+    )
 }
 
 /// The workspace's description in its field: as typed, else as it is.

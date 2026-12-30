@@ -32,7 +32,9 @@ impl<'a, 'input> Reader<'a, 'input> {
         }
         for child in elements(node) {
             let name = attr(child, "Name").trim();
-            if child.has_tag_name("Entity") && !name.is_empty() {
+            if child.has_tag_name("Entity") && props::stands_for_group(name) {
+                props::say_group(lists, name, &said(child));
+            } else if child.has_tag_name("Entity") && !name.is_empty() {
                 props::say(lists, props::kind_from_file(name), &said(child));
             } else if child.has_tag_name("PropertyGroup") {
                 self.property_group(child, name, lists);
@@ -72,10 +74,8 @@ pub(super) fn write_properties(out: &mut String, file: &CuiFile, kept: &[String]
     if let Some(objects) = objects {
         write_group(out, &objects, depth + 1);
     }
-    for (name, said) in &parts {
-        open(out, depth + 1, "PropertyGroup", &named(name), false);
-        write_said(out, said, depth + 2);
-        close(out, depth + 1, "PropertyGroup");
+    for group in &parts {
+        write_group(out, group, depth + 1);
     }
     write_kept(out, kept, depth + 1);
     close(out, depth, "PropertiesRoot");

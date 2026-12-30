@@ -3,11 +3,11 @@
 //! preview. The panels that come with OCS are listed greyed: they can be
 //! duplicated or copied, not changed.
 
-use iced::widget::{text_input, Space};
+use iced::widget::Space;
 use iced::Element;
 
 use super::props::{prop_head, prop_head_edited, prop_note, prop_row, Prop};
-use super::{msg, Ctx, Msg, Node, TreeTarget};
+use super::{look, msg, Ctx, Msg, Node, TreeTarget};
 use crate::ui::cui::partial_move::What;
 use crate::ui::cui::ribbon::{
     ButtonStyle, ContextRule, PanelItem, PanelRow, Part, RibbonPanelDef, SplitEntry, MY_TOOLS,
@@ -15,7 +15,6 @@ use crate::ui::cui::ribbon::{
 use crate::ui::cui::ControlKind;
 use crate::ui::kit::menu::Item;
 use crate::ui::message::Message;
-use crate::ui::style::panel_look as pl;
 
 /// An edit on the Ribbon tab.
 #[derive(Clone, Debug)]
@@ -712,17 +711,14 @@ pub fn shown_help<'s>(state: &'s super::State, help: &'s str) -> &'s str {
 
 /// [`field`] showing `hint` greyed while it is empty.
 fn hinted_field<'a>(ctx: &Ctx<'a>, which: Field, value: &str, hint: &str) -> Element<'a, Message> {
-    let shown = match &ctx.state.ribbon_draft {
-        Some((field, text)) if *field == which => text.as_str(),
-        _ => value,
-    };
-    text_input(hint, shown)
-        .on_input(move |s| edit(RibbonEdit::Draft(which, s)))
-        .on_submit(edit(RibbonEdit::Commit))
-        .size(13)
-        .padding(super::props::FIELD_PAD)
-        .style(pl::input_style)
-        .into()
+    look::draft_input(
+        &ctx.state.ribbon_draft,
+        &which,
+        value,
+        hint,
+        move |s| edit(RibbonEdit::Draft(which, s)),
+        edit(RibbonEdit::Commit),
+    )
 }
 
 /// A list of `options`; picking sends `pick(value)`.
@@ -849,13 +845,7 @@ fn split_picture<'a>(ctx: &Ctx<'a>, split: &crate::ui::cui::ribbon::SplitDef) ->
     prop_row(
         crate::tr!("cui", "prop-image"),
         iced::widget::row![
-            iced::widget::container(
-                text_input("", &shown)
-                    .size(13)
-                    .padding(super::props::FIELD_PAD)
-                    .style(pl::input_style)
-            )
-            .width(iced::Length::Fill),
+            look::input("", &shown),
             super::props::more_button(msg(Msg::Dialog(Some(super::Dialog::Picture(Box::new(
                 open
             )))))),

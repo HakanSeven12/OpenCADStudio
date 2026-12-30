@@ -215,17 +215,14 @@ fn matching<'c, 'n>(
 pub fn head<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
     use crate::ui::style::panel_look as pl;
     let new_tool = new_tool_box(ctx).map(|name| msg(Msg::NewToolIn(name, None)));
-    iced::widget::row![
-        iced::widget::text(crate::tr!("cui", "command-list"))
-            .size(13)
-            .color(pl::MUTED()),
-        iced::widget::Space::new().width(iced::Length::Fill),
-        pl::icon_button(pl::art::PLUS, crate::tr!("cui", "new-tool-tip"), new_tool),
-    ]
-    .padding(iced::Padding::ZERO.left(4))
-    .align_y(iced::Center)
-    .height(iced::Length::Fixed(pl::HEAD_H))
-    .into()
+    super::layout::column_head(
+        crate::tr!("cui", "command-list"),
+        vec![pl::icon_button(
+            pl::art::PLUS,
+            crate::tr!("cui", "new-tool-tip"),
+            new_tool,
+        )],
+    )
 }
 
 /// The toolbox Create new tool puts a tool in: the one picked, else the

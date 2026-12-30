@@ -35,9 +35,11 @@ fn shipped() -> CuiFile {
     circle
         .expect("a circle")
         .set(Which::Rollover, "Shininess", Some(""));
-    let mut face = ObjectProps::new("FACE");
-    face.set(Which::Rollover, "Area", Some(""));
-    file.object_props.push(face);
+    for kind in kinds_in("Face").expect("the faces") {
+        let mut face = ObjectProps::new(kind);
+        face.set(Which::Rollover, "Area", Some(""));
+        file.object_props.push(face);
+    }
     file
 }
 
@@ -53,12 +55,23 @@ fn the_lists_read_back_as_written() {
     let text = xml::write(&lists);
     // Said once for all, and a layer at each kind but the one without.
     assert_eq!(text.matches("ID=\"Color\"").count(), 2);
+    // At the polyline, and once for all faces.
+    assert_eq!(text.matches("ID=\"Area\"").count(), 2);
     assert!(text.contains("if=\"closed\""));
     let back = xml::read(&text).expect("reads back");
     assert_eq!(sorted(&back), sorted(&lists));
     let line = back.object_props("LWPOLYLINE").expect("a polyline");
     assert!(line.shows(Which::Rollover, "area", true));
     assert!(!line.shows(Which::Rollover, "area", false));
+    // A kind that is a group since then stands for every kind in it.
+    let older = file(
+        "<PropertiesRoot><PropertyGroup Name=\"Entity\"><Entity Name=\"Dimension\"><Rollover>\
+         <Property ID=\"DimStyle\"/></Rollover></Entity></PropertyGroup></PropertiesRoot>",
+    );
+    for kind in kinds_in("Dimension").expect("the dimensions") {
+        let props = older.object_props(kind).expect(kind);
+        assert!(props.rollover.contains_key("DimStyle"), "{kind}");
+    }
 }
 
 #[test]
@@ -100,6 +113,51 @@ fn ticks_and_revert_keep_what_the_user_chose() {
     let now = resolved(&user);
     revert(&mut user, &now, &below, ALL);
     assert!(user.object_props.is_empty());
+
+    // The open and the closed ones of a kind: the file has only a condition
+    // for the closed ones.
+    let tick = |user: &CuiFile, kind: &str| {
+        resolved(user).props_tick(Which::Rollover, kind, "Area", |_| true)
+    };
+    let set = |user: &mut CuiFile, kind: &str, on: bool| {
+        let now = resolved(user);
+        super::set(user, &now, &below, Which::Rollover, kind, "Area", on);
+    };
+    let (open, closed) = ("LWPOLYLINE:open", "LWPOLYLINE:closed");
+    let ticks = |user: &CuiFile| [open, closed, "LWPOLYLINE"].map(|kind| tick(user, kind));
+    assert_eq!(ticks(&user), [Tick::Off, Tick::On, Tick::Some]);
+    set(&mut user, open, true);
+    assert_eq!(ticks(&user), [Tick::On, Tick::On, Tick::On]);
+    // It is a change to list, and to take back there.
+    let cui = Cui::new(below.clone(), Vec::new(), user.clone());
+    let mut listed = Vec::new();
+    changes(&cui, &mut listed);
+    assert_eq!(listed.len(), 1);
+    revert_change(&mut user, &below, "LWPOLYLINE");
+    assert!(user.object_props.is_empty());
+    set(&mut user, closed, false);
+    assert_eq!(ticks(&user), [Tick::Off, Tick::Off, Tick::Off]);
+    set(&mut user, closed, true);
+    assert!(user.object_props.is_empty());
+
+    // A group is each kind in it; one left out of Quick Properties stays so.
+    let now = resolved(&user);
+    leave_out(&mut user, &now, &below, "TEXT", true);
+    let now = resolved(&user);
+    super::set(
+        &mut user,
+        &now,
+        &below,
+        Which::Quick,
+        "@Text",
+        "Layer",
+        true,
+    );
+    let now = resolved(&user);
+    let quick = |kind: &str| now.object_props(kind).and_then(|p| p.quick.clone());
+    assert_eq!(quick("TEXT"), None);
+    assert!(quick("MTEXT").is_some_and(|list| list.contains_key("Layer")));
+    assert!(quick("LINE").is_some_and(|list| !list.contains_key("Layer")));
 }
 
 /// The other form: classes by name, rows as the palette names them.

@@ -29,7 +29,7 @@ const GRIP_REST_MS: u128 = 300;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
     Object(Handle),
-    /// All that is selected; the pointer is on one of it.
+    /// The several objects selected; the pointer is on one of them.
     Selection(Handle),
     /// A face, edge or vertex of an object.
     Part(Handle, u32),
@@ -138,7 +138,9 @@ impl OpenCADStudio {
         }
         let handle = scene.highlights.hover_highlight?;
         scene.session.document.get_entity(handle)?;
-        Some(if scene.session.selection_set.selected.contains(&handle) {
+        // Selected alone, it is an object like any other.
+        let selected = &scene.session.selection_set.selected;
+        Some(if selected.len() > 1 && selected.contains(&handle) {
             Target::Selection(handle)
         } else {
             Target::Object(handle)
@@ -629,13 +631,11 @@ impl OpenCADStudio {
     /// What the tooltip shows of its panel.
     fn rollover_box(&self, i: usize, tip: &Tip) -> PropBox<'_> {
         // In the box it is solid, to read and to type in.
-        let opacity = if tip.over || tip.busy() {
-            1.0
-        } else {
-            f32::from(self.prefs.rollover_opacity.clamp(10, 100)) / 100.0
-        };
+        let opacity = f32::from(self.prefs.rollover_opacity.clamp(10, 100)) / 100.0;
+        let see_through = (opacity < 1.0 && !tip.over && !tip.busy())
+            .then(|| crate::ui::style::chrome::see_through(&self.theme.active_theme, opacity));
         PropBox {
-            opacity,
+            see_through,
             ..self.rollover_rows(i, tip.target, &tip.panel)
         }
     }

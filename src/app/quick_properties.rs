@@ -45,6 +45,7 @@ impl OpenCADStudio {
                 } else {
                     self.double_click_kind(i, handle)
                 };
+                let kind = property_catalog::dimension_kind(entity).or(kind);
                 let closed = property_catalog::is_closed(entity);
                 let kind = kind.unwrap_or_default();
                 if !out.iter().any(|(k, c)| k == kind && *c == closed) {

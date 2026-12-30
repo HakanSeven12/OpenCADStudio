@@ -197,7 +197,10 @@ pub fn surface(theme: &Theme, step: f32) -> Color {
     }
     let background = theme.palette().background.base.color;
     cached(&CACHE, (color_bits(background), step.to_bits()), || {
-        work_out_surface(background, step)
+        Color {
+            a: background.a,
+            ..work_out_surface(background, step)
+        }
     })
 }
 

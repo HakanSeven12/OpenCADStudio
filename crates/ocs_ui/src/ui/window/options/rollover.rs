@@ -68,6 +68,7 @@ pub(super) fn section<'a>(tips: RolloverPrefs) -> Section<'a> {
                 })
                 .width(CONTROL_WIDTH),
             )
+            .desc(crate::tr!("property-box", "selection-hint"))
             .var("ROLLOVERSELECTIONSET"),
             Setting::new(
                 crate::tr!("property-box", "rollover-params"),
@@ -76,12 +77,14 @@ pub(super) fn section<'a>(tips: RolloverPrefs) -> Section<'a> {
             )
             .var("ROLLOVERPARAMS"),
             Setting::new(
-                crate::tr!("property-box", "choose-hint"),
+                crate::tr!("property-box", "choose-tooltip-hint"),
                 row_button(
                     crate::tr!("property-box", "choose"),
                     Some(Message::Chrome(ChromeMsg::CustomizeProperties)),
                 ),
-            ),
+            )
+            .desc(crate::tr!("property-box", "choose-tooltip-column")),
+            Setting::note(crate::tr!("property-box", "see-quick")),
         ],
     )
     .restores(OptionsSection::RolloverTips)

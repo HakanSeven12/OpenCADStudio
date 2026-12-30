@@ -561,6 +561,9 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.tool_ui.tool_window_to_raise = tool.window;
+                    if let Some(id) = tool.window {
+                        self.follow_opener(id);
+                    }
                 }
                 self.tool_ui.tool_windows.push(tool);
                 self.windows.keyboard_tool = Some(kind);
@@ -668,7 +671,12 @@ impl OpenCADStudio {
             }
             let reconciled = self.reconcile_os_windows();
             match self.tool_ui.tool_window_to_raise.take() {
-                Some(id) => Task::batch([reconciled, iced::window::gain_focus(id)]),
+                Some(id) => {
+                    let opener = self.windows.os_windows.iter().find(|w| w.id == id);
+                    let owner = self.owner_of(opener.and_then(|w| w.opener));
+                    let forward = own_window(id, owner).chain(iced::window::gain_focus(id));
+                    Task::batch([reconciled, forward])
+                }
                 None => reconciled,
             }
         }
@@ -1138,6 +1146,36 @@ impl OpenCADStudio {
         }
     }
 
+    /// Dialog window `id`, open already, was opened again: from now on it is
+    /// of the window that was done from.
+    fn follow_opener(&mut self, id: iced::window::Id) {
+        let opener = self.dialog_opener();
+        // From the window itself, or from one that came from it: a window is
+        // never in front of what it stands on.
+        let mut above = opener;
+        for _ in 0..=self.windows.os_windows.len() {
+            if above == Some(id) {
+                return;
+            }
+            let of = self.windows.os_windows.iter().find(|w| Some(w.id) == above);
+            above = of.and_then(|w| w.opener);
+        }
+        if let Some(window) = self.windows.os_windows.iter_mut().find(|w| w.id == id) {
+            window.opener = opener;
+        }
+    }
+
+    /// The window a dialog opened from `opener` stands in front of. Windows
+    /// closes an owned window with its owner, so there it is always the main
+    /// window; the dialog is raised over its opener instead.
+    fn owner_of(&self, opener: Option<iced::window::Id>) -> Option<iced::window::Id> {
+        let there = |id: &iced::window::Id| self.windows.os_windows.iter().any(|w| w.id == *id);
+        opener
+            .filter(|_| !cfg!(target_os = "windows"))
+            .filter(there)
+            .or(self.windows.main_window)
+    }
+
     /// Dialog window `window` is closing: the focus goes back to the window
     /// it was opened from. A dialog closed while the user works elsewhere
     /// takes nothing with it.
@@ -1553,6 +1591,7 @@ impl OpenCADStudio {
             .filter(|window| stale.contains(&window.id))
             .copied()
             .collect();
+        let mut left = Vec::new();
         for id in stale {
             unregister_document_window(id);
             self.windows.os_windows.retain(|window| window.id != id);
@@ -1562,6 +1601,19 @@ impl OpenCADStudio {
                 }
             }
             tasks.push(iced::window::close(id));
+        }
+        // A dialog opened from one of them stays, in front of what that one
+        // was in front of.
+        for gone in &closing {
+            for window in &mut self.windows.os_windows {
+                if window.opener == Some(gone.id) {
+                    window.opener = gone.opener;
+                    left.push((window.id, gone.opener));
+                }
+            }
+        }
+        for (id, opener) in left {
+            tasks.push(own_window(id, self.owner_of(opener)));
         }
         // Once all have gone: an opener closing too gets no focus.
         for window in &closing {
@@ -1702,7 +1754,7 @@ impl OpenCADStudio {
             // dialog came up behind it (Options' Command Aliases, 1158e), and
             // one opened as a status-bar menu closed left the main window
             // behind other apps (Drafting Settings, Drawing Units).
-            let own = own_window(id, self.windows.main_window)
+            let own = own_window(id, self.owner_of(opener))
                 .chain(float_os_windows(&self.windows.os_windows, true, Some(id)))
                 .chain(bring_forward(self.windows.main_window, id));
             tasks.push(if kind.message_box() { open.chain(own).chain(close_button_only(id)) } else { open.chain(own) });

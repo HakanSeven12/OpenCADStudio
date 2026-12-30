@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use iced::widget::{column, scrollable, text_input};
+use iced::widget::column;
 use iced::{Element, Length};
 
 use super::look;
@@ -16,8 +16,6 @@ use crate::ui::cui::shortcut::{self, object_alias, OBJECT_KINDS};
 use crate::ui::kit;
 use crate::ui::message::Message;
 use crate::ui::style::kit_metrics as km;
-use crate::ui::style::panel_look::input_style as field_style;
-use crate::ui::style::text as ui_text;
 
 /// The window's working copy.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -245,11 +243,7 @@ pub fn view<'a>(draft: &CtxDraft) -> Element<'a, Message> {
 /// A list of `rows` in a frame of its own, `height` high.
 fn list<'a>(rows: Vec<Element<'a, Message>>, height: f32) -> Element<'a, Message> {
     iced::widget::container(
-        scrollable(column(rows))
-            .direction(iced::widget::scrollable::Direction::Vertical(
-                crate::ui::style::panel_look::side_bar(),
-            ))
-            .style(crate::ui::style::panel_look::scroll_style)
+        look::scroll(column(rows), crate::ui::style::panel_look::side_bar())
             .height(Length::Fixed(height)),
     )
     .padding(km::line())
@@ -313,11 +307,8 @@ fn main_view<'a>(draft: &CtxDraft) -> Element<'a, Message> {
     if draft.editing.is_none() {
         parts.push(kit::form::row(
             crate::tr!("cui", "ctx-title"),
-            text_input("", &draft.title)
+            look::dialog_input("", &draft.title)
                 .on_input(|t| edit(CtxEdit::Title(t)))
-                .size(ui_text::UI)
-                .padding([5, 8])
-                .style(field_style)
                 .into(),
         ));
     }
@@ -399,12 +390,9 @@ fn add_view<'a>(add: &CtxAdd) -> Element<'a, Message> {
             vec![
                 kit::form::row(
                     crate::tr!("cui", "ctx-alias"),
-                    text_input("", typed)
+                    look::dialog_input("", typed)
                         .on_input(|t| edit(CtxEdit::Custom(t)))
                         .on_submit(edit(CtxEdit::AddOk))
-                        .size(ui_text::UI)
-                        .padding([5, 8])
-                        .style(field_style)
                         .into(),
                 ),
                 kit::form::label_note(crate::tr!("cui", "ctx-custom-hint"), false),

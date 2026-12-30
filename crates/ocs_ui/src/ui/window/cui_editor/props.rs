@@ -2,9 +2,10 @@
 //! item's properties (Title, Tool ID, Help, Command,
 //! Image). What is added or removed is in the tree's right-click menus.
 
-use iced::widget::{container, text, text_input};
+use iced::widget::{container, text};
 use iced::{Element, Length};
 
+use super::look::{self, FIELD_PAD};
 use super::{msg, Ctx, Msg, Node, TreeTarget};
 use crate::ui::cui::{ControlKind, Image, Toolbar, ToolbarItem, ToolbarPos};
 use crate::ui::message::Message;
@@ -23,11 +24,8 @@ pub(super) fn hinted_field<'a>(
     hint: &str,
     on_input: impl Fn(String) -> Msg + 'a,
 ) -> Element<'a, Message> {
-    text_input(hint, value)
+    look::input(hint, value)
         .on_input(move |s| msg(on_input(s)))
-        .size(13)
-        .padding(FIELD_PAD)
-        .style(pl::input_style)
         .into()
 }
 
@@ -47,12 +45,7 @@ pub(super) fn long_field<'a>(
     use iced::widget::{stack, text_editor};
     let content = &ctx.state.long_text;
     if content.text().trim() != value.trim() {
-        return text_input(hint, value)
-            .on_input(move |s| msg(to(s)))
-            .size(13)
-            .padding(FIELD_PAD)
-            .style(pl::input_style)
-            .into();
+        return hinted_field(value, hint, to);
     }
     let editor = text_editor(content)
         .placeholder(hint.to_string())
@@ -83,9 +76,6 @@ pub(super) fn long_field<'a>(
     ]
     .into()
 }
-
-/// A text field's padding in the property cards.
-pub(super) const FIELD_PAD: [u16; 2] = [5, 8];
 
 /// "…" beside a field, which opens a dialog to pick its value.
 pub(super) fn more_button<'a>(on_press: Message) -> Element<'a, Message> {
@@ -142,10 +132,7 @@ pub(super) fn prop_marked<'a>(
 /// Muted words across the card (red when `error`).
 pub(super) fn prop_note<'a>(words: String, error: bool) -> Prop<'a> {
     if error {
-        Prop::Row(Setting::block(
-            words.clone(),
-            text(words).size(12).color(pl::DANGER()),
-        ))
+        Prop::Row(Setting::block(words.clone(), look::note(words, true)))
     } else {
         Prop::Row(Setting::note(words))
     }
@@ -379,12 +366,9 @@ fn toolbar_props<'a>(ctx: &Ctx<'a>, toolbar: &'a Toolbar) -> Vec<Prop<'a>> {
         .alias_draft
         .clone()
         .unwrap_or_else(|| toolbar.alias.clone());
-    let alias_field = text_input("", &alias)
+    let alias_field = look::input("", &alias)
         .on_input(|s| msg(Msg::AliasDraft(s)))
-        .on_submit(msg(Msg::AliasCommit))
-        .size(13)
-        .padding(FIELD_PAD)
-        .style(pl::input_style);
+        .on_submit(msg(Msg::AliasCommit));
     let then = ctx.applied.toolbar(&toolbar.alias);
     let changed = |was: &dyn Fn(&Toolbar) -> bool| then.is_none_or(|then| !was(then));
     let positions = ToolbarPos::ALL
@@ -633,12 +617,9 @@ fn tools_props<'a>(ctx: &Ctx<'a>, target: &TreeTarget) -> Vec<Prop<'a>> {
                 prop_head(crate::tr!("cui", "toolbox")),
                 prop_row(
                     crate::tr!("cui", "prop-name"),
-                    text_input("", &typed)
+                    look::input("", &typed)
                         .on_input(|s| msg(Msg::ToolboxDraft(s)))
                         .on_submit(msg(Msg::RenameToolbox(old, submit)))
-                        .size(13)
-                        .padding(FIELD_PAD)
-                        .style(pl::input_style)
                         .into(),
                 ),
             ]
@@ -683,16 +664,10 @@ fn shortcut_menu_props<'a>(ctx: &Ctx<'a>, menu: &crate::ui::cui::Menu) -> Vec<Pr
         element_id(&menu.alias),
         prop_row(
             crate::tr!("cui", "prop-aliases"),
-            iced::widget::row![
-                text_input("", &aliases.join(", "))
-                    .size(13)
-                    .padding(FIELD_PAD)
-                    .style(pl::input_style),
-                more_button(edit),
-            ]
-            .spacing(4)
-            .align_y(iced::Center)
-            .into(),
+            iced::widget::row![look::input("", &aliases.join(", ")), more_button(edit),]
+                .spacing(4)
+                .align_y(iced::Center)
+                .into(),
         ),
     ];
     out.extend(menu_in_use(ctx, menu).map(|note| prop_note(note, false)));

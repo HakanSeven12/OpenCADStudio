@@ -25139,6 +25139,21 @@
               <Property ID="BlockParameters"/>
             </Quick>
           </PropertyGroup>
+          <PropertyGroup Name="Dimension">
+            <Rollover>
+              <Property ID="DimStyle"/>
+            </Rollover>
+            <Quick>
+              <Property ID="DimStyle"/>
+            </Quick>
+          </PropertyGroup>
+          <PropertyGroup Name="Image">
+            <Entity Name="RasterImage">
+              <Rollover>
+                <Property ID="Transparency"/>
+              </Rollover>
+            </Entity>
+          </PropertyGroup>
           <PropertyGroup Name="Leader">
             <Entity Name="Leader">
               <Rollover>
@@ -25239,14 +25254,6 @@
               <Property ID="Radius"/>
             </Quick>
           </Entity>
-          <Entity Name="Dimension">
-            <Rollover>
-              <Property ID="DimStyle"/>
-            </Rollover>
-            <Quick>
-              <Property ID="DimStyle"/>
-            </Quick>
-          </Entity>
           <Entity Name="Ellipse">
             <Rollover>
               <Property ID="Area" if="closed"/>
@@ -25263,6 +25270,7 @@
             <Rollover>
               <Property ID="Area"/>
               <Property ID="PatternName"/>
+              <Property ID="PatternType"/>
             </Rollover>
             <Quick>
               <Property ID="Area"/>
@@ -25306,6 +25314,11 @@
               <Property ID="Area"/>
               <Property ID="Perimeter"/>
             </Quick>
+          </Entity>
+          <Entity Name="Section">
+            <Rollover>
+              <Property ID="Name"/>
+            </Rollover>
           </Entity>
           <Entity Name="Table">
             <Rollover>

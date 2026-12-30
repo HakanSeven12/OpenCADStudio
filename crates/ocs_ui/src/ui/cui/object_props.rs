@@ -31,8 +31,39 @@ pub const ALL: &str = "*";
 /// plugin or of a later version.
 pub const OTHER: &str = "ENTITY";
 
-/// The parts of an object that have a list, with the file's name.
+/// The parts of an object, with the file's name for the group of each.
 pub const PARTS: [(&str, &str); 3] = [("FACE", "Face"), ("EDGE", "Edge"), ("VERTEX", "Vertex")];
+
+/// The parts that have a list, each in its group: the file's name, and the
+/// kind of object it is a part of with the group's key behind it.
+const PART_KINDS: &[(&str, &str, &str)] = &[
+    ("Face", "SolidFace", "SOLIDFACE"),
+    ("Face", "SurfaceFace", "SURFACEFACE"),
+    ("Face", "MeshFace", "MESHFACE"),
+    ("Edge", "2dPolylineSegment", "2DPOLYLINEEDGE"),
+    ("Edge", "3dPolylineSegment", "3DPOLYLINEEDGE"),
+    ("Edge", "SolidEdge", "SOLIDEDGE"),
+    ("Edge", "SurfaceEdge", "SURFACEEDGE"),
+    ("Edge", "PolylineSegment", "LWPOLYLINEEDGE"),
+    ("Edge", "RegionEdge", "REGIONEDGE"),
+    ("Edge", "MeshEdge", "MESHEDGE"),
+    ("Vertex", "2dPolylineVertex", "2DPOLYLINEVERTEX"),
+    ("Vertex", "3dPolylineVertex", "3DPOLYLINEVERTEX"),
+    ("Vertex", "SolidVertex", "SOLIDVERTEX"),
+    ("Vertex", "SurfaceVertex", "SURFACEVERTEX"),
+    ("Vertex", "PolylineVertex", "LWPOLYLINEVERTEX"),
+    ("Vertex", "RegionVertex", "REGIONVERTEX"),
+    ("Vertex", "MeshVertex", "MESHVERTEX"),
+];
+
+/// The kinds that are open or closed, which the page tells apart.
+pub const VARIED: [&str; 5] = [
+    "2DPOLYLINE",
+    "3DPOLYLINE",
+    "ELLIPSE",
+    "LWPOLYLINE",
+    "SPLINE",
+];
 
 /// The two places properties show in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -220,8 +251,28 @@ const FILE_IDS: &[(&str, &str)] = &[
 /// What the fields of one kind of object start with; the file has the
 /// property without it.
 const FIELD_PREFIXES: &[&str] = &[
-    "acis_", "att_", "bdy_", "f3_", "li_", "ml_", "msh_", "ole_", "pl2_", "pl3_", "rgn_", "ri_",
-    "s3d_", "shp_", "sl_", "srf_", "tbl_", "tol_", "ul_", "vp_", "wo_",
+    "acis_",
+    "att_",
+    "bdy_",
+    "ext_section_",
+    "f3_",
+    "li_",
+    "ml_",
+    "msh_",
+    "ole_",
+    "pl2_",
+    "pl3_",
+    "rgn_",
+    "ri_",
+    "s3d_",
+    "shp_",
+    "sl_",
+    "srf_",
+    "tbl_",
+    "tol_",
+    "ul_",
+    "vp_",
+    "wo_",
 ];
 
 /// The name the file has for the property of the row with field `field`:
@@ -259,6 +310,18 @@ const OTHER_NAMES: &[(&str, &str, &str)] = &[
     ("ACAD_TABLE", "Table width", "Width"),
     ("ACAD_TABLE", "Table height", "Height"),
 ];
+
+/// Names of properties in other programs' files that go by another name here:
+/// the kind of object, that name, and the name it is read as.
+const READ_AS: &[(&str, &str, &str)] = &[("MTEXT", "TextHeight", "Height")];
+
+/// The name the property `id` a file has at `kind` is kept under.
+fn read_as<'a>(kind: &str, id: &'a str) -> &'a str {
+    READ_AS
+        .iter()
+        .find(|(of, other, _)| of.eq_ignore_ascii_case(kind) && *other == id)
+        .map_or(id, |(.., name)| name)
+}
 
 /// The name the file has for the property another program's palette calls
 /// `name` at `kind`: `Center X` and `Center Y` are one.
@@ -304,7 +367,24 @@ const FILE_KINDS: &[(&str, &str, &str)] = &[
     ("Block", "ExternalReference", "XREF"),
     ("", "Body", "BODY"),
     ("", "Circle", "CIRCLE"),
-    ("Dimension", "Dimension", "DIMENSION"),
+    (
+        "Dimension",
+        "2LineAngularDimension",
+        "2LINEANGULARDIMENSION",
+    ),
+    (
+        "Dimension",
+        "3PointAngularDimension",
+        "3POINTANGULARDIMENSION",
+    ),
+    ("Dimension", "AlignedDimension", "ALIGNEDDIMENSION"),
+    ("Dimension", "ArcDimension", "ARCDIMENSION"),
+    ("Dimension", "DiametricDimension", "DIAMETRICDIMENSION"),
+    ("Dimension", "RadialDimensionLarge", "RADIALDIMENSIONLARGE"),
+    ("Dimension", "OrdinateDimension", "ORDINATEDIMENSION"),
+    ("Dimension", "RadialDimension", "RADIALDIMENSION"),
+    ("Dimension", "RotatedDimension", "ROTATEDDIMENSION"),
+    ("Dimension", "Tolerance", "TOLERANCE"),
     ("", "Ellipse", "ELLIPSE"),
     ("", "Hatch", "HATCH"),
     ("", "Helix", "HELIX"),
@@ -313,7 +393,6 @@ const FILE_KINDS: &[(&str, &str, &str)] = &[
     ("Image", "Wipeout", "WIPEOUT"),
     ("Leader", "Leader", "LEADER"),
     ("Leader", "MLeader", "MULTILEADER"),
-    ("Leader", "Tolerance", "TOLERANCE"),
     ("", "Light", "LIGHT"),
     ("Line", "Line", "LINE"),
     ("Line", "MLine", "MLINE"),
@@ -354,20 +433,23 @@ const FILE_KINDS: &[(&str, &str, &str)] = &[
 /// The group of all objects.
 pub(super) const ROOT_GROUP: &str = "Entity";
 
+/// Every kind and part with a list: its group, the file's name and its key.
+fn listed() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
+    FILE_KINDS.iter().chain(PART_KINDS)
+}
+
 /// The kind the file means by entity name `name`: one of OCS's, else the
 /// name.
 pub(super) fn kind_from_file(name: &str) -> &str {
     let name = name.trim();
-    FILE_KINDS
-        .iter()
+    listed()
         .find(|(_, file, _)| file.eq_ignore_ascii_case(name))
         .map_or(name, |(.., kind)| kind)
 }
 
 /// The file's group and name of `kind`.
 fn file_kind(kind: &str) -> (&'static str, &str) {
-    FILE_KINDS
-        .iter()
+    listed()
         .find(|(.., own)| own.eq_ignore_ascii_case(kind))
         .map_or(("", kind), |(group, file, _)| (group, file))
 }
@@ -378,8 +460,7 @@ fn kinds_in(group: &str) -> Option<Vec<&'static str>> {
     if group.eq_ignore_ascii_case(ROOT_GROUP) {
         return Some(kinds().collect());
     }
-    let kinds: Vec<&str> = FILE_KINDS
-        .iter()
+    let kinds: Vec<&str> = listed()
         .filter(|(of, ..)| !of.is_empty() && of.eq_ignore_ascii_case(group))
         .map(|(.., kind)| *kind)
         .collect();
@@ -389,13 +470,18 @@ fn kinds_in(group: &str) -> Option<Vec<&'static str>> {
 /// Whether OCS knows the file's group `name`.
 pub(super) fn is_group(name: &str) -> bool {
     kinds_in(name).is_some()
-        || PARTS
-            .iter()
-            .any(|(_, part)| part.eq_ignore_ascii_case(name))
+}
+
+/// Whether `name`, that of a kind in the file, stands for a group: one that
+/// was a kind of its own before it was told apart.
+pub(super) fn stands_for_group(name: &str) -> bool {
+    !listed().any(|(_, file, _)| file.eq_ignore_ascii_case(name))
+        && !name.eq_ignore_ascii_case(ROOT_GROUP)
+        && is_group(name)
 }
 
 /// The groups in [`ROOT_GROUP`], in the order they are written.
-fn groups() -> impl Iterator<Item = &'static str> {
+pub fn groups() -> impl Iterator<Item = &'static str> {
     let mut last = "";
     FILE_KINDS.iter().filter_map(move |(group, ..)| {
         let new = !group.is_empty() && *group != last;
@@ -409,19 +495,159 @@ pub fn kinds() -> impl Iterator<Item = &'static str> {
     FILE_KINDS.iter().map(|(.., kind)| *kind)
 }
 
-/// Whether `kind` is a part of an object.
+/// Whether `kind`, or the group picked, is a part of an object.
 pub fn is_part(kind: &str) -> bool {
-    PARTS.iter().any(|(key, _)| key.eq_ignore_ascii_case(kind))
+    if let Some(group) = picked_group(kind) {
+        return PARTS.iter().any(|(_, name)| *name == group);
+    }
+    PART_KINDS
+        .iter()
+        .any(|(.., key)| key.eq_ignore_ascii_case(kind))
 }
 
-/// The shown name of a kind, a part or [`ALL`], in the user's language.
+/// The lists of the parts an object of `kind` has: a face, an edge and a
+/// vertex, as far as it has them.
+pub fn parts_of(kind: &str) -> impl Iterator<Item = &'static str> {
+    let of = match kind.to_ascii_uppercase().as_str() {
+        "3DSOLID" | "BODY" => "SOLID".to_string(),
+        "PLANESURF" => "SURFACE".to_string(),
+        kind if kind.ends_with("SURFACE") => "SURFACE".to_string(),
+        kind => kind.to_string(),
+    };
+    PART_KINDS
+        .iter()
+        .filter(move |(group, _, key)| {
+            key.strip_prefix(of.as_str())
+                .is_some_and(|part| part.eq_ignore_ascii_case(group))
+        })
+        .map(|(.., key)| *key)
+}
+
+// What can be picked on the page beside a kind: all kinds, a group, and the
+// open or closed ones of a kind.
+
+/// What stands for the group `kind` is in when that is picked.
+pub fn group_of(kind: &str) -> Option<String> {
+    listed()
+        .find(|(group, _, key)| !group.is_empty() && key.eq_ignore_ascii_case(kind))
+        .map(|(group, ..)| group_key(group))
+}
+
+/// What stands for the file's group `name` when it is picked.
+pub fn group_key(name: &str) -> String {
+    format!("@{name}")
+}
+
+/// The group `picked` stands for.
+pub fn picked_group(picked: &str) -> Option<&str> {
+    picked.strip_prefix('@')
+}
+
+/// What stands for the open or the closed objects of `kind`.
+pub fn varied_key(kind: &str, closed: bool) -> String {
+    format!("{kind}:{}", if closed { CLOSED } else { "open" })
+}
+
+/// The kind `picked` stands for, and whether for its closed or its open
+/// ones only.
+pub fn variety(picked: &str) -> (&str, Option<bool>) {
+    match picked.split_once(':') {
+        Some((kind, which)) => (kind, Some(which == CLOSED)),
+        None => (picked, None),
+    }
+}
+
+/// The kinds `picked` stands for when it is all of them or a group.
+pub fn members(picked: &str) -> Option<Vec<&'static str>> {
+    if picked == ALL {
+        return Some(kinds().collect());
+    }
+    Some(kinds_in(picked_group(picked)?).unwrap_or_default())
+}
+
+/// Whether `kind` is one `picked` stands for.
+fn is_in(picked: &str, kind: &str) -> bool {
+    if picked == ALL {
+        return !is_part(kind);
+    }
+    match members(picked) {
+        Some(kinds) => kinds.iter().any(|k| k.eq_ignore_ascii_case(kind)),
+        None => variety(picked).0.eq_ignore_ascii_case(kind),
+    }
+}
+
+/// The shown name of the file's group `name`, in the user's language.
+pub fn group_title(name: &str) -> String {
+    match name {
+        "Array" => crate::tr!("cui", "props-group-array"),
+        "Block" => crate::tr!("cui", "props-group-block"),
+        "Center Entity" => crate::tr!("cui", "props-group-center"),
+        "Dimension" => crate::tr!("cui", "props-group-dimension"),
+        "Image" => crate::tr!("cui", "props-group-image"),
+        "Leader" => crate::tr!("cui", "props-group-leader"),
+        "Line" => crate::tr!("cui", "props-group-line"),
+        "Mesh" => crate::tr!("cui", "props-group-mesh"),
+        "Polyline" => crate::tr!("cui", "props-group-polyline"),
+        "Surface" => crate::tr!("cui", "props-group-surface"),
+        "Text" => crate::tr!("cui", "props-group-text"),
+        "Underlay" => crate::tr!("cui", "props-group-underlay"),
+        "Face" => crate::tr!("cui", "props-face"),
+        "Edge" => crate::tr!("cui", "props-edge"),
+        "Vertex" => crate::tr!("cui", "props-vertex"),
+        _ => name.to_string(),
+    }
+}
+
+/// The shown name of the open or the closed objects of a kind.
+pub fn variety_title(closed: bool) -> String {
+    if closed {
+        crate::tr!("cui", "props-closed")
+    } else {
+        crate::tr!("cui", "props-open")
+    }
+}
+
+/// The shown name of a kind, a part or whatever is picked, in the user's
+/// language.
 pub fn kind_title(kind: &str) -> String {
+    if let Some(group) = picked_group(kind) {
+        return group_title(group);
+    }
+    if let (kind, Some(closed)) = variety(kind) {
+        return format!("{} \u{203a} {}", kind_title(kind), variety_title(closed));
+    }
     match kind.to_ascii_uppercase().as_str() {
         ALL => crate::tr!("cui", "props-all-objects"),
         OTHER => crate::tr!("cui", "props-other-objects"),
         "FACE" => crate::tr!("cui", "props-face"),
         "EDGE" => crate::tr!("cui", "props-edge"),
         "VERTEX" => crate::tr!("cui", "props-vertex"),
+        "2LINEANGULARDIMENSION" => crate::tr!("cui", "props-dim-angular"),
+        "3POINTANGULARDIMENSION" => crate::tr!("cui", "props-dim-angular-3-point"),
+        "ALIGNEDDIMENSION" => crate::tr!("cui", "props-dim-aligned"),
+        "ARCDIMENSION" => crate::tr!("cui", "props-dim-arc"),
+        "DIAMETRICDIMENSION" => crate::tr!("cui", "props-dim-diametric"),
+        "RADIALDIMENSIONLARGE" => crate::tr!("cui", "props-dim-jogged"),
+        "ORDINATEDIMENSION" => crate::tr!("cui", "props-dim-ordinate"),
+        "RADIALDIMENSION" => crate::tr!("cui", "props-dim-radial"),
+        "ROTATEDDIMENSION" => crate::tr!("cui", "props-dim-rotated"),
+        "SOLIDFACE" => crate::tr!("cui", "props-face-solid"),
+        "SURFACEFACE" => crate::tr!("cui", "props-face-surface"),
+        "MESHFACE" => crate::tr!("cui", "props-face-mesh"),
+        "2DPOLYLINEEDGE" => crate::tr!("cui", "props-edge-2d-polyline"),
+        "3DPOLYLINEEDGE" => crate::tr!("cui", "props-edge-3d-polyline"),
+        "SOLIDEDGE" => crate::tr!("cui", "props-edge-solid"),
+        "SURFACEEDGE" => crate::tr!("cui", "props-edge-surface"),
+        "LWPOLYLINEEDGE" => crate::tr!("cui", "props-edge-polyline"),
+        "REGIONEDGE" => crate::tr!("cui", "props-edge-region"),
+        "MESHEDGE" => crate::tr!("cui", "props-edge-mesh"),
+        "2DPOLYLINEVERTEX" => crate::tr!("cui", "props-vertex-2d-polyline"),
+        "3DPOLYLINEVERTEX" => crate::tr!("cui", "props-vertex-3d-polyline"),
+        "SOLIDVERTEX" => crate::tr!("cui", "props-vertex-solid"),
+        "SURFACEVERTEX" => crate::tr!("cui", "props-vertex-surface"),
+        "LWPOLYLINEVERTEX" => crate::tr!("cui", "props-vertex-polyline"),
+        "REGIONVERTEX" => crate::tr!("cui", "props-vertex-region"),
+        "MESHVERTEX" => crate::tr!("cui", "props-vertex-mesh"),
         _ => mouse::kind_title(kind),
     }
 }
@@ -442,8 +668,9 @@ impl CuiFile {
             .or_else(|| self.object_props(OTHER).filter(|_| !is_part(kind)))
     }
 
-    /// How property `id` stands at `kind`. At [`ALL`] only the kinds that
-    /// `has` it count; those left out of Quick Properties do not.
+    /// How property `id` stands at `kind`: at some, when only the closed ones
+    /// show it. At [`ALL`] or a group only the kinds that `has` it count;
+    /// those left out of Quick Properties do not.
     pub fn props_tick(
         &self,
         which: Which,
@@ -451,15 +678,21 @@ impl CuiFile {
         id: &str,
         has: impl Fn(&str) -> bool,
     ) -> Tick {
-        if kind != ALL {
+        if members(kind).is_none() {
+            let (kind, closed) = variety(kind);
             let list = self.object_props_for(kind).and_then(|p| p.list(which));
-            return match list {
-                Some(list) if list.contains_key(id) => Tick::On,
-                _ => Tick::Off,
+            let condition = list.and_then(|list| list.get(id));
+            return match (condition, closed) {
+                (None, _) => Tick::Off,
+                (Some(condition), Some(false)) if condition == CLOSED => Tick::Off,
+                (Some(condition), None) if condition == CLOSED && VARIED.contains(&kind) => {
+                    Tick::Some
+                }
+                _ => Tick::On,
             };
         }
         let (mut on, mut off) = (false, false);
-        for props in self.object_props.iter().filter(|p| !is_part(&p.kind)) {
+        for props in self.object_props.iter().filter(|p| is_in(kind, &p.kind)) {
             let Some(list) = props.list(which).filter(|_| has(&props.kind)) else {
                 continue;
             };
@@ -506,13 +739,6 @@ pub(super) fn sort(lists: &mut [ObjectProps]) {
 
 /// Add what the file's group `group` says to each kind in it.
 pub(super) fn say_group(lists: &mut Vec<ObjectProps>, group: &str, said: &Said) {
-    let part = PARTS
-        .iter()
-        .find(|(_, name)| name.eq_ignore_ascii_case(group));
-    if let Some((kind, _)) = part {
-        say(lists, kind, said);
-        return;
-    }
     for kind in kinds_in(group).unwrap_or_default() {
         say(lists, kind, said);
     }
@@ -545,7 +771,8 @@ pub(super) fn say(lists: &mut Vec<ObjectProps>, kind: &str, said: &Said) {
     let props = &mut lists[at];
     let add = |have: &mut List, said: &List| {
         for (id, condition) in said {
-            have.entry(id.clone()).or_insert_with(|| condition.clone());
+            have.entry(read_as(kind, id).to_string())
+                .or_insert_with(|| condition.clone());
         }
     };
     if let Some(rollover) = &said.rollover {
@@ -566,8 +793,8 @@ pub(super) struct Written {
 }
 
 /// `lists` as the file has them: the group of all objects (`None` when no
-/// kind has a list), then the parts.
-pub(super) fn as_written(lists: &[ObjectProps]) -> (Option<Written>, Vec<(String, Said)>) {
+/// kind has a list), then those of the parts.
+pub(super) fn as_written(lists: &[ObjectProps]) -> (Option<Written>, Vec<Written>) {
     // An empty list is written too: a kind the file is silent about goes by
     // the files below.
     let said = |p: &ObjectProps| Said {
@@ -578,9 +805,23 @@ pub(super) fn as_written(lists: &[ObjectProps]) -> (Option<Written>, Vec<(String
     objects.sort_by_key(|p| place(&p.kind));
     let parts = PARTS
         .iter()
-        .filter_map(|(key, name)| {
-            let props = parts.iter().find(|p| p.kind.eq_ignore_ascii_case(key))?;
-            Some((name.to_string(), said(props)))
+        .filter_map(|(_, name)| {
+            let kinds = kinds_in(name)?;
+            let here = |p: &&&ObjectProps| kinds.iter().any(|k| k.eq_ignore_ascii_case(&p.kind));
+            let mut of: Vec<(String, Said)> = parts
+                .iter()
+                .filter(here)
+                .map(|p| (p.kind.clone(), said(p)))
+                .collect();
+            if of.is_empty() {
+                return None;
+            }
+            Some(Written {
+                name: name.to_string(),
+                said: shared(&mut of, kinds),
+                groups: Vec::new(),
+                kinds: named(of),
+            })
         })
         .collect();
     if objects.is_empty() {
@@ -706,10 +947,12 @@ fn edit(
             change(props);
         }
     } else {
-        let mut props = resolved.object_props_for(kind).cloned().unwrap_or_default();
-        props.kind = kind.to_string();
-        change(&mut props);
-        put(&mut lists, props);
+        for kind in members(kind).unwrap_or_else(|| vec![variety(kind).0]) {
+            let mut props = resolved.object_props_for(kind).cloned().unwrap_or_default();
+            props.kind = kind.to_string();
+            change(&mut props);
+            put(&mut lists, props);
+        }
     }
     keep(user, below, lists);
 }
@@ -725,7 +968,11 @@ fn keep(user: &mut CuiFile, below: &CuiFile, lists: Vec<ObjectProps>) {
 }
 
 /// Show property `id` at `kind` ([`ALL`]: at every kind) or not. A kind left
-/// out of Quick Properties stays so when all are changed.
+/// out of Quick Properties stays so when all are changed, or its group and
+/// another in it is there.
+///
+/// The file has a condition for the closed objects and none for the open
+/// ones: what the open ones show the closed ones do too.
 pub fn set(
     user: &mut CuiFile,
     resolved: &CuiFile,
@@ -735,9 +982,24 @@ pub fn set(
     id: &str,
     on: bool,
 ) {
+    let several = members(kind);
+    let any_listed = several.iter().flatten().any(|kind| {
+        resolved
+            .object_props_for(kind)
+            .is_some_and(|p| p.list(which).is_some())
+    });
+    let closed = variety(kind).1;
     edit(user, resolved, below, kind, |props| {
-        if kind == ALL && props.list(which).is_none() {
+        if props.list(which).is_none() && (!on || kind == ALL || any_listed) {
             return;
+        }
+        let there = props.list(which).is_some_and(|l| l.contains_key(id));
+        match closed {
+            Some(false) => return props.set(which, id, Some(if on { "" } else { CLOSED })),
+            Some(true) if on && !there => return props.set(which, id, Some(CLOSED)),
+            // Shown of the closed ones only: now of all.
+            None if on && there && several.is_none() => return props.set(which, id, Some("")),
+            _ => {}
         }
         // As shipped again, with its condition.
         let shipped = below
@@ -745,7 +1007,7 @@ pub fn set(
             .and_then(|p| p.list(which)?.get(id));
         let condition = shipped.map_or("", String::as_str);
         // One already there keeps its own.
-        if !on || props.list(which).is_none_or(|l| !l.contains_key(id)) {
+        if !on || !there {
             props.set(which, id, on.then_some(condition));
         }
     });
@@ -785,12 +1047,7 @@ pub fn leave_out(user: &mut CuiFile, resolved: &CuiFile, below: &CuiFile, kind: 
 pub fn revert(user: &mut CuiFile, resolved: &CuiFile, below: &CuiFile, kind: &str) {
     let mut lists = resolved.object_props.clone();
     lists.retain_mut(|props| {
-        let here = if kind == ALL {
-            !is_part(&props.kind)
-        } else {
-            props.kind.eq_ignore_ascii_case(kind)
-        };
-        if !here {
+        if !is_in(kind, &props.kind) {
             return true;
         }
         let shipped = below.object_props(&props.kind);
@@ -862,9 +1119,22 @@ pub(super) fn changes(cui: &Cui, out: &mut Vec<Change>) {
             });
             let ids = ids_of(was, now_list);
             let said = ids
-                .filter(|id| there(was, id) != there(now_list, id))
-                .filter(|id| part || !everywhere.iter().any(|(w, i, _)| *w == which && i == *id))
-                .map(|id| said(&label(&now.kind, id), there(now_list, id)))
+                .filter_map(|id| {
+                    let name = label(&now.kind, id);
+                    let conditions = (
+                        was.and_then(|l| l.get(id)),
+                        now_list.and_then(|l| l.get(id)),
+                    );
+                    // Shown before and now: what the open ones show differs.
+                    if let (Some(before), Some(after)) = conditions {
+                        let name = format!("{name} ({})", variety_title(false));
+                        return (before != after).then(|| said(&name, after != CLOSED));
+                    }
+                    let on = there(now_list, id);
+                    let general =
+                        !part && everywhere.iter().any(|(w, i, _)| *w == which && i == id);
+                    (on != there(was, id) && !general).then(|| said(&name, on))
+                })
                 .collect();
             (left_out, said)
         });
@@ -995,23 +1265,38 @@ pub struct Category {
 #[derive(Clone, Debug, Default)]
 pub struct Catalog {
     kinds: Vec<(&'static str, Vec<Category>)>,
+    groups: Vec<(&'static str, Vec<Category>)>,
 }
 
 impl Catalog {
     pub fn new() -> Self {
         let mut all: Vec<(&'static str, Vec<Category>)> = Vec::new();
-        for kind in kinds().chain(PARTS.map(|(kind, _)| kind)) {
+        for (.., kind) in listed() {
             all.push((kind, categories(kind)));
         }
-        all.push((ALL, common(&all)));
-        Self { kinds: all }
+        let groups = groups()
+            .chain(PARTS.map(|(_, name)| name))
+            .map(|name| {
+                let kinds = kinds_in(name).unwrap_or_default();
+                (
+                    name,
+                    common(&all, |kind| kinds.contains(&kind), kinds.len()),
+                )
+            })
+            .collect();
+        all.push((ALL, common(&all, |kind| !is_part(kind), 2)));
+        Self { kinds: all, groups }
     }
 
     /// The properties of `kind`; at [`ALL`] those that more than one kind
-    /// has.
+    /// has, at a group those that every kind in it has.
     pub fn of(&self, kind: &str) -> &[Category] {
-        self.kinds
-            .iter()
+        let kind = variety(kind).0;
+        let (list, kind) = match picked_group(kind) {
+            Some(group) => (&self.groups, group),
+            None => (&self.kinds, kind),
+        };
+        list.iter()
             .find(|(key, _)| key.eq_ignore_ascii_case(kind))
             .map_or(&[], |(_, categories)| categories)
     }
@@ -1037,6 +1322,11 @@ impl Catalog {
 
 /// The categories of one kind.
 fn categories(kind: &str) -> Vec<Category> {
+    // A face has the same rows whatever it is of.
+    let part = PARTS
+        .iter()
+        .find(|(part, _)| is_part(kind) && kind.ends_with(part));
+    let kind = part.map_or(kind, |(part, _)| part);
     property_catalog::sections_for(kind)
         .into_iter()
         .map(|section| Category {
@@ -1050,11 +1340,15 @@ fn categories(kind: &str) -> Vec<Category> {
         .collect()
 }
 
-/// The properties more than one kind of object has, in the categories the
-/// first of them has them in.
-fn common(all: &[(&'static str, Vec<Category>)]) -> Vec<Category> {
+/// The properties at least `least` of the kinds that are `within` have, in
+/// the categories the first of them has them in.
+fn common(
+    all: &[(&'static str, Vec<Category>)],
+    within: impl Fn(&str) -> bool,
+    least: usize,
+) -> Vec<Category> {
     let mut count: BTreeMap<&str, usize> = BTreeMap::new();
-    let objects = || all.iter().filter(|(kind, _)| !is_part(kind));
+    let objects = || all.iter().filter(|(kind, _)| within(kind));
     for (_, categories) in objects() {
         for (id, _) in categories.iter().flat_map(|c| &c.rows) {
             *count.entry(id).or_default() += 1;
@@ -1065,7 +1359,7 @@ fn common(all: &[(&'static str, Vec<Category>)]) -> Vec<Category> {
     for (_, categories) in objects() {
         for category in categories {
             for (id, name) in &category.rows {
-                if count.get(id.as_str()).is_none_or(|n| *n < 2) || !taken.insert(id) {
+                if count.get(id.as_str()).is_none_or(|n| *n < least) || !taken.insert(id) {
                     continue;
                 }
                 let row = (id.clone(), name.clone());

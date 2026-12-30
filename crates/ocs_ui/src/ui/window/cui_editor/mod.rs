@@ -545,7 +545,7 @@ pub struct State {
     pub tree_menu: Option<TreeTarget>,
     /// Its list of partial files is open (see [`Msg::PartialMenu`]).
     pub partial_menu: bool,
-    /// The menu of what + above the tree adds is open.
+    /// The menu of [`Msg::AddMenu`] is open.
     pub add_menu: bool,
     pub menu_at: Option<iced::Point>,
     /// It opened from the row's ⋯ button: `menu_at` is its top right corner.
@@ -716,7 +716,8 @@ pub enum Msg {
     /// menu under the button, whose bottom right corner is this far from
     /// the pointer.
     MoreMenu(TreeTarget, iced::Vector),
-    /// + above the tree: the menu of what can be added to the picked row.
+    /// + above the tree: the menu of what can be added to the picked row; on
+    /// the Properties page, its Copy.
     AddMenu,
     /// Where the last press was, and the window's size.
     PressAt(iced::Point, iced::Size),

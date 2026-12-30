@@ -2,6 +2,7 @@ use crate::ui::message::Message;
 use crate::ui::prefs::IsoPlane;
 use crate::snap::{ALL_3D_SNAP_MODES, ALL_SNAP_MODES, SnapType};
 use crate::ui::style::panel_look as pl;
+use crate::ui::style::readable::muted_style;
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Element, Fill, Theme};
 use std::borrow::Cow;
@@ -229,7 +230,7 @@ fn quick_properties_page(state: &DraftingSettingsState) -> Element<'_, Message> 
         .align_y(iced::Center)
     };
     let shown_for = group(
-        crate::tr!("property-box", "shown-for"),
+        crate::tr!("property-box", "palette-display"),
         column![
             choice(
                 !prefs.listed,
@@ -247,6 +248,9 @@ fn quick_properties_page(state: &DraftingSettingsState) -> Element<'_, Message> 
                 ))
                 .style(pl::secondary_style)
                 .padding([4, 10]),
+            text(crate::tr!("property-box", "choose-quick-column"))
+                .size(11)
+                .style(muted_style),
         ]
         .spacing(6),
     );
@@ -318,7 +322,10 @@ fn quick_properties_page(state: &DraftingSettingsState) -> Element<'_, Message> 
         Space::new().height(4),
         shown_for,
         group(crate::t!("Palette Location"), place),
-        group(crate::tr!("property-box", "size"), size),
+        group(crate::tr!("property-box", "palette-behavior"), size),
+        text(crate::tr!("property-box", "see-tooltip"))
+            .size(11)
+            .style(muted_style),
     ]
     .spacing(10)
     .width(Fill)

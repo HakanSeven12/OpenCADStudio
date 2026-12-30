@@ -2,10 +2,10 @@
 //! pages on the left (a page list on a narrow screen), the page on the
 //! right (its title, the preview, the three columns) and the footer.
 
-use iced::widget::{column, container, row, scrollable, text, Space};
+use iced::widget::{column, container, row, text, Space};
 use iced::{Element, Length};
 
-use super::{msg, props, tools, tree, tree_menu, Ctx, Dialog, Msg, Node, Tab, TreeTarget};
+use super::{look, msg, props, tools, tree, tree_menu, Ctx, Dialog, Msg, Node, Tab, TreeTarget};
 use crate::ui::kit;
 use crate::ui::message::Message;
 use crate::ui::style::kit_metrics as km;
@@ -19,7 +19,7 @@ use crate::ui::toolbars::floating::ItemPick;
 const FILES_MENU_GAP: f32 = 4.0;
 /// The tree's and the Command List's height in a narrow window, where the
 /// columns stack.
-pub(super) const NARROW_LIST_H: f32 = 300.0;
+const NARROW_LIST_H: f32 = 300.0;
 
 /// The pages of the rail, by group.
 fn groups() -> [(String, &'static [Tab]); 3] {
@@ -109,7 +109,13 @@ pub fn view_window<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
     // A row with nothing to offer (a palette of a workspace) opens no menu.
     let items = match (&state.tree_menu, state.menu_at) {
         (Some(target), Some(at)) => Some((tree_menu::items(&ctx, target), at)),
-        (None, Some(at)) if state.add_menu => Some((tree_menu::add_items(&ctx), at)),
+        (None, Some(at)) if state.add_menu => Some((
+            match state.node {
+                Node::ObjectProps => super::object_props::copy_items(&ctx),
+                _ => tree_menu::add_items(&ctx),
+            },
+            at,
+        )),
         _ => None,
     };
     let menu = match items {
@@ -250,25 +256,18 @@ fn page<'a>(ctx: &Ctx<'a>) -> Option<Element<'a, Message>> {
 /// (stacked when narrow), split by thin lines. `margin` is the room either
 /// side of the page.
 fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message> {
-    let list_h = if narrow {
-        Length::Fixed(NARROW_LIST_H)
-    } else {
-        Length::Fill
-    };
     // Only the tree's rows in view are built too (see `tree::view`).
-    let rows = scrollable(tree::view(ctx))
+    let rows = look::scroll(tree::view(ctx), pl::side_bar())
         .id(iced::widget::Id::new(tree::TREE_ID))
         .on_scroll(|viewport| msg(Msg::TreeScroll(viewport.absolute_offset().y)))
-        .direction(scrollable::Direction::Vertical(pl::side_bar()))
-        .style(pl::scroll_style)
         .height(Length::Fill);
     let rows = iced::widget::sensor(rows)
         .on_show(|size| msg(Msg::TreeHeight(size.height)))
         .on_resize(|size| msg(Msg::TreeHeight(size.height)));
-    let tree = column![tree_head(ctx), rows].spacing(8).height(list_h);
+    let tree = column![tree_head(ctx), rows].spacing(8);
     // The Command List's search stays put at its top; its rows scroll, and
     // only those in view are built (see `tools::list`).
-    let rows = scrollable(tools::list(ctx))
+    let rows = look::scroll(tools::list(ctx), pl::side_bar())
         .id(iced::widget::Id::new(tools::LIST_ID))
         .on_scroll(|viewport| {
             msg(Msg::ListScroll(
@@ -276,69 +275,24 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
                 viewport.bounds().height,
             ))
         })
-        .direction(scrollable::Direction::Vertical(pl::side_bar()))
-        .style(pl::scroll_style)
         .height(Length::Fill);
     let list = column![
         tools::head(ctx),
         column![tools::search(ctx), rows].spacing(6)
     ]
-    .spacing(8)
-    .height(list_h);
-    let [pad, pad_end] = km::CUI_COLUMN_PAD;
-    let column_box = |content: Element<'a, Message>| {
-        container(content).padding(iced::Padding {
-            top: pad,
-            left: pad,
-            right: pad_end,
-            bottom: pad_end,
-        })
-    };
+    .spacing(8);
+    let surface = surface(tree.into(), None, props::view(ctx), list.into(), narrow);
+    let surface = container(surface).padding([0.0, margin]);
     let preview = preview(ctx, margin);
     if narrow {
-        let surface = container(column![
-            column_box(tree.into()),
-            pl::rule(),
-            column_box(props::view(ctx)),
-            pl::rule(),
-            column_box(list.into()),
-        ])
-        .style(pl::card_style);
-        let stacked = container(surface).padding([0.0, margin]);
         let stacked = match preview {
-            Some((preview, _)) => column![preview, stacked],
-            None => column![stacked],
+            Some((preview, _)) => column![preview, surface],
+            None => column![surface],
         };
-        return scrollable(stacked)
-            .direction(scrollable::Direction::Vertical(pl::thin_bar()))
-            .style(pl::scroll_style)
+        return look::scroll(stacked, pl::thin_bar())
             .height(Length::Fill)
             .into();
     }
-    // The scroll bar runs in the column's right room.
-    let props = scrollable(container(props::view(ctx)).padding(iced::Padding {
-        right: 10.0,
-        bottom: 6.0,
-        ..Default::default()
-    }))
-    .direction(scrollable::Direction::Vertical(pl::thin_bar()))
-    .style(pl::scroll_style)
-    .width(Length::Fill)
-    .height(Length::Fill);
-    let surface = container(
-        row![
-            column_box(tree.into()).width(Length::Fixed(km::CUI_TREE_W)),
-            pl::vertical_rule(),
-            column_box(props.into()).width(Length::Fill),
-            pl::vertical_rule(),
-            column_box(list.into()).width(Length::Fixed(km::CUI_LIST_W)),
-        ]
-        .height(Length::Fill),
-    )
-    .style(pl::card_style)
-    .width(Length::Fill)
-    .height(Length::Fill);
-    let surface = container(surface).padding([0.0, margin]);
     match preview {
         // A slide-out higher than its panel moves the columns down.
         Some((preview, None)) => column![preview, surface].height(Length::Fill).into(),
@@ -353,21 +307,115 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
     }
 }
 
+/// One surface with three columns split by thin lines: `side` (a tree),
+/// `middle`, which scrolls (under a heading and by an id of its own with
+/// `middle_head`), and `end` (a list). In a narrow window they stack at
+/// their own height, for the page to scroll.
+pub(super) fn surface<'a>(
+    side: Element<'a, Message>,
+    middle_head: Option<(Element<'a, Message>, &'static str)>,
+    middle: Element<'a, Message>,
+    end: Element<'a, Message>,
+    narrow: bool,
+) -> Element<'a, Message> {
+    let [pad, pad_end] = km::CUI_COLUMN_PAD;
+    let column_box = |content: Element<'a, Message>| {
+        container(content).padding(iced::Padding {
+            top: pad,
+            left: pad,
+            right: pad_end,
+            bottom: pad_end,
+        })
+    };
+    if narrow {
+        let list =
+            |content: Element<'a, Message>| container(content).height(Length::Fixed(NARROW_LIST_H));
+        return container(column![
+            column_box(list(side).into()),
+            pl::rule(),
+            column_box(match middle_head {
+                Some((head, _)) => column![head, middle].spacing(8).into(),
+                None => middle,
+            }),
+            pl::rule(),
+            column_box(list(end).into()),
+        ])
+        .style(pl::card_style)
+        .into();
+    }
+    // The scroll bar runs in the column's right room.
+    let middle = container(middle).padding(iced::Padding {
+        right: 10.0,
+        bottom: 6.0,
+        ..Default::default()
+    });
+    let middle = look::scroll(middle, pl::thin_bar())
+        .width(Length::Fill)
+        .height(Length::Fill);
+    let middle: Element<'a, Message> = match middle_head {
+        Some((head, id)) => column![head, middle.id(iced::widget::Id::new(id))]
+            .spacing(8)
+            .into(),
+        None => middle.into(),
+    };
+    container(
+        row![
+            column_box(side).width(Length::Fixed(km::CUI_TREE_W)),
+            pl::vertical_rule(),
+            column_box(middle).width(Length::Fill),
+            pl::vertical_rule(),
+            column_box(end).width(Length::Fixed(km::CUI_LIST_W)),
+        ]
+        .height(Length::Fill),
+    )
+    .style(pl::card_style)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
+
+/// The heading of a column: its title, and `buttons` at the right.
+pub(super) fn column_head<'a>(
+    title: String,
+    buttons: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    column_head_in(title, pl::MUTED(), buttons)
+}
+
+/// The line between the buttons of a [`column_head`].
+pub(super) fn head_rule<'a>() -> Element<'a, Message> {
+    let line = container(Space::new().width(1).height(16))
+        .style(|_: &iced::Theme| pl::fill(pl::DIVIDER()));
+    container(line).padding([0, 2]).into()
+}
+
+/// A [`column_head`] whose title is `color`.
+pub(super) fn column_head_in<'a>(
+    title: String,
+    color: iced::Color,
+    buttons: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    row![
+        text(title).size(13).color(color),
+        Space::new().width(Length::Fill),
+    ]
+    .extend(buttons)
+    .spacing(2)
+    .padding(iced::Padding::ZERO.left(4))
+    .align_y(iced::Center)
+    .height(Length::Fixed(pl::HEAD_H))
+    .into()
+}
+
 /// The tree's heading: the page's name, then + (a menu of what can be
 /// added), and up, down and delete for the picked row, each enabled as
 /// the row's right-click menu has it.
 fn tree_head<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
     let actions = tree_menu::actions(ctx);
     let add = (!tree_menu::add_items(ctx).is_empty()).then(|| msg(Msg::AddMenu));
-    let rule = container(Space::new().width(1).height(16))
-        .style(|_: &iced::Theme| pl::fill(pl::DIVIDER()));
-    row![
-        text(ctx.state.node.tab().label())
-            .size(13)
-            .color(pl::MUTED()),
-        Space::new().width(Length::Fill),
+    let buttons = vec![
         pl::icon_button(pl::art::PLUS, crate::tr!("cui", "add-menu"), add),
-        container(rule).padding([0, 2]),
+        head_rule(),
         pl::icon_button(pl::art::UP, crate::tr!("cui", "move-up"), actions.up),
         pl::icon_button(pl::art::DOWN, crate::tr!("cui", "move-down"), actions.down),
         pl::icon_button_tinted(
@@ -376,12 +424,8 @@ fn tree_head<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
             actions.delete,
             pl::DANGER(),
         ),
-    ]
-    .spacing(2)
-    .padding(iced::Padding::ZERO.left(4))
-    .align_y(iced::Center)
-    .height(Length::Fixed(pl::HEAD_H))
-    .into()
+    ];
+    column_head(ctx.state.node.tab().label(), buttons)
 }
 
 /// The preview of the page: the picked toolbar, the picked ribbon tab or

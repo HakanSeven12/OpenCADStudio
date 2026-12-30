@@ -94,4 +94,15 @@ fn backspace_takes_a_typed_at_back() {
     let _ = app.try_dyn_commit();
     type_keys(&mut app, "3");
     assert!(centres(&app).is_empty());
+
+    // The coordinates typed after it are the drawing's again.
+    let mut app = drawing(true);
+    let _ = app.run_command_line("LINE 0,0 10,4 \"\"");
+    let _ = app.dispatch_command("CIRCLE");
+    app.sync_dyn_fields();
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("@".into())));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Backspace));
+    type_keys(&mut app, "5,1");
+    type_keys(&mut app, "3");
+    assert_eq!(centres(&app), [DVec3::new(5.0, 1.0, 0.0)]);
 }

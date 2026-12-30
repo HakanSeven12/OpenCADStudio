@@ -113,6 +113,9 @@ impl OpenCADStudio {
                     && self.point_input.last_point.is_none()
                 {
                     self.point_input.last_point = self.relative_input_base(i);
+                    self.dyn_ui.dyn_at_first = true;
+                } else if !self.dyn_ui.dyn_at_typed {
+                    self.dyn_ui.dyn_at_first = false;
                 }
                 self.dyn_set_coordinate_mode(!at);
                 self.dyn_ui.dyn_at_typed = at;
@@ -333,8 +336,14 @@ impl OpenCADStudio {
         {
             return Task::done(Message::SelectionEdit(SelectionEditMsg::DeleteSelected));
         }
-        // It takes a typed `@` back as well.
-        self.dyn_ui.dyn_at_typed = false;
+        // It takes a typed `@` back as well, once the values after it are gone.
+        let typed = self.tabs[i].dyn_fields.iter().any(|field| field.locked());
+        if self.dyn_ui.dyn_at_typed && !typed {
+            self.dyn_ui.dyn_at_typed = false;
+            if std::mem::take(&mut self.dyn_ui.dyn_at_first) {
+                self.point_input.last_point = None;
+            }
+        }
         // Backspace edits the focused dynamic-input field first;
         // emptying it unlocks the field (back to cursor tracking).
         if self.prefs.dyn_input && !self.tabs[i].dyn_fields.is_empty() {

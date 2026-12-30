@@ -1221,6 +1221,9 @@ pub(crate) struct DynInputUi {
     /// `@` was typed for the current point: Enter with no values after it
     /// takes the last point itself.
     dyn_at_typed: bool,
+    /// That `@` stands at a first point and set the last point to measure
+    /// from: taking it back takes that point back too.
+    dyn_at_first: bool,
 }
 
 
@@ -3417,6 +3420,7 @@ impl OpenCADStudio {
                 dyn_coord_absolute: false,
                 dyn_coord_wcs: false,
                 dyn_at_typed: false,
+                dyn_at_first: false,
             },
             point_input: PointInput {
                 pre_cmd_tangent: None,

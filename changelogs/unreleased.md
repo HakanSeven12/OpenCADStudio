@@ -335,6 +335,14 @@
 - **STRETCH** works on circles, texts, blocks, heavy polylines and hatches that face down. *([@insanedps](https://github.com/insanedps))* (#6284)
 - **STRETCH** moves the vertices and corners in the window of multilines, 2D solids, 3D faces, leaders and multileaders, and moves rays, construction lines, tables, tolerances, images, underlays, shapes and attribute definitions by their insertion point. It passed over them (#6310). *([@insanedps](https://github.com/insanedps))*
 - **EXPLODE** of a spline-fit polyline gives the curve only, without the hidden frame that shapes it (#6311). *([@insanedps](https://github.com/insanedps))*
+- **UCS** has **Previous** (`P`), which goes back up to ten steps per layout and viewport, and **ZAxis** (`ZA`), which takes an origin and a point on the Z axis (#6312). *([@insanedps](https://github.com/insanedps))*
+- `DIMSPACE`, `DIMEDIT`, `UNGROUP`, `OVERKILL`, `POWERDIM`, `SPELL`, the hyperlink commands, `GEOMETRYCLEANUP` and `XEDGES` collect objects until Enter instead of starting with the first click. A script needs that Enter too: `DIMSPACE 0,5 10,8 "" 7` (#6313). *([@insanedps](https://github.com/insanedps))*
+- **Ordinate dimensions** made by `DIMCONTINUE`, `DIMBASELINE` and `QDIM` have their text past the end of the leader, not on it (#6314). *([@insanedps](https://github.com/insanedps))*
+- **STRETCH** moves the corners of a polyline on a side plane within that plane (#6315). *([@insanedps](https://github.com/insanedps))*
+- **The last point:** `@dx,dy` and `@d<a` as the first point of a command measure from the last point of the command before it, and `@` alone is that point (#6316). *([@insanedps](https://github.com/insanedps))*
+- **DIMCONTINUE** right after an angular dimension goes on from its second line (#6317). *([@insanedps](https://github.com/insanedps))*
+- **Pasting between drawings:** a changed dynamic block keeps its own look when the other drawing has an anonymous block of the same number (#6319). *([@insanedps](https://github.com/insanedps))*
+- `-INSERT part.dxf` finds the DXF (#6320). *([@insanedps](https://github.com/insanedps))*
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

@@ -156,6 +156,7 @@ pub fn free_names(doc: &Document, deps: &mut ClipboardDeps, entities: &mut [Enti
         def.entities.iter_mut().for_each(follow);
     }
     entities.iter_mut().for_each(follow);
+    deps.toolset.rename_blocks(|name| names.get(&name.to_uppercase()).cloned());
 }
 
 #[cfg(test)]

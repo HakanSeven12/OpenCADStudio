@@ -105,7 +105,8 @@ pub(crate) fn readable(c: Color, bg: Color, min: f32) -> Color {
     let mut t = 0.0;
     let mut out = c;
     while contrast(out, bg) < min && t < 1.0 {
-        t += 0.02;
+        // Never past `far`: the steps add up to a little over 1.
+        t = (t + 0.02_f32).min(1.0);
         out = mix(c, far, t);
     }
     out

@@ -8948,8 +8948,8 @@ impl Scene {
     /// Cached tessellation of the current layout block's paper-space entities,
     /// shared by `entity_wires_arc()` and the GPU sheet viewport. A thin
     /// "dressing" layer over the unified resident set (border drop +
-    /// printable-area guide) — camera-independent, epoch-keyed, so paper
-    /// pan/zoom never re-tessellates the sheet.
+    /// printable-area guide + snap points of the sheet) — camera-independent,
+    /// epoch-keyed, so paper pan/zoom never re-tessellates the sheet.
     fn paper_sheet_wires_arc(&self) -> WireSet {
         // The cache is the screen's: a plot has colours of its own.
         let plotting = self.tessellation.plotting.get();
@@ -8979,6 +8979,8 @@ impl Scene {
         if let Some(pa) = self.printable_area_wire() {
             wires.push(pa);
         }
+        // Last, so that an object's point on the edge of the sheet goes first.
+        wires.extend(self.sheet_snap_wire());
         let arc = WireSet::new(Arc::new(wires), base.points);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
         self.tessellation.last_model_wire_gen.set(gen);

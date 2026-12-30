@@ -327,6 +327,8 @@ fn apply_geom_prop(t: &mut Text, field: &str, value: &str) {
                 "Bottom right" => (HA::Right, VA::Bottom),
                 _ => return,
             };
+            // It keeps the direction it had between its two points.
+            t.rotation = displayed_rotation(t);
             t.horizontal_alignment = h;
             t.vertical_alignment = v;
             sync_text_alignment_point(t);

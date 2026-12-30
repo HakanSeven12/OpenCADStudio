@@ -124,6 +124,16 @@ fn large_ecw(model: &ImageModel) -> bool {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("ecw"))
 }
 
+// A floating viewport uses smooth filtering even for attached rasters.
+// Restrict the extra work to large TIFFs that are not kept resident.
+fn viewport_tiff(model: &ImageModel) -> bool {
+    u64::from(model.width) * u64::from(model.height) >= 2 * 1024 * 1024
+        && model.entity.is_some()
+        && std::path::Path::new(&model.file_path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tif") || ext.eq_ignore_ascii_case("tiff"))
+}
+
 /// First mip the viewport needs, or `None` for a placement outside its pan
 /// margin. Use the same cropped projection and physical pixels as the render
 /// target. A perspective view, a packed detail atlas or a tiled upload keeps
@@ -134,8 +144,12 @@ fn first_mip(
     eye: glam::DVec3,
     size: [u32; 2],
     limit: u32,
+    active_viewport: bool,
 ) -> Option<u32> {
-    if !large_ecw(model) || view.row(3) != glam::Vec4::W || size.contains(&0) {
+    if !(large_ecw(model) || (active_viewport && viewport_tiff(model)))
+        || view.row(3) != glam::Vec4::W
+        || size.contains(&0)
+    {
         return Some(0);
     }
     let half = glam::DVec2::from_array(size.map(f64::from)) * 0.5;
@@ -186,6 +200,7 @@ impl super::Pipeline {
         images: &Arc<Vec<ImageModel>>,
         uniforms: &super::Uniforms,
         size: [u32; 2],
+        active_viewport: bool,
     ) {
         if images.is_empty() {
             self.gpu_images.clear();
@@ -194,15 +209,28 @@ impl super::Pipeline {
         }
         let eye = super::super::split_sum(uniforms.eye_high, uniforms.eye_low);
         let limit = device.limits().max_texture_dimension_2d;
-        let levels: Vec<_> = images
-            .iter()
-            .map(|m| first_mip(m, uniforms.view_rot, eye.into(), size, limit))
-            .collect();
-        if self
+        let cached = self
             .cached_image_source
             .as_ref()
-            .is_some_and(|(source, previous)| Arc::ptr_eq(source, images) && *previous == levels)
-        {
+            .filter(|(source, _)| Arc::ptr_eq(source, images))
+            .map(|(_, previous)| previous);
+        let levels: Vec<_> = images
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let first = first_mip(m, uniforms.view_rot, eye.into(), size, limit, active_viewport)?;
+                // A finer texture already contains all the coarser levels.
+                // Keep it on zoom-out while this placement remains in view.
+                // On zoom-in skip an intermediate upload for the next tick.
+                if active_viewport && viewport_tiff(m) {
+                    if let Some(old) = cached.and_then(|previous| previous[i]) {
+                        return Some(if old <= first { old } else { first.saturating_sub(1) });
+                    }
+                }
+                Some(first)
+            })
+            .collect();
+        if cached == Some(&levels) {
             return;
         }
         // Release obsolete levels before allocating their replacements. Keep
@@ -893,9 +921,80 @@ mod tests {
     }
 
     #[test]
+    fn large_tiff_uses_the_projected_resolution_and_restores_full_detail() {
+        let mut model = photo([-1., -1., 1., 1.]);
+        model.entity = Some(document::Handle::new(1));
+        model.pixelated = false;
+        let level = |m: &ImageModel, size, limit| {
+            first_mip(m, Mat4::IDENTITY, DVec3::ZERO, size, limit, true)
+        };
+        for path in ["map.TIF", "map.TiFf"] {
+            model.file_path = path.into();
+            assert_eq!(level(&model, [256; 2], 8192), Some(3));
+            assert_eq!(
+                first_mip(&model, Mat4::IDENTITY, DVec3::ZERO, [256; 2], 8192, false),
+                Some(0)
+            );
+            assert_eq!(level(&model, [256, 1500], 8192), Some(1));
+            assert_eq!(level(&model, [4096; 2], 8192), Some(0));
+            assert_eq!(level(&model, [256; 2], 2048), Some(0));
+            assert_eq!(level(&model, [0; 2], 8192), Some(0));
+        }
+        model.entity = None;
+        assert_eq!(level(&model, [256; 2], 8192), Some(0));
+        model.entity = Some(document::Handle::new(1));
+        model.width = 1024;
+        model.height = 1024;
+        assert_eq!(level(&model, [256; 2], 8192), Some(0));
+    }
+
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn tiff_zoom_returns_to_source_pixels_and_drops_unused_textures() {
+        use super::super::{gpu_tests::test_device, Pipeline, Uniforms};
+        let (device, queue) = test_device();
+        let mut slot = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        let mut image = photo([-1., -1., 1., 1.]);
+        image.file_path = "map.tif".into();
+        image.entity = Some(document::Handle::new(1));
+        image.pixelated = false;
+        image.width = 2048;
+        image.height = 1024;
+        image.pixels = Arc::new(vec![255; 2048 * 1024 * 4]);
+        let images = Arc::new(vec![image]);
+        let mut uniforms: Uniforms = bytemuck::Zeroable::zeroed();
+        uniforms.view_rot = Mat4::IDENTITY;
+        slot.sync_images(&device, &queue, &images, &uniforms, [160; 2], true);
+        let preview = &slot.gpu_images[0]._texture;
+        assert_eq!((preview.width(), preview.height()), (512, 256));
+        let preview = Arc::downgrade(preview);
+        // The intermediate level would suffice, but a second zoom-in
+        // should not have to upload the same image again.
+        slot.sync_images(&device, &queue, &images, &uniforms, [350; 2], true);
+        assert!(preview.upgrade().is_none());
+        assert_eq!(slot.gpu_images[0]._texture.width(), 2048);
+        slot.sync_images(&device, &queue, &images, &uniforms, [2048; 2], true);
+        let detail = &slot.gpu_images[0]._texture;
+        assert_eq!((detail.width(), detail.height()), (2048, 1024));
+        let detail = Arc::downgrade(detail);
+        slot.sync_images(&device, &queue, &images, &uniforms, [160; 2], true);
+        assert!(detail.ptr_eq(&Arc::downgrade(&slot.gpu_images[0]._texture)));
+        uniforms.view_rot = Mat4::from_translation(Vec3::new(4., 0., 0.));
+        slot.sync_images(&device, &queue, &images, &uniforms, [2048; 2], true);
+        assert!(slot.gpu_images.is_empty());
+        assert!(detail.upgrade().is_none());
+        // A paper zoom over an inactive viewport uses the normal upload.
+        uniforms.view_rot = Mat4::IDENTITY;
+        slot.sync_images(&device, &queue, &images, &uniforms, [160; 2], false);
+        assert_eq!(slot.gpu_images[0]._texture.width(), 2048);
+        release_tile_cache();
+    }
+
+
+    #[test]
     fn ecw_levels_follow_both_projected_axes_and_device_pixels() {
         let mut model = photo([-0.5, -0.5, 0.5, 0.5]);
-        let level = |size| first_mip(&model, Mat4::IDENTITY, DVec3::ZERO, size, 8192);
+        let level = |size| first_mip(&model, Mat4::IDENTITY, DVec3::ZERO, size, 8192, false);
         assert_eq!(level([100, 100]), Some(3));
         assert_eq!(level([1200, 1200]), Some(2));
         assert_eq!(level([1200, 2400]), Some(1));
@@ -903,7 +1002,7 @@ mod tests {
         model.height = 512;
         let rotated = Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2);
         assert_eq!(
-            first_mip(&model, rotated, DVec3::ZERO, [1000, 100], 8192),
+            first_mip(&model, rotated, DVec3::ZERO, [1000, 100], 8192, false),
             Some(0)
         );
     }
@@ -919,6 +1018,7 @@ mod tests {
                 DVec3::new(x + dx, 0., 0.),
                 [600; 2],
                 4096,
+                false,
             )
         };
         assert_eq!(level(2.4), Some(3));
@@ -931,7 +1031,7 @@ mod tests {
     fn ecw_fallbacks_preserve_detail() {
         let mut model = photo([0., 0., 1., 1.]);
         let perspective = glam::camera::rh::proj::directx::perspective(1.0, 1.0, 0.1, 10.0);
-        let level = |m: &ImageModel, view, limit| first_mip(m, view, DVec3::ZERO, [100; 2], limit);
+        let level = |m: &ImageModel, view, limit| first_mip(m, view, DVec3::ZERO, [100; 2], limit, false);
         assert_eq!(level(&model, perspective, 8192), Some(0));
         assert_eq!(level(&model, Mat4::IDENTITY, 2048), Some(0));
         model.corners[0][0] = f32::NAN;
@@ -954,7 +1054,7 @@ mod tests {
         let images = Arc::new(vec![image.clone(), image]);
         let mut uniforms: Uniforms = bytemuck::Zeroable::zeroed();
         uniforms.view_rot = Mat4::IDENTITY;
-        slot.sync_images(&device, &queue, &images, &uniforms, [256; 2]);
+        slot.sync_images(&device, &queue, &images, &uniforms, [256; 2], false);
         let preview = &slot.gpu_images[0]._texture;
         assert_eq!(preview.width(), 512);
         assert!(Arc::ptr_eq(preview, &slot.gpu_images[1]._texture));
@@ -972,7 +1072,7 @@ mod tests {
         let filtered = cached_pixels();
         let buffer = slot.gpu_images[0].vertex_buffer.clone();
         uniforms.view_rot = Mat4::from_translation(Vec3::new(0.1, 0., 0.));
-        slot.sync_images(&device, &queue, &images, &uniforms, [256; 2]);
+        slot.sync_images(&device, &queue, &images, &uniforms, [256; 2], false);
         assert_eq!(buffer, slot.gpu_images[0].vertex_buffer);
         // Rebuild the draw list while only the first placement stays visible.
         let mut moved = images[1].clone();
@@ -980,23 +1080,23 @@ mod tests {
             corner[0] += 5.;
         }
         let shifted = Arc::new(vec![images[0].clone(), moved]);
-        slot.sync_images(&device, &queue, &shifted, &uniforms, [256; 2]);
+        slot.sync_images(&device, &queue, &shifted, &uniforms, [256; 2], false);
         assert_eq!(slot.gpu_images.len(), 1);
         assert!(Arc::ptr_eq(
             &preview.upgrade().unwrap(),
             &slot.gpu_images[0]._texture
         ));
-        slot.sync_images(&device, &queue, &images, &uniforms, [1024; 2]);
+        slot.sync_images(&device, &queue, &images, &uniforms, [1024; 2], false);
         assert_eq!(slot.gpu_images[0]._texture.width(), 1024);
         assert!(preview.upgrade().is_none());
         let detail = Arc::downgrade(&slot.gpu_images[0]._texture);
         uniforms.view_rot = Mat4::from_translation(Vec3::new(4., 0., 0.));
-        slot.sync_images(&device, &queue, &images, &uniforms, [1024; 2]);
+        slot.sync_images(&device, &queue, &images, &uniforms, [1024; 2], false);
         assert!(slot.gpu_images.is_empty());
         assert!(detail.upgrade().is_none());
         assert_eq!(filtered, cached_pixels());
         uniforms.view_rot = Mat4::IDENTITY;
-        slot.sync_images(&device, &queue, &images, &uniforms, [256; 2]);
+        slot.sync_images(&device, &queue, &images, &uniforms, [256; 2], false);
         assert_eq!(slot.gpu_images[0]._texture.width(), 512);
         assert_eq!(filtered, cached_pixels());
         release_tile_cache();

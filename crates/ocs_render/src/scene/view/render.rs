@@ -275,6 +275,7 @@ pub struct ViewportData {
     /// Limit a quick return to one Model tile or one layout viewport.
     model_tile: bool,
     content_viewport: bool,
+    active: bool,
     /// A Model visibility change may leave whole regular wire buffers intact.
     reuse_visibility_buffers: bool,
     /// Weak resident source. Scene owns the strong Arc; retaining another one
@@ -1604,6 +1605,7 @@ impl Primitive {
                 &vp.images,
                 &vp.uniforms,
                 [clip_size.width, clip_size.height],
+                vp.content_viewport && vp.active,
             );
             if inner
                 .cached_point_cloud_source
@@ -8322,6 +8324,7 @@ impl Scene {
         let (interaction_selected, interaction_hover) = (lit(interaction_selected), lit(interaction_hover));
         Some(ViewportData {
             instance_id,
+            active: inst.active,
             model_tile: inst.tile_idx.is_some() && self.session.current_layout == "Model",
             content_viewport: !inst.paper_sheet
                 && inst.tile_idx.is_none()

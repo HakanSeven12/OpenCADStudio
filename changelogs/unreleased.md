@@ -236,7 +236,7 @@
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
 - **DXF made by other programs:** the viewports of a layout that was never opened stay on. Saved as a DWG, they were plotted as empty frames (hakanaktt/acadrust#1985).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
-- **Opening road and survey drawings:** much faster with alignments that have spirals. Each label and corridor solved them again, and every time slower than the time before (#6365).
+- **Opening road and survey drawings:** much faster. Each label solved its alignment again, and every time slower than the time before, and each point of a corridor was looked for along the whole alignment. A drawing with two roads is ready in 1.4 seconds instead of 13 (#6365).
 - **Civil labels in a typeface that is not installed** are drawn as other text is. Each letter was an outline of its own: one drawing took 1.1 GB on the graphics card instead of 84 MB, and seconds longer to open (#6365).
 - **DXF:** the rows of a table whose `TABLE` line is missing are read, so a damaged file keeps its layouts. *([@daugf2527](https://github.com/daugf2527))* (hakanaktt/acadrust#2014)
 - **DWG 2007:** AutoCAD no longer aborts while it opens a drawing of certain sizes, such as one with 46,000 lines (#6361).

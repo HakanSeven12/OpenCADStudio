@@ -1165,6 +1165,7 @@ pub fn osnap(snap: crate::snap::SnapType) -> &'static [u8] {
         S::Knot => OSNAP_NODE,
         S::FacePerpendicular => OSNAP_PERPENDICULAR,
         S::NearestFace => OSNAP_NEAREST,
+        S::CloudNode => OSNAP_NODE,
     }
 }
 

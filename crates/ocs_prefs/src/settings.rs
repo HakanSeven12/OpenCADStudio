@@ -143,8 +143,8 @@ const SNAP_ORDER: &[SnapType] = &[
 
 /// `$OSMODE` bit for each running object-snap mode.
 /// `None` for OCS-only snaps (Grid, ObjectPick) and the 3D solid snaps
-/// (Vertex, EdgeMidpoint, FaceCenter, Knot, FacePerpendicular, NearestFace),
-/// which live in the separate 3D set and have no standard bit.
+/// (Vertex, EdgeMidpoint, FaceCenter, Knot, FacePerpendicular, NearestFace,
+/// CloudNode), which live in the separate 3D set and have no standard bit.
 fn snap_bit(s: SnapType) -> Option<i32> {
     Some(match s {
         SnapType::Endpoint => 1,
@@ -168,7 +168,8 @@ fn snap_bit(s: SnapType) -> Option<i32> {
         | SnapType::FaceCenter
         | SnapType::Knot
         | SnapType::FacePerpendicular
-        | SnapType::NearestFace => return None,
+        | SnapType::NearestFace
+        | SnapType::CloudNode => return None,
     })
 }
 

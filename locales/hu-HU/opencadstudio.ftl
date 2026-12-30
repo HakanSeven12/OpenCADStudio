@@ -2803,6 +2803,7 @@ common =
     .named-parameters = Elnevezett paraméterek
     .named-range = Elnevezett tartomány
     .nearest-to-face = Lap legközelebbi pontja
+    .point-cloud-node = Pontfelhő pontja
     .no-path = Nincs elérési út
     .no-preview-available = Nincs előnézet.
     .no-surfaces-selected = Nincs kijelölt felület.

@@ -2806,6 +2806,7 @@ common =
     .named-parameters = Tham số được đặt tên
     .named-range = Dải ô được đặt tên
     .nearest-to-face = Gần mặt nhất
+    .point-cloud-node = Điểm của đám mây điểm
     .no-path = Không có đường dẫn
     .no-preview-available = Không có bản xem trước nào.
     .no-surfaces-selected = Không có bề mặt nào được chọn.

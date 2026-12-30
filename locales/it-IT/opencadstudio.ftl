@@ -2802,6 +2802,7 @@ common =
     .named-parameters = Named Parameters
     .named-range = Intervallo con nome
     .nearest-to-face = Vicino sulla faccia
+    .point-cloud-node = Punto della nuvola di punti
     .no-path = Nessun percorso
     .no-preview-available = No preview available.
     .no-surfaces-selected = No surfaces selected.

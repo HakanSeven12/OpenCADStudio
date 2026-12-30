@@ -2377,6 +2377,25 @@ impl OpenCADStudio {
                 }
             }
 
+            if !needs_entity
+                && !is_gathering
+                && !needs_structure
+                && !needs_tan
+                && !free_point
+                && self.snapper.is_on_3d(crate::snap::SnapType::CloudNode)
+            {
+                let cloud_hit = self.tabs[i].scene.point_cloud_snap(
+                    p,
+                    view_rot,
+                    eye,
+                    bounds,
+                    self.snapper.osnap_radius_px,
+                    self.snapper.viewport_clip(),
+                );
+                self.tabs[i].snap_result =
+                    crate::snap::merge_snap(self.tabs[i].snap_result, cloud_hit, p);
+            }
+
             // OTRACK's construction ray was included in the primary snap pass,
             // so discovering its intersection does not evaluate every snap mode
             // over this candidate set a second time.

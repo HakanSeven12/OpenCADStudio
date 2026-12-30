@@ -2802,6 +2802,7 @@ common =
     .named-parameters = 具名參數
     .named-range = 具名範圍
     .nearest-to-face = 最近點至面
+    .point-cloud-node = 點雲節點
     .no-path = 無路徑
     .no-preview-available = 無可用預覽。
     .no-surfaces-selected = 未選取曲面。

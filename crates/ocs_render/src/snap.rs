@@ -219,6 +219,8 @@ pub enum SnapType {
     FacePerpendicular,
     /// Nearest point on a solid face to the cursor. Same separate 3D system.
     NearestFace,
+    /// Point of a point cloud. Same separate 3D system.
+    CloudNode,
 }
 
 impl SnapType {
@@ -234,6 +236,7 @@ impl SnapType {
                 | SnapType::Knot
                 | SnapType::FacePerpendicular
                 | SnapType::NearestFace
+                | SnapType::CloudNode
         )
     }
 }
@@ -294,6 +297,7 @@ pub const ALL_3D_SNAP_MODES: &[(SnapType, &str, &str)] = &[
     (SnapType::Knot, "⬥", "Knot"),
     (SnapType::FacePerpendicular, "⟂", "Perpendicular to face"),
     (SnapType::NearestFace, "✦", "Nearest to face"),
+    (SnapType::CloudNode, "⁘", "Point cloud node"),
 ];
 
 /// Transparent object snap override kind (single-pick override).
@@ -4696,7 +4700,9 @@ pub fn snap_tier(t: SnapType) -> u8 {
         // without these arms the sub-priority fallback would rank them
         // below Grid.
         SnapType::FacePerpendicular => 9,
-        SnapType::NearestFace => 13,
+        // A cloud has points nearly everywhere: like Nearest, they give way to
+        // the points of objects.
+        SnapType::NearestFace | SnapType::CloudNode => 13,
         other => snap_priority(other),
     }
 }
@@ -4961,6 +4967,7 @@ pub fn snap_priority(t: SnapType) -> u8 {
         SnapType::Knot => 18,
         SnapType::FacePerpendicular => 19,
         SnapType::NearestFace => 20,
+        SnapType::CloudNode => 21,
     }
 }
 

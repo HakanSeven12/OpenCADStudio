@@ -1428,6 +1428,21 @@ impl OpenCADStudio {
                         snap_hit = crate::snap::merge_snap(snap_hit, face_hit, p);
                     }
                 }
+                if !needs_entity_click
+                    && !needs_tan
+                    && !free_point
+                    && self.snapper.is_on_3d(crate::snap::SnapType::CloudNode)
+                {
+                    let cloud_hit = self.tabs[i].scene.point_cloud_snap(
+                        p,
+                        view_rot,
+                        eye,
+                        bounds,
+                        self.snapper.osnap_radius_px,
+                        self.snapper.viewport_clip(),
+                    );
+                    snap_hit = crate::snap::merge_snap(snap_hit, cloud_hit, p);
+                }
                 // Mouse-up must resolve the same original snap as mouse-move;
                 // otherwise the highlighted reference point and committed
                 // STRETCH destination could disagree.

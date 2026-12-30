@@ -2803,6 +2803,7 @@ common =
     .named-parameters = Nomlangan parametrlar
     .named-range = Nomlangan diapazon
     .nearest-to-face = Yoqqa eng yaqin
+    .point-cloud-node = Nuqtalar buluti nuqtasi
     .no-path = Yöl yöq
     .no-preview-available = Oldindan köriş mavjud emas.
     .no-surfaces-selected = Sirtlar tanlanmagan.

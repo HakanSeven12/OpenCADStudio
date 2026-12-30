@@ -45,6 +45,7 @@ pub mod convert;
 pub mod creation_style;
 pub mod frame;
 pub mod cloud_look;
+pub mod cloud_snap;
 mod views_aside;
 pub mod hidden_clouds;
 pub use crate::entities::hyperlink;
@@ -12012,6 +12013,8 @@ impl Scene {
             std::sync::OnceLock::new();
         let empty = || Arc::clone(EMPTY.get_or_init(Default::default));
         if paper_sheet {
+            // Nor has it points to snap to.
+            self.caches.point_cloud_cache.borrow_mut().retain(|kept, _| kept.2 != view);
             return empty();
         }
         let target_block = self.content_render_block_handle();

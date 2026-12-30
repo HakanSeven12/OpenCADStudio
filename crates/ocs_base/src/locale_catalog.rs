@@ -9748,6 +9748,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Move Up" => Some(("common", "move-up")),
         "Named Parameters" => Some(("common", "named-parameters")),
         "Named range" => Some(("common", "named-range")),
+        "Point cloud node" => Some(("common", "point-cloud-node")),
         "Nearest to face" => Some(("common", "nearest-to-face")),
         "No path" => Some(("common", "no-path")),
         "No preview available." => Some(("common", "no-preview-available")),

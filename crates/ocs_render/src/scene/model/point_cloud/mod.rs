@@ -865,7 +865,7 @@ pub struct PointInstance {
 }
 
 /// The points one cloud shows, placed in the drawing.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct PlacedCloud {
     /// Identity of the source file version, placement and crops: equal keys
     /// hold equal points, so GPU buffers are reused by key.
@@ -873,6 +873,9 @@ pub struct PlacedCloud {
     pub instances: Vec<PointInstance>,
     /// The points it has besides those of the cloud, held while it is shown.
     pub details: Vec<Arc<detail::Detail>>,
+    /// The points by place, for object snap, and whether they are being sorted.
+    pub cells: OnceLock<crate::scene::cloud_snap::Cells>,
+    pub sorting: std::sync::atomic::AtomicBool,
 }
 
 /// Every cloud a view shows, with the POINTCLOUDPOINTSIZE they draw at.
@@ -1323,7 +1326,7 @@ pub fn placed(
         instances.len(),
     ));
     let details = details.into_iter().map(|(detail, _)| detail).collect();
-    let placed = Arc::new(PlacedCloud { key, instances, details });
+    let placed = Arc::new(PlacedCloud { key, instances, details, ..Default::default() });
     let mut cache = placed_cache.lock().ok()?;
     cache.retain(|_, weak| weak.strong_count() > 0);
     cache.insert(key, Arc::downgrade(&placed));

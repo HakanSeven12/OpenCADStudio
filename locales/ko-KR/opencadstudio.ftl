@@ -2802,6 +2802,7 @@ common =
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
+    .point-cloud-node = 점 구름의 점
     .no-path = No path
     .no-preview-available = No preview available.
     .no-surfaces-selected = No surfaces selected.

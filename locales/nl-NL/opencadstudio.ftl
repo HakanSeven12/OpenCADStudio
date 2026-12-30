@@ -2803,6 +2803,7 @@ common =
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
+    .point-cloud-node = Punt van de puntenwolk
     .no-path = No path
     .no-preview-available = No preview available.
     .no-surfaces-selected = No surfaces selected.

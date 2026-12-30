@@ -2808,6 +2808,7 @@ common =
     .named-parameters = Pojmenované parametry
     .named-range = Pojmenovaná oblast
     .nearest-to-face = Nejblíže ploše
+    .point-cloud-node = Bod mračna bodů
     .no-path = Bez trajektorie
     .no-preview-available = Náhled není k dispozici.
     .no-surfaces-selected = Nejsou vybrány žádné plochy.

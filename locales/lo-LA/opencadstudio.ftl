@@ -2803,6 +2803,7 @@ common =
     .named-parameters = ພາລາມິເຕີທີ່ມີຊື່
     .named-range = ຂອບເຂດທີ່ມີຊື່
     .nearest-to-face = ໃກ້ທີ່ສຸດກັບໜ້າພື້ນຜິວ
+    .point-cloud-node = ຈຸດຂອງກຸ່ມເມກຈຸດ
     .no-path = ບໍ່ມີທີ່ຢູ່ໄຟລ໌
     .no-preview-available = ບໍ່ມີຕົວຢ່າງໃຫ້ເບິ່ງ.
     .no-surfaces-selected = ບໍ່ມີພື້ນຜິວຖືກເລືອກ.

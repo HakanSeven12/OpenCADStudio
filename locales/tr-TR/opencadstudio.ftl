@@ -2783,6 +2783,7 @@ common =
     .named-parameters = Named Parameters
     .named-range = Adlandırılmış aralık
     .nearest-to-face = Nearest to face
+    .point-cloud-node = Nokta bulutu noktası
     .no-path = Yol yok
     .no-preview-available = Önizleme yok.
     .no-surfaces-selected = No surfaces selected.

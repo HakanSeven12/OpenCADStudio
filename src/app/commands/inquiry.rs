@@ -859,7 +859,7 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
         document::EntityType::Insert(ins) => {
             let base = ocs_point(ins.insert_point, ins.normal);
             let [x, y, z] = xyz(base);
-            crate::tf!(
+            let mut listed = crate::tf!(
                 "block=\"{}\"  at ({},{},{})  scale=({},{},{})  rot={}",
                 ins.block_name,
                 x,
@@ -870,7 +870,37 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
                 decimal(ins.z_scale()),
                 direction(base, base + ocs_direction(ins.rotation, ins.normal))
             )
-            .into_owned()
+            .into_owned();
+            if ins.column_count > 1 || ins.row_count > 1 {
+                listed.push_str(&format!(
+                    "\n    {}={}  {}={}  {}={}  {}={}",
+                    crate::t!("Columns"),
+                    ins.column_count,
+                    crate::t!("Rows"),
+                    ins.row_count,
+                    crate::t!("Column spacing"),
+                    length(ins.column_spacing),
+                    crate::t!("Row spacing"),
+                    length(ins.row_spacing)
+                ));
+            }
+            for attribute in &ins.attributes {
+                listed.push_str(&format!("\n    {}=\"{}\"", attribute.tag, attribute.value));
+            }
+            listed
+        }
+        document::EntityType::AttributeDefinition(a) => format!(
+            "{}={}  {}=\"{}\"  {}=\"{}\"\n    {}",
+            crate::t!("Tag"),
+            a.tag,
+            crate::t!("Prompt"),
+            a.prompt,
+            crate::t!("Default"),
+            a.default_value,
+            points(&mut [ocs_point(a.insertion_point, a.normal)].into_iter())
+        ),
+        document::EntityType::Wipeout(w) => {
+            points(&mut w.world_boundary_vertices().into_iter().map(world_point))
         }
         // A spline through points may carry no control points at all.
         document::EntityType::Spline(s) if crate::entities::spline::shows_fit_points(s) => {
@@ -1025,6 +1055,32 @@ mod list_details_tests {
         hatch.pattern_scale = 3.0;
         let listed = list(&scene, EntityType::Hatch(Box::new(hatch)));
         assert!(listed.starts_with("Pattern name=ANSI31  Scale=3.0000  Angle=0"), "{listed}");
+    }
+
+    #[test]
+    fn a_block_reference_is_listed_with_its_attributes_and_grid() {
+        use document::entities::{AttributeDefinition, AttributeEntity, Insert};
+        let mut insert = Insert::new("DOOR", Vector3::new(1.0, 2.0, 0.0));
+        insert.column_count = 3;
+        insert.column_spacing = 6.0;
+        insert.attributes.push(AttributeEntity::new("WIDTH".into(), "900".into()));
+        let listed = details(EntityType::Insert(Box::new(insert)));
+        let lines: Vec<_> = listed.lines().map(str::trim).skip(1).collect();
+        assert_eq!(lines[1..], ["WIDTH=\"900\""]);
+        assert!(lines[0].starts_with("Columns=3  Rows=1  Column spacing=6.0000"), "{listed}");
+
+        let mut definition =
+            AttributeDefinition::new("WIDTH".into(), "Door width".into(), "800".into());
+        definition.insertion_point = Vector3::new(4.0, 5.0, 0.0);
+        let listed = details(EntityType::AttributeDefinition(definition.into()));
+        let lines: Vec<_> = listed.lines().map(str::trim).collect();
+        assert_eq!(
+            lines[..2],
+            [
+                "Tag=WIDTH  Prompt=\"Door width\"  Default=\"800\"",
+                "(4.0000,5.0000,0.0000)",
+            ]
+        );
     }
 
     /// Corners of an object facing down are listed where they are.

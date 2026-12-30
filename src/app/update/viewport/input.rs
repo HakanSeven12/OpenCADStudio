@@ -157,6 +157,15 @@ impl OpenCADStudio {
         if self.tabs[i].is_start {
             return Task::none();
         }
+        #[cfg(target_os = "android")]
+        {
+            self.nav_input.touch_offset = crate::app::view::PINCH_ORIGIN.with(|origin| {
+                origin.get().map(|(window, pane)| {
+                    window - pane.map_or(Point::ORIGIN, |idx| self.pane_canvas_point(idx, Point::ORIGIN))
+                })
+            });
+        }
+        #[cfg(not(target_os = "android"))]
         // A lone finger drives the cursor, so where it is in the window and
         // in the drawing area tells the drawing area's offset.
         if let iced::touch::Event::FingerMoved { position, .. } = event {
@@ -166,7 +175,59 @@ impl OpenCADStudio {
             }
         }
         let mut tasks = Vec::new();
-        for action in self.nav_input.touch.event(event) {
+        #[cfg(target_os = "android")]
+        let actions = self.nav_input.touch.android_event(event);
+        #[cfg(not(target_os = "android"))]
+        let actions = self.nav_input.touch.event(event);
+        #[cfg(target_os = "android")]
+        {
+            if !matches!(event, iced::touch::Event::FingerMoved { .. }) {
+                self.nav_input.pinch_anchor = None;
+            }
+            let centre = self.nav_input.touch.pinch_centre();
+            if let (Some(centre), Some(offset)) = (centre, self.nav_input.touch_offset) {
+                let scene = &self.tabs[i].scene;
+                let (w, h) = scene.selection.borrow().view.vp_size;
+                let tile = scene.active_model_tile_bounds(w, h);
+                if tile.width > 0.0 && tile.height > 0.0
+                    && (scene.session.active_viewport.is_none() || scene.session.navigation_locked())
+                {
+                    let cursor = centre - offset;
+                    let local = cursor - iced::Vector::new(tile.x, tile.y);
+                    let bounds = iced::Rectangle::new(Point::ORIGIN, tile.size());
+                    if self.nav_input.pinch_anchor.is_none_or(|(tab, _)| tab != i) {
+                        let anchor = scene.view_state.camera.borrow().pick_on_target_plane(local, bounds);
+                        self.nav_input.pinch_anchor = Some((i, anchor));
+                    }
+                    // A complete pair produces Pan, with optional Zoom. Apply both
+                    // in one camera update, independent of the selection cursor.
+                    if matches!(actions.first(), Some(TouchAction::Pan(_))) {
+                        let (_, anchor) = self.nav_input.pinch_anchor.unwrap();
+                        let now = Instant::now();
+                        self.tabs[i].scene.remember_view_before_step(now);
+                        self.clear_navigation_hover(i);
+                        let scene = &mut self.tabs[i].scene;
+                        {
+                            let mut cam = scene.view_state.camera.borrow_mut();
+                            if let Some(TouchAction::Zoom { factor, .. }) = actions.get(1) {
+                                cam.zoom(pinch_zoom_steps(*factor - 1.0));
+                            }
+                            let under = cam.pick_on_target_plane(local, bounds);
+                            let target = cam.target + (anchor - under);
+                            if target.is_finite() {
+                                cam.target = target;
+                            }
+                        }
+                        scene.epochs.camera_generation += 1;
+                        self.reproject_box_anchor(i, w, h);
+                        self.reproject_dyn_guide(i);
+                        self.arm_hover_after_navigation(i);
+                        return Task::none();
+                    }
+                }
+            }
+        }
+        for action in actions {
             match action {
                 TouchAction::Cancel => {
                     self.tabs[i]

@@ -56,6 +56,10 @@ pub struct TouchGestures {
     fingers: BTreeMap<u64, Point>,
     gesture: Option<Gesture>,
     ended: Option<Instant>,
+    #[cfg(any(target_os = "android", test))]
+    pending_pointer: Option<u64>,
+    #[cfg(any(target_os = "android", test))]
+    zoom_span: Option<f32>,
 }
 
 impl TouchGestures {
@@ -84,6 +88,53 @@ impl TouchGestures {
             .sum::<f32>()
             / count;
         (centre, spread)
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    pub fn pinch_centre(&self) -> Option<Point> {
+        (self.fingers.len() == 2).then(|| self.centre_and_spread().0)
+    }
+
+    /// Android winit emits one move per pointer for each MotionEvent.
+    /// Wait for the pair so parallel motion never scales a half-updated span.
+    #[cfg(any(target_os = "android", test))]
+    pub fn android_event(&mut self, event: touch::Event) -> Vec<TouchAction> {
+        if let touch::Event::FingerMoved { id, position } = event {
+            if self.fingers.len() == 2 {
+                let Some(point) = self.fingers.get_mut(&id.0) else {
+                    return Vec::new();
+                };
+                *point = position;
+                if self.pending_pointer.is_none() || self.pending_pointer == Some(id.0) {
+                    self.pending_pointer = Some(id.0);
+                    return Vec::new();
+                }
+                self.pending_pointer = None;
+                let mut actions = self.event(event);
+                let span = self.gesture.as_ref().unwrap().spread * 2.0;
+                // Keep sub-pixel noise out of pan. Measure against the last
+                // applied span so a slow deliberate pinch still accumulates.
+                let previous = self.zoom_span.unwrap_or(span);
+                if span < 8.0 || previous < 8.0 || (span - previous).abs() < 1.0 {
+                    actions.retain(|a| !matches!(a, TouchAction::Zoom { .. }));
+                    if span < 8.0 || previous < 8.0 {
+                        self.zoom_span = Some(span);
+                    }
+                } else {
+                    for action in &mut actions {
+                        if let TouchAction::Zoom { factor, .. } = action {
+                            *factor = span / previous;
+                        }
+                    }
+                    self.zoom_span = Some(span);
+                }
+                return actions;
+            }
+        }
+        self.pending_pointer = None;
+        let actions = self.event(event);
+        self.zoom_span = self.gesture.as_ref().map(|g| g.spread * 2.0);
+        actions
     }
 
     pub fn event(&mut self, event: touch::Event) -> Vec<TouchAction> {
@@ -196,6 +247,30 @@ mod tests {
             id: touch::Finger(id),
             position: Point::ORIGIN,
         }
+    }
+
+    #[test]
+    fn android_pairs_moves_before_pan_or_zoom() {
+        let mut t = TouchGestures::default();
+        t.android_event(press(1, 100.0, 120.0));
+        t.android_event(press(2, 300.0, 120.0));
+        assert!(t.android_event(moved(1, 140.0, 130.0)).is_empty());
+        assert_eq!(t.android_event(moved(2, 340.0, 130.0)),
+            vec![TouchAction::Pan(Vector::new(40.0, 10.0))]);
+        assert!(t.android_event(moved(2, 390.0, 130.0)).is_empty());
+        let actions = t.android_event(moved(1, 90.0, 130.0));
+        assert_eq!(actions[1], TouchAction::Zoom {
+            factor: 1.5, centre: Point::new(240.0, 130.0),
+        });
+        t.android_event(moved(1, 90.0, 130.0));
+        assert_eq!(t.android_event(moved(2, 390.5, 130.0)).len(), 1);
+        t.android_event(moved(1, 90.0, 130.0));
+        assert_eq!(t.android_event(moved(2, 391.0, 130.0)).len(), 2);
+        t.android_event(moved(1, 99.0, 130.0));
+        t.android_event(lift(1));
+        t.android_event(press(3, 100.0, 130.0));
+        assert!(t.android_event(moved(2, 400.0, 130.0)).is_empty());
+        assert_eq!(t.android_event(moved(3, 109.0, 130.0)).len(), 1);
     }
 
     #[test]

@@ -1619,9 +1619,11 @@ fn spline_to_nurbs_with(
     }
 
     // No usable control polygon, so this is a fit-point spline.
-    if spl.fit_tolerance > 0.0 && !spl.flags.periodic {
-        // Fitted within a tolerance: the shared spatial fit, read in the
-        // plane. Projecting the control points projects the curve.
+    let level = spl.fit_points.windows(2).all(|pair| pair[0].z == pair[1].z);
+    if (spl.fit_tolerance > 0.0 || !level) && !spl.flags.periodic {
+        // Fitted within a tolerance, or through points that are not level and
+        // lie further apart in space than in plan: the shared spatial fit, read
+        // in the plane. Projecting the control points projects the curve.
         let curve = crate::entities::spline::fit_nurbs3(spl)?;
         let projected = curve
             .control_points()

@@ -1017,6 +1017,9 @@ impl TrimCommand {
                     })
                     .unwrap_or(0.5);
                 let survivors = trim_spline(s, &ts, t_click);
+                if survivors.is_empty() && is_closed_spline(s) {
+                    return vec![];
+                }
                 trim_result_preview(entity, &survivors)
             }
             EntityType::Hatch(hatch) => {

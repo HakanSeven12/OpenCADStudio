@@ -3404,6 +3404,105 @@ fn extrim_line_between(a: [f64; 2], b: [f64; 2]) -> EntityType {
     EntityType::Line(line)
 }
 
+/// A closed spline round 5,5 over the corners of a square, its seam at the right side.
+fn closed_spline() -> SplineEnt {
+    let round = [[12.0, 5.0], [12.0, 12.0], [-2.0, 12.0], [-2.0, -2.0], [12.0, -2.0]];
+    let mut spline = SplineEnt::new();
+    spline.common.handle = Handle::new(2);
+    spline.degree = 3;
+    spline.flags.closed = true;
+    spline.flags.periodic = true;
+    spline.control_points =
+        round.iter().chain(&round[..3]).map(|p| Vector3::new(p[0], p[1], 2.0)).collect();
+    spline.knots = (0..12).map(f64::from).collect();
+    spline
+}
+
+/// The only piece, which must be an open spline with whole knots at both ends on `spline`.
+fn only_open_piece(pieces: &[EntityType], spline: &SplineEnt) -> SplineEnt {
+    let [EntityType::Spline(piece)] = pieces else { panic!("{pieces:?}") };
+    assert!(!piece.flags.closed && !piece.flags.periodic);
+    let count = |knot: f64| piece.knots.iter().filter(|k| **k == knot).count();
+    assert_eq!(count(piece.knots[0]), 4, "{:?}", piece.knots);
+    assert_eq!(count(*piece.knots.last().unwrap()), 4, "{:?}", piece.knots);
+    let (whole, part) = (spline_to_nurbs(spline).unwrap(), spline_to_nurbs(piece).unwrap());
+    for i in 0..=60 {
+        let p = part.point_at(f64::from(i) / 60.0);
+        let q = whole.point_at(whole.parameter_at(p));
+        assert!((p[0] - q[0]).hypot(p[1] - q[1]) < 1e-6, "{p:?} is not on the spline");
+    }
+    (**piece).clone()
+}
+
+#[test]
+fn a_closed_spline_is_cut_to_one_open_piece() {
+    let spline = closed_spline();
+    let whole = spline_to_nurbs(&spline).unwrap();
+    let edges = build_geos(&[xline_at(5.0, -20.0, 5.0, 20.0, 3)]);
+    let all = [EntityType::Spline(Box::new(spline.clone()))];
+    // The seam lies in the right half; either half is taken away as a whole.
+    for (pick, left_stays) in [([20.0, 5.0], true), ([-20.0, 5.0], false)] {
+        let pieces = pick_trim_at(&all, &edges, Handle::new(2), pick[0], pick[1]).unwrap();
+        let piece = only_open_piece(&pieces, &spline);
+        let part = spline_to_nurbs(&piece).unwrap();
+        for i in 0..=60 {
+            let x = part.point_at(f64::from(i) / 60.0)[0];
+            assert!(if left_stays { x < 5.0 + 1e-6 } else { x > 5.0 - 1e-6 }, "{x}");
+        }
+        assert!((part.point_at(0.0)[0] - 5.0).abs() < 1e-6);
+        assert!((part.point_at(1.0)[0] - 5.0).abs() < 1e-6);
+        assert!(piece.control_points.iter().all(|p| (p.z - 2.0).abs() < 1e-9));
+    }
+
+    // Cut once only, it stays: an edge that ends inside it.
+    let [x, y] = whole.point_at(0.4);
+    let once = build_geos(&[xline_at(5.0, 5.0, 2.0 * x - 5.0, 2.0 * y - 5.0, 3)]);
+    assert!(pick_trim_at(&all, &once, Handle::new(2), 20.0, 5.0).is_none());
+
+    // EXTRIM on both sides of a boundary.
+    let left = |p: [f64; 2]| p[0] < 5.0;
+    let right = |p: [f64; 2]| p[0] > 5.0;
+    let sides: [&dyn Fn([f64; 2]) -> bool; 2] = [&left, &right];
+    for side in sides {
+        only_open_piece(&extrim_entity(&all[0], &edges, side).unwrap(), &spline);
+    }
+}
+
+#[test]
+fn a_cut_spline_keeps_its_heights() {
+    let mut spline = SplineEnt::new();
+    spline.common.handle = Handle::new(2);
+    spline.degree = 3;
+    spline.control_points = [[0.0, 0.0, 0.0], [3.0, 6.0, 4.0], [7.0, -6.0, 1.0], [10.0, 0.0, 9.0]]
+        .map(|p| Vector3::new(p[0], p[1], p[2]))
+        .to_vec();
+    spline.knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    let mut through_points = SplineEnt::new();
+    through_points.common.handle = Handle::new(2);
+    through_points.degree = 3;
+    through_points.fit_points =
+        [[0.0, 0.0, 0.0], [3.0, 2.0, 9.0], [7.0, -2.0, 1.0], [10.0, 0.0, 9.0]]
+            .map(|p| Vector3::new(p[0], p[1], p[2]))
+            .to_vec();
+    let edges = build_geos(&[xline_at(4.0, -20.0, 4.0, 20.0, 3)]);
+    for spline in [spline, through_points] {
+        let whole = crate::entities::spline::nurbs3(&spline).unwrap();
+        let all = [EntityType::Spline(Box::new(spline.clone()))];
+        let pieces = pick_trim_at(&all, &edges, Handle::new(2), 10.0, 0.0).unwrap();
+        let [EntityType::Spline(piece)] = pieces.as_slice() else { panic!("{pieces:?}") };
+        assert!(piece.fit_points.is_empty());
+        let part = crate::entities::spline::nurbs3(piece).unwrap();
+        for i in 0..=20 {
+            let p = part.point_at(f64::from(i) / 20.0);
+            let q = whole.point_at_knot(whole.parameter_at(p));
+            let gap = DVec3::from_array(p).distance(DVec3::from_array(q));
+            assert!(gap < 1e-6, "{p:?} lies {gap} off the spline");
+        }
+        let end = part.point_at(1.0);
+        assert!((end[0] - 4.0).abs() < 1e-6, "it ends at {end:?}");
+    }
+}
+
 #[test]
 fn a_cut_or_extended_line_keeps_its_slope() {
     // It rises by one for every five along x.

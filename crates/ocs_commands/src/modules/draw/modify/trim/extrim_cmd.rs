@@ -169,7 +169,7 @@ pub fn extrim_entity(
         EntityType::Spline(s) => {
             let curve = Curve::Nurbs(spline_to_nurbs(s)?);
             let ts = cut_params(&curve, h, geos);
-            let kept = kept_spans(&ts, (0.0, 1.0), false, &|t| on(&curve, t))?;
+            let kept = kept_spans(&ts, (0.0, 1.0), is_closed_spline(s), &|t| on(&curve, t.rem_euclid(1.0)))?;
             Some(kept.into_iter().filter_map(|span| spline_span(s, span)).collect())
         }
         EntityType::Ray(r) => {

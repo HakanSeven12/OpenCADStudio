@@ -1,5 +1,21 @@
 use super::*;
 
+/// The gap between the sorted cuts of a closed curve that holds the click, the
+/// last one wrapping past 1.0 back to the first cut.
+fn cyclic_gap(ts: &[f64], t_click: f64) -> Option<(f64, f64)> {
+    let click = t_click.rem_euclid(1.0);
+    (0..ts.len()).find_map(|i| {
+        let from = ts[i];
+        let to = if i + 1 < ts.len() {
+            ts[i + 1]
+        } else {
+            ts[0] + 1.0
+        };
+        let holds = |t: f64| t >= from && t < to;
+        (holds(click) || holds(click + 1.0)).then_some((from, to))
+    })
+}
+
 pub fn trim_ellipse(orig: &EllipseEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     let t0 = orig.start_parameter;
     let mut t1 = orig.end_parameter;
@@ -17,20 +33,7 @@ pub fn trim_ellipse(orig: &EllipseEnt, ts: &[f64], t_click: f64) -> Vec<EntityTy
         if ts.len() < 2 {
             return vec![];
         }
-        let click = t_click.rem_euclid(1.0);
-        // The gap holding the click, with the last one wrapping past 1.0 back
-        // to the first cut.
-        let gap = (0..ts.len()).find_map(|i| {
-            let from = ts[i];
-            let to = if i + 1 < ts.len() {
-                ts[i + 1]
-            } else {
-                ts[0] + 1.0
-            };
-            let holds = |t: f64| t >= from && t < to;
-            (holds(click) || holds(click + 1.0)).then_some((from, to))
-        });
-        let Some((from, to)) = gap else {
+        let Some((from, to)) = cyclic_gap(ts, t_click) else {
             return vec![];
         };
         // The survivor runs from the far edge of the removed gap all the way
@@ -127,9 +130,29 @@ pub fn extend_ellipse(orig: &EllipseEnt, t_click: f64, geos: &[Geo]) -> Option<E
 
 // ── Spline trim / extend ──────────────────────────────────────────────────
 
-/// Trim a Spline entity. Returns surviving spline pieces (one or two).
+/// Trim a Spline entity. Returns surviving spline pieces (one or two); none
+/// for a closed one that is not cut twice, which stays as it is.
 
 pub fn trim_spline(orig: &SplineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
+    if is_closed_spline(orig) {
+        // Its seam is no cut: what stays is one piece, over the seam if need be.
+        let mut cuts: Vec<f64> = ts.iter().map(|t| t.rem_euclid(1.0)).collect();
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|b, a| *b - *a < 1e-9);
+        if cuts.len() > 1 && cuts[0] + 1.0 - cuts[cuts.len() - 1] < 1e-9 {
+            cuts.pop();
+        }
+        if cuts.len() < 2 {
+            return vec![];
+        }
+        return cyclic_gap(&cuts, t_click)
+            .and_then(|(from, to)| {
+                let shift = if to >= 1.0 { 1.0 } else { 0.0 };
+                spline_span(orig, (to - shift, from + 1.0 - shift))
+            })
+            .into_iter()
+            .collect();
+    }
     let Some(curve) = spline_to_nurbs(orig) else {
         return vec![];
     };
@@ -141,8 +164,21 @@ pub fn trim_spline(orig: &SplineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType
         .collect()
 }
 
-/// The part of a spline between two parameters of its domain (`0..=1`).
+/// The part of a spline between two parameters of its domain (`0..=1`). That
+/// of a closed one runs on over the seam when the second lies past 1.
 pub fn spline_span(orig: &SplineEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
+    let piece = if tb > 1.0 + 1e-9 {
+        match (spline_piece(orig, (ta, 1.0)), spline_piece(orig, (0.0, tb - 1.0))) {
+            (Some(first), Some(second)) => joined_splines(&first, &second)?,
+            (first, second) => first.or(second)?,
+        }
+    } else {
+        spline_piece(orig, (ta, tb))?
+    };
+    Some(EntityType::Spline(Box::new(piece)))
+}
+
+fn spline_piece(orig: &SplineEnt, (ta, tb): (f64, f64)) -> Option<SplineEnt> {
     let (t0, t1) = spline_to_nurbs(orig)?.domain();
     let t_lo = t0 + ta * (t1 - t0);
     let t_hi = t0 + tb * (t1 - t0);
@@ -157,12 +193,11 @@ pub fn spline_span(orig: &SplineEnt, (ta, tb): (f64, f64)) -> Option<EntityType>
         Some((_, right)) => right,
         None => orig.clone(),
     };
-    let kept = match spline_cut(&after_low, t_hi) {
+    Some(match spline_cut(&after_low, t_hi) {
         Some((middle, _)) => middle,
         // The interval reaches the far end, so nothing is left to cut.
         None => after_low,
-    };
-    Some(EntityType::Spline(Box::new(kept)))
+    })
 }
 
 /// Continue an open spline along its endpoint tangent to the nearest boundary.
@@ -1549,7 +1584,11 @@ pub fn pick_trim_at(
                     Some(t_to_rel(t_actual, t0, t1))
                 })
                 .unwrap_or(0.5);
-            Some(trim_spline(s, &ts, t_click))
+            let pieces = trim_spline(s, &ts, t_click);
+            if pieces.is_empty() && is_closed_spline(s) {
+                return None;
+            }
+            Some(pieces)
         }
         Some(EntityType::LwPolyline(p)) => trim_lwpolyline(p, px, py, geos),
         Some(EntityType::MLine(m)) => {

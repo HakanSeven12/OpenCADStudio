@@ -52,6 +52,34 @@ fn a_coordinate_picks_the_line_lengthen_asks_for() {
     assert_eq!(lines(&b), [15.0]);
 }
 
+/// The height of a sloping line at the place meant is not known to whoever
+/// types a coordinate in plan.
+#[test]
+fn a_coordinate_in_plan_picks_a_sloping_line() {
+    let mut a = app(&["LINE 0,0,0 10,0,10 "]);
+    let _ = a.run_command_line("DIVIDE 5,0 4 ");
+    let points = |a: &OpenCADStudio| {
+        a.tabs[a.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|e| matches!(e, EntityType::Point(_)))
+            .count()
+    };
+    assert_eq!(points(&a), 3);
+    // Beside it nothing is found.
+    let mut a = app(&["LINE 0,0,0 10,0,10 "]);
+    let _ = a.dispatch_command("DIVIDE");
+    let asked = prompt(&a);
+    let _ = a.feed_active_cmd("5,3");
+    assert_eq!(prompt(&a), asked);
+    // A line that stands upright is a point in plan.
+    let mut a = app(&["LINE 2,2,5 2,2,15 "]);
+    let _ = a.run_command_line("DIVIDE 2,2 2 ");
+    assert_eq!(points(&a), 1);
+}
+
 #[test]
 fn a_coordinate_picks_the_spline_and_the_polyline() {
     for (draw, command) in [

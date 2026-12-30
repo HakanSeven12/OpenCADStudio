@@ -3084,6 +3084,18 @@ fn entity_at_typed_point(
                         };
                         d
                     }
+                    // A sloping line answers by its plan too: the height under
+                    // a coordinate typed without one is not that of the line.
+                    document::EntityType::Line(_)
+                    | document::EntityType::Ray(_)
+                    | document::EntityType::XLine(_)
+                        if !upright =>
+                    {
+                        match straight_plan_distance(entity, point.truncate()) {
+                            Some(distance) => distance,
+                            None => continue,
+                        }
+                    }
                     // A curve whose plane stands or slopes answers by its
                     // distance in space.
                     _ => match spatial_pick_distance(entity, point) {
@@ -3115,6 +3127,28 @@ fn entity_at_typed_point(
     nearest
         .filter(|(distance, ..)| *distance <= tolerance)
         .map(|(.., handle)| handle)
+}
+
+/// How far `point` lies in plan from a line, a ray or a construction line.
+fn straight_plan_distance(entity: &document::EntityType, point: glam::DVec2) -> Option<f64> {
+    let (start, along, from, to) = match entity {
+        document::EntityType::Line(l) => (l.start, l.end - l.start, 0.0, 1.0),
+        document::EntityType::Ray(r) => (r.base_point, r.direction, 0.0, f64::INFINITY),
+        document::EntityType::XLine(x) => {
+            (x.base_point, x.direction, f64::NEG_INFINITY, f64::INFINITY)
+        }
+        _ => return None,
+    };
+    let start = glam::DVec2::new(start.x, start.y);
+    let along = glam::DVec2::new(along.x, along.y);
+    let length2 = along.length_squared();
+    // One that stands upright is a point in plan.
+    let t = if length2 > 0.0 {
+        ((point - start).dot(along) / length2).clamp(from, to)
+    } else {
+        0.0
+    };
+    Some((start + along * t).distance(point))
 }
 
 /// How far `point` lies from a curve, height included.

@@ -115,6 +115,15 @@ fn volume_text(doc: &document::Document, v: f64) -> String {
     }
 }
 
+/// The net of a cut and a fill as the volume tools show it: the larger
+/// side, equal at the two places shown being a cut of 0.00.
+fn net_text(doc: &document::Document, cut: f64, fill: f64) -> String {
+    match fill - cut >= 0.005 {
+        true => crate::tf!("Fill: {}", volume_text(doc, fill - cut)).into_owned(),
+        false => crate::tf!("Cut: {}", volume_text(doc, (cut - fill).max(0.0))).into_owned(),
+    }
+}
+
 /// A volume typed in drawing units cubed (a unit mark after it is let be).
 fn volume_of(doc: &document::Document, text: &str) -> Option<f64> {
     let t = text.trim();
@@ -871,12 +880,7 @@ impl OpenCADStudio {
         };
         match grading::volumes(doc, Handle::new(group), base) {
             Ok((cut, fill)) => {
-                // Equal at the two places shown is a cut of 0.00.
-                let net = match fill - cut >= 0.005 {
-                    true => crate::tf!("Fill: {}", volume_text(doc, fill - cut)).into_owned(),
-                    false => crate::tf!("Cut: {}", volume_text(doc, (cut - fill).max(0.0))).into_owned(),
-                };
-                let row = [volume_text(doc, cut), volume_text(doc, fill), net, description];
+                let row = [volume_text(doc, cut), volume_text(doc, fill), net_text(doc, cut, fill), description];
                 self.dialogs.grading_dialogs.volume.history.insert(0, row);
             }
             Err(e) => self.command_line.push_error(&e),
@@ -3075,6 +3079,33 @@ impl OpenCADStudio {
                 }
             }
         }
+        // Measured: a grading made elsewhere and kept as its record counts
+        // as one too, with the criteria, style and target it was made with.
+        for (c, style, target) in grading::record_uses(doc, g) {
+            gradings += 1;
+            count(&mut criteria, &c);
+            if !style.is_empty() {
+                count(&mut styles, &style);
+            }
+            let name = surface_text(doc, target.map(|t| t.value()));
+            if !name.is_empty() && !targets.contains(&name) {
+                targets.push(name);
+            }
+        }
+        // Measured: after Gradings, the group's surface, its base and the
+        // volumes between them.
+        let mut properties = Vec::new();
+        if let Some(s) = surface {
+            properties.push((crate::t!("Grading Group Surface").into_owned(), surface_text(doc, Some(s.value()))));
+        }
+        if let Some(b) = base {
+            properties.push((crate::t!("Base Surface").into_owned(), surface_text(doc, Some(b.value()))));
+            if let Ok((cut, fill)) = surface.map_or(Err(String::new()), |_| grading::volumes(doc, g, b)) {
+                properties.push((crate::t!("Cut Volume").into_owned(), volume_text(doc, cut)));
+                properties.push((crate::t!("Fill Volume").into_owned(), volume_text(doc, fill)));
+                properties.push((crate::t!("Net Volume").into_owned(), net_text(doc, cut, fill)));
+            }
+        }
         let w = GroupPropsWindow {
             group,
             tab: 0,
@@ -3090,6 +3121,7 @@ impl OpenCADStudio {
             base: base.and_then(|b| surfaces.iter().position(|s| s.1 == b.value())).unwrap_or(0),
             surfaces,
             gradings,
+            properties,
             criteria,
             targets,
             styles,

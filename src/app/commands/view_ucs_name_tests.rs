@@ -86,6 +86,7 @@ fn the_previous_ucs_comes_back() {
     assert_eq!(origin(&app), None, "nothing to go back to on the sheet");
     run(&mut app, "UCS ORIGIN 1,1,0");
     run(&mut app, "UCS ORIGIN 1,1,0");
+    run(&mut app, "UCS ORIGIN 0,0,0"); // no change, no step
     run(&mut app, "UCS P");
     assert_eq!(origin(&app), Some((1.0, 1.0)));
     run(&mut app, "LAYOUT SET Model");

@@ -40,6 +40,8 @@ fn localized_option(typed: &str) -> Option<&'static str> {
     labels
         .iter()
         .zip(OPTIONS)
+        // The capital in "3Point" is no short form: P is Previous.
+        .filter(|(label, _)| !label.starts_with('3') || typed.starts_with('3'))
         .find(|(label, _)| crate::command::keyword_matches(label, label, typed))
         .map(|(_, option)| option)
 }
@@ -368,6 +370,17 @@ mod tests {
             let mut cmd = UcsCommand::new();
             let result = cmd.on_text_input(option);
             assert!(matches!(result, Some(CmdResult::Dispatch(s)) if s == "UCS WORLD"));
+        }
+        for option in ["P", "p", "Previous", "_P"] {
+            let result = UcsCommand::new().on_text_input(option);
+            assert!(
+                matches!(&result, Some(CmdResult::Dispatch(s)) if s == "UCS P" || s == "UCS PREVIOUS"),
+                "{option}"
+            );
+        }
+        for option in ["3", "3P", "3Point"] {
+            let mut cmd = UcsCommand::new();
+            assert!(matches!(cmd.on_text_input(option), Some(CmdResult::NeedPoint)), "{option}");
         }
         let mut cmd = UcsCommand::new();
         assert!(matches!(

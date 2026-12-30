@@ -490,7 +490,7 @@ impl CadCommand for InsertBlockCommand {
                 if self.default_name.is_empty() {
                     "Enter block name or [?]:".to_string()
                 } else {
-                    format!("Enter block name or [?] <{}>:", self.default_name)
+                    crate::tf!("Enter block name or [?] <{}>:", self.default_name).into_owned()
                 }
             }
             Step::ListPattern => "Enter block(s) to list <*>:".to_string(),
@@ -501,7 +501,7 @@ impl CadCommand for InsertBlockCommand {
                         name = self.name
                     )
                     .into_owned(),
-                    _ => format!("Specify insertion point or {}:", self.options_text()),
+                    _ => crate::tf!("Specify insertion point or {}:", self.options_text()).into_owned(),
                 };
                 if self.cycle_points.len() > 1 {
                     format!(

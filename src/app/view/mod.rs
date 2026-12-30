@@ -3084,7 +3084,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 .as_ref()
                 .map(|c| match (&self.point_ui.point_name, c.point_field()) {
                     (crate::app::civil::PointName::Asking, Some(_)) => crate::t!("Enter a point name:").into_owned(),
-                    _ => c.prompt(),
+                    _ => crate::t!(c.prompt()).into_owned(),
                 })
                 .unwrap_or_default();
             // Dynamic input shows only the current prompt, not preceding
@@ -3139,7 +3139,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let box_step = self.box_corner_step();
             let prompt = match &tab.active_cmd {
                 _ if box_step.is_some() => box_step.as_ref().map(|(text, _)| text.clone()).unwrap_or_default(),
-                Some(command) => command.prompt(),
+                Some(command) => crate::t!(command.prompt()).into_owned(),
                 None if self.pending.pending_setvar.is_some() => {
                     self.command_line.history.last().map(|entry| entry.text.clone()).unwrap_or_default()
                 }

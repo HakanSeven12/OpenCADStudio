@@ -13223,3 +13223,40 @@ fn a_plugin_makes_ucs_and_appid_records_and_draws_in_model_space_from_a_layout()
     assert_eq!(owner(in_model), model);
     assert_ne!(owner(on_sheet), model);
 }
+
+/// A block made with a base point and placed at that point covers its objects.
+#[test]
+fn a_block_made_by_a_plugin_lies_where_its_objects_were() {
+    use document::entities::{EntityType, Line};
+    use document::types::Vector3;
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let line = app.tabs[0]
+        .scene
+        .session
+        .document
+        .add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(10.0, 0.0, 0.0),
+            Vector3::new(15.0, 0.0, 0.0),
+        )))
+        .unwrap();
+    let mut host = HostSession::new(&mut app, 0);
+    host.table_operation(Op::BlockCreate {
+        name: "Panel".into(),
+        entities: vec![line],
+        base_point: [10.0, 0.0, 0.0],
+        erase_originals: false,
+        description: None,
+    })
+    .unwrap();
+    drop(host);
+    app.finish_pending_history(0);
+    let doc = &app.tabs[0].scene.session.document;
+    let record = doc.block_records.get("Panel").unwrap();
+    let Some(EntityType::Line(member)) = doc.entities_in_block("Panel").find(|e| matches!(e, EntityType::Line(_))) else {
+        panic!("the line is in the block")
+    };
+    // An insert at (10, 0) draws a member at insert + member - base point.
+    assert_eq!(10.0 + member.start.x - record.base_point.x, 10.0);
+}

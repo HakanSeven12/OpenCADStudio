@@ -244,6 +244,15 @@ struct Operation {
     /// answered it at once.
     failure: Option<Value>,
 }
+/// Whether an edit gave an object other reactors and nothing else.
+fn only_reactors_differ(before: &document::EntityType, after: &document::EntityType) -> bool {
+    if before.common().reactors == after.common().reactors {
+        return false;
+    }
+    let mut before = before.clone();
+    before.common_mut().reactors.clone_from(&after.common().reactors);
+    before == *after
+}
 fn failure(code: &str, error: impl ToString) -> Value {
     json!({"ok":false,"status":"failed","code":code,"error":error.to_string()})
 }
@@ -1453,13 +1462,15 @@ impl OpenCADStudio {
             let HistorySnapshot::Delta(delta) = snapshot else {
                 return None;
             };
-            changes.extend(delta.entities.iter().map(|(handle, before, after)| {
+            changes.extend(delta.entities.iter().filter_map(|(handle, before, after)| {
                 let kind = match (before, after) {
                     (None, _) => ChangeKind::Added,
                     (_, None) => ChangeKind::Removed,
+                    // A constraint made for it only adds a reactor.
+                    (Some(before), Some(after)) if only_reactors_differ(before, after) => return None,
                     _ => ChangeKind::Modified,
                 };
-                (*handle, kind)
+                Some((*handle, kind))
             }));
         }
         Some(crate::app::history::net_entity_changes(&changes))

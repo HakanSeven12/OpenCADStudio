@@ -367,14 +367,14 @@ impl CadCommand for PdfClipCommand {
     fn prompt(&self) -> String {
         match self.step {
             Step::Select if self.image_mode => "Select image to clip:".to_string(),
-            Step::Select => format!("Select {} to clip:", self.kind_name()),
+            Step::Select => crate::tf!("Select {} to clip:", self.kind_name()).into_owned(),
             Step::Option if self.image_mode => {
                 "Enter image clipping option [ON/OFF/Delete/New boundary] <New>:".to_string()
             }
-            Step::Option => format!(
+            Step::Option => crate::tf!(
                 "Enter {} clipping option [ON/OFF/Delete/New boundary] <New boundary>:",
                 self.kind_name()
-            ),
+            ).into_owned(),
             Step::DeleteOld if self.image_mode => {
                 "Delete old boundary? [No/Yes] <Yes>:".to_string()
             }

@@ -246,14 +246,14 @@ impl DashViewCommand {
                 )
             }
             Setting::LayerSnapshot => "Enter an option [Save/Delete] <Cancel>:".into(),
-            Setting::LiveSection => format!(
+            Setting::LiveSection => crate::tf!(
                 "Enter live section name or * for none, or [?]: <{}>:",
                 info.live_section.as_deref().unwrap_or("*")
-            ),
-            Setting::VisualStyle => format!(
+            ).into_owned(),
+            Setting::VisualStyle => crate::tf!(
                 "Enter visual style name or * for none, or [?]: <{}>:",
                 info.visual_style.as_deref().unwrap_or("2D Wireframe")
-            ),
+            ).into_owned(),
         }
     }
 

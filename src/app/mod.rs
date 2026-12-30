@@ -3271,6 +3271,8 @@ pub(super) struct PendingSaveFailure {
     continuation: SaveContinuation,
     set_current_path: bool,
     error: String,
+    /// The file or its lock is held by someone else, not refused by the disk.
+    in_use: bool,
 }
 
 #[derive(Debug, Clone)]

@@ -2990,14 +2990,14 @@ impl CadCommand for BoundaryCommand {
                 format!("BOUNDARY  Specify internal point or [Advanced options]:{miss}")
             }
             BoundaryMode::Advanced => "BOUNDARY  Enter an option [Object type]:".into(),
-            BoundaryMode::ObjectType => format!(
+            BoundaryMode::ObjectType => crate::tf!(
                 "BOUNDARY  Enter type of boundary object [Region/Polyline] <{}>:",
                 if self.output_region {
                     "Region"
                 } else {
                     "Polyline"
                 }
-            ),
+            ).into_owned(),
             BoundaryMode::SelectObjects => {
                 t!("%{cmd}  Select objects:", cmd = self.name()).into_owned()
             }

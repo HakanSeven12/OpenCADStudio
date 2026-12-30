@@ -419,3 +419,12 @@
 - **Hatch tab:** a value typed for an edit you cancel with Esc is gone from its box when you select the hatch again (#6370).
 - **Ctrl+A, Ctrl+C and Ctrl+X** work on the drawing also while the cursor is in the command line, as long as nothing is typed there. Before, the empty command line took them and nothing happened (#6372, #6360).
 - **Tracking lines** go when the command that showed them ends. In the Block Editor the line used to place a **Visibility** parameter stayed in the drawing (#6374).
+- **DXF files other programs refused:** a block with a dimensional constraint (#6376) and a multiline text with the drawing window's colour behind it (#6377) open now. The vertices of 3D polylines and polygon meshes have the linetype and true colour of their polyline (#6386), and a new object no longer gets a handle the draw order uses (#6384).
+- **Dimensional constraints** made here stay in the drawing when another program opens it (#6378). A dynamic block keeps the text property its size list reads (#6379).
+- **Block from a dimension:** the dimension in the block has its own copy of the data attached to it (#6385).
+- **Printing several layouts** straight to a Windows printer prints every page, each on a sheet of its own size (#6380).
+- **A failed save opens a window** with **Retry** and **Save As**, whatever the reason was: a write-protected file, a full disk or a lost network drive (#6381).
+- **Plotting a single horizontal or vertical line** works (#6387).
+- **Shaded view:** solids of colour 7 inside blocks show their shading on a white background (#6388), and `REFEDIT` fades the solids outside the working set as it does lines (#6389).
+- **Prompts in your language:** over 300 more command prompts can be translated, and are in Turkish now, among them those of `XLINE`, `DIVIDE`, `LENGTHEN` and `SOLIDEDIT` (#6390).
+- **Plugins:** a block made with a base point other than 0,0,0 lies where its objects were (#6382).

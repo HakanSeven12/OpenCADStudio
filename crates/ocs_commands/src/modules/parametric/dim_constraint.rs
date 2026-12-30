@@ -1474,10 +1474,10 @@ impl CadCommand for DimConstraintMenuCommand {
     }
 
     fn prompt(&self) -> String {
-        format!(
+        crate::tf!(
             "DIMCONSTRAINT  Enter a dimensional constraint option [Linear/Horizontal/Vertical/Aligned/ANgular/Radius/Diameter/Form/Convert] <{}>:",
             self.default
-        )
+        ).into_owned()
     }
 
     fn options(&self) -> Vec<CmdOption> {
@@ -1543,10 +1543,10 @@ impl CadCommand for ConstraintFormCommand {
     }
 
     fn prompt(&self) -> String {
-        format!(
+        crate::tf!(
             "DCFORM  Enter constraint form [Annotational/Dynamic] <{}>:",
             self.current()
-        )
+        ).into_owned()
     }
 
     fn options(&self) -> Vec<CmdOption> {
@@ -1606,10 +1606,10 @@ impl CadCommand for DimensionValueCommand {
     }
 
     fn prompt(&self) -> String {
-        format!(
+        crate::tf!(
             "DCVALUE  Enter value or name and value <{}={}>:",
             self.name, self.current
-        )
+        ).into_owned()
     }
 
     fn wants_text_input(&self) -> bool {

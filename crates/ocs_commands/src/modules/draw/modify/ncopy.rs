@@ -293,14 +293,14 @@ impl CadCommand for NcopyCommand {
                     "Insert"
                 }
             ),
-            Step::Settings => format!(
+            Step::Settings => crate::tf!(
                 "Enter setting [Insert/Bind] <{}>:",
                 if self.mode == NestedCopyMode::Bind {
                     "Bind"
                 } else {
                     "Insert"
                 }
-            ),
+            ).into_owned(),
             Step::Base => "Specify base point or [Displacement/Multiple] <Displacement>:".into(),
             Step::Target(_) => {
                 "Specify second point or [Array] <use first point as displacement>:".into()

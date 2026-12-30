@@ -2422,7 +2422,7 @@ impl CadCommand for DgnImportCommand {
         match self.step {
             Step::Path => "Enter filename for DGN import:".to_string(),
             Step::Reading => "Reading the file…".to_string(),
-            Step::Model => format!("Enter name of model or [?] <{}>:", self.models[0]),
+            Step::Model => crate::tf!("Enter name of model or [?] <{}>:", self.models[0]).into_owned(),
             Step::ListModels => "Enter model(s) to list <*>:".to_string(),
             Step::Conversion => "Specify conversion units [Master/Sub] <Master>:".to_string(),
             Step::Mapping => "Specify mapping setup or [?] <Standard>:".to_string(),

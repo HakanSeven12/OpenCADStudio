@@ -524,6 +524,7 @@ impl Graph {
             neighbours[a].push(b);
             neighbours[b].push(a);
         }
+        let dropped = drop_loose_ends(&mut neighbours);
         for (vertex, list) in neighbours.iter_mut().enumerate() {
             let origin = vertices[vertex];
             list.sort_by(|&a, &b| {
@@ -536,7 +537,7 @@ impl Graph {
         Self {
             vertices,
             neighbours,
-            edge_count: edges.len(),
+            edge_count: edges.len() - dropped,
         }
     }
 
@@ -595,6 +596,23 @@ impl Graph {
         }
         faces
     }
+}
+
+/// Takes out every edge that leads nowhere, from its loose end inwards, and
+/// says how many there were. Nothing lies between the two sides of such an
+/// edge: a face it reaches into would only run along it and back.
+fn drop_loose_ends(neighbours: &mut [Vec<usize>]) -> usize {
+    let mut dropped = 0;
+    for first in 0..neighbours.len() {
+        let mut end = first;
+        while let [next] = neighbours[end][..] {
+            neighbours[end].clear();
+            neighbours[next].retain(|&other| other != end);
+            dropped += 1;
+            end = next;
+        }
+    }
+    dropped
 }
 
 struct TaggedGraph {
@@ -864,6 +882,23 @@ mod tests {
         let faces = bounded_faces(&segments, tol());
         assert_eq!(faces.len(), 1, "{faces:?}");
         assert!((signed_area(&faces[0]) - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_loose_end_inside_a_ring_is_no_part_of_its_outline() {
+        let mut segments = rectangle(10.0, 10.0);
+        // One across the top edge, and a branching one off the bottom edge.
+        segments.push(line([5.0, 6.0], [5.0, 15.0]));
+        segments.push(line([3.0, 0.0], [3.0, 2.0]));
+        segments.push(line([3.0, 2.0], [2.0, 3.0]));
+        segments.push(line([3.0, 2.0], [4.0, 3.0]));
+        let faces = bounded_faces(&segments, tol());
+        assert_eq!(faces.len(), 1, "{faces:?}");
+        assert!((signed_area(&faces[0]) - 100.0).abs() < 1e-9);
+        assert!(
+            faces[0].iter().all(|p| p[0] == 0.0 || p[0] == 10.0 || p[1] == 0.0 || p[1] == 10.0),
+            "{faces:?}"
+        );
     }
 
     #[test]

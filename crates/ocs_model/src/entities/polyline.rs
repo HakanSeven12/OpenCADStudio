@@ -1013,25 +1013,50 @@ impl PropertyEditable for Polyline2D {
     }
 }
 
+/// The height of a heavy polyline is one number for all its vertices, and
+/// moving the vertices leaves that number behind: give it to them before
+/// `change` and take it back from them afterwards.
+pub(crate) fn carrying_height(polyline: &mut Polyline2D, change: impl FnOnce(&mut Polyline2D)) {
+    height_to_vertices(polyline);
+    change(polyline);
+    height_from_vertices(polyline);
+}
+
+pub(crate) fn height_to_vertices(polyline: &mut Polyline2D) {
+    for vertex in &mut polyline.vertices {
+        vertex.location.z = polyline.elevation;
+    }
+}
+
+pub(crate) fn height_from_vertices(polyline: &mut Polyline2D) {
+    if let Some(vertex) = polyline.vertices.first() {
+        polyline.elevation = vertex.location.z;
+    }
+}
+
 impl Transformable for Polyline2D {
     fn apply_transform(&mut self, t: &EntityTransform) {
-        crate::entities::transform::apply_standard_entity_transform(
-            self,
-            t,
-            |entity, p1, p2| {
-                for v in &mut entity.vertices {
-                    crate::entities::transform::reflect_xy_point(
-                        &mut v.location.x,
-                        &mut v.location.y,
-                        p1,
-                        p2,
-                    );
-                    // Bulge encodes which side the arc bows to; a reflection
-                    // reverses it or every curved segment flips to the wrong side.
-                    v.bulge = -v.bulge;
-                }
-            },
-        );
+        let normal = self.normal;
+        carrying_height(self, |polyline| {
+            crate::entities::transform::apply_ocs_entity_transform(
+                polyline,
+                t,
+                normal,
+                |entity, p1, p2| {
+                    for v in &mut entity.vertices {
+                        crate::entities::transform::reflect_xy_point(
+                            &mut v.location.x,
+                            &mut v.location.y,
+                            p1,
+                            p2,
+                        );
+                        // Bulge encodes which side the arc bows to; a reflection
+                        // reverses it or every curved segment flips to the wrong side.
+                        v.bulge = -v.bulge;
+                    }
+                },
+            );
+        });
     }
 }
 
@@ -1922,5 +1947,52 @@ mod tests {
             panic!("a band of one width");
         };
         assert_eq!(widths, [0.0, 0.0, 0.0, 2.5, 0.0]);
+    }
+
+    /// All its vertices stand at one height, which goes along with every change.
+    #[test]
+    fn a_heavy_polyline_takes_its_height_along() {
+        use glam::DVec3;
+        let changed = |change: EntityTransform| {
+            let mut polyline = make_test_polyline2d(3, 0.0, 0.0);
+            polyline.elevation = 3.0;
+            polyline.apply_transform(&change);
+            polyline
+        };
+        let up = changed(EntityTransform::Translate(DVec3::new(1.0, 2.0, 5.0)));
+        assert_eq!((up.elevation, up.vertices[1].location.x), (8.0, 11.0));
+        let twice = changed(EntityTransform::Scale { center: DVec3::ZERO, factor: 2.0 });
+        assert_eq!(twice.elevation, 6.0);
+        let over = changed(EntityTransform::Rotate {
+            center: DVec3::new(0.0, 0.0, 10.0),
+            axis: DVec3::X,
+            angle_rad: std::f64::consts::PI,
+        });
+        // Upside down at height 17, which its own axis counts downwards.
+        assert!((over.normal.z + 1.0).abs() < 1e-9 && (over.elevation + 17.0).abs() < 1e-9, "{over:?}");
+    }
+
+    /// Facing down, the stored X runs the other way than the drawing's.
+    #[test]
+    fn a_heavy_polyline_facing_down_is_mirrored_where_it_is_seen() {
+        use glam::DVec3;
+        let mut polyline = make_test_polyline2d(2, 0.0, 0.0);
+        polyline.normal = Vector3::new(0.0, 0.0, -1.0);
+        polyline.elevation = -3.0;
+        polyline.apply_transform(&EntityTransform::Mirror {
+            p1: DVec3::new(5.0, 0.0, 0.0),
+            p2: DVec3::new(5.0, 1.0, 0.0),
+            working_normal: DVec3::Z,
+        });
+        // Drawn from x 0 to -10, so across x 5 it runs from 10 to 20.
+        let to_world = document::types::Matrix3::arbitrary_axis(polyline.normal);
+        let drawn: Vec<Vector3> = polyline
+            .vertices
+            .iter()
+            .map(|v| to_world * Vector3::new(v.location.x, v.location.y, polyline.elevation))
+            .collect();
+        for (at, x) in drawn.iter().zip([10.0, 20.0]) {
+            assert!((*at - Vector3::new(x, 0.0, 3.0)).length() < 1e-9, "{drawn:?}");
+        }
     }
 }

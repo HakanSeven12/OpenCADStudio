@@ -69,7 +69,17 @@ impl WipeoutCommand {
         }
     }
 
+    /// The plane of a wipeout that starts at `first`: parallel to the working
+    /// plane, at the height of that point.
+    fn plane_at(&self, first: DVec3) -> Plane {
+        let plane = self.plane.at_height_of(first);
+        Plane::from_axes(plane.origin.to_array(), plane.x.to_array(), plane.y.to_array())
+    }
+
     fn finish_draw(&self) -> CmdResult {
+        let Some(&first) = self.points.first() else {
+            return CmdResult::NeedPoint;
+        };
         let local: Vec<[f64; 2]> = self
             .points
             .iter()
@@ -78,12 +88,7 @@ impl WipeoutCommand {
                 [point.x, point.y]
             })
             .collect();
-        let plane = Plane::from_axes(
-            self.plane.origin.to_array(),
-            self.plane.x.to_array(),
-            self.plane.y.to_array(),
-        );
-        match make_poly_wipeout(&local, plane) {
+        match make_poly_wipeout(&local, self.plane_at(first)) {
             Some(entity) => CmdResult::Edit(DocumentEdit::CommitAndExit(entity)),
             None => CmdResult::NeedPoint,
         }
@@ -187,13 +192,9 @@ impl CadCommand for WipeoutCommand {
             }
             WipeoutMode::Rectangular => {
                 if let Some(first) = self.first {
+                    let plane = self.plane_at(first);
                     let first = self.plane.to_local(first);
                     let point = self.plane.to_local(point);
-                    let plane = Plane::from_axes(
-                        self.plane.origin.to_array(),
-                        self.plane.x.to_array(),
-                        self.plane.y.to_array(),
-                    );
                     make_rect_wipeout(first, point, plane)
                         .map_or(CmdResult::NeedPoint, |v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
                 } else {

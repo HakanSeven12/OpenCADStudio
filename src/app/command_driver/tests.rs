@@ -2143,6 +2143,9 @@ mod copy_and_viewport_commands;
 mod polar_array_height_tests;
 
 #[cfg(test)]
+mod drawn_height_tests;
+
+#[cfg(test)]
 mod array_zoom_extents_tests {
     use crate::app::OpenCADStudio;
     use crate::scene::assoc_array::AssocArraySpec;

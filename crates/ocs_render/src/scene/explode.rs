@@ -70,6 +70,32 @@ fn codec_pieces(entity: &EntityType) -> Vec<EntityType> {
         .collect()
 }
 
+/// A heavy polyline with the vertices it draws: the frame a spline-fit one
+/// keeps is not part of what it shows.
+fn without_spline_frame(entity: &EntityType) -> std::borrow::Cow<'_, EntityType> {
+    use std::borrow::Cow;
+    match entity {
+        EntityType::Polyline2D(p) => match crate::entities::polyline::drawn_vertices2d(p) {
+            Some(vertices) => {
+                Cow::Owned(EntityType::Polyline2D(Box::new(Polyline2D { vertices, ..(**p).clone() })))
+            }
+            None => Cow::Borrowed(entity),
+        },
+        EntityType::Polyline3D(p) => {
+            let vertices = crate::entities::polyline::drawn_vertices3d(p);
+            if vertices.len() == p.vertices.len() {
+                return Cow::Borrowed(entity);
+            }
+            let vertices = vertices.into_iter().cloned().collect();
+            Cow::Owned(EntityType::Polyline3D(Box::new(document::entities::Polyline3D {
+                vertices,
+                ..(**p).clone()
+            })))
+        }
+        _ => Cow::Borrowed(entity),
+    }
+}
+
 /// The pattern strokes of a level pattern hatch as LINEs (a dot as a POINT)
 /// on the hatch plane, exactly as the fill draws them; `None` for a solid or
 /// gradient fill, a tilted plane, or a boundary the fill cannot build.
@@ -159,7 +185,7 @@ fn explode_entity_in_context(
             explode_pattern_hatch(hatch).unwrap_or_else(|| codec_pieces(entity))
         }
         EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_) => {
-            codec_pieces(entity)
+            codec_pieces(&without_spline_frame(entity))
         }
         EntityType::Polyline(p) => explode_polyline(p),
         // A MINSERT expands to one copy of the block per cell; leave arrays
@@ -4350,14 +4376,18 @@ mod tests {
             let entities =
                 [EntityType::Polyline2D(Box::new(flat)), EntityType::Polyline3D(Box::new(spatial))];
             for (entity, expected) in entities.iter().zip(expected) {
-                let pieces = explode_polyline_segments(entity);
-                assert_eq!(pieces.len(), expected, "closed {closed}: {}", pieces.len());
-                for piece in &pieces {
-                    let EntityType::Line(line) = piece else {
-                        panic!("expected lines");
-                    };
-                    let length = (line.end - line.start).length();
-                    assert!(length > 1e-9 && length < 5.0, "closed {closed}: {length}");
+                // As TRIM takes it apart, and as EXPLODE does.
+                for pieces in
+                    [explode_polyline_segments(entity), explode_entity(entity, &Document::new())]
+                {
+                    assert_eq!(pieces.len(), expected, "closed {closed}: {}", pieces.len());
+                    for piece in &pieces {
+                        let EntityType::Line(line) = piece else {
+                            panic!("expected lines");
+                        };
+                        let length = (line.end - line.start).length();
+                        assert!(length > 1e-9 && length < 5.0, "closed {closed}: {length}");
+                    }
                 }
             }
         }

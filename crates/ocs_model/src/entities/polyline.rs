@@ -216,7 +216,7 @@ fn polyline2d_focused_vertex(pl: &Polyline2D) -> (usize, usize) {
 
 /// A moved frame vertex reshapes the spline it drives: a spline-fit
 /// polyline's samples are generated again from its frame.
-fn refit_spline_polyline2d(pl: &mut Polyline2D) {
+pub fn refit_spline_polyline2d(pl: &mut Polyline2D) {
     if pl.flags.bits() & 4 == 0 {
         return;
     }
@@ -226,6 +226,11 @@ fn refit_spline_polyline2d(pl: &mut Polyline2D) {
     };
     let segments = SPLINE_SEGMENTS.with(|c| c.get()).unsigned_abs().max(1);
     spline_fit_polyline2d(pl, degree, segments as usize);
+}
+
+/// Whether a spline fit generated `vertex`: its frame decides where it is.
+pub fn is_spline_sample2d(vertex: &document::entities::Vertex2D) -> bool {
+    vertex.flags.bits() & document::entities::VertexFlags::SPLINE_VERTEX.bits() != 0
 }
 
 /// The Fit/Smooth choice a 2D polyline shows.
@@ -922,6 +927,7 @@ impl PropertyEditable for Polyline2D {
                 } else {
                     self.flags.set_closed(false);
                 }
+                refit_spline_polyline2d(self);
             }
             "pl2_elevation" => {
                 if let Some(v) = parse_prop(value, PropKind::Length) {
@@ -1118,6 +1124,18 @@ pub fn drawn_vertices3d(pl: &Polyline3D) -> Vec<&document::entities::Vertex3DPol
         pl.vertices.iter().collect()
     } else {
         samples
+    }
+}
+
+/// Whether a spline fit generated `vertex`: its frame decides where it is.
+pub fn is_spline_sample3d(vertex: &document::entities::Vertex3DPolyline) -> bool {
+    vertex.flags & POLY3D_SPLINE_POINT != 0
+}
+
+/// Generates the samples of a spline-fit 3D polyline again from its frame.
+pub fn refit_spline_polyline3d(pl: &mut Polyline3D) {
+    if pl.smooth_type != document::entities::polyline3d::SmoothSurfaceType::None {
+        let _ = rebuild_polyline3d_fit(pl);
     }
 }
 
@@ -1561,9 +1579,7 @@ impl PropertyEditable for Polyline3D {
                 } else {
                     self.open();
                 }
-                if self.smooth_type != document::entities::polyline3d::SmoothSurfaceType::None {
-                    let _ = rebuild_polyline3d_fit(self);
-                }
+                refit_spline_polyline3d(self);
             }
             "pl3_smooth" => {
                 use document::entities::polyline3d::SmoothSurfaceType as SST;

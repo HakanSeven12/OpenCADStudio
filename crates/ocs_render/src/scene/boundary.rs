@@ -759,7 +759,11 @@ fn exact_boundary_edge(
                     source.reversed()
                 })
             } else {
-                source.trimmed(source.parameter_at(start), source.parameter_at(end))
+                source.trimmed_along(
+                    source.parameter_at(start),
+                    source.parameter_at(end),
+                    forward,
+                )
             };
             let Some(trimmed) = trimmed else {
                 return BoundaryEdge::Line(LineEdge {
@@ -2720,6 +2724,48 @@ mod boundary_xline_tests {
                 other => panic!("{vertices:?}: {other:?}"),
             });
             assert_eq!([lines, arcs], [1, 1], "{vertices:?}: {:?}", path.edges);
+        }
+    }
+
+    #[test]
+    fn a_line_cuts_a_closed_spline_into_its_two_sides() {
+        use document::types::Vector3;
+        let mut spline = document::entities::Spline::new();
+        spline.degree = 3;
+        spline.fit_points = [
+            [10.0, 0.0],
+            [7.0, 7.0],
+            [0.0, 8.0],
+            [-7.0, 6.0],
+            [-9.0, 0.0],
+            [-6.0, -7.0],
+            [0.0, -8.0],
+            [7.0, -6.0],
+        ]
+        .map(|[x, y]| Vector3::new(x, y, 0.0))
+        .to_vec();
+        spline.flags.closed = true;
+        spline.flags.periodic = true;
+        let mut scene = Scene::new();
+        scene.add_entity(EntityType::Spline(Box::new(spline)));
+        scene.add_entity(EntityType::Line(document::entities::Line::from_points(
+            Vector3::new(0.0, -20.0, 0.0),
+            Vector3::new(0.0, 20.0, 0.0),
+        )));
+        let sources = scene.boundary_sources_on_plane(WorkingPlane::default(), 1e-6);
+        let faces = boundary_faces_around(&sources, [5.0, 0.0], 0.0);
+        assert_eq!(faces.len(), 2);
+        let mut hatch = document::entities::Hatch::new();
+        for face in &faces {
+            // The spline starts at 10,0: only the right side holds its start.
+            hatch.paths =
+                exact_hatch_paths(std::slice::from_ref(face), &[true], &sources, 1e-6);
+            let [path] = hatch.paths.as_slice() else {
+                panic!("{:?}", hatch.paths);
+            };
+            assert_eq!(path.edges.len(), 2, "{:?}", path.edges);
+            let (area, drawn) = (hatch.area().unwrap(), signed_area(face));
+            assert!((area - drawn).abs() < 0.2, "{area}, drawn {drawn}");
         }
     }
 

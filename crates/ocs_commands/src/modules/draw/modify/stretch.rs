@@ -128,9 +128,9 @@ pub fn stretch_entity_with_predicate(
             }
         }
         document::EntityType::LwPolyline(p) => {
-            let Some(mut world) = crate::entities::curve::lwpolyline_world_xy(p) else {
-                return false;
-            };
+            // On a side plane the vertices stay in its coordinates, see `plane`.
+            let mut world =
+                crate::entities::curve::lwpolyline_world_xy(p).unwrap_or_else(|| p.clone());
             let elev = world.elevation;
             let before: Vec<[f64; 2]> = world
                 .vertices
@@ -1628,6 +1628,36 @@ mod shift_stretch_tests {
                     })),
             }) => assert_eq!(areas, expected_areas),
             _ => panic!("Shift selection must remove the objects it selects"),
+        }
+    }
+
+    /// A polyline drawn on a wall moves its corners within that wall.
+    #[test]
+    fn a_polyline_on_a_side_plane_stretches_in_that_plane() {
+        use document::entities::{LwPolyline, LwVertex};
+        use document::types::{Vector2, Vector3};
+
+        let mut polyline = LwPolyline::new();
+        // Its plane is the one at Y = -7, with X along X and Y along Z.
+        polyline.normal = Vector3::new(0.0, -1.0, 0.0);
+        polyline.elevation = 7.0;
+        polyline.is_closed = true;
+        polyline.vertices = [(0.0, 0.0), (30.0, 0.0), (30.0, 20.0), (0.0, 20.0)]
+            .iter()
+            .map(|&(x, y)| LwVertex::new(Vector2::new(x, y)))
+            .collect();
+        let mut entity = document::EntityType::LwPolyline(polyline);
+        let top = |point: DVec3| point.z > 10.0 && (point.y + 7.0).abs() < 1e-9;
+        let delta = DVec3::new(2.0, 0.0, 5.0);
+        assert!(stretch_entity_with_predicate(&mut entity, Handle::new(1), &top, &[], delta));
+        let document::EntityType::LwPolyline(polyline) = entity else {
+            panic!("still a polyline");
+        };
+        assert_eq!((polyline.normal.y, polyline.elevation), (-1.0, 7.0));
+        let expected = [(0.0, 0.0), (30.0, 0.0), (32.0, 25.0), (2.0, 25.0)];
+        for (vertex, (x, y)) in polyline.vertices.iter().zip(expected) {
+            let at = vertex.location;
+            assert!((at.x - x).abs() < 1e-9 && (at.y - y).abs() < 1e-9, "{at:?}");
         }
     }
 

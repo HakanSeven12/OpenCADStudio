@@ -181,6 +181,13 @@ pub fn stored_plane(entity: &document::EntityType) -> Option<(f64, f64, f64)> {
         EntityType::Insert(insert) => insert.normal,
         EntityType::Polyline2D(polyline) => polyline.normal,
         EntityType::Text(text) => text.normal,
+        // A level polyline is read in world coordinates, whichever way it
+        // faces.
+        EntityType::LwPolyline(polyline)
+            if crate::entities::curve::lwpolyline_world_xy(polyline).is_none() =>
+        {
+            polyline.normal
+        }
         _ => return None,
     };
     (normal != document::types::Vector3::UNIT_Z).then_some((normal.x, normal.y, normal.z))
@@ -209,7 +216,20 @@ fn stored_points(entity: &document::EntityType) -> Vec<StretchPoint> {
                         world: DVec3::new(vertex.location.x, vertex.location.y, world.elevation),
                     })
                     .collect(),
-                None => Vec::new(),
+                // On a side plane the vertices stay in its coordinates.
+                None => polyline
+                    .vertices
+                    .iter()
+                    .enumerate()
+                    .map(|(k, vertex)| StretchPoint {
+                        id: k as i32,
+                        world: DVec3::new(
+                            vertex.location.x,
+                            vertex.location.y,
+                            polyline.elevation,
+                        ),
+                    })
+                    .collect(),
             }
         }
         EntityType::Polyline2D(polyline) => polyline
@@ -410,6 +430,27 @@ mod tests {
             DVec3::new(min[0], min[1], 0.0),
             DVec3::new(max[0], max[1], 0.0),
         )
+    }
+
+    #[test]
+    fn a_polyline_on_a_side_plane_offers_its_vertices_where_they_show() {
+        use document::entities::{LwPolyline, LwVertex};
+        use document::types::Vector2;
+
+        let mut polyline = LwPolyline::new();
+        // Its plane is the one at Y = -7, with X along X and Y along Z.
+        polyline.normal = Vector3::new(0.0, -1.0, 0.0);
+        polyline.elevation = 7.0;
+        polyline.vertices = [(0.0, 0.0), (30.0, 0.0), (30.0, 20.0)]
+            .iter()
+            .map(|&(x, y)| LwVertex::new(Vector2::new(x, y)))
+            .collect();
+        let points = stretchable_points(&document::EntityType::LwPolyline(polyline));
+        let expected = [[0.0, -7.0, 0.0], [30.0, -7.0, 0.0], [30.0, -7.0, 20.0]];
+        assert_eq!(points.len(), 3);
+        for (point, expected) in points.iter().zip(expected) {
+            assert!(point.world.distance(DVec3::from_array(expected)) < 1e-9, "{point:?}");
+        }
     }
 
     fn line() -> document::EntityType {

@@ -361,6 +361,8 @@
 - **BLOCK**, **ARRAY**, **PASTEBLOCK** and **EXPLODE** keep a leader with its own text and a hatch with its own boundary; erasing the originals no longer takes objects out of the block (#6338). *([@insanedps](https://github.com/insanedps))*
 - **LIST** shows the height of polylines, texts and ellipses, and the normal and own angles of an object in a tilted plane (#6339). *([@insanedps](https://github.com/insanedps))*
 - **Fence**, **WPolygon** and **CPolygon** select in a UCS that stands on edge (#6340). *([@insanedps](https://github.com/insanedps))*
+- **ARRAYPOLAR** keeps the height of its objects, whatever height the centre point has (#6341). *([@insanedps](https://github.com/insanedps))*
+- **RECTANG**, **REVCLOUD** and **WIPEOUT** draw at the current **ELEVATION**, or at the height typed with the first point (#6342). *([@insanedps](https://github.com/insanedps))*
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

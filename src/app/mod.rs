@@ -305,6 +305,8 @@ mod view_spacing_tests;
 #[cfg(test)]
 mod ordinate_text_tests;
 #[cfg(test)]
+mod dimcontinue_angular_tests;
+#[cfg(test)]
 mod viewport_dimension_tests;
 mod visibility;
 

@@ -368,12 +368,15 @@
 - **EXTEND** works on elliptical arcs (#6345). *([@insanedps](https://github.com/insanedps))*
 - **JOIN** joins arcs of one ellipse, and its Close option completes one (#6347). *([@insanedps](https://github.com/insanedps))*
 - **LIST**, **MASSPROP** and the Properties palette measure an elliptical arc closed by its chord, as **AREA** does (#6346). *([@insanedps](https://github.com/insanedps))*
-- 3D object snap has a new mode, **Point cloud node**: a point pick takes a point of a point cloud, with its own height. Turn it on in **DSETTINGS**, on the **3D Object Snap** tab (#6350).
+- 3D object snap has a new mode, **Point cloud node**: a point pick takes a point of a point cloud, with its own height. Turn it on in **DSETTINGS**, on the **3D Object Snap** tab (#6350). Type class numbers under it, such as `2` for the ground, to find only those points. What a crop, a hidden scan or a section takes away is not found.
+- The 3D object snap modes and their switch (**F4**) are kept when you close the program (#6350).
 - **Options** lets you choose which kinds of matches the list under the command line shows (#6352).
 - The Ribbon page of the Customize window opens with its first tab picked (#6349).
 - **Endpoint** and **Midpoint** find the corners and side middles of a layout's sheet (#6353). *([@ohagmann](https://github.com/ohagmann))*
 - **OpenCAD LISP**: `entsel` takes the keywords of `initget`, text follows the cursor while a routine drags it, `SETVAR` runs on one line, and disabled dialog controls show as real controls (plugin API v116) (#6351). *([@yztink](https://github.com/yztink))*
 - On Android the status bar has an **ESC** button (#6354). *([@TanNguyen291](https://github.com/TanNguyen291))*
+- On Android two fingers hold the point of the drawing between them while you move and zoom, and zooming no longer starts from a slight tremble. *([@TanNguyen291](https://github.com/TanNguyen291))* (#6356)
+- A double-click on a text opens it with the whole text selected, so what you type replaces it (#6355).
 - Grading Group Properties replaces the characters a group name can't hold with underscores, and the scrollbar of the grading windows no longer covers the fields (#6348). *([@ramox81](https://github.com/ramox81))*
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)

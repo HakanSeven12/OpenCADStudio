@@ -1495,6 +1495,20 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                 crate::t!("UCS reset to World Coordinate System.").as_ref(),
             );
         }
+        "PREVIOUS" | "P" => match app.tabs[i].take_previous_ucs() {
+            Some(ucs) => {
+                let steps = app.tabs[i].previous_ucss.len();
+                app.tabs[i].active_ucs = ucs;
+                app.commit_active_ucs_change(i, "UCS");
+                // The one left behind is not a step back.
+                app.tabs[i].previous_ucss.truncate(steps);
+                app.command_line
+                    .push_output(crate::t!("Previous UCS restored.").as_ref());
+            }
+            None => app
+                .command_line
+                .push_error(crate::t!("UCS: there is no previous UCS.").as_ref()),
+        },
         "VIEW" | "V" => {
             let rotation = app.tabs[i].scene.active_camera_rotation();
             let origin = app.tabs[i]

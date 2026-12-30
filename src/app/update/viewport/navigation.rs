@@ -368,6 +368,7 @@ impl OpenCADStudio {
         let changed = !same_basis(self.tabs[i].active_ucs.as_ref(), persisted.as_ref());
         if changed {
             self.push_undo_snapshot(i, label);
+            self.tabs[i].remember_ucs(persisted);
             self.tabs[i].persist_active_ucs();
             self.tabs[i].dirty = true;
         }

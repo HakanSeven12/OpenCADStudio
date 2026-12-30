@@ -6268,9 +6268,12 @@ view =
     .cmd-not-yet-implemented = __ocs_fmt_0__:尚未执行。
     .viewport-s-in-layout = 布局“__ocs_fmt_1__”中的视口（__ocs_fmt_0__ 个）：
 
-    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  { common.specify }: { action.options } [{ properties.face }/{ common.object-title-case }/{ common.world }/{ ribbon-tab.view }/{ draw.value-3-point }/Z/X/Y/{ common.origin }/{ common.save }/{ common.delete }] ({ common.name-title-case }):
+    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  { common.specify }: { action.options } [{ properties.face }/{ common.object-title-case }/{ common.world }/{ ribbon-tab.view }/{ draw.value-3-point }/Z/X/Y/{ common.origin }/{ common.save }/{ common.delete }/{ common.previous }/ZAxis] ({ common.name-title-case }):
     .ucs-specify-new-origin = UCS  { common.specify }: { common.new-origin }:
     .ucs-specify-point-on-positive-x-axis = UCS  { common.specify }: X · { common.positive-direction } · { common.point }:
+    .ucs-specify-point-on-positive-z-axis = UCS  { common.specify }: Z · { common.positive-direction } · { common.point }:
+    .previous-ucs-restored = 已恢复上一个 UCS。
+    .ucs-no-previous = UCS：没有上一个 UCS。
     .ucs-specify-point-in-positive-xy-plane = UCS  { common.specify }: XY · { common.positive-direction } · { common.point }:
     .name-rects-viewport-s =   __ocs_fmt_0__  (__ocs_fmt_1__ viewport(s))
 

@@ -4,13 +4,13 @@ related: UCSICON, PLAN, RENAME, CREATESKETCH
 ribbon: View tab › Coordinates panel; Home tab (3D) › Coordinates panel
 ---
 ## Usage
-1. At `UCS specify new origin or [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete] or name:`, do one of these:
+1. At `UCS specify new origin or [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete/Previous/ZAxis] or name:`, do one of these:
    - Pick three points: the new origin, a point on the positive X axis, and a point in the positive XY plane. Press Enter after the first point to move only the origin, or after the second to set the origin and X axis.
    - Type an option.
    - Type the name of a saved UCS to make it current.
 2. Answer the prompt of the option you chose.
 
-Press Enter at the first prompt to list the current UCS and the saved ones.
+Press Enter at the first prompt to return to the world coordinate system.
 
 ## Options
 | Option | What it does |
@@ -24,6 +24,8 @@ Press Enter at the first prompt to list the current UCS and the saved ones.
 | **Origin** (`O`) | Moves the origin to the point you pick or type, keeping the axes. |
 | **Save** (`S`) | Saves the current UCS under the name you type. |
 | **Delete** (`D`) | Deletes the saved UCS with the name you type. |
+| **Previous** (`P`) | Goes back to the UCS before the current one, up to ten steps. Each layout and viewport has its own list, which is not saved with the drawing. |
+| **ZAxis** (`ZA`) | Sets the origin and a point on the positive Z axis. Press Enter at the second point to keep the direction of Z and move only the origin. |
 | **?** (`?`) | Lists the current UCS and the saved ones. |
 
 ## Notes

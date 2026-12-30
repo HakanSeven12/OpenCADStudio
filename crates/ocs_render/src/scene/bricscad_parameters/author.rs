@@ -65,7 +65,21 @@ pub enum Action {
     MoveDown,
 }
 
+/// What the palette does to a whole parameter or to one of its states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Manage<'a> {
+    Rename(&'a str),
+    /// A copy under the new name: of a state with what it shows, of a
+    /// parameter with its states and the objects it rules.
+    Clone(&'a str),
+    /// The objects stay; those no other parameter hides show again.
+    Delete,
+}
+
 const UNSUPPORTED: &str = "The visibility states here cannot be edited.";
+const PARAMETER_EXISTS: &str = "That visibility parameter exists already.";
+const LAST_STATE: &str = "A visibility parameter needs a state: delete the parameter instead.";
+const NAME_READ: &str = "Another variable of the drawing reads this parameter by its name.";
 const OLD_FORMAT: &str = "Visibility states need a drawing in DWG 2010 format or later.";
 const NO_PARAMETER: &str = "No visibility parameter of that name.";
 const NO_STATE: &str = "No visibility state of that name.";
@@ -152,6 +166,16 @@ impl Naming {
         description: "Steuerung der Sichtbarkeit von Objekten in ",
         object: "Objekt_",
     };
+
+    fn of_interface() -> Self {
+        let language = crate::i18n::loader()
+            .current_languages()
+            .into_iter()
+            .next()
+            .map(|language| language.to_string())
+            .unwrap_or_default();
+        Self::for_language(&language)
+    }
 
     /// The names for the interface language `tag` (`de-DE`, …).
     pub fn for_language(tag: &str) -> Self {
@@ -251,13 +275,7 @@ impl Scene {
         action: Action,
         objects: &[Handle],
     ) -> Result<()> {
-        let language = crate::i18n::loader()
-            .current_languages()
-            .into_iter()
-            .next()
-            .map(|language| language.to_string())
-            .unwrap_or_default();
-        let naming = Naming::for_language(&language);
+        let naming = Naming::of_interface();
         self.edit_bricscad_visibility_named(owner, parameter, state, action, objects, naming)
     }
 
@@ -366,6 +384,146 @@ impl Scene {
             // A new parameter that came to rule nothing is not made.
             return Err(NO_OBJECTS);
         }
+        let parameter_name = setup.parameters[p].name.clone();
+        let chosen = matches!(action, Action::Select | Action::NewState).then_some(parameter_name);
+        self.finish_visibility_edit(setup, &layers, chosen.as_deref())
+    }
+
+    /// Rename, clone or delete `parameter` of `owner`, or its `state`. On an
+    /// error the document may be part-way changed, as with
+    /// [`Self::edit_bricscad_visibility`].
+    pub fn manage_bricscad_visibility(
+        &mut self,
+        owner: Handle,
+        parameter: &str,
+        state: Option<&str>,
+        manage: Manage,
+    ) -> Result<()> {
+        if self.session.document.version < DxfVersion::AC1024 {
+            return Err(OLD_FORMAT);
+        }
+        self.sync_native_parametric_graph();
+        let document = &self.session.document;
+        let layers = original_layers(document, owner);
+        let mut setup = Setup::read(document, owner)?;
+        setup.learn_names(document, Naming::of_interface());
+        let p = setup
+            .parameters
+            .iter()
+            .position(|p| p.name.eq_ignore_ascii_case(parameter))
+            .ok_or(NO_PARAMETER)?;
+        let mut chosen = None;
+        if let Some(state) = state {
+            let parameter = &mut setup.parameters[p];
+            let position = |name: &str| {
+                parameter.states.iter().position(|s| s.eq_ignore_ascii_case(name))
+            };
+            let s = position(state).ok_or(NO_STATE)?;
+            if let Manage::Rename(name) | Manage::Clone(name) = manage {
+                if !valid_name(name) {
+                    return Err(BAD_NAME);
+                }
+                let free = position(name).is_none_or(|at| at == s && manage == Manage::Rename(name));
+                if !free {
+                    return Err(STATE_EXISTS);
+                }
+            }
+            match manage {
+                Manage::Rename(name) => parameter.states[s] = name.to_string(),
+                Manage::Clone(name) => parameter.clone_state(s, name),
+                Manage::Delete if parameter.states.len() == 1 => return Err(LAST_STATE),
+                Manage::Delete => {
+                    if parameter.current == s {
+                        chosen = Some(parameter.name.clone());
+                    }
+                    parameter.delete_state(s);
+                }
+            }
+        } else {
+            let old = setup.parameters[p].name.clone();
+            if let Manage::Rename(name) | Manage::Clone(name) = manage {
+                if !valid_name(name) {
+                    return Err(BAD_NAME);
+                }
+                let same = manage == Manage::Rename(name) && old.eq_ignore_ascii_case(name);
+                if !same && setup.parameters.iter().any(|p| p.name.eq_ignore_ascii_case(name)) {
+                    return Err(PARAMETER_EXISTS);
+                }
+                if !same && setup.variable_names(document).contains(&name.to_lowercase()) {
+                    return Err(NAME_TAKEN);
+                }
+            }
+            if !matches!(manage, Manage::Clone(_)) && setup.name_is_read(document, &old) {
+                return Err(NAME_READ);
+            }
+            match manage {
+                Manage::Rename(name) => {
+                    setup.parameters[p].name = name.to_string();
+                    setup.parameters[p].renamed = true;
+                }
+                Manage::Clone(name) => setup.clone_parameter(p, name),
+                Manage::Delete => setup.delete_parameter(p),
+            }
+        }
+        self.finish_visibility_edit(setup, &layers, chosen.as_deref())
+    }
+
+    /// Give the block definition `to` the visibility parameters `from` of
+    /// `source` has: a drawing inserted as a block keeps them, as in BricsCAD.
+    /// The members of both are the same objects in the same order. `false`
+    /// when `from` has none.
+    pub fn adopt_bricscad_visibility(
+        &mut self,
+        source: &Document,
+        from: Handle,
+        to: Handle,
+    ) -> Result<bool> {
+        if super::visibility_parameters(source, from).is_empty() {
+            return Ok(false);
+        }
+        if self.session.document.version < DxfVersion::AC1024 {
+            return Err(OLD_FORMAT);
+        }
+        let mut setup = Setup::read(source, from)?;
+        setup.learn_names(source, Naming::of_interface());
+        let old = crate::scene::block_authoring::members(source, from);
+        let new = crate::scene::block_authoring::members(&self.session.document, to);
+        if old.len() != new.len() {
+            return Err(UNSUPPORTED);
+        }
+        let members: FxHashMap<Handle, Handle> = old.into_iter().zip(new).collect();
+        setup.detach(to, &members);
+        let mut layers: FxHashMap<Handle, String> = FxHashMap::default();
+        for (member, layer) in original_layers(source, from) {
+            let Some(member) = members.get(&member) else {
+                continue;
+            };
+            // The layer of a hidden member is named by its suppression only.
+            let document = &mut self.session.document;
+            if document.layers.get(&layer).is_none() {
+                if let Some(mut record) = source.layers.get(&layer).cloned() {
+                    record.handle = document.allocate_handle();
+                    if document.line_types.get(&record.line_type).is_none() {
+                        record.line_type = "Continuous".into();
+                    }
+                    let _ = document.layers.add(record);
+                }
+            }
+            layers.insert(*member, layer);
+        }
+        self.finish_visibility_edit(setup, &layers, None)?;
+        Ok(true)
+    }
+
+    /// Write `setup` and show its states, with the members' `layers`. The key
+    /// of `chosen` is set as BricsCAD sets it when it shows a state.
+    fn finish_visibility_edit(
+        &mut self,
+        setup: Setup,
+        layers: &FxHashMap<Handle, String>,
+        chosen: Option<&str>,
+    ) -> Result<()> {
+        let owner = setup.owner;
         let states: BTreeMap<String, String> = setup
             .parameters
             .iter()
@@ -376,20 +534,18 @@ impl Scene {
                 )
             })
             .collect();
-        let parameter_name = setup.parameters[p].name.clone();
         setup.write(&mut self.session.document)?;
         let members = owner_members(&self.session.document, owner);
         apply_states(
             &mut self.session.document,
             owner,
             &members,
-            &layers,
+            layers,
             &states,
             &BTreeSet::new(),
             true,
         )?;
-        let chosen = matches!(action, Action::Select | Action::NewState).then_some(parameter_name);
-        number_keys(&mut self.session.document, owner, chosen.as_deref())?;
+        number_keys(&mut self.session.document, owner, chosen)?;
         self.load_named_parameters_from_document();
         self.load_parametric_constraints_from_document();
         Ok(())
@@ -561,6 +717,8 @@ struct Parameter {
     table: Option<Handle>,
     key_reactor: Option<Handle>,
     key_variable: Option<Handle>,
+    /// Its objects still hold another name.
+    renamed: bool,
 }
 
 impl Parameter {
@@ -574,7 +732,31 @@ impl Parameter {
             table: None,
             key_reactor: None,
             key_variable: None,
+            renamed: false,
         }
+    }
+
+    /// A state after `s` that shows what `s` shows.
+    fn clone_state(&mut self, s: usize, name: &str) {
+        self.states.insert(s + 1, name.to_string());
+        for column in &mut self.columns {
+            column.values.insert(s + 1, column.values[s]);
+        }
+        if self.current > s {
+            self.current += 1;
+        }
+    }
+
+    /// Without state `s`; when it was shown, the one that takes its place is.
+    fn delete_state(&mut self, s: usize) {
+        self.states.remove(s);
+        for column in &mut self.columns {
+            column.values.remove(s);
+        }
+        if self.current > s {
+            self.current -= 1;
+        }
+        self.current = self.current.min(self.states.len() - 1);
     }
 
     /// A new state, in which every group is hidden.
@@ -636,6 +818,8 @@ struct Setup {
     /// Columns, groups and dependencies that go, by their objects.
     erased_columns: Vec<Column>,
     erased_groups: Vec<Group>,
+    /// Deleted parameters.
+    erased_parameters: Vec<Parameter>,
     released: Vec<Handle>,
     suppress_prefix: Option<String>,
     description_prefix: Option<String>,
@@ -653,6 +837,7 @@ impl Setup {
             groups: Vec::new(),
             erased_columns: Vec::new(),
             erased_groups: Vec::new(),
+            erased_parameters: Vec::new(),
             released: Vec::new(),
             suppress_prefix: None,
             description_prefix: None,
@@ -768,6 +953,7 @@ impl Setup {
                         table: Some(table_handle),
                         key_reactor: Some(key_reactor),
                         key_variable: Some(key_variable),
+                        renamed: false,
                     });
                 }
                 Some("BdmSuppressFeature") => suppressions.push((feature, properties)),
@@ -1089,6 +1275,92 @@ impl Setup {
         }
     }
 
+    /// A parameter `name` with the states and objects of parameter `p`.
+    fn clone_parameter(&mut self, p: usize, name: &str) {
+        let mut parameter = Parameter::new(name);
+        parameter.states = self.parameters[p].states.clone();
+        parameter.current = self.parameters[p].current;
+        self.parameters.push(parameter);
+        let copy = self.parameters.len() - 1;
+        for g in 0..self.groups.len() {
+            let mut signature = self.signature(g);
+            if let Some(pattern) = signature.get(&p).cloned() {
+                signature.insert(copy, pattern);
+                self.reshape(g, &signature);
+            }
+        }
+    }
+
+    /// Without parameter `p`, which no longer rules its objects.
+    fn delete_parameter(&mut self, p: usize) {
+        let objects: Vec<Handle> = self
+            .groups
+            .iter()
+            .filter(|group| group.columns.iter().any(|(q, _)| *q == p))
+            .flat_map(|group| group.members.iter().map(|member| member.entity))
+            .collect();
+        self.act(p, 0, Action::Remove, &objects);
+        let mut parameter = self.parameters.remove(p);
+        self.erased_columns.append(&mut parameter.columns);
+        self.erased_parameters.push(parameter);
+        for (q, _) in self.groups.iter_mut().flat_map(|group| &mut group.columns) {
+            if *q > p {
+                *q -= 1;
+            }
+        }
+    }
+
+    /// Whether the expression of a variable in the owner's network names
+    /// `name`; the suppressions read columns only.
+    fn name_is_read(&self, document: &Document, name: &str) -> bool {
+        let Some(network) = owner_network(document, self.owner) else {
+            return false;
+        };
+        document.objects.values().any(|object| {
+            matches!(object, ObjectType::Associative(AssociativeObject {
+                data: AssociativeData::Variable(variable),
+                ..
+            }) if variable.action.owning_network == network
+                && variable
+                    .expression
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|word| word.eq_ignore_ascii_case(name)))
+        })
+    }
+
+    /// The same setup for `owner`, to be written there as new objects:
+    /// `members` gives its member for each of the old one.
+    fn detach(&mut self, owner: Handle, members: &FxHashMap<Handle, Handle>) {
+        self.owner = owner;
+        self.foreign.clear();
+        for parameter in &mut self.parameters {
+            parameter.feature = None;
+            parameter.table = None;
+            parameter.key_reactor = None;
+            parameter.key_variable = None;
+            for column in &mut parameter.columns {
+                column.reactor = None;
+                column.variable = None;
+            }
+        }
+        for group in &mut self.groups {
+            group.feature = None;
+            group.persid = None;
+            group.expression = None;
+            group.variable = None;
+            group.members.retain_mut(|member| {
+                member.dependency = None;
+                match members.get(&member.entity) {
+                    Some(own) => {
+                        member.entity = *own;
+                        true
+                    }
+                    None => false,
+                }
+            });
+        }
+    }
+
     /// Change group `g` to `signature` in place.
     fn reshape(&mut self, g: usize, signature: &Signature) {
         if signature.is_empty() {
@@ -1230,6 +1502,13 @@ impl Setup {
             erased_objects.extend(group.expression);
         }
 
+        for parameter in &self.erased_parameters {
+            erased_variables.extend(parameter.key_variable);
+            erased_objects.extend(parameter.key_reactor);
+            erased_objects.extend(parameter.table);
+            erased_objects.extend(parameter.feature);
+        }
+
         // Group names, for the columns' descriptions.
         let mut column_group: FxHashMap<String, String> = FxHashMap::default();
         for group in &self.groups {
@@ -1257,6 +1536,21 @@ impl Setup {
                 ),
             };
             parameter.key_variable = Some(key_variable);
+            if parameter.renamed {
+                if let Some(ObjectType::Associative(AssociativeObject {
+                    data: AssociativeData::Variable(variable),
+                    ..
+                })) = document.objects.get_mut(&key_variable)
+                {
+                    variable.name = parameter.name.clone();
+                }
+                if let Some(reactor) = parameter.key_reactor {
+                    let mut record = read_record(document, reactor).ok_or(UNSUPPORTED)?;
+                    let name = Value::Text(parameter.name.clone());
+                    record.body.properties_mut().set("VarName", name);
+                    store(document, &record);
+                }
+            }
             let feature = parameter
                 .feature
                 .unwrap_or_else(|| document.allocate_handle());
@@ -1353,6 +1647,9 @@ impl Setup {
                     let mut record = read_record(document, existing).ok_or(UNSUPPORTED)?;
                     let properties = record.body.properties_mut();
                     properties.set("Reactors", reactors);
+                    if parameter.renamed {
+                        properties.set("Name", Value::Text(parameter.name.clone()));
+                    }
                     properties.set(
                         "LastKeyValue",
                         Value::Text(parameter.states[current].clone()),

@@ -5,8 +5,8 @@
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::draw::modify::visibilitystates::{VisibilityStatesCommand, SEP};
-use crate::scene::bricscad_parameters::{self as bricscad, Action};
-use crate::ui::window::bricscad_visibility::{Model, VisMsg};
+use crate::scene::bricscad_parameters::{self as bricscad, Action, Manage};
+use crate::ui::window::bricscad_visibility::{Model, Naming, VisMsg};
 use document::Handle;
 use iced::Task;
 use std::rc::Rc;
@@ -58,6 +58,36 @@ impl OpenCADStudio {
         action: Action,
         objects: &[Handle],
     ) -> bool {
+        let done = self.edit_visibility_states(i, |scene, owner| {
+            scene.edit_bricscad_visibility(owner, parameter, state, action, objects)
+        });
+        if !done {
+            return false;
+        }
+        if action != Action::Select {
+            self.tabs[i].scene.session.deselect_all();
+        }
+        let document = &self.tabs[i].scene.session.document;
+        let owner = document.header.model_space_block_handle;
+        if let Some(shown) = bricscad::parameter_states(document, owner)
+            .into_iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(parameter))
+            .and_then(|_| bricscad::current_state(document, owner, parameter))
+        {
+            self.command_line
+                .push_output(crate::tf!("Current visibility state: {}", shown).as_ref());
+        }
+        self.refresh_properties();
+        true
+    }
+
+    /// One change of the visibility setup of model space of tab `i`, one undo
+    /// step; whether it was done.
+    fn edit_visibility_states(
+        &mut self,
+        i: usize,
+        edit: impl FnOnce(&mut crate::scene::Scene, Handle) -> Result<(), &'static str>,
+    ) -> bool {
         let Some(owner) = self.visibility_states_owner(i) else {
             return false;
         };
@@ -68,7 +98,7 @@ impl OpenCADStudio {
         scene.session.document = self.tabs[i].scene.session.document.clone();
         scene.load_named_parameters_from_document();
         scene.load_parametric_constraints_from_document();
-        match scene.edit_bricscad_visibility(owner, parameter, state, action, objects) {
+        match edit(&mut scene, owner) {
             Ok(()) => {
                 self.push_undo_snapshot(i, "VISIBILITYSTATES");
                 self.apply_action_document_and_bump(i, scene.session.document);
@@ -78,19 +108,6 @@ impl OpenCADStudio {
                     .load_parametric_constraints_from_document();
                 self.tabs[i].dirty = true;
                 self.finish_pending_history(i);
-                if action != Action::Select {
-                    self.tabs[i].scene.session.deselect_all();
-                }
-                let shown = bricscad::parameter_states(&self.tabs[i].scene.session.document, owner)
-                    .into_iter()
-                    .find(|(name, _)| name.eq_ignore_ascii_case(parameter))
-                    .and_then(|_| {
-                        bricscad::current_state(&self.tabs[i].scene.session.document, owner, parameter)
-                    });
-                if let Some(shown) = shown {
-                    self.command_line
-                        .push_output(crate::tf!("Current visibility state: {}", shown).as_ref());
-                }
                 self.refresh_properties();
                 true
             }
@@ -109,6 +126,19 @@ impl OpenCADStudio {
         } else {
             self.dock_unpeek(id);
         }
+        self.apply_named_selection_reveal();
+    }
+
+    /// The objects the Visibility States palette draws faded in the active tab.
+    pub(in crate::app) fn faded_visibility_members(&self) -> Vec<Handle> {
+        let panel = &self.palettes.bricscad_visibility;
+        let tab = &self.tabs[self.active_tab];
+        if !(panel.show && panel.show_hidden) || tab.is_start {
+            return Vec::new();
+        }
+        self.bricscad_visibility_model(tab)
+            .map(|model| model.hidden.clone())
+            .unwrap_or_default()
     }
 
     /// What the palette shows of `tab`: model space's parameters, read once
@@ -145,6 +175,7 @@ impl OpenCADStudio {
             }
             VisMsg::Open(parameter, state) => {
                 panel.page = Some((parameter, state));
+                panel.naming = None;
                 panel.new_state = None;
                 panel.new_parameter = None;
             }
@@ -215,7 +246,66 @@ impl OpenCADStudio {
                     self.palettes.bricscad_visibility.new_state = Some((parameter, name));
                 }
             }
+            VisMsg::Name(parameter, state, clone) => {
+                let name = state.clone().unwrap_or_else(|| parameter.clone());
+                let name = if clone { format!("{name}_2") } else { name };
+                panel.naming = Some(Naming {
+                    parameter,
+                    state,
+                    clone,
+                    name,
+                });
+                panel.new_parameter = None;
+                panel.new_state = None;
+            }
+            VisMsg::NameTyped(name) => {
+                if let Some(naming) = panel.naming.as_mut() {
+                    naming.name = name;
+                }
+            }
+            VisMsg::NameCommit => {
+                let Some(naming) = panel.naming.clone() else {
+                    return Task::none();
+                };
+                let name = naming.name.trim();
+                let manage = if naming.clone {
+                    Manage::Clone(name)
+                } else {
+                    Manage::Rename(name)
+                };
+                let done = self.edit_visibility_states(i, |scene, owner| {
+                    let state = naming.state.as_deref();
+                    scene.manage_bricscad_visibility(owner, &naming.parameter, state, manage)
+                });
+                // A refused name stays to be corrected.
+                if done {
+                    let panel = &mut self.palettes.bricscad_visibility;
+                    panel.naming = None;
+                    if naming.state.is_some() {
+                        panel.page = Some((naming.parameter.clone(), name.to_string()));
+                    }
+                }
+            }
+            VisMsg::Delete(parameter, state) => {
+                panel.naming = None;
+                let done = self.edit_visibility_states(i, |scene, owner| {
+                    scene.manage_bricscad_visibility(
+                        owner,
+                        &parameter,
+                        state.as_deref(),
+                        Manage::Delete,
+                    )
+                });
+                if done {
+                    self.palettes.bricscad_visibility.page = None;
+                }
+            }
+            VisMsg::ShowHidden(on) => {
+                panel.show_hidden = on;
+                self.apply_named_selection_reveal();
+            }
             VisMsg::Cancel => {
+                panel.naming = None;
                 panel.new_parameter = None;
                 panel.new_state = None;
             }

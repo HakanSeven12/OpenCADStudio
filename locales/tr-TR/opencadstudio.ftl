@@ -17212,6 +17212,16 @@ lisp-ribbon =
     .folder = Klasör
 
 authoring-palettes = Authoring Palettes
+    .rename-parameter = Parametreyi yeniden adlandır
+    .clone-parameter = Parametreyi kopyala
+    .delete-parameter = Parametreyi sil
+    .rename-state = Durumu yeniden adlandır
+    .clone-state = Durumu kopyala
+    .delete-state = Durumu sil
+    .show-hidden-objects-faded = Gizli nesneleri soluk göster
+    .visibility-parameter-exists = Bu görünürlük parametresi zaten var.
+    .visibility-last-state = Bir görünürlük parametresinin en az bir durumu olmalı: bunun yerine parametreyi silin.
+    .visibility-name-read = Çizimdeki başka bir değişken bu parametreyi adıyla okuyor.
     .enter-the-number-of-grips-0-1-2-or-4 = Enter the number of grips: 0, 1, 2 or 4.
     .add-a-parameter-before-configuring-grips = Add a parameter before configuring grips.
     .no-blocks-found = No blocks found.

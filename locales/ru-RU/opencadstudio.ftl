@@ -17305,6 +17305,16 @@ lisp-ribbon =
     .folder = Папка
 
 authoring-palettes = Authoring Palettes
+    .rename-parameter = Rename parameter
+    .clone-parameter = Clone parameter
+    .delete-parameter = Delete parameter
+    .rename-state = Rename state
+    .clone-state = Clone state
+    .delete-state = Delete state
+    .show-hidden-objects-faded = Show hidden objects faded
+    .visibility-parameter-exists = That visibility parameter exists already.
+    .visibility-last-state = A visibility parameter needs a state: delete the parameter instead.
+    .visibility-name-read = Another variable of the drawing reads this parameter by its name.
     .enter-the-number-of-grips-0-1-2-or-4 = Enter the number of grips: 0, 1, 2 or 4.
     .add-a-parameter-before-configuring-grips = Add a parameter before configuring grips.
     .no-blocks-found = No blocks found.

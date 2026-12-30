@@ -306,6 +306,111 @@ mod palette {
     }
 
     #[test]
+    fn the_palette_renames_clones_deletes_and_fades() {
+        let mut app = opened("authoring-select.dwg");
+        let i = app.active_tab;
+        let _ = app.dispatch_command("VISIBILITYSTATESPANELOPEN");
+        let names = |app: &OpenCADStudio| -> Vec<String> {
+            states(app).into_iter().map(|(name, ..)| name).collect()
+        };
+        send(&mut app, VisMsg::Name("P2".into(), None, true));
+        send(&mut app, VisMsg::NameCommit);
+        assert_eq!(names(&app), ["P1", "P2", "P2_2"]);
+        // A refused name stays in the field.
+        send(&mut app, VisMsg::Name("P2_2".into(), None, false));
+        send(&mut app, VisMsg::NameTyped("P1".into()));
+        send(&mut app, VisMsg::NameCommit);
+        assert!(app.palettes.bricscad_visibility.naming.is_some());
+        send(&mut app, VisMsg::NameTyped("Tuer".into()));
+        send(&mut app, VisMsg::NameCommit);
+        assert!(app.palettes.bricscad_visibility.naming.is_none());
+        assert_eq!(names(&app), ["P1", "P2", "Tuer"]);
+
+        send(&mut app, VisMsg::Name("P1".into(), Some("S1".into()), false));
+        send(&mut app, VisMsg::NameTyped("Wand".into()));
+        send(&mut app, VisMsg::NameCommit);
+        assert_eq!(states(&app)[0].1, ["Wand", "S2", "S3", "S4"]);
+
+        // L2 is hidden in S3: faded while the switch is on.
+        let hidden = Handle::from(LINES[1]);
+        assert!(!app.tabs[i].scene.session.is_revealed(hidden));
+        send(&mut app, VisMsg::ShowHidden(true));
+        assert!(app.tabs[i].scene.reveal_only(hidden));
+        send(&mut app, VisMsg::Select("P1".into(), "Wand".into()));
+        assert!(!app.tabs[i].scene.session.is_revealed(hidden));
+        send(&mut app, VisMsg::Select("P1".into(), "S3".into()));
+        let _ = app.dispatch_command("VISIBILITYSTATESPANELCLOSE");
+        assert!(!app.tabs[i].scene.session.is_revealed(hidden));
+
+        send(&mut app, VisMsg::Delete("Tuer".into(), None));
+        assert_eq!(names(&app), ["P1", "P2"]);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
+        assert_eq!(names(&app), ["P1", "P2", "Tuer"]);
+    }
+
+    /// The states each reference shows, by its handle.
+    fn shown(document: &document::Document, reference: Handle) -> Vec<(String, String)> {
+        crate::scene::bricscad_parameters::reference_parameters(document, reference)
+            .into_iter()
+            .map(|p| (p.name, p.states[p.current.unwrap()].clone()))
+            .collect()
+    }
+
+    /// #6318: the drawing inserted as a block keeps its parameters, every
+    /// reference its own states, also copied, saved and opened again.
+    #[test]
+    fn an_inserted_block_keeps_its_parameters_and_each_reference_its_states() {
+        let mut file = opened("authoring-select.dwg");
+        send(&mut file, VisMsg::Name("P2".into(), None, true));
+        send(&mut file, VisMsg::NameTyped("P3".into()));
+        send(&mut file, VisMsg::NameCommit);
+        let file = file.tabs[file.active_tab].scene.session.document.clone();
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        assert_eq!(app.import_document_block(file, "CABINET".into(), false).unwrap(), "CABINET");
+        let place = |app: &mut OpenCADStudio, x: f64| {
+            let at = document::types::Vector3::new(x, 0.0, 0.0);
+            let insert = document::entities::Insert::new("CABINET".to_string(), at);
+            app.tabs[i].scene.add_entity(document::EntityType::Insert(Box::new(insert)))
+        };
+        let (first, second) = (place(&mut app, 0.0), place(&mut app, 100.0));
+        let set = |app: &mut OpenCADStudio, insert, parameter: &str, state: &str| {
+            let done = app.tabs[i].scene.set_bricscad_visibility(insert, parameter, state);
+            assert_eq!(done, Ok(true), "{parameter} {state}");
+        };
+        set(&mut app, first, "P1", "S1");
+        set(&mut app, second, "P2", "Unsichtbar");
+        set(&mut app, second, "P3", "Sichtbar");
+        let copy = app.tabs[i].scene.copy_entities(
+            &[second],
+            &crate::entities::transform::EntityTransform::Translate(glam::DVec3::new(0.0, 50.0, 0.0)),
+        )[0];
+        set(&mut app, copy, "P1", "S2");
+
+        let pairs = |list: [&str; 3]| -> Vec<(String, String)> {
+            ["P1", "P2", "P3"].iter().zip(list).map(|(p, s)| (p.to_string(), s.to_string())).collect()
+        };
+        let expected = [
+            (first, pairs(["S1", "Unsichtbar", "Unsichtbar"])),
+            (second, pairs(["S3", "Unsichtbar", "Sichtbar"])),
+            (copy, pairs(["S2", "Unsichtbar", "Sichtbar"])),
+        ];
+        let scene = &mut app.tabs[i].scene;
+        scene.sync_native_parametric_graph();
+        let version = scene.session.document.version;
+        let saved = crate::io::save_to_bytes(&scene.session.document, "dwg", version).unwrap();
+        let again =
+            crate::io::load_bytes_finalized(std::path::Path::new("saved.dwg"), saved).unwrap();
+        for document in [&app.tabs[i].scene.session.document, &again] {
+            for (reference, states) in &expected {
+                assert_eq!(&shown(document, *reference), states);
+            }
+        }
+    }
+
+    #[test]
     fn outside_model_space_the_palette_shows_nothing_to_edit() {
         let mut app = opened("visibility-states.dwg");
         let i = app.active_tab;

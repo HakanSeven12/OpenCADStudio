@@ -18,6 +18,8 @@ Each visibility parameter is listed with the number of objects it rules and its 
 | ▲ / ▼ | Moves the state up or down. Properties lists the states of a block reference in this order. |
 | ▸ (or double-click) | Opens the state's page. |
 | **Add state** | Adds a state with every object of the parameter hidden, shows it and opens its page. |
+| Pencil, copy and bin beside **Add state** | Rename the parameter, make a copy of it with its states and objects, or delete it. The objects stay. |
+| Eye at the top | Draws the objects the shown states hide faded, so they can be seen and picked. They do not plot. |
 | **+** at the top | Adds a parameter: type its name and its first state, then select the objects it starts with. |
 
 ## A state's page
@@ -30,6 +32,7 @@ Every object the parameter rules is listed with its type, the layer it is on whe
 | A row | Selects the object in the drawing. |
 | Select objects button | Adds objects: they show in this state only. |
 | **Show** | Shows this state. |
+| Pencil, copy and bin | Rename the state, make a copy of it, or delete it. A parameter keeps at least one state. |
 | ◂ | Back to the parameters. |
 
 A warning sign marks an object that shows the same in every state of the parameter.
@@ -37,4 +40,5 @@ A warning sign marks an object that shows the same in every state of the paramet
 ## Notes
 - Each change is one undo step, and is stored the way BricsCAD stores it (see [`VISIBILITYSTATES`](VISIBILITYSTATES-Command), which does the same from the command line).
 - The palette works in model space only. In the Block Editor or a layout it says so.
-- States are not renamed or deleted here yet.
+- A block can have as many visibility parameters as you like. An object several of them rule shows only when all of them show it.
+- `INSERT` of such a drawing brings the parameters into the block. Every reference has its own states: select it and pick them in Properties, one list per parameter.

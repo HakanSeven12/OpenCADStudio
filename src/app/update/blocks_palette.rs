@@ -815,12 +815,14 @@ impl OpenCADStudio {
         };
         let document = &mut self.tabs[i].scene.session.document;
         let records = block_record_map(document, &deps.blocks);
-        for def in created {
+        for def in &created {
             import_block_def_graph(document, def, &records);
         }
         if let Some(def) = redefined {
             import_block_def_fields(document, def, &records);
         }
+        let named = created.iter().map(|def| (def.source, def.name.as_str()));
+        self.adopt_visibility_parameters(i, source, named);
         self.tabs[i].scene.populate_meshes_from_document();
         self.tabs[i].dirty = true;
         Ok(())

@@ -267,6 +267,7 @@
 - **Dynamic blocks:** moving a Point that carries a Flip line keeps the flipped attributes and objects in their place beside it. They moved to the wrong side (#5309).
 - **Dynamic blocks:** a reference edited for the first time keeps the draw order of its block at once. A line over a wipeout disappeared until `REGEN` (#5309).
 - **Inserting a drawing named after the block in it:** a `bed.dxf` that holds only a reference to its dynamic block `bed` brings that block in, with its visibility states and grips. It stopped with an error and nothing was inserted. A drawing with more in it than that comes in too, and its own block `bed` gets another name (#6308).
+- **Visibility States palette** (`VISIBILITYSTATESPANELOPEN`): parameters and states can be renamed, copied and deleted, and the eye at the top draws the hidden objects faded. `INSERT` keeps the visibility parameters of such a drawing: each reference has a list per parameter in Properties, as many as the block has (#6318).
 - **Authoring Palettes:** the reasons why a parameter or an action is not available can be translated, and a constraint's tip says what it does instead of repeating its command (#6309).
 - **Grip dimensions:** the change of an angle shows at its arc, not beside the crosshairs where the change of the length is (#6127).
 - **Object snap:** a click in open space beside an object goes where the cursor is. Only an object within 10 pixels of the cursor offers a point further away than the aperture (#6124).

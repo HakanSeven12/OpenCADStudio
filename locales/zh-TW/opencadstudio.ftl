@@ -17285,6 +17285,16 @@ lisp-ribbon =
     .folder = 資料夾
 
 authoring-palettes = 建立選項板
+    .rename-parameter = 重新命名參數
+    .clone-parameter = 複製參數
+    .delete-parameter = 刪除參數
+    .rename-state = 重新命名狀態
+    .clone-state = 複製狀態
+    .delete-state = 刪除狀態
+    .show-hidden-objects-faded = 以淡化方式顯示隱藏的物件
+    .visibility-parameter-exists = 該可見性參數已存在。
+    .visibility-last-state = 可見性參數至少需要一個狀態：請改為刪除參數。
+    .visibility-name-read = 圖面中的另一個變數以名稱讀取此參數。
     .enter-the-number-of-grips-0-1-2-or-4 = Enter the number of grips: 0, 1, 2 or 4.
     .add-a-parameter-before-configuring-grips = Add a parameter before configuring grips.
     .no-blocks-found = No blocks found.

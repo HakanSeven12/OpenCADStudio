@@ -30,6 +30,9 @@ const SHOWN_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/eye.svg
 const HIDDEN_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/eye_off.svg");
 const REMOVE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/close.svg");
 const PICK_ICON: &[u8] = include_bytes!("../../../../../assets/icons/blocks/select_objects.svg");
+const RENAME_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/pencil.svg");
+const CLONE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/clipboard_copy.svg");
+const DELETE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/trash.svg");
 const WARNING_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/warning_triangle.svg");
 
 /// The palette's own state; the parameters come from the drawing.
@@ -42,10 +45,24 @@ pub struct VisibilityPanel {
     pub new_parameter: Option<(String, String)>,
     /// A state being added: the parameter and the name typed.
     pub new_state: Option<(String, String)>,
+    /// A parameter or state being renamed or cloned.
+    pub naming: Option<Naming>,
+    /// Objects the shown states hide are drawn faded.
+    pub show_hidden: bool,
     /// Folded parameters (names in upper case).
     pub folded: Vec<String>,
     /// What the drawing holds, read at (document id, edit revision, language).
     pub cache: RefCell<Option<((u64, u64, u64), Rc<Model>)>>,
+}
+
+/// The new name typed for a parameter, or for one of its states.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Naming {
+    pub parameter: String,
+    pub state: Option<String>,
+    /// For a copy, not for the thing itself.
+    pub clone: bool,
+    pub name: String,
 }
 
 /// A drawing's visibility parameters as the palette shows them.
@@ -55,6 +72,8 @@ pub struct Model {
     pub parameters: Option<Vec<ParameterView>>,
     /// Each ruled object's line: type, layer when shown, handle.
     pub labels: FxHashMap<Handle, String>,
+    /// The objects the shown states hide.
+    pub hidden: Vec<Handle>,
 }
 
 #[derive(Debug, Clone)]
@@ -75,6 +94,15 @@ pub enum VisMsg {
     NewState(String),
     NewStateName(String),
     NewStateCommit,
+    /// Ask for a new name for the parameter, or for its state; `true` for a
+    /// copy of it.
+    Name(String, Option<String>, bool),
+    NameTyped(String),
+    NameCommit,
+    /// Delete the parameter, or its state.
+    Delete(String, Option<String>),
+    /// Draw the hidden objects faded, or not.
+    ShowHidden(bool),
     Cancel,
     /// Show or hide an object in the open state.
     Show(Handle, bool),
@@ -112,7 +140,87 @@ pub fn read(document: &document::Document) -> Model {
             });
         }
     }
-    Model { parameters, labels }
+    let hidden = parameters
+        .iter()
+        .flatten()
+        .flat_map(|parameter| {
+            parameter
+                .objects
+                .iter()
+                .filter(|(_, pattern)| !pattern.get(parameter.current).copied().unwrap_or(true))
+                .map(|(entity, _)| *entity)
+        })
+        .collect();
+    Model {
+        parameters,
+        labels,
+        hidden,
+    }
+}
+
+/// Rename, clone and delete, for a parameter or for a state of it.
+fn manage_buttons<'a>(parameter: &str, state: Option<&str>, can_delete: bool) -> Element<'a, Message> {
+    let target = || (parameter.to_string(), state.map(str::to_string));
+    let tips = match state {
+        None => [
+            crate::t!("Rename parameter"),
+            crate::t!("Clone parameter"),
+            crate::t!("Delete parameter"),
+        ],
+        Some(_) => [
+            crate::t!("Rename state"),
+            crate::t!("Clone state"),
+            crate::t!("Delete state"),
+        ],
+    };
+    let name = |clone: bool| {
+        let (parameter, state) = target();
+        Some(VisMsg::Name(parameter, state, clone))
+    };
+    let delete = can_delete.then(|| {
+        let (parameter, state) = target();
+        VisMsg::Delete(parameter, state)
+    });
+    let messages = [name(false), name(true), delete];
+    let buttons = [RENAME_ICON, CLONE_ICON, DELETE_ICON].into_iter().zip(tips).zip(messages);
+    row(buttons.map(|((bytes, tip), message)| {
+        kit::tooltip(
+            kit::toggle_cell(icon(bytes), message.map(msg)),
+            tip.into_owned(),
+            kit::TipPosition::Bottom,
+        )
+    }))
+    .align_y(iced::Center)
+    .into()
+}
+
+/// The field for the new name of what `naming` says.
+fn naming_row<'a>(naming: &Naming) -> Element<'a, Message> {
+    let filled = !naming.name.trim().is_empty();
+    container(
+        row![
+            name_field(
+                crate::t!("New name").into_owned(),
+                &naming.name,
+                VisMsg::NameTyped,
+                Some(VisMsg::NameCommit),
+            ),
+            kit::text_button(
+                crate::t!("Cancel").into_owned(),
+                Some(msg(VisMsg::Cancel)),
+                false,
+            ),
+            kit::text_button(
+                crate::t!("OK").into_owned(),
+                filled.then(|| msg(VisMsg::NameCommit)),
+                true,
+            ),
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center),
+    )
+    .padding(Padding::ZERO.left(km::GRID_INSET_L).right(km::GRID_INSET_R))
+    .into()
 }
 
 /// `None` outside model space.
@@ -139,6 +247,7 @@ pub fn view<'a>(
         Some(Model {
             parameters: Some(parameters),
             labels,
+            ..
         }) => {
             let page = panel.page.as_ref().and_then(|(parameter, state)| {
                 let p = parameters
@@ -151,7 +260,7 @@ pub fn view<'a>(
                 Some((p, s))
             });
             match page {
-                Some((parameter, s)) => state_page(parameter, s, labels),
+                Some((parameter, s)) => state_page(panel, parameter, s, labels),
                 None => overview(panel, parameters),
             }
         }
@@ -186,6 +295,12 @@ fn overview<'a>(panel: &'a VisibilityPanel, parameters: &[ParameterView]) -> Ele
                 panel.new_parameter.is_some(),
             ),
             Space::new().width(Fill),
+            kit::tool_button(
+                icon(if panel.show_hidden { SHOWN_ICON } else { HIDDEN_ICON }),
+                crate::t!("Show hidden objects faded").into_owned(),
+                Some(msg(VisMsg::ShowHidden(!panel.show_hidden))),
+                panel.show_hidden,
+            ),
         ]
         .spacing(km::TOOL_GAP)
         .align_y(iced::Center),
@@ -249,6 +364,11 @@ fn overview<'a>(panel: &'a VisibilityPanel, parameters: &[ParameterView]) -> Ele
         ));
         if folded {
             continue;
+        }
+        if let Some(naming) = panel.naming.as_ref().filter(|naming| {
+            naming.state.is_none() && naming.parameter.eq_ignore_ascii_case(&parameter.name)
+        }) {
+            list = list.push(naming_row(naming));
         }
         for (s, state) in parameter.states.iter().enumerate() {
             let current = s == parameter.current;
@@ -331,6 +451,7 @@ fn overview<'a>(panel: &'a VisibilityPanel, parameters: &[ParameterView]) -> Ele
                     kit::tree_row(crate::t!("Add state").into_owned())
                         .icon(icon(ADD_ICON))
                         .muted(true)
+                        .trailing(manage_buttons(&parameter.name, None, true))
                         .on_press(msg(VisMsg::NewState(parameter.name.clone())))
                         .view(),
                 );
@@ -341,6 +462,7 @@ fn overview<'a>(panel: &'a VisibilityPanel, parameters: &[ParameterView]) -> Ele
 }
 
 fn state_page<'a>(
+    panel: &VisibilityPanel,
     parameter: &ParameterView,
     s: usize,
     labels: &FxHashMap<Handle, String>,
@@ -360,6 +482,7 @@ fn state_page<'a>(
                 false
             ))
             .width(Fill),
+            manage_buttons(&parameter.name, Some(state), parameter.states.len() > 1),
             kit::text_button(
                 crate::t!("Show").into_owned(),
                 (!current).then(|| msg(VisMsg::Select(parameter.name.clone(), state.clone()))),
@@ -376,6 +499,12 @@ fn state_page<'a>(
         .align_y(iced::Center),
     );
     let mut list = column![];
+    if let Some(naming) = panel.naming.as_ref().filter(|naming| {
+        naming.parameter.eq_ignore_ascii_case(&parameter.name)
+            && naming.state.as_ref().is_some_and(|named| named.eq_ignore_ascii_case(state))
+    }) {
+        list = list.push(naming_row(naming));
+    }
     if parameter.objects.is_empty() {
         list = list.push(kit::empty_state(crate::t!(
             "The parameter rules no objects yet. Add objects to this state."

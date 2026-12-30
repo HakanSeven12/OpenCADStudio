@@ -165,6 +165,40 @@ impl Scene {
         Ok(true)
     }
 
+    /// The block definitions `blocks`, brought in from `source` as pairs of the
+    /// record there and the record here, keep their visibility parameters: see
+    /// [`Self::adopt_bricscad_visibility`]. An anonymous copy among them names
+    /// its block again.
+    pub fn adopt_bricscad_blocks(
+        &mut self,
+        source: &Document,
+        blocks: &[(Handle, Handle)],
+    ) -> Result<()> {
+        let mut adopted = Vec::new();
+        for &(from, to) in blocks {
+            if self.adopt_bricscad_visibility(source, from, to)? {
+                adopted.push((from, to));
+            }
+        }
+        for &(from, copy) in &adopted {
+            let Some(original) = original_block(source, from) else {
+                continue;
+            };
+            let Some(&(_, master)) = adopted.iter().find(|(from, _)| *from == original) else {
+                continue;
+            };
+            let document = &mut self.session.document;
+            let [ours, theirs] = [master, copy]
+                .map(|block| crate::scene::block_authoring::members(document, block));
+            if ours.len() == theirs.len() {
+                let tag = block_tag(document, master)
+                    .unwrap_or_else(|| give_block_tag(document, master));
+                link_copy(document, copy, master, tag, &ours, &theirs)?;
+            }
+        }
+        Ok(())
+    }
+
     /// A new anonymous copy of the BricsCAD parametric block `master` showing
     /// `states`, with the parameters in `listed` set on it: the members and
     /// every object under the block's extension dictionary cloned under new
@@ -322,42 +356,7 @@ impl Scene {
             }
         }
 
-        // The copy names the block it was made from, member by member.
-        let manager = database_entry(document, copy, "PERSIDMANAGER").ok_or(UNSUPPORTED)?;
-        let mut record = read_record(document, manager).ok_or(UNSUPPORTED)?;
-        let properties = record.body.properties_mut();
-        properties
-            .0
-            .retain(|(name, _)| !name.starts_with("original."));
-        properties.0.push((
-            "original.block".into(),
-            Value::Object {
-                kind: 1,
-                target: Ref::new(master, 5),
-            },
-        ));
-        properties.0.push((
-            "original.map".into(),
-            Value::Map {
-                key: 7,
-                value: 8,
-                entries: master_members
-                    .iter()
-                    .zip(&copy_members)
-                    .map(|(original, member)| {
-                        (
-                            Value::Raw(handle_bytes(*original)),
-                            Value::Object {
-                                kind: 0,
-                                target: Ref::new(*member, 4),
-                            },
-                        )
-                    })
-                    .collect(),
-            },
-        ));
-        properties.0.push(("original.tag".into(), Value::Text(tag)));
-        store(document, &record);
+        link_copy(document, copy, master, tag, &master_members, &copy_members)?;
 
         let layers: FxHashMap<Handle, String> = copy_members.iter().copied().zip(layers).collect();
         apply_states(
@@ -371,6 +370,53 @@ impl Scene {
         )?;
         Ok(copy)
     }
+}
+
+/// The copy names the block it was made from, member by member.
+fn link_copy(
+    document: &mut Document,
+    copy: Handle,
+    master: Handle,
+    tag: String,
+    master_members: &[Handle],
+    copy_members: &[Handle],
+) -> Result<()> {
+    let manager = database_entry(document, copy, "PERSIDMANAGER").ok_or(UNSUPPORTED)?;
+    let mut record = read_record(document, manager).ok_or(UNSUPPORTED)?;
+    let properties = record.body.properties_mut();
+    properties
+        .0
+        .retain(|(name, _)| !name.starts_with("original."));
+    properties.0.push((
+        "original.block".into(),
+        Value::Object {
+            kind: 1,
+            target: Ref::new(master, 5),
+        },
+    ));
+    properties.0.push((
+        "original.map".into(),
+        Value::Map {
+            key: 7,
+            value: 8,
+            entries: master_members
+                .iter()
+                .zip(copy_members)
+                .map(|(original, member)| {
+                    (
+                        Value::Raw(handle_bytes(*original)),
+                        Value::Object {
+                            kind: 0,
+                            target: Ref::new(*member, 4),
+                        },
+                    )
+                })
+                .collect(),
+        },
+    ));
+    properties.0.push(("original.tag".into(), Value::Text(tag)));
+    store(document, &record);
+    Ok(())
 }
 
 /// Every object owned, directly or further down, by `root`, root first.

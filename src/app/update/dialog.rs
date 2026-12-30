@@ -485,6 +485,24 @@ impl OpenCADStudio {
         self.import_document_block(doc, stem, false)
     }
 
+    /// The definitions just brought in from `source`, as the record there and
+    /// the name here, keep the visibility parameters BricsCAD gave them.
+    pub(super) fn adopt_visibility_parameters<'a>(
+        &mut self,
+        i: usize,
+        source: &document::Document,
+        blocks: impl Iterator<Item = (Handle, &'a str)>,
+    ) {
+        let scene = &mut self.tabs[i].scene;
+        let records = &scene.session.document.block_records;
+        let blocks: Vec<_> = blocks
+            .filter_map(|(from, name)| Some((from, records.get(name)?.handle)))
+            .collect();
+        if let Err(error) = scene.adopt_bricscad_blocks(source, &blocks) {
+            self.command_line.push_error(crate::t!(error).as_ref());
+        }
+    }
+
     pub(in crate::app) fn import_document_block(
         &mut self,
         doc: document::Document,
@@ -716,6 +734,10 @@ impl OpenCADStudio {
             for def in defs.iter().chain(file_def.iter()) {
                 import_block_def_graph(document, def, &records);
             }
+        }
+        if !redefine {
+            let named = defs.iter().map(|def| (def.source, def.name.as_str()));
+            self.adopt_visibility_parameters(i, &doc, named.chain([(model_br, name.as_str())]));
         }
         // The model-space entities' own graphs come along on fresh handles:
         // a dynamic reference keeps the link to its definition, an

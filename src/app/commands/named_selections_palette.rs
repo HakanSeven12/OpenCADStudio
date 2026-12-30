@@ -62,12 +62,13 @@ impl OpenCADStudio {
         // After a tab switch the pick is for the last tab until the rows are
         // built again.
         let same_tab = palette.key().is_none_or(|key| key.tab == self.tabs[i].id);
-        let desired = match &palette.picked {
+        let mut desired = match &palette.picked {
             Some(name) if palette.show && palette.show_hidden && same_tab => {
                 self.tabs[i].scene.named_selection_members_here(name)
             }
             _ => Vec::new(),
         };
+        desired.extend(self.faded_visibility_members());
         for (j, tab) in self.tabs.iter_mut().enumerate() {
             if j == i {
                 tab.scene.set_revealed(&desired);

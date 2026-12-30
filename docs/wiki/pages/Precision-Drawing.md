@@ -97,6 +97,8 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 **Single-pick overrides.** At any point prompt, type the three letters of a snap (`MID`, `CEN` and so on) to use that snap for the next pick only, whatever the running snaps are. `NON` turns snapping off for one pick. The right-click menu has the same choices under **Snap Overrides**, together with **From** and **Mid Between 2 Points**.
 
+**A first point that slides.** With **Perpendicular** on and **Nearest** off, a `LINE` started on an object stays perpendicular to it: the first point moves along the object until you pick the second one. **Tangent** does the same on circles and arcs. To keep the point where you click, turn **Nearest** on or that snap off, or type `NEA` before the pick.
+
 **Point filters and helpers.** `FROM` takes a base point and then an offset from it. `M2P` (or `MTP`) snaps to the midpoint between two points you pick.
 
 ### 3D object snaps

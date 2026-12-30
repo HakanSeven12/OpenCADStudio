@@ -40,15 +40,23 @@ pub(super) fn ucs_from_normal(origin: glam::DVec3, normal: glam::DVec3) -> Optio
     Some(ucs)
 }
 
-/// Build a UCS with `origin` and axes rotated by `angle_z_rad` around the Z axis.
-pub(super) fn ucs_rotated_z(origin: glam::DVec3, angle_z: f32) -> Ucs {
-    let cos = angle_z.cos() as f64;
-    let sin = angle_z.sin() as f64;
-    let mut ucs = Ucs::new("*ACTIVE*");
-    ucs.origin = document::types::Vector3::new(origin.x, origin.y, origin.z);
-    ucs.x_axis = document::types::Vector3::new(cos, sin, 0.0);
-    ucs.y_axis = document::types::Vector3::new(-sin, cos, 0.0);
-    ucs
+/// Turn a UCS by `angle` radians around its own X, Y or Z axis.
+pub(super) fn turn_ucs(ucs: &mut Ucs, around: &str, angle: f64) {
+    let vector = |v: document::types::Vector3| glam::DVec3::new(v.x, v.y, v.z);
+    let (x, y) = (vector(ucs.x_axis), vector(ucs.y_axis));
+    let around = match around {
+        "X" => x,
+        "Y" => y,
+        _ => ucs_z_axis(ucs),
+    };
+    let turn = glam::DQuat::from_axis_angle(around.normalize_or(glam::DVec3::Z), angle);
+    // A quarter turn leaves no 1e-17 beside the axis it lands on.
+    let axis = |v: glam::DVec3| {
+        let [x, y, z] = (turn * v).to_array().map(|c| if c.abs() < 1.0e-15 { 0.0 } else { c });
+        document::types::Vector3::new(x, y, z)
+    };
+    ucs.x_axis = axis(x);
+    ucs.y_axis = axis(y);
 }
 
 // ── Drawing constraint helpers ─────────────────────────────────────────────

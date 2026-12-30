@@ -1366,7 +1366,7 @@ fn keep_ucs_in_open_step(app: &mut OpenCADStudio, i: usize) -> bool {
 
 fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    use super::super::helpers::{ucs_rotated_z, ucs_to_wcs, ucs_z_axis};
+    use super::super::helpers::{turn_ucs, ucs_to_wcs};
     use document::tables::Ucs;
     use document::types::Vector3;
     let parts: Vec<&str> = cmd.splitn(4, ' ').collect();
@@ -1732,105 +1732,29 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                     .push_error(crate::t!("Usage: UCS ORIGIN x,y,z").as_ref());
             }
         }
-        // UCS Z angle  — rotate active UCS around its Z axis by degrees
-        "Z" => {
-            let deg: Option<f32> = parts.get(2).and_then(|s| s.trim().parse().ok());
+        // UCS X / Y / Z angle — turn the active UCS around its own axis by
+        // degrees.
+        "X" | "Y" | "Z" => {
+            let deg: Option<f64> = parts.get(2).and_then(|s| s.trim().parse().ok());
             if let Some(angle_deg) = deg {
-                let rad = angle_deg.to_radians();
-                let current = app.tabs[i].active_ucs.as_ref();
-                let origin = current
-                    .map(|u| glam::DVec3::new(u.origin.x, u.origin.y, u.origin.z))
-                    .unwrap_or(glam::DVec3::ZERO);
-                let mut new_ucs = ucs_rotated_z(origin, rad);
-                // If already had axes, compose rotation on top
-                if let Some(ref ucs) = app.tabs[i].active_ucs {
-                    let old_x = glam::Vec3::new(
-                        ucs.x_axis.x as f32,
-                        ucs.x_axis.y as f32,
-                        ucs.x_axis.z as f32,
-                    );
-                    let old_y = glam::Vec3::new(
-                        ucs.y_axis.x as f32,
-                        ucs.y_axis.y as f32,
-                        ucs.y_axis.z as f32,
-                    );
-                    let z_ax = ucs_z_axis(ucs).as_vec3();
-                    let rot = glam::Quat::from_axis_angle(z_ax, rad);
-                    let nx = rot * old_x;
-                    let ny = rot * old_y;
-                    new_ucs.x_axis =
-                        Vector3::new(nx.x as f64, nx.y as f64, nx.z as f64);
-                    new_ucs.y_axis =
-                        Vector3::new(ny.x as f64, ny.y as f64, ny.z as f64);
-                }
-                app.tabs[i].active_ucs = Some(new_ucs);
-                active_changed = true;
-                app.command_line.push_output(
-                    crate::tf!("UCS rotated {:.2}° around Z.", angle_deg).as_ref(),
-                );
-            } else {
-                app.command_line
-                    .push_error(crate::t!("Usage: UCS Z <angle_degrees>").as_ref());
-            }
-        }
-        // UCS X angle  — rotate around current UCS X axis
-        "X" => {
-            let deg: Option<f32> = parts.get(2).and_then(|s| s.trim().parse().ok());
-            if let Some(angle_deg) = deg {
-                let rad = angle_deg.to_radians();
                 let ucs = app.tabs[i]
                     .active_ucs
                     .get_or_insert_with(|| Ucs::new("*ACTIVE*"));
-                let x_ax = glam::Vec3::new(
-                    ucs.x_axis.x as f32,
-                    ucs.x_axis.y as f32,
-                    ucs.x_axis.z as f32,
-                );
-                let old_y = glam::Vec3::new(
-                    ucs.y_axis.x as f32,
-                    ucs.y_axis.y as f32,
-                    ucs.y_axis.z as f32,
-                );
-                let rot = glam::Quat::from_axis_angle(x_ax, rad);
-                let ny = rot * old_y;
-                ucs.y_axis = Vector3::new(ny.x as f64, ny.y as f64, ny.z as f64);
+                turn_ucs(ucs, &sub, angle_deg.to_radians());
                 active_changed = true;
-                app.command_line.push_output(
-                    crate::tf!("UCS rotated {:.2}° around X.", angle_deg).as_ref(),
-                );
+                let done = match sub.as_str() {
+                    "X" => crate::tf!("UCS rotated {:.2}° around X.", angle_deg),
+                    "Y" => crate::tf!("UCS rotated {:.2}° around Y.", angle_deg),
+                    _ => crate::tf!("UCS rotated {:.2}° around Z.", angle_deg),
+                };
+                app.command_line.push_output(done.as_ref());
             } else {
-                app.command_line
-                    .push_error(crate::t!("Usage: UCS X <angle_degrees>").as_ref());
-            }
-        }
-        // UCS Y angle  — rotate around current UCS Y axis
-        "Y" => {
-            let deg: Option<f32> = parts.get(2).and_then(|s| s.trim().parse().ok());
-            if let Some(angle_deg) = deg {
-                let rad = angle_deg.to_radians();
-                let ucs = app.tabs[i]
-                    .active_ucs
-                    .get_or_insert_with(|| Ucs::new("*ACTIVE*"));
-                let y_ax = glam::Vec3::new(
-                    ucs.y_axis.x as f32,
-                    ucs.y_axis.y as f32,
-                    ucs.y_axis.z as f32,
-                );
-                let old_x = glam::Vec3::new(
-                    ucs.x_axis.x as f32,
-                    ucs.x_axis.y as f32,
-                    ucs.x_axis.z as f32,
-                );
-                let rot = glam::Quat::from_axis_angle(y_ax, rad);
-                let nx = rot * old_x;
-                ucs.x_axis = Vector3::new(nx.x as f64, nx.y as f64, nx.z as f64);
-                active_changed = true;
-                app.command_line.push_output(
-                    crate::tf!("UCS rotated {:.2}° around Y.", angle_deg).as_ref(),
-                );
-            } else {
-                app.command_line
-                    .push_error(crate::t!("Usage: UCS Y <angle_degrees>").as_ref());
+                let usage = match sub.as_str() {
+                    "X" => crate::t!("Usage: UCS X <angle_degrees>"),
+                    "Y" => crate::t!("Usage: UCS Y <angle_degrees>"),
+                    _ => crate::t!("Usage: UCS Z <angle_degrees>"),
+                };
+                app.command_line.push_error(usage.as_ref());
             }
         }
         _ => {
@@ -2725,6 +2649,34 @@ mod tests {
             assert_eq!(entities(&app), 1, "{option}: UNDO took back the line");
             app.redo_active_tab();
             assert_eq!(layers(&app), after, "{option}: REDO");
+        }
+    }
+
+    /// A turned UCS places a point far from its origin where its angle says,
+    /// one turn after another.
+    #[test]
+    fn a_turned_ucs_is_exact_far_from_its_origin() {
+        let root = std::f64::consts::FRAC_1_SQRT_2;
+        for (turns, end) in [
+            (&["UCS Z 30"][..], [750_000.0_f64.sqrt() * 1000.0, 500_000.0, 0.0]),
+            (&["UCS Y 45"][..], [1.0e6 * root, 0.0, -1.0e6 * root]),
+            (&["UCS X 45", "UCS Z 90"][..], [0.0, 1.0e6 * root, 1.0e6 * root]),
+            (&["UCS Z 10", "UCS Z 20"][..], [750_000.0_f64.sqrt() * 1000.0, 500_000.0, 0.0]),
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for turn in turns {
+                run(&mut app, turn);
+            }
+            run(&mut app, "LINE 0,0 1000000,0 ");
+            let doc = &app.tabs[app.active_tab].scene.session.document;
+            let Some(document::EntityType::Line(line)) = doc.entities().next() else {
+                panic!("{turns:?}: no line")
+            };
+            let got = [line.end.x, line.end.y, line.end.z];
+            for (got, end) in got.iter().zip(end) {
+                assert!((got - end).abs() < 1.0e-6, "{turns:?}: {got} is not {end}");
+            }
         }
     }
 

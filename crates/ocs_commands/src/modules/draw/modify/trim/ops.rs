@@ -261,7 +261,7 @@ pub fn trim_line(orig: &LineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
 pub fn line_span(orig: &LineEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
     let p1 = [orig.start.x, orig.start.y];
     let p2 = [orig.end.x, orig.end.y];
-    let z = orig.start.z;
+    let z = |t: f64| orig.start.z + (orig.end.z - orig.start.z) * t;
     let a = lerp2(p1, p2, ta);
     let b = lerp2(p1, p2, tb);
     if (b[0] - a[0]).hypot(b[1] - a[1]) < 1e-6 {
@@ -269,8 +269,8 @@ pub fn line_span(orig: &LineEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
     }
     let mut l = orig.clone();
     l.common.handle = Handle::NULL;
-    l.start = Vector3::new(a[0], a[1], z);
-    l.end = Vector3::new(b[0], b[1], z);
+    l.start = Vector3::new(a[0], a[1], z(ta));
+    l.end = Vector3::new(b[0], b[1], z(tb));
     Some(EntityType::Line(l))
 }
 
@@ -1150,10 +1150,13 @@ pub fn extend_line(orig: &LineEnt, t_click: f64, geos: &[Geo]) -> Option<EntityT
     line.common.handle = Handle::NULL;
     let new_x = ax + best_t * dx;
     let new_y = ay + best_t * dy;
+    // Further along the same slope.
+    let new_z = orig.start.z + best_t * (orig.end.z - orig.start.z);
+    let tip = Vector3::new(new_x, new_y, new_z);
     if extend_end {
-        line.end = Vector3::new(new_x, new_y, orig.end.z);
+        line.end = tip;
     } else {
-        line.start = Vector3::new(new_x, new_y, orig.start.z);
+        line.start = tip;
     }
     Some(EntityType::Line(line))
 }

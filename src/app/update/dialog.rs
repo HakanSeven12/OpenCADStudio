@@ -617,7 +617,11 @@ impl OpenCADStudio {
             let dest_name = if used_in_dest {
                 let mut n = 2;
                 loop {
-                    let candidate = format!("{} ({})", def.name, n);
+                    // An anonymous block (`*U1`) has a number, no title.
+                    let candidate = match def.name.strip_prefix('*') {
+                        Some(rest) => format!("*{}{n}", rest.trim_end_matches(|c: char| c.is_ascii_digit())),
+                        None => format!("{} ({})", def.name, n),
+                    };
                     if reserved.insert(candidate.clone()) {
                         break candidate;
                     }
@@ -659,6 +663,7 @@ impl OpenCADStudio {
                 base_point,
                 entities: entities.clone(),
                 source: model_br,
+                evaluated_from: None,
                 graph: Some(graph),
                 // The file's own objects bring theirs below (#4801).
                 member_fields: Vec::new(),

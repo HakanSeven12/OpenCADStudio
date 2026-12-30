@@ -1367,6 +1367,11 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             .push_error(crate::t!("PASTEBLOCK: clipboard is empty.").as_ref());
     } else {
         app.push_undo_snapshot(i, "PASTEBLOCK");
+        ocs_session::clipboard::anonymous::free_names(
+            &app.tabs[i].scene.session.document,
+            &mut app.copied.clipboard_deps,
+            &mut app.copied.clipboard,
+        );
         app.merge_clipboard_deps(i);
         // Recreate any block definition the clipboard's INSERTs
         // reference, so nested blocks inside the new wrapper block

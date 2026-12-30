@@ -750,6 +750,15 @@ pub fn paste_entities_kernel(
     translate: Option<&crate::entities::transform::EntityTransform>,
     space: PasteSpace,
 ) -> (Vec<Handle>, rustc_hash::FxHashMap<Handle, Handle>) {
+    let freed;
+    let (entities, deps) = if super::anonymous::names_clash(doc, deps) {
+        let mut own = (entities.to_vec(), deps.clone());
+        super::anonymous::free_names(doc, &mut own.1, &mut own.0);
+        freed = own;
+        (freed.0.as_slice(), &freed.1)
+    } else {
+        (entities, deps)
+    };
     let (apps, image_definitions, records) = merge_named_content(doc, deps);
     // After the merge, which adds the layers the copied objects are on.
     let frozen_layers: rustc_hash::FxHashMap<Handle, Handle> = deps

@@ -354,6 +354,7 @@ impl OpenCADStudio {
             && deps.text_styles.iter().all(|record| document.text_styles.contains(&record.name))
             && deps.app_ids.iter().all(|record| document.app_ids.contains(&record.name))
             && deps.blocks.iter().all(|record| document.block_records.contains(&record.name))
+            && !ocs_session::clipboard::anonymous::names_clash(document, deps)
             && self.copied.clipboard.iter().all(|entity| {
                 use document::EntityType::*;
                 entity.common().xdictionary_handle.is_none()

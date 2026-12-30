@@ -10236,7 +10236,7 @@ fn style_to_dxf(st: &ocs_plugin_api::host::codec::tables::TextStyle) -> Vec<(i16
         (71, DxfValue::Int(i64::from(st.flags.backward) * 2 + i64::from(st.flags.upside_down) * 4)),
         (42, DxfValue::Real(st.last_height)),
         (3, DxfValue::Str(st.font_file.clone())),
-        (4, DxfValue::Str(String::new())),
+        (4, DxfValue::Str(st.big_font_file.clone())),
     ]
 }
 

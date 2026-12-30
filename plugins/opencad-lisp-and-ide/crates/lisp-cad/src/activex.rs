@@ -1114,8 +1114,18 @@ pub fn vlax_put_property(
                     })
                 }
             };
-            br.set_var("CVPORT", DxfValue::Int(if enable { 2 } else { 1 }))
-                .map_err(LispError::Cad)?;
+            let on_model_tab = !matches!(br.get_var("TILEMODE"), Ok(DxfValue::Int(0)));
+            let in_mspace = !matches!(br.get_var("CVPORT"), Ok(DxfValue::Int(1)));
+            if on_model_tab && !enable {
+                return Err(LispError::Cad(
+                    "MSpace can be turned off on a layout only".to_string(),
+                ));
+            }
+            if !on_model_tab && enable != in_mspace {
+                let port = if enable { first_layout_viewport(br).unwrap_or(2) } else { 1 };
+                br.set_var("CVPORT", DxfValue::Int(port))
+                    .map_err(LispError::Cad)?;
+            }
             return Ok(Value::Nil);
         }
         return Err(LispError::Cad(format!(
@@ -2537,31 +2547,11 @@ fn invoke_entity_method(
             for (app_name, _) in &new_apps {
                 let _ = br.reg_app(app_name);
             }
-            let mut full = br
-                .ent_get(handle, Some(&["*".to_string()]))
-                .map_err(LispError::Cad)?;
-            let mut existing_apps: Vec<(String, Vec<(i16, DxfValue)>)> = Vec::new();
-            full.retain(|(code, val)| {
-                if *code == -3 {
-                    if let DxfValue::XData(apps) = val {
-                        existing_apps.extend(apps.iter().cloned());
-                    }
-                    false
-                } else {
-                    true
-                }
-            });
-            for (app_name, items) in new_apps {
-                if let Some(slot) = existing_apps
-                    .iter_mut()
-                    .find(|(n, _)| n.eq_ignore_ascii_case(&app_name))
-                {
-                    *slot = (app_name, items);
-                } else {
-                    existing_apps.push((app_name, items));
-                }
-            }
-            full.push((-3, DxfValue::XData(existing_apps)));
+            // Only the applications named here: entmod leaves the data of
+            // the others as it is.
+            let mut full = br.ent_get(handle, None).map_err(LispError::Cad)?;
+            full.retain(|(code, _)| *code != -3);
+            full.push((-3, DxfValue::XData(new_apps)));
             br.ent_mod(&full).map_err(LispError::Cad)?;
             Ok(Value::Nil)
         }
@@ -2570,6 +2560,31 @@ fn invoke_entity_method(
             method_upper, obj_name
         ))),
     }
+}
+
+/// The lowest number of a viewport that is on in the current layout (1 is
+/// the sheet itself).
+fn first_layout_viewport(br: &dyn CadBridge) -> Option<i64> {
+    let tab = match br.get_var("CTAB") {
+        Ok(DxfValue::Str(s)) => s,
+        _ => return None,
+    };
+    let mut lowest: Option<i64> = None;
+    let mut next = br.ent_next(None);
+    while let Some(h) = next {
+        if let Ok(recs) = br.ent_get(h, None) {
+            if dxf_str(&recs, 0).is_some_and(|t| t.eq_ignore_ascii_case("VIEWPORT"))
+                && dxf_str(&recs, 410).is_some_and(|t| t.eq_ignore_ascii_case(&tab))
+                && dxf_i64(&recs, 68).unwrap_or(1) > 0
+            {
+                if let Some(id) = dxf_i64(&recs, 69).filter(|id| *id > 1) {
+                    lowest = Some(lowest.map_or(id, |l| l.min(id)));
+                }
+            }
+        }
+        next = br.ent_next(Some(h));
+    }
+    lowest
 }
 
 fn xdata_dxf_to_variant(code: i16, val: DxfValue) -> Value {
@@ -3763,5 +3778,32 @@ mod tests {
             res.to_string(),
             r#"(1 0 :vlax-false :vlax-true 1 "STANDARD" 0.0 ("STANDARD") (7.0 8.0 0.0))"#
         );
+    }
+
+    /// MSpace enters a viewport the layout has, whatever its number, and
+    /// leaves the Model tab alone.
+    #[test]
+    fn mspace_enters_a_viewport_of_the_layout() {
+        let mock = std::sync::Arc::new(std::sync::Mutex::new(crate::mock::MockCadBridge::new()));
+        let mut env = crate::create_cad_env(mock);
+        let src = r#"
+            (setvar "TILEMODE" 0) (setvar "CTAB" "Layout1") (setvar "CVPORT" 1)
+            (foreach v '((9 "Layout2" 1) (6 "Layout1" 1) (3 "Layout1" 0) (4 "Layout1" 1) (1 "Layout1" 1))
+              (entmake (list '(0 . "VIEWPORT") (cons 410 (cadr v)) (cons 68 (caddr v)) (cons 69 (car v)))))
+            (setq doc (vla-get-ActiveDocument (vlax-get-acad-object)))
+            (vla-put-MSpace doc :vlax-true)
+            (setq in (getvar "CVPORT"))
+            (vla-put-MSpace doc :vlax-false)
+            (setq out (getvar "CVPORT"))
+            (setvar "TILEMODE" 1) (setvar "CVPORT" 3)
+            (vla-put-MSpace doc :vlax-true)
+            (list in out (getvar "CVPORT")
+              (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-MSpace (list doc :vlax-false))))
+        "#;
+        let mut out = Value::Nil;
+        for e in lisp_core::parser::parse(src).unwrap() {
+            out = lisp_core::eval::eval(&e, &mut env).unwrap();
+        }
+        assert_eq!(out.to_string(), "(4 1 3 T)");
     }
 }

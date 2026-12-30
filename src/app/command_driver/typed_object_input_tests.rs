@@ -214,6 +214,30 @@ fn a_coordinate_finds_an_upright_circle() {
     assert_eq!(dimensions("0,3"), 0);
 }
 
+/// An ellipse that stands upright is found on its rim: a point on it does not
+/// take the line that hangs below, nor does the ellipse answer for its inside.
+#[test]
+fn a_coordinate_finds_an_upright_ellipse() {
+    let setup = ["UCS 100,50,0 ", "UCS X 90", "ELLIPSE C 0,0 20,0 10", "LINE -30,5 30,5 "];
+    let left = |at: &str| {
+        let mut a = app(&setup);
+        let _ = a.run_command_line(&format!("ERASE {at} "));
+        let mut left: Vec<&str> = a.tabs[a.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|e| if matches!(e, EntityType::Line(_)) { "line" } else { "ellipse" })
+            .collect();
+        left.sort_unstable();
+        left
+    };
+    assert_eq!(left("0,10"), ["line"]);
+    assert_eq!(left("20,0"), ["line"]);
+    assert_eq!(left("0,5"), ["ellipse"]);
+    assert_eq!(left("0,-5"), ["ellipse", "line"]);
+}
+
 /// On a layout sheet a typed point finds the sheet's own objects, and leaves
 /// an object of model space at the same coordinates alone.
 #[test]

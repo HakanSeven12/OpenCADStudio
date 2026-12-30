@@ -21,6 +21,7 @@ use document::entities::{Dimension, Hatch, Insert, MText};
 use document::types::{Matrix3, Transform, Vector2, Vector3};
 use document::{Document, EntityType};
 
+use super::letters::Letters;
 use super::{capture_text_orient, faces_up, make_readable};
 use crate::entities::mtext::carry_columns;
 use crate::entities::multileader::Stood;
@@ -120,6 +121,12 @@ pub fn explode_insert(
     let (mut texts, mut leaders) = (texts.cycle(), leaders.cycle());
     let mut sides = sides.iter().cycle();
     let mirrored = is_mirror(&transform);
+    let letters: Vec<_> = entities
+        .iter()
+        .filter(|entity| matches!(entity, EntityType::Text(_) | EntityType::AttributeDefinition(_)))
+        .map(|entity| Letters::after(entity, &transform))
+        .collect();
+    let mut letters = letters.iter().cycle();
     let was: Vec<_> = entities
         .iter()
         .filter(|entity| mirrored && !document.header.mirror_text && text_normal(entity).is_some())
@@ -127,6 +134,11 @@ pub fn explode_insert(
         .collect();
     let mut was = was.iter().cycle();
     for piece in &mut pieces {
+        if matches!(piece, EntityType::Text(_) | EntityType::AttributeDefinition(_)) {
+            if let Some(Some(letters)) = letters.next() {
+                letters.set(piece);
+            }
+        }
         if let Some(normal) = text_normal(piece).filter(|_| mirrored) {
             match was.next() {
                 Some(Some(was)) if faces_up(&normal) => make_readable(piece, was, true),
@@ -693,6 +705,42 @@ mod tests {
                         .collect();
                     assert_close(&again, &want, &format!("{what}, exploded again"));
                 }
+            }
+        }
+    }
+
+    /// A line of text out of a stretched block takes the height, the width factor
+    /// and the slant it is shown with.
+    #[test]
+    fn text_of_a_stretched_block_keeps_the_letters_it_shows() {
+        use document::entities::Text;
+        let mut document = Document::new();
+        document.header.mirror_text = true;
+        let mut level = Text::with_value("Lamp F", Vector3::new(3.0, 2.0, 0.0));
+        (level.height, level.width_factor) = (2.5, 0.8);
+        let mut turned = level.clone();
+        (turned.rotation, turned.oblique_angle) = (0.4, 0.2);
+        let mut backward = turned.clone();
+        backward.generation_flags = 2;
+        let texts = [level, turned, backward].map(|text| EntityType::Text(Box::new(text)));
+        for (sx, sy, turn) in [(1.0, 2.0, 0.0), (3.0, 1.0, 0.5), (-2.0, 3.0, 0.5), (2.0, -1.0, 0.0)] {
+            let mut insert = Insert::new("LAMP", Vector3::new(20.0, 5.0, 0.0));
+            insert.set_x_scale(sx);
+            insert.set_y_scale(sy);
+            insert.rotation = turn;
+            let transform = insert.get_transform();
+            let pieces = explode_insert(&document, &insert, texts.to_vec());
+            assert_eq!(pieces.len(), texts.len());
+            for (at, (piece, text)) in pieces.iter().zip(&texts).enumerate() {
+                let want: Vec<_> =
+                    letters(text, &document).into_iter().map(|p| transform.apply(p)).collect();
+                assert_close(&letters(piece, &document), &want, &format!("{sx} {sy} {turn} text {at}"));
+            }
+            if (sx, sy, turn) == (1.0, 2.0, 0.0) {
+                let EntityType::Text(level) = &pieces[0] else {
+                    panic!("{pieces:?}");
+                };
+                assert!((level.height - 5.0).abs() < 1e-9 && (level.width_factor - 0.4).abs() < 1e-9);
             }
         }
     }

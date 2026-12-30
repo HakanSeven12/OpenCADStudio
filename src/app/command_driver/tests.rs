@@ -5077,6 +5077,37 @@ mod vpclip_polygonal_tests {
     use glam::DVec3;
 
     #[test]
+    fn a_typed_point_on_its_frame_finds_a_viewport() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        for line in ["LAYOUT S Layout1", "ERASE ALL \"\"", "MVIEW 10,10 100,100", "CIRCLE 50,50 20", "ZOOM E"] {
+            let _ = app.run_command_line(line);
+        }
+        let clipped = |app: &OpenCADStudio| {
+            let scene = &app.tabs[i].scene;
+            scene
+                .session
+                .document
+                .entities()
+                .filter_map(|entity| match entity {
+                    // The clipped viewport takes the size of the circle.
+                    EntityType::Viewport(v) if (v.center.x - 55.0).abs() < 6.0 => {
+                        Some(v.status.non_rectangular_clipping)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(clipped(&app), [false]);
+        // Inside the frame there is no viewport to pick.
+        let _ = app.run_command_line("VPCLIP 30,85 50,70");
+        assert_eq!(clipped(&app), [false]);
+        let _ = app.run_command_line("VPCLIP 10,50 50,70");
+        assert_eq!(clipped(&app), [true]);
+    }
+
+    #[test]
     fn vpclip_clips_a_viewport_to_a_drawn_polygon() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);

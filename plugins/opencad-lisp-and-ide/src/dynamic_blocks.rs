@@ -4,10 +4,11 @@
 use super::block_objects::{edit_snapshot, host_document, pass_uncommitted_handles};
 use crate::context::{active_interactive, with_host};
 use lisp_cad::bridge::{DxfValue, DynamicProperty};
-use ocs_plugin_api::host::codec::entities::Insert;
+use ocs_plugin_api::host::codec::entities::{Insert, UnderlayType};
 use ocs_plugin_api::host::codec::objects::{
-    BlockEvalValue, BlockEvaluationGraph, BlockVisibilityParameter, Dictionary, DynamicBlockData,
-    Group, Layout, ObjectType,
+    BlockEvalValue, BlockEvaluationGraph, BlockVisibilityParameter, Dictionary, DictionaryVariable,
+    DynamicBlockData, Field, FieldList, Group, ImageDefinition, Layout, MLineStyle,
+    MultiLeaderStyle, ObjectType, Scale, TableStyle, UnderlayDefinition,
 };
 use ocs_plugin_api::host::codec::tables::BlockRecord;
 use ocs_plugin_api::host::{Document as CadDocument, EntityType, Handle, TableOperation};
@@ -62,6 +63,32 @@ pub(super) fn object_to_dxf(doc: &CadDocument, handle: u64) -> Option<Groups> {
         )),
         Some(ObjectType::Group(g)) => Some(group_object(handle, g, doc.object_reactors(handle))),
         Some(ObjectType::Layout(l)) => Some(layout(handle, l)),
+        Some(ObjectType::ImageDefinition(d)) => {
+            Some(image_definition(handle, d, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::UnderlayDefinition(d)) => {
+            Some(underlay_definition(handle, d, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::Scale(s)) => Some(scale_object(handle, s, doc.object_reactors(handle))),
+        Some(ObjectType::MultiLeaderStyle(s)) => {
+            Some(mleader_style(handle, s, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::Field(f)) => Some(field_object(handle, f, doc.object_reactors(handle))),
+        Some(ObjectType::FieldList(fl)) => {
+            Some(field_list(handle, fl, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::DictionaryVariable(v)) => {
+            Some(dictionary_variable(handle, v, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::TableStyle(s)) => {
+            Some(table_style(handle, s, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::MLineStyle(s)) => {
+            Some(mline_style(handle, s, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::PlaceHolder(p)) => {
+            Some(start("ACDBPLACEHOLDER", handle, p.owner, doc.object_reactors(handle)))
+        }
         Some(ObjectType::BlockVisibilityParameter(p)) => {
             Some(visibility(handle, p, doc.object_reactors(handle)))
         }
@@ -119,6 +146,114 @@ fn group_object(handle: Handle, g: &Group, reactors: &[Handle]) -> Groups {
     list.push(int(70, g.unnamed));
     list.push(int(71, g.selectable));
     list.extend(g.entities.iter().map(|h| link(340, *h)));
+    list
+}
+
+fn image_definition(handle: Handle, d: &ImageDefinition, reactors: &[Handle]) -> Groups {
+    let mut list = start("IMAGEDEF", handle, d.owner, reactors);
+    list.extend([
+        text(100, "AcDbRasterImageDef"),
+        text(1, &d.file_name),
+        point(10, (d.size_in_pixels.0 as f64, d.size_in_pixels.1 as f64, 0.0)),
+        int(280, i64::from(d.is_loaded)),
+    ]);
+    list
+}
+
+fn underlay_definition(handle: Handle, d: &UnderlayDefinition, reactors: &[Handle]) -> Groups {
+    let kind = match d.underlay_type {
+        UnderlayType::Pdf => "PDFDEFINITION",
+        UnderlayType::Dgn => "DGNDEFINITION",
+        UnderlayType::Dwf => "DWFDEFINITION",
+    };
+    let mut list = start(kind, handle, d.owner_handle, reactors);
+    list.extend([
+        text(100, "AcDbUnderlayDefinition"),
+        text(1, &d.file_path),
+        text(2, &d.page_name),
+    ]);
+    list
+}
+
+fn scale_object(handle: Handle, s: &Scale, reactors: &[Handle]) -> Groups {
+    let mut list = start("SCALE", handle, s.owner_handle, reactors);
+    list.extend([
+        text(100, "AcDbScale"),
+        text(300, &s.name),
+        real(140, s.paper_units),
+        real(141, s.drawing_units),
+        int(290, i64::from(s.is_unit_scale)),
+    ]);
+    list
+}
+
+fn mleader_style(handle: Handle, s: &MultiLeaderStyle, reactors: &[Handle]) -> Groups {
+    let mut list = start("MLEADERSTYLE", handle, s.owner_handle, reactors);
+    list.extend([
+        text(100, "AcDbMLeaderStyle"),
+        text(3, &s.description),
+        real(45, s.text_height),
+    ]);
+    if let Some(ts) = s.text_style_handle {
+        if !ts.is_null() {
+            list.push(link(342, ts));
+        }
+    }
+    list
+}
+
+fn field_object(handle: Handle, f: &Field, reactors: &[Handle]) -> Groups {
+    let mut list = start("FIELD", handle, f.owner, reactors);
+    list.extend([
+        text(100, "AcDbField"),
+        text(1, &f.evaluator_id),
+        text(2, &f.code),
+    ]);
+    let shown = f.value.display();
+    let display = if shown.is_empty() {
+        f.value_string.as_str()
+    } else {
+        shown
+    };
+    list.push(text(301, display));
+    list.extend(f.child_fields.iter().map(|h| link(360, *h)));
+    list
+}
+
+fn field_list(handle: Handle, fl: &FieldList, reactors: &[Handle]) -> Groups {
+    let mut list = start("FIELDLIST", handle, fl.owner, reactors);
+    list.push(text(100, "AcDbFieldList"));
+    list.push(count(90, fl.fields.len()));
+    list.extend(fl.fields.iter().map(|h| link(330, *h)));
+    list
+}
+
+fn dictionary_variable(handle: Handle, v: &DictionaryVariable, reactors: &[Handle]) -> Groups {
+    let mut list = start("DICTIONARYVAR", handle, v.owner_handle, reactors);
+    list.extend([
+        text(100, "DictionaryVariables"),
+        int(280, i64::from(v.schema_number)),
+        text(1, &v.value),
+    ]);
+    list
+}
+
+fn table_style(handle: Handle, s: &TableStyle, reactors: &[Handle]) -> Groups {
+    let mut list = start("TABLESTYLE", handle, s.owner_handle, reactors);
+    list.extend([
+        text(100, "AcDbTableStyle"),
+        text(3, &s.description),
+    ]);
+    list
+}
+
+fn mline_style(handle: Handle, s: &MLineStyle, reactors: &[Handle]) -> Groups {
+    let mut list = start("MLINESTYLE", handle, s.owner, reactors);
+    list.extend([
+        text(100, "AcDbMlineStyle"),
+        text(2, &s.name),
+        text(3, &s.description),
+    ]);
     list
 }
 
@@ -894,5 +1029,127 @@ pub(crate) mod tests {
             assert!(out.contains(want), "{want} in {out}");
         }
         assert!(out.contains(r#""Model""#) && out.contains(r#""Layout1""#), "{out}");
+    }
+
+    #[test]
+    fn named_object_dictionary_entget_covers_definitions_scales_styles_and_fields() {
+        use ocs_plugin_api::host::codec::objects::{
+            DictionaryVariable, Field, FieldList, ImageDefinition, MultiLeaderStyle, Scale,
+            UnderlayDefinition,
+        };
+        let mut host = DebugHost::new(None);
+        {
+            let doc = host.document_mut();
+            let root = doc.named_objects_dictionary().unwrap().handle;
+
+            let add_dict = |doc: &mut CadDocument, name: &str| -> Handle {
+                let h = doc.allocate_handle();
+                let mut d = Dictionary::new();
+                d.handle = h;
+                d.owner = root;
+                doc.objects.insert(h, ObjectType::Dictionary(d));
+                if let Some(ObjectType::Dictionary(nod)) = doc.objects.get_mut(&root) {
+                    nod.add_entry(name, h);
+                }
+                h
+            };
+
+            let img_dict = add_dict(doc, "ACAD_IMAGE_DICT");
+            let img_h = doc.allocate_handle();
+            let mut img = ImageDefinition::new("site_plan.png");
+            img.handle = img_h;
+            img.owner = img_dict;
+            img.is_loaded = true;
+            doc.objects.insert(img_h, ObjectType::ImageDefinition(img));
+            if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&img_dict) {
+                d.add_entry("SITE", img_h);
+            }
+
+            let pdf_dict = add_dict(doc, "ACAD_PDFDEFINITIONS");
+            let pdf_h = doc.allocate_handle();
+            let mut pdf = UnderlayDefinition::pdf("sheet1.pdf", "1");
+            pdf.handle = pdf_h;
+            pdf.owner_handle = pdf_dict;
+            doc.objects.insert(pdf_h, ObjectType::UnderlayDefinition(pdf));
+            if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&pdf_dict) {
+                d.add_entry("SHEET1", pdf_h);
+            }
+
+            let scale_dict = add_dict(doc, "ACAD_SCALELIST");
+            let scale_h = doc.allocate_handle();
+            let mut sc = Scale::new("1:50", 1.0, 50.0);
+            sc.handle = scale_h;
+            sc.owner_handle = scale_dict;
+            doc.objects.insert(scale_h, ObjectType::Scale(sc));
+            if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&scale_dict) {
+                d.add_entry("A0", scale_h);
+            }
+
+            let mls_dict = add_dict(doc, "ACAD_MLEADERSTYLE");
+            let mls_h = doc.allocate_handle();
+            let mut mls = MultiLeaderStyle::standard();
+            mls.handle = mls_h;
+            mls.owner_handle = mls_dict;
+            doc.objects.insert(mls_h, ObjectType::MultiLeaderStyle(Box::new(mls)));
+            if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&mls_dict) {
+                d.add_entry("Standard", mls_h);
+            }
+
+            let fl_h = doc.allocate_handle();
+            let f_h = doc.allocate_handle();
+            let mut f = Field::default();
+            f.evaluator_id = "AcVar".to_string();
+            f.code = "%<\\AcVar Filename>%".to_string();
+            f.handle = f_h;
+            f.owner = fl_h;
+            f.value_string = "demo.dwg".to_string();
+            doc.objects.insert(f_h, ObjectType::Field(Box::new(f)));
+            let mut fl = FieldList::default();
+            fl.handle = fl_h;
+            fl.owner = root;
+            fl.fields.push(f_h);
+            doc.objects.insert(fl_h, ObjectType::FieldList(fl));
+            if let Some(ObjectType::Dictionary(nod)) = doc.objects.get_mut(&root) {
+                nod.add_entry("ACAD_FIELDLIST", fl_h);
+            }
+
+            let var_h = doc.allocate_handle();
+            let mut dv = DictionaryVariable::new("MYVAR", "hello");
+            dv.handle = var_h;
+            dv.owner_handle = root;
+            doc.objects.insert(var_h, ObjectType::DictionaryVariable(dv));
+            if let Some(ObjectType::Dictionary(nod)) = doc.objects.get_mut(&root) {
+                nod.add_entry("MYVAR", var_h);
+            }
+        }
+
+        let out = eval(
+            &mut host,
+            r#"
+            (setq id (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_IMAGE_DICT"))) "SITE"))
+            (princ (list "IMG" (cdr (assoc 0 id)) (cdr (assoc 1 id)) (cdr (assoc 280 id)))) (terpri)
+            (setq pd (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_PDFDEFINITIONS"))) "SHEET1"))
+            (princ (list "PDF" (cdr (assoc 0 pd)) (cdr (assoc 1 pd)) (cdr (assoc 2 pd)))) (terpri)
+            (setq sd (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_SCALELIST"))) "A0"))
+            (princ (list "SCALE" (cdr (assoc 0 sd)) (cdr (assoc 300 sd)) (cdr (assoc 140 sd)) (cdr (assoc 141 sd)))) (terpri)
+            (setq ms (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_MLEADERSTYLE"))) "Standard"))
+            (princ (list "MLS" (cdr (assoc 0 ms)) (cdr (assoc 45 ms)))) (terpri)
+            (setq fl (dictsearch (namedobjdict) "ACAD_FIELDLIST"))
+            (setq fh (cdr (assoc 330 (member '(100 . "AcDbFieldList") fl))))
+            (setq fd (entget fh))
+            (princ (list "FIELD" (cdr (assoc 0 fl)) (cdr (assoc 90 fl)) (cdr (assoc 0 fd)) (cdr (assoc 1 fd)) (cdr (assoc 301 fd)))) (terpri)
+            (setq dv (dictsearch (namedobjdict) "MYVAR"))
+            (princ (list "DVAR" (cdr (assoc 0 dv)) (cdr (assoc 1 dv))))"#,
+        );
+        for want in [
+            r#"("IMG" "IMAGEDEF" "site_plan.png" 1)"#,
+            r#"("PDF" "PDFDEFINITION" "sheet1.pdf" "1")"#,
+            r#"("SCALE" "SCALE" "1:50" 1.0 50.0)"#,
+            r#"("MLS" "MLEADERSTYLE" 0.18)"#,
+            r#"("FIELD" "FIELDLIST" 1 "FIELD" "AcVar" "demo.dwg")"#,
+            r#"("DVAR" "DICTIONARYVAR" "hello")"#,
+        ] {
+            assert!(out.contains(want), "missing {want} in:\n{out}");
+        }
     }
 }

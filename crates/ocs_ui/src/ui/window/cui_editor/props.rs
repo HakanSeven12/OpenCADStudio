@@ -419,7 +419,34 @@ fn toolbar_props<'a>(ctx: &Ctx<'a>, toolbar: &'a Toolbar) -> Vec<Prop<'a>> {
             field(&toolbar.y.to_string(), Msg::Y),
             changed(&|t| t.y == toolbar.y),
         ),
+        places_prop(ctx, &toolbar.alias, toolbar_uses(ctx, &toolbar.alias)),
     ]
+}
+
+/// Where toolbar `alias` is used: the workspaces that show it, and the
+/// toolbars with a flyout button that opens it.
+fn toolbar_uses(ctx: &Ctx<'_>, alias: &str) -> Vec<UsedAt> {
+    use crate::ui::cui::edit::opens;
+    use crate::ui::cui::edit_workspace::WsList;
+    let mut out = super::workspaces::uses_in(ctx, WsList::Toolbars, alias);
+    let flyout = |items: &[ToolbarItem]| items.iter().position(|item| opens(item, alias));
+    for toolbar in &ctx.cui.toolbars {
+        if let Some(at) = flyout(&toolbar.items) {
+            out.push((
+                crate::tr!("cui", "place-toolbar"),
+                crate::ui::toolbars::button::title(&toolbar.title),
+                TreeTarget::ToolbarItem(toolbar.alias.clone(), at),
+            ));
+        }
+    }
+    if let Some(at) = ctx.cui.qat.as_ref().and_then(|qat| flyout(&qat.items)) {
+        out.push((
+            crate::tr!("cui", "place-toolbar"),
+            crate::tr!("cui", "node-qat"),
+            TreeTarget::QatItem(at),
+        ));
+    }
+    out
 }
 
 fn item_props<'a>(ctx: &Ctx<'a>, item: &'a ToolbarItem) -> Vec<Prop<'a>> {
@@ -522,7 +549,9 @@ pub fn view<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
         return sections(parts);
     }
     // So does a file or toolbox picked there.
-    if let Some(target) = &state.tools_pick {
+    // A file's Tabs or Panels has none, as the main file's.
+    let file = state.tools_pick.as_ref();
+    if let Some(target) = file.filter(|t| !matches!(t, TreeTarget::RibbonNode(..))) {
         parts.extend(tools_props(ctx, target));
         return sections(parts);
     }
@@ -661,7 +690,7 @@ fn shortcut_menu_props<'a>(ctx: &Ctx<'a>, menu: &crate::ui::cui::Menu) -> Vec<Pr
             field(&menu.title, Msg::MenuTitle),
             changed,
         ),
-        element_id(&menu.alias),
+        element_id(&shortcut_id(ctx, menu)),
         prop_row(
             crate::tr!("cui", "prop-aliases"),
             iced::widget::row![look::input("", &aliases.join(", ")), more_button(edit),]
@@ -672,6 +701,21 @@ fn shortcut_menu_props<'a>(ctx: &Ctx<'a>, menu: &crate::ui::cui::Menu) -> Vec<Pr
     ];
     out.extend(menu_in_use(ctx, menu).map(|note| prop_note(note, false)));
     out
+}
+
+/// The ID right-click menu `menu` has in its file: one known by its alias
+/// (`OBJECT_TEXT`) has the ID made from it (`cmObjectText`).
+fn shortcut_id(ctx: &Ctx<'_>, menu: &crate::ui::cui::Menu) -> String {
+    use crate::ui::cui::merge::without_group;
+    let file = super::tree::owner(ctx, Node::ShortcutMenus, &menu.alias);
+    let id = file
+        .and_then(|group| without_group(group, &menu.alias))
+        .unwrap_or(&menu.alias);
+    if crate::ui::cui::xml::is_shortcut_menu_alias(id) {
+        crate::ui::cui::ids::shortcut_menu_id(&id.to_ascii_uppercase())
+    } else {
+        id.to_string()
+    }
 }
 
 /// Where right-click menu `menu` shows, when the workspace in use shows
@@ -711,12 +755,20 @@ pub(super) fn element_id<'a>(id: &str) -> Prop<'a> {
 const PLACES_MAX: usize = 5;
 const PLACES_SHOWN: usize = 3;
 
-/// Where a command is used: what to do, and under it a quieter row for each
-/// kind of place with the places' names. A double click on one opens it on
-/// its page, its item picked.
+/// Where something is used: the kind of place, its name there and its row.
+pub(super) type UsedAt = (String, String, TreeTarget);
+
+/// Where a command is used (see [`places_prop`]).
 fn used_in<'a>(ctx: &Ctx<'a>, id: &str) -> Prop<'a> {
-    use crate::ui::cui::command::{uses_of, Place};
-    let places = uses_of(ctx.cui, id);
+    let places = crate::ui::cui::command::uses_of(ctx.cui, id);
+    let places = places.into_iter().map(|place| used_at(ctx, place));
+    places_prop(ctx, id, places.collect())
+}
+
+/// Used in: what to do, and under it a quieter row for each kind of the
+/// `places` of `id` with their names. A double click on one opens it on its
+/// page, its row picked.
+pub(super) fn places_prop<'a>(ctx: &Ctx<'a>, id: &str, places: Vec<UsedAt>) -> Prop<'a> {
     let words = crate::tr!("cui", "used-in");
     if places.is_empty() {
         return read_only(words, &crate::tr!("cui", "used-nowhere"));
@@ -734,12 +786,11 @@ fn used_in<'a>(ctx: &Ctx<'a>, id: &str) -> Prop<'a> {
     let head = line(text(words.clone()).size(13).into(), how.into());
     let mut rows = iced::widget::column![head].spacing(6);
     // The places come kind after kind.
-    let mut kinds: Vec<(String, Vec<Place>)> = Vec::new();
-    for place in places {
-        let kind = place_kind(place.kind);
+    let mut kinds: Vec<(String, Vec<(String, TreeTarget)>)> = Vec::new();
+    for (kind, name, target) in places {
         match kinds.last_mut() {
-            Some((last, of)) if *last == kind => of.push(place),
-            _ => kinds.push((kind, vec![place])),
+            Some((last, of)) if *last == kind => of.push((name, target)),
+            _ => kinds.push((kind, vec![(name, target)])),
         }
     }
     for (kind, places) in kinds {
@@ -755,7 +806,7 @@ fn used_in<'a>(ctx: &Ctx<'a>, id: &str) -> Prop<'a> {
         let mut chips: Vec<Element<'a, Message>> = places
             .into_iter()
             .take(shown)
-            .map(|place| place_chip(ctx, place))
+            .map(|(name, target)| place_chip(name, target))
             .collect();
         if long {
             let label = if open {
@@ -804,12 +855,10 @@ pub(super) fn quiet_link<'a, E: Into<Element<'a, Message>>>(
         .into()
 }
 
-/// One place of [`used_in`]: lit under the pointer, opened by a double
-/// click.
-fn place_chip<'a>(ctx: &Ctx<'a>, place: crate::ui::cui::command::Place) -> Element<'a, Message> {
+/// A command's `place` as [`places_prop`] shows it.
+fn used_at(ctx: &Ctx<'_>, place: crate::ui::cui::command::Place) -> UsedAt {
     use crate::ui::cui::command::{PlaceAt, PlaceKind};
     use crate::ui::cui::ribbon::Part;
-    use crate::ui::style::chrome;
     let label = match &place.at {
         PlaceAt::Menu(alias, _) if place.kind == PlaceKind::ShortcutMenu => ctx
             .cui
@@ -831,6 +880,13 @@ fn place_chip<'a>(ctx: &Ctx<'a>, place: crate::ui::cui::command::Place) -> Eleme
         PlaceAt::DoubleClick(kind) => TreeTarget::DoubleClick(kind),
         PlaceAt::MouseButton(alias, button) => TreeTarget::MouseButton(alias, button),
     };
+    (place_kind(place.kind), label, target)
+}
+
+/// One place of [`places_prop`]: lit under the pointer, opened by a double
+/// click.
+fn place_chip<'a>(label: String, target: TreeTarget) -> Element<'a, Message> {
+    use crate::ui::style::chrome;
     let chip = |lit: bool| {
         iced::widget::container(iced::widget::text(label.clone()).size(ui_text::UI))
             .padding([0, 6])
@@ -891,6 +947,15 @@ fn menu_props<'a>(ctx: &Ctx<'a>) -> Vec<Prop<'a>> {
                 changed,
             ),
             prop_note(crate::tr!("cui", "mnemonic-hint"), false),
+            places_prop(
+                ctx,
+                &menu.alias,
+                super::workspaces::uses_in(
+                    ctx,
+                    crate::ui::cui::edit_workspace::WsList::Menus,
+                    &menu.alias,
+                ),
+            ),
         ];
     }
     let then = crate::ui::cui::edit::menu_entry(ctx.applied, path);

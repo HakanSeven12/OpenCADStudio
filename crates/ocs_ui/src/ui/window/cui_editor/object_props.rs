@@ -10,9 +10,9 @@ use iced::{Element, Length};
 
 use super::layout::{column_head, column_head_in, head_rule, surface};
 use super::tree::fold_key;
-use super::{look, msg, Ctx, Msg};
+use super::{look, msg, Ctx, Msg, TreeTarget};
 use crate::ui::cui::object_props::{self as props, Catalog, Tick, Which, ALL};
-use crate::ui::kit::{self, menu::Item};
+use crate::ui::kit::{self, menu::Item, menu::Mark};
 use crate::ui::message::Message;
 use crate::ui::style::kit_metrics as km;
 use crate::ui::style::panel_look as pl;
@@ -131,24 +131,23 @@ fn edited(ctx: &Ctx<'_>, kind: &str) -> bool {
 }
 
 /// The tree on the left: all objects, the kinds of objects in their groups,
-/// and the parts of objects in theirs. One the user changed has a dot.
+/// and the parts of objects in theirs. One the user changed says so.
 fn kinds<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
     // Up and Down step through it.
     ctx.new_keyed_tree(super::KeyList::Tree);
     // A heading folds shut; with something the user changed in it, it then
-    // has the dot itself.
+    // says so itself.
     let folded = |key: &str| ctx.state.folded.contains(&fold_key(key));
     let head = |key: &str, title: String, changed: bool| {
         let open = !folded(key);
-        let mut line = ctx.row(title).fold(open, msg(Msg::FoldTree(fold_key(key))));
-        if !open && changed {
-            line = line.trailing(dot());
-        }
-        line.view()
+        ctx.row(marked(title, !open && changed))
+            .fold(open, msg(Msg::FoldTree(fold_key(key))))
+            .view()
     };
     let mut rows = column![
         tree_row(ctx, ALL, props::kind_title(ALL), 0)
             .caret_room()
+            .menu(ctx.row_menu(TreeTarget::ObjectKind(ALL.to_string())))
             .view(),
         head(
             KINDS_FOLD,
@@ -286,12 +285,45 @@ fn kind_icon(picked: &str) -> Option<&'static str> {
     })
 }
 
-/// `row` with the caret for what is in `picked`, and whether that shows. It
-/// is shut until it is opened.
-fn unfolds<'a>(ctx: &Ctx<'a>, picked: &str, row: kit::TreeRow<'a>) -> (kit::TreeRow<'a>, bool) {
+/// The fold key of what is in `picked`, and whether that shows. It is shut
+/// until it is opened.
+fn unfolds(ctx: &Ctx<'_>, picked: &str) -> (String, bool) {
     let key = fold_key(&format!("props:open:{picked}"));
     let open = ctx.state.folded.contains(&key);
-    (row.fold(open, msg(Msg::FoldTree(key))), open)
+    (key, open)
+}
+
+/// `title`, saying behind it that the user changed it, as on the other pages.
+fn marked(title: String, changed: bool) -> String {
+    if changed {
+        format!("{title}  ({})", crate::tr!("cui", "edited"))
+    } else {
+        title
+    }
+}
+
+/// The right-click menu of a kind or group: whether Quick Properties lists
+/// it, and back to the shipped lists. The row is the picked one by then.
+pub(super) fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
+    let TreeTarget::ObjectKind(kind) = target else {
+        return None;
+    };
+    let mut out = Vec::new();
+    // There is no Quick Properties for a part of an object, and all objects
+    // are not left out at once.
+    if kind != ALL && !props::is_part(kind) {
+        let shown = is_listed(ctx, kind);
+        out.push(
+            Item::new(
+                crate::tr!("cui", "props-show-in-quick"),
+                edit(PropsEdit::LeaveOut(shown)),
+            )
+            .mark(Mark::Check(shown)),
+        );
+    }
+    let revert = Item::new(crate::tr!("cui", "revert"), edit(PropsEdit::Revert));
+    out.push(revert.enabled(edited(ctx, kind)));
+    Some(out)
 }
 
 /// A group and, unfolded, the kinds in it.
@@ -300,11 +332,11 @@ fn group_rows<'a>(
     group: &str,
     mut rows: Column<'a, Message>,
 ) -> Column<'a, Message> {
-    let row = tree_row(ctx, group, props::kind_title(group), 1);
-    let (mut row, open) = unfolds(ctx, group, row);
-    if !open && edited(ctx, group) {
-        row = row.trailing(dot());
-    }
+    let (key, open) = unfolds(ctx, group);
+    let title = marked(props::kind_title(group), !open && edited(ctx, group));
+    let row = tree_row(ctx, group, title, 1)
+        .fold(open, msg(Msg::FoldTree(key)))
+        .menu(ctx.row_menu(TreeTarget::ObjectKind(group.to_string())));
     rows = rows.push(row.view());
     if open {
         let kinds = props::members(group).unwrap_or_default();
@@ -322,16 +354,15 @@ fn kind_rows<'a>(
     depth: u16,
     mut rows: Column<'a, Message>,
 ) -> Column<'a, Message> {
-    let row = tree_row(ctx, kind, props::kind_title(kind), depth);
-    let varied = props::VARIED.contains(&kind);
-    let (mut row, open) = if varied {
-        unfolds(ctx, kind, row)
+    let title = marked(props::kind_title(kind), edited(ctx, kind));
+    let row = tree_row(ctx, kind, title, depth)
+        .menu(ctx.row_menu(TreeTarget::ObjectKind(kind.to_string())));
+    let (row, open) = if props::VARIED.contains(&kind) {
+        let (key, open) = unfolds(ctx, kind);
+        (row.fold(open, msg(Msg::FoldTree(key))), open)
     } else {
         (row.caret_room(), false)
     };
-    if edited(ctx, kind) {
-        row = row.trailing(dot());
-    }
     rows = rows.push(row.view());
     if open {
         for closed in [false, true] {
@@ -376,25 +407,14 @@ fn category<'a>(ctx: &Ctx<'a>, title: String, rows: Vec<Setting<'a>>) -> Element
     ss::section_folding(title, open, msg(Msg::FoldTree(key)), names, rows)
 }
 
-/// The mark of a kind the user changed.
-fn dot<'a>() -> Element<'a, Message> {
-    let round =
-        container(Space::new().width(6).height(6)).style(|_: &iced::Theme| container::Style {
-            border: pl::border(pl::ACCENT(), 3.0),
-            ..pl::fill(pl::ACCENT())
-        });
-    iced::widget::tooltip(
-        round,
-        pl::tip_box(crate::tr!("cui", "edited")),
-        iced::widget::tooltip::Position::Right,
-    )
-    .into()
+/// Whether Quick Properties has a list for the picked kind.
+fn listed(ctx: &Ctx<'_>) -> bool {
+    is_listed(ctx, &ctx.state.object_props.kind)
 }
 
-/// Whether Quick Properties has a list for the picked kind, or for any of
-/// those it stands for.
-fn listed(ctx: &Ctx<'_>) -> bool {
-    let kind = ctx.state.object_props.kind.as_str();
+/// Whether Quick Properties has a list for `kind`, or for any of those it
+/// stands for.
+fn is_listed(ctx: &Ctx<'_>, kind: &str) -> bool {
     let in_list = |kind: &str| {
         let props = ctx.cui.object_props_for(kind);
         props.is_some_and(|p| p.quick.is_some())

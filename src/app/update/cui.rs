@@ -123,6 +123,7 @@ impl OpenCADStudio {
             .into_iter()
             .filter(|(id, _)| !matches!(*id, "table_cell" | "text_editor"))
             .map(|(id, _)| id.to_string())
+            .chain(self.ribbon.deleted_modules())
             .collect::<Vec<_>>();
         // The Customize window's working copy too: Apply puts it in effect.
         let state = self.cui_editor.as_mut();
@@ -156,6 +157,7 @@ impl OpenCADStudio {
         let resolved = self.cui.resolved();
         let tabs = resolved.ribbon_tabs.clone();
         let panels = resolved.ribbon_panels.clone();
+        self.ribbon.set_deleted_tabs(&tabs);
         self.ribbon.set_context_rules(&resolved.tab_rules);
         // A workspace that lists no tabs shows them all, but one of OCS or
         // the user's own leaves out a partial file's.

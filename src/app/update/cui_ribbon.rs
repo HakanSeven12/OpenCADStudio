@@ -88,25 +88,9 @@ impl OpenCADStudio {
             _ => None,
         };
         if let Some((node, alias)) = shown {
-            let group = state
-                .draft
-                .as_ref()
-                .and_then(|draft| {
-                    draft.cui.partials().iter().find(|file| {
-                        if node == Node::RibbonTabs {
-                            file.ribbon_tab(alias).is_some()
-                        } else {
-                            file.ribbon_panel(alias).is_some()
-                        }
-                    })
-                })
-                .map_or("", |file| file.group.as_str());
-            state
-                .folded
-                .remove(&crate::ui::window::cui_editor::tree::fold_key(&format!(
-                    "node:{group}:{}",
-                    node.key()
-                )));
+            use crate::ui::window::cui_editor::tree;
+            let group = tree::file_of(&self.cui, node, alias).unwrap_or_default();
+            state.folded.remove(&tree::node_fold(group, node));
         }
         state.ribbon_pick = target;
         state.list = None;
@@ -156,6 +140,17 @@ impl OpenCADStudio {
             return Task::none();
         };
         if draft.command.trim().is_empty() {
+            return Task::none();
+        }
+        // Onto the launcher: it runs this command.
+        if matches!(part, Some(Part::Launcher)) {
+            let command = crate::ui::cui::xml::button_line(&draft.command).to_string();
+            self.edit_cui(|user, resolved| {
+                er::set_panel(user, resolved, &alias, |panel| {
+                    panel.launcher_label = draft.title.trim().to_string();
+                    panel.launcher = Some(command);
+                })
+            });
             return Task::none();
         }
         let tool = self.panel_tool(&alias, &draft);
@@ -900,7 +895,12 @@ impl OpenCADStudio {
                 if let Some((alias, _)) = picked_part(picked.as_ref()) {
                     self.edit_cui(|user, resolved| {
                         er::set_panel(user, resolved, &alias, |panel| {
-                            panel.launcher = Some(command).filter(|c| !c.trim().is_empty());
+                            let command = Some(command).filter(|c| !c.trim().is_empty());
+                            if panel.launcher != command {
+                                // It named the command before.
+                                panel.launcher_label.clear();
+                            }
+                            panel.launcher = command;
                         })
                     });
                 }

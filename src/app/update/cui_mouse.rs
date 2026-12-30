@@ -28,8 +28,15 @@ impl OpenCADStudio {
             }
             Msg::Mouse(edit) => self.mouse_edit(edit),
             Msg::Delete => {
+                // As the row's menu: what OCS has stays, without a command.
                 if let Some(target) = picked {
-                    self.mouse_edit(MouseEdit::Remove(target));
+                    let own = matches!(&target, TreeTarget::DoubleClick(id)
+                        if self.cui.main().double_click(id).is_none());
+                    self.mouse_edit(if own {
+                        MouseEdit::Remove(target)
+                    } else {
+                        MouseEdit::Clear(target)
+                    });
                 }
             }
             Msg::Revert => {

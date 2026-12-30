@@ -4,7 +4,7 @@
 
 use iced::Element;
 
-use super::props::{prop_head, prop_marked, prop_note, prop_row, Prop};
+use super::props::{prop_head, prop_marked, prop_note, prop_row, Prop, UsedAt};
 use super::{look, msg, Ctx, Dialog, Msg, Node, TitleFor, ToolDraft, TreeTarget};
 use crate::ui::cui::edit_workspace::{ref_shown, PaletteSide, WsList};
 use crate::ui::cui::palette_layout::SideFold;
@@ -155,11 +155,11 @@ pub fn all_tabs_of(cui: &CuiFile, ribbon: Option<&Ribbon>) -> Vec<(String, Strin
         .collect();
     if let Some(ribbon) = ribbon {
         for (id, title) in ribbon.shipped_tabs() {
-            // Listed above when the customization has the tab.
-            if cui
-                .ribbon_tab(&crate::ui::ribbon::native::tab_alias(id))
-                .is_some()
-            {
+            // Listed above when the customization has the tab; one of OCS it
+            // does not have was deleted.
+            let alias = crate::ui::ribbon::native::tab_alias(id);
+            let main = crate::ui::cui::main_cui();
+            if cui.ribbon_tab(&alias).is_some() || main.ribbon_tab(&alias).is_some() {
                 continue;
             }
             out.push((
@@ -257,6 +257,37 @@ fn entry_target(
         }
         WsList::Panels | WsList::OnSwitch => None,
     }
+}
+
+/// The workspaces that show the menu, toolbar or ribbon tab `alias` in
+/// their list `which`: its row there, or the list of a workspace that
+/// shows every ribbon tab.
+pub(super) fn uses_in(ctx: &Ctx<'_>, which: WsList, alias: &str) -> Vec<UsedAt> {
+    let is_it = |found: TreeTarget| match found {
+        TreeTarget::Menu((own, _)) | TreeTarget::Toolbar(own) | TreeTarget::RibbonTab(own) => {
+            own.eq_ignore_ascii_case(alias)
+        }
+        _ => false,
+    };
+    let used = |workspace: &Workspace| {
+        let name = workspace.name.clone();
+        let target = if which == WsList::Ribbon && workspace.ribbon_tabs.is_none() {
+            TreeTarget::WsNode(name, which)
+        } else {
+            let len = crate::ui::cui::edit_workspace::list_len(ctx.cui, workspace, which);
+            let at = (0..len).find(|at| {
+                ref_shown(ctx.cui, workspace, which, *at)
+                    && entry_target(ctx, workspace, which, *at).is_some_and(is_it)
+            })?;
+            TreeTarget::WsItem(name, which, at)
+        };
+        Some((
+            crate::tr!("cui", "ws-head-workspace"),
+            crate::ui::cui::workspace_title(&workspace.name),
+            target,
+        ))
+    };
+    ctx.cui.workspaces.iter().filter_map(used).collect()
 }
 
 /// What row `target` of this page is called, for its preview as it is

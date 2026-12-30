@@ -259,9 +259,14 @@ pub enum TreeTarget {
     PanelPart(String, crate::ui::cui::ribbon::Part),
     /// The Workspaces node.
     WsRoot,
-    /// The Ribbon page's Tabs or Panels node, of the main group (`None`)
-    /// or a partial file's.
+    /// A node of the Ribbon or Mouse page, of the main group (`None`) or a
+    /// partial file's.
     RibbonNode(Node, Option<String>),
+    /// The General (`true`) or Objects row of the Shortcut Menus page, of
+    /// the main group (`None`) or a partial file's.
+    ShortcutKind(Option<String>, bool),
+    /// A kind of object, or a group of them, of the Properties page.
+    ObjectKind(String),
     /// Entry `n` of the switch list: a workspace or a separator.
     WsEntry(usize),
     /// A list of workspace `name`.
@@ -474,6 +479,8 @@ pub enum Dialog {
     ConfirmToolbox(String),
     /// Delete the unused tool (command id)?
     ConfirmTool(String),
+    /// Delete toolbar `.0`, which flyout buttons in the toolbars `.1` open?
+    ConfirmToolbar(String, Vec<String>),
     /// "New shortcut menu…" or "Edit menu aliases": a right-click
     /// menu's aliases.
     ContextMenu(Box<context_menu::CtxDraft>),
@@ -800,6 +807,11 @@ pub enum Msg {
     SavePartial(String),
     /// Save partial file as…
     SavePartialAs(String),
+    /// Put a partial file back as the file it came from holds it, and that
+    /// file read again: its group, its path, and what is in it or why it
+    /// cannot be read.
+    RevertPartial(String),
+    PartialReread(String, String, Result<Box<LoadedFile>, String>),
     /// Save partial file as… picked where the file of group `.0` goes.
     SavePartialTo(String, String, Then),
     /// The list of partial files an element can go to, beside its menu.

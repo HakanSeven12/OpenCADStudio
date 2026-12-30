@@ -6,12 +6,81 @@ use iced::Task;
 
 use crate::app::OpenCADStudio;
 use crate::ui::cui::edit_workspace::{panels_of, PaletteSide, WsList};
+use crate::ui::cui::ribbon::Part;
 use crate::ui::cui::ControlKind;
 use crate::ui::message::Message;
 use crate::ui::ribbon::tab_module_of;
+use crate::ui::window::cui_editor::mouse::MouseEdit;
 use crate::ui::window::cui_editor::pick::{self, Of, PickInto, Source};
 use crate::ui::window::cui_editor::ribbon::{panel_key, Back, RibbonEdit};
-use crate::ui::window::cui_editor::{tools, Drag, Msg, Node, TreeTarget};
+use crate::ui::window::cui_editor::workspaces::WsEdit;
+use crate::ui::window::cui_editor::{tools, Dialog, Drag, KeyList, Msg, Node, TreeTarget};
+
+/// The window's own message in what a row sends.
+fn editor_msg(press: &Message) -> Option<&Msg> {
+    match press {
+        Message::Cui(crate::ui::cui::Msg::Editor(msg)) => Some(msg),
+        _ => None,
+    }
+}
+
+/// Whether rows `a` and `b`, by what a press on them sends, are of one
+/// kind: a panel's rows stand between its launcher and its slideout line.
+fn same_kind(a: &Msg, b: &Msg) -> bool {
+    use std::mem::discriminant;
+    match (a, b) {
+        (
+            Msg::Ribbon(RibbonEdit::Select(TreeTarget::PanelPart(_, a))),
+            Msg::Ribbon(RibbonEdit::Select(TreeTarget::PanelPart(_, b))),
+        ) => discriminant(a) == discriminant(b),
+        _ => discriminant(a) == discriminant(b),
+    }
+}
+
+/// `next`, a row below its sibling `gone`, once that one is deleted: a row
+/// known by its place is one place up.
+fn moved_up(mut next: Msg, gone: &Msg) -> Msg {
+    use TreeTarget as T;
+    let up = |at: &mut usize, gone: usize| {
+        if *at > gone {
+            *at -= 1;
+        }
+    };
+    let last = |at: &mut Vec<usize>, gone: &[usize]| {
+        if let (Some(at), Some(gone)) = (at.last_mut(), gone.last()) {
+            up(at, *gone);
+        }
+    };
+    match (&mut next, gone) {
+        (Msg::SelectItem(_, at), Msg::SelectItem(_, gone))
+        | (Msg::SelectQat(at), Msg::SelectQat(gone)) => up(at, *gone),
+        (Msg::SelectMenu((_, at)), Msg::SelectMenu((_, gone))) => last(at, gone),
+        (Msg::Ribbon(RibbonEdit::Select(next)), Msg::Ribbon(RibbonEdit::Select(gone))) => {
+            match (next, gone) {
+                (T::RibbonTabPanel(_, at), T::RibbonTabPanel(_, gone))
+                | (T::TabRuleTab(_, at), T::TabRuleTab(_, gone))
+                | (T::PanelPart(_, Part::Item(_, at)), T::PanelPart(_, Part::Item(_, gone)))
+                | (
+                    T::PanelPart(_, Part::Entry(_, _, at)),
+                    T::PanelPart(_, Part::Entry(_, _, gone)),
+                ) => up(at, *gone),
+                (T::PanelPart(_, Part::Row(at)), T::PanelPart(_, Part::Row(gone))) => {
+                    last(at, gone)
+                }
+                _ => {}
+            }
+        }
+        (Msg::Ws(WsEdit::Select(next)), Msg::Ws(WsEdit::Select(gone))) => match (next, gone) {
+            (T::WsEntry(at), T::WsEntry(gone)) => up(at, *gone),
+            // A palette keeps its place in the workspace's list.
+            (T::WsItem(_, WsList::Panels, _), _) => {}
+            (T::WsItem(_, _, at), T::WsItem(_, _, gone)) => up(at, *gone),
+            _ => {}
+        },
+        _ => {}
+    }
+    next
+}
 
 impl OpenCADStudio {
     /// A message of the lists on the right, and what is let go on the tree:
@@ -94,11 +163,74 @@ impl OpenCADStudio {
         Ok(Task::none())
     }
 
+    /// What picks the row to go on with once `msg` has deleted the picked
+    /// one: the row that takes its place, the one above when it was the
+    /// last, or the row it sat in when it was the only one. `None` when
+    /// `msg` deletes nothing of the tree.
+    pub(super) fn row_after_delete(&self, msg: &Msg) -> Option<Msg> {
+        let deletes = matches!(
+            msg,
+            Msg::Delete
+                | Msg::Ribbon(RibbonEdit::Delete)
+                | Msg::Mouse(MouseEdit::Remove(_))
+                | Msg::Ws(WsEdit::Remove(..) | WsEdit::Delete(_) | WsEdit::DeleteAnswer(true))
+        );
+        // The toolbar asked about first is deleted by the answer.
+        let state = self.cui_editor.as_ref()?;
+        let answers = matches!(
+            (msg, &state.dialog),
+            (Msg::DeleteAnswer(true), Some(Dialog::ConfirmToolbar(..)))
+        );
+        if !deletes && !answers {
+            return None;
+        }
+        let around = state.key_rows(KeyList::Tree)?.around()?;
+        let own = editor_msg(&around.picked)?;
+        // A panel always has these rows: they are only emptied.
+        if matches!(
+            own,
+            Msg::Ribbon(RibbonEdit::Select(TreeTarget::PanelPart(
+                _,
+                Part::Launcher | Part::Slideout
+            )))
+        ) {
+            return Some(own.clone());
+        }
+        let sibling = |rows: &[Message]| {
+            let alike = |row: &&Msg| same_kind(row, own);
+            rows.iter().filter_map(editor_msg).find(alike).cloned()
+        };
+        sibling(&around.below)
+            .map(|next| moved_up(next, own))
+            .or_else(|| sibling(&around.above))
+            .or_else(|| {
+                // A row that only folds picks nothing.
+                let picks = |row: &&Msg| !matches!(row, Msg::FoldTree(_));
+                let mut parents = around.parents.iter().filter_map(editor_msg);
+                parents.find(picks).cloned()
+            })
+    }
+
+    /// Pick the row `press` stands for, as a click does, but with no button
+    /// held to drag with.
+    pub(super) fn pick_as_pressed(&mut self, press: Msg) -> Task<Message> {
+        let task = self.update_cui_editor_msg(press);
+        if let Some(state) = self.cui_editor.as_mut() {
+            state.drag = None;
+            state.drag_at = None;
+        }
+        task
+    }
+
     /// OK in the window with a list to pick from: `id` goes `into` its
     /// place.
     pub(super) fn cui_put(&mut self, into: PickInto, id: &str) -> Task<Message> {
         match into {
             PickInto::Tab(tab, at) => self.ribbon_pick_panel_ok(tab, at, id),
+            PickInto::State(key) => self.ribbon_move_row(
+                TreeTarget::RibbonTab(id.to_string()),
+                TreeTarget::TabRule(key),
+            ),
             PickInto::Workspace(name, which, at) => self.ws_put(&name, which, at, id),
             PickInto::Side(name, side) => self.ws_place_palette(&name, side, id),
             PickInto::Flyout => return self.update_cui_node(Msg::AppendFlyout(id.to_string())),

@@ -313,6 +313,10 @@ impl Cui {
         command::adopt(&mut user, &self.main.commands);
         self.user = user;
         self.resolve();
+        // What is as the files below have it is no change of the user's.
+        if super::changes::drop_unchanged(&mut self.user, &self.below_user) {
+            self.resolve();
+        }
     }
 
     /// The right-click changes an earlier version kept in its settings, as
@@ -524,6 +528,7 @@ impl Cui {
         own_menus_for_all(&mut out, &self.partials);
         add_newer_entries(&mut out, &self.main, &self.partials);
         add_plugin_tabs(&mut out, &self.main);
+        take_out_deleted(&mut out);
         out.workspace_list = Some(switch_list(&self.main, &self.partials, user_list, &out));
         command::resolve(&mut out);
         self.toolboxes = out.toolbox_index();
@@ -1129,6 +1134,53 @@ fn add_plugin_tabs(out: &mut CuiFile, main: &CuiFile) {
             if !listed && !has(&workspace.known_tabs, id) {
                 list.push(super::WsRef::new((*id).clone()));
             }
+        }
+    }
+}
+
+/// The toolbars, ribbon panels and tabs the user took out go, and with them
+/// what stands for them elsewhere: a toolbar's flyout buttons and places, a
+/// panel on its tabs, a tab in the workspaces and the states. The files keep
+/// those, so one put back is where it was.
+fn take_out_deleted(out: &mut CuiFile) {
+    let toolbars: Vec<String> = (out.toolbars.iter().filter(|t| t.deleted))
+        .map(|t| t.alias.clone())
+        .collect();
+    let panels: Vec<String> = (out.ribbon_panels.iter().filter(|p| p.deleted))
+        .map(|p| p.alias.clone())
+        .collect();
+    let tabs: Vec<String> = (out.ribbon_tabs.iter().filter(|t| t.deleted))
+        .map(|t| t.alias.clone())
+        .collect();
+    if !toolbars.is_empty() {
+        out.toolbars.retain(|t| !t.deleted);
+        let gone = |item: &ToolbarItem| matches!(item, ToolbarItem::Flyout(f) if has(&toolbars, &f.target));
+        for toolbar in &mut out.toolbars {
+            toolbar.items.retain(|item| !gone(item));
+        }
+        if let Some(qat) = &mut out.qat {
+            qat.items.retain(|item| !gone(item));
+        }
+        for workspace in &mut out.workspaces {
+            workspace.toolbars.retain(|t| !has(&toolbars, &t.alias));
+        }
+    }
+    if !panels.is_empty() {
+        out.ribbon_panels.retain(|p| !p.deleted);
+        for tab in &mut out.ribbon_tabs {
+            tab.panels.retain(|p| !has(&panels, p));
+        }
+    }
+    if !tabs.is_empty() {
+        out.ribbon_tabs.retain(|t| !t.deleted);
+        // A list may name a tab of OCS by its module too.
+        let gone =
+            |id: &str| has(&tabs, id) || has(&tabs, &crate::ui::ribbon::native::tab_alias(id));
+        for list in out.workspaces.iter_mut().flat_map(|w| &mut w.ribbon_tabs) {
+            list.retain(|t| !gone(&t.id));
+        }
+        for rule in &mut out.tab_rules {
+            rule.tabs.retain(|t| !gone(t));
         }
     }
 }

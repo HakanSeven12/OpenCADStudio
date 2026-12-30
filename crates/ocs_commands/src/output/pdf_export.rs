@@ -1493,6 +1493,33 @@ pub enum LinkAction {
 /// points: turned, scaled and rotated as the page is and cut to its clip
 /// and paper. `None` for less than a point across.
 fn page_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
+    let rect = page_area_points(page, area)?;
+    (rect[2] - rect[0] >= 1.0 && rect[3] - rect[1] >= 1.0).then(|| rect.map(|v| v as f32))
+}
+
+/// The area a link on `area` answers to. A level or upright line covers next
+/// to nothing across: its link is as wide there as a click needs.
+fn link_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
+    const WIDTH: f64 = 4.0;
+    let mut rect = page_area_points(page, area)?;
+    let size = [rect[2] - rect[0], rect[3] - rect[1]];
+    // Less than a point both ways is nothing to click.
+    if size[0].max(size[1]) < 1.0 {
+        return None;
+    }
+    let paper = [page.paper_w, page.paper_h].map(|side| side * MM_TO_PT as f64);
+    for axis in 0..2 {
+        if size[axis] < WIDTH {
+            let middle = (rect[axis] + rect[axis + 2]) / 2.0;
+            rect[axis] = (middle - WIDTH / 2.0).max(0.0);
+            rect[axis + 2] = (middle + WIDTH / 2.0).min(paper[axis]);
+        }
+    }
+    Some(rect.map(|v| v as f32))
+}
+
+/// [`page_rect_points`] however thin the area is; `None` for one off the page.
+fn page_area_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f64; 4]> {
     let s = page.scale as f64;
     let k = MM_TO_PT as f64;
     let (paper_w, paper_h) = (page.paper_w, page.paper_h);
@@ -1511,7 +1538,7 @@ fn page_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
             turned[2].min((cx + cw) as f64),
             turned[3].min((cy + ch) as f64),
         ];
-        if turned[2] <= turned[0] || turned[3] <= turned[1] {
+        if turned[2] < turned[0] || turned[3] < turned[1] {
             return None;
         }
     }
@@ -1542,7 +1569,7 @@ fn page_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
         rect[2].min(paper_w * k),
         rect[3].min(paper_h * k),
     ];
-    (rect[2] - rect[0] >= 1.0 && rect[3] - rect[1] >= 1.0).then(|| rect.map(|v| v as f32))
+    (rect[2] >= rect[0] && rect[3] >= rect[1]).then_some(rect)
 }
 
 /// The link annotations of a page: the area each linked object covers on
@@ -1610,8 +1637,7 @@ pub fn page_link_annotations(page: &PdfPageInput) -> Vec<([f32; 4], LinkAction)>
             (None, "") => continue,
             (None, url) => LinkAction::Uri(link_uri(url, link.is_web())),
         };
-        // Less than a point across is nothing to click.
-        let Some(rect) = page_rect_points(page, area) else {
+        let Some(rect) = link_rect_points(page, area) else {
             continue;
         };
         annotations.push((rect, action));
@@ -7023,6 +7049,39 @@ mod tests {
         let annotations = page_link_annotations(&windowed);
         assert_eq!(annotations.len(), 1);
         assert!(near(annotations[0].0, [30.0, 40.0, 40.0, 50.0]));
+    }
+
+    /// A line that runs level or upright has no width of its own: the link on
+    /// it is wide enough to click. One off the plot window has none.
+    #[test]
+    fn a_link_on_a_level_line_can_be_clicked() {
+        let line = |a: [f32; 3], b: [f32; 3]| {
+            let mut page = test_page(vec![PlotWire {
+                wire: WireModel::solid("31".into(), vec![a, b], [0.0, 0.0, 0.0, 1.0], false),
+                draw_depth: 0.0,
+            }]);
+            page.content.links = vec![crate::output::plot::PlotLink {
+                entity: Some(document::Handle::new(31)),
+                url: "https://example.org".into(),
+                ..Default::default()
+            }];
+            page
+        };
+        // Four points across.
+        let half = 2.0 / MM_TO_PT as f64;
+        let level = line([30.0, 40.0, 0.0], [50.0, 40.0, 0.0]);
+        let links = page_link_annotations(&level);
+        assert_eq!(links.len(), 1);
+        assert!(near(links[0].0, [30.0, 40.0 - half, 50.0, 40.0 + half]), "{links:?}");
+        let upright = line([30.0, 40.0, 0.0], [30.0, 60.0, 0.0]);
+        let links = page_link_annotations(&upright);
+        assert!(near(links[0].0, [30.0 - half, 40.0, 30.0 + half, 60.0]), "{links:?}");
+
+        let mut elsewhere = line([30.0, 40.0, 0.0], [50.0, 40.0, 0.0]);
+        elsewhere.clip = Some((0.0, 40.5, 100.0, 100.0));
+        assert!(page_link_annotations(&elsewhere).is_empty());
+        let dot = line([30.0, 40.0, 0.0], [30.1, 40.0, 0.0]);
+        assert!(page_link_annotations(&dot).is_empty());
     }
 
     /// The PDF carries the links as annotations, and names the pages links

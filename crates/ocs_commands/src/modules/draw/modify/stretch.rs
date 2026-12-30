@@ -20,6 +20,9 @@
 //                   the one point that holds them.
 //     All others  : left as they are.
 
+use crate::entities::polyline::{
+    is_spline_sample2d, is_spline_sample3d, refit_spline_polyline2d, refit_spline_polyline3d,
+};
 use crate::t;
 use document::Handle;
 use glam::DVec3;
@@ -165,7 +168,10 @@ pub fn stretch_entity_with_predicate(
                 .collect();
             let height = p.elevation;
             for v in &mut p.vertices {
-                if in_area(DVec3::new(v.location.x, v.location.y, height)) {
+                // The samples of a spline fit follow its frame, below.
+                if !is_spline_sample2d(v)
+                    && in_area(DVec3::new(v.location.x, v.location.y, height))
+                {
                     v.location.x += dx;
                     v.location.y += dy;
                     stretched = true;
@@ -181,6 +187,7 @@ pub fn stretch_entity_with_predicate(
                 for (k, v) in p.vertices.iter_mut().enumerate() {
                     v.bulge = held_bulge(v.bulge, &before, &after, k, closed);
                 }
+                refit_spline_polyline2d(p);
             }
         }
         document::EntityType::Polyline(p) => {
@@ -371,12 +378,17 @@ pub fn stretch_entity_with_predicate(
         }
         document::EntityType::Polyline3D(p) => {
             for v in &mut p.vertices {
-                if in_area(DVec3::new(v.position.x, v.position.y, v.position.z)) {
+                if !is_spline_sample3d(v)
+                    && in_area(DVec3::new(v.position.x, v.position.y, v.position.z))
+                {
                     v.position.x += dx;
                     v.position.y += dy;
                     v.position.z += dz;
                     stretched = true;
                 }
+            }
+            if stretched {
+                refit_spline_polyline3d(p);
             }
         }
         // The control and fit points in the area move; the rest stay.
@@ -2497,3 +2509,69 @@ mod wipeout_stretch_tests {
 #[cfg(test)]
 #[path = "stretch_prompt_units_tests.rs"]
 mod stretch_prompt_units_tests;
+
+#[cfg(test)]
+mod spline_fit_tests {
+    use super::*;
+    use crate::entities::polyline::spline_fit_polyline2d;
+    use crate::entities::traits::PropertyEditable;
+    use document::entities::{Polyline2D, Polyline3D, Vertex2D, Vertex3DPolyline};
+    use document::types::Vector3;
+    use document::EntityType;
+
+    /// Both kinds of spline-fit polyline over a frame `width` wide.
+    fn fitted(width: f64) -> [EntityType; 2] {
+        let frame = [[0.0, 0.0, 0.0], [width, 0.0, 0.0], [width, 10.0, 5.0], [0.0, 10.0, 5.0]];
+        let mut flat = Polyline2D::new();
+        flat.vertices =
+            frame.iter().map(|c| Vertex2D::new(Vector3::new(c[0], c[1], 0.0))).collect();
+        assert!(spline_fit_polyline2d(&mut flat, 3, 8));
+        let mut spatial = Polyline3D::new();
+        spatial.vertices =
+            frame.iter().map(|c| Vertex3DPolyline::from_xyz(c[0], c[1], c[2])).collect();
+        spatial.apply_geom_prop("pl3_smooth", "Cubic");
+        assert!(spatial.flags.spline_fit);
+        [EntityType::Polyline2D(Box::new(flat)), EntityType::Polyline3D(Box::new(spatial))]
+    }
+
+    fn points(entity: &EntityType) -> Vec<Vector3> {
+        match entity {
+            EntityType::Polyline2D(p) => p.vertices.iter().map(|v| v.location).collect(),
+            EntityType::Polyline3D(p) => p.vertices.iter().map(|v| v.position).collect(),
+            _ => unreachable!(),
+        }
+    }
+
+    /// The curve is that of the stretched frame, not of its own points moved.
+    #[test]
+    fn a_spline_fit_polyline_follows_its_stretched_frame() {
+        for (mut entity, wanted) in fitted(10.0).into_iter().zip(fitted(15.0)) {
+            let moved = stretch_entity_with_predicate(
+                &mut entity,
+                Handle::NULL,
+                &|p| p.x > 5.0,
+                &[],
+                DVec3::new(5.0, 0.0, 0.0),
+            );
+            assert!(moved);
+            let (got, wanted) = (points(&entity), points(&wanted));
+            assert_eq!(got.len(), wanted.len());
+            for (a, b) in got.iter().zip(&wanted) {
+                assert!((*a - *b).length() < 1e-9, "{a:?} {b:?}");
+            }
+        }
+    }
+
+    /// An area around a piece of the curve holds nothing of the frame.
+    #[test]
+    fn an_area_on_the_curve_alone_stretches_nothing() {
+        for mut entity in fitted(10.0) {
+            let before = points(&entity);
+            let inside = |p: DVec3| p.x > 5.0 && p.y > 2.0 && p.y < 8.0;
+            assert!(before.iter().any(|p| inside(DVec3::new(p.x, p.y, p.z))));
+            let delta = DVec3::new(5.0, 0.0, 0.0);
+            assert!(!stretch_entity_with_predicate(&mut entity, Handle::NULL, &inside, &[], delta));
+            assert_eq!(points(&entity), before);
+        }
+    }
+}

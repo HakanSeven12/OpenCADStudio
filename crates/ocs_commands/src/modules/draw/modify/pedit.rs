@@ -1507,6 +1507,7 @@ pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
                 } else {
                     p.flags.set_closed(false);
                 }
+                crate::entities::polyline::refit_spline_polyline2d(p);
                 true
             }
             _ => false,
@@ -2393,6 +2394,52 @@ pub fn selection_connector_distance(entities: &[(Handle, EntityType)], fuzz: f64
         .map(|point| shared.project(point))
         .collect::<Option<Vec<_>>>()?;
     ocs_geom::space::endpoint_join::planar_connector_distance(&points, fuzz)
+}
+
+#[cfg(test)]
+mod spline_fit_closing_tests {
+    use super::*;
+    use crate::entities::polyline::spline_fit_polyline2d;
+    use crate::entities::traits::PropertyEditable;
+    use document::entities::{Polyline2D, Vertex2D};
+
+    fn fitted(closed: bool) -> Polyline2D {
+        let mut polyline = Polyline2D::new();
+        polyline.vertices = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
+            .iter()
+            .map(|c| Vertex2D::new(Vector3::new(c[0], c[1], 0.0)))
+            .collect();
+        polyline.flags.set_closed(closed);
+        assert!(spline_fit_polyline2d(&mut polyline, 3, 8));
+        polyline
+    }
+
+    fn assert_same(got: &Polyline2D, wanted: &Polyline2D) {
+        assert_eq!(got.is_closed(), wanted.is_closed());
+        assert_eq!(got.vertices.len(), wanted.vertices.len());
+        for (a, b) in got.vertices.iter().zip(&wanted.vertices) {
+            assert!((a.location - b.location).length() < 1e-9, "{:?} {:?}", a, b);
+        }
+    }
+
+    /// Closing or opening a spline-fit polyline closes or opens its curve, not
+    /// the chain of points the curve had before.
+    #[test]
+    fn closing_and_opening_fit_the_spline_again() {
+        for closed in [true, false] {
+            let wanted = fitted(closed);
+            let mut entity = EntityType::Polyline2D(Box::new(fitted(!closed)));
+            assert!(apply_pedit(&mut entity, &PeditOp::SetClosed(closed)));
+            let EntityType::Polyline2D(got) = &entity else {
+                panic!("expected a 2D polyline");
+            };
+            assert_same(got, &wanted);
+
+            let mut edited = fitted(!closed);
+            edited.apply_geom_prop("pl2_closed", if closed { "true" } else { "false" });
+            assert_same(&edited, &wanted);
+        }
+    }
 }
 
 #[cfg(test)]

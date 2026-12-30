@@ -53,10 +53,6 @@ fn sorted(file: &CuiFile) -> Vec<ObjectProps> {
 fn the_lists_read_back_as_written() {
     let lists = shipped();
     let text = xml::write(&lists);
-    // Said once for all, and a layer at each kind but the one without.
-    assert_eq!(text.matches("ID=\"Color\"").count(), 2);
-    // At the polyline, and once for all faces.
-    assert_eq!(text.matches("ID=\"Area\"").count(), 2);
     assert!(text.contains("if=\"closed\""));
     let back = xml::read(&text).expect("reads back");
     assert_eq!(sorted(&back), sorted(&lists));
@@ -158,6 +154,47 @@ fn ticks_and_revert_keep_what_the_user_chose() {
     assert_eq!(quick("TEXT"), None);
     assert!(quick("MTEXT").is_some_and(|list| list.contains_key("Layer")));
     assert!(quick("LINE").is_some_and(|list| !list.contains_key("Layer")));
+}
+
+/// A user who changed one kind, or all of them, gets the lists a later
+/// version ships for a new kind, and for the kinds they left alone.
+#[test]
+fn a_later_version_reaches_the_kinds_the_user_left_alone() {
+    let later = {
+        let mut file = shipped();
+        for (kind, id) in [("SPLINE", "Degree"), ("ELLIPSE", "Area")] {
+            let props = file.object_props.iter_mut().find(|p| p.kind == kind);
+            props.expect(kind).set(Which::Rollover, id, Some(""));
+        }
+        file
+    };
+    // This version has no splines yet.
+    let mut below = shipped();
+    below.object_props.retain(|p| p.kind != "SPLINE");
+    for (kind, left_alone) in [("LINE", &["SPLINE", "ELLIPSE"][..]), (ALL, &["SPLINE"])] {
+        let mut user = CuiFile::default();
+        set(
+            &mut user,
+            &below,
+            &below,
+            Which::Rollover,
+            kind,
+            "Color",
+            false,
+        );
+        let user = xml::read(&xml::write(&user)).expect("reads back");
+        assert_eq!(user.object_props.len() == 1, kind != ALL);
+        let mut now = later.clone();
+        lay_over(&mut now, user.object_props);
+        for kind in left_alone {
+            assert_eq!(now.object_props(kind), later.object_props(kind), "{kind}");
+        }
+        assert!(now.object_props("LINE").is_some_and(|p| !p.shows(
+            Which::Rollover,
+            "color",
+            false
+        )));
+    }
 }
 
 /// The other form: classes by name, rows as the palette names them.

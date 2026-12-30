@@ -13890,6 +13890,7 @@ cui =
     .ws-head-tool = 切り替え時
     .ws-show = 表示
     .ws-hide = 非表示
+    .ws-show-palette = Show palette
     .ws-state = 状態
     .ws-floating = フローティング
     .ws-dock-left = 左にドッキング

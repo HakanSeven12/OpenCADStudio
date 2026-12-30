@@ -13920,6 +13920,7 @@ cui =
     .ws-head-tool = При переключении
     .ws-show = Показать
     .ws-hide = Скрыть
+    .ws-show-palette = Show palette
     .ws-state = Состояние
     .ws-floating = Плавающая
     .ws-dock-left = Закрепить слева

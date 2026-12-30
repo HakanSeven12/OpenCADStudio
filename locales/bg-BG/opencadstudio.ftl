@@ -13915,6 +13915,7 @@ cui =
     .ws-head-tool = При превключване
     .ws-show = Показване
     .ws-hide = Скриване
+    .ws-show-palette = Show palette
     .ws-state = Състояние
     .ws-floating = Плаващо
     .ws-dock-left = Закачване вляво

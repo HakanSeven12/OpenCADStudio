@@ -91,7 +91,6 @@ fn named(name: &str) -> [(&'static str, String); 1] {
 
 fn write_group(out: &mut String, group: &Written, depth: usize) {
     open(out, depth, "PropertyGroup", &named(&group.name), false);
-    write_said(out, &group.said, depth + 1);
     for group in &group.groups {
         write_group(out, group, depth + 1);
     }

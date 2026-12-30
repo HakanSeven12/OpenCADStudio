@@ -13893,6 +13893,7 @@ cui =
     .ws-head-tool = Váltáskor
     .ws-show = Megjelenítés
     .ws-hide = Elrejtés
+    .ws-show-palette = Show palette
     .ws-state = Állapot
     .ws-floating = Lebegő
     .ws-dock-left = Rögzítés balra

@@ -13913,6 +13913,7 @@ cui =
     .ws-head-tool = Bij wisselen
     .ws-show = Tonen
     .ws-hide = Verbergen
+    .ws-show-palette = Palet tonen
     .ws-state = Status
     .ws-floating = Zwevend
     .ws-dock-left = Gedockt links

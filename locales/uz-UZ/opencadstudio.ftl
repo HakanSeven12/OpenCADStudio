@@ -13914,6 +13914,7 @@ cui =
     .ws-head-tool = Almaştirişda
     .ws-show = Körsatiş
     .ws-hide = Yaşiriş
+    .ws-show-palette = Show palette
     .ws-state = Holat
     .ws-floating = Suzuvçi
     .ws-dock-left = Çapga biriktiriş

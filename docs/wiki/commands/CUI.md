@@ -173,7 +173,7 @@ Right-click a ribbon button and choose **Add to My Tools** to put its command on
 ## Workspaces
 The **Workspaces** node lists the workspaces and separators in the order the switch lists show them. Drag a row to move it. Unfold a workspace to see its **Menus**, **Toolbars**, **Palettes**, **Ribbon Tabs** and **On Switch** tools. Double-click a menu, toolbar or ribbon tab of yours there to open it on its own page.
 
-The column on the right follows the row you pick: all menus, toolbars, palettes or ribbon tabs, or the Command List for **On Switch**. They stand under the file they come from, OCS or a partial file, which folds as in the Command List. Pick a menu, toolbar, palette or tab of the workspace and the list goes to it. Drag one into the workspace, or double-click it to add it after the picked row. Or right-click it and choose **Add to workspace**. One that is in the list already is only picked. The **+** above the list makes a new menu, toolbar or ribbon tab: type its title, and it is added to the workspace and opens on its own page.
+The column on the right follows the row you pick: all menus, toolbars, palettes or ribbon tabs, or the Command List for **On Switch**. They stand under the file they come from, OCS or a partial file, which folds as in the Command List. Pick a menu, toolbar, palette or tab of the workspace and the list goes to it. Drag one into the workspace, or double-click it to add it after the picked row. Or right-click it and choose **Add to workspace**. A palette has **Show palette** there too, to show or hide it, also when the workspace does not place it. One that is in the list already is only picked. The **+** above the list makes a new menu, toolbar or ribbon tab: type its title, and it is added to the workspace and opens on its own page.
 
 Right-click menus:
 
@@ -186,7 +186,7 @@ Right-click menus:
 | On Switch | Add tool… |
 | An On Switch tool | Add tool…, Delete tool, Move up, Move down |
 | Palettes, Left, Right, Floating | Add palette…: to that side; at Palettes itself, to the right |
-| A palette | Add palette…, Remove (a switch to the workspace then leaves the palette as it is) |
+| A palette | Show palette (ticked when a switch shows it; where it goes stays as it is), Add palette…, Remove (a switch to the workspace then leaves the palette as it is) |
 
 A new workspace starts with the default workspace's menus, toolbars and ribbon tabs, and leaves the palettes as they are. Delete asks first; the last workspace cannot be deleted.
 

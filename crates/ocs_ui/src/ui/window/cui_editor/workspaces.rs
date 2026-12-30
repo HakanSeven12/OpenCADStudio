@@ -523,6 +523,32 @@ fn new_item(name: &str, which: WsList, at: Option<usize>) -> Option<Item> {
 }
 
 /// "Add palette…", to side `side`.
+/// "Show palette", ticked when a switch to `workspace` shows palette
+/// `index`; where it goes stays as it is. One the workspace leaves alone is
+/// not ticked.
+fn show_palette(workspace: &Workspace, index: usize) -> Item {
+    let shown = crate::ui::cui::edit_workspace::panels_of(workspace)
+        .get(index)
+        .is_some_and(|p| p.display == Tristate::On);
+    let show = WsEdit::Show(workspace.name.clone(), WsList::Panels, index, !shown);
+    Item::new(crate::tr!("cui", "ws-show-palette"), edit(show)).mark(Mark::Check(shown))
+}
+
+/// [`show_palette`] for palette `id` of the right column, in the workspace
+/// of the tree's picked row.
+pub(super) fn listed_show_palette(ctx: &Ctx<'_>, id: &str) -> Option<Item> {
+    let (TreeTarget::WsNode(name, _) | TreeTarget::WsItem(name, ..) | TreeTarget::WsSide(name, _)) =
+        ctx.state.ws_pick.as_ref()?
+    else {
+        return None;
+    };
+    let workspace = ctx.cui.workspace(name)?;
+    let index = crate::ui::cui::edit_workspace::panels_of(workspace)
+        .iter()
+        .position(|p| p.id.eq_ignore_ascii_case(id))?;
+    Some(show_palette(workspace, index))
+}
+
 fn add_palette(name: String, side: PaletteSide) -> Item {
     let into = super::pick::PickInto::Side(name, side);
     Item::new(
@@ -640,7 +666,12 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                         })
                         .filter(|side| *side != PaletteSide::Unplaced)
                         .unwrap_or(PaletteSide::Right);
-                    vec![add_palette(n, side), remove]
+                    ctx.cui
+                        .workspace(name)
+                        .map(|w| show_palette(w, i))
+                        .into_iter()
+                        .chain([Item::Separator, add_palette(n, side), remove])
+                        .collect()
                 }
             }
         }

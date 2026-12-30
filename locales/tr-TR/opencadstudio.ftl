@@ -13827,6 +13827,7 @@ cui =
     .ws-head-tool = Geçişte
     .ws-show = Göster
     .ws-hide = Gizle
+    .ws-show-palette = Show palette
     .ws-state = Durum
     .ws-floating = Kayan
     .ws-dock-left = Sola yerleştir

@@ -13959,6 +13959,7 @@ cui =
     .ws-head-tool = 切換時
     .ws-show = 顯示
     .ws-hide = 隱藏
+    .ws-show-palette = Show palette
     .ws-state = 狀態
     .ws-floating = 浮動
     .ws-dock-left = 固定在左側

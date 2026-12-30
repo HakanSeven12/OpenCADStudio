@@ -13914,6 +13914,7 @@ cui =
     .ws-head-tool = Al cambio
     .ws-show = Mostra
     .ws-hide = Nascondi
+    .ws-show-palette = Show palette
     .ws-state = Stato
     .ws-floating = Mobile
     .ws-dock-left = Ancora a sinistra

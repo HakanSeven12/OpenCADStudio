@@ -13912,6 +13912,7 @@ cui =
     .ws-head-tool = Vaihdettaessa
     .ws-show = Näytä
     .ws-hide = Piilota
+    .ws-show-palette = Show palette
     .ws-state = Tila
     .ws-floating = Kelluva
     .ws-dock-left = Telakoi vasemmalle

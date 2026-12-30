@@ -13906,6 +13906,7 @@ cui =
     .ws-head-tool = ເມື່ອສະຫຼັບ
     .ws-show = ສະແດງ
     .ws-hide = ເຊື່ອງ
+    .ws-show-palette = Show palette
     .ws-state = ສະຖານະ
     .ws-floating = ລອຍ
     .ws-dock-left = ຕິດຢູ່ຊ້າຍ

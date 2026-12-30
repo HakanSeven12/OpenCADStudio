@@ -13915,6 +13915,7 @@ cui =
     .ws-head-tool = Κατά την εναλλαγή
     .ws-show = Εμφάνιση
     .ws-hide = Απόκρυψη
+    .ws-show-palette = Show palette
     .ws-state = Κατάσταση
     .ws-floating = Αιωρούμενο
     .ws-dock-left = Πρόσδεση αριστερά

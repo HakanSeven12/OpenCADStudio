@@ -13915,6 +13915,7 @@ cui =
     .ws-head-tool = Ao trocar
     .ws-show = Mostrar
     .ws-hide = Ocultar
+    .ws-show-palette = Show palette
     .ws-state = Estado
     .ws-floating = Flutuante
     .ws-dock-left = Ancorar à esquerda

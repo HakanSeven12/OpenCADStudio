@@ -547,11 +547,15 @@ pub fn ref_shown(resolved: &CuiFile, workspace: &Workspace, which: WsList, index
             .as_ref()
             .and_then(|t| t.get(index))
             .is_some_and(|t| t.display),
-        WsList::Panels | WsList::OnSwitch => true,
+        WsList::Panels => panels_of(workspace)
+            .get(index)
+            .is_some_and(|p| p.display != Tristate::Off),
+        WsList::OnSwitch => true,
     }
 }
 
-/// Show or hide entry `index` of list `which` (Show menu, toolbar, tab).
+/// Show or hide entry `index` of list `which` (Show menu, toolbar, tab,
+/// palette). A palette keeps its place, also none.
 pub fn set_ref_shown(
     user: &mut CuiFile,
     resolved: &CuiFile,
@@ -576,7 +580,12 @@ pub fn set_ref_shown(
                 tab.display = shown;
             }
         }
-        WsList::Panels | WsList::OnSwitch => {}
+        WsList::Panels => {
+            if let Some(panel) = panel_mut(w, index) {
+                panel.display = if shown { Tristate::On } else { Tristate::Off };
+            }
+        }
+        WsList::OnSwitch => {}
     })
 }
 

@@ -13880,6 +13880,7 @@ cui =
     .ws-head-tool = 切换时
     .ws-show = 显示
     .ws-hide = 隐藏
+    .ws-show-palette = Show palette
     .ws-state = 状态
     .ws-floating = 浮动
     .ws-dock-left = 停靠在左侧

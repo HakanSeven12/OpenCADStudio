@@ -13913,6 +13913,7 @@ cui =
     .ws-head-tool = Beim Wechsel
     .ws-show = Anzeigen
     .ws-hide = Ausblenden
+    .ws-show-palette = Show palette
     .ws-state = Zustand
     .ws-floating = Schwebend
     .ws-dock-left = Links verankern

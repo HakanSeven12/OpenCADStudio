@@ -3,9 +3,9 @@
 //!
 //! In memory every kind of object has its own whole list for each of the
 //! two. In the file a kind adds to what its group shows, and nothing can be
-//! taken away there: a property goes at a group only when every kind in it
-//! shows it, else at each kind that does. The user's lists take the place of
-//! the shipped ones as a whole.
+//! taken away there. A kind the user changed has its lists in the user's
+//! file, in place of the shipped ones; the others are not in it, and follow
+//! what a later version ships.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -788,17 +788,19 @@ pub(super) fn say(lists: &mut Vec<ObjectProps>, kind: &str, said: &Said) {
     }
 }
 
-/// What is written at one element: a group, the groups and kinds in it.
+/// What is written at one element: the groups and kinds in it.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Written {
     pub name: String,
-    pub said: Said,
     pub groups: Vec<Written>,
     pub kinds: Vec<(String, Said)>,
 }
 
 /// `lists` as the file has them: the group of all objects (`None` when no
 /// kind has a list), then those of the parts.
+///
+/// Each kind says all it shows itself. Said at its group it would go for
+/// the kinds a later version adds to that group too.
 pub(super) fn as_written(lists: &[ObjectProps]) -> (Option<Written>, Vec<Written>) {
     // An empty list is written too: a kind the file is silent about goes by
     // the files below.
@@ -806,105 +808,36 @@ pub(super) fn as_written(lists: &[ObjectProps]) -> (Option<Written>, Vec<Written
         rollover: Some(p.rollover.clone()),
         quick: p.quick.clone(),
     };
-    let (parts, mut objects): (Vec<_>, Vec<_>) = lists.iter().partition(|p| is_part(&p.kind));
-    objects.sort_by_key(|p| place(&p.kind));
-    let parts = PARTS
-        .iter()
-        .filter_map(|(_, name)| {
-            let kinds = kinds_in(name)?;
-            let here = |p: &&&ObjectProps| kinds.iter().any(|k| k.eq_ignore_ascii_case(&p.kind));
-            let mut of: Vec<(String, Said)> = parts
-                .iter()
-                .filter(here)
-                .map(|p| (p.kind.clone(), said(p)))
-                .collect();
-            if of.is_empty() {
-                return None;
-            }
-            Some(Written {
-                name: name.to_string(),
-                said: shared(&mut of, kinds),
-                groups: Vec::new(),
-                kinds: named(of),
-            })
-        })
-        .collect();
-    if objects.is_empty() {
-        return (None, parts);
-    }
-    let mut left: Vec<(String, Said)> = objects.iter().map(|p| (p.kind.clone(), said(p))).collect();
-    let mut root = Written {
-        name: ROOT_GROUP.to_string(),
-        said: shared(&mut left, kinds().collect()),
-        ..Written::default()
-    };
-    for name in groups() {
+    let mut lists: Vec<&ObjectProps> = lists.iter().collect();
+    lists.sort_by_key(|p| place(&p.kind));
+    // Those of the kinds in group `name`, taken out of `lists`.
+    let mut group = |name: &str| {
         let kinds = kinds_in(name).unwrap_or_default();
-        let (mut of, rest): (Vec<_>, Vec<_>) = left
+        let (of, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut lists)
             .into_iter()
-            .partition(|(kind, _)| kinds.iter().any(|k| k.eq_ignore_ascii_case(kind)));
-        left = rest;
-        if of.is_empty() {
-            continue;
-        }
-        let said = shared(&mut of, kinds);
-        root.groups.push(Written {
+            .partition(|p| kinds.iter().any(|k| k.eq_ignore_ascii_case(&p.kind)));
+        lists = rest;
+        (!of.is_empty()).then(|| Written {
             name: name.to_string(),
-            said,
             groups: Vec::new(),
-            kinds: named(of),
-        });
-    }
-    root.kinds = named(left);
-    (Some(root), parts)
-}
-
-/// The kinds of `list` that say something, by their names in the file.
-fn named(list: Vec<(String, Said)>) -> Vec<(String, Said)> {
-    list.into_iter()
-        .filter(|(_, said)| !said.is_empty())
-        .map(|(kind, said)| (file_kind(&kind).1.to_string(), said))
-        .collect()
-}
-
-/// Take what every kind of `list` says out of it, to be said once for all.
-/// Only when each of `kinds` is there: the others would get it too.
-fn shared(list: &mut [(String, Said)], kinds: Vec<&str>) -> Said {
-    let there = |kind: &str| list.iter().any(|(k, _)| k.eq_ignore_ascii_case(kind));
-    if !kinds.iter().all(|kind| there(kind)) {
-        return Said::default();
-    }
-    Said {
-        rollover: shared_of(list, |said| &mut said.rollover),
-        quick: shared_of(list, |said| &mut said.quick),
-    }
-}
-
-/// [`shared`] for one of the two. An empty list says something too: the
-/// kinds are in Quick Properties.
-fn shared_of(
-    list: &mut [(String, Said)],
-    of: impl Fn(&mut Said) -> &mut Option<List>,
-) -> Option<List> {
-    let mut common: Option<List> = None;
-    for (_, said) in list.iter_mut() {
-        let own = of(said).as_ref()?;
-        match &mut common {
-            Some(common) => common.retain(|id, condition| own.get(id) == Some(&*condition)),
-            None => common = Some(own.clone()),
-        }
-    }
-    let common = common?;
-    for (_, said) in list.iter_mut() {
-        let slot = of(said);
-        if let Some(own) = slot {
-            own.retain(|id, _| !common.contains_key(id));
-            if own.is_empty() {
-                *slot = None;
-            }
-        }
-    }
-    Some(common)
+            kinds: of
+                .into_iter()
+                .map(|p| (file_kind(&p.kind).1.to_string(), said(p)))
+                .collect(),
+        })
+    };
+    let parts = PARTS.iter().filter_map(|(_, name)| group(name)).collect();
+    let groups: Vec<Written> = groups().filter_map(&mut group).collect();
+    let kinds: Vec<(String, Said)> = lists
+        .into_iter()
+        .map(|p| (file_kind(&p.kind).1.to_string(), said(p)))
+        .collect();
+    let objects = (!groups.is_empty() || !kinds.is_empty()).then(|| Written {
+        name: ROOT_GROUP.to_string(),
+        groups,
+        kinds,
+    });
+    (objects, parts)
 }
 
 // ── Layers and edits ───────────────────────────────────────────────────────
@@ -945,7 +878,7 @@ fn put(list: &mut Vec<ObjectProps>, props: ObjectProps) {
 }
 
 /// Change the lists as in effect (`resolved`) and keep the result in the
-/// user's file: all of them, or none when they are those of `below` again.
+/// user's file, for the kinds it differs at from `below`.
 fn edit(
     user: &mut CuiFile,
     resolved: &CuiFile,
@@ -969,14 +902,15 @@ fn edit(
     keep(user, below, lists);
 }
 
-/// Make `lists` the user's; none when they are those of `below`.
-fn keep(user: &mut CuiFile, below: &CuiFile, lists: Vec<ObjectProps>) {
-    let same = |p: &ObjectProps| below.object_props(&p.kind) == Some(p);
-    user.object_props = if lists.iter().all(same) {
-        Vec::new()
-    } else {
-        lists
-    };
+/// Make `lists`, those in effect, the user's: the kinds that are not as in
+/// `below`.
+fn keep(user: &mut CuiFile, below: &CuiFile, mut lists: Vec<ObjectProps>) {
+    lists.retain_mut(|props| {
+        // In effect it says both.
+        props.silent = None;
+        below.object_props(&props.kind) != Some(&*props)
+    });
+    user.object_props = lists;
 }
 
 /// Show property `id` at `kind` ([`ALL`]: at every kind) or not. A kind left
@@ -1201,8 +1135,14 @@ fn ids_of<'l>(a: Option<&'l List>, b: Option<&'l List>) -> impl Iterator<Item = 
 /// them at least.
 fn changed_everywhere(user: &CuiFile, below: &CuiFile) -> Vec<(Which, String, bool)> {
     let mut out = Vec::new();
+    // The user's file has the changed kinds only.
+    let mut all = CuiFile {
+        object_props: below.object_props.clone(),
+        ..CuiFile::default()
+    };
+    lay_over(&mut all, user.object_props.clone());
     for which in [Which::Quick, Which::Rollover] {
-        let lists: Vec<_> = user
+        let lists: Vec<_> = all
             .object_props
             .iter()
             .filter(|p| !is_part(&p.kind))

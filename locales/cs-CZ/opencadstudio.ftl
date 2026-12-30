@@ -13922,6 +13922,7 @@ cui =
     .ws-head-tool = Při přepnutí
     .ws-show = Zobrazit
     .ws-hide = Skrýt
+    .ws-show-palette = Show palette
     .ws-state = Stav
     .ws-floating = Plovoucí
     .ws-dock-left = Ukotvit vlevo

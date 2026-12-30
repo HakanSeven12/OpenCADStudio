@@ -13912,6 +13912,7 @@ cui =
     .ws-head-tool = Khi chuyển
     .ws-show = Hiện
     .ws-hide = Ẩn
+    .ws-show-palette = Show palette
     .ws-state = Trạng thái
     .ws-floating = Nổi
     .ws-dock-left = Neo trái

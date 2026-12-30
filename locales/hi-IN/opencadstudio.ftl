@@ -13899,6 +13899,7 @@ cui =
     .ws-head-tool = स्विच पर
     .ws-show = दिखाएँ
     .ws-hide = छिपाएँ
+    .ws-show-palette = Show palette
     .ws-state = स्थिति
     .ws-floating = फ़्लोटिंग
     .ws-dock-left = बाएँ डॉक करें

@@ -13904,6 +13904,7 @@ cui =
     .ws-head-tool = 전환 시
     .ws-show = 표시
     .ws-hide = 숨기기
+    .ws-show-palette = Show palette
     .ws-state = 상태
     .ws-floating = 부동
     .ws-dock-left = 왼쪽에 고정

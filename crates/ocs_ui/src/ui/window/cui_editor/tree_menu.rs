@@ -253,7 +253,13 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             tools_items(ctx, target)
         }
         TreeTarget::PluginTool(_) | TreeTarget::Listed(..) => {
-            add_to_item(ctx, target).into_iter().collect()
+            let shown = match target {
+                TreeTarget::Listed(super::pick::Of::Palettes, id) => {
+                    super::workspaces::listed_show_palette(ctx, id)
+                }
+                _ => None,
+            };
+            add_to_item(ctx, target).into_iter().chain(shown).collect()
         }
         TreeTarget::Group => {
             let mut out = partial_items();

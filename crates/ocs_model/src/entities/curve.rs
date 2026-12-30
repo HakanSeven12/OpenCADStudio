@@ -30,7 +30,7 @@
 
 use document::entities::{
     Arc as ArcEnt, Circle as CircleEnt, Ellipse as EllipseEnt, LwPolyline as LwPolylineEnt,
-    Polyline2D, Spline as SplineEnt,
+    polyline::PolylineFlags, Polyline2D, Spline as SplineEnt,
 };
 use document::types::Vector3;
 use document::EntityType;
@@ -449,6 +449,34 @@ pub fn entity_curve_xy(entity: &EntityType) -> Option<Curve> {
         y_axis: [plane.y_axis[0], plane.y_axis[1]].into(),
         origin: [plane.origin[0], plane.origin[1]].into(),
     })
+}
+
+/// A heavy 2D polyline as the light one that draws the same: the same
+/// vertices, arcs, widths and plane. A fitted one gives the curve it draws,
+/// without the frame it was fitted to.
+pub fn light_polyline(polyline: &Polyline2D) -> LwPolylineEnt {
+    let drawn = crate::entities::polyline::drawn_vertices2d(polyline);
+    let or_default = |width: f64, default: f64| if width > 1e-9 { width } else { default };
+    let mut light = LwPolylineEnt::new();
+    light.common = polyline.common.clone();
+    light.vertices = drawn
+        .as_deref()
+        .unwrap_or(&polyline.vertices)
+        .iter()
+        .map(|v| {
+            let mut vertex = document::entities::LwVertex::from_coords(v.location.x, v.location.y);
+            vertex.bulge = v.bulge;
+            vertex.start_width = or_default(v.start_width, polyline.start_width);
+            vertex.end_width = or_default(v.end_width, polyline.end_width);
+            vertex
+        })
+        .collect();
+    light.is_closed = polyline.is_closed();
+    light.plinegen = polyline.flags.bits() & PolylineFlags::LINETYPE_CONTINUOUS.bits() != 0;
+    light.elevation = polyline.elevation;
+    light.thickness = polyline.thickness;
+    light.normal = polyline.normal;
+    light
 }
 
 /// Re-expresses an axis-aligned LWPOLYLINE in world XY coordinates.

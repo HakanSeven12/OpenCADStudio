@@ -3624,3 +3624,163 @@ fn extrim_pieces_keep_type_and_shape() {
     let end = rest.control_points.last().unwrap();
     on_edge([end.x, end.y]);
 }
+
+/// A U open to the left: along y = 0, up a half circle, back along y = 4.
+fn heavy_u() -> document::entities::Polyline2D {
+    let mut poly = document::entities::Polyline2D::new();
+    for (point, bulge) in [([0.0, 0.0], 0.0), ([10.0, 0.0], 1.0), ([10.0, 4.0], 0.0), ([0.0, 4.0], 0.0)] {
+        let mut vertex = document::entities::Vertex2D::new(Vector3::new(point[0], point[1], 0.0));
+        vertex.bulge = bulge;
+        poly.vertices.push(vertex);
+    }
+    poly.start_width = 0.5;
+    poly.end_width = 0.5;
+    poly.elevation = 3.0;
+    poly
+}
+
+/// Up from 0 to 10 along x, level along y, up again along x.
+fn stairs() -> Polyline3D {
+    let mut poly = Polyline3D::new();
+    poly.vertices = [[0.0, 0.0, 0.0], [10.0, 0.0, 10.0], [10.0, 10.0, 10.0], [20.0, 10.0, 30.0]]
+        .map(|p| Vertex3DPolyline::new(Vector3::new(p[0], p[1], p[2])))
+        .to_vec();
+    poly
+}
+
+fn upright(x: f64, handle: u64) -> EntityType {
+    let mut line = extrim_line_between([x, -20.0], [x, 20.0]);
+    line.common_mut().handle = Handle::new(handle);
+    line
+}
+
+fn with_handle(mut entity: EntityType, handle: u64) -> EntityType {
+    entity.common_mut().handle = Handle::new(handle);
+    entity
+}
+
+/// What a pick at `at` on object 1 makes of it.
+fn picked(command: &mut dyn CadCommand, at: [f64; 2]) -> Vec<EntityType> {
+    match command.on_entity_pick(Handle::new(1), DVec3::new(at[0], at[1], 0.0)) {
+        CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, pieces)) => {
+            assert_eq!(handle, Handle::new(1));
+            pieces
+        }
+        _ => panic!("no edit"),
+    }
+}
+
+fn path(entity: &EntityType) -> Vec<[f64; 3]> {
+    let EntityType::Polyline3D(poly) = entity else { panic!("{entity:?}") };
+    assert!(!poly.is_closed());
+    poly.vertices.iter().map(|v| [v.position.x, v.position.y, v.position.z]).collect()
+}
+
+#[test]
+fn a_heavy_polyline_is_trimmed_and_extended_like_a_light_one() {
+    let heavy = || with_handle(EntityType::Polyline2D(Box::new(heavy_u())), 1);
+
+    // The far end goes, arc and all; what stays keeps width and height.
+    let mut trim = TrimCommand::with_cutting_edges(vec![heavy(), upright(5.0, 2)], vec![Handle::new(2)]);
+    let pieces = picked(&mut trim, [8.0, 0.0]);
+    let [EntityType::LwPolyline(low), EntityType::LwPolyline(high)] = pieces.as_slice() else {
+        panic!("{pieces:?}")
+    };
+    for piece in [low, high] {
+        assert_eq!((piece.vertices.len(), piece.elevation), (2, 3.0));
+        assert_eq!((piece.vertices[0].start_width, piece.vertices[0].end_width), (0.5, 0.5));
+    }
+
+    let mut extend =
+        ExtendCommand::with_boundary_edges(vec![heavy(), upright(-5.0, 2)], vec![Handle::new(2)]);
+    let pieces = picked(&mut extend, [1.0, 0.0]);
+    let [EntityType::LwPolyline(longer)] = pieces.as_slice() else { panic!("{pieces:?}") };
+    assert!((longer.vertices[0].location.x + 5.0).abs() < 1e-9, "{longer:?}");
+    assert_eq!(longer.vertices[1].bulge, 1.0);
+}
+
+#[test]
+fn a_trimmed_polyline_keeps_the_widths_of_its_segments() {
+    // An arrow: 1 wide up to x = 10, then from 4 down to a point at x = 20.
+    let mut arrow = LwPolyline::new();
+    arrow.vertices = [(0.0, 1.0, 1.0), (10.0, 4.0, 0.0), (20.0, 0.0, 0.0)]
+        .map(|(x, start, end)| {
+            let mut vertex = LwVertex::from_coords(x, 0.0);
+            (vertex.start_width, vertex.end_width) = (start, end);
+            vertex
+        })
+        .to_vec();
+    let widths = |poly: &LwPolyline| -> Vec<(f64, f64, f64)> {
+        poly.vertices.iter().map(|v| (v.location.x, v.start_width, v.end_width)).collect()
+    };
+    let tail = extract_sub_polyline(&arrow, 0.5, 1.5).unwrap();
+    assert_eq!(widths(&tail), [(5.0, 1.0, 1.0), (10.0, 4.0, 2.0), (15.0, 0.0, 0.0)]);
+    let head = extract_sub_polyline(&arrow, 1.25, 2.0).unwrap();
+    assert_eq!(widths(&head), [(12.5, 3.0, 0.0), (20.0, 0.0, 0.0)]);
+}
+
+#[test]
+fn extrim_keeps_the_arcs_of_a_heavy_polyline() {
+    // Drawn from below, so the arc runs the other way seen from above.
+    for facing in [1.0, -1.0] {
+        let mut heavy = heavy_u();
+        heavy.normal = Vector3::new(0.0, 0.0, facing);
+        for vertex in &mut heavy.vertices {
+            vertex.location.x = (vertex.location.x + 1.0) * facing;
+            vertex.location.y += 1.0;
+            vertex.bulge *= facing;
+        }
+        let pieces = extrim_in_square(EntityType::Polyline2D(Box::new(heavy)), false).unwrap();
+        let [EntityType::LwPolyline(rest)] = pieces.as_slice() else { panic!("{pieces:?}") };
+        let points: Vec<_> = rest.vertices.iter().map(|v| (v.location.x, v.location.y)).collect();
+        assert_eq!(points, [(10.0, 1.0), (11.0, 1.0), (11.0, 5.0), (10.0, 5.0)]);
+        assert_eq!(rest.vertices[1].bulge, 1.0);
+        assert_eq!(rest.normal.z, 1.0);
+        assert_eq!(rest.elevation, 3.0 * facing);
+    }
+}
+
+#[test]
+fn a_3d_polyline_is_cut_and_extended_in_space() {
+    let poly = || with_handle(EntityType::Polyline3D(Box::new(stairs())), 1);
+
+    let mut trim = TrimCommand::with_cutting_edges(
+        vec![poly(), upright(5.0, 2), upright(15.0, 3)],
+        vec![Handle::new(2), Handle::new(3)],
+    );
+    let pieces = picked(&mut trim, [10.0, 5.0]);
+    let [low, high] = pieces.as_slice() else { panic!("{pieces:?}") };
+    assert_eq!(path(low), [[0.0, 0.0, 0.0], [5.0, 0.0, 5.0]]);
+    assert_eq!(path(high), [[15.0, 10.0, 20.0], [20.0, 10.0, 30.0]]);
+
+    let mut extend =
+        ExtendCommand::with_boundary_edges(vec![poly(), upright(25.0, 2)], vec![Handle::new(2)]);
+    let pieces = picked(&mut extend, [19.0, 10.0]);
+    let [longer] = pieces.as_slice() else { panic!("{pieces:?}") };
+    let points = path(longer);
+    assert_eq!(points.len(), 4);
+    assert_eq!((points[0], points[3]), ([0.0, 0.0, 0.0], [25.0, 10.0, 40.0]));
+
+    let mut leaving = stairs();
+    leaving.vertices = [[5.0, 5.0, 0.0], [15.0, 5.0, 10.0], [15.0, 15.0, 20.0]]
+        .map(|p| Vertex3DPolyline::new(Vector3::new(p[0], p[1], p[2])))
+        .to_vec();
+    let pieces = extrim_in_square(EntityType::Polyline3D(Box::new(leaving)), false).unwrap();
+    let [rest] = pieces.as_slice() else { panic!("{pieces:?}") };
+    assert_eq!(path(rest), [[10.0, 5.0, 5.0], [15.0, 5.0, 10.0], [15.0, 15.0, 20.0]]);
+}
+
+#[test]
+fn a_closed_3d_polyline_opens_where_it_is_trimmed() {
+    let mut ring = Polyline3D::new();
+    ring.vertices = [[0.0, 0.0, 0.0], [10.0, 0.0, 10.0], [10.0, 10.0, 10.0], [0.0, 10.0, 0.0]]
+        .map(|p| Vertex3DPolyline::new(Vector3::new(p[0], p[1], p[2])))
+        .to_vec();
+    ring.close();
+    let ring = with_handle(EntityType::Polyline3D(Box::new(ring)), 1);
+    let mut trim = TrimCommand::with_cutting_edges(vec![ring, upright(5.0, 2)], vec![Handle::new(2)]);
+    let pieces = picked(&mut trim, [10.0, 5.0]);
+    let [rest] = pieces.as_slice() else { panic!("{pieces:?}") };
+    // Over the seam at the first corner, in one piece.
+    assert_eq!(path(rest), [[5.0, 10.0, 5.0], [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], [5.0, 0.0, 5.0]]);
+}

@@ -50,7 +50,7 @@ impl TrimCommand {
     ) -> Self {
         let all_entities: Vec<EntityType> = all_entities
             .into_iter()
-            .map(entity_with_lwpolyline_world_xy_owned)
+            .map(trim_target)
             .collect();
         let block_boundaries: Vec<(Handle, Vec<EntityType>)> = block_boundaries
             .into_iter()
@@ -59,7 +59,7 @@ impl TrimCommand {
                     handle,
                     entities
                         .into_iter()
-                        .map(entity_with_lwpolyline_world_xy_owned)
+                        .map(trim_target)
                         .collect(),
                 )
             })
@@ -632,6 +632,7 @@ impl TrimCommand {
                             | EntityType::Ellipse(_)
                             | EntityType::Spline(_)
                             | EntityType::LwPolyline(_)
+                            | EntityType::Polyline3D(_)
                             | EntityType::MLine(_)
                             | EntityType::Hatch(_)
                             | EntityType::Dimension(_)
@@ -850,6 +851,7 @@ impl TrimCommand {
                     | EntityType::Ellipse(_)
                     | EntityType::Spline(_)
                     | EntityType::LwPolyline(_)
+                    | EntityType::Polyline3D(_)
                     | EntityType::Hatch(_)
             )
         ) {
@@ -1069,6 +1071,12 @@ impl TrimCommand {
                     crate::perf_record!("[perf] trim-hover-polyline {ms:.2}ms");
                 }
                 let Some(survivors) = result else {
+                    return vec![];
+                };
+                trim_result_preview(entity, &survivors)
+            }
+            EntityType::Polyline3D(p) => {
+                let Some(survivors) = trim_polyline3d(p, pt.x, pt.y, geos, self.quick) else {
                     return vec![];
                 };
                 trim_result_preview(entity, &survivors)

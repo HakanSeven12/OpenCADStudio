@@ -412,9 +412,52 @@ pub fn stretch_entity_with_predicate(
                 .collect();
             stretched = crate::entities::hatch::translate_boundary_vertices(hatch, &ids, delta);
         }
-        _ => {}
+        document::EntityType::Leader(leader) => {
+            for v in &mut leader.vertices {
+                if in_area(DVec3::new(v.x, v.y, v.z)) {
+                    v.x += dx;
+                    v.y += dy;
+                    v.z += dz;
+                    stretched = true;
+                }
+            }
+            if stretched {
+                leader.common.graphic_data = None;
+            }
+        }
+        _ => stretched = stretch_by_grips(entity, &in_area, delta),
     }
     stretched
+}
+
+/// Stretch an object by the grips in the area, or move it when all of them,
+/// or the one point that holds it, are.
+fn stretch_by_grips(
+    entity: &mut document::EntityType,
+    in_area: &dyn Fn(DVec3) -> bool,
+    delta: DVec3,
+) -> bool {
+    use crate::entities::transform::{stretch_anchor, stretch_grips};
+
+    let grips = stretch_grips(entity);
+    let mut moving: Vec<_> = grips.iter().filter(|(_, at)| in_area(*at)).copied().collect();
+    if stretch_anchor(entity).is_some_and(in_area)
+        || (!moving.is_empty() && moving.len() == grips.len())
+    {
+        let step = crate::entities::transform::EntityTransform::Translate(delta);
+        crate::entities::dispatch::apply_transform(entity, &step);
+        return true;
+    }
+    if matches!(entity, document::EntityType::MLine(_)) {
+        // The foremost first: a vertex that lands on one still to move would
+        // leave a segment without direction.
+        moving.sort_by(|a, b| b.1.dot(delta).total_cmp(&a.1.dot(delta)));
+    }
+    for (id, _) in &moving {
+        let step = crate::entities::object::GripApply::Translate(delta);
+        crate::entities::dispatch::apply_grip(entity, *id, step);
+    }
+    !moving.is_empty()
 }
 
 /// Stretch an arc by its ends: both in the area move it whole; one moves
@@ -1648,6 +1691,102 @@ mod shift_stretch_tests {
             assert!(stretch_entity(&mut down, &[window], delta));
             assert_ne!(shown(&up), before);
             assert_eq!(shown(&down), shown(&up));
+        }
+    }
+
+    /// What stretches by its corners or vertices, and what moves as a whole with
+    /// the one point that holds it.
+    #[test]
+    fn a_window_stretches_multilines_solids_leaders_and_construction_lines() {
+        use crate::entities::transform::stretchable_points;
+        use document::entities::{
+            AttributeDefinition, Face3D, Leader, MLine, MultiLeader, RasterImage, Ray, Shape,
+            Solid, Table, Tolerance, XLine,
+        };
+        use document::EntityType as E;
+
+        let at = |x: f64, y: f64| Vector3::new(x, y, 0.0);
+        let shown = |entity: &E| -> Vec<[i64; 2]> {
+            let round = |v: f64| (v * 1e6).round() as i64;
+            let points = stretchable_points(entity).into_iter();
+            points.map(|p| [round(p.world.x), round(p.world.y)]).collect()
+        };
+        let mut leader = Leader::new();
+        leader.vertices = vec![at(0.0, 0.0), at(5.0, 5.0), at(10.0, 5.0)];
+        let mut table = Table::default();
+        table.insertion_point = at(10.0, 0.0);
+        let mut image = RasterImage::new("p.png", Vector3::ZERO, 10.0, 10.0);
+        image.insertion_point = at(10.0, 0.0);
+        let mut shape = Shape::default();
+        shape.normal = Vector3::new(0.0, 0.0, -1.0);
+        shape.insertion_point = at(-10.0, 0.0);
+        let mut definition = AttributeDefinition::new("A".into(), "A".into(), "1".into());
+        definition.insertion_point = at(10.0, 0.0);
+        let tag = MultiLeader::with_text("T", at(10.0, 5.0), vec![at(0.0, 0.0), at(5.0, 5.0)]);
+        let objects = [
+            (E::MLine(Box::new(MLine::from_points(&[at(0.0, 0.0), at(10.0, 0.0)]))), 1),
+            (
+                E::Solid(Box::new(Solid::new(at(0.0, 0.0), at(10.0, 0.0), at(0.0, 5.0), at(10.0, 5.0)))),
+                2,
+            ),
+            (
+                E::Solid(Box::new(Solid::triangle(at(0.0, 0.0), at(0.0, 5.0), at(10.0, 0.0)))),
+                2,
+            ),
+            (
+                E::Face3D(Box::new(Face3D::triangle(at(0.0, 0.0), at(0.0, 5.0), at(10.0, 0.0)))),
+                1,
+            ),
+            (E::Leader(Box::new(leader)), 1),
+            (E::MultiLeader(Box::new(tag)), 1),
+            (E::Ray(Ray::new(at(10.0, 0.0), Vector3::UNIT_X)), 1),
+            (E::XLine(XLine::new(at(10.0, 0.0), Vector3::UNIT_Y)), 1),
+            (E::Tolerance(Box::new(Tolerance::with_text(at(10.0, 0.0), "t"))), 1),
+            (E::Table(Box::new(table)), 1),
+            (E::RasterImage(Box::new(image)), 1),
+            (E::Shape(Box::new(shape)), 1),
+            (E::AttributeDefinition(Box::new(definition)), 1),
+        ];
+        let window = (DVec3::new(8.0, -5.0, 0.0), DVec3::new(12.0, 30.0, 0.0));
+        let step = [10_000_000, 1_000_000];
+        for (entity, moving) in objects {
+            let before = shown(&entity);
+            let inside = |p: &[i64; 2]| (8_000_000..=12_000_000).contains(&p[0]);
+            assert_eq!(before.iter().filter(|p| inside(p)).count(), moving, "{entity:?}");
+            let mut after = entity.clone();
+            assert!(stretch_entity(&mut after, &[window], DVec3::new(10.0, 1.0, 0.0)), "{entity:?}");
+            let expected: Vec<_> = before
+                .iter()
+                .map(|p| if inside(p) { [p[0] + step[0], p[1] + step[1]] } else { *p })
+                .collect();
+            assert_eq!(shown(&after), expected, "{entity:?}");
+            let missed = (DVec3::new(50.0, 50.0, 0.0), DVec3::new(60.0, 60.0, 0.0));
+            assert!(!stretch_entity(&mut after, &[missed], DVec3::X));
+        }
+    }
+
+    /// A vertex that lands where the next one was does not flatten the multiline.
+    #[test]
+    fn a_multiline_keeps_its_width_when_vertices_change_places() {
+        use document::entities::MLine;
+
+        let points = [0.0, 10.0, 20.0].map(|x| Vector3::new(x, 0.0, 0.0));
+        let line = document::EntityType::MLine(Box::new(MLine::from_points(&points)));
+        let mut stretched = line.clone();
+        let window = (DVec3::new(5.0, -5.0, 0.0), DVec3::new(25.0, 5.0, 0.0));
+        assert!(stretch_entity(&mut stretched, &[window], DVec3::new(10.0, 0.0, 0.0)));
+        let (document::EntityType::MLine(line), document::EntityType::MLine(stretched)) =
+            (line, stretched)
+        else {
+            unreachable!()
+        };
+        for (old, new) in line.vertices.iter().zip(&stretched.vertices) {
+            assert_eq!(old.direction, new.direction);
+            assert_eq!(old.miter, new.miter);
+            let offsets = |vertex: &document::entities::MLineVertex| {
+                vertex.segments.iter().map(|s| s.parameters.clone()).collect::<Vec<_>>()
+            };
+            assert_eq!(offsets(old), offsets(new));
         }
     }
 

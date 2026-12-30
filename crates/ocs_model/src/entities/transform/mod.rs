@@ -79,6 +79,16 @@ impl WorkingPlane {
         }
     }
 
+    /// The parallel plane through `point`, with the same axes and the origin
+    /// straight above or below this one's.
+    pub fn at_height_of(self, point: DVec3) -> Self {
+        let height = self.to_local(point).z;
+        Self {
+            origin: self.origin + self.z * height,
+            ..self
+        }
+    }
+
     pub fn to_world(self, point: DVec3) -> DVec3 {
         self.origin + self.x * point.x + self.y * point.y + self.z * point.z
     }

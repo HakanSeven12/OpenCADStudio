@@ -11730,6 +11730,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Cut/fill turn (elevation read only)" => Some(("grading-cmd", "gr-cut-fill-turn-elevation-read-only")),
         "{} rows selected" => Some(("grading-cmd", "gr-rows-selected")),
         "This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made." => Some(("grading-cmd", "gr-this-feature-line-s-site-is-graded-changing-it-would-reb")),
+        "This feature line's site keeps gradings that cannot be written again yet. The change was not made." => Some(("grading-cmd", "gr-elev-unwritten")),
         "The grading group's surface is not built again: it holds gradings these tools cannot work out." => Some(("grading-cmd", "gr-the-grading-group-s-surface-is-not-built-again-it-holds")),
         "The grading group's surface is not built again: its surface cannot hold all its faces." => Some(("grading-cmd", "gr-the-grading-group-s-surface-is-not-built-again-its-surface")),
         "The area has an arc edge: an infill cannot fill it yet." => Some(("grading-cmd", "gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet")),

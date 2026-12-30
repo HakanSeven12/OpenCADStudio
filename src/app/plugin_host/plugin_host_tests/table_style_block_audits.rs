@@ -590,9 +590,11 @@ check('modify_missing', lambda: B.modify('Nope', description='x'))
             "{label}"
         );
         let record = document.block_records.get("Gadget").unwrap();
+        // The members carry the shift, so the block's own base point is zero:
+        // with both an insert would subtract it twice (#6382).
         assert_eq!(
             (record.base_point.x, record.base_point.y),
-            (1.0, 1.0),
+            (0.0, 0.0),
             "{label}: base point"
         );
         assert!(!record.explodable, "{label}: explodable");

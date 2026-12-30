@@ -1219,6 +1219,52 @@ fn rebuild_polyline3d_fit(pl: &mut Polyline3D) -> bool {
     true
 }
 
+/// Changes the vertices the user placed; a spline fit is made again from them.
+/// The polyline stays as it is when `edit` refuses, or when too few vertices
+/// are left for the fit.
+pub fn edit_polyline3d_controls(
+    pl: &mut Polyline3D,
+    edit: impl FnOnce(&mut Vec<document::entities::Vertex3DPolyline>) -> bool,
+) -> bool {
+    let mut edited = pl.clone();
+    let mut controls = polyline3d_controls(pl);
+    if !edit(&mut controls) {
+        return false;
+    }
+    for vertex in &mut controls {
+        vertex.flags =
+            (vertex.flags & !(POLY3D_SPLINE_POINT | POLY3D_SPLINE_CONTROL)) | POLY3D_VERTEX;
+    }
+    edited.vertices = controls;
+    if !rebuild_polyline3d_fit(&mut edited) {
+        return false;
+    }
+    *pl = edited;
+    true
+}
+
+/// PEDIT Spline on a 3D polyline: a fit of the drawing's SPLINETYPE through
+/// the vertices the user placed. `None` when there are too few of them.
+pub fn spline_polyline3d(pl: &Polyline3D) -> Option<Polyline3D> {
+    use document::entities::polyline3d::SmoothSurfaceType as SST;
+    let mut fitted = pl.clone();
+    fitted.smooth_type = if SPLINE_TYPE.with(|c| c.get()) == 5 {
+        SST::QuadraticBSpline
+    } else {
+        SST::CubicBSpline
+    };
+    edit_polyline3d_controls(&mut fitted, |_| true).then_some(fitted)
+}
+
+/// PEDIT Decurve on a 3D polyline: straight segments between the vertices the
+/// user placed.
+pub fn decurve_polyline3d(pl: &Polyline3D) -> Polyline3D {
+    let mut straight = pl.clone();
+    straight.smooth_type = document::entities::polyline3d::SmoothSurfaceType::None;
+    let _ = edit_polyline3d_controls(&mut straight, |_| true);
+    straight
+}
+
 /// `frame` (SPLFRAME on) also draws a spline-fit polyline's frame, from the
 /// first frame vertex through every one to the last.
 fn tessellate_polyline3d(pl: &Polyline3D, frame: bool) -> RenderEntity {

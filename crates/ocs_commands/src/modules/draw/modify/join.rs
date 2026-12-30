@@ -6,6 +6,7 @@
 //   collinear straight run → single Line
 //   planar chain           → LwPolyline (arcs carried as bulges)
 //   chain with varying Z   → Polyline3D (straight segments only)
+//   chain with a 3D polyline → Polyline3D (straight segments only)
 //
 // Workflow: select objects then press Enter to join.
 
@@ -61,6 +62,7 @@ fn joinable_source(entity: &EntityType) -> bool {
         EntityType::Line(_) | EntityType::Arc(_) => true,
         EntityType::LwPolyline(p) => !p.is_closed,
         EntityType::Polyline2D(p) => !p.is_closed(),
+        EntityType::Polyline3D(p) => !p.is_closed() && !p.flags.spline_fit,
         EntityType::Spline(p) => !p.flags.closed && !p.flags.periodic,
         _ => false,
     }
@@ -369,7 +371,17 @@ pub fn join_to_source(
                         Some(EntityType::Spline(spline))
                     })
                 }
-                (EntityType::LwPolyline(_) | EntityType::Polyline2D(_), _) => {
+                // Joining a 3D polyline would turn the source into one.
+                (
+                    EntityType::LwPolyline(_) | EntityType::Polyline2D(_),
+                    EntityType::Polyline3D(_),
+                ) => None,
+                (
+                    EntityType::LwPolyline(_)
+                    | EntityType::Polyline2D(_)
+                    | EntityType::Polyline3D(_),
+                    _,
+                ) => {
                     join_entities(&[(result.common().handle, &result), (*handle, *candidate)])
                         .and_then(|(_, mut entities)| {
                             let entity = entities.pop()?;
@@ -425,6 +437,9 @@ fn v3(p: DVec3) -> Vector3 {
 }
 
 fn extrusion(entity: &EntityType) -> Option<(f64, DVec3)> {
+    if matches!(entity, EntityType::Polyline3D(_)) {
+        return Some((0.0, DVec3::Z));
+    }
     let mut thickness = crate::scene::view::dispatch::entity_thickness(entity)?;
     let normal = match entity {
         EntityType::Arc(entity) => &entity.normal,
@@ -530,6 +545,25 @@ fn segs_of(e: &EntityType) -> Option<Vec<Seg>> {
                                 p.vertices[index].end_width
                             },
                         )),
+                    })
+                    .collect(),
+            )
+        }
+        EntityType::Polyline3D(p) => {
+            if p.is_closed() || p.flags.spline_fit || p.vertices.len() < 2 {
+                return None;
+            }
+            let point = |v: &document::entities::Vertex3DPolyline| {
+                DVec3::new(v.position.x, v.position.y, v.position.z)
+            };
+            Some(
+                p.vertices
+                    .windows(2)
+                    .map(|w| Seg {
+                        a: point(&w[0]),
+                        b: point(&w[1]),
+                        bulge: 0.0,
+                        widths: None,
                     })
                     .collect(),
             )
@@ -647,7 +681,8 @@ fn join_touching(entities: &[(Handle, &EntityType)]) -> Option<(Vec<Handle>, Vec
 /// wherever their endpoints touch — the angle between them is irrelevant.
 /// A collinear straight run collapses to one `Line`; a planar chain
 /// becomes an `LwPolyline` (arcs kept as bulges); a chain with varying Z
-/// becomes a `Polyline3D` (straight segments only). `None` when the
+/// becomes a `Polyline3D` (straight segments only), as does one that holds a
+/// 3D polyline. `None` when the
 /// selection isn't a single connected chain or holds an unsupported entity.
 /// `whole` is false for one chain of a larger selection: the reference then
 /// converts even a collinear run to a polyline.
@@ -693,8 +728,14 @@ fn join_chain(
     let z0 = verts[0].0.z;
     let planar = verts.iter().all(|(p, _)| (p.z - z0).abs() <= JOIN_EPS);
 
+    // A 3D polyline in the chain makes the result one, level or not.
+    let in_space = entities
+        .iter()
+        .any(|(_, entity)| matches!(entity, EntityType::Polyline3D(_)));
+
     // An open run of collinear straight segments collapses back to one Line.
     if whole
+        && !in_space
         && !closed
         && !has_arc
         && chain
@@ -716,7 +757,7 @@ fn join_chain(
         return Some((handles, vec![EntityType::Line(line)]));
     }
 
-    if planar {
+    if planar && !in_space {
         if thickness != 0.0 && normal.x.hypot(normal.y) > 1e-9 {
             return None;
         }
@@ -802,7 +843,7 @@ fn join_chain(
         return Some((handles, vec![EntityType::LwPolyline(pl)]));
     }
 
-    // Non-planar: a 3D polyline carries no bulge, so a curved segment can't
+    // A 3D polyline carries no bulge, so a curved segment can't
     // be represented — refuse rather than silently flatten it.
     if has_arc {
         return None;
@@ -1136,3 +1177,83 @@ fn is_collinear(verts: &[(DVec3, f64)]) -> bool {
 
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration { names: &["JOIN"] }); // JoinCommand
+
+#[cfg(test)]
+mod space_polyline_tests {
+    use super::*;
+    use document::entities::{Line, Polyline3D};
+
+    fn space_polyline(handle: u64, points: &[[f64; 3]]) -> EntityType {
+        let mut polyline =
+            Polyline3D::from_points(points.iter().map(|p| Vector3::new(p[0], p[1], p[2])).collect());
+        polyline.common.handle = Handle::new(handle);
+        polyline.common.layer = "Pipes".into();
+        EntityType::Polyline3D(Box::new(polyline))
+    }
+
+    fn line(handle: u64, a: [f64; 3], b: [f64; 3]) -> EntityType {
+        let mut line = Line::from_points(
+            Vector3::new(a[0], a[1], a[2]),
+            Vector3::new(b[0], b[1], b[2]),
+        );
+        line.common.handle = Handle::new(handle);
+        EntityType::Line(line)
+    }
+
+    fn points(entity: &EntityType) -> Vec<[f64; 3]> {
+        let EntityType::Polyline3D(polyline) = entity else {
+            panic!("expected a 3D polyline, got {entity:?}")
+        };
+        polyline
+            .vertices
+            .iter()
+            .map(|v| [v.position.x, v.position.y, v.position.z])
+            .collect()
+    }
+
+    #[test]
+    fn a_3d_polyline_takes_in_the_lines_that_touch_it() {
+        let source = space_polyline(1, &[[0.0, 0.0, 0.0], [10.0, 0.0, 5.0]]);
+        let next = line(2, [20.0, 0.0, 5.0], [10.0, 0.0, 5.0]);
+        let last = space_polyline(3, &[[20.0, 0.0, 5.0], [20.0, 10.0, 9.0]]);
+        let expected = vec![
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 5.0],
+            [20.0, 0.0, 5.0],
+            [20.0, 10.0, 9.0],
+        ];
+        let others = [(Handle::new(2), &next), (Handle::new(3), &last)];
+        let (joined, used) = join_to_source(&source, &others).expect("joined to the source");
+        assert_eq!(used.len(), 2);
+        assert_eq!(points(&joined), expected);
+        assert_eq!(joined.common().handle, Handle::new(1));
+        assert_eq!(joined.common().layer, "Pipes");
+
+        let all = [(Handle::new(1), &source), others[0], others[1]];
+        let (_, joined) = join_entities(&all).expect("joined at once");
+        assert_eq!(points(&joined[0]), expected);
+    }
+
+    /// Level or straight, it is still the 3D polyline it was.
+    #[test]
+    fn a_level_3d_polyline_stays_one() {
+        let source = space_polyline(1, &[[0.0, 0.0, 2.0], [10.0, 0.0, 2.0]]);
+        for end in [[20.0, 0.0, 2.0], [10.0, 9.0, 2.0]] {
+            let next = line(2, [10.0, 0.0, 2.0], end);
+            let (joined, _) = join_to_source(&source, &[(Handle::new(2), &next)]).expect("joined");
+            assert_eq!(points(&joined).last(), Some(&end));
+        }
+    }
+
+    #[test]
+    fn a_flat_polyline_does_not_become_a_3d_one() {
+        let mut flat = document::LwPolyline::new();
+        flat.common.handle = Handle::new(1);
+        flat.vertices = [[0.0, 0.0], [10.0, 0.0]]
+            .map(|p| document::entities::LwVertex::new(Vector2::new(p[0], p[1])))
+            .to_vec();
+        let flat = EntityType::LwPolyline(flat);
+        let next = space_polyline(2, &[[10.0, 0.0, 0.0], [20.0, 0.0, 5.0]]);
+        assert!(join_to_source(&flat, &[(Handle::new(2), &next)]).is_none());
+    }
+}

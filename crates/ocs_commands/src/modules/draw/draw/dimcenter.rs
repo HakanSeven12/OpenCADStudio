@@ -6,7 +6,7 @@ use document::types::Vector3;
 use document::{EntityType, Handle, Line};
 use glam::DVec3;
 
-use crate::command::{CadCommand, CmdOption, CmdResult};
+use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
 use crate::modules::draw::draw::centerline::CenterLayerOption;
 use crate::scene::centerline::{
     center_measure_is_relative, resolve_center_measure, CenterLineSettings,
@@ -21,6 +21,17 @@ pub struct DimCenterCommand {
     /// The picked entity, injected by the host before `on_entity_pick` runs.
     /// `None` until the host injects it.
     picked: Option<EntityType>,
+    plane: WorkingPlane,
+}
+
+/// The axes of a centre mark: those of the UCS on a circle that lies in its
+/// plane, else the circle's own.
+fn mark_axes(ucs: WorkingPlane, x: DVec3, y: DVec3) -> (DVec3, DVec3) {
+    let normal = x.cross(y);
+    if normal.cross(ucs.z).length() > 1.0e-9 {
+        return (x, y);
+    }
+    (ucs.x, normal.cross(ucs.x))
 }
 
 impl Default for DimCenterCommand {
@@ -31,7 +42,10 @@ impl Default for DimCenterCommand {
 
 impl DimCenterCommand {
     pub fn new() -> Self {
-        Self { picked: None }
+        Self {
+            picked: None,
+            plane: WorkingPlane::default(),
+        }
     }
 
     /// Extract (center, radius) from a Circle or Arc; `None` for anything else.
@@ -84,6 +98,10 @@ impl CadCommand for DimCenterCommand {
         "DIMCENTER"
     }
 
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        self.plane = plane;
+    }
+
     fn prompt(&self) -> String {
         t!("DIMCENTER  Select arc or circle:").into_owned()
     }
@@ -98,6 +116,7 @@ impl CadCommand for DimCenterCommand {
         }
         match self.picked.as_ref().and_then(Self::center_radius) {
             Some((center, radius, x, y)) => {
+                let (x, y) = mark_axes(self.plane, x, y);
                 let lines = Self::build_cross(center, radius, x, y);
                 CmdResult::Edit(DocumentEdit::ReplaceMany(vec![], lines))
             }
@@ -142,6 +161,7 @@ pub struct CenterMarkCommand {
     picked: Option<EntityType>,
     settings: CenterLineSettings,
     layer: CenterLayerOption,
+    plane: WorkingPlane,
 }
 
 impl CenterMarkCommand {
@@ -151,6 +171,7 @@ impl CenterMarkCommand {
             picked: None,
             settings,
             layer,
+            plane: WorkingPlane::default(),
         }
     }
 
@@ -192,6 +213,10 @@ impl CenterMarkCommand {
 impl CadCommand for CenterMarkCommand {
     fn name(&self) -> &'static str {
         "CENTERMARK"
+    }
+
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        self.plane = plane;
     }
 
     fn prompt(&self) -> String {
@@ -247,6 +272,7 @@ impl CadCommand for CenterMarkCommand {
         else {
             return CmdResult::ReportError(crate::tr!("center-cmd", "mark-invalid"));
         };
+        let (x, y) = mark_axes(self.plane, x, y);
         CmdResult::Edit(DocumentEdit::CommitEntity(self.build_mark(source, center, radius, x, y)))
     }
 

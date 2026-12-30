@@ -129,6 +129,9 @@ mod paste_block_undo_tests;
 
 mod hatch_ucs_tests;
 #[cfg(test)]
+mod centre_mark_ucs_tests;
+
+#[cfg(test)]
 mod paste_ucs_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

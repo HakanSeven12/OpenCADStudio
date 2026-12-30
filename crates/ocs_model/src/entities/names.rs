@@ -155,6 +155,8 @@ pub fn dxf_name(e: &EntityType) -> &'static str {
         EntityType::Polyline(_) => "POLYLINE",
         EntityType::Polyline2D(_) => "POLYLINE2D",
         EntityType::Polyline3D(_) => "POLYLINE3D",
+        EntityType::PolyfaceMesh(_) => "POLYFACEMESH",
+        EntityType::PolygonMesh(_) => "POLYGONMESH",
         EntityType::Text(_) => "TEXT",
         EntityType::MText(_) => "MTEXT",
         EntityType::Insert(_) => "INSERT",

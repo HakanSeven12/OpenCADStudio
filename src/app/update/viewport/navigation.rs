@@ -361,7 +361,9 @@ impl OpenCADStudio {
                         && a.x_axis == b.x_axis
                         && a.y_axis == b.y_axis
                         && a.handle == b.handle
-                        && a.name.eq_ignore_ascii_case(&b.name)
+                        // An unnamed UCS has a stand-in name, another one
+                        // when read back from a sheet or a viewport.
+                        && (a.handle.is_null() || a.name.eq_ignore_ascii_case(&b.name))
                 }
                 _ => false,
             };

@@ -359,6 +359,8 @@
 - **MIRROR**, **3DMIRROR** and **EXPLODE** reflect PDF, DWF and DGN underlays in place, and the clip grips follow the cursor on a mirrored one (#6334). *([@insanedps](https://github.com/insanedps))*
 - **EXPLODE**, **REGION**, **EXTRUDE**, **REVOLVE** and **AREA** take the curve of a spline-fit polyline without its hidden frame (#6335, #6337). *([@insanedps](https://github.com/insanedps))*
 - **BLOCK**, **ARRAY**, **PASTEBLOCK** and **EXPLODE** keep a leader with its own text and a hatch with its own boundary; erasing the originals no longer takes objects out of the block (#6338). *([@insanedps](https://github.com/insanedps))*
+- **LIST** shows the height of polylines, texts and ellipses, and the normal and own angles of an object in a tilted plane (#6339). *([@insanedps](https://github.com/insanedps))*
+- **Fence**, **WPolygon** and **CPolygon** select in a UCS that stands on edge (#6340). *([@insanedps](https://github.com/insanedps))*
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

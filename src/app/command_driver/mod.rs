@@ -3199,8 +3199,9 @@ fn picked_by_drawn_lines(entity: &document::EntityType) -> bool {
             | E::RasterImage(_)
             | E::Helix(_)
             | E::Shape(_)
-            // By its frame, as a click finds it.
+            // By their frame, as a click finds them.
             | E::Viewport(_)
+            | E::Underlay(_)
     )
 }
 

@@ -1942,6 +1942,17 @@ impl Scene {
         corners.iter().all(|corner| corner.is_finite()).then_some(corners)
     }
 
+    /// The view's region on the plane is the quad of its corners; its world
+    /// XY box holds every point of the plane that is on screen.
+    fn view_box_on_plane(&self, plane: WorkingPlane) -> Option<[f64; 4]> {
+        self.view_corners_on_plane(plane).map(|corners| {
+            corners.iter().fold(
+                [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY],
+                |[x0, y0, x1, y1], c| [x0.min(c.x), y0.min(c.y), x1.max(c.x), y1.max(c.y)],
+            )
+        })
+    }
+
     /// `boundary_sources_on_plane` for what the view shows, as HATCH,
     /// GRADIENT and BOUNDARY pick among. Objects whose box misses the view
     /// are left out before their geometry is clipped and their curves
@@ -1985,14 +1996,7 @@ impl Scene {
         tolerance: f64,
         only: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
-        // The view's region on the plane is the quad of its corners; its
-        // world XY box holds every point of the plane that is on screen.
-        let near = self.view_corners_on_plane(plane).map(|corners| {
-            corners.iter().fold(
-                [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY],
-                |[x0, y0, x1, y1], c| [x0.min(c.x), y0.min(c.y), x1.max(c.x), y1.max(c.y)],
-            )
-        });
+        let near = self.view_box_on_plane(plane);
         let mut sources = self.boundary_sources_near(plane, tolerance, near, only);
         self.retain_sources_on_screen(&mut sources, plane);
         sources
@@ -2017,6 +2021,109 @@ impl Scene {
         near: Option<[f64; 4]>,
         only: Option<&rustc_hash::FxHashSet<Handle>>,
     ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
+        // A pick among what is on screen drops the hidden layers again at once.
+        let hidden_layer_sources = near.is_none() && only.is_none();
+        self.with_boundary_wires(near, only, |wires| {
+            self.boundary_sources_among(wires, plane, tolerance, hidden_layer_sources)
+        })
+    }
+
+    /// The planes parallel to `plane` that the drawn objects lie in, the
+    /// highest first, each with its height over `plane` and its objects:
+    /// among `only`, or among all that the view shows. With a point `at`,
+    /// only those whose objects reach around it.
+    pub fn boundary_planes(
+        &self,
+        plane: WorkingPlane,
+        tolerance: f64,
+        only: Option<&[Handle]>,
+        at: Option<[f64; 2]>,
+    ) -> Vec<(f64, WorkingPlane, Vec<Handle>)> {
+        let only = only.map(|handles| handles.iter().copied().collect::<rustc_hash::FxHashSet<_>>());
+        let near = if only.is_some() { None } else { self.view_box_on_plane(plane) };
+        let raised = &self.session.visibility.raised;
+        // A flat wire's height and box in the plane.
+        let mut flat: Vec<(f64, glam::DVec2, glam::DVec2, Handle)> =
+            self.with_boundary_wires(near, only.as_ref(), |wires| {
+                wires
+                    .par_iter()
+                    .filter_map(|wire| {
+                        let handle = Self::handle_from_wire_name(&wire.name)?;
+                        let plane = self
+                            .session.document
+                            .get_entity(handle)
+                            .map_or(plane, |entity| plane_under(raised, entity, plane));
+                        let points = || {
+                            wire.points.iter().enumerate().filter_map(|(index, high)| {
+                                let low = wire.points_low.get(index).unwrap_or([0.0; 3]);
+                                let world = glam::DVec3::from_array(std::array::from_fn(|axis| {
+                                    high[axis] as f64 + low[axis] as f64
+                                }));
+                                world.is_finite().then(|| plane.to_local(world))
+                            })
+                        };
+                        let first = points().next()?;
+                        let (mut min, mut max) = (first, first);
+                        for point in points() {
+                            min = min.min(point);
+                            max = max.max(point);
+                        }
+                        (max.z - min.z <= tolerance)
+                            .then(|| (min.z, min.truncate(), max.truncate(), handle))
+                    })
+                    .collect()
+            });
+        flat.sort_by(|a, b| b.0.total_cmp(&a.0));
+        flat.chunk_by(|a, b| a.0 - b.0 <= tolerance)
+            .filter(|level| {
+                let min = level.iter().map(|wire| wire.1).reduce(glam::DVec2::min);
+                let max = level.iter().map(|wire| wire.2).reduce(glam::DVec2::max);
+                at.is_none_or(|at| {
+                    let at = glam::DVec2::from(at);
+                    min.is_some_and(|min| min.cmple(at).all()) && max.is_some_and(|max| max.cmpge(at).all())
+                })
+            })
+            .map(|level| {
+                let height = level[0].0;
+                let mut plane = plane;
+                plane.origin += plane.z.normalize_or(glam::DVec3::Z) * height;
+                let mut handles: Vec<_> = level.iter().map(|wire| wire.3).collect();
+                handles.sort_unstable();
+                handles.dedup();
+                (height, plane, handles)
+            })
+            .collect()
+    }
+
+    /// The plane a hatch of `handles` lies in: `plane`, or the one parallel
+    /// to it that holds all of them when they enclose an area there.
+    pub fn boundary_plane_of(&self, plane: WorkingPlane, handles: &[Handle], gap: f64) -> WorkingPlane {
+        if handles.is_empty() {
+            return plane;
+        }
+        match self.boundary_planes(plane, 1.0e-6, Some(handles), None).as_slice() {
+            [(height, raised, _)]
+                if height.abs() > 1.0e-6
+                    && !boundary_faces(
+                        &self.boundary_sources_for_selection(*raised, 1.0e-6, handles),
+                        gap,
+                    )
+                    .is_empty() =>
+            {
+                *raised
+            }
+            _ => plane,
+        }
+    }
+
+    /// Calls `f` with the drawn wires of boundary candidates whose world XY
+    /// box meets `near` (all of them for `None`).
+    fn with_boundary_wires<R>(
+        &self,
+        near: Option<[f64; 4]>,
+        only: Option<&rustc_hash::FxHashSet<Handle>>,
+        f: impl FnOnce(&[&WireModel]) -> R,
+    ) -> R {
         use crate::scene::model::instance_model::{expand_stub_near_into, expand_stubs};
         let all = if let Some(viewport) = self.session.active_viewport {
             self.model_wires_for_viewport_arc(viewport, 0.0)
@@ -2081,6 +2188,16 @@ impl Scene {
                     .collect()
             }
         };
+        f(&wires)
+    }
+
+    fn boundary_sources_among(
+        &self,
+        wires: &[&WireModel],
+        plane: WorkingPlane,
+        tolerance: f64,
+        hidden_layer_sources: bool,
+    ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
         let raised = &self.session.visibility.raised;
         let wire_started = crate::perf::enabled().then(iced::time::Instant::now);
         // Clip in parallel, merge per handle in order. `filter_map` + `collect`
@@ -2119,8 +2236,6 @@ impl Scene {
         } else {
             self.current_layout_block_handle()
         };
-        // A pick among what is on screen drops them again at once.
-        let hidden_layer_sources = near.is_none() && only.is_none();
         for entity in self.session.document.entities().filter(|_| hidden_layer_sources) {
             let common = entity.common();
             if common.owner_handle != space || sources.contains_key(&common.handle) {

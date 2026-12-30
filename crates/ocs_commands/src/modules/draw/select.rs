@@ -566,7 +566,7 @@ impl crate::command::SelectionOptions for SelectObjectsCommand {
     fn selection_drops_locked_point_clouds(&self) -> bool {
         matches!(
             self.pending_cmd.as_str(),
-            "MOVE" | "3DMOVE" | "ROTATE" | "3DROTATE" | "SCALE" | "MIRROR" | "MIRROR3D" | "STRETCH"
+            "MOVE" | "3DMOVE" | "ROTATE" | "3DROTATE" | "SCALE" | "MIRROR" | "3DMIRROR" | "STRETCH"
         )
     }
 }

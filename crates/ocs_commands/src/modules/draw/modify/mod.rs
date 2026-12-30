@@ -22,6 +22,7 @@ pub mod geom;
 pub mod join;
 pub mod lengthen;
 pub mod mirror;
+pub mod mirror3d;
 pub mod mledit;
 pub mod mocoro;
 pub mod ncopy;

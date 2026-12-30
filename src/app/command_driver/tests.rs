@@ -7511,6 +7511,54 @@ mod typed_point_picks_drawn_objects_tests {
         assert!((share("3DMIRROR Z") - 4500.0).abs() < 1e-3);
     }
 
+    #[test]
+    fn a_3d_mirror_takes_any_objects_and_any_plane() {
+        use document::EntityType;
+        // The ends of the lines, sorted, after `last`.
+        let ends = |last: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for line in ["LINE 1,2,3 4,6,8 \"\"", last] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            let i = app.active_tab;
+            assert!(app.tabs[i].active_cmd.is_none(), "{last}: finished");
+            let mut ends: Vec<[i64; 3]> = app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .filter_map(|entity| match entity {
+                    EntityType::Line(line) => Some([line.start, line.end]),
+                    _ => None,
+                })
+                .flatten()
+                .map(|p| [p.x, p.y, p.z].map(|v| (v * 1e6).round() as i64 / 1_000_000))
+                .collect();
+            ends.sort();
+            ends
+        };
+        let source = [[1, 2, 3], [4, 6, 8]];
+        for (line, copy) in [
+            ("3DMIRROR ALL \"\" XY 0,0,10 N", [[1, 2, 17], [4, 6, 12]]),
+            ("3DMIRROR ALL \"\" YZ 10,0,0 N", [[19, 2, 3], [16, 6, 8]]),
+            ("MIRROR3D ALL \"\" ZX 0,0,0 N", [[1, -2, 3], [4, -6, 8]]),
+            ("3DMIRROR ALL \"\" ZA 0,0,1 0,0,7 N", [[1, 2, -1], [4, 6, -6]]),
+            // The plane z = x.
+            ("3DMIRROR ALL \"\" 0,0,0 0,1,0 1,0,1 N", [[3, 2, 1], [8, 6, 4]]),
+        ] {
+            let mut want = [source, copy].concat();
+            want.sort();
+            assert_eq!(ends(line), want, "{line}");
+            // Yes leaves the mirrored object alone.
+            let mut moved = copy.to_vec();
+            moved.sort();
+            let erased = format!("{}Y", line.strip_suffix('N').unwrap());
+            assert_eq!(ends(&erased), moved, "{erased}");
+        }
+    }
+
     /// The volume of the only solid, and what the command line said.
     fn volume_after(lines: &[&str]) -> (f64, String) {
         let mut app = OpenCADStudio::new_for_test();

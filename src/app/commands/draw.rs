@@ -3756,18 +3756,27 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_section
 ));
 
-/// 3DMIRROR [X|Y|Z] — add a mirror of the selected solid across a plane.
+/// 3DMIRROR — mirror any objects across a plane in space.
 fn start_3dmirror(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    use crate::command::SelectThenKeywordCommand;
-    let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
-    let c = SelectThenKeywordCommand::new(
-        "3DMIRROR",
-        "3DMIRROR  mirror plane  [X / Y / Z]:",
-        vec![("X", "X", None), ("Y", "Y", None), ("Z", "Z", None)],
-        has_sel,
-    );
-    app.command_line.push_info(&c.prompt());
-    app.tabs[i].active_cmd = Some(Box::new(c));
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(h, _)| h)
+        .collect();
+    if handles.is_empty() {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        let cmd = SelectObjectsCommand::new("3DMIRROR");
+        app.command_line.push_info(&cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(cmd));
+    } else {
+        use crate::modules::draw::modify::mirror3d::Mirror3dCommand;
+        let (wires, text_ghosts) = app.tabs[i].scene.mirror_preview_parts(&handles);
+        let mirror_text = app.tabs[i].scene.session.document.header.mirror_text;
+        let new_cmd = Mirror3dCommand::new(handles, wires, text_ghosts, mirror_text);
+        app.command_line.push_info(&new_cmd.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(new_cmd));
+    }
     Some(app.finish_dispatch(command_text))
 }
 

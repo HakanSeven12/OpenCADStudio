@@ -68,7 +68,7 @@ The Solid tab's Section panel and the **Draw › Section** menu hold Section Pla
 ## Editing solids
 
 - Ctrl+click a face, edge or vertex of a solid to select just that part, then move it with its grip.
-- `3DROTATE` turns objects about an axis through a base point. `3DMIRROR` adds a mirrored copy of a solid across its X, Y or Z plane. `3DALIGN` moves and turns one solid from three source points to three target points. <img src="images/icons/model/array3d.svg" width="24" alt=""> `3DARRAY` copies objects in rows, columns and levels. `3DMOVE` is the same as `MOVE`, which works in 3D with typed or snapped points.
+- `3DROTATE` turns objects about an axis through a base point. `3DMIRROR` mirrors objects across a plane given by three points or by a UCS plane and a point on it. `3DALIGN` moves and turns one solid from three source points to three target points. <img src="images/icons/model/array3d.svg" width="24" alt=""> `3DARRAY` copies objects in rows, columns and levels. `3DMOVE` is the same as `MOVE`, which works in 3D with typed or snapped points.
 - `CONVTOSURFACE` turns objects into surfaces; `EXPLODE` turns a solid into its faces.
 
 ## Measuring

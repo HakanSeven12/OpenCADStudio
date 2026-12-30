@@ -263,7 +263,7 @@ const ITEM_ICON: f32 = 16.0;
 /// For a menu built by hand (one with rows of its own between the items);
 /// [`menu`] builds the usual one.
 pub fn entry<'a>(it: Item) -> Element<'a, Message> {
-    entry_with(it, None, Look::Palette)
+    entry_with(it, None, Look::Palette, true)
 }
 
 /// How much of the danger colour a lit danger row takes, in a window.
@@ -361,16 +361,18 @@ fn row_area<'a>(
 }
 
 /// What comes before a label: the palette look's mark column and icon; the
-/// window look's one icon column (empty when the item has no icon, so the
-/// labels line up), which a tick or a dot takes over.
+/// window look's one icon column (empty when only this item has no icon, so
+/// the labels line up), which a tick or a dot takes over.
 fn lead<'a>(
     look: Look,
     mark: Mark,
     icon: Option<&'static [u8]>,
     enabled: bool,
     danger: bool,
+    icons: bool,
 ) -> iced::widget::Row<'a, Message> {
     match look {
+        Look::Window if !icons => row![].align_y(iced::Center),
         Look::Palette => {
             let mut lead = row![mark_cell(mark)].align_y(iced::Center);
             if let Some(art) = icon {
@@ -414,7 +416,13 @@ fn lead<'a>(
 
 /// [`entry`] in `look`, with `on_enter` sent when the pointer comes onto a
 /// row.
-fn entry_with<'a>(it: Item, on_enter: Option<Message>, look: Look) -> Element<'a, Message> {
+/// `icons` is whether the menu keeps its icon column (see [`has_icons`]).
+fn entry_with<'a>(
+    it: Item,
+    on_enter: Option<Message>,
+    look: Look,
+    icons: bool,
+) -> Element<'a, Message> {
     match it {
         Item::Separator => {
             let line = container(Space::new().width(Length::Fill).height(km::line())).style(
@@ -467,7 +475,7 @@ fn entry_with<'a>(it: Item, on_enter: Option<Message>, look: Look) -> Element<'a
             shortcut,
             danger,
         } => {
-            let mut content = lead(look, mark, icon, on_press.is_some(), danger).push(
+            let mut content = lead(look, mark, icon, on_press.is_some(), danger, icons).push(
                 text(label)
                     .size(ui_text::UI)
                     .line_height(ui_text::line())
@@ -504,7 +512,7 @@ fn entry_with<'a>(it: Item, on_enter: Option<Message>, look: Look) -> Element<'a
             on_open,
             ..
         } => {
-            let content = lead(look, Mark::None, icon, on_open.is_some(), false)
+            let content = lead(look, Mark::None, icon, on_open.is_some(), false, icons)
                 .push(
                     text(label)
                         .size(ui_text::UI)
@@ -551,9 +559,15 @@ pub fn view<'a>(items: Vec<Item>) -> Element<'a, Message> {
 /// [`view`] in `look`, at least `min_width` wide.
 pub fn view_look<'a>(items: Vec<Item>, min_width: f32, look: Look) -> Element<'a, Message> {
     let width = width_look(&items, look).max(min_width);
+    let icons = has_icons(&items);
     keep_pointer(
         container(
-            column(items.into_iter().map(|it| entry_with(it, None, look))).width(Length::Fill),
+            column(
+                items
+                    .into_iter()
+                    .map(|it| entry_with(it, None, look, icons)),
+            )
+            .width(Length::Fill),
         )
         .width(Length::Fixed(width))
         .padding(look.inset())
@@ -604,7 +618,8 @@ pub fn popup_at_look<'a>(
     // a lit row stops at the bar (#5394), and its thumb fills the gutter
     // as the Layer Manager's does (#5393).
     let body: Element<'a, Message> = if scrolls(&items, area.height, look) {
-        let rows = items.into_iter().map(|it| entry_with(it, None, look));
+        let icons = has_icons(&items);
+        let rows = items.into_iter().map(|it| entry_with(it, None, look, icons));
         let list = iced::widget::scrollable(column(rows).width(Length::Fill))
         .direction(iced::widget::scrollable::Direction::Vertical(
             iced::widget::scrollable::Scrollbar::new()
@@ -762,12 +777,13 @@ pub fn with_submenus_nested<'a>(
                     },
                     None,
                     Look::Palette,
+                    true,
                 ));
             }
             it @ Item::Action { .. } => {
-                rows.push(entry_with(it, Some(close.clone()), Look::Palette))
+                rows.push(entry_with(it, Some(close.clone()), Look::Palette, true))
             }
-            it => rows.push(entry_with(it, None, Look::Palette)),
+            it => rows.push(entry_with(it, None, Look::Palette, true)),
         }
         top += h;
     }
@@ -929,9 +945,18 @@ pub fn width(items: &[Item]) -> f32 {
     width_look(items, Look::Palette)
 }
 
-/// [`width`] in `look`. A window's menu has one icon column whether an
-/// item has an icon or not, no shortcuts, its frame's padding, and a
-/// least width.
+/// Whether a row of `items` has an icon or can be ticked: a window's menu
+/// has its icon column then, for all its rows.
+fn has_icons(items: &[Item]) -> bool {
+    items.iter().any(|it| match it {
+        Item::Action { mark, icon, .. } => icon.is_some() || *mark != Mark::None,
+        Item::Submenu { icon, .. } => icon.is_some(),
+        _ => false,
+    })
+}
+
+/// [`width`] in `look`. A window's menu has one icon column when any item
+/// has an icon, no shortcuts, its frame's padding, and a least width.
 pub fn width_look(items: &[Item], look: Look) -> f32 {
     let measure = |label: &str| crate::ui::style::text_metrics::width(label, ui_text::UI, false).ceil();
     let dot = |dirty: bool| {
@@ -942,7 +967,12 @@ pub fn width_look(items: &[Item], look: Look) -> f32 {
         }
     };
     if look == Look::Window {
-        let lead = km::MENU_ROW_PAD_L + km::MENU_ICON_COL + km::MENU_ICON_GAP;
+        let column = if has_icons(items) {
+            km::MENU_ICON_COL + km::MENU_ICON_GAP
+        } else {
+            0.0
+        };
+        let lead = km::MENU_ROW_PAD_L + column;
         let widest = items
             .iter()
             .filter_map(|it| match it {

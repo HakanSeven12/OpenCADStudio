@@ -10,6 +10,7 @@ pub mod abbrev;
 pub mod changes;
 pub mod command;
 pub mod cuix;
+pub mod duplicate;
 pub mod edit;
 pub mod edit_command;
 pub mod edit_ribbon;

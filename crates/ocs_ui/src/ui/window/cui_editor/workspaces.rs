@@ -15,6 +15,7 @@ use crate::ui::cui::{
 use crate::ui::kit;
 use crate::ui::kit::menu::{Item, Mark};
 use crate::ui::message::Message;
+use crate::ui::ribbon::Ribbon;
 
 /// An edit on the Workspaces page.
 #[derive(Clone, Debug)]
@@ -36,15 +37,14 @@ pub enum WsEdit {
     /// The answer: delete it, or not.
     DeleteAnswer(bool),
     /// Add to a list of a workspace, at that place (the end when `None`):
-    /// a menu (File), a toolbar (Standard), a ribbon tab (picked first) or
-    /// an On Switch tool (from the "Add tool" dialog).
+    /// a menu, a toolbar, a ribbon tab or a palette (picked in a list
+    /// first), or an On Switch tool (from the "Add tool" dialog).
     Add(String, WsList, Option<usize>),
-    /// Take an entry out of a list of a workspace.
+    /// Take an entry out of a list of a workspace; a palette is left as it
+    /// is by a switch then.
     Remove(String, WsList, usize),
     /// Show or hide an entry of a list of a workspace.
     Show(String, WsList, usize, bool),
-    /// A tab picked in "Select Ribbon Tab".
-    PickTab(String),
     /// Text typed into a property, waiting for Enter.
     Draft(WsField, String),
     /// Enter in a property: the draft takes effect.
@@ -111,14 +111,18 @@ fn list_label(which: WsList) -> String {
 
 /// A menu's or toolbar's title as the menu bar shows it: translated, and
 /// without the `&` before its access key (`&File` → `File`).
-fn plain(title: &str) -> String {
+pub(super) fn plain(title: &str) -> String {
     crate::ui::menu_bar::shown_title(title)
 }
 
 /// A ribbon tab's shown name, by its id: one of the user's, else one that
 /// comes with OCS, else `None`.
 pub fn tab_title(ctx: &Ctx<'_>, id: &str) -> Option<String> {
-    if let Some(tab) = ctx.cui.ribbon_tab(id) {
+    tab_title_of(ctx.cui, ctx.ribbon, id)
+}
+
+fn tab_title_of(cui: &CuiFile, ribbon: Option<&Ribbon>, id: &str) -> Option<String> {
+    if let Some(tab) = cui.ribbon_tab(id) {
         // The tabs of one kind, such as Home, each their own way.
         if crate::ui::ribbon::native::is_workspace_tab(&tab.alias) {
             return Some(crate::ui::toolbars::button::title(tab.tree_title()));
@@ -129,7 +133,7 @@ pub fn tab_title(ctx: &Ctx<'_>, id: &str) -> Option<String> {
             plain(&tab.title)
         });
     }
-    ctx.ribbon?
+    ribbon?
         .shipped_tabs()
         .into_iter()
         .find(|(module, _)| module.eq_ignore_ascii_case(id))
@@ -138,23 +142,21 @@ pub fn tab_title(ctx: &Ctx<'_>, id: &str) -> Option<String> {
 
 /// Every ribbon tab a workspace can list: the user's, then those that come
 /// with OCS (marked).
-pub fn all_tabs(ctx: &Ctx<'_>) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = ctx
-        .cui
+pub fn all_tabs_of(cui: &CuiFile, ribbon: Option<&Ribbon>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = cui
         .ribbon_tabs
         .iter()
         .map(|t| {
             (
                 t.alias.clone(),
-                tab_title(ctx, &t.alias).unwrap_or_default(),
+                tab_title_of(cui, ribbon, &t.alias).unwrap_or_default(),
             )
         })
         .collect();
-    if let Some(ribbon) = ctx.ribbon {
+    if let Some(ribbon) = ribbon {
         for (id, title) in ribbon.shipped_tabs() {
             // Listed above when the customization has the tab.
-            if ctx
-                .cui
+            if cui
                 .ribbon_tab(&crate::ui::ribbon::native::tab_alias(id))
                 .is_some()
             {
@@ -403,7 +405,13 @@ fn side_label(side: PaletteSide) -> String {
     }
 }
 
-/// The Palettes list: a node per side, its palettes A to Z.
+/// The fold key of side `side` of workspace `name`.
+pub fn side_key(name: &str, side: PaletteSide) -> String {
+    format!("{}:{side:?}", fold_key(name, Some(WsList::Panels)))
+}
+
+/// The Palettes list: a node per side, its palettes A to Z. What a switch
+/// leaves as it is is not listed.
 fn palette_rows<'a>(ctx: &Ctx<'a>, workspace: &'a Workspace, out: &mut Vec<Element<'a, Message>>) {
     let name = workspace.name.clone();
     let panels = crate::ui::cui::edit_workspace::panels_of(workspace);
@@ -412,27 +420,24 @@ fn palette_rows<'a>(ctx: &Ctx<'a>, workspace: &'a Workspace, out: &mut Vec<Eleme
             .iter()
             .enumerate()
             .filter(|(_, p)| PaletteSide::of(p) == side)
+            .filter(|(_, p)| side != PaletteSide::Unplaced || p.display != Tristate::Keep)
             .map(|(index, p)| {
                 let (label, known) = panel_label(p);
                 (index, label, known)
             })
             .collect();
-        if items.is_empty() {
+        if items.is_empty() && side == PaletteSide::Unplaced {
             continue;
         }
         items.sort_by_key(|(_, label, _)| label.to_lowercase());
-        let key = format!("{}:{side:?}", fold_key(&name, Some(WsList::Panels)));
+        let key = side_key(&name, side);
         let open = ctx.state.open_ws.contains(&key);
-        out.push(
-            row_line(
-                ctx,
-                side_label(side),
-                4,
-                TreeTarget::WsSide(name.clone(), side),
-            )
-            .fold(open, edit(WsEdit::Fold(key)))
-            .view(),
-        );
+        let target = TreeTarget::WsSide(name.clone(), side);
+        let mut row = row_line(ctx, side_label(side), 4, target.clone());
+        if !items.is_empty() {
+            row = row.fold(open, edit(WsEdit::Fold(key)));
+        }
+        out.push(super::tree::drop_target(ctx, row.view(), target));
         if !open {
             continue;
         }
@@ -468,6 +473,56 @@ pub fn tool_dialog() -> Dialog {
         toolbox: String::new(),
         draft: ToolDraft::default(),
     }
+}
+
+/// "Add menu…" and its like, for list `which` of workspace `name`.
+fn add_item(name: String, which: WsList, at: Option<usize>) -> Item {
+    let label = match which {
+        WsList::Menus => crate::tr!("cui", "ws-add-menu"),
+        WsList::Toolbars => crate::tr!("cui", "ws-add-toolbar"),
+        WsList::Panels => crate::tr!("cui", "ws-add-palette"),
+        WsList::Ribbon => crate::tr!("cui", "ws-add-tab"),
+        WsList::OnSwitch => crate::tr!("cui", "add-tool"),
+    };
+    Item::new(format!("{label}…"), edit(WsEdit::Add(name, which, at)))
+}
+
+/// What a new one for list `which` is called; `None` where the list takes
+/// none of the file's own.
+pub(super) fn new_label(which: WsList) -> Option<String> {
+    match which {
+        WsList::Menus => Some(crate::tr!("cui", "new-menu")),
+        WsList::Toolbars => Some(crate::tr!("cui", "new-toolbar")),
+        WsList::Ribbon => Some(crate::tr!("cui", "new-tab")),
+        WsList::Panels | WsList::OnSwitch => None,
+    }
+}
+
+/// What makes a new menu, toolbar or ribbon tab for workspace `name`, at
+/// `at` in its list: its label, and the message that asks for a title.
+pub(super) fn new_in(name: &str, which: WsList, at: Option<usize>) -> Option<(String, Message)> {
+    let kind = TitleFor::InWorkspace {
+        workspace: name.to_string(),
+        which,
+        at,
+    };
+    let ask = msg(Msg::Dialog(Some(Dialog::Title(kind, String::new()))));
+    Some((new_label(which)?, ask))
+}
+
+/// [`new_in`] as a menu's row.
+fn new_item(name: &str, which: WsList, at: Option<usize>) -> Option<Item> {
+    let (label, ask) = new_in(name, which, at)?;
+    Some(Item::new(format!("{label}…"), ask))
+}
+
+/// "Add palette…", to side `side`.
+fn add_palette(name: String, side: PaletteSide) -> Item {
+    let into = super::pick::PickInto::Side(name, side);
+    Item::new(
+        format!("{}…", crate::tr!("cui", "ws-add-palette")),
+        msg(Msg::Dialog(Some(Dialog::Pick(into, None)))),
+    )
 }
 
 /// The right-click menu of a Workspaces row; `None` when `target` is none.
@@ -519,21 +574,17 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
         TreeTarget::WsNode(name, which) => {
             let name = name.clone();
             match which {
-                WsList::Menus => vec![item!("ws-add-menu", WsEdit::Add(name, *which, None))],
-                WsList::Toolbars => {
-                    vec![item!("ws-add-toolbar", WsEdit::Add(name, *which, None))]
+                WsList::Panels => vec![add_palette(name, PaletteSide::Right)],
+                _ => {
+                    let new = new_item(&name, *which, None);
+                    let add = add_item(name, *which, None);
+                    std::iter::once(add).chain(new).collect()
                 }
-                WsList::Ribbon => vec![Item::new(
-                    format!("{}…", crate::tr!("cui", "ws-add-tab")),
-                    edit(WsEdit::Add(name, *which, None)),
-                )],
-                WsList::OnSwitch => vec![Item::new(
-                    format!("{}…", crate::tr!("cui", "add-tool")),
-                    edit(WsEdit::Add(name, *which, None)),
-                )],
-                WsList::Panels => Vec::new(),
             }
         }
+        // One that is on no side only shows or hides.
+        TreeTarget::WsSide(_, PaletteSide::Unplaced) => Vec::new(),
+        TreeTarget::WsSide(name, side) => vec![add_palette(name.clone(), *side)],
         TreeTarget::WsItem(name, which, index) => {
             let shown = ctx
                 .cui
@@ -544,36 +595,47 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                 Item::new(key, edit(WsEdit::Show(n.clone(), w, i, !shown))).mark(Mark::Check(shown))
             };
             let remove = item!("ws-remove", WsEdit::Remove(n.clone(), w, i));
+            // The row that makes a new one, after the one that adds one.
+            let with_new = |mut rows: Vec<Item>| {
+                rows.splice(3..3, new_item(&n, w, Some(i + 1)));
+                rows
+            };
             match which {
-                WsList::Menus => vec![
+                WsList::Menus => with_new(vec![
                     show(crate::tr!("cui", "ws-show-menu")),
                     Item::Separator,
-                    item!("ws-add-menu", WsEdit::Add(n.clone(), w, Some(i + 1))),
+                    add_item(n.clone(), w, Some(i + 1)),
                     remove,
-                ],
-                WsList::Toolbars => vec![
+                ]),
+                WsList::Toolbars => with_new(vec![
                     show(crate::tr!("cui", "ws-show-toolbar")),
                     Item::Separator,
-                    item!("ws-add-toolbar", WsEdit::Add(n.clone(), w, Some(i + 1))),
+                    add_item(n.clone(), w, Some(i + 1)),
                     remove,
-                ],
-                WsList::Ribbon => vec![
+                ]),
+                WsList::Ribbon => with_new(vec![
                     show(crate::tr!("cui", "ws-show-tab")),
                     Item::Separator,
-                    Item::new(
-                        format!("{}…", crate::tr!("cui", "ws-add-tab")),
-                        edit(WsEdit::Add(n.clone(), w, Some(i + 1))),
-                    ),
+                    add_item(n.clone(), w, Some(i + 1)),
                     remove,
-                ],
+                ]),
                 WsList::OnSwitch => vec![
-                    Item::new(
-                        format!("{}…", crate::tr!("cui", "add-tool")),
-                        edit(WsEdit::Add(n.clone(), w, Some(i + 1))),
-                    ),
+                    add_item(n.clone(), w, Some(i + 1)),
                     item!("ws-delete-tool", WsEdit::Remove(n.clone(), w, i)),
                 ],
-                WsList::Panels => Vec::new(),
+                WsList::Panels => {
+                    let side = ctx
+                        .cui
+                        .workspace(name)
+                        .and_then(|w| {
+                            crate::ui::cui::edit_workspace::panels_of(w)
+                                .get(*index)
+                                .map(PaletteSide::of)
+                        })
+                        .filter(|side| *side != PaletteSide::Unplaced)
+                        .unwrap_or(PaletteSide::Right);
+                    vec![add_palette(n, side), remove]
+                }
             }
         }
         _ => return None,
@@ -582,7 +644,8 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
         let len = ctx.cui.workspace(name).map_or(0, |w| {
             crate::ui::cui::edit_workspace::list_len(ctx.cui, w, *which)
         });
-        if !out.is_empty() {
+        // The palettes are listed A to Z.
+        if *which != WsList::Panels {
             let (name, which) = (name.clone(), *which);
             out.extend(moves(*index, len, &|at| {
                 TreeTarget::WsItem(name.clone(), which, at)
@@ -914,7 +977,7 @@ fn item_props<'a>(
                 grey(crate::tr!("cui", "ws-prop-menu-group"), &group(ctx)),
                 prop_row(
                     crate::tr!("cui", "ws-prop-title"),
-                    pick_select(&id, all_tabs(ctx)),
+                    pick_select(&id, all_tabs_of(ctx.cui, ctx.ribbon)),
                 ),
                 grey(crate::tr!("cui", "ws-prop-id"), &id),
                 display(),

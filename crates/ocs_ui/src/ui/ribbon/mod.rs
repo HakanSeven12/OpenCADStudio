@@ -29,6 +29,7 @@ mod user_panel;
 mod user_tabs;
 pub use widgets::{command_help, tool_tip};
 pub use user_panel::{command_verb, tab_module_id, tool_label, PanelPick};
+pub use user_tabs::tab_module_of;
 pub mod widgets;
 #[cfg(test)]
 mod main_cui_tests;
@@ -2109,6 +2110,9 @@ impl Ribbon {
                     } else {
                         btn.into()
                     };
+                    // Right-clicked, Customize opens on this tab.
+                    let menu = ribbon_menu::MenuTarget::Tab(module.id());
+                    let btn = ribbon_menu::menu_on_right_press(menu, btn);
                     acc.push(keytips::anchor_with(|| format!("tab:{}", module.id()), btn));
                     acc
                 });

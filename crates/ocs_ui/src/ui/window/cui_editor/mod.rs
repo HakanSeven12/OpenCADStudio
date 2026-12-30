@@ -18,6 +18,7 @@ pub use layout::view_window;
 mod look;
 pub mod mouse;
 pub mod object_props;
+pub mod pick;
 pub mod picture;
 mod props;
 pub mod ribbon;
@@ -281,6 +282,11 @@ pub enum TreeTarget {
     Toolbox(String),
     /// A tool of the Command List, by its command id.
     Tool(String),
+    /// A plugin's tool there.
+    PluginTool(Box<ToolDraft>),
+    /// One of a list to pick from in the right column, or a control of the
+    /// Command List (see `pick`).
+    Listed(pick::Of, String),
 }
 
 /// A tool as the "Add tool" dialog and a drag from the Command List
@@ -376,6 +382,8 @@ pub enum Drag {
     /// A control of the Command List, onto a toolbar, the Quick Access
     /// Toolbar or a ribbon panel.
     Control(crate::ui::cui::ControlKind),
+    /// A row of the right column's list (a panel, a toolbar), by its id.
+    Item(pick::Of, String),
 }
 
 /// What a title dialog names.
@@ -390,6 +398,13 @@ pub enum TitleFor {
     /// A new workspace, at that place in the switch list (the end when
     /// `None`).
     Workspace(Option<usize>),
+    /// A new menu, toolbar or ribbon tab, put in list `which` of
+    /// `workspace` at that place (the end when `None`).
+    InWorkspace {
+        workspace: String,
+        which: crate::ui::cui::edit_workspace::WsList,
+        at: Option<usize>,
+    },
     /// A new toolbox of the Command List, in the main file (`None`)
     /// or the partial file of that group.
     Toolbox(Option<String>),
@@ -464,12 +479,9 @@ pub enum Dialog {
     ContextMenu(Box<context_menu::CtxDraft>),
     /// "Tool Image": a command's picture.
     Picture(Box<picture::PicDraft>),
-    /// "Select Ribbon Tab": the tab picked, for workspace `.0`'s ribbon
-    /// list at `.1` (the end when `None`).
-    PickTab(String, Option<usize>, Option<String>),
-    /// "Add panel…": the panel picked, for ribbon tab `.0` at `.1` (the
-    /// end when `None`).
-    PickPanel(String, Option<usize>, Option<String>),
+    /// "Add panel…", "Add toolbar…" and the like: a list to pick one from,
+    /// and the id of the one picked.
+    Pick(pick::PickInto, Option<String>),
     /// Delete switch-list entry `n` (a workspace)?
     ConfirmWorkspace(usize),
     /// "Import customizations": what another file holds, to pick from.
@@ -601,9 +613,15 @@ pub struct State {
     pub list: Option<&'static str>,
     /// The command search.
     pub search: String,
+    /// The row picked in the right column's list where it is not the
+    /// Command List, by its id, and that list's search.
+    pub item_pick: Option<String>,
+    pub item_search: String,
     /// The search in a dialog's list of tools (Add tool), apart from the
     /// window's.
     pub dialog_search: String,
+    /// How far the list of [`Dialog::Pick`] is scrolled.
+    pub dialog_scroll: f32,
     /// What is being dragged: an available tool, or a tree row.
     pub drag: Option<Drag>,
     /// Where the pointer first moved in the drag, and where it is now
@@ -637,6 +655,9 @@ pub struct State {
     pub ribbon_pick: Option<TreeTarget>,
     /// Ribbon tabs and panels folded open (see `ribbon::panel_key`).
     pub open_ribbon: BTreeSet<String>,
+    /// The panel opened from a tab: the preview goes back to the tab while
+    /// that panel is picked.
+    pub ribbon_back: Option<ribbon::Back>,
     /// What Copy put aside on the Ribbon tab.
     pub ribbon_clip: Option<ribbon::RibbonClip>,
     /// A Ribbon tab property as typed, before Enter.
@@ -663,6 +684,8 @@ pub struct State {
     pub object_props: object_props::PropsPage,
     /// The Mouse page's lists, worked out once per change.
     pub mouse_lists: std::cell::RefCell<mouse::Lists>,
+    /// The lists to pick from, worked out once per change.
+    pub item_lists: std::cell::RefCell<pick::Lists>,
 }
 
 /// The lists of the window that Up and Down step through.
@@ -677,6 +700,15 @@ pub enum KeyList {
 }
 
 impl State {
+    /// Whether what was pressed is being dragged: the pointer moved far
+    /// enough. Until then letting go is a click, and drops nothing.
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+            && self
+                .drag_at
+                .is_some_and(|(from, at)| from.distance(at) >= DRAG_SLOP)
+    }
+
     /// The rows of `list` as last shown (`None` for the Keyboard
     /// Shortcuts, which step through their own rows).
     pub fn key_rows(&self, list: KeyList) -> Option<kit::Guides> {
@@ -710,6 +742,11 @@ pub enum Msg {
     /// Open the page of a toolbar, menu or ribbon tab with it picked (a
     /// double-click on it in a workspace).
     Reveal(TreeTarget),
+    /// Open the panel at that place on a ribbon tab under Panels; the
+    /// preview then has the way back to the tab.
+    OpenTabPanel(String, usize),
+    /// Back to the tab it was opened from.
+    BackToTab,
     /// A right-click on a tree row: it is picked and its menu opens.
     TreeMenu(TreeTarget),
     /// A press on a tree row's ⋯ button: as a right-click on the row, the
@@ -731,6 +768,10 @@ pub enum Msg {
     DialogCreate(bool),
     /// An available tool picked in the "Add tool" dialog, and its toolbox.
     DialogPick(ToolDraft, String),
+    /// A row picked in the list of [`Dialog::Pick`], by its id.
+    DialogPicked(String),
+    /// That list was scrolled this far.
+    DialogScroll(f32),
     /// A press on the dialog's head, the pointer moving and let go: the
     /// dialog moves with it.
     DialogGrab,
@@ -784,6 +825,13 @@ pub enum Msg {
     DragControl(crate::ui::cui::ControlKind),
     /// An available tool was double-clicked: it goes after the picked row.
     AddTool(ToolDraft),
+    /// A row of the right column's list was pressed: it is picked, and may
+    /// be dragged into the tree.
+    PickItem(pick::Of, String),
+    /// It was double-clicked: it goes into the picked row's list.
+    AddItem(pick::Of, String),
+    /// The search of that list, as typed.
+    ItemSearch(String),
     /// OK: apply the changes and close; Apply: apply them and stay.
     Ok,
     Apply,
@@ -799,10 +847,13 @@ pub enum Msg {
     Fold(String),
     AppendToolbar,
     AppendTool,
-    AppendFlyout,
-    AppendControl,
+    /// A flyout that opens the toolbar of that alias.
+    AppendFlyout(String),
+    AppendControl(ControlKind),
     AppendSeparator,
     Delete,
+    /// A copy of the picked toolbar or menu.
+    Duplicate,
     /// Move the picked item up (`true`) or down.
     Move(bool),
     /// Drop the user's changes to the picked toolbar.
@@ -1068,10 +1119,10 @@ pub fn dialog_view<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
 /// and title, floating by the pointer once it has moved.
 fn drag_preview<'a>(ctx: &Ctx<'_>) -> Option<Element<'a, Message>> {
     let state = ctx.state;
-    let (Some(drag), Some((from, at))) = (&state.drag, state.drag_at) else {
+    let (Some(drag), Some((_, at))) = (&state.drag, state.drag_at) else {
         return None;
     };
-    if from.distance(at) < DRAG_SLOP {
+    if !state.dragging() {
         return None;
     }
     let (picture, title) = match drag {
@@ -1084,6 +1135,7 @@ fn drag_preview<'a>(ctx: &Ctx<'_>) -> Option<Element<'a, Message>> {
         ),
         Drag::Control(kind) => (Some(tree::control_icon()), tree::control_name(*kind)),
         Drag::Row(target) => tree::dragged(ctx, target)?,
+        Drag::Item(of, id) => pick::dragged(ctx, *of, id)?,
     };
     let chip = container(
         row![]

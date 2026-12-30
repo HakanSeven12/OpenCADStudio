@@ -214,9 +214,6 @@ const _: () = {
 /// visible before it has reported its own (the Customize window's Command
 /// List).
 pub const LIST_FIRST_VIEW_H: f32 = 480.0;
-/// The height of a form's list to pick one entry from (the Customize
-/// window's New Object Menu).
-pub const FORM_PICK_LIST_H: f32 = 220.0;
 pub const FORM_W: f32 = 290.0;
 /// Height of a row, a section bar and a choice field.
 pub const FORM_ROW_H: f32 = 18.0;

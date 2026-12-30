@@ -7,6 +7,7 @@
 use iced::widget::column;
 use iced::Element;
 
+use super::pick::Of;
 use super::{msg, Ctx, Msg, State, ToolDraft, TreeTarget};
 use crate::ui::cui::command::CommandDef;
 use crate::ui::cui::edit_command::is_edited;
@@ -424,7 +425,7 @@ pub fn offset_of_toolbox(
 
 /// The offset that shows row `row` of the list in its middle; `None` when
 /// it is in view.
-fn offset_for(state: &State, row: usize) -> Option<f32> {
+pub(super) fn offset_for(state: &State, row: usize) -> Option<f32> {
     let top = row as f32 * km::TREE_ROW_H;
     let (offset, view_h) = state.list_view;
     let view_h = if view_h > 0.0 {
@@ -441,7 +442,7 @@ const CONTROLS_KEY: &str = "\u{1}controls";
 
 /// The controls page `node` can take: the Quick Access Toolbar its own,
 /// a toolbar or ribbon panel the others.
-fn controls(node: super::Node) -> Vec<crate::ui::cui::ControlKind> {
+pub(super) fn controls(node: super::Node) -> Vec<crate::ui::cui::ControlKind> {
     use super::Node;
     use crate::ui::cui::ControlKind;
     let all = ControlKind::ALL.into_iter();
@@ -493,7 +494,8 @@ fn plugin_row<'a>(ctx: &Ctx<'a>, tool: &PluginTool, depth: u16) -> Element<'a, M
         .icon(crate::ui::icons::tool(draft_picture(&draft), km::ROW_ICON))
         .active(ctx.active)
         .on_press(msg(Msg::DragTool(draft.clone())))
-        .on_double_click(msg(Msg::AddTool(draft)))
+        .on_double_click(msg(Msg::AddTool(draft.clone())))
+        .menu(ctx.row_menu(TreeTarget::PluginTool(Box::new(draft))))
         .no_step()
         .view()
 }
@@ -592,6 +594,8 @@ pub fn list<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
                 .icon(super::tree::control_icon())
                 .active(ctx.active)
                 .on_press(msg(Msg::DragControl(*kind)))
+                .on_double_click(msg(Msg::AddItem(Of::Controls, kind.key().to_string())))
+                .menu(ctx.row_menu(TreeTarget::Listed(Of::Controls, kind.key().to_string())))
                 .no_step()
                 .view(),
             Entry::PluginsHead(open) => ctx

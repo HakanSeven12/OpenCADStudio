@@ -11,7 +11,6 @@ use iced::{Element, Length};
 
 use crate::ui::message::Message;
 use crate::ui::style::panel_look as pl;
-use crate::ui::style::text as ui_text;
 
 /// A footer button: its label, and what it sends (greyed without).
 pub(super) struct Btn {
@@ -66,15 +65,6 @@ pub(super) fn footer_split<'a>(
 /// A secondary button in a dialog's body or at its bottom left.
 pub(super) fn button<'a>(label: impl Into<String>, on_press: Message) -> Element<'a, Message> {
     pl::secondary_button(label.into(), Some(on_press))
-}
-
-/// [`button`], greyed unless `enabled`.
-pub(super) fn button_if<'a>(
-    label: impl Into<String>,
-    on_press: Message,
-    enabled: bool,
-) -> Element<'a, Message> {
-    pl::secondary_button(label.into(), enabled.then_some(on_press))
 }
 
 /// A dialog `width` wide: its title with a close button (a press on the
@@ -188,11 +178,6 @@ pub(super) fn input<'a>(hint: &str, value: &str) -> TextInput<'a, Message> {
         .style(pl::input_style)
 }
 
-/// [`input`] in a small dialog, its text as the labels there.
-pub(super) fn dialog_input<'a>(hint: &str, value: &str) -> TextInput<'a, Message> {
-    input(hint, value).size(ui_text::UI)
-}
-
 /// [`input`] for the field `which`, of which what is typed waits in `draft`
 /// until Enter sends `commit`.
 pub(super) fn draft_input<'a, F: PartialEq>(
@@ -224,12 +209,13 @@ pub(super) fn note<'a>(words: String, wrong: bool) -> Element<'a, Message> {
 /// A box with the search as its top row, as the Command List has, over
 /// `list`, which scrolls.
 pub(super) fn search_list<'a>(
+    hint: String,
     value: &str,
     on: impl Fn(String) -> Message + 'a,
     list: iced::widget::Scrollable<'a, Message>,
 ) -> iced::widget::Container<'a, Message> {
     container(column![
-        pl::search_row(&crate::tr!("cui", "search"), value, on, None),
+        pl::search_row(&hint, value, on, None),
         list.direction(iced::widget::scrollable::Direction::Vertical(pl::side_bar()))
             .style(pl::scroll_style)
             .height(Length::Fill),

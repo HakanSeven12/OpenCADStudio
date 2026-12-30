@@ -60,7 +60,12 @@ pub fn view_window<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
         Some(page) => container(page).padding([0.0, margin]).into(),
         None => columns(&ctx, narrow, margin),
     };
-    let header = container(pl::page_header(tab.label(), tab.hint())).padding([0.0, margin]);
+    // A panel opened from a tab has the way back in place of the hint.
+    let header = match super::ribbon::back_link(&ctx).filter(|_| tab == Tab::Ribbon) {
+        Some(back) => pl::page_header_over(tab.label(), back),
+        None => pl::page_header(tab.label(), tab.hint()),
+    };
+    let header = container(header).padding([0.0, margin]);
     let pane = column![
         column![header, content]
             .spacing(18)
@@ -91,8 +96,7 @@ pub fn view_window<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
         // Let go anywhere: the drag ends (over a tree row, after the drop).
         catcher = catcher
             .on_move(|at| msg(Msg::DragMove(at)))
-            .on_release(msg(Msg::DragEnd))
-            .interaction(iced::mouse::Interaction::Grabbing);
+            .on_release(msg(Msg::DragEnd));
     }
     // The rows under a drag show the grabbing hand, not their own pointer.
     // Always wrapped: a new layer round the body would lose the trees'
@@ -100,8 +104,7 @@ pub fn view_window<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
     let catcher = kit::pointer_look(
         catcher,
         state
-            .drag
-            .is_some()
+            .dragging()
             .then_some(iced::mouse::Interaction::Grabbing),
     );
     let body = kit::press_at(catcher, |at, size| msg(Msg::PressAt(at, size)));
@@ -267,7 +270,13 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
     let tree = column![tree_head(ctx), rows].spacing(8);
     // The Command List's search stays put at its top; its rows scroll, and
     // only those in view are built (see `tools::list`).
-    let rows = look::scroll(tools::list(ctx), pl::side_bar())
+    // Where the picked row takes a panel, a toolbar and the like, the list
+    // of those stands in its place.
+    let (head, search, rows) = match super::pick::column_of(ctx.state) {
+        super::pick::Column::Items(of) => super::pick::column_parts(ctx, of),
+        _ => (tools::head(ctx), tools::search(ctx), tools::list(ctx)),
+    };
+    let rows = look::scroll(rows, pl::side_bar())
         .id(iced::widget::Id::new(tools::LIST_ID))
         .on_scroll(|viewport| {
             msg(Msg::ListScroll(
@@ -276,12 +285,13 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
             ))
         })
         .height(Length::Fill);
-    let list = column![
-        tools::head(ctx),
-        column![tools::search(ctx), rows].spacing(6)
-    ]
-    .spacing(8);
-    let surface = surface(tree.into(), None, props::view(ctx), list.into(), narrow);
+    let list: Element<'a, Message> = match super::pick::column_of(ctx.state) {
+        super::pick::Column::Hint => super::pick::hint(),
+        _ => column![head, column![search, rows].spacing(6)]
+            .spacing(8)
+            .into(),
+    };
+    let surface = surface(tree.into(), None, props::view(ctx), list, narrow);
     let surface = container(surface).padding([0.0, margin]);
     let preview = preview(ctx, margin);
     if narrow {
@@ -293,18 +303,17 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
             .height(Length::Fill)
             .into();
     }
-    match preview {
+    let (room, over): (Element<'a, Message>, Element<'a, Message>) = match preview {
         // A slide-out higher than its panel moves the columns down.
-        Some((preview, None)) => column![preview, surface].height(Length::Fill).into(),
+        Some((preview, None)) => (preview, Space::new().width(0).height(0).into()),
         // The preview over the surface, for its shadow; it lets the pointer
         // through.
-        Some((preview, Some(reserved))) => iced::widget::stack![
-            column![Space::new().height(reserved), surface].height(Length::Fill),
-            preview,
-        ]
-        .into(),
-        None => surface.into(),
-    }
+        Some((preview, Some(reserved))) => (Space::new().height(reserved).into(), preview),
+        None => return surface.into(),
+    };
+    // Always the same shape, so the trees keep their scroll when a panel
+    // with a slide-out is picked after one without.
+    iced::widget::stack![column![room, surface].height(Length::Fill), over].into()
 }
 
 /// One surface with three columns split by thin lines: `side` (a tree),

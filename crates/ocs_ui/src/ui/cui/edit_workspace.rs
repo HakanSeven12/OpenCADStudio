@@ -6,7 +6,7 @@
 use super::command::{self, CommandDef};
 use super::edit::{edit_workspace, unique, EditError};
 use super::workspace::{new_workspace_id, PanelState, WsListEntry, WsPanel, WsRef, WsStack};
-use super::{CuiFile, Tool, Workspace, WorkspaceToolbar};
+use super::{CuiFile, Tool, Tristate, Workspace, WorkspaceToolbar};
 
 /// A list inside a workspace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -481,6 +481,25 @@ pub fn insert_ref(
     Ok(index)
 }
 
+/// The ids of list `which` of `workspace`, as the page shows it.
+pub fn ref_ids(resolved: &CuiFile, workspace: &Workspace, which: WsList) -> Vec<String> {
+    match which {
+        WsList::Menus => match &workspace.menus {
+            Some(menus) => menus.iter().map(|m| m.id.clone()).collect(),
+            None => resolved.menus.iter().map(|m| m.alias.clone()).collect(),
+        },
+        WsList::Toolbars => workspace.toolbars.iter().map(|t| t.alias.clone()).collect(),
+        WsList::Panels => panels_of(workspace).into_iter().map(|p| p.id).collect(),
+        WsList::Ribbon => workspace
+            .ribbon_tabs
+            .iter()
+            .flatten()
+            .map(|t| t.id.clone())
+            .collect(),
+        WsList::OnSwitch => workspace.on_switch.clone(),
+    }
+}
+
 /// Take entry `index` out of list `which` of workspace `name`: only this
 /// workspace stops showing it.
 pub fn remove_ref(
@@ -687,6 +706,36 @@ pub fn panels_of(workspace: &Workspace) -> Vec<WsPanel> {
             .cloned(),
     );
     out
+}
+
+/// Put palette `index` of [`panels_of`] on side `side`, after the ones
+/// there, shown; `None`: a switch leaves it as it is.
+pub fn place_panel(workspace: &mut Workspace, index: usize, side: Option<PaletteSide>) {
+    let Some(panel) = panel_mut(workspace, index) else {
+        return;
+    };
+    panel.state = match side {
+        Some(PaletteSide::Left) => Some(PanelState::Left),
+        Some(PaletteSide::Right) => Some(PanelState::Right),
+        Some(PaletteSide::Floating) => Some(PanelState::Floating),
+        Some(PaletteSide::Unplaced) | None => None,
+    };
+    let stack = side.and_then(PaletteSide::stack).unwrap_or_default();
+    panel.stack = stack.to_string();
+    panel.display = if panel.state.is_some() {
+        Tristate::On
+    } else {
+        Tristate::Keep
+    };
+    // Its place on the side it came from.
+    panel.group = None;
+    panel.order = None;
+    panel.dock_y = None;
+    // The side is written in OCS's own groups: this one the last.
+    let id = panel.id.clone();
+    if side.and_then(PaletteSide::stack).is_some() {
+        move_palette(workspace, &id, u32::MAX, 0);
+    }
 }
 
 /// Entry `index` of the Panels list of `workspace`, made one of its own

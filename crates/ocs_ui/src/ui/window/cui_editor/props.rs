@@ -711,7 +711,7 @@ pub(super) fn element_id<'a>(id: &str) -> Prop<'a> {
 const PLACES_MAX: usize = 5;
 const PLACES_SHOWN: usize = 3;
 
-/// Where a command is used: how often, and under it a quieter row for each
+/// Where a command is used: what to do, and under it a quieter row for each
 /// kind of place with the places' names. A double click on one opens it on
 /// its page, its item picked.
 fn used_in<'a>(ctx: &Ctx<'a>, id: &str) -> Prop<'a> {
@@ -728,8 +728,10 @@ fn used_in<'a>(ctx: &Ctx<'a>, id: &str) -> Prop<'a> {
         ]
         .spacing(24)
     };
-    let count = text(places.len().to_string()).size(13).color(pl::MUTED());
-    let head = line(text(words.clone()).size(13).into(), count.into());
+    let how = text(crate::tr!("cui", "used-in-hint"))
+        .size(ui_text::UI)
+        .color(pl::MUTED());
+    let head = line(text(words.clone()).size(13).into(), how.into());
     let mut rows = iced::widget::column![head].spacing(6);
     // The places come kind after kind.
     let mut kinds: Vec<(String, Vec<Place>)> = Vec::new();
@@ -761,7 +763,10 @@ fn used_in<'a>(ctx: &Ctx<'a>, id: &str) -> Prop<'a> {
             } else {
                 format!("+{hidden}")
             };
-            chips.push(quiet_link(label, msg(Msg::FoldTree(key))));
+            let words = move |color: iced::Color| {
+                container(text(label.clone()).size(ui_text::UI).color(color)).padding([0, 4])
+            };
+            chips.push(quiet_link(words, msg(Msg::FoldTree(key))));
         }
         let name = container(text(kind).size(ui_text::UI).color(pl::MUTED()))
             .padding(iced::Padding::ZERO.left(km::INDENT));
@@ -788,10 +793,11 @@ fn place_kind(kind: crate::ui::cui::command::PlaceKind) -> String {
 }
 
 /// Grey words that light up under the pointer; a press sends `on_press`.
-fn quiet_link<'a>(label: String, on_press: Message) -> Element<'a, Message> {
-    let words = |color: iced::Color| {
-        container(text(label.clone()).size(ui_text::UI).color(color)).padding([0, 4])
-    };
+/// `words` draws them in a colour.
+pub(super) fn quiet_link<'a, E: Into<Element<'a, Message>>>(
+    words: impl Fn(iced::Color) -> E,
+    on_press: Message,
+) -> Element<'a, Message> {
     iced::widget::mouse_area(iced::widget::hover(words(pl::MUTED()), words(pl::TEXT())))
         .on_press(on_press)
         .interaction(iced::mouse::Interaction::Pointer)

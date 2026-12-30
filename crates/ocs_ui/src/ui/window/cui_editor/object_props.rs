@@ -462,13 +462,14 @@ pub(super) fn copy_items(ctx: &Ctx<'_>) -> Vec<Item> {
 fn table<'a>(ctx: &Ctx<'a>, catalog: &Catalog) -> Element<'a, Message> {
     let kind = ctx.state.object_props.kind.as_str();
     let mut out = column![].spacing(22).width(Length::Fill);
-    // What a tick here reaches, where that is more than one kind.
-    if props::members(kind).is_some() {
-        let hint = if kind == ALL {
-            crate::tr!("cui", "props-all-hint")
-        } else {
-            crate::tr!("cui", "props-group-hint")
-        };
+    // What a tick here reaches, where the kind's name does not say it.
+    let hint = match props::variety(kind).1 {
+        Some(true) => Some(crate::tr!("cui", "props-closed-hint")),
+        Some(false) => Some(crate::tr!("cui", "props-open-hint")),
+        None if kind == ALL => Some(crate::tr!("cui", "props-all-hint")),
+        None => props::members(kind).map(|_| crate::tr!("cui", "props-group-hint")),
+    };
+    if let Some(hint) = hint {
         let hint = container(look::note(hint, false));
         out = out.push(hint.padding(iced::Padding::ZERO.left(4)));
     }

@@ -648,7 +648,7 @@ pub(super) fn dialog_top<'a>(ctx: &Ctx<'a>, place: &Place) -> DialogTop<'a> {
         text(value).size(ui_text::UI).color(pl::MUTED()).into()
     };
     let input = |hint: &str, value: &str, to: fn(String) -> MouseEdit| -> Element<'a, Message> {
-        look::dialog_input(hint, value)
+        look::input(hint, value)
             .on_input(move |s| msg(Msg::Mouse(to(s))))
             .on_submit(msg(Msg::DialogOk))
             .into()

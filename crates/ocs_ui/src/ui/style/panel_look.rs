@@ -568,7 +568,19 @@ pub fn button_style(
     }
 }
 
+/// A window's main button: the accent colour once it works. Until then it
+/// has no fill, quieter than the buttons beside it.
 pub fn primary_style(_: &Theme, st: button::Status) -> button::Style {
+    if st == button::Status::Disabled {
+        return button::Style {
+            background: None,
+            text_color: FAINT(),
+            border: border(BORDER(), 6.0),
+            shadow: Shadow::default(),
+            snap: true,
+            focus_ring: None,
+        };
+    }
     button_style(
         ACCENT(),
         ACCENT_HOVER(),
@@ -1091,12 +1103,17 @@ pub fn page_header<'a, M: 'a>(
     title: impl IntoFragment<'a>,
     hint: impl IntoFragment<'a>,
 ) -> Element<'a, M> {
-    column![
-        text(title).size(20).color(TEXT()),
-        text(hint).size(13).color(MUTED()),
-    ]
-    .spacing(2)
-    .into()
+    page_header_over(title, text(hint).size(13).color(MUTED()))
+}
+
+/// The page's title over `line`, in place of its hint.
+pub fn page_header_over<'a, M: 'a>(
+    title: impl IntoFragment<'a>,
+    line: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    column![text(title).size(20).color(TEXT()), line.into()]
+        .spacing(2)
+        .into()
 }
 
 /// A list row: optional picture, a name, an optional grey second line, and

@@ -293,6 +293,7 @@ fn builtin_view<'a>(draft: &PicDraft) -> Element<'a, Message> {
         grid = grid.push(row(cells).spacing(GRID_GAP));
     }
     look::search_list(
+        crate::tr!("cui", "search-list"),
         &draft.search,
         |s| edit(PicEdit::Search(s)),
         scrollable(container(grid).padding(GRID_GAP)).id(iced::widget::Id::new(PIC_GRID_ID)),

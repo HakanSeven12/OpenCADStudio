@@ -22,6 +22,9 @@ const LIST_ROOM: f32 = 28.0;
 const SWATCH_ROOM: f32 = 48.0;
 /// The same with the two arrows of a stepper.
 const STEPPER_ROOM: f32 = 56.0;
+/// The room left of the title: it starts where the text of the cells
+/// under it does.
+const TITLE_LEFT: f32 = km::LINE + km::CELL_PAD_X;
 
 /// The width of `text` in a row.
 fn wide(text: &str) -> f32 {
@@ -378,11 +381,7 @@ impl PropertiesPanel {
     fn title_width(&self) -> f32 {
         let title =
             crate::ui::style::text_metrics::width(&self.box_name(), ui_text::UI_TITLE, false);
-        title.ceil()
-            + 1.0
-            + 2.0 * km::TITLE_PAD_X
-            + km::TITLE_BUTTON
-            + 2.0 * (km::TOOL_GAP + km::line())
+        title.ceil() + 1.0 + 2.0 * TITLE_LEFT + km::TITLE_BUTTON + 2.0 * (km::TOOL_GAP + km::line())
     }
 
     /// The bar of a box: what is in it, and the ✕.
@@ -411,11 +410,7 @@ impl PropertiesPanel {
         )
         .width(Length::Fill)
         .height(Length::Fixed(km::TITLE_H))
-        .padding(
-            iced::Padding::ZERO
-                .top(km::TITLE_TEXT_TOP)
-                .left(km::TITLE_PAD_X),
-        );
+        .padding(iced::Padding::ZERO.top(km::TITLE_TEXT_TOP).left(TITLE_LEFT));
         // The title moves the box.
         let title = iced::widget::mouse_area(title)
             .on_press(grab)

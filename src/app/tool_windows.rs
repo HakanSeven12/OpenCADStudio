@@ -1301,11 +1301,17 @@ impl OpenCADStudio {
         };
         let task = match window.content {
             Detached::Tool(kind) => {
-                if self.enter_tool(kind) {
-                    self.update(Message::CloseModal)
-                } else {
-                    Task::none()
+                // A modal dialog is up: that one is answered first.
+                if !self.enter_tool(kind) && self.tool_open(kind) {
+                    return Task::none();
                 }
+                let task = self.update(Message::CloseModal);
+                // It asks something first (changes not applied): its window
+                // stays as it is.
+                if self.active_modal == Some(kind) {
+                    return task;
+                }
+                task
             }
             Detached::Panel(panel) => self.dock_set_open(panel, false),
             Detached::Document(tab_id) => {

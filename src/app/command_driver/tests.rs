@@ -2200,6 +2200,7 @@ mod xref_and_sheet_set_tests;
 
 #[cfg(test)]
 mod selection_and_attribute_sync_tests;
+mod spline_fit_profile_tests;
 
 #[cfg(test)]
 mod text_mask_tests {

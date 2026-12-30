@@ -1090,8 +1090,8 @@ impl FilletEntity {
 /// the trimmed lines and the arc (normal to the plane) taken back (#2796).
 ///
 /// `None` when the plan fillet applies: not two lines, or two lines at one
-/// elevation. `Some(None)` when there is no fillet: the lines are parallel
-/// or do not lie in one plane.
+/// elevation. `Some(None)` when there is no fillet: the lines run along each
+/// other or do not lie in one plane.
 fn fillet_lines_in_their_plane(
     e1: &FilletEntity,
     click1: DVec3,
@@ -1136,12 +1136,23 @@ fn corner_in_its_plane(
         return None;
     }
     let (d1, d2) = (b1 - a1, b2 - a2);
-    let n = d1.cross(d2);
-    if n.length() <= 1e-9 * d1.length() * d2.length() || (a2 - a1).dot(n.normalize()).abs() > tol
-    {
-        return Some(None);
+    let mut n = d1.cross(d2);
+    if n.length() <= 1e-9 * d1.length() * d2.length() {
+        // Parallel lines share the plane that holds the gap between them,
+        // unless one runs along the other.
+        let gap = (a2 - a1).reject_from(d1);
+        if d1.length() <= tol || !gap.is_finite() || gap.length() <= tol {
+            return Some(None);
+        }
+        n = d1.cross(gap);
+        if n.z < 0.0 {
+            n = -n;
+        }
     }
     let n = n.normalize();
+    if (a2 - a1).dot(n).abs() > tol {
+        return Some(None);
+    }
     let x = d1.normalize();
     let y = n.cross(x);
     let to_plane = |p: DVec3| Vector3::new((p - a1).dot(x), (p - a1).dot(y), 0.0);
@@ -4442,6 +4453,70 @@ mod tests {
             1.0
         )
         .is_none());
+    }
+
+    /// Parallel lines above each other, or on a slope, are joined by a half
+    /// circle in the plane they share, whatever the radius is.
+    #[test]
+    fn parallel_lines_out_of_plan_are_joined_by_a_half_circle() {
+        let cases = [
+            // One above the other.
+            ([0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 0.0, 5.0], [10.0, 0.0, 5.0]),
+            // On a slope of 3 in 4, the second drawn the other way and shorter.
+            ([0.0, 0.0, 0.0], [8.0, 0.0, 6.0], [4.0, 5.0, 3.0], [0.0, 5.0, 0.0]),
+        ];
+        for (a1, b1, a2, b2) in cases {
+            let [a1, b1, a2, b2] = [a1, b1, a2, b2].map(DVec3::from_array);
+            let line = |a: DVec3, b: DVec3| {
+                FilletEntity::Line(LineEnt::from_coords(a.x, a.y, a.z, b.x, b.y, b.z))
+            };
+            let (e1, e2, arc) = fillet_lines_in_their_plane(
+                &line(a1, b1),
+                a1.lerp(b1, 0.9),
+                &line(a2, b2),
+                a2.lerp(b2, 0.4),
+                1.0,
+            )
+            .expect("lines out of plan")
+            .expect("a fillet");
+            // The first line keeps its picked end, the second is cut or
+            // extended to the point across from it.
+            let gap = (a2 - a1).reject_from(b1 - a1);
+            let ends = |e: &EntityType| match e {
+                EntityType::Line(l) => [l.start, l.end].map(|v| DVec3::new(v.x, v.y, v.z)),
+                _ => panic!("a line"),
+            };
+            let near = |a: DVec3, b: DVec3| a.distance(b) < 1e-9;
+            assert!(ends(&e1).iter().any(|&p| near(p, b1)), "{:?}", ends(&e1));
+            assert!(ends(&e2).iter().any(|&p| near(p, b1 + gap)), "{:?}", ends(&e2));
+            let Some(EntityType::Arc(arc)) = arc else {
+                panic!("an arc");
+            };
+            assert!((arc.radius - 2.5).abs() < 1e-9, "{}", arc.radius);
+            let normal = (arc.normal.x, arc.normal.y, arc.normal.z);
+            let at = |a: f64| {
+                let c = arc.center;
+                let p = (c.x + 2.5 * a.cos(), c.y + 2.5 * a.sin(), c.z);
+                let (x, y, z) = crate::scene::view::transform::ocs_point_to_wcs(p, normal);
+                DVec3::new(x, y, z)
+            };
+            let (s, e) = (at(arc.start_angle), at(arc.end_angle));
+            assert!(
+                (near(s, b1) && near(e, b1 + gap)) || (near(e, b1) && near(s, b1 + gap)),
+                "{s} {e}"
+            );
+            // It bulges away from the lines.
+            let mid = at(arc.start_angle + norm_angle(arc.end_angle - arc.start_angle) / 2.0);
+            let out = b1 + gap * 0.5 + (b1 - a1).normalize() * 2.5;
+            assert!(near(mid, out), "{mid} for {out}");
+        }
+
+        // Lines along each other have no plane and no half circle.
+        let along = |x: f64| {
+            FilletEntity::Line(LineEnt::from_coords(x, 0.0, x, x + 1.0, 0.0, x + 1.0))
+        };
+        let joined = fillet_lines_in_their_plane(&along(0.0), DVec3::ZERO, &along(5.0), DVec3::ZERO, 1.0);
+        assert!(matches!(joined, Some(None)));
     }
 
     fn keywords(cmd: &dyn CadCommand) -> Vec<String> {

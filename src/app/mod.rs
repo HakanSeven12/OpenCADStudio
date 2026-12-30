@@ -2687,6 +2687,8 @@ pub(crate) struct NavigationInput {
     touch: crate::input::touch::TouchGestures,
     /// Where the drawing area sits in the window, learned from a lone finger.
     touch_offset: Option<iced::Vector>,
+    #[cfg(target_os = "android")]
+    pinch_anchor: Option<(usize, glam::DVec3)>,
 }
 
 
@@ -4078,6 +4080,8 @@ impl OpenCADStudio {
                 nav_replay: false,
                 touch: Default::default(),
                 touch_offset: None,
+                #[cfg(target_os = "android")]
+                pinch_anchor: None,
             },
             grip_edit: GripEditing {
                 grip_hover: None,

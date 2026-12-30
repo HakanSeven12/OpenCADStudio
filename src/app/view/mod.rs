@@ -197,6 +197,14 @@ fn test_block_widget_picker<'a>(
     .into()
 }
 
+// Canvas events and the gesture subscription run on the same UI thread.
+// Record the logical origin without capturing or republishing touch events.
+#[cfg(target_os = "android")]
+std::thread_local! {
+    pub(super) static PINCH_ORIGIN: std::cell::Cell<Option<(iced::Point, Option<usize>)>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// Pane-local point of a lone finger driving the cursor. Touch events stay
 /// uncaptured: the gesture handler listens to them as well.
 fn touch_cursor_move(event: &iced::Event, bounds: iced::Rectangle) -> Option<iced::Point> {
@@ -225,6 +233,8 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
         use iced::mouse::{Button, Event as Mouse};
         use iced::widget::canvas::Action;
         if let Some(local) = touch_cursor_move(event, bounds) {
+            #[cfg(target_os = "android")]
+            PINCH_ORIGIN.with(|origin| origin.set(Some((bounds.position(), None))));
             return Some(Action::publish(Message::Viewport(ViewportMsg::Move(local))));
         }
         let iced::Event::Mouse(event) = event else {
@@ -310,6 +320,8 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
         use iced::mouse::{Button, Event as Mouse};
         use iced::widget::canvas::Action;
         if let Some(local) = touch_cursor_move(event, bounds) {
+            #[cfg(target_os = "android")]
+            PINCH_ORIGIN.with(|origin| origin.set(Some((bounds.position(), Some(self.0)))));
             return Some(Action::publish(Message::Pane(PaneMsg::Move(self.0, local))));
         }
         let iced::Event::Mouse(event) = event else {

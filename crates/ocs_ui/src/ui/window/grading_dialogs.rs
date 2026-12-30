@@ -2045,9 +2045,6 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
         for (name, n) in rows {
             c = c.push(value_row(name.clone(), n.to_string()));
         }
-        if rows.is_empty() {
-            c = c.push(small(t!("None").into_owned()).style(muted_style));
-        }
         c.into()
     };
     let surface = column![
@@ -2063,7 +2060,9 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     let base = row![
         // Measured: without an automatic surface the switch and the surface
         // are greyed (the base the group keeps stays shown).
-        container(crate::ui::kit::form::check(String::new(), w.base_on, has_surface.then(|| msg(GradingDialogMsg::BaseOn(!w.base_on))))).width(Length::Fixed(30.0)),
+        // Measured: with no surface the box is shown off (the group keeps
+        // its base all the same).
+        container(crate::ui::kit::form::check(String::new(), w.base_on && has_surface, has_surface.then(|| msg(GradingDialogMsg::BaseOn(!w.base_on))))).width(Length::Fixed(30.0)),
         choice(base_name.clone(), w.surfaces.iter().map(|s| s.0.clone()).collect(), (has_surface && w.base_on).then_some(GradingDialogMsg::Base as fn(String) -> GradingDialogMsg)),
         icon_button(PICK_ICON, (has_surface && w.base_on).then_some(GradingDialogMsg::PickSurface)),
     ]

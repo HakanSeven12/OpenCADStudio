@@ -3093,19 +3093,20 @@ impl OpenCADStudio {
             }
         }
         // Measured: after Gradings, the group's surface, its base and the
-        // volumes between them.
-        let mut properties = Vec::new();
-        if let Some(s) = surface {
-            properties.push((crate::t!("Grading Group Surface").into_owned(), surface_text(doc, Some(s.value()))));
-        }
-        if let Some(b) = base {
-            properties.push((crate::t!("Base Surface").into_owned(), surface_text(doc, Some(b.value()))));
-            if let Ok((cut, fill)) = surface.map_or(Err(String::new()), |_| grading::volumes(doc, g, b)) {
-                properties.push((crate::t!("Cut Volume").into_owned(), volume_text(doc, cut)));
-                properties.push((crate::t!("Fill Volume").into_owned(), volume_text(doc, fill)));
-                properties.push((crate::t!("Net Volume").into_owned(), net_text(doc, cut, fill)));
-            }
-        }
+        // volumes between them, all five only when the volumes are had (a
+        // group with no surface, no base or no graded faces shows none).
+        let properties = match (surface, base) {
+            (Some(s), Some(b)) => grading::volumes(doc, g, b).map_or(Vec::new(), |(cut, fill)| {
+                vec![
+                    (crate::t!("Grading Group Surface").into_owned(), surface_text(doc, Some(s.value()))),
+                    (crate::t!("Base Surface").into_owned(), surface_text(doc, Some(b.value()))),
+                    (crate::t!("Cut Volume").into_owned(), volume_text(doc, cut)),
+                    (crate::t!("Fill Volume").into_owned(), volume_text(doc, fill)),
+                    (crate::t!("Net Volume").into_owned(), net_text(doc, cut, fill)),
+                ]
+            }),
+            _ => Vec::new(),
+        };
         let w = GroupPropsWindow {
             group,
             tab: 0,

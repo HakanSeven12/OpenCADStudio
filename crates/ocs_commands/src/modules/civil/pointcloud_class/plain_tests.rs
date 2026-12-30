@@ -4,6 +4,7 @@
 use super::buildings::{detect_buildings, BuildingSettings};
 use super::csf::{self, ClothSettings, PlaneFitSettings};
 use super::noise;
+use super::parts;
 use super::plane::fit_plane;
 use super::points::{Class, GridIndex, Origin, Point, PointCloud};
 use super::sums::Sums;
@@ -177,7 +178,8 @@ fn what_holds_up_the_cloth_is_that_of_a_look_at_every_point() {
     for points in clouds() {
         let tree = tree_of(&points);
         let used = vec![true; tree.spots.len()];
-        let fast = csf::ground_candidates(points.len(), &tree, &used, &settings, &Watch::never()).unwrap();
+        let part = parts::largest(&tree, &used, |_| true, settings.search_radius.get(), settings.max_slope.get(), &Watch::never()).unwrap();
+        let fast = csf::without_hanging(points.len(), &tree, part, &settings, &Watch::never()).unwrap();
         let plain = plain_candidates(&points, &settings);
         assert_eq!(differ(&by_cloud(&tree, points.len(), &fast), &plain), Vec::<usize>::new());
         assert!(plain.iter().any(|held| *held) && plain.iter().any(|held| !held));

@@ -7,7 +7,7 @@ related: POINTCLOUDSTYLIZE, SURFACEFROMPOINTCLOUD, STOCKPILEVOLUME, POINTCLOUDAT
 1. Select one point cloud (or run the command and pick it when asked).
 2. Type the settings on the command line as `NAME=value`, all on one line or over several runs: `POINTCLOUDCLASSIFY CLOTHSIZE=0.5 THRESHOLD=0.5 ...`. The settings are kept for the rest of the session.
 3. When every setting is typed, the run starts in the background. The status bar shows how far it has got. `POINTCLOUDCLASSIFY CANCEL` stops it; nothing is kept then.
-4. At the end the command line gives the number of points in each class and the time taken.
+4. At the end the command line gives the number of points in each class and the time taken, and names the raised patches with steep sides to check (see Notes).
 
 No setting has a default: each one is a size, a count or a limit that differs from job to job. While some are missing, the command names them and does not start. `POINTCLOUDCLASSIFY LIST` lists every setting, what it does, and the value typed.
 
@@ -48,7 +48,7 @@ Lengths are in drawing units and take unit names and arithmetic.
 | `INDEXCELL` | Cell size of the neighbour search. It only decides which of two neighbours at the same distance comes first, and does not change the time. |
 | `SURFACECELL` | Cell size of the ground surface the heights are measured from |
 | `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `VEGTOP` | Heights above ground where low, medium and high vegetation start, and where high vegetation ends. They have to rise in that order. |
-| `BUILDINGHEIGHT` | Height above ground where the building search starts |
+| `BUILDINGHEIGHT` | Height above ground where the building search starts. A lower block with upright sides, such as a loading dock, stays ground. |
 | `BUILDINGRADIUS`, `FLATNESS`, `BUILDINGSIZE`, `BUILDINGPOINTS` | Plane fit of the roofs: radius, greatest distance from the plane, smallest size and fewest points |
 
 ## Changing classes by hand
@@ -64,7 +64,7 @@ A class is a name (`UNCLASSIFIED`, `GROUND`, `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `
 
 ## How it works
 - Noise: a point whose mean distance to its nearest neighbours is far above the others, or that has too few neighbours, or hangs below them, is a suspect. A suspect that is alone and below or above the ground becomes low or high noise.
-- Ground: a cloth simulation filter (Zhang et al. 2016). The cloud is turned upside down and a cloth falls onto it; points within `THRESHOLD` of the cloth are ground. A roof or a canopy that stands apart from the ground does not hold the cloth up.
+- Ground: a cloth simulation filter (Zhang et al. 2016). The cloud is turned upside down and a cloth falls onto it; points within `THRESHOLD` of the cloth are ground. A roof or a canopy that stands apart from the ground does not hold the cloth up. A roof is also set apart when its walls were scanned: what stands more than `BUILDINGHEIGHT` above its surroundings, with steep sides along more than half of its rim and no way up that is as gentle as `MAXSLOPE`, is not ground.
 - Vegetation: the height above the ground surface sorts the rest into the three vegetation bands.
 - Buildings: points above `BUILDINGHEIGHT` that lie on flat planes are building. Walls, small roofs and steep roofs can be missed.
 
@@ -74,4 +74,7 @@ A class is a name (`UNCLASSIFIED`, `GROUND`, `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `
 - Every point of the file is used, whatever crops or hidden scans the cloud shows.
 - Time and memory grow with the number of points, not with how dense the cloud is. On a made-up site with buildings, trees and cars, 10 million points took about 25 seconds and 2 GB of memory, and 40 million about 2 minutes and 7 GB, on a 16-thread computer. The cloth also covers the whole rectangle around the cloud, so a long narrow strip that runs across the corner takes extra time and memory: use a larger `CLOTHSIZE` there.
 - No classifier is perfect: a hedge or a low wall can be partly called ground. Check the result coloured by class.
+- Raised ground with upright walls on all sides and no ramp or slope up to it, such as a tank pad, has the shape of a building. No point tells the two apart, so it is taken for a building. The command line names such patches at the end, with size, height and place, the largest first, and the report has all of them. Give one back with `SET=GROUND`.
+- A roof that the edge of the cloud cuts through is a building when its walls make up more than half of its rim. One cut off at a corner of the cloud is near that limit and can go either way; it is named in both cases. A level behind a wall that goes on to the edge of the cloud stays ground, and is named as well.
+- A roof can still be called ground when it is lower than `BUILDINGHEIGHT`, or when it is built into a slope and stands no more than `MAXSLOPE` times `SEARCHRADIUS` above the ground behind it.
 - Measure stockpiles on the ground points with [`STOCKPILEVOLUME`](STOCKPILEVOLUME-Command) `POINTS=GROUND`.

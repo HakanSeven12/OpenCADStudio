@@ -272,8 +272,7 @@ impl DimContinueCommand {
                 );
                 result.definition_point = world(state.plane, *definition);
                 result.base.definition_point = result.definition_point;
-                result.base.text_middle_point = result.leader_endpoint;
-                result.base.insertion_point = result.base.text_middle_point;
+                result.base.insertion_point = result.leader_endpoint;
                 Dimension::Ordinate(result)
             }
         };

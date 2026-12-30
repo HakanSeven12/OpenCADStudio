@@ -10389,6 +10389,13 @@ impl Scene {
                     image,
                     raster_fade: match entity {
                         EntityType::RasterImage(raster) => raster.fade.min(100),
+                        // The pictures of a DWF sheet keep their own pixels.
+                        EntityType::Underlay(underlay)
+                            if crate::entities::underlay::definition(underlay, &self.session.document)
+                                .is_some_and(|def| def.underlay_type == document::entities::UnderlayType::Pdf) =>
+                        {
+                            underlay.fade.min(100)
+                        }
                         _ => 0,
                     },
                     region_adjustments: match entity {

@@ -1452,8 +1452,9 @@ fn emit_image(
     if ![a, b, c, d].iter().all(|v| v.is_finite()) {
         return Err("Cannot plot bitmap: degenerate placement.".into());
     }
-    let opacity_attr = if options.transparency && image.opacity < 1.0 {
-        format!(" opacity=\"{}\"", fmt(image.opacity.clamp(0.0, 1.0) as f64))
+    let opacity = plot.plotted_opacity(options.transparency);
+    let opacity_attr = if opacity < 1.0 {
+        format!(" opacity=\"{}\"", fmt(f64::from(opacity)))
     } else {
         String::new()
     };
@@ -2727,6 +2728,16 @@ mod tests {
         let svg = build_svg(&page_with(content, 100.0, 100.0), None).expect("builds");
         roxmltree::Document::parse(&svg).expect("valid SVG XML");
         svg
+    }
+
+    /// The fade of a picture shows in a plot without transparency too.
+    #[test]
+    fn a_faded_picture_is_drawn_pale() {
+        assert!(!drawn(picture()).contains("opacity"));
+        let mut faded = picture();
+        faded.raster_fade = 40;
+        let svg = drawn(faded);
+        assert!(svg.contains(" opacity=\"0.6\""), "{svg}");
     }
 
     /// Outlines that cut a picture leave what is inside all of them: SVG shows

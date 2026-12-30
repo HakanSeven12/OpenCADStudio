@@ -2520,7 +2520,8 @@ fn clip_polyline_to_rect(
 pub struct PlotImage {
     pub image: ImageModel,
     pub clips: Vec<Vec<[f64; 2]>>,
-    /// IMAGE fade toward the paper, independent of entity plot transparency.
+    /// Fade of a picture or an underlay toward the paper, independent of
+    /// entity plot transparency.
     pub raster_fade: u8,
     /// Brightness and contrast of an image with a region decoder, which the
     /// plot applies to the source pixels it reads again.
@@ -2528,6 +2529,18 @@ pub struct PlotImage {
     /// The page of a PDF underlay the picture is a raster of, when it is
     /// shown in its own colours: a PDF takes the page itself.
     pub underlay_page: Option<UnderlayPage>,
+}
+
+impl PlotImage {
+    /// How strongly the picture covers the paper: its own opacity in a plot
+    /// with transparency, its fade alone in one without.
+    pub fn plotted_opacity(&self, transparency: bool) -> f32 {
+        if transparency {
+            self.image.opacity.clamp(0.0, 1.0)
+        } else {
+            1.0 - f32::from(self.raster_fade.min(100)) / 100.0
+        }
+    }
 }
 
 /// A page of a PDF file that an underlay shows.

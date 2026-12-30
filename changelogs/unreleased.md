@@ -234,6 +234,9 @@
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
 - **DXF made by other programs:** the viewports of a layout that was never opened stay on. Saved as a DWG, they were plotted as empty frames (hakanaktt/acadrust#1985).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
+- **DWG 2007:** AutoCAD no longer aborts while it opens a drawing of certain sizes, such as one with 46,000 lines (#6361).
+- **DWG 2000 with tables:** LISP routines in AutoCAD that read every object (`entget`) no longer stop with an access violation at a table (#6362).
+- The line of a multileader reaches its point when its *None*, *Oblique* or tick arrowhead comes from an external reference (hakanaktt/acadrust#2010).
 - **Balloons (multileaders with a block):** the number is read along its leader however the balloon is turned or mirrored, with the slant and width of its text style, and it follows `MIRRTEXT`. An exploded balloon keeps the tag of its number (#6171).
 - **Drawing tabs:** with more drawings open than fit in the bar, the bar scrolls to the drawing you open or switch to. In a scrolled bar the list of a tab's layouts opens under that tab, and a drawing dragged back from its own window lands where you drop it (#6154).
 - **Find and Replace:** with wildcards, a `*` at the end of the search takes the rest of the word: `door*` finds all of "doors". `*25` finds what ends in 25 and `25*` what starts with it. A replacement leaves the formatting codes of multiline text alone; it could remove a colour (#6164).
@@ -379,6 +382,7 @@
 - On Android two fingers hold the point of the drawing between them while you move and zoom, and zooming no longer starts from a slight tremble. *([@TanNguyen291](https://github.com/TanNguyen291))* (#6356)
 - A double-click on a text opens it with the whole text selected, so what you type replaces it (#6355).
 - Grading Group Properties replaces the characters a group name can't hold with underscores, and the scrollbar of the grading windows no longer covers the fields (#6348). *([@ramox81](https://github.com/ramox81))*
+- **Grading Group Properties**, *Uses*: gradings that came with the drawing are counted too, with their criteria, styles and target surfaces, and the group's surface, base surface and cut, fill and net volume are listed. *([@ramox81](https://github.com/ramox81))* (#6357)
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

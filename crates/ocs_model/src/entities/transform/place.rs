@@ -22,6 +22,7 @@ use document::{Document, EntityType};
 use super::{capture_text_orient, faces_up, make_readable};
 use crate::entities::mtext::carry_columns;
 use crate::entities::multileader::Stood;
+use crate::entities::polyline::{carrying_height, height_from_vertices, height_to_vertices};
 
 /// Whether the text of `dim` is placed by its style, with no point stored.
 pub fn dimension_text_is_automatic(dim: &Dimension) -> bool {
@@ -46,6 +47,11 @@ pub fn place_entity(entity: &mut EntityType, transform: &Transform) {
             let stood = Stood::of(leader);
             document::Entity::apply_transform(&mut **leader, transform);
             return stood.set_right_after(leader, transform);
+        }
+        EntityType::Polyline2D(polyline) => {
+            return carrying_height(polyline, |polyline| {
+                document::Entity::apply_transform(polyline, transform);
+            });
         }
         _ => false,
     };
@@ -86,6 +92,7 @@ pub fn explode_insert(
                     leader.context.base_point = Vector3::ZERO;
                 }
             }
+            EntityType::Polyline2D(polyline) => height_to_vertices(polyline),
             _ => {}
         }
     }
@@ -128,6 +135,7 @@ pub fn explode_insert(
                     stood.set_right_after(leader, &transform);
                 }
             }
+            EntityType::Polyline2D(polyline) => height_from_vertices(polyline),
             _ => {}
         }
     }
@@ -653,6 +661,28 @@ mod tests {
                         assert!((got - want).abs() < 0.02 * height, "{what}: {got}, want {want}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_heavy_polyline_out_of_a_raised_block_keeps_its_height() {
+        use document::entities::{Polyline2D, Vertex2D};
+        let mut polyline = Polyline2D::new();
+        polyline.elevation = 3.0;
+        for (x, y) in [(0.0, 0.0), (10.0, 0.0), (10.0, 6.0)] {
+            polyline.vertices.push(Vertex2D::new(Vector3::new(x, y, 0.0)));
+        }
+        let entity = EntityType::Polyline2D(Box::new(polyline));
+        let mut insert = Insert::new("B", Vector3::new(20.0, 10.0, 4.0));
+        insert.set_z_scale(2.0);
+        let pieces = explode_insert(&Document::new(), &insert, vec![entity.clone()]);
+        let mut placed = entity;
+        place_entity(&mut placed, &insert.get_transform());
+        for piece in pieces.iter().chain([&placed]) {
+            match piece {
+                EntityType::Polyline2D(polyline) => assert_eq!(polyline.elevation, 10.0),
+                other => panic!("{other:?}"),
             }
         }
     }

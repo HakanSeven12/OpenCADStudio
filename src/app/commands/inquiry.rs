@@ -553,6 +553,10 @@ fn add_selected_verb(entity: &document::EntityType) -> Option<&'static str> {
 /// place LUPREC and AUPREC ask for, as a prompt default shows them.
 fn entity_list_details(entity: &document::EntityType, plane: WorkingPlane) -> String {
     let mut details = entity_list_geometry(entity, plane);
+    if let Some(normal) = list_normal(entity).and_then(|normal| tilted_normal(normal, plane)) {
+        let [x, y, z] = normal.to_array().map(crate::entities::prompt_values::decimal);
+        details.push_str(&format!("\n    {}=({x},{y},{z})", crate::t!("Normal")));
+    }
     let measures = entity_list_measures(entity);
     if !measures.is_empty() {
         if !details.is_empty() {
@@ -561,6 +565,28 @@ fn entity_list_details(entity: &document::EntityType, plane: WorkingPlane) -> St
         details.push_str(&measures);
     }
     details
+}
+
+/// The normal of a flat object that LIST describes by points and angles.
+fn list_normal(entity: &document::EntityType) -> Option<document::types::Vector3> {
+    use document::EntityType;
+    match entity {
+        EntityType::Circle(c) => Some(c.normal),
+        EntityType::Arc(a) => Some(a.normal),
+        EntityType::Ellipse(e) => Some(e.normal),
+        EntityType::LwPolyline(p) => Some(p.normal),
+        EntityType::Polyline2D(p) => Some(p.normal),
+        EntityType::Text(t) => Some(t.normal),
+        EntityType::MText(t) => Some(t.normal),
+        EntityType::Insert(i) => Some(i.normal),
+        _ => None,
+    }
+}
+
+/// `normal` in the UCS, when its plane is not parallel to the UCS XY plane.
+fn tilted_normal(normal: document::types::Vector3, plane: WorkingPlane) -> Option<DVec3> {
+    let normal = plane.vector_to_local(world_point(normal)).try_normalize()?;
+    (normal.z.abs() < 1.0 - 1e-9).then_some(normal)
 }
 
 /// The computed values of an object, as the Properties panel shows them:
@@ -611,6 +637,15 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
     // A direction in the UCS XY plane, counted as DIST counts its angle.
     let direction = |from: DVec3, to: DVec3| {
         angle(crate::modules::draw::inquiry::dist::measure(plane, from, to).angle_xy)
+    };
+    // An angle in the plane of an object. Out of a plane that is not parallel to
+    // the UCS XY plane it has no such direction, and is given as it is stored.
+    let turned = |at: DVec3, stored: f64, normal: document::types::Vector3| {
+        if tilted_normal(normal, plane).is_some() {
+            angle(stored)
+        } else {
+            direction(at, at + ocs_direction(stored, normal))
+        }
     };
     // One line for each point that defines the object.
     let points = |world: &mut dyn Iterator<Item = DVec3>| {
@@ -732,8 +767,8 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
                 y,
                 z,
                 length(a.radius),
-                direction(center, center + ocs_direction(a.start_angle, a.normal)),
-                direction(center, center + ocs_direction(a.end_angle, a.normal))
+                turned(center, a.start_angle, a.normal),
+                turned(center, a.end_angle, a.normal)
             )
             .into_owned()
         }
@@ -747,24 +782,31 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
             .into_owned();
             for v in &p.vertices {
                 let vertex = document::types::Vector3::new(v.location.x, v.location.y, p.elevation);
-                let [x, y, _] = xyz(ocs_point(vertex, p.normal));
-                details.push_str(&format!("\n    ({x},{y})"));
+                let [x, y, z] = xyz(ocs_point(vertex, p.normal));
+                details.push_str(&format!("\n    ({x},{y},{z})"));
             }
             details
         }
         document::EntityType::Text(t) => {
-            let [x, y, _] = xyz(ocs_point(t.insertion_point, t.normal));
-            crate::tf!("\"{}\"  h={}  at ({},{})", t.value, length(t.height), x, y).into_owned()
+            let [x, y, z] = xyz(ocs_point(t.insertion_point, t.normal));
+            crate::tf!(
+                "\"{}\"  h={}  at ({},{})",
+                t.value,
+                length(t.height),
+                x,
+                format!("{y},{z}")
+            )
+            .into_owned()
         }
         // MTEXT stores its insertion point in world coordinates.
         document::EntityType::MText(t) => {
-            let [x, y, _] = xyz(world_point(t.insertion_point));
+            let [x, y, z] = xyz(world_point(t.insertion_point));
             crate::tf!(
                 "\"{}\"  h={}  at ({},{})",
                 t.value.chars().take(40).collect::<String>(),
                 length(t.height),
                 x,
-                y
+                format!("{y},{z}")
             )
             .into_owned()
         }
@@ -780,7 +822,7 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
                 decimal(ins.x_scale()),
                 decimal(ins.y_scale()),
                 decimal(ins.z_scale()),
-                direction(base, base + ocs_direction(ins.rotation, ins.normal))
+                turned(base, ins.rotation, ins.normal)
             )
             .into_owned()
         }
@@ -810,11 +852,11 @@ fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> S
         ),
         // An ellipse stores its center in world coordinates.
         document::EntityType::Ellipse(e) => {
-            let [x, y, _] = xyz(world_point(e.center));
+            let [x, y, z] = xyz(world_point(e.center));
             crate::tf!(
                 "center ({},{})  major_len={}  ratio={}",
                 x,
-                y,
+                format!("{y},{z}"),
                 length(e.major_axis_length()),
                 decimal(e.minor_axis_ratio)
             )
@@ -842,6 +884,39 @@ mod list_details_tests {
         let ray = Ray::new(Vector3::new(1.0, 1.0, 0.0), Vector3::new(0.0, 1.0, 0.0));
         let listed = details(EntityType::Ray(ray));
         assert_eq!(listed, "(1.0000,1.0000,0.0000)  Angle=90");
+    }
+
+    /// Objects drawn in a vertical plane show their heights and angles.
+    #[test]
+    fn objects_in_a_vertical_plane_are_listed_with_their_height() {
+        let front = Vector3::new(0.0, -1.0, 0.0);
+        let mut polyline = document::entities::LwPolyline::from_points(vec![
+            document::types::Vector2::new(2.0, 1.0),
+            document::types::Vector2::new(2.0, 7.0),
+        ]);
+        polyline.normal = front;
+        let listed = details(EntityType::LwPolyline(polyline));
+        assert!(listed.contains("(2.0000,0.0000,1.0000)"), "{listed}");
+        assert!(listed.contains("(2.0000,0.0000,7.0000)"), "{listed}");
+        assert!(listed.contains("Normal=("), "{listed}");
+
+        let arc = document::entities::Arc {
+            center: Vector3::new(10.0, 5.0, 0.0),
+            radius: 5.0,
+            start_angle: 270f64.to_radians(),
+            end_angle: 90f64.to_radians(),
+            normal: front,
+            ..Default::default()
+        };
+        let listed = details(EntityType::Arc(arc));
+        assert!(listed.contains("(10.0000,0.0000,5.0000)"), "{listed}");
+        assert!(listed.contains("start=270 end=90"), "{listed}");
+
+        let mut insert = document::entities::Insert::new("b", Vector3::new(5.0, 5.0, 0.0));
+        insert.rotation = 90f64.to_radians();
+        insert.normal = front;
+        let listed = details(EntityType::Insert(Box::new(insert)));
+        assert!(listed.contains("rot=90"), "{listed}");
     }
 
     #[test]

@@ -106,6 +106,36 @@ pub fn stretch_point_id_at(entity: &document::EntityType, world: DVec3) -> Optio
 /// This is the point set the commit mutates. Keeping it here (rather than in a
 /// highlight heuristic) is what makes a highlight mean "this will move".
 pub fn stretchable_points(entity: &document::EntityType) -> Vec<StretchPoint> {
+    let mut points = stored_points(entity);
+    if let Some(normal) = stored_plane(entity) {
+        for point in &mut points {
+            let stored = (point.world.x, point.world.y, point.world.z);
+            point.world = super::ocs_point_to_wcs(stored, normal).into();
+        }
+    }
+    points
+}
+
+/// The normal of an object that keeps its points in the coordinates of its
+/// own plane, when those are not world coordinates. An object facing down
+/// has them mirrored.
+pub fn stored_plane(entity: &document::EntityType) -> Option<(f64, f64, f64)> {
+    use document::EntityType;
+
+    let normal = match entity {
+        EntityType::Circle(circle) => circle.normal,
+        EntityType::Hatch(hatch) => hatch.normal,
+        EntityType::Insert(insert) => insert.normal,
+        EntityType::Polyline2D(polyline) => polyline.normal,
+        EntityType::Text(text) => text.normal,
+        _ => return None,
+    };
+    (normal != document::types::Vector3::UNIT_Z).then_some((normal.x, normal.y, normal.z))
+}
+
+/// The points of [`stretchable_points`] as the object stores them, see
+/// [`stored_plane`].
+fn stored_points(entity: &document::EntityType) -> Vec<StretchPoint> {
     use document::entities::Dimension;
     use document::EntityType;
 
@@ -157,23 +187,7 @@ pub fn stretchable_points(entity: &document::EntityType) -> Vec<StretchPoint> {
             .collect(),
         EntityType::Circle(circle) => vec![v(-1, &circle.center)],
         EntityType::Ellipse(ellipse) => vec![v(-1, &ellipse.center)],
-        EntityType::Insert(insert) => {
-            // The commit moves `insert_point` (OCS), but highlight and grips
-            // show its WCS position. Plan in WCS so those agree.
-            let normal = insert.normal;
-            let (x, y, z) = super::ocs_point_to_wcs(
-                (
-                    insert.insert_point.x,
-                    insert.insert_point.y,
-                    insert.insert_point.z,
-                ),
-                (normal.x, normal.y, normal.z),
-            );
-            vec![StretchPoint {
-                id: -1,
-                world: DVec3::new(x, y, z),
-            }]
-        }
+        EntityType::Insert(insert) => vec![v(-1, &insert.insert_point)],
         EntityType::Point(point) => vec![v(0, &point.location)],
         EntityType::MText(text) => vec![v(0, &text.insertion_point)],
         EntityType::Text(text) => match &text.alignment_point {

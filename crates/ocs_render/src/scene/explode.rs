@@ -176,6 +176,7 @@ fn explode_entity_in_context(
         // by cell from the block's entities instead.
         EntityType::Insert(ins) => {
             let members = ins.block_entities_from_document(document).unwrap_or_default();
+            let members = open_skewed_references(ins, members, document, annotation_scale_handle);
             let mirrored = ins.x_scale() * ins.y_scale() < 0.0;
             let by_landing = match mirrored {
                 true => labels_by_their_landing(&members, document),
@@ -1187,6 +1188,66 @@ fn explode_polyline2d(p: &Polyline2D) -> Vec<EntityType> {
         }
     }
     result
+}
+
+/// The members of `insert`'s block, with every reference that `insert` would skew
+/// replaced by the objects it shows. A block reference holds a scale along each of
+/// its own axes and nothing else, so one that stands at an angle in an unevenly
+/// scaled block has no place of its own: its objects have. Its attribute values
+/// become text. A reference that does not explode stays.
+fn open_skewed_references(
+    insert: &document::entities::Insert,
+    members: Vec<EntityType>,
+    document: &Document,
+    annotation_scale_handle: Option<Handle>,
+) -> Vec<EntityType> {
+    fn open(
+        placement: &document::types::Transform,
+        members: Vec<EntityType>,
+        path: &mut Vec<String>,
+        document: &Document,
+        annotation_scale_handle: Option<Handle>,
+    ) -> Vec<EntityType> {
+        let mut out = Vec::with_capacity(members.len());
+        for member in members {
+            let nested = match &member {
+                EntityType::Insert(nested) if skews(placement, nested) => nested,
+                _ => {
+                    out.push(member);
+                    continue;
+                }
+            };
+            let name = nested.block_name.to_ascii_uppercase();
+            if path.contains(&name) {
+                out.push(member);
+                continue;
+            }
+            let pieces = explode_entity_in_context(&member, document, annotation_scale_handle);
+            if pieces.is_empty() {
+                out.push(member);
+                continue;
+            }
+            let pieces = burst_block_attributes(nested, pieces);
+            path.push(name);
+            out.extend(open(placement, pieces, path, document, annotation_scale_handle));
+            path.pop();
+        }
+        out
+    }
+    let mut path = vec![insert.block_name.to_ascii_uppercase()];
+    open(&insert.get_transform(), members, &mut path, document, annotation_scale_handle)
+}
+
+/// Whether the axes of `nested` are no longer square to one another once `placement`
+/// has moved them.
+fn skews(placement: &document::types::Transform, nested: &document::entities::Insert) -> bool {
+    use document::types::Matrix3;
+    let frame = Matrix3::arbitrary_axis(nested.normal) * Matrix3::rotation_z(nested.rotation);
+    let [x, y, z] = [Vector3::UNIT_X, Vector3::UNIT_Y, Vector3::UNIT_Z]
+        .map(|axis| placement.apply_rotation(frame * axis));
+    [(x, y), (y, z), (z, x)]
+        .iter()
+        .any(|(a, b)| a.dot(b).abs() > 1e-6 * a.length() * b.length())
 }
 
 /// Of each label among the `members` of a block, whether its landing says where it
@@ -2759,6 +2820,89 @@ mod tests {
         let upper = ys.iter().filter(|y| **y > 10.0).count();
         let lower = ys.iter().filter(|y| **y < 10.0).count();
         assert_eq!((lower, upper), (10, 10), "{ys:?}");
+    }
+
+    /// A reference standing at an angle in an unevenly scaled block: no block reference
+    /// has that skewed shape, so its objects come out, where they were drawn. At a
+    /// right angle, or in an even scale, it stays a reference.
+    #[test]
+    fn a_nested_block_skewed_by_the_outer_one_explodes_into_its_objects() {
+        use document::entities::{Insert, Line};
+        let mut doc = Document::new();
+        let line = |x: f64, y: f64| {
+            EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(x, y, 0.0)))
+        };
+        let raw = crate::entities::doc_edit::define_block_raw_doc;
+        raw(&mut doc, "INNER", Vector3::ZERO, &[line(5.0, 0.0), line(0.0, 3.0)]);
+        // One level more: the skew reaches a reference that is itself level.
+        let level = EntityType::Insert(Box::new(Insert::new("INNER", Vector3::ZERO)));
+        raw(&mut doc, "MIDDLE", Vector3::ZERO, &[level]);
+        let ends = |block: &str, turn: f64, scale: f64, columns: u16, doc: &mut Document| {
+            let mut nested = Insert::new(block, Vector3::new(3.0, 2.0, 0.0));
+            nested.rotation = turn.to_radians();
+            nested.column_count = columns;
+            nested.column_spacing = 10.0;
+            let name = format!("OUTER-{block}-{turn}-{scale}-{columns}");
+            raw(doc, &name, Vector3::ZERO, &[EntityType::Insert(Box::new(nested))]);
+            let mut outer = Insert::new(&name, Vector3::ZERO);
+            outer.set_x_scale(2.0);
+            outer.set_y_scale(scale);
+            outer.set_z_scale(scale);
+            let pieces = explode_entity(&EntityType::Insert(Box::new(outer)), doc);
+            pieces
+                .iter()
+                .map(|piece| match piece {
+                    EntityType::Line(line) => Some((line.start, line.end)),
+                    EntityType::Insert(_) => None,
+                    other => panic!("{other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        let (sin, cos) = 30f64.to_radians().sin_cos();
+        // Where the outer block, twice as wide, shows a point of the nested one.
+        let shown = |x: f64, y: f64| {
+            Vector3::new(2.0 * (3.0 + x * cos - y * sin), 2.0 + x * sin + y * cos, 0.0)
+        };
+        for block in ["INNER", "MIDDLE"] {
+            let got = ends(block, 30.0, 1.0, 2, &mut doc);
+            let want = [(0.0, 5.0, 0.0), (0.0, 0.0, 3.0), (10.0, 15.0, 0.0), (10.0, 10.0, 3.0)]
+                .map(|(from, x, y)| (shown(from, 0.0), shown(x, y)));
+            assert_eq!(got.len(), want.len(), "{block}: {got:?}");
+            for (got, want) in got.iter().zip(want) {
+                let (start, end) = got.expect("a line");
+                assert!(
+                    start.distance(&want.0) < 1e-9 && end.distance(&want.1) < 1e-9,
+                    "{block}: {got:?}, drawn at {want:?}"
+                );
+            }
+            assert_eq!(ends(block, 90.0, 1.0, 1, &mut doc), [None], "at a right angle");
+            assert_eq!(ends(block, 30.0, 2.0, 1, &mut doc), [None], "in an even scale");
+        }
+    }
+
+    /// The attribute values of such a reference stay, as text; a block that may not be
+    /// exploded stays a reference.
+    #[test]
+    fn a_skewed_nested_block_keeps_its_attribute_values() {
+        use document::entities::Insert;
+        let mut doc = Document::new();
+        let raw = crate::entities::doc_edit::define_block_raw_doc;
+        let tag = AttributeDefinition::new("NUMBER".into(), String::new(), "?".into());
+        raw(&mut doc, "INNER", Vector3::ZERO, &[EntityType::AttributeDefinition(Box::new(tag))]);
+        let mut nested = Insert::new("INNER", Vector3::ZERO);
+        nested.rotation = 0.5;
+        nested.attributes.push(AttributeEntity::new("NUMBER".into(), "7".into()));
+        raw(&mut doc, "OUTER", Vector3::ZERO, &[EntityType::Insert(Box::new(nested))]);
+        let mut outer = Insert::new("OUTER", Vector3::ZERO);
+        outer.set_x_scale(2.0);
+        let outer = EntityType::Insert(Box::new(outer));
+        let pieces = explode_entity(&outer, &doc);
+        let [EntityType::Text(text)] = pieces.as_slice() else {
+            panic!("one text: {pieces:?}");
+        };
+        assert_eq!(text.value, "7");
+        doc.block_records.get_mut("INNER").unwrap().explodable = false;
+        assert!(matches!(explode_entity(&outer, &doc).as_slice(), [EntityType::Insert(_)]));
     }
 
     /// EXPLODE resolves ByBlock transparency and linetype on the children it

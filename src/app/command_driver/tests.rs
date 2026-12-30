@@ -128,6 +128,9 @@ mod block_field_travel_tests;
 mod paste_block_undo_tests;
 
 #[cfg(test)]
+mod centre_mark_ucs_tests;
+
+#[cfg(test)]
 mod paste_ucs_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -5253,7 +5253,9 @@ fn carry_host_overrides(
 /// `stem$N.ext`) and retarget definitions + entity paths to the relative
 /// filename. Copies run before any host mutation — a failure errors with no
 /// partial document state. `only` restricts the pass to one definition
-/// (direct image bind); `None` collects the whole closure.
+/// (direct image bind); `None` collects the whole closure. An unsaved host has
+/// no folder (`host_dir` is empty): the images stay where they are and are
+/// named by their full path.
 fn collect_bind_images(
     source: &mut Document,
     ref_name: &str,
@@ -5288,7 +5290,9 @@ fn collect_bind_images(
             return Err(bind_failed(ref_name, format!("image not found: {saved}")));
         };
         let norm = crate::io::xref_model::normalize_lexical(&resolved.to_string_lossy());
-        let dest_name = if let Some(prior) = planned.get(&norm) {
+        let dest_name = if host_dir.as_os_str().is_empty() {
+            std::path::absolute(&resolved).unwrap_or_else(|_| resolved.clone()).to_string_lossy().into_owned()
+        } else if let Some(prior) = planned.get(&norm) {
             prior.clone()
         } else {
             let Some(base) = safe_bind_file_name(saved) else {
@@ -5862,13 +5866,7 @@ pub fn apply_pathtype_typed(
     // A stored relative path first has to be resolved against its current host
     // folder.  Passing it straight to `to_pathtype_result` made `Full` a
     // no-op (`refs/a.dwg` stayed relative instead of becoming C:/…/refs/a).
-    let normalized = crate::io::xref_model::normalize_lexical(&saved);
-    let bytes = normalized.as_bytes();
-    let looks_absolute = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
-        || normalized.starts_with("//")
-        || normalized.starts_with('/');
-    let stored_relative = !looks_absolute;
-    let effective = if stored_relative {
+    let effective = if !crate::io::xref_model::is_full_path(&saved) {
         host_path
             .parent()
             .map(|dir| dir.join(&saved).to_string_lossy().into_owned())
@@ -8239,6 +8237,40 @@ mod tests {
             assert_eq!(defs, vec!["pixel.png".to_string()]);
             std::fs::remove_dir_all(&src_dir).ok();
             std::fs::remove_dir_all(&host_dir).ok();
+        }
+
+        #[test]
+        fn bind_image_in_an_unsaved_host_keeps_its_full_path() {
+            use document::objects::{ImageDefinition, ObjectType};
+            let src_dir = bind_dir("imgunsaved");
+            std::fs::write(src_dir.join("pixel.png"), b"fakepng").unwrap();
+            let xref_path = write_xref_file(&src_dir, "plan.dwg", |doc| {
+                let h = doc.allocate_handle();
+                let mut def = ImageDefinition::with_dimensions("pixel.png", 8, 8);
+                def.handle = h;
+                doc.objects.insert(h, ObjectType::ImageDefinition(def));
+                let mut img = document::entities::RasterImage::new(
+                    "pixel.png",
+                    document::types::Vector3::ZERO,
+                    8.0,
+                    8.0,
+                );
+                img.definition_handle = Some(h);
+                doc.add_entity(document::EntityType::RasterImage(Box::new(img)))
+                    .unwrap();
+            });
+            let (mut host, key) = xref_doc_with("PLAN", &xref_path);
+            bind_reference(&mut host, key, &src_dir, std::path::Path::new("")).expect("bind");
+            let defs: Vec<_> = host
+                .objects
+                .values()
+                .filter_map(|o| match o {
+                    ObjectType::ImageDefinition(d) => Some(d.file_name.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(defs, vec![src_dir.join("pixel.png").to_string_lossy().into_owned()]);
+            std::fs::remove_dir_all(&src_dir).ok();
         }
 
         #[test]

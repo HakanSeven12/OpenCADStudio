@@ -1245,13 +1245,13 @@ impl OpenCADStudio {
         }
         let needs_host = matches!(
             op,
-            XrefPaletteOp::Reload
-                | XrefPaletteOp::Bind
-                | XrefPaletteOp::BindAs(_)
-                | XrefPaletteOp::Pathtype(_)
-        );
+            XrefPaletteOp::Reload | XrefPaletteOp::Bind | XrefPaletteOp::BindAs(_)
+        ) && self
+            .reference_dir(i, |entry| picked.iter().any(|(key, ..)| *key == entry.key))
+            .is_none()
+            || matches!(op, XrefPaletteOp::Pathtype(_)) && self.tabs[i].current_path.is_none();
         let host: Option<std::path::PathBuf> = self.tabs[i].current_path.clone();
-        if needs_host && host.is_none() {
+        if needs_host {
             self.command_line.push_error(
                 crate::t!("XREF  Save the drawing first to resolve relative XREF paths.").as_ref(),
             );
@@ -1441,7 +1441,7 @@ impl OpenCADStudio {
                 let host_dir: std::path::PathBuf = host
                     .as_ref()
                     .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                    .unwrap_or_default();
                 for (key, name, _, is_nested) in &picked {
                     if *is_nested {
                         self.command_line.push_error(
@@ -1516,6 +1516,31 @@ impl OpenCADStudio {
             self.discard_last_undo_entry(i);
         }
         self.refresh_xref_manager();
+    }
+
+    /// The folder that the paths of the references `used` picks start from:
+    /// that of the drawing. An unsaved drawing has none, so `None` when one of
+    /// them stores a relative path; full paths need no folder.
+    pub(crate) fn reference_dir(
+        &self,
+        i: usize,
+        used: impl Fn(&crate::io::xref_model::ReferenceEntry) -> bool,
+    ) -> Option<std::path::PathBuf> {
+        let tab = &self.tabs[i];
+        if let Some(path) = &tab.current_path {
+            return path.parent().map(std::path::Path::to_path_buf);
+        }
+        let here = std::path::PathBuf::from(".");
+        crate::io::xref::collect_entries_with_prev(
+            &tab.scene.session.document,
+            &here,
+            tab.xref_unloaded.as_set(),
+            &tab.xref_stat_cache.0,
+        )
+        .iter()
+        .filter(|entry| entry.parent_key.is_none() && used(entry))
+        .all(|entry| crate::io::xref_model::is_full_path(&entry.saved_path))
+        .then_some(here)
     }
 
     /// One root per operation keeps session changes atomic. A nested key
@@ -1652,13 +1677,7 @@ impl OpenCADStudio {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn xref_manager_reload_all(&mut self) {
         let i = self.active_tab;
-        let Some(path) = self.tabs[i].current_path.clone() else {
-            self.command_line.push_error(
-                crate::t!("XREF  Save the drawing first to resolve relative XREF paths.").as_ref(),
-            );
-            return;
-        };
-        let Some(base_dir) = path.parent().map(|p| p.to_path_buf()) else {
+        let Some(base_dir) = self.reference_dir(i, |_| true) else {
             self.command_line.push_error(
                 crate::t!("XREF  Save the drawing first to resolve relative XREF paths.").as_ref(),
             );

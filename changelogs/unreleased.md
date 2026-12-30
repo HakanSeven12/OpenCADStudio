@@ -272,6 +272,7 @@
 - **Hatch grip:** the options of the grip in the middle follow the cursor. **Origin Point** puts the origin of the pattern where you click, **Hatch Angle** and **Hatch Scale** show the result while you move, or take a typed value (#6176).
 - **PEDIT:** a closed polyline offers **Open** and an open one **Close**, not both (#6174).
 - **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
+- **Palettes in a window of their own:** on Linux with Wayland, dragging such a window closed the program; it can be moved and dropped back into the main window, also at the edge of the screen. A palette in its own window is no longer docked as well after a restart.
 - **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).
 - **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).
 - **Dimensions and multileaders:** an arrowhead made from a block of your own shows the colors of its parts, such as a magenta stroke in a tick. The whole arrowhead took the color of the dimension line. `EXPLODE` and saved files keep the colors too, and they plot with their own pens (#4367).

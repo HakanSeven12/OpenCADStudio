@@ -4896,6 +4896,42 @@ fn wayland_drag_docks_detached_pallet_back_into_main_window() {
     assert!(!has_window(&app, win));
 }
 
+/// Wayland: motion that still arrives after the platform drag began does not
+/// begin a second one. That would end the first while it runs, a protocol
+/// error for which the compositor closes the app.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn wayland_pallet_drag_starts_only_once() {
+    use crate::ui::dock::{DockDrag, DockMsg, PanelId};
+    let mut app = dock_app();
+    app.windows.main_window = Some(iced::window::Id::unique());
+    app.windows.wayland_toplevel_drag = true;
+    let id = PanelId::QuickCalc;
+    let _ = app.dock_set_open(id, true);
+    let _ = app.update_root(Message::Dock(DockMsg::Detach(id)));
+    let _ = app.update_root(Message::Noop);
+    let win = app
+        .windows
+        .os_windows
+        .iter()
+        .find(|w| w.content == crate::app::tool_windows::Detached::Panel(id))
+        .expect("detached pallet window opened")
+        .id;
+    let nowhere = iced::Point::new(f32::NAN, f32::NAN);
+    app.dock_ui.dock_drag = Some(DockDrag::moving_window(id, win, nowhere, 1.0, true));
+
+    let mut at = |x: f32| {
+        let point = iced::Point::new(x, 200.0);
+        app.update_root(Message::Dock(DockMsg::WindowPointer(win, point))).units()
+    };
+    at(10.0);
+    let idle = at(11.0);
+    assert!(at(20.0) > idle, "past the threshold the drag begins");
+    for x in [21.0, 40.0, 60.0, 80.0] {
+        assert_eq!(at(x), idle, "at {x} no second drag");
+    }
+}
+
 /// Wayland `window::Event::Drag*`: dropping a detached pallet over the center
 /// of the workspace (or with Ctrl held) floats it in the main window; leaving
 /// and finishing outside keeps it as a detached window.

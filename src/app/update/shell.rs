@@ -147,10 +147,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
-            WindowMsg::DragLeft(window) => {
-                self.on_window_drag_left(window);
-                Task::none()
-            }
+            WindowMsg::DragLeft(window) => self.on_window_drag_left(window),
             #[cfg(not(target_arch = "wasm32"))]
             WindowMsg::DragDropped {
                 window,
@@ -159,10 +156,7 @@ impl OpenCADStudio {
                 position,
             } => self.on_window_drag_dropped(window, &mime, &data, position),
             #[cfg(not(target_arch = "wasm32"))]
-            WindowMsg::DragFinished(outcome) => {
-                self.on_window_drag_finished(outcome);
-                Task::none()
-            }
+            WindowMsg::DragFinished(outcome) => self.on_window_drag_finished(outcome),
         }
     }
 }

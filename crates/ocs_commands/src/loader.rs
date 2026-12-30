@@ -330,7 +330,7 @@ async fn open_path_with_phase_attempt(
                     }
                     caches.timings.finalize_ms = t_finalize.elapsed().as_millis() as u32;
                     progress2.set(OPEN_PHASE_FINALIZING, 9950, 1, 1);
-                    crate::perf_record!(
+                    crate::perf_record_diagnostic!(
                     "[perf] open-phases parse={}ms purge={}ms xref={}ms caches={}ms finalize={}ms",
                     caches.timings.parse_ms,
                     caches.timings.purge_ms,

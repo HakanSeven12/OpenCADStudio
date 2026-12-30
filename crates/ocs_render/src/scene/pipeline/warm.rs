@@ -36,7 +36,7 @@ fn start(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat
             // Only what they leave in the shared store is wanted.
             drop(super::Pipeline::new(&device, &queue, format));
             drop(super::viewcube::ViewCubePipeline::new(&device, &queue, format));
-            crate::perf_record!("[perf] gpu-warm built {:.1}ms", started.elapsed().as_secs_f64() * 1000.0);
+            crate::perf_record_diagnostic!("[perf] gpu-warm built {:.1}ms", started.elapsed().as_secs_f64() * 1000.0);
             SHARED_GPU_OBJECTS.take()
         })
     };
@@ -64,7 +64,7 @@ pub(super) fn take(device: &wgpu::Device) {
             _ => *objects = Some((owner, built)),
         });
     }
-    crate::perf_record!("[perf] gpu-warm taken after {:.1}ms", started.elapsed().as_secs_f64() * 1000.0);
+    crate::perf_record_diagnostic!("[perf] gpu-warm taken after {:.1}ms", started.elapsed().as_secs_f64() * 1000.0);
 }
 
 /// Draws nothing: its pipeline is made as soon as there is a device, and

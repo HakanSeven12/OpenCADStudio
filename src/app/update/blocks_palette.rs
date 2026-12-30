@@ -1302,6 +1302,7 @@ impl OpenCADStudio {
             unnamed,
             units,
             search_path,
+            drawing: self.tabs[self.active_tab].current_path.clone(),
             insertion_points,
         }
     }

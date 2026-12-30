@@ -614,6 +614,22 @@ pub fn resolve_xref_store_path(path: &str, host_base_dir: Option<&std::path::Pat
     }
 }
 
+/// The file a typed `path` means. A name without its folder is looked for next
+/// to the drawing first, then in the folder the program runs in; `None` when
+/// neither holds it.
+pub fn find_typed_file(path: &str, host_file: Option<&std::path::Path>) -> Option<String> {
+    if is_absolute_xref_path(path) {
+        return std::path::Path::new(path).is_file().then(|| path.to_string());
+    }
+    let beside = host_file.and_then(|host| host.parent()).map(|dir| dir.to_path_buf());
+    [beside, std::env::current_dir().ok()]
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join(path))
+        .find(|file| file.is_file())
+        .map(|file| file.to_string_lossy().into_owned())
+}
+
 /// True when attaching `ref_path` would attach the host drawing into itself.
 /// Lexical comparison only (no filesystem touch — the target may be missing);
 /// a relative ref is resolved against `host_base_dir` (falling back to the

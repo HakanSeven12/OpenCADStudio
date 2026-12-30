@@ -39,6 +39,8 @@ pub struct BlockCatalog {
     pub units: rustc_hash::FxHashMap<String, String>,
     /// The folder `-INSERT` reports as its search path.
     pub search_path: String,
+    /// The drawing's own file, which `-INSERT` looks next to first.
+    pub drawing: Option<std::path::PathBuf>,
     /// Native base and ordered, enabled insertion grips for each definition.
     pub insertion_points: rustc_hash::FxHashMap<String, (Vector3, Vec<Vector3>)>,
 }
@@ -454,12 +456,16 @@ impl InsertBlockCommand {
         } else {
             format!("{name}.dwg")
         };
-        let path = std::path::Path::new(&file);
-        if path.is_file() {
-            return CmdResult::Dispatch(format!("_-INSERTFILE {}", path.display()));
+        let drawing = self.catalog.drawing.as_deref();
+        if let Some(path) = super::xattach::find_typed_file(&file, drawing) {
+            return CmdResult::Dispatch(format!("_-INSERTFILE {path}"));
         }
+        let beside = drawing
+            .and_then(|drawing| drawing.parent())
+            .map(|dir| format!("\n  {} (current drawing directory)", dir.display()))
+            .unwrap_or_default();
         CmdResult::CancelWithMessage(format!(
-            "\"{file}\": Can't find file in search path:\n  {} (current directory)\n*Invalid*",
+            "\"{file}\": Can't find file in search path:{beside}\n  {} (current directory)\n*Invalid*",
             self.catalog.search_path
         ))
     }

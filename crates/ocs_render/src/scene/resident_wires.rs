@@ -2180,7 +2180,9 @@ impl Scene {
                         }
                         self.tessellation.resident_patch_tessellated
                             .set(self.tessellation.resident_patch_tessellated.get() + 1);
-                        let cache = entity_uses_block_cache(entity).then(|| get_block_cache().as_ref());
+                        let cache = self
+                            .tessellation_needs_cache(entity)
+                            .then(|| get_block_cache().as_ref());
                         if !tessellate(entity, cache).is_empty() {
                             return declined("new-run-not-at-the-tail");
                         }
@@ -2301,7 +2303,7 @@ impl Scene {
             let cache = groups
                 .iter()
                 .flatten()
-                .any(|&(_, entity)| entity_uses_block_cache(entity))
+                .any(|&(_, entity)| self.tessellation_needs_cache(entity))
                 .then(|| get_block_cache().as_ref());
             let tessellate = &tessellate;
             groups

@@ -146,6 +146,7 @@ impl Scene {
             false,
             depth_map.as_ref(),
         )
+        .with_refedit_placements(&self.caches.refedit_placements)
         .with_visibility_reveal(&reveal)
         .with_layer_walk(self.render_space_layer_walk(block, viewport))
         .with_annotation_scale(self.display_settings.annotation_scale)

@@ -15,6 +15,8 @@
 // a visited set so a self-referential block produces a marker rather than
 // recursing forever.
 
+pub(crate) mod refedit;
+
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::Arc;
 
@@ -413,6 +415,7 @@ impl Default for BlockDefn {
 
 #[derive(Debug)]
 pub struct BlockCache {
+    pub(crate) refedit_placements: refedit::Placements,
     defns: HashMap<String, Arc<BlockDefn>>,
     /// Uppercase index matching `defns` for O(1) case-insensitive lookup.
     defns_upper: HashMap<String, Arc<BlockDefn>>,
@@ -860,6 +863,7 @@ impl BlockCache {
             defns: HashMap::default(),
             defns_upper: HashMap::default(),
             prototypes_enabled: true,
+            refedit_placements: None,
             clip_prototypes: std::sync::Mutex::new(lru::LruCache::new(
                 std::num::NonZeroUsize::new(MAX_CLIP_PROTOTYPES).unwrap_or(std::num::NonZeroUsize::MIN),
             )),
@@ -2935,7 +2939,17 @@ pub(in crate::scene) fn expand_insert_with_clip(
         crate::scene::view::render::layer_locked_by_name(doc, &ins.common.layer);
     let inherited_layer = (!crate::scene::view::render::is_effective_layer_zero(&ins.common.layer))
         .then_some(ins.common.layer.as_str());
-    let offsets = crate::scene::render_graph::array_offsets(ins);
+    let placed = cache.refedit_parent(doc, ins_handle, ins, bg_color, display_options);
+    let (xform, defn) = match &placed {
+        Some((parent, root)) => (*parent, root),
+        None => (xform, defn.as_ref()),
+    };
+    let offsets = if placed.is_some() {
+        // The nested reference already has the array cells.
+        vec![[0.0; 3]]
+    } else {
+        crate::scene::render_graph::array_offsets(ins)
+    };
     let cell_xform = |offset: &[f64; 3]| {
         crate::scene::render_graph::insert_instance_transform(
             doc,
@@ -2945,7 +2959,7 @@ pub(in crate::scene) fn expand_insert_with_clip(
             scale_policy,
         )
     };
-    if view_aabb.is_some() || world_per_pixel.is_some() {
+    if placed.is_none() && (view_aabb.is_some() || world_per_pixel.is_some()) {
         let bounds = offsets.iter().fold([0.0_f32; 4], |bounds, offset| {
             aabb_union(
                 bounds,
@@ -3044,7 +3058,11 @@ pub(in crate::scene) fn expand_insert_with_clip(
         }
     }
     let mut batches = Batches::default();
-    let mut visited: Vec<String> = vec![ins.block_name.clone()];
+    let mut visited = if placed.is_some() {
+        Vec::new()
+    } else {
+        vec![ins.block_name.clone()]
+    };
 
     let ctx = ExpandCtx {
         cache,

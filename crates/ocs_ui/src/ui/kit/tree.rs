@@ -30,6 +30,7 @@ pub struct TreeRow<'a> {
     air: f32,
     wraps: bool,
     heads_group: bool,
+    italic: bool,
     selected: bool,
     active: bool,
     muted: bool,
@@ -79,6 +80,7 @@ pub fn tree_row<'a>(label: impl Into<String>) -> TreeRow<'a> {
         air: 0.0,
         wraps: false,
         heads_group: false,
+        italic: false,
         selected: false,
         active: true,
         muted: false,
@@ -178,6 +180,12 @@ impl<'a> TreeRow<'a> {
     pub fn heads_group(mut self) -> Self {
         self.heads_group = true;
         self.line_h(km::GROUP_ROW_H)
+    }
+
+    /// Write the label in italics.
+    pub fn italic(mut self, italic: bool) -> Self {
+        self.italic = italic;
+        self
     }
 
     /// Paint the row as the selected one.
@@ -324,6 +332,7 @@ impl<'a> TreeRow<'a> {
         let face = Face {
             muted: self.muted,
             heads_group: self.heads_group,
+            italic: self.italic,
             tint: self.tint,
         };
         let wraps = self.wraps && self.note.is_none();
@@ -451,6 +460,7 @@ fn flat_row<'a>(
 struct Face<'a> {
     muted: bool,
     heads_group: bool,
+    italic: bool,
     tint: Option<Tint<'a>>,
 }
 
@@ -458,6 +468,7 @@ impl<'a> Face<'a> {
     const NOTE: Self = Self {
         muted: true,
         heads_group: false,
+        italic: false,
         tint: None,
     };
 
@@ -489,11 +500,14 @@ impl<'a> Face<'a> {
                     None => chrome::text(theme),
                 }),
             });
+        let mut font = iced::Font::DEFAULT;
         if self.heads_group {
-            shown.font(iced::Font::DEFAULT.weight(iced::font::Weight::Bold))
-        } else {
-            shown
+            font.weight = iced::font::Weight::Bold;
         }
+        if self.italic {
+            font.style = iced::font::Style::Italic;
+        }
+        shown.font(font)
     }
 
     /// The width `value` takes on one line of a row.

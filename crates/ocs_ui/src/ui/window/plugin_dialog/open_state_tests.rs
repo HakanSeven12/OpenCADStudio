@@ -367,3 +367,61 @@ fn a_live_row_accent_appears_and_clears_in_both_panel_styles() {
         }
     }
 }
+
+/// API v119: a row opens in italics or turns to them live, plain and in a
+/// tree, in dialogs and both panel styles, and a click still picks it.
+#[test]
+fn list_rows_turn_to_italics_and_back() {
+    use ocs_plugin_api::dialog::{list_row_id, ListTreeRow};
+
+    let row = list_row_id("objects", 1);
+    let dialog = DialogDef::new("Objects").with_control(object_list()).italic_row(&row);
+    let mut state = PluginDialogState::new(dialog);
+    assert!(state.marks.is_italic(&row));
+    state.update_values(HashMap::from([
+        (row.clone(), DialogValue::RowAccent(Some([1, 2, 3]))),
+        (format!("{row}:italic"), DialogValue::RowItalic(false)),
+    ]));
+    assert!(!state.marks.is_italic(&row) && state.row_colors.contains_key(&row));
+    state.reset_values();
+    assert!(state.marks.is_italic(&row));
+    assert_eq!(clicked_row(state.view(), "Paving"), Some(1));
+
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        for tree in [Vec::new(), vec![ListTreeRow::default(); 3]] {
+            let def = PanelDef::new("tree", "Objects")
+                .with_style(style)
+                .with_control(object_list())
+                .with_list_tree("objects", tree);
+            let mut state = PluginPanelState::from_def(def);
+            let upright = panel_picture(&state);
+            state.update_values(HashMap::from([(row.clone(), DialogValue::RowItalic(true))]));
+            assert!(upright != panel_picture(&state), "{style:?}");
+            assert_eq!(clicked_row(state.view(1, 320.0, Chrome::default()), "Paving"), Some(1));
+            state.update_values(HashMap::from([(row.clone(), DialogValue::RowItalic(false))]));
+            assert!(upright == panel_picture(&state), "{style:?}");
+        }
+    }
+}
+
+/// The pixels of a panel drawn without a window.
+fn panel_picture(state: &PluginPanelState) -> Vec<u8> {
+    use iced::advanced::{layout::Limits, renderer::Headless, widget::Tree, Layout, Renderer};
+    let _guard = crate::ui::headless_ui_lock();
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Default::default(),
+        Some("tiny-skia"),
+    ))
+    .expect("software renderer");
+    let mut panel = state.view(1, 320.0, Chrome::default());
+    let mut tree = Tree::empty();
+    tree.diff(panel.as_widget_mut());
+    let size = iced::Size::new(320.0, 200.0);
+    let bounds = iced::Rectangle::with_size(size);
+    renderer.reset(bounds);
+    let node = panel.as_widget_mut().layout(&mut tree, &renderer, &Limits::new(size, size));
+    let away = iced::mouse::Cursor::Unavailable;
+    let theme = Theme::Dark;
+    panel.as_widget().draw(&tree, &mut renderer, &theme, &Default::default(), Layout::new(&node), away, &bounds);
+    renderer.screenshot(iced::Size::new(320, 200), 1.0, iced::Color::BLACK)
+}

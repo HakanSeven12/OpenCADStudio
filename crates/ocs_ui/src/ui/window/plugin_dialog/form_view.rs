@@ -30,12 +30,19 @@ pub(crate) fn list_row_content<'a>(
         .into()
 }
 
+/// The font of a list row, upright or in italics (API v119).
+pub(crate) fn row_font(italic: bool) -> iced::Font {
+    let style = if italic { iced::font::Style::Italic } else { iced::font::Style::Normal };
+    iced::Font { style, ..iced::Font::DEFAULT }
+}
+
 /// A list row shown as a row of a tree (API v90). `press` and `right` are
 /// `None` on a disabled row, whose triangle still works.
 pub(crate) fn list_tree_row<'a>(
     label: &str,
     node: ocs_plugin_api::dialog::ListTreeRow,
     accent: Option<&[u8; 3]>,
+    italic: bool,
     selected: bool,
     press: Option<(Message, Message)>,
     toggle: Option<Message>,
@@ -45,6 +52,7 @@ pub(crate) fn list_tree_row<'a>(
     let mut row = crate::ui::kit::tree_row(label)
         .depth(node.depth.min(DEEPEST))
         .selected(selected)
+        .italic(italic)
         .muted(press.is_none());
     row = match (node.expanded, toggle) {
         (Some(open), Some(toggle)) => row.fold(open, toggle),
@@ -1042,6 +1050,7 @@ impl<'a> FormControlView<'a> {
                             opt,
                             *node,
                             self.row_colors.get(&row_id),
+                            self.marks.is_italic(&row_id),
                             is_selected,
                             enabled.then(|| {
                                 (
@@ -1055,7 +1064,7 @@ impl<'a> FormControlView<'a> {
                         continue;
                     }
                     let content = list_row_content(
-                        text(opt.as_str()).size(12),
+                        text(opt.as_str()).size(12).font(row_font(self.marks.is_italic(&row_id))),
                         self.row_colors.get(&row_id),
                     );
                     let mut item_btn = button(content)

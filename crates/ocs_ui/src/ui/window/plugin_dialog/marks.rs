@@ -1,5 +1,6 @@
 //! What a plugin's update shows without changing a value (API v103): the
-//! fields marked as wrong or missing, and the list rows brought into view.
+//! fields marked as wrong or missing, the list rows brought into view and, from
+//! API v119, those in italics.
 
 use iced::widget::{Id, container, text_input};
 
@@ -9,6 +10,8 @@ use super::*;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Marks {
     invalid: HashSet<String>,
+    /// The list rows in italics, by row id.
+    italic: HashSet<String>,
     /// The row last brought into view in each list.
     rows: HashMap<String, usize>,
     /// The lists that still have to scroll there.
@@ -24,6 +27,14 @@ fn row_id(owner: &str, list: &str) -> Id {
 }
 
 impl Marks {
+    /// The marks a dialog or panel opens with.
+    pub fn new(italic_rows: &[String]) -> Self {
+        Self {
+            italic: italic_rows.iter().cloned().collect(),
+            ..Self::default()
+        }
+    }
+
     /// Takes the marks out of a plugin's value update.
     pub fn take_updates(&mut self, values: &mut HashMap<String, DialogValue>) {
         values.retain(|key, value| {
@@ -40,6 +51,14 @@ impl Marks {
                     self.rows.insert(id.clone(), *row);
                     self.to_scroll.push(id);
                 }
+                DialogValue::RowItalic(on) => {
+                    let id = key.strip_suffix(":italic").unwrap_or(key);
+                    if *on {
+                        self.italic.insert(id.to_string());
+                    } else {
+                        self.italic.remove(id);
+                    }
+                }
                 _ => return true,
             }
             false
@@ -48,6 +67,10 @@ impl Marks {
 
     pub fn is_invalid(&self, id: &str) -> bool {
         self.invalid.contains(id)
+    }
+
+    pub fn is_italic(&self, row_id: &str) -> bool {
+        self.italic.contains(row_id)
     }
 
     /// Scrolls the lists of `owner` (a panel's id, empty for the dialog) that

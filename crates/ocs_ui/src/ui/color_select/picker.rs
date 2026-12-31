@@ -23,6 +23,8 @@ use iced::{Background, Border, Color, Element, Length, Theme};
 use std::sync::Arc;
 
 const PANEL_WIDTH: f32 = 400.0;
+/// The room the framed panel takes: a dialog's own window grows to it.
+pub const PICKER_SIZE: iced::Size = iced::Size::new(PANEL_WIDTH + 24.0, BODY_HEIGHT + 232.0);
 /// Scope for Tab / Shift+Tab, so focus cycles through the panel's own
 /// fields instead of the dialogs and command line underneath.
 const PANEL_ID: &str = "select-color-panel";
@@ -1333,6 +1335,26 @@ mod tests {
 
     fn edit(p: &mut ColorPicker, msg: EditorMsg) {
         p.update(ColorPickerMsg::Editor(msg));
+    }
+
+    /// The panel in its frame fits the room a dialog's window makes for it, on
+    /// every tab (#6476).
+    #[test]
+    fn the_framed_panel_fits_its_window() {
+        use crate::ui::modal::{modal, ModalOptions};
+        let mut p = picker(AcadColor::Index(30));
+        for tab in [ColorPickerTab::Document, ColorPickerTab::Index, ColorPickerTab::TrueColor, ColorPickerTab::Books] {
+            p.update(ColorPickerMsg::Tab(tab));
+            let content = p.view();
+            let room = Space::new().width(Length::Fill).height(Length::Fill);
+            let framed = modal(room, "Select Color", content, Message::Noop, iced::Vector::ZERO, ModalOptions::NOTICE);
+            let mut ui = iced_test::simulator::Simulator::with_size(iced::Settings::default(), PICKER_SIZE, framed);
+            for label in ["Select Color", "OK", "Cancel"] {
+                let shown = ui.find(label).expect(label);
+                let (all, seen) = (shown.bounds(), shown.visible_bounds().expect(label));
+                assert!(all.width > 1.0 && (all.height - seen.height).abs() < 0.1 && (all.width - seen.width).abs() < 0.1, "{label} on {tab:?}");
+            }
+        }
     }
 
     #[test]

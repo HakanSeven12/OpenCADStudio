@@ -1118,6 +1118,8 @@ pub(crate) struct ColorPickerState {
     /// lazily when the Select Color panel first opens.
     color_books: std::sync::Arc<Vec<crate::ui::color_select::book::ColorBook>>,
     color_books_read: bool,
+    /// The dialog whose own window was sized for the Select Color panel.
+    color_picker_window: Option<ModalKind>,
 }
 
 
@@ -3402,6 +3404,7 @@ impl OpenCADStudio {
                 color_picker: None,
                 color_books: Default::default(),
                 color_books_read: false,
+                color_picker_window: None,
             },
             style_dialogs: Box::new(StyleDialogs {
                 mlstyle_selected: "Standard".to_string(),

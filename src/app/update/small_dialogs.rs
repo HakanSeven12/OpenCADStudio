@@ -1515,6 +1515,12 @@ impl OpenCADStudio {
                 self.tabs[i].properties.color_picker_open = false;
                 self.tabs[i].properties.open_color_field = None;
                 self.tabs[i].layers.color_picker_row = None;
+                if let Some(dialog) = self.plugins.plugin_dialog_state.as_mut() {
+                    dialog.host_pickers.close_color();
+                }
+                for panel in self.plugin_panels.values_mut() {
+                    panel.host_pickers.close_color();
+                }
 
                 Task::none()
             }

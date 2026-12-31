@@ -14,4 +14,4 @@ related: GRIDUNIT, GRID
 
 ## Notes
 - Each viewport keeps its own grid setting.
-- The grid button on the status bar and the [`GRID`](GRID-Command) command switch the same setting.
+- The grid button at the top left of the viewport and the [`GRID`](GRID-Command) command switch the same setting.

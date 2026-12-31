@@ -725,7 +725,7 @@ mod view_tests {
             let mut ui = Simulator::with_size(
                 iced::Settings::default(),
                 (900.0, 260.0),
-                ribbon.view(false, false, false, false, 0, 0, false, None),
+                ribbon.view(None, false, false, false, 0, 0, false, None),
             );
             capture(&mut ui, "ribbon-medium-buttons");
             let mut at = |label: &str| {

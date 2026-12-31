@@ -34,7 +34,7 @@ pub struct GuiConfig {
 pub static GUI_CONFIG: std::sync::OnceLock<GuiConfig> = std::sync::OnceLock::new();
 
 pub fn low_memory_viewing() -> bool {
-    GUI_CONFIG.get().is_some_and(|cfg| cfg.read_only && cfg.low_memory)
+    GUI_CONFIG.get().is_some_and(|cfg| cfg.low_memory)
 }
 
 /// The GUI config, or a default empty one if `main` never set it (e.g. tests).

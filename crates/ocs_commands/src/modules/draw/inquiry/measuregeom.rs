@@ -957,7 +957,15 @@ impl MeasureGeomCommand {
             0.0
         };
         if self.mode == Mode::Distance {
-            self.push_arc(start, bulge);
+            if bulge == 0.0 {
+                // To the point itself, at its own height (#6402).
+                self.push_point(first);
+            } else if self.last_local().is_some_and(|end| (end.z - self.local(first).z).abs() > 1e-9) {
+                // An arc of the chain lies level with where it starts.
+                return CmdResult::ReportError(crate::tr!("measurement", "invalid-2d-point"));
+            } else {
+                self.push_arc(start, bulge);
+            }
         } else if let Some(closing) = self.segs.last_mut() {
             *closing = bulge;
         }
@@ -2716,6 +2724,26 @@ mod measurement_tests {
             assert_eq!(reach(a, b, 0), across, "{a:?} {b:?}");
             assert_eq!(reach(a, b, 1), along, "{a:?} {b:?}");
         }
+    }
+
+    /// Close goes back to the first point itself, not to the spot under it; an
+    /// arc, which lies level, does not get there (#6402).
+    #[test]
+    fn a_closed_chain_ends_at_its_first_point_in_space() {
+        units();
+        let chain = |keywords: &[&str]| {
+            let mut command = MeasureGeomCommand::new();
+            command.start("Distance");
+            command.multiple = true;
+            for [x, y, z] in [[0.0, 0.0, 0.0], [6.0, 0.0, 8.0], [6.0, 8.0, 8.0]] {
+                command.push_point(DVec3::new(x, y, z));
+            }
+            keywords.iter().map(|word| command.chain_text(word).unwrap()).last().unwrap()
+        };
+        // 10 + 8 + the way back: 6, 8 and 8, so the square root of 164.
+        let text = result(chain(&["C"]));
+        assert!(text.contains("30.8062"), "{text}");
+        assert!(matches!(chain(&["A", "CL"]), CmdResult::ReportError(_)));
     }
 
     #[test]

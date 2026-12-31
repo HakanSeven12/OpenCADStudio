@@ -592,7 +592,7 @@ fn spline_sheet(surface: r::Surface) -> Result<Brep, String> {
     };
     let (ud, vd) = (domain(&u_knots, rows), domain(&v_knots, cols));
     let trims = NoTrims;
-    let mut asm = solidcore_step::assembly::Assembly::new(1e-6, Some(&trims));
+    let mut asm = solidcore_step::assembly::Assembly::new(1e-6, Some(&trims)).edge_gaps_at_samples();
     let corners = [net[0][0], net[rows - 1][0], net[rows - 1][cols - 1], net[0][cols - 1]].map(euclid);
     let v: Vec<u32> = corners.iter().map(|p| asm.add_vertex(*p)).collect::<Result<_, _>>()?;
     let bottom = curve((0..rows).map(|i| net[i][0]).collect(), &u_knots);

@@ -108,10 +108,10 @@ pub struct Link {
     /// The grading's cut and fill styles.
     pub styles: [String; 2],
     /// Where a grading record opened as this grading kept its center
-    /// marker, with the daylight it stood for: the marker stays there (and
-    /// a record written again keeps it) while the grading's daylight is
-    /// that one.
-    pub anchor: Option<([f64; 3], Vec<[f64; 3]>)>,
+    /// marker (and its second face's, if it kept one), with the daylight
+    /// it stood for: the markers stay there (and a record written again
+    /// keeps them) while the grading's daylight is that one.
+    pub anchor: Option<([f64; 3], Option<[f64; 3]>, Vec<[f64; 3]>)>,
     /// The handles the grading's record held when it was opened as this
     /// grading: written again, the record takes them back.
     pub kept: Option<c3d::create::GradingHandles>,
@@ -148,9 +148,13 @@ impl Reader<'_> {
             _ => None,
         }
     }
+    /// The next handle; anything else is left to read.
     fn handle(&mut self) -> Option<Handle> {
-        match self.0.next()? {
-            XDataValue::Handle(h) => Some(*h),
+        match self.0.clone().next()? {
+            XDataValue::Handle(h) => {
+                self.0.next();
+                Some(*h)
+            }
             _ => None,
         }
     }
@@ -230,10 +234,13 @@ fn link_in(mut r: Reader<'_>) -> Option<Link> {
     };
     // Kept since an opened record's marker stays: its point, then the
     // daylight's.
-    let anchor = r.point().map(|at| (at, std::iter::from_fn(|| r.point()).collect()));
+    let anchor = r.point().map(|at| (at, std::iter::from_fn(|| r.point()).collect::<Vec<_>>()));
     // Kept since a record written again takes its handles back: the
     // copy's, the grading's, then the feature lines'.
     let kept = r.handle().zip(r.handle()).map(|(copy, grading)| c3d::create::GradingHandles { copy, grading, lines: std::iter::from_fn(|| r.handle()).collect() });
+    // The second face's marker last, after a 2.
+    let second = if r.integer() == Some(2) { r.point() } else { None };
+    let anchor = anchor.map(|(at, day)| (at, second, day));
     Some(Link {
         footprint,
         group,
@@ -290,8 +297,9 @@ fn xdata_of(link: &Link) -> Vec<XDataValue> {
         Target::Ramp(a, b) => a.into_iter().chain(b).map(XDataValue::Real).collect(),
         _ => Vec::new(),
     })
-    .chain(link.anchor.iter().flat_map(|(at, day)| std::iter::once(at).chain(day)).map(|p| XDataValue::Point3D(Vector3::new(p[0], p[1], p[2]))))
+    .chain(link.anchor.iter().flat_map(|(at, _, day)| std::iter::once(at).chain(day)).map(|p| XDataValue::Point3D(Vector3::new(p[0], p[1], p[2]))))
     .chain(link.kept.iter().flat_map(|k| [k.copy, k.grading].into_iter().chain(k.lines.iter().copied())).map(XDataValue::Handle))
+    .chain(link.anchor.iter().filter_map(|a| a.1).flat_map(|p| [XDataValue::Integer16(2), XDataValue::Point3D(Vector3::new(p[0], p[1], p[2]))]))
     .collect()
 }
 
@@ -1245,7 +1253,7 @@ fn marker_point(run: &Run, segments: &[tie::Segment]) -> Option<Vector3> {
 /// known, else [`marker_point`].
 fn anchor_of(link: &Link, graded: &Graded) -> Option<[f64; 3]> {
     let ruled = daylight_of(graded).and_then(|day| {
-        kept_anchor(link, &day).or_else(|| {
+        kept_anchor(link, &day).map(|k| k.0).or_else(|| {
             let footprint = footprint_of(graded);
             // Straight gradings to an elevation or a relative elevation
             // keep the rule too (measured); their corners are not known.
@@ -1310,8 +1318,8 @@ fn distance_anchor(footprint: &[[f64; 3]], daylight: &[[f64; 3]]) -> Option<[f64
 }
 
 /// The marker point `link` kept, while `daylight` is the one it stood for.
-fn kept_anchor(link: &Link, daylight: &[[f64; 3]]) -> Option<[f64; 3]> {
-    let (at, day) = link.anchor.as_ref()?;
+fn kept_anchor(link: &Link, daylight: &[[f64; 3]]) -> Option<([f64; 3], Option<[f64; 3]>)> {
+    let (at, second, day) = link.anchor.as_ref()?;
     // A record made elsewhere solves its daylight to a few millionths, and
     // a closed one may give its start again at its end.
     let near = |p: &[f64; 3], q: &[f64; 3]| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-3);
@@ -1321,7 +1329,7 @@ fn kept_anchor(link: &Link, daylight: &[[f64; 3]]) -> Option<[f64; 3]> {
     };
     let (n, m) = (open(day), open(daylight));
     let same = n == m && day[..n].iter().zip(&daylight[..m]).all(|(p, q)| near(p, q));
-    same.then_some(*at)
+    same.then_some((*at, *second))
 }
 
 /// A face's label point: from the middle of its extents, slid along the
@@ -2164,8 +2172,12 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
         let (a, m, b) = ([segment.a.x, segment.a.y, segment.a.z], [m.x, m.y, m.z], [segment.b.x, segment.b.y, segment.b.z]);
         let mark = |face: [[f64; 3]; 3]| label_point(&[face.iter().map(|p| [p[0], p[1]]).collect()]).map(|[x, y]| [x, y, face.iter().map(|p| p[2]).sum::<f64>() / 3.0]);
         day = vec![*first, m, *last];
-        anchor = kept_anchor(link, &day).or_else(|| mark([a, m, *first]))?;
+        anchor = kept_anchor(link, &day).map(|k| k.0).or_else(|| mark([a, m, *first]))?;
         second_anchor = Some(mark([m, b, *last])?);
+    }
+    // The second marker an opened record kept stays too.
+    if let Some((_, Some(second))) = kept_anchor(link, &day) {
+        second_anchor = Some(second);
     }
     Some(c3d::create::GradeToDistance {
         anchor,
@@ -2450,6 +2462,12 @@ fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], un
 /// [`made_link`]) is taken the same way, on its own: one that does not
 /// take back stays the drawing's record.
 pub fn adopt_real_gradings(document: &mut Document) {
+    adopt_gradings_from(document, 0);
+}
+
+/// [`adopt_real_gradings`] for the grading records from handle `from` on
+/// (the infills only from the first).
+fn adopt_gradings_from(document: &mut Document, from: u64) {
     // The infill records first (their elements stand among the gradings'):
     // each taken back and drawn as the infill it keeps, on its layer; the
     // record stays its face's. One that does not take back stays a record.
@@ -2471,6 +2489,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
         },
         _ => usize::MAX,
     };
+    infills.retain(|_| from == 0);
     infills.sort_by_cached_key(|i| member_at(document, i));
     let (start, mut back) = (document.clone(), Vec::new());
     for (real, infill, layer) in infills.into_iter().rev() {
@@ -2501,6 +2520,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
         .collect();
     let own: Vec<Handle> = made.iter().map(|r| r.0).collect();
     records.extend(made);
+    records.retain(|r| r.0.value() >= from);
     if records.is_empty() {
         return;
     }
@@ -2519,7 +2539,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
             None => distance_record(document, link, layer).ok_or(())?,
         };
         // The marker stays where the record kept it.
-        let anchor = read.map(|g| (g.anchor, g.daylight));
+        let anchor = read.map(|g| (g.anchor, g.second_anchor, g.daylight));
         let kept = c3d::create::remove_grading_to_distance_keeping(document, *real, &record).map_err(|_| ())?;
         taken.push((*real, Link { anchor, kept: Some(kept), ..link.clone() }, layer.clone()));
         Ok(())
@@ -3471,6 +3491,63 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
     }
     rebuild(document, group)?;
     failed.map_or(Ok(footprints.len()), Err)
+}
+
+/// Writes a feature line's new points and works out again the gradings it
+/// is the footprint of. The line is written with the gradings as the
+/// drawing's records, those it grades from (and the ones written after
+/// them) taken back alone, so a site's container keeps the others as they
+/// were (a grading taken back holds the container as it stood then); all
+/// are taken back again after. A change the records refuse is made as
+/// before, on the gradings of these tools. One refused there too leaves the
+/// drawing as it was.
+pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c3d::FeatureLineVertex]) -> Result<(), String> {
+    let mut real = document.clone();
+    write_real_gradings(&mut real);
+    let graded_from = |document: &Document| -> Vec<u64> {
+        document
+            .entities()
+            .filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
+            .map(|e| e.common().handle)
+            .filter(|h| c3d::create::grade_to_distance_of(document, *h).is_some_and(|g| g.feature_line == feature))
+            .map(|h| h.value())
+            .collect()
+    };
+    if let Some(from) = graded_from(&real).into_iter().min() {
+        adopt_gradings_from(&mut real, from);
+    }
+    if graded_from(&real).is_empty() && c3d::set_feature_line_vertices(&mut real, feature, vertices).is_ok() && footprint_changed(&mut real, feature).is_ok() {
+        write_real_gradings(&mut real);
+        adopt_real_gradings(&mut real);
+        put_in_place(document, real);
+        return Ok(());
+    }
+    let mut next = document.clone();
+    c3d::set_feature_line_vertices(&mut next, feature, vertices).map_err(|e| e.to_string())?;
+    footprint_changed(&mut next, feature)?;
+    put_in_place(document, next);
+    Ok(())
+}
+
+/// Puts `next`, a changed copy of `document`, in its place. The open undo
+/// step sees only edits of the drawing itself, not of a copy: every entity
+/// that changed, went or came is told to it first.
+fn put_in_place(document: &mut Document, next: Document) {
+    let was: Vec<Handle> = document.entities().map(|e| e.common().handle).collect();
+    for h in was {
+        let Some(before) = document.get_entity_arc(h) else { continue };
+        if !next.get_entity_arc(h).is_some_and(|after| std::sync::Arc::ptr_eq(&before, &after)) {
+            document.replace_entity_arc(h, before);
+        }
+    }
+    for h in next.entities().map(|e| e.common().handle) {
+        if document.get_entity(h).is_none() {
+            if let Some(made) = next.get_entity_arc(h) {
+                document.restore_entity_arc(made);
+            }
+        }
+    }
+    *document = next;
 }
 
 /// Works out again the gradings of `footprint` (its elevations changed)

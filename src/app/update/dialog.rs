@@ -1656,56 +1656,121 @@ impl OpenCADStudio {
         picked
     }
 
+    /// Reload the picked underlays, images and point clouds; drawing
+    /// references are left to the caller.
     pub(crate) fn reload_other_rows(&mut self, i: usize, picked: &[(u64, String, crate::io::xref_model::RefKind, bool)]) -> usize {
-        let mut done = 0;
-        for (_, name, kind, is_nested) in picked {
-            if *is_nested {
-                self.command_line.push_error(crate::tf!(
-                    "XREF: cannot reload nested reference '{}'. Reload it in its host drawing.",
-                    name
-                ).as_ref());
-            } else if *kind == crate::io::xref_model::RefKind::Underlay {
-                // An underlay reloads by clearing its definition's unloaded state.
-                for (key, row_name, row_kind, _) in picked {
-                    if row_kind != kind || row_name != name {
-                        continue;
-                    }
-                    let handle = document::types::Handle::new(*key);
-                    if let Some(document::objects::ObjectType::UnderlayDefinition(def)) =
-                        self.tabs[i].scene.session.document.objects.get_mut(&handle)
-                    {
-                        def.unloaded = false;
-                        done += 1;
-                    }
-                    self.tabs[i].xref_unloaded.remove(key);
-                }
-                self.tabs[i].scene.reseed_underlays();
-            } else if *kind == crate::io::xref_model::RefKind::PointCloud {
-                // A point cloud reloads by setting its definition loaded.
-                for (key, row_name, row_kind, _) in picked {
-                    if row_kind == kind && row_name == name {
-                        crate::io::xref::set_point_cloud_loaded(
-                            &mut self.tabs[i].scene.session.document,
-                            document::types::Handle::new(*key),
-                            true,
-                        );
-                        done += 1;
-                    }
-                }
-                self.tabs[i].scene.bump_geometry();
-            } else if *kind == crate::io::xref_model::RefKind::Image {
-                let keys: Vec<u64> = picked
-                    .iter()
-                    .filter(|(_, n, k, _)| k == kind && n == name)
-                    .map(|(key, ..)| *key)
-                    .collect();
-                self.reload_image_refs(i, &keys);
-                done += 1;
-            }
+        use crate::io::xref_model::RefKind;
+        for (_, name, _, _) in picked.iter().filter(|row| row.3) {
+            self.command_line.push_error(crate::tf!(
+                "XREF: cannot reload nested reference '{}'. Reload it in its host drawing.",
+                name
+            ).as_ref());
+        }
+        let keys = |wanted: RefKind| -> Vec<u64> {
+            picked.iter().filter(|(_, _, kind, nested)| !nested && *kind == wanted).map(|row| row.0).collect()
+        };
+        let mut done = self.reload_underlay_refs(i, &keys(RefKind::Underlay));
+        let clouds = keys(RefKind::PointCloud);
+        for key in &clouds {
+            // A point cloud reloads by setting its definition loaded.
+            crate::io::xref::set_point_cloud_loaded(
+                &mut self.tabs[i].scene.session.document,
+                document::types::Handle::new(*key),
+                true,
+            );
+            self.tabs[i].xref_unloaded.remove(key);
+            self.tabs[i].xref_stat_cache.remove(key);
+        }
+        if !clouds.is_empty() {
+            self.tabs[i].scene.bump_geometry();
+            done += clouds.len();
+        }
+        let images = keys(RefKind::Image);
+        if !images.is_empty() {
+            self.reload_image_refs(i, &images);
+            done += images.len();
         }
         done
     }
 
+    /// Reload underlays: loaded again, and their files read anew. A file
+    /// that is gone keeps showing what was read from it.
+    pub(crate) fn reload_underlay_refs(&mut self, i: usize, keys: &[u64]) -> usize {
+        use document::objects::ObjectType;
+        let mut files: Vec<String> = Vec::new();
+        let mut done = 0;
+        for key in keys {
+            let handle = document::types::Handle::new(*key);
+            if let Some(ObjectType::UnderlayDefinition(def)) =
+                self.tabs[i].scene.session.document.objects.get_mut(&handle)
+            {
+                def.unloaded = false;
+                files.push(def.file_path.clone());
+                done += 1;
+            }
+            self.tabs[i].xref_unloaded.remove(key);
+        }
+        if done == 0 {
+            return 0;
+        }
+        files.sort_unstable();
+        files.dedup();
+        // In the browser the picked bytes are all there is.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use crate::scene::model::pdf_raster;
+            let base_dir = self.bind_dir(i);
+            for stored in &files {
+                let Some(found) = crate::io::xref::resolve_path(stored, &base_dir) else { continue };
+                pdf_raster::forget(stored);
+                if found != std::path::Path::new(stored) || found.is_relative() {
+                    if let Ok(bytes) = std::fs::read(&found) {
+                        pdf_raster::register_source(stored, std::sync::Arc::new(bytes));
+                    }
+                }
+            }
+        }
+        // Every page of a file is read again with it, whichever row was picked.
+        let tab = &mut self.tabs[i];
+        for (handle, object) in tab.scene.session.document.objects.iter() {
+            if matches!(object, ObjectType::UnderlayDefinition(def) if files.contains(&def.file_path)) {
+                tab.xref_stat_cache.remove(&handle.value());
+            }
+        }
+        tab.scene.reseed_underlays();
+        done
+    }
+
+    /// The part of a Reload All that is no drawing: every underlay, image
+    /// and point cloud of drawing `i`.
+    pub(crate) fn reload_file_refs(&mut self, i: usize) {
+        use crate::io::xref_model::RefKind;
+        let Some(base_dir) = self.reference_dir(i, |_| true) else { return };
+        let rows: Vec<_> = crate::io::xref::collect_entries_with_prev(
+            &self.tabs[i].scene.session.document,
+            &base_dir,
+            self.tabs[i].xref_unloaded.as_set(),
+            &self.tabs[i].xref_stat_cache.0,
+        )
+        .into_iter()
+        .filter(|e| e.kind != RefKind::DwgXref && e.parent_key.is_none())
+        .map(|e| (e.key, e.name, e.kind, false))
+        .collect();
+        self.reload_file_rows(i, &rows);
+    }
+
+    /// Reload `rows`, none of them a drawing, as one step.
+    pub(crate) fn reload_file_rows(&mut self, i: usize, rows: &[(u64, String, crate::io::xref_model::RefKind, bool)]) {
+        if rows.is_empty() {
+            return;
+        }
+        self.push_undo_snapshot(i, "XREF-RELOAD");
+        if self.reload_other_rows(i, rows) > 0 {
+            self.post_image_ref_op(i);
+        } else {
+            self.discard_last_undo_entry(i);
+        }
+    }
 
     /// Reload every direct drawing reference (toolbar Reload All). Same
     /// engine path as `XRELOAD`: undo snapshot, session flags cleared,
@@ -2789,6 +2854,91 @@ mod tests {
             crate::io::xref_model::RefStatus::Loaded,
             "PLAN must resolve Loaded"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A PDF underlay whose file changed is read again by Reload on its row,
+    /// by Reload All and by the commands, and is no longer stale (#6405).
+    #[test]
+    fn a_changed_underlay_file_is_read_again() {
+        use crate::io::xref_model::RefStatus;
+        use crate::scene::model::pdf_raster;
+        use crate::ui::window::xref_manager::XrefPaletteOp;
+        use document::objects::{ObjectType, UnderlayDefinition};
+        let page = |width: u32| {
+            let mut bytes = b"%PDF-1.7\n".to_vec();
+            let mut offsets = Vec::new();
+            for (n, object) in [
+                "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+                format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 72] >>"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                offsets.push(bytes.len());
+                bytes.extend(format!("{} 0 obj\n{object}\nendobj\n", n + 1).as_bytes());
+            }
+            let xref = bytes.len();
+            bytes.extend(b"xref\n0 4\n0000000000 65535 f \n");
+            for offset in offsets {
+                bytes.extend(format!("{offset:010} 00000 n \n").as_bytes());
+            }
+            bytes.extend(format!("trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+            bytes
+        };
+        let dir = palette_tmpdir("pdfreload");
+        let file = dir.join("sheet.pdf");
+        let written = |width: u32, age: u64| {
+            std::fs::write(&file, page(width)).unwrap();
+            let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            std::fs::File::options().write(true).open(&file).unwrap().set_modified(when).unwrap();
+        };
+        for relative in [false, true] {
+            written(72, 900);
+            let stored = if relative { "sheet.pdf".to_string() } else { file.to_string_lossy().into_owned() };
+            let mut app = fresh();
+            let i = app.active_tab;
+            app.tabs[i].current_path = Some(dir.join("host.dwg"));
+            let document = &mut app.tabs[i].scene.session.document;
+            let key = document.allocate_handle();
+            let mut definition = UnderlayDefinition::pdf(&stored, "1");
+            definition.handle = key;
+            document.objects.insert(key, ObjectType::UnderlayDefinition(definition));
+            let mut underlay = document::entities::Underlay::pdf();
+            underlay.definition_handle = key;
+            document.add_entity(EntityType::Underlay(Box::new(underlay))).unwrap();
+            // The attach window keeps the bytes it read.
+            pdf_raster::register_source(&stored, std::sync::Arc::new(page(72)));
+            app.refresh_xref_manager();
+            let width = || (pdf_raster::page_size_inches(&stored, "1").unwrap().0 * 72.0).round() as u32;
+            let status = |app: &mut OpenCADStudio| {
+                app.refresh_xref_manager();
+                app.xref_ui.xref_manager.entries.iter().find(|e| e.key == key.value()).unwrap().status
+            };
+            for (step, way) in ["row", "all", "XRELOAD", "XREF Reload sheet*"].into_iter().enumerate() {
+                let new = 144 + 72 * step as u32;
+                written(new, 600 - 100 * step as u64);
+                assert_eq!(status(&mut app), RefStatus::Stale, "{way} {relative}");
+                match way {
+                    "row" => {
+                        let row = app.xref_ui.xref_manager.entries.iter().position(|e| e.key == key.value()).unwrap();
+                        app.xref_ui.xref_manager.selected.insert(row);
+                        app.xref_manager_op(XrefPaletteOp::Reload);
+                    }
+                    "all" => drop(app.update(crate::app::Message::Xref(XrefMsg::ManagerReloadAll))),
+                    command => drop(app.run_command_line(command)),
+                }
+                assert_eq!(width(), new, "{way} {relative}");
+                assert_eq!(status(&mut app), RefStatus::Loaded, "{way} {relative}");
+            }
+            // A file that is gone keeps what was read.
+            std::fs::remove_file(&file).unwrap();
+            let kept = pdf_raster::registered_source_bytes(&stored).is_some();
+            let _ = app.run_command_line("XRELOAD");
+            assert_eq!(pdf_raster::registered_source_bytes(&stored).is_some(), kept);
+            assert_eq!(status(&mut app), RefStatus::NotFound);
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

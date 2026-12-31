@@ -463,8 +463,56 @@ pub(crate) fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
             }
             best
         }
+        EntityType::Text(_) | EntityType::MText(_) => {
+            if let Some([c0, c1, c2, c3]) = crate::rust_lisp::extents::text_box_corners(entity) {
+                let quad = [[c0[0], c0[1]], [c1[0], c1[1]], [c2[0], c2[1]], [c3[0], c3[1]]];
+                if point_in_quad_2d(px, py, quad) {
+                    // Not 0: a line that runs through the text's box and is
+                    // picked itself comes first. Within the pick distance.
+                    let height = match entity {
+                        EntityType::Text(t) => t.height,
+                        EntityType::MText(t) => t.height,
+                        _ => 0.0,
+                    };
+                    return (0.1 * height.abs()).min(1.0);
+                }
+                let mut best = f64::MAX;
+                for i in 0..4 {
+                    let a = quad[i];
+                    let b = quad[(i + 1) % 4];
+                    best = best.min(dist_to_segment(px, py, a[0], a[1], b[0], b[1]));
+                }
+                best
+            } else {
+                let p = match entity {
+                    EntityType::Text(t) => t.insertion_point,
+                    EntityType::MText(mt) => mt.insertion_point,
+                    _ => unreachable!(),
+                };
+                (px - p.x).hypot(py - p.y)
+            }
+        }
         _ => f64::MAX,
     }
+}
+
+fn point_in_quad_2d(px: f64, py: f64, q: [[f64; 2]; 4]) -> bool {
+    let mut has_pos = false;
+    let mut has_neg = false;
+    for i in 0..4 {
+        let a = q[i];
+        let b = q[(i + 1) % 4];
+        let cross = (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
+        if cross > 1e-12 {
+            has_pos = true;
+        } else if cross < -1e-12 {
+            has_neg = true;
+        }
+        if has_pos && has_neg {
+            return false;
+        }
+    }
+    has_pos || has_neg
 }
 
 pub struct InteractiveCoordinator {
@@ -2871,5 +2919,31 @@ mod tests {
             }
             other => panic!("expected two PreviewWire::Entity items, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn distance_to_text_and_mtext_hits_inside_oriented_box() {
+        use ocs_plugin_api::host::codec::entities::{MText, Text};
+        use ocs_plugin_api::host::codec::types::Vector3;
+
+        let mut txt = Text::new();
+        txt.value = "HELLO".to_string();
+        txt.insertion_point = Vector3::new(10.0, 20.0, 0.0);
+        txt.height = 4.0;
+        let text_ent = EntityType::Text(Box::new(txt));
+        // A point inside the text box hits, but a line picked there comes first.
+        assert!(distance_to_entity(&text_ent, [14.0, 22.0, 0.0]) < 0.5);
+        assert!(distance_to_entity(&text_ent, [14.0, 22.0, 0.0]) > 0.1);
+        // Point far away is strictly positive
+        assert!(distance_to_entity(&text_ent, [100.0, 100.0, 0.0]) > 50.0);
+
+        let mut mt = MText::default();
+        mt.value = "CURVE".to_string();
+        mt.insertion_point = Vector3::new(0.0, 10.0, 0.0);
+        mt.height = 4.0;
+        let mtext_ent = EntityType::MText(Box::new(mt));
+        // Default MText attachment is TopLeft (1), so body extends +X, -Y from (0, 10)
+        assert!(distance_to_entity(&mtext_ent, [4.0, 8.0, 0.0]) < 0.5);
+        assert!(distance_to_entity(&mtext_ent, [-50.0, -50.0, 0.0]) > 40.0);
     }
 }

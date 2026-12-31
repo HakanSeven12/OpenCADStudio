@@ -1986,20 +1986,22 @@ impl OpenCADStudio {
             crate::perf::note_update_time(elapsed_us);
             let elapsed_ms = elapsed_us as f64 / 1000.0;
             if elapsed_ms >= 5.0 {
-                if let Some(variant) = perf_other_variant.as_deref() {
-                    crate::perf_record!(
-                        "[perf] update {:>7.1}ms message={perf_label} variant={variant} dispatch={:.2}ms settle={:.2}ms",
-                        elapsed_ms,
-                        perf_dispatch_ms,
-                        (elapsed_ms - perf_dispatch_ms).max(0.0),
-                    );
+                let variant = perf_other_variant
+                    .as_deref()
+                    .map(|variant| format!(" variant={variant}"))
+                    .unwrap_or_default();
+                let line = format!(
+                    "[perf] update {:>7.1}ms message={perf_label}{variant} dispatch={:.2}ms settle={:.2}ms",
+                    elapsed_ms,
+                    perf_dispatch_ms,
+                    (elapsed_ms - perf_dispatch_ms).max(0.0),
+                );
+                // A new or opened drawing is one long step, and idle frames
+                // push it out of the ring before the text is copied (#6365).
+                if elapsed_ms >= 250.0 {
+                    crate::perf_record_diagnostic!("{line}");
                 } else {
-                    crate::perf_record!(
-                        "[perf] update {:>7.1}ms message={perf_label} dispatch={:.2}ms settle={:.2}ms",
-                        elapsed_ms,
-                        perf_dispatch_ms,
-                        (elapsed_ms - perf_dispatch_ms).max(0.0),
-                    );
+                    crate::perf_record!("{line}");
                 }
             }
         }

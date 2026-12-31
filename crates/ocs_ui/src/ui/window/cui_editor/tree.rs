@@ -470,6 +470,19 @@ pub fn node_fold(group: &str, node: Node) -> String {
     fold_key(&format!("node:{group}:{}", node.key()))
 }
 
+/// [`fold_key`] of the general right-click menus, or those for objects, in
+/// a file's group.
+pub fn shortcut_fold(group: &str, general: bool) -> String {
+    fold_key(&format!("shortcut:{group}:{general}"))
+}
+
+/// Whether right-click menu `menu` opens in one of the fixed places, and
+/// not only on objects.
+pub fn is_general(menu: &crate::ui::cui::Menu) -> bool {
+    use crate::ui::cui::shortcut::FIXED;
+    FIXED.iter().any(|alias| menu.answers_to(alias))
+}
+
 /// Whether page `node` is on show with nothing of it picked.
 fn nothing_picked(ctx: &Ctx<'_>, node: Node) -> bool {
     ctx.state.node == node
@@ -540,21 +553,28 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
         let node_key = node_fold(group.unwrap_or_default(), node);
         let node_open = !ctx.state.folded.contains(&node_key);
         if !single {
-            // The Ribbon's Tabs and Panels make new ones, in their file.
+            // A file's own node: the main file's is not the one picked. Its
+            // menu makes new ones of its kind, in its file.
+            let own = TreeTarget::RibbonNode(node, group.map(str::to_string));
+            let picked = match group {
+                None => nothing_picked(ctx, node),
+                Some(_) => ctx.state.tools_pick.as_ref() == Some(&own),
+            };
             let menu = match node {
                 Node::Workspaces => TreeTarget::WsRoot,
-                Node::RibbonTabs | Node::RibbonPanels => {
-                    TreeTarget::RibbonNode(node, group.map(str::to_string))
-                }
-                _ => target.clone(),
+                _ => own.clone(),
+            };
+            let press = match group {
+                None => Msg::Node(node),
+                Some(_) => Msg::PickTools(own),
             };
             let row = ctx
                 .row(node.label())
                 .depth(1)
                 .fold(node_open, msg(Msg::FoldTree(node_key)))
-                .selected(group.is_none() && nothing_picked(ctx, node))
+                .selected(picked)
                 .active(ctx.active)
-                .on_press(msg(Msg::Node(node)))
+                .on_press(msg(press))
                 .menu(ctx.row_menu(menu));
             rows.push(row.view());
             if !node_open {
@@ -615,14 +635,7 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
                 }
             }
             Node::Workspaces => super::workspaces::tree_rows(ctx, group, rows),
-            Node::ShortcutMenus => {
-                for menu in shortcut_menus(ctx.cui)
-                    .into_iter()
-                    .filter(|m| mine(node, &m.alias))
-                {
-                    menu_rows(ctx, &menu.alias, menu, Vec::new(), 2, rows);
-                }
-            }
+            Node::ShortcutMenus => shortcut_rows(ctx, group, rows),
             Node::RibbonTabs | Node::RibbonPanels => {
                 super::ribbon::tree_rows(ctx, node, group, rows);
             }
@@ -630,6 +643,41 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
                 super::mouse::tree_rows(ctx, node, group, rows);
             }
             Node::Qat => {}
+        }
+    }
+}
+
+/// The right-click menus of the main file (`None`) or partial file `group`,
+/// in their two groups.
+fn shortcut_rows<'a>(ctx: &Ctx<'a>, group: Option<&str>, rows: &mut Vec<Element<'a, Message>>) {
+    let (general, objects): (Vec<_>, Vec<_>) = shortcut_menus(ctx.cui)
+        .into_iter()
+        .filter(|m| owner(ctx, Node::ShortcutMenus, &m.alias) == group)
+        .partition(|m| is_general(m));
+    for (is_general, menus) in [(true, general), (false, objects)] {
+        if menus.is_empty() {
+            continue;
+        }
+        let label = if is_general {
+            crate::tr!("cui", "ctx-general")
+        } else {
+            crate::tr!("cui", "ctx-objects")
+        };
+        let key = shortcut_fold(group.unwrap_or_default(), is_general);
+        let own = TreeTarget::ShortcutKind(group.map(str::to_string), is_general);
+        let open = !ctx.state.folded.contains(&key);
+        let row = ctx
+            .row(label)
+            .depth(ctx.indent(2))
+            .fold(open, msg(Msg::FoldTree(key.clone())))
+            .on_press(msg(Msg::FoldTree(key)))
+            .no_step()
+            .menu(ctx.row_menu(own));
+        rows.push(row.view());
+        if open {
+            for menu in menus {
+                menu_rows(ctx, &menu.alias, menu, Vec::new(), 3, rows);
+            }
         }
     }
 }

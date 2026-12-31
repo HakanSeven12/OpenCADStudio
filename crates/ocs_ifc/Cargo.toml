@@ -16,7 +16,7 @@ workspace = true
 [dependencies]
 bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189" }
 bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189" }
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "a5dd54970e481fb35c19a72facc048db013160a9", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "957c35a9c03c99131b8e2e720ce3d65f375021c3", features = ["serde", "mline-pilot", "toolsets"] }
 log = "0.4"
 rustc-hash = "2"
 serde = { version = "1", features = ["derive"] }
@@ -29,6 +29,8 @@ bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawin
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = "0.4"
+ifc-lite-core = "=30.0.0"
+ifc-lite-processing = "=30.0.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189", features = ["worker"] }

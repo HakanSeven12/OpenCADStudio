@@ -10,7 +10,8 @@
 //! 1. `points` holds the points, `tree` finds what is near a place.
 //! 2. `noise` finds statistical outliers and isolated points.
 //! 3. `csf` finds the ground with a cloth simulation filter, on the `parts`
-//!    of the cloud that can be ground, with the planes of `sums`.
+//!    of the cloud that can be ground, with the planes of `sums`; `raised`
+//!    leaves out the roofs, which stand on steep sides all round.
 //! 4. `surface` and `height_above_ground` turn the ground points into a
 //!    height surface and give every point a height above it.
 //! 5. `buildings` marks the points that lie on a plane; `grow` grows it.
@@ -27,6 +28,7 @@ pub mod height_above_ground;
 pub mod noise;
 pub mod params;
 mod parts;
+pub mod raised;
 pub mod pipeline;
 pub mod plane;
 pub mod points;
@@ -50,6 +52,8 @@ mod ground_tests;
 mod noise_tests;
 #[cfg(test)]
 mod plain_tests;
+#[cfg(test)]
+mod raised_tests;
 #[cfg(test)]
 mod random_terrain_tests;
 #[cfg(test)]

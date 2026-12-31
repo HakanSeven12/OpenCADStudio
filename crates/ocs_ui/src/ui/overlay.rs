@@ -1524,6 +1524,30 @@ impl canvas::Program<Message> for GridCanvas {
     }
 }
 
+/// Where the two alignment lines of a tracking lock cross, on screen; none
+/// for a single line. Each is given by two points on it.
+fn lines_crossing(lines: &[(Point, Point)]) -> Option<Point> {
+    let &[(a, a1), (b, b1)] = lines else {
+        return None;
+    };
+    let (u, v) = (a1 - a, b1 - b);
+    let cross = u.x * v.y - u.y * v.x;
+    if cross.abs() <= 1e-4 * u.x.hypot(u.y) * v.x.hypot(v.y) {
+        return None;
+    }
+    let t = ((b.x - a.x) * v.y - (b.y - a.y) * v.x) / cross;
+    Some(Point::new(a.x + u.x * t, a.y + u.y * t))
+}
+
+#[test]
+fn a_tracking_lock_is_marked_where_its_two_lines_cross() {
+    let level = (Point::new(10.0, 50.0), Point::new(20.0, 50.0));
+    let upright = (Point::new(70.0, 0.0), Point::new(70.0, -5.0));
+    assert_eq!(lines_crossing(&[level, upright]), Some(Point::new(70.0, 50.0)));
+    assert_eq!(lines_crossing(&[level]), None);
+    assert_eq!(lines_crossing(&[level, level]), None);
+}
+
 pub fn selection_overlay<'a>(
     selection: Arc<RefCell<SelectionState>>,
     snap: Option<(Point, SnapType)>,
@@ -3640,6 +3664,23 @@ impl canvas::Program<Message> for SelectionCanvas {
                     }
                 }
             }
+            // Two alignment lines hold the cursor where they cross: a thin X
+            // marks the point (#6412). On an object the Intersection snap has
+            // its own, heavier one there.
+            let snap_marked = matches!(
+                self.snap,
+                Some((_, SnapType::Intersection | SnapType::ApparentIntersection))
+            );
+            if let Some(at) = lines_crossing(&self.otrack_lines).filter(|_| !snap_marked) {
+                let r = self.crosshair.snap_size.clamp(1.0, 20.0);
+                let stroke = canvas::Stroke::default()
+                    .with_color(theme.palette().primary.base.color)
+                    .with_width(1.0);
+                for dy in [-r, r] {
+                    let ends = (Point::new(at.x - r, at.y - dy), Point::new(at.x + r, at.y + dy));
+                    frame.stroke(&canvas::Path::line(ends.0, ends.1), stroke);
+                }
+            }
             for marker in &self.cleanup_markers {
                 draw_cleanup_marker(frame, *marker);
             }
@@ -4065,6 +4106,7 @@ impl canvas::Program<Message> for SelectionCanvas {
             ));
         }
 
+        ocs_base::perf::note_overlay_drawn();
         layers
     }
 }

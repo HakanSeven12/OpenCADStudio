@@ -316,6 +316,7 @@ pub fn settings() -> PipelineSettings {
             margin: ClothMargin::new(1.0),
             max_slope: MaxGroundSlope::new(1.0),
             support_radius: ClothSupportRadius::new(0.7),
+            object_height: BuildingMinHeight::new(2.0),
             slope_fit: Some(SlopeFitSettings {
                 height: ClothHeightDifference::new(0.3),
                 passes: ClothFitPasses::new(3),

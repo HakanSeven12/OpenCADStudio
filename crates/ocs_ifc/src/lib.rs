@@ -1,6 +1,9 @@
+pub mod bodies;
 pub mod comparison;
 pub mod drawing_view;
 pub mod hatch;
+#[cfg(any(test, feature = "test-hooks"))]
+pub mod made_up;
 pub mod preview;
 pub mod semantics;
 #[cfg(test)]

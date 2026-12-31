@@ -1184,6 +1184,24 @@ impl OpenCADStudio {
             .or(self.windows.main_window)
     }
 
+    /// The windows `closing` go: a dialog opened from one of them stays, in
+    /// front of what that one was in front of.
+    fn hand_over_dialogs(&mut self, closing: &[OsWindow]) -> Task<Message> {
+        let mut left = Vec::new();
+        for gone in closing {
+            for window in &mut self.windows.os_windows {
+                if window.opener == Some(gone.id) {
+                    window.opener = gone.opener;
+                    left.push((window.id, gone.opener));
+                }
+            }
+        }
+        Task::batch(
+            left.into_iter()
+                .map(|(id, opener)| own_window(id, self.owner_of(opener))),
+        )
+    }
+
     /// Dialog window `window` is closing: the focus goes back to the window
     /// it was opened from. A dialog closed while the user works elsewhere
     /// takes nothing with it.
@@ -1277,8 +1295,9 @@ impl OpenCADStudio {
             .float(crate::ui::dock::FloatPanel::new(panel, x, y, w, h));
         self.dock_ui.dock.raise_float(panel);
         self.windows.os_windows.retain(|window| window.id != id);
+        let dialogs = self.hand_over_dialogs(&[window]);
         self.save_config();
-        Task::batch([iced::window::close(id), self.focus_main_window()])
+        Task::batch([iced::window::close(id), dialogs, self.focus_main_window()])
     }
 
     /// Give the main window the focus (a pallet came back into it).
@@ -1323,8 +1342,9 @@ impl OpenCADStudio {
         };
         let back = self.focus_opener(&window);
         self.windows.os_windows.retain(|window| window.id != id);
+        let dialogs = self.hand_over_dialogs(&[window]);
         self.save_config();
-        Task::batch([task, iced::window::close(id), back])
+        Task::batch([task, iced::window::close(id), dialogs, back])
     }
 
     /// Esc or Enter in a window of its own: its dialog answers it, as it
@@ -1412,17 +1432,13 @@ impl OpenCADStudio {
     }
 
     /// A window of its own went away (closed by us or by the system).
-    pub(crate) fn os_window_closed(&mut self, id: iced::window::Id) {
+    pub(crate) fn os_window_closed(&mut self, id: iced::window::Id) -> Task<Message> {
         unregister_document_window(id);
-        let closed_doc = self
-            .windows
-            .os_windows
-            .iter()
-            .find(|window| window.id == id)
-            .and_then(|window| match window.content {
-                Detached::Document(tab_id) => Some(tab_id),
-                _ => None,
-            });
+        let window = self.windows.os_windows.iter().find(|w| w.id == id).copied();
+        let closed_doc = window.and_then(|window| match window.content {
+            Detached::Document(tab_id) => Some(tab_id),
+            _ => None,
+        });
         self.windows.os_windows.retain(|window| window.id != id);
         if let Some(tab_id) = closed_doc {
             self.windows.detached_tabs.remove(&tab_id);
@@ -1432,6 +1448,7 @@ impl OpenCADStudio {
                 tool.window = None;
             }
         }
+        self.hand_over_dialogs(window.as_slice())
     }
 
     pub(crate) fn os_window_resized(&mut self, id: iced::window::Id, w: f32, h: f32) {
@@ -1605,7 +1622,6 @@ impl OpenCADStudio {
             .filter(|window| stale.contains(&window.id))
             .copied()
             .collect();
-        let mut left = Vec::new();
         for id in stale {
             unregister_document_window(id);
             self.windows.os_windows.retain(|window| window.id != id);
@@ -1616,19 +1632,7 @@ impl OpenCADStudio {
             }
             tasks.push(iced::window::close(id));
         }
-        // A dialog opened from one of them stays, in front of what that one
-        // was in front of.
-        for gone in &closing {
-            for window in &mut self.windows.os_windows {
-                if window.opener == Some(gone.id) {
-                    window.opener = gone.opener;
-                    left.push((window.id, gone.opener));
-                }
-            }
-        }
-        for (id, opener) in left {
-            tasks.push(own_window(id, self.owner_of(opener)));
-        }
+        tasks.push(self.hand_over_dialogs(&closing));
         // Once all have gone: an opener closing too gets no focus.
         for window in &closing {
             tasks.push(self.focus_opener(window));

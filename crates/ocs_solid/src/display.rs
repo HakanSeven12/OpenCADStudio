@@ -374,6 +374,7 @@ pub fn mesh(record: &r::Brep, display: &Display, size: f64) -> Result<RecordMesh
         missing_faces: refused.iter().map(|f| f.face as u32).collect(),
         ..RecordMesh::default()
     };
+    use cad_mesh::plan::DisplayPlan as _;
     let with_triangles = plan.faces_with_triangles(record.faces.len());
     for (index, has) in with_triangles.iter().enumerate() {
         if !has && !out.missing_faces.contains(&(index as u32)) {

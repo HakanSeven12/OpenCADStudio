@@ -52,26 +52,16 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn refresh_area_preview(&mut self, i: usize) {
-        // HATCHEDIT Remove boundaries: the hatch shows without the picked
-        // loops before Enter commits them (#5372).
-        let removal = self.tabs[i]
+        // HATCHEDIT: the hatch shows as the panel's settings and the loops
+        // picked so far leave it, before OK or Enter writes it (#5372).
+        let editing = self.tabs[i]
             .active_cmd
             .as_ref()
             .and_then(|command| command.hatch_panel())
-            .and_then(|panel| panel.hatch_removal())
-            .map(|(handle, points)| (handle, points.to_vec()));
-        if let Some((handle, points)) = removal {
-            if let Some(document::EntityType::Hatch(mut hatch)) =
-                self.tabs[i].scene.session.document.get_entity(handle).cloned()
-            {
-                crate::modules::draw::draw::hatchedit::remove_hatch_paths_near(&mut hatch, &points);
-                let models = self.tabs[i]
-                    .scene
-                    .edited_hatch_preview(handle, &document::EntityType::Hatch(hatch));
-                self.tabs[i].scene.set_command_preview_hidden(&[handle]);
-                self.tabs[i].scene.set_command_preview_hatches(models);
-                return;
-            }
+            .is_some_and(|panel| panel.hatch_panel_edit().is_some());
+        if editing {
+            self.refresh_hatch_panel_preview(i);
+            return;
         }
         let hatches = self.tabs[i]
             .active_cmd
@@ -1260,14 +1250,14 @@ impl OpenCADStudio {
                 _ => {}
             }
         }
-        // Enter (or Space) on HATCHEDIT with edits on its Hatch panel is the
-        // panel's OK: the edits go onto the hatch. With no edits, or while an
+        // Enter (or Space) on HATCHEDIT with edits on its Hatch panel, or
+        // loops picked to add or remove, is the panel's OK: the edits go onto the hatch. With no edits, or while an
         // option's own prompt is up, Enter goes to the command as usual.
         if matches!(input, StepInput::Enter) {
             let edit = self.tabs[self.active_tab].active_cmd.as_ref().and_then(|command| {
                 let panel = command.hatch_panel()?;
                 panel.hatch_settings()?;
-                panel.hatch_panel_edit().filter(|(_, before, after)| before != after)
+                panel.hatch_panel_edit().filter(|_| panel.hatch_edit_changes())
             });
             if let Some((handle, before, after)) = edit {
                 self.apply_hatch_panel_edit(handle, &before, &after);

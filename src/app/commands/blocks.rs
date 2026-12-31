@@ -590,7 +590,7 @@ impl OpenCADStudio {
                             // Reloaded keys leave the session-unloaded set
                             // (so the listing agrees) with fresh stat
                             // baselines on the next palette refresh.
-                            let mut image_keys: Vec<u64> = Vec::new();
+                            let mut file_rows = Vec::new();
                             let reload_keys: Vec<u64> = {
                                 let entries = crate::io::xref::collect_entries_with_prev(
                                     &self.tabs[i].scene.session.document,
@@ -598,11 +598,10 @@ impl OpenCADStudio {
                                     self.tabs[i].xref_unloaded.as_set(),
                                     &self.tabs[i].xref_stat_cache.0,
                                 );
-                                // Drawing references only (mirrors the palette
-                                // Reload): image/PDF rows keep their flags
-                                // untouched and nested rows report per-entry
-                                // instead of clearing state that resolve
-                                // cannot rebuild.
+                                // Images, underlays and point clouds reload
+                                // as rows of the palette do; nested rows
+                                // report per-entry instead of clearing state
+                                // that resolve cannot rebuild.
                                 let mut keys = Vec::new();
                                 for e in &entries {
                                     let hit = pattern.is_empty()
@@ -616,16 +615,8 @@ impl OpenCADStudio {
                                             "XREF: cannot reload nested reference '{}'. Reload it in its host drawing.",
                                             e.name
                                         ).as_ref());
-                                    } else if e.kind == crate::io::xref_model::RefKind::Image {
-                                        image_keys.push(e.key);
                                     } else if e.kind != crate::io::xref_model::RefKind::DwgXref {
-                                        self.command_line.push_error(
-                                            crate::tf!(
-                                                "{}: reload applies to drawing references only.",
-                                                e.name
-                                            )
-                                            .as_ref(),
-                                        );
+                                        file_rows.push((e.key, e.name.clone(), e.kind, false));
                                     } else {
                                         keys.push(e.key);
                                     }
@@ -637,9 +628,7 @@ impl OpenCADStudio {
                             // return before snapshot + resolve so no empty
                             // undo entry is pushed and no spurious
                             // no-match error follows the per-entry reports.
-                            if !image_keys.is_empty() {
-                                self.reload_image_refs(i, &image_keys);
-                            }
+                            self.reload_file_rows(i, &file_rows);
                             if reload_keys.is_empty() && !pattern.is_empty() && pattern != "*" {
                                 return Some(self.finish_dispatch(cmd));
                             }
@@ -2354,6 +2343,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.check_servers_again(i);
+    app.reload_file_refs(i);
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(task) = app.start_ifc_reload(None, Vec::new()) {
         return Some(Task::batch([task, app.finish_dispatch(command_text)]));
@@ -3674,10 +3664,6 @@ mod tests {
         app.tabs[i].current_path = Some(std::path::PathBuf::from("C:/Drawings/host.dwg"));
         app.tabs[i].xref_unloaded.add(h.value());
         let out = run_capture(&mut app, "XREF Reload img.png");
-        assert!(
-            !out.contains("reload applies to drawing references only"),
-            "got: {out:?}"
-        );
         assert!(
             !out.contains("no references match"),
             "spurious no-match, got: {out:?}"

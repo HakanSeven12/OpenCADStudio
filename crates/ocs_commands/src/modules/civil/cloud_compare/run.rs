@@ -1,7 +1,7 @@
 //! One comparison on a worker: the points of the cloud, the faces of the
-//! surface, the distances and what they come to.
+//! surface or the IFC objects, the distances and what they come to.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use document::classes::aec::civil::TinSurface;
@@ -12,17 +12,26 @@ use ocs_cloud_align::faces::Faces;
 use ocs_cloud_align::math::Vec3;
 use rayon::prelude::*;
 
-use super::settings::Wrong;
+use super::objects::{ready, Chosen, No, Pick, Ready, Source};
+use super::settings::{Kept, Wrong};
 use crate::modules::civil::cloud_align::run::{watched, Progress, Stage};
 use crate::modules::civil::cutfill::bands::{Bands, Side};
 use crate::modules::civil::cutfill_map::{bands, Request};
 use crate::scene::model::point_cloud::{self, CloudView};
 
+/// What the cloud is measured to.
+#[derive(Clone, Debug)]
+pub enum Design {
+    /// The surface by its handle and its name.
+    Surface { surface: (Handle, String), tin: Arc<TinSurface> },
+    /// Objects of attached IFC files.
+    Objects(Vec<Source>),
+}
+
 /// What is asked for.
 #[derive(Clone, Debug)]
 pub enum Task {
-    /// The surface by its handle and its name.
-    Distances { surface: (Handle, String), tin: Arc<TinSurface>, options: CompareOptions },
+    Distances { design: Design, options: CompareOptions },
     /// The normals alone, to see the cloud by them.
     Normals(NormalOptions),
 }
@@ -48,7 +57,8 @@ pub struct Extreme {
     pub at: [f64; 3],
 }
 
-/// The numbers of a comparison. Distances are metres, plus above the surface.
+/// The numbers of a comparison. Distances are metres, plus above the surface
+/// or outside the object.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Numbers {
     pub count: usize,
@@ -74,11 +84,74 @@ pub struct NormalsFound {
     pub thickness: f64,
 }
 
+/// The IFC objects a cloud was measured to.
+#[derive(Clone, Debug)]
+pub struct Objects {
+    /// The references with what was chosen of them, and their names.
+    pub picks: Vec<(Handle, Pick)>,
+    pub files: Vec<String>,
+    pub ready: Arc<Ready>,
+    /// For each point the place of its object among those of `ready`.
+    pub owners: Arc<Vec<u32>>,
+    /// One for each object; none where no point was measured to it.
+    pub numbers: Vec<Option<Numbers>>,
+}
+
+impl std::fmt::Debug for Ready {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ready").field("objects", &self.objects).finish_non_exhaustive()
+    }
+}
+
+impl Objects {
+    /// The objects with their numbers.
+    pub fn each(&self) -> impl Iterator<Item = (&Chosen, Option<&Numbers>)> {
+        self.ready.objects.iter().zip(self.numbers.iter().map(Option::as_ref))
+    }
+
+    /// The objects no point was measured to.
+    pub fn not_scanned(&self) -> usize {
+        self.each().filter(|(o, n)| n.is_none() && !o.empty).count()
+    }
+}
+
+/// What the cloud was measured to.
+#[derive(Clone, Debug)]
+pub enum Against {
+    /// Its handle and its name.
+    Surface(Handle, String),
+    Objects(Box<Objects>),
+}
+
+impl Against {
+    /// It, in a few words.
+    pub fn title(&self) -> String {
+        match self {
+            Against::Surface(_, name) => name.clone(),
+            Against::Objects(o) => {
+                let n = o.ready.objects.len();
+                format!("{n} IFC object{} of {}", if n == 1 { "" } else { "s" }, o.files.join(", "))
+            }
+        }
+    }
+
+    pub fn objects(&self) -> Option<&Objects> {
+        if let Against::Objects(o) = self { Some(o) } else { None }
+    }
+
+    /// What finds it again in the drawing.
+    pub fn kept(&self) -> Kept {
+        match self {
+            Against::Surface(handle, _) => Kept::Surface(*handle),
+            Against::Objects(o) => Kept::Objects(o.picks.clone()),
+        }
+    }
+}
+
 /// The answer to [`Task::Distances`].
 #[derive(Clone, Debug)]
 pub struct Distances {
-    /// Its handle and its name.
-    pub surface: (Handle, String),
+    pub design: Against,
     pub options: CompareOptions,
     pub values: Arc<Vec<Value>>,
     /// None when no point was measured.
@@ -123,6 +196,8 @@ pub enum Answer {
     NoneOfClass,
     /// The surface has no triangles.
     NoSurface,
+    /// There are no faces of IFC objects, and why.
+    NoFaces(No),
 }
 
 impl Outcome {
@@ -172,25 +247,60 @@ fn count(reasons: impl ParallelIterator<Item = Why>) -> [usize; Why::ALL.len()] 
 /// squares, the lowest and the highest with their places.
 type Sum = (usize, f64, f64, (f64, usize), (f64, usize));
 
+const NONE: Sum = (0, 0.0, 0.0, (f64::MAX, 0), (f64::MIN, 0));
+
+fn join(a: Sum, b: Sum) -> Sum {
+    let low = if b.3 .0 < a.3 .0 { b.3 } else { a.3 };
+    let high = if b.4 .0 > a.4 .0 { b.4 } else { a.4 };
+    (a.0 + b.0, a.1 + b.1, a.2 + b.2, low, high)
+}
+
 fn numbers(values: &[Value], at: impl Fn(usize) -> Option<[f64; 3]>) -> Option<Numbers> {
-    const NONE: Sum = (0, 0.0, 0.0, (f64::MAX, 0), (f64::MIN, 0));
-    let join = |a: Sum, b: Sum| {
-        let low = if b.3 .0 < a.3 .0 { b.3 } else { a.3 };
-        let high = if b.4 .0 > a.4 .0 { b.4 } else { a.4 };
-        (a.0 + b.0, a.1 + b.1, a.2 + b.2, low, high)
-    };
     let of = |(k, share): (usize, &[Value])| {
         let measured = share.iter().enumerate().filter_map(|(i, v)| v.get().ok().map(|d| (d, k * SHARE + i)));
         measured.fold(NONE, |sum, (d, i)| join(sum, (1, d, d * d, (d, i), (d, i))))
     };
     // shares in their order: the same numbers every time
     let shares: Vec<Sum> = values.par_chunks(SHARE).enumerate().map(of).collect();
-    let (count, sum, squares, low, high) = shares.into_iter().fold(NONE, join);
+    from_sum(shares.into_iter().fold(NONE, join), &at)
+}
+
+fn from_sum((count, sum, squares, low, high): Sum, at: &impl Fn(usize) -> Option<[f64; 3]>) -> Option<Numbers> {
     let extreme = |(distance, i): (f64, usize)| Some(Extreme { distance, at: at(i)? });
     let mean = sum / count.max(1) as f64;
     let spread = (squares / count.max(1) as f64 - mean * mean).max(0.0).sqrt();
     (count > 0).then_some(())?;
     Some(Numbers { count, mean, spread, highest: extreme(high)?, lowest: extreme(low)? })
+}
+
+impl Numbers {
+    /// The farthest point outside an object, and the farthest inside; none on a
+    /// side where the cloud nowhere is.
+    pub fn farthest(&self) -> [Option<Extreme>; 2] {
+        [Some(self.highest).filter(|e| e.distance > 0.0), Some(self.lowest).filter(|e| e.distance < 0.0)]
+    }
+}
+
+/// The numbers of each object: `owners` says which one a value is of.
+fn by_object(objects: usize, values: &[Value], owners: &[u32], at: impl Fn(usize) -> Option<[f64; 3]>) -> Vec<Option<Numbers>> {
+    let of = |(k, (share, owners)): (usize, (&[Value], &[u32]))| {
+        let mut sums: HashMap<u32, Sum> = HashMap::new();
+        for (i, (value, owner)) in share.iter().zip(owners).enumerate() {
+            if let Ok(d) = value.get() {
+                let one = (1, d, d * d, (d, k * SHARE + i), (d, k * SHARE + i));
+                sums.entry(*owner).and_modify(|sum| *sum = join(*sum, one)).or_insert(one);
+            }
+        }
+        sums
+    };
+    // shares in their order: the same numbers every time
+    let shares: Vec<HashMap<u32, Sum>> = values.par_chunks(SHARE).zip(owners.par_chunks(SHARE)).enumerate().map(of).collect();
+    let mut sums = vec![NONE; objects];
+    for (owner, sum) in shares.into_iter().flatten() {
+        let own = &mut sums[owner as usize];
+        *own = join(*own, sum);
+    }
+    sums.into_iter().map(|sum| from_sum(sum, &at)).collect()
 }
 
 fn normals_found(count_of: usize, point: &(impl Fn(usize) -> Option<Vec3> + Sync), places: &Places) -> NormalsFound {
@@ -255,18 +365,38 @@ pub fn run(job: &Job, progress: &Progress) -> Option<Answer> {
         progress.at(Stage::Fitting);
         let places = match &job.task {
             Task::Normals(options) => Some(normals(points, point, options, scanner, watch)?),
-            Task::Distances { surface, tin, options } => {
-                let tin = crate::entities::civil::engine_tin_of(tin);
-                let corner = |p: ocs_tin::Vector3| vec3(DVec3::new(p.x, p.y, p.z) * job.metres);
-                let triangles: Vec<[Vec3; 3]> = tin.drawn_triangles().into_iter().map(|t| t.map(corner)).collect();
-                if triangles.is_empty() {
-                    return Some(Answer::NoSurface);
-                }
-                let faces = Faces::upward(&triangles);
-                let found = compare(points, point, &faces, options, scanner, watch)?;
+            Task::Distances { design, options } => {
+                let found = match design {
+                    Design::Surface { surface, tin } => {
+                        let tin = crate::entities::civil::engine_tin_of(tin);
+                        let corner = |p: ocs_tin::Vector3| vec3(DVec3::new(p.x, p.y, p.z) * job.metres);
+                        let triangles: Vec<[Vec3; 3]> = tin.drawn_triangles().into_iter().map(|t| t.map(corner)).collect();
+                        if triangles.is_empty() {
+                            return Some(Answer::NoSurface);
+                        }
+                        let faces = Faces::upward(&triangles);
+                        (compare(points, point, &faces, options, scanner, watch)?, Against::Surface(surface.0, surface.1.clone()))
+                    }
+                    Design::Objects(sources) => {
+                        progress.at(Stage::Preparing);
+                        let ready = match ready(sources, job.metres, &progress.stop, &watch.part(0.0, 0.3)) {
+                            Ok(ready) => ready,
+                            Err(No::Stopped) => return None,
+                            Err(no) => return Some(Answer::NoFaces(no)),
+                        };
+                        progress.at(Stage::Fitting);
+                        let mut found = compare(points, point, &ready.faces, options, scanner, &watch.part(0.3, 1.0))?;
+                        let owners = found.owners.take().unwrap_or_default();
+                        let numbers = by_object(ready.objects.len(), &found.values, &owners, |i| shown.at(i));
+                        let of = |s: &Source| (s.insert, s.pick.clone());
+                        let objects = Objects { picks: sources.iter().map(of).collect(), files: sources.iter().map(|s| s.name.clone()).collect(), ready, owners: Arc::new(owners), numbers };
+                        (found, Against::Objects(Box::new(objects)))
+                    }
+                };
+                let (found, design) = found;
                 let left = count(found.values.par_iter().filter_map(|v| v.get().err()));
                 let numbers = numbers(&found.values, |i| shown.at(i));
-                out.distances = Some(Distances { surface: surface.clone(), options: *options, values: Arc::new(found.values), numbers, left });
+                out.distances = Some(Distances { design, options: *options, values: Arc::new(found.values), numbers, left });
                 found.places
             }
         };
@@ -299,6 +429,12 @@ pub struct Painted {
     pub bands: Bands,
     /// The points in each class.
     pub counts: Vec<usize>,
+    /// The points of each IFC object that are within the tolerance; none for a
+    /// surface.
+    pub within: Vec<usize>,
+    /// The distances are to IFC objects: outside them and inside, not above
+    /// and below.
+    pub objects: bool,
     /// The lowest and the highest distance, plus above the surface.
     pub range: (f64, f64),
 }
@@ -309,7 +445,7 @@ impl Painted {
         let range = distances.numbers.map_or((0.0, 0.0), |n| (n.lowest.distance, n.highest.distance));
         // The limits are read already: what is left is a step that is too small.
         let bands = bands(&request, (-range.1, -range.0), 1.0).map_err(|_| Wrong::SmallStep)?;
-        let mut painted = Painted { request, bands, counts: Vec::new(), range };
+        let mut painted = Painted { request, bands, counts: Vec::new(), within: Vec::new(), objects: distances.design.objects().is_some(), range };
         let classes = painted.bands.classes().len();
         let add = |mut a: Vec<usize>, b: Vec<usize>| {
             a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
@@ -324,10 +460,23 @@ impl Painted {
                 counts
             })
             .reduce(|| vec![0; classes], add);
+        if let Some(objects) = distances.design.objects() {
+            let within: Vec<bool> = painted.bands.classes().iter().map(|c| c.side == Side::Within).collect();
+            let of = |(values, owners): (&[Value], &[u32])| {
+                let mut counts: HashMap<u32, usize> = HashMap::new();
+                let fine = values.iter().zip(owners).filter(|(v, _)| v.get().is_ok_and(|d| within[painted.class(d)]));
+                fine.for_each(|(_, owner)| *counts.entry(*owner).or_default() += 1);
+                counts
+            };
+            let shares: Vec<HashMap<u32, usize>> = distances.values.par_chunks(SHARE).zip(objects.owners.par_chunks(SHARE)).map(of).collect();
+            painted.within = vec![0; objects.numbers.len()];
+            shares.into_iter().flatten().for_each(|(owner, n)| painted.within[owner as usize] += n);
+        }
         Ok(painted)
     }
 
-    /// The class of a distance above (plus) or below the surface.
+    /// The class of a distance above (plus) or below the surface, or outside
+    /// (plus) or inside an object.
     pub fn class(&self, distance: f64) -> usize {
         self.bands.class_of(-distance)
     }

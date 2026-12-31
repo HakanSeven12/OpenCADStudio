@@ -2364,6 +2364,57 @@ fn text_search_op_queries_text_and_attributes() {
     assert_eq!(res_all["count"], 2);
 }
 
+/// A list of handles that names nothing never means the whole drawing, and a
+/// dimension is found by what it shows (#6402).
+#[test]
+fn text_ops_stay_with_the_handles_and_the_scope_given() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let r = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"th_c1","document_id":{doc},"entities":[
+            {"type":"Text","position":[0,0,0],"value":"VALVE","layer":"0"},
+            {"type":"Text","position":[9,0,0],"value":"VALVE","layer":"0"}
+        ]}"#,
+    );
+    assert_eq!(r["ok"], true, "{}", r["error"]);
+    for (handles, code) in [("[]", "handles_required"), (r#"["zz"]"#, "invalid_handle")] {
+        for op in ["text_search", "text_audit", "text_replace"] {
+            let res = app.automation_op(&format!(
+                r#"{{"op":"{op}","find":"VALVE","replace":"PUMP","handles":{handles}}}"#
+            ));
+            assert_eq!(res["code"], code, "{op} {handles}: {res}");
+        }
+    }
+    let found = app.automation_op(r#"{"op":"text_search","find":"VALVE","scope":"model_space"}"#);
+    assert_eq!(found["count"], 2, "{found}");
+    assert_eq!(app.automation_op(r#"{"op":"text_search","find":"VALVE","scope":"blocks"}"#)["count"], 0);
+    let one = found["matches"][0]["handle"].as_str().unwrap();
+    let res = app.automation_op(&format!(
+        r#"{{"op":"text_replace","find":"VALVE","replace":"PUMP","handles":["{one}"]}}"#
+    ));
+    assert_eq!(res["entities_changed"], 1, "{res}");
+
+    // From another layout, model space is no block definition.
+    let i = app.active_tab;
+    app.tabs[i].scene.session.current_layout = "Layout1".to_string();
+    assert_eq!(app.automation_op(r#"{"op":"text_search","find":"VALVE","scope":"blocks"}"#)["count"], 0);
+    let away = app.automation_op(r#"{"op":"text_search","find":"VALVE","scope":"model_space"}"#);
+    assert_eq!((&away["count"], &away["matches"][0]["space"]), (&json!(1), &json!("layout")), "{away}");
+
+    let mut dim = document::entities::DimensionAligned::new(
+        document::types::Vector3::new(0.0, 0.0, 0.0),
+        document::types::Vector3::new(1234.0, 0.0, 0.0),
+    );
+    dim.definition_point = document::types::Vector3::new(1234.0, 50.0, 0.0);
+    dim.base.actual_measurement = 1234.0;
+    app.tabs[i].scene.add_entity(document::EntityType::Dimension(Box::new(
+        document::entities::Dimension::Aligned(dim),
+    )));
+    let shown = app.automation_op(r#"{"op":"text_search","find":"1234"}"#);
+    assert_eq!((&shown["count"], &shown["matches"][0]["raw_value"]), (&json!(1), &json!("")), "{shown}");
+}
+
 #[test]
 fn text_replace_op_batch_replaces_preserves_formatting_and_undoes() {
     let mut app = OpenCADStudio::new_for_test();

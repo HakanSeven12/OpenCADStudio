@@ -10,6 +10,7 @@
 //! them but its answer, four bytes.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use rayon::prelude::*;
 
@@ -144,6 +145,9 @@ pub struct Compared {
     /// One for each point.
     pub values: Vec<Value>,
     pub places: Option<Places>,
+    /// For faces of objects the object each point was measured to; for a
+    /// point without a distance it says nothing.
+    pub owners: Option<Vec<u32>>,
 }
 
 fn cell(p: Vec3, spacing: f64) -> [i32; 3] {
@@ -246,7 +250,12 @@ impl Measure<'_> {
         Some(Facing { direction: normal?, least_cos: angle.cos(), either_side: !self.scanner_known })
     }
 
-    fn within(&self, place: Place) -> Value {
+    /// The distance of a place, or why it is none, with its object.
+    fn within(&self, place: Place) -> (Value, u32) {
+        (self.value(place), place.object)
+    }
+
+    fn value(&self, place: Place) -> Value {
         if place.beside {
             Value::none(Why::Outside)
         } else if place.distance > self.options.most {
@@ -256,7 +265,7 @@ impl Measure<'_> {
         }
     }
 
-    fn square(&self, p: Vec3, normal: Option<Vec3>) -> Value {
+    fn square(&self, p: Vec3, normal: Option<Vec3>) -> (Value, u32) {
         let facing = self.facing(normal);
         // Beside the faces or too far away: the place found says which, so the
         // search goes on without a limit when nothing is near.
@@ -264,22 +273,22 @@ impl Measure<'_> {
             return self.within(place);
         }
         match self.faces.nearest(p, f64::INFINITY, None) {
-            Some(place) if !place.beside && place.distance <= self.options.most => Value::none(Why::LooksAway),
+            Some(place) if !place.beside && place.distance <= self.options.most => (Value::none(Why::LooksAway), place.object),
             Some(place) => self.within(place),
-            None => Value::none(Why::Outside),
+            None => (Value::none(Why::Outside), 0),
         }
     }
 
-    fn along(&self, p: Vec3, direction: Vec3, normal: Option<Vec3>) -> Value {
+    fn along(&self, p: Vec3, direction: Vec3, normal: Option<Vec3>) -> (Value, u32) {
         let facing = self.facing(normal);
         if let Some(place) = self.faces.along(p, direction, facing.as_ref()) {
             return self.within(place);
         }
         let any = facing.and_then(|_| self.faces.along(p, direction, None));
         match any {
-            Some(place) if place.distance <= self.options.most => Value::none(Why::LooksAway),
+            Some(place) if place.distance <= self.options.most => (Value::none(Why::LooksAway), place.object),
             Some(place) => self.within(place),
-            None => Value::none(Why::Outside),
+            None => (Value::none(Why::Outside), 0),
         }
     }
 }
@@ -344,26 +353,35 @@ pub fn compare(
     let point = |i: usize| point(i).filter(|p| p.is_finite());
     let measure = Measure { faces, options, scanner_known: scanner.is_some() };
     let hidden = Value::none(Why::NotShown);
+    // A surface has no objects: its points are spared the memory for them.
+    let kept: Option<Vec<AtomicU32>> = faces.has_objects().then(|| (0..count).map(|_| AtomicU32::new(0)).collect());
+    let keep = |i: usize, (value, object): (Value, u32)| {
+        if let Some(kept) = &kept {
+            kept[i].store(object, Ordering::Relaxed);
+        }
+        value
+    };
+    let owners = |kept: Option<Vec<AtomicU32>>| kept.map(|all| all.into_iter().map(AtomicU32::into_inner).collect());
     let wants_normals = options.way == Way::AlongNormal || options.facing.is_some();
     let normals = options.normals.filter(|_| wants_normals);
     let first = normals.and_then(|_| (0..count).find_map(&point));
     let (Some(n), Some(first)) = (normals, first) else {
         let values = in_blocks(count, hidden, watch, || (), |(), i| match point(i) {
             None => hidden,
-            Some(p) if options.way == Way::Height => measure.along(p, Vec3::new(0.0, 0.0, 1.0), None),
-            Some(p) => measure.square(p, None),
+            Some(p) if options.way == Way::Height => keep(i, measure.along(p, Vec3::new(0.0, 0.0, 1.0), None)),
+            Some(p) => keep(i, measure.square(p, None)),
         })?;
-        return Some(Compared { values, places: None });
+        return Some(Compared { values, places: None, owners: owners(kept) });
     };
 
     let Worked { tree, points, places } = worked(count, &point, &n, first, scanner, &watch.part(0.0, 0.75))?;
     let (means, cells, found) = (tree.points(), &places.cells, &places.normals);
 
     let values = if options.way == Way::AlongNormal {
-        let of_places = in_blocks(means.len(), hidden, &watch.part(0.75, 0.95), Vec::new, |near, k| {
+        let of_places = in_blocks(means.len(), (hidden, 0), &watch.part(0.75, 0.95), Vec::new, |near, k| {
             let normal = match found[k] {
                 Ok(flat) => flat.normal,
-                Err(why) => return Value::none(why),
+                Err(why) => return (Value::none(why), 0),
             };
             let at = means[k];
             tree.within_radius_into(at, n.mean_radius, near);
@@ -378,17 +396,17 @@ pub fn compare(
         })?;
         in_blocks(count, hidden, &watch.part(0.95, 1.0), || (), |(), i| match point(i) {
             None => hidden,
-            Some(p) => of_places[cells[&cell(p - first, n.spacing)] as usize],
+            Some(p) => keep(i, of_places[cells[&cell(p - first, n.spacing)] as usize]),
         })?
     } else {
         in_blocks(count, hidden, &watch.part(0.75, 1.0), || (), |(), i| {
             let Some(p) = point(i) else { return hidden };
             match (options.way, found[cells[&cell(p - first, n.spacing)] as usize]) {
                 (_, Err(why)) => Value::none(why),
-                (Way::Height, Ok(flat)) => measure.along(p, Vec3::new(0.0, 0.0, 1.0), Some(flat.normal)),
-                (_, Ok(flat)) => measure.square(p, Some(flat.normal)),
+                (Way::Height, Ok(flat)) => keep(i, measure.along(p, Vec3::new(0.0, 0.0, 1.0), Some(flat.normal))),
+                (_, Ok(flat)) => keep(i, measure.square(p, Some(flat.normal))),
             }
         })?
     };
-    Some(Compared { values, places: Some(places) })
+    Some(Compared { values, places: Some(places), owners: owners(kept) })
 }

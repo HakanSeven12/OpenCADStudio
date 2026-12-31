@@ -15,6 +15,7 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::modules::civil::pointcloud_class::pipeline::{self, PipelineResult};
+use crate::modules::civil::pointcloud_class::raised::Patch;
 use crate::modules::civil::pointcloud_class::settings::{Kind, Refused, Typed, SETTINGS};
 use crate::modules::civil::pointcloud_class::watch::Watch;
 use crate::modules::civil::pointcloud_class::{Class, Point};
@@ -25,6 +26,10 @@ pub(in crate::app) const NAME: &str = "POINTCLOUDCLASSIFY";
 
 /// The word the finished run sends back, with its number.
 const FINISHED: &str = "_FINISHED";
+
+/// How many raised patches the command line names, the largest first; the
+/// report has them all.
+const NAMED: usize = 10;
 
 /// What the command keeps for the session: the settings typed, the file the
 /// next report goes to, and the run going on.
@@ -246,6 +251,7 @@ impl OpenCADStudio {
             .map(|(class, n)| format!("{} {}", n, class_name(*class)))
             .collect();
         self.command_line.push_output(&crate::tf!("{}: point cloud \"{}\": {} in {} s.", NAME, job.cloud, counts.join(", "), format!("{:.1}", found.report.elapsed.as_secs_f64())));
+        self.pointcloud_classify_name_raised(&found.report.raised);
         self.command_line.push_info(&crate::t!("POINTCLOUDSTYLIZE › Classification colours it by class; SURFACEFROMPOINTCLOUD › Ground points only makes a surface of the ground."));
         if let Some(file) = self.dialogs.pointcloud_classify.report.clone() {
             let text = std::path::PathBuf::from(&file);
@@ -258,6 +264,31 @@ impl OpenCADStudio {
         // The cloud is drawn again with its new classes.
         if let Some(i) = self.tabs.iter().position(|tab| tab.id == job.tab) {
             self.tabs[i].scene.bump_entities(&[(job.handle, crate::scene::ChangeKind::Modified)]);
+        }
+    }
+
+    /// The patches on steep sides, those left out of the ground and those that
+    /// stayed: no point says whether it is a roof or ground with walls.
+    fn pointcloud_classify_name_raised(&mut self, raised: &[Patch]) {
+        for out in [true, false] {
+            let patches: Vec<&Patch> = raised.iter().filter(|patch| patch.out == out).collect();
+            if patches.is_empty() {
+                continue;
+            }
+            self.command_line.push_info(&if out {
+                crate::tf!("{}: {} raised patch(es) with steep sides all round were taken for buildings. Ground with walls and no way up looks the same: check them, SET=GROUND gives one back.", NAME, patches.len())
+            } else {
+                crate::tf!("{}: {} raised patch(es) with steep sides stayed ground, as they go on to the edge of the cloud. Check them, SET=BUILDING makes one a building.", NAME, patches.len())
+            });
+            let length = |v: f64| format!("{v:.1}");
+            for Patch { size, height, middle, .. } in patches.iter().take(NAMED) {
+                let line = crate::tf!("{} x {}, {} high, at {}, {}", length(size[0]), length(size[1]), length(*height), length(middle[0]), length(middle[1]));
+                self.command_line.push_info(&format!("  {line}"));
+            }
+            if patches.len() > NAMED {
+                let line = crate::tf!("and {} more: REPORT=<file.txt> lists them all.", patches.len() - NAMED);
+                self.command_line.push_info(&format!("  {line}"));
+            }
         }
     }
 

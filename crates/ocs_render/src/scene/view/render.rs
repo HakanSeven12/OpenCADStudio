@@ -737,9 +737,9 @@ impl Primitive {
         }
         let nav_prepare_started = iced::time::Instant::now();
         if !headless {
-            if let Some(gap_ms) = crate::perf::take_view_to_prepare_ms() {
+            if let Some((gap_ms, parts)) = crate::perf::take_view_to_prepare() {
                 if gap_ms >= 1.0 && crate::perf::has_pending_pointer_moves() {
-                    crate::perf_record!("[perf] view-to-prepare {:>7.1}ms", gap_ms);
+                    crate::perf_record!("[perf] view-to-prepare {gap_ms:>7.1}ms {parts}");
                 }
             }
         }
@@ -7048,7 +7048,9 @@ impl Scene {
         }
         let canvas = (bounds.width.max(1.0), bounds.height.max(1.0));
         let mut instances = self.active_viewports(canvas.0, canvas.1, model_render_mode);
+        let views_ms = nav_build_started.elapsed().as_secs_f64() * 1000.0;
         self.push_sheet_over(&mut instances, show_interaction, true);
+        let split_ms = nav_build_started.elapsed().as_secs_f64() * 1000.0;
         // Transparent clear — outside drawn geometry the resolve texture
         // stays at alpha=0, so the alpha-blended blit reveals the container
         // background (model bg, or the desk colour in a paper layout).
@@ -7074,6 +7076,15 @@ impl Scene {
                 data
             })
             .collect();
+        let built_ms = nav_build_started.elapsed().as_secs_f64() * 1000.0;
+        if built_ms >= 1.0 {
+            crate::perf_record!(
+                "[perf] views-build total={built_ms:.1}ms views={views_ms:.1} sheet-split={:.1} data={:.1} viewports={}",
+                split_ms - views_ms,
+                built_ms - split_ms,
+                viewports.len(),
+            );
+        }
         // Empty viewports → blit nothing; the container background (model bg
         // or the paper desk colour) stays visible.
         let perf_nav = perf_nav.map(|mut sample| {
@@ -9736,6 +9747,14 @@ impl Scene {
                             (active && held.motion.tighten_after_preview(window, view, held.wires.len()))
                                 .then_some("tighten")
                         });
+                        // An upload containing the complete ordered source
+                        // already covers a pan. Detect it before launching a
+                        // worker or picking the longer nonresident timeout.
+                        // A deep zoom must still shrink the working set.
+                        let miss = miss.filter(|&reason| {
+                            reason == "tighten"
+                                || !held.order.as_ref().is_some_and(|order| order.complete_for(all_wires))
+                        });
                         if active {
                             let now = iced::time::Instant::now();
                             let dragging = self.selection.borrow().input.middle_down;
@@ -10040,6 +10059,44 @@ fn a_window_reuses_unchanged_chunks_without_shifting_their_wire_order() {
 }
 
 #[test]
+fn completing_an_overview_keeps_chunk_order_and_only_clears_a_small_remainder() {
+    let count = 262_144;
+    let wires = [WireModel::default(), WireModel::default(), WireModel::default()];
+    let mut group = vec![0; count];
+    group.insert(OverlayOrder::WINDOW_CHUNK, 1);
+    let order = OverlayOrder { shared: vec![group], own: vec![2], ..Default::default() };
+    let mut visible = vec![0; count];
+    let mut ranges = vec![0..count];
+    let mut omitted = vec![1; 513];
+    order.complete_overview(&wires, &mut visible, &mut ranges, &mut omitted);
+    assert_eq!(omitted.len(), 513);
+    assert_eq!(visible.len(), count);
+    omitted = vec![1, 2];
+    order.complete_overview(&wires, &mut visible, &mut ranges, &mut omitted);
+    assert!(omitted.is_empty());
+    assert_eq!(visible.len(), count + 2);
+    assert_eq!(visible[ranges[1].start], 1);
+    assert_eq!(ranges.last().unwrap().end, count + 1);
+    assert_eq!(visible[count + 1], 2);
+}
+
+#[test]
+fn only_an_exact_complete_order_skips_a_new_visibility_job() {
+    let source = Arc::new(vec![WireModel::default()]);
+    let mut order = WindowOrder {
+        source: Arc::downgrade(&source),
+        slots: Arc::new(OverlayOrder { own: vec![0], ..Default::default() }),
+        omitted: None,
+    };
+    assert!(!order.complete_for(&source));
+    order.omitted = Some(vec![0]);
+    assert!(!order.complete_for(&source));
+    order.omitted = Some(Vec::new());
+    assert!(order.complete_for(&source));
+    assert!(!order.complete_for(&Arc::new(source.as_ref().clone())));
+}
+
+#[test]
 fn a_window_keeps_an_overview_only_while_every_omitted_wire_is_outside() {
     let mut view = plan_for_upload_test();
     let mut far = WireModel::default();
@@ -10284,6 +10341,11 @@ struct WindowOrder {
 }
 
 impl WindowOrder {
+    fn complete_for(&self, wires: &Arc<Vec<WireModel>>) -> bool {
+        self.source.as_ptr() == Arc::as_ptr(wires)
+            && self.omitted.as_ref().is_some_and(Vec::is_empty)
+    }
+
     fn covers(&self, wires: &Arc<Vec<WireModel>>, view: OverlayWindow) -> bool {
         if self.source.as_ptr() != Arc::as_ptr(wires) {
             return false;
@@ -10367,6 +10429,45 @@ impl OverlayOrder {
                 * std::mem::size_of::<usize>()
     }
 
+    /// Repacking an almost complete model for the few remaining wires
+    /// can block the next wheel event. Keep a bounded remainder in the
+    /// original group order, including the same chunk boundaries. Charge
+    /// each block placement for its children, even for shared definitions.
+    fn complete_overview(
+        &self,
+        wires: &[WireModel],
+        slots: &mut Vec<usize>,
+        ranges: &mut Vec<std::ops::Range<usize>>,
+        omitted: &mut Vec<usize>,
+    ) {
+        fn fits(wire: &WireModel, budget: &mut usize, depth: usize) -> bool {
+            let Some(left) = budget.checked_sub(wire.estimated_resident_bytes()) else {
+                return false;
+            };
+            *budget = left;
+            wire.stub().is_none_or(|stub| {
+                depth > 0 && stub.prototype.iter().all(|w| fits(w, budget, depth - 1))
+            })
+        }
+        let mut budget = 4 << 20;
+        if slots.len() < 262_144
+            || omitted.is_empty()
+            || omitted.len() > 512
+            || !omitted.iter().all(|&i| fits(&wires[i], &mut budget, 8))
+        {
+            return;
+        }
+        slots.clear();
+        ranges.clear();
+        for members in self.shared.iter().flat_map(|group| group.chunks(Self::WINDOW_CHUNK)) {
+            let start = slots.len();
+            slots.extend_from_slice(members);
+            ranges.push(start..slots.len());
+        }
+        slots.extend_from_slice(&self.own);
+        omitted.clear();
+    }
+
     fn visible(&self, wires: &[WireModel], window: Option<OverlayWindow>) -> (Vec<WireModel>, Vec<OverlayPart>) {
         self.collect_visible(wires, window, &mut None, false)
     }
@@ -10431,6 +10532,9 @@ impl OverlayOrder {
         }
         append(&self.own);
         if compact {
+            if let Some(missing) = omitted.as_mut().filter(|_| tile) {
+                self.complete_overview(wires, &mut slots, &mut ranges, missing);
+            }
             ordered = slots.into_iter().map(|i| wires[i].clone()).collect();
         }
         let parts = ranges.into_iter().map(|range| {

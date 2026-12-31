@@ -1231,6 +1231,55 @@ mod cui_key_tests {
         let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
     }
 
+    /// Keys missing from the settings and taken out in the user's file, as
+    /// some builds left them, are back and run after Restore Defaults, also
+    /// after a restart (#6372, #6360).
+    #[test]
+    fn restore_defaults_brings_every_key_back() {
+        use crate::ui::window::cui_editor::Msg;
+        use crate::ui::window::shortcuts::ShortcutMsg;
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+        let all = format!("{}+A", super::ACCEL);
+        for taken_out in [false, true] {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            let _ = app.run_command_line("LINE 0,0 10,0 ");
+            app.cui_changed();
+            let mut picked = |app: &mut OpenCADStudio| {
+                let i = app.active_tab;
+                app.tabs[i].scene.session.deselect_all();
+                let _ = app.update(crate::app::Message::Shortcut(ShortcutMsg::Pressed(all.clone())));
+                app.tabs[i].scene.session.selection_set.selected.len()
+            };
+            assert_eq!(picked(&mut app), 1);
+            let out: std::collections::BTreeMap<String, String> = app
+                .shortcut_editor
+                .shortcut_bindings
+                .keys()
+                .map(|key| (key.clone(), String::new()))
+                .collect();
+            if taken_out {
+                app.take_in_keys(&out);
+            } else {
+                app.shortcut_editor.shortcut_bindings.clear();
+            }
+            assert_eq!(picked(&mut app), 0);
+            app.open_cui_keys_page();
+            let _ = app.update(crate::app::Message::Shortcut(ShortcutMsg::EditorResetConfirm));
+            let _ = app.update_cui_editor(Msg::Ok);
+            assert_eq!(picked(&mut app), 1, "taken out: {taken_out}");
+            app.apply_config(app.current_config());
+            app.migrate_shortcut_keys();
+            app.cui_changed();
+            assert_eq!(picked(&mut app), 1, "restarted, taken out: {taken_out}");
+            for key in super::default_bindings().keys() {
+                assert!(app.shortcut_editor.shortcut_bindings.contains_key(key), "{key}");
+            }
+        }
+        let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+    }
+
     /// The settings of this version opened in an earlier one, which does not
     /// read the customization file, and then here again: no key is lost, and
     /// one the user took out stays out. So with settings saved before this

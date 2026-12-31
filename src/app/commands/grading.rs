@@ -3576,7 +3576,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.push_undo_snapshot(i, "GRADINGELEVEDITOR");
         let doc = &mut self.tabs[i].scene.session.document;
-        let result = c3d::set_feature_line_vertices(doc, feature, vertices).map_err(|e| e.to_string()).and_then(|()| grading::footprint_changed(doc, feature));
+        let result = grading::set_line_vertices(doc, feature, vertices);
         match result {
             Ok(()) => {
                 self.tabs[i].dirty = true;
@@ -3584,13 +3584,16 @@ impl OpenCADStudio {
                 self.grading_modified();
             }
             Err(e) => {
+                // Refused: the drawing is as it was, whatever step failed,
+                // and the editor says why in its own words (the writer's
+                // reason is not shown).
                 self.discard_last_undo_entry(i);
-                self.command_line.push_error(&e);
-                // A graded site's line is refused before anything changes;
-                // the editor says why its rows stay as they were.
-                if e.contains("the site is graded") {
-                    self.elevation_notice("This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.");
-                }
+                let text = match e.contains("the site is graded") {
+                    true => "This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.",
+                    false => "This feature line's site keeps gradings that cannot be written again yet. The change was not made.",
+                };
+                self.command_line.push_error(&crate::t!(text));
+                self.elevation_notice(text);
             }
         }
     }

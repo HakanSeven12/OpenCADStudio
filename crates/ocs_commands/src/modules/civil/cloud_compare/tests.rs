@@ -11,10 +11,10 @@ use glam::DVec3;
 use ocs_cloud_align::compare::{Way, Why};
 
 use super::legend::share;
-use super::line::{read, write as write_line};
+use super::line::{read, write as write_line, With};
 use super::report::{write, Header};
-use super::run::{run, Answer, Job, Outcome, Painted, Task};
-use super::settings::{Field, Typed, Wrong};
+use super::run::{run, Answer, Design, Job, Outcome, Painted, Task};
+use super::settings::{Field, Kept, Typed, Wrong};
 use super::APP;
 use crate::modules::civil::cloud_align::run::Progress;
 use crate::modules::civil::cloud_align::test_scans::file;
@@ -59,7 +59,7 @@ fn typed() -> Typed {
 }
 
 fn answer(view: CloudView, typed: &Typed) -> Option<Answer> {
-    let task = Task::Distances { surface: (SURFACE, "Batter".into()), tin: batter(), options: typed.measuring().expect("settings") };
+    let task = Task::Distances { design: Design::Surface { surface: (SURFACE, "Batter".into()), tin: batter() }, options: typed.measuring().expect("settings") };
     run(&Job { view, scanner: None, task, only: typed.classes.clone(), metres: 1.0 }, &Progress::default())
 }
 
@@ -164,7 +164,7 @@ fn the_other_ways_and_the_normals_alone() {
 #[test]
 fn a_run_is_stopped_and_a_cloud_without_its_file_is_said() {
     let options = typed().measuring().expect("settings");
-    let task = Task::Distances { surface: (SURFACE, "Batter".into()), tin: batter(), options };
+    let task = Task::Distances { design: Design::Surface { surface: (SURFACE, "Batter".into()), tin: batter() }, options };
     let job = Job { view: view("compare-stop", |_| 0.0), scanner: None, task, only: None, metres: 1.0 };
     let progress = Progress::default();
     progress.stop.store(true, Ordering::Relaxed);
@@ -212,15 +212,15 @@ fn the_settings_are_kept_on_the_cloud() {
     let mut t = typed();
     (t.way, t.facing, t.scheme, t.swap) = (Way::AlongNormal, true, Scheme::BlueYellow, true);
     t.show_in(false);
-    t.write(SURFACE, &mut doc, cloud);
-    assert_eq!(Typed::read(&doc, cloud), Some((t, SURFACE)));
+    t.write(&Kept::Surface(SURFACE), &mut doc, cloud);
+    assert_eq!(Typed::read(&doc, cloud), Some((t, Kept::Surface(SURFACE))));
 }
 
 /// The strings a cloud keeps of `t`, and what is read back from them.
-fn kept(t: &Typed) -> (Vec<String>, Option<(Typed, document::Handle)>) {
+fn kept(t: &Typed) -> (Vec<String>, Option<(Typed, Kept)>) {
     let mut doc = document::Document::new();
     let cloud = doc.add_entity(document::EntityType::Point(Default::default())).expect("added");
-    t.write(SURFACE, &mut doc, cloud);
+    t.write(&Kept::Surface(SURFACE), &mut doc, cloud);
     let record = doc.get_entity(cloud).and_then(|e| e.common().extended_data.get_record(APP)).expect("the data");
     let strings = record.values.iter().filter_map(|v| if let XDataValue::String(s) = v { Some(s.clone()) } else { None }).collect();
     (strings, Typed::read(&doc, cloud))
@@ -239,7 +239,7 @@ fn settings_longer_than_a_string_are_kept_whole() {
     t.name(70, &"\\".repeat(40));
     t.classes = Some((0..=200).collect());
     let (strings, read) = kept(&t);
-    assert_eq!(read, Some((t, SURFACE)));
+    assert_eq!(read, Some((t, Kept::Surface(SURFACE))));
     for s in strings {
         let bytes: usize = s.chars().map(|c| if c.is_ascii() && c != '\\' { 1 } else { 7 }).sum();
         assert!(bytes <= 255, "{bytes}: {s}");
@@ -256,7 +256,7 @@ fn settings_of_one_string_each_are_read_as_before() {
     let values = handles.into_iter().chain(lines.map(|l| XDataValue::String(l.into()))).collect();
     crate::entities::dispatch::set_entity_xdata(&mut doc, cloud, APP, Some(values));
     let (t, surface) = Typed::read(&doc, cloud).expect("the settings");
-    assert_eq!((t.way, t.get(Field::Most), t.get(Field::LimitsAbove), surface), (Way::Height, "2", "20, 50", SURFACE));
+    assert_eq!((t.way, t.get(Field::Most), t.get(Field::LimitsAbove), surface), (Way::Height, "2", "20, 50", Kept::Surface(SURFACE)));
     assert_eq!((t.classes, t.names[&70].as_str()), (Some([2, 70].into()), "a = b"));
 }
 
@@ -382,8 +382,8 @@ fn classes_are_ticked_and_named() {
         t.classes = classes;
         let mut doc = document::Document::new();
         let handle = doc.add_entity(document::EntityType::Point(Default::default())).expect("an entity");
-        t.write(SURFACE, &mut doc, handle);
-        assert_eq!(Typed::read(&doc, handle), Some((t.clone(), SURFACE)));
+        t.write(&Kept::Surface(SURFACE), &mut doc, handle);
+        assert_eq!(Typed::read(&doc, handle), Some((t.clone(), Kept::Surface(SURFACE))));
     }
 }
 
@@ -444,7 +444,7 @@ fn the_line_of_the_window_asks_for_the_same() {
                 t.set(field, value.into());
             }
             t.show_in(millimetres);
-            let text = write_line(SURFACE, Some("Deck top"), &t, metres);
+            let text = write_line(SURFACE, &With::Surface("Deck top"), &t, metres);
             let line = read(&text, metres).unwrap_or_else(|why| panic!("{why}: {text}"));
             assert_eq!((line.cloud.as_deref(), line.surface.as_deref()), (Some("2F"), Some("Deck top")));
             assert!(!line.keep && line.report.is_none() && !line.normals_only);
@@ -467,7 +467,7 @@ fn the_line_of_the_window_asks_for_the_same() {
     let mut t = Typed::default();
     t.classes = Some([].into());
     t.set(Field::Radius, "0.2".into());
-    let line = read(&write_line(SURFACE, None, &t, 1.0), 1.0).expect("a line");
+    let line = read(&write_line(SURFACE, &With::Nothing, &t, 1.0), 1.0).expect("a line");
     assert!(line.normals_only && line.typed.classes == t.classes && line.typed.normals() == t.normals());
 }
 

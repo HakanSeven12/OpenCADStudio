@@ -81,6 +81,15 @@ impl SourceRegistry {
         }
     }
 
+    /// Drops the sources derived from the file `path` (its layer overrides).
+    fn remove_derived(&mut self, path: &str) {
+        let derived: Vec<String> =
+            self.map.keys().filter(|key| *key != path && made_from(key, path)).cloned().collect();
+        for key in derived {
+            self.remove(&key);
+        }
+    }
+
     pub(crate) fn contains(&self, path: &str) -> bool {
         self.map.contains_key(path)
     }
@@ -136,28 +145,40 @@ pub fn insert_source(path: &str, bytes: Arc<Vec<u8>>) {
 /// while native builds also benefit by avoiding a second disk read.
 pub fn register_source(path: &str, bytes: Arc<Vec<u8>>) {
     insert_source(path, bytes);
+    pdf_registry()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove_derived(path);
     forget_pages(path);
 }
 
 /// Forgets the bytes registered for `path` and the pages made from them: the
 /// file itself is read next.
 pub fn forget_source(path: &str) {
-    pdf_registry()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .remove(path);
+    {
+        let mut registry = pdf_registry()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        registry.remove(path);
+        registry.remove_derived(path);
+    }
     forget_pages(path);
+}
+
+/// Whether the source `key` is `path` or was derived from it.
+pub fn made_from(key: &str, path: &str) -> bool {
+    key == path || super::pdf_password::file_key(key) == path
 }
 
 fn forget_pages(path: &str) {
     page_cache()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
-        .retain(|(cached_path, _, _, _)| cached_path != path);
+        .retain(|(cached_path, _, _, _)| !made_from(cached_path, path));
     adjusted_cache()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
-        .retain(|key| key.0 != path);
+        .retain(|key| !made_from(&key.0, path));
 }
 
 /// Size of a 1-based page in inches (its rendered width and height at 72

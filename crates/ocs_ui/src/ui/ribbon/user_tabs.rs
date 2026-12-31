@@ -68,6 +68,22 @@ pub fn list_title(id: &str, title: &str) -> String {
 }
 
 impl Ribbon {
+    /// The tabs that come with OCS the user deleted: every one `tabs` (those
+    /// in effect) lacks. The next [`Self::set_user_ribbon`] leaves them out.
+    pub fn set_deleted_tabs(&mut self, tabs: &[RibbonTabDef]) {
+        self.deleted_tabs = crate::ui::cui::main_cui()
+            .ribbon_tabs
+            .iter()
+            .map(|tab| tab.alias.clone())
+            .filter(|alias| !tabs.iter().any(|t| t.alias.eq_ignore_ascii_case(alias)))
+            .collect();
+    }
+
+    /// The modules of those tabs: a workspace's list still knows of them.
+    pub fn deleted_modules(&self) -> impl Iterator<Item = String> + '_ {
+        self.deleted_tabs.iter().filter_map(|t| shipped_module(t))
+    }
+
     /// Put the user's tabs and panels on the ribbon: the tabs `shown` lets
     /// through that hold at least one of `panels`, after the shipped tabs.
     /// The tab on show stays when it still exists.
@@ -228,7 +244,8 @@ impl Ribbon {
             let known = tabs
                 .iter()
                 .any(|t| t.alias.eq_ignore_ascii_case(&tab.alias));
-            if !known && shipped_module(&tab.alias).is_some() {
+            let deleted = self.deleted_tabs.contains(&tab.alias);
+            if !known && !deleted && shipped_module(&tab.alias).is_some() {
                 tabs.push(tab.clone());
             }
         }

@@ -14,7 +14,7 @@ use document::Handle;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, HatchEditOperation};
-use crate::command::result::DocumentEdit;
+use crate::command::result::{DocumentEdit, HostRequest};
 
 enum HatcheditStep {
     PickHatch,
@@ -52,13 +52,16 @@ pub struct HatcheditCommand {
         crate::command::WorkingPlane,
         rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
     )>,
+    /// The loops found at the internal points picked.
     association_paths: Vec<document::entities::BoundaryPath>,
-    association_missed: bool,
+    /// The loops of the boundary objects selected; a selection holds all
+    /// objects picked so far, so each one replaces these.
+    selected_paths: Vec<document::entities::BoundaryPath>,
     /// remove boundaries: the picks, in WCS; each takes away the hatch's
     /// loop nearest it (#5071).
     remove_points: Vec<[f64; 3]>,
     /// The picked loops join the hatch's own instead of replacing them
-    /// (Add boundaries, #5376).
+    /// (Add boundaries, #5376). The panel stays open meanwhile (#6410).
     adding: bool,
     /// The Hatch panel's settings as it opened on the hatch, and as edited.
     panel: Option<(
@@ -99,7 +102,7 @@ impl HatcheditCommand {
             boundary_region: false,
             association_sources: None,
             association_paths: Vec::new(),
-            association_missed: false,
+            selected_paths: Vec::new(),
             remove_points: Vec::new(),
             adding: false,
             panel: None,
@@ -142,7 +145,7 @@ impl HatcheditCommand {
             boundary_region: false,
             association_sources: None,
             association_paths: Vec::new(),
-            association_missed: false,
+            selected_paths: Vec::new(),
             remove_points: Vec::new(),
             adding: false,
             panel: None,
@@ -181,37 +184,37 @@ impl HatcheditCommand {
         command.association_sources = Some((plane, sources));
         command
     }
-    /// Ask for boundary objects before internal points.
-    pub fn selecting_objects(mut self) -> Self {
-        self.input = Some("associate-select");
-        self
-    }
-    /// The picked loops are added to the hatch (Add boundaries).
-    pub fn adding(mut self) -> Self {
-        self.adding = true;
-        self
+
+    /// Whether the prompt asks for boundaries, by points or by objects.
+    fn picks_boundaries(&self) -> bool {
+        matches!(self.input, Some("associate-point" | "associate-select"))
     }
 
-    fn add_association_rings(
-        &mut self,
+    /// The loops picked so far, by points and by objects.
+    fn picked_paths(&self) -> Vec<document::entities::BoundaryPath> {
+        let mut paths = self.association_paths.clone();
+        for path in &self.selected_paths {
+            if !paths.contains(path) {
+                paths.push(path.clone());
+            }
+        }
+        paths
+    }
+
+    /// The loops of `rings` with the objects that bound them; empty when one
+    /// of them has none.
+    fn association_rings(
         rings: Vec<Vec<[f64; 2]>>,
         sources: &rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
-    ) {
+    ) -> Vec<document::entities::BoundaryPath> {
         let exterior = ocs_geom::geom2d::ring_nesting_depths(&rings)
             .into_iter()
             .map(|depth| depth == 0)
             .collect::<Vec<_>>();
         let paths = crate::scene::exact_hatch_paths(&rings, &exterior, sources, 1e-6);
-        self.association_missed = paths.is_empty()
-            || paths.len() != rings.len()
-            || paths.iter().any(|path| path.boundary_handles.is_empty());
-        if !self.association_missed {
-            for path in paths {
-                if !self.association_paths.contains(&path) {
-                    self.association_paths.push(path);
-                }
-            }
-        }
+        let whole = paths.len() == rings.len()
+            && paths.iter().all(|path| !path.boundary_handles.is_empty());
+        if whole { paths } else { Vec::new() }
     }
     pub fn with_appearance(
         mut self,
@@ -357,7 +360,6 @@ impl CadCommand for HatcheditCommand {
                 "boundary-type"=>"Enter type of boundary object [Region/Polyline] <Polyline>:",
                 "boundary-associate"=>"Reassociate hatch with new boundary? [Yes/No] <No>:",
                 "associate-select"=>"Select boundary objects:",
-                "associate-point" if self.association_missed=>"No closed boundary found. Specify internal point or [Select objects]:",
                 "associate-point"=>"Specify internal point or [Select objects]:",
                 "add-type"=>"Enter type of boundary [Select objects/Internal point] <Internal point>:",
                 "remove-point"=>"Pick a boundary to remove <Enter to finish>:",
@@ -408,6 +410,9 @@ impl CadCommand for HatcheditCommand {
     fn options(&self) -> Vec<crate::command::CmdOption> {
         if self.input == Some("associate-point") {
             return vec![crate::command::CmdOption::new("Select objects", "S")];
+        }
+        if self.input == Some("associate-select") {
+            return vec![crate::command::CmdOption::new("Internal point", "I")];
         }
         if self.input == Some("add-type") {
             return vec![
@@ -576,6 +581,12 @@ impl CadCommand for HatcheditCommand {
                 "associate-point" => {
                     if matches!(keyword.as_str(), "S" | "SELECT" | "SELECT OBJECTS") {
                         self.input = Some("associate-select");
+                    }
+                    return Some(CmdResult::NeedPoint);
+                }
+                "associate-select" => {
+                    if matches!(keyword.as_str(), "I" | "INTERNAL" | "INTERNAL POINT") {
+                        self.input = Some("associate-point");
                     }
                     return Some(CmdResult::NeedPoint);
                 }
@@ -884,14 +895,19 @@ impl CadCommand for HatcheditCommand {
         if self.input == Some("associate-point") {
             if let Some((plane, sources)) = &self.association_sources {
                 let point = plane.to_local(pt);
-                let sources = sources.clone();
-                if let Some(rings) = crate::scene::model::presspull_model::selected_rings(
-                    &sources,
+                let paths = crate::scene::model::presspull_model::selected_rings(
+                    sources,
                     [point.x, point.y],
-                ) {
-                    self.add_association_rings(rings, &sources);
-                } else {
-                    self.association_missed = true;
+                )
+                .map(|rings| Self::association_rings(rings, sources))
+                .unwrap_or_default();
+                if paths.is_empty() {
+                    return CmdResult::Request(HostRequest::HatchBoundaryMissed(String::new()));
+                }
+                for path in paths {
+                    if !self.association_paths.contains(&path) {
+                        self.association_paths.push(path);
+                    }
                 }
             }
         }
@@ -957,27 +973,18 @@ impl CadCommand for HatcheditCommand {
                     region: self.boundary_region,
                 })
                 .unwrap_or(CmdResult::Cancel),
-            Some("associate-select") => {
-                self.input = Some("associate-point");
-                CmdResult::NeedPoint
-            }
             Some("add-type") => self
                 .apply_result(HatchEditOperation::PickBoundary { select: false })
                 .unwrap_or(CmdResult::Cancel),
-            Some("remove-point") if !self.remove_points.is_empty() => self
-                .apply_result(HatchEditOperation::RemovePathsAt(self.remove_points.clone()))
-                .unwrap_or(CmdResult::Cancel),
-            Some("associate-point") => {
-                if self.association_paths.is_empty() {
+            // Added and removed loops go onto the hatch with the panel's edit,
+            // before Enter gets here (`HatchPanel::hatch_edit_changes`).
+            Some("associate-point" | "associate-select") if !self.adding => {
+                let paths = self.picked_paths();
+                if paths.is_empty() {
                     CmdResult::Cancel
                 } else {
-                    let paths = self.association_paths.clone();
-                    self.apply_result(if self.adding {
-                        HatchEditOperation::AddPaths(paths)
-                    } else {
-                        HatchEditOperation::AssociatePaths(paths)
-                    })
-                    .unwrap_or(CmdResult::Cancel)
+                    self.apply_result(HatchEditOperation::AssociatePaths(paths))
+                        .unwrap_or(CmdResult::Cancel)
                 }
             }
             _ => CmdResult::Cancel,
@@ -1019,8 +1026,22 @@ impl CadCommand for HatcheditCommand {
         Some(self)
     }
 
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
     fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
         Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for HatcheditCommand {
+    fn selection_forces_add(&self) -> bool {
+        self.is_selection_gathering()
     }
 }
 
@@ -1042,21 +1063,22 @@ impl crate::command::SelectionGathering for HatcheditCommand {
                 .map(|(handle, source)| (*handle, source.clone()))
                 .collect();
             let rings = crate::scene::boundary_faces(&sources, 1e-6);
-            self.add_association_rings(rings, &sources);
+            self.selected_paths = Self::association_rings(rings, &sources);
+            if self.selected_paths.is_empty() && !handles.is_empty() {
+                return CmdResult::Request(HostRequest::HatchBoundaryMissed(String::new()));
+            }
         }
-        self.input = Some("associate-point");
         CmdResult::NeedPoint
     }
 }
 
 impl crate::command::PreviewExtras for HatcheditCommand {
-    /// The panel's edit, or the hatch without the loops picked for removal,
-    /// draws in place of the hatch, so the original hides.
+    /// The hatch as the edit leaves it draws in place of the hatch, so the
+    /// original hides.
     fn preview_hidden_handles(&self) -> &[Handle] {
-        let removing = self.input == Some("remove-point") && !self.remove_points.is_empty();
-        match (&self.step, &self.panel) {
-            (HatcheditStep::EditOptions { handle, .. }, _) if removing => std::slice::from_ref(handle),
-            (HatcheditStep::EditOptions { handle, .. }, Some((before, after))) if before != after => {
+        use crate::command::HatchPanel;
+        match &self.step {
+            HatcheditStep::EditOptions { handle, .. } if self.hatch_edit_changes() => {
                 std::slice::from_ref(handle)
             }
             _ => &[],
@@ -1075,25 +1097,58 @@ impl crate::command::EntityPickOptions for HatcheditCommand {
 }
 
 impl crate::command::HatchPanel for HatcheditCommand {
-    /// The Hatch panel shows on the picked hatch while no option is being
-    /// answered at the prompt.
+    /// The Hatch panel shows on the picked hatch while its boundaries are
+    /// picked (#6410), and else while no option is being answered at the
+    /// prompt.
     fn hatch_settings(&self) -> Option<crate::modules::draw::draw::hatch::HatchSettings> {
-        if !matches!(self.step, HatcheditStep::EditOptions { .. }) || self.input.is_some() {
+        let shown = match self.input {
+            None | Some("remove-point") => true,
+            Some(_) => self.picks_hatch_boundaries(),
+        };
+        if !shown || !matches!(self.step, HatcheditStep::EditOptions { .. }) {
             return None;
         }
-        self.panel.as_ref().map(|(_, now)| now.clone())
+        let mut settings = self.panel.as_ref()?.1.clone();
+        if self.picks_hatch_boundaries() {
+            settings.method = u8::from(self.input == Some("associate-select"));
+        }
+        Some(settings)
     }
     fn set_hatch_settings(&mut self, settings: crate::modules::draw::draw::hatch::HatchSettings) {
-        if let Some((_, now)) = self.panel.as_mut() {
-            *now = settings;
+        if let Some((before, now)) = self.panel.as_mut() {
+            // How boundaries are picked is no change of the hatch.
+            let method = before.method;
+            *now = crate::modules::draw::draw::hatch::HatchSettings { method, ..settings };
         }
     }
-    fn hatch_removal(&self) -> Option<(Handle, &[[f64; 3]])> {
-        let HatcheditStep::EditOptions { handle, .. } = &self.step else {
-            return None;
-        };
-        (self.input == Some("remove-point") && !self.remove_points.is_empty())
-            .then_some((*handle, self.remove_points.as_slice()))
+    fn picks_hatch_boundaries(&self) -> bool {
+        self.adding && self.picks_boundaries()
+    }
+    fn pick_hatch_boundaries(
+        &mut self,
+        plane: crate::command::WorkingPlane,
+        sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        select: bool,
+    ) {
+        // Objects selected before the prompt changed are not selected any
+        // more: what they gave stays.
+        self.association_paths = self.picked_paths();
+        self.selected_paths.clear();
+        self.association_sources = Some((plane, sources));
+        self.adding = true;
+        self.input = Some(if select { "associate-select" } else { "associate-point" });
+    }
+    fn begin_hatch_removal(&mut self) -> bool {
+        self.association_paths = self.picked_paths();
+        self.selected_paths.clear();
+        self.input = Some("remove-point");
+        true
+    }
+    fn hatch_added_paths(&self) -> Vec<document::entities::BoundaryPath> {
+        if self.adding { self.picked_paths() } else { Vec::new() }
+    }
+    fn hatch_removed_at(&self) -> &[[f64; 3]] {
+        &self.remove_points
     }
     fn hatch_panel_edit(
         &self,

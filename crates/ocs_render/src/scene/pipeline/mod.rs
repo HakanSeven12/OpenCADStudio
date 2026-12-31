@@ -9067,10 +9067,14 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
         record_gpu_adapter(device);
         #[cfg(not(target_arch = "wasm32"))]
         warm::take(device);
+        let started = crate::perf::enabled().then(iced::time::Instant::now);
+        let first = Pipeline::new(device, queue, format);
+        // Seconds on DX12 when nothing was built ahead (#6365).
+        crate::perf_record_diagnostic!("[perf] gpu-pipelines {:.1}ms", crate::perf::elapsed_ms(started));
         Self {
             block_geometry: Default::default(),
             previous_overlay: Default::default(),
-            inners: vec![Pipeline::new(device, queue, format)],
+            inners: vec![first],
             format,
             slot_by_instance: rustc_hash::FxHashMap::default(),
             slot_last_used: vec![0],

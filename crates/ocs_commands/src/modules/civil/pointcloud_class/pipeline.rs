@@ -6,6 +6,7 @@ use super::height_above_ground::{self, HeightBands};
 use super::noise::{self, NoiseSettings};
 use super::params::CellSize;
 use super::points::{Change, Class, Point, PointCloud};
+use super::raised::{self, Patch, Raised};
 use super::report::Report;
 use super::surface::GroundSurface;
 use super::tree::Tree;
@@ -113,7 +114,7 @@ pub fn run_watched(
     // that floats above the cloud never holds the cloth down; only a point
     // below the ground does. The other suspects still get their noise class
     // later on.
-    let csf::ClothResult { ground, cloth } =
+    let csf::ClothResult { ground, cloth, raised } =
         csf::filter_ground_watched(&cloud.points, &tree, &below, &settings.csf, &watch.part(0.25, 0.75))?;
     let surface = surface_of(&cloud.points, &ground, settings.surface_cell, cloth.as_ref());
     drop(cloth);
@@ -159,6 +160,7 @@ pub fn run_watched(
     let elapsed = started.elapsed();
     let mut report = Report::new(cloud.points.len(), settings.describe(), elapsed);
     report.counts = Report::count_classes(&cloud.points);
+    report.raised = worth_naming(&cloud.points, &tree, raised, &settings.buildings);
 
     Some(PipelineResult {
         cloud,
@@ -167,6 +169,29 @@ pub fn run_watched(
         changes,
         report,
     })
+}
+
+/// The patches on steep sides that are large enough for a building, the
+/// largest first: those that stayed ground, and of those left out the ones
+/// with the points of a building in them. A tree is not named. Points of the
+/// walls say nothing, as most of them are no building and there can be more
+/// of them than of the roof.
+fn worth_naming(points: &[Point], tree: &Tree, raised: Raised, settings: &BuildingSettings) -> Vec<Patch> {
+    let mut building = vec![0; raised.patches.len()];
+    for (spot, patch) in tree.spots.iter().zip(&raised.patch).filter(|(_, patch)| **patch != raised::NONE) {
+        building[*patch as usize] += usize::from(points[spot.i as usize].class == Class::Building);
+    }
+    let mut patches: Vec<Patch> = raised
+        .patches
+        .into_iter()
+        .zip(building)
+        .filter(|(patch, building)| {
+            patch.size[0].hypot(patch.size[1]) >= settings.min_size.get() && (!patch.out || *building >= settings.min_points.get())
+        })
+        .map(|(patch, _)| patch)
+        .collect();
+    patches.sort_by(|a, b| (b.size[0] * b.size[1]).total_cmp(&(a.size[0] * a.size[1])));
+    patches
 }
 
 /// The surface made from the ground points.

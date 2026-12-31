@@ -541,6 +541,8 @@ pub struct Toolbar {
     pub y: f32,
     pub items: Vec<ToolbarItem>,
     pub extra: Vec<String>,
+    /// A toolbar of the main file the user's file takes out.
+    pub deleted: bool,
 }
 
 impl Default for Toolbar {
@@ -556,6 +558,7 @@ impl Default for Toolbar {
             y: 0.0,
             items: Vec::new(),
             extra: Vec::new(),
+            deleted: false,
         }
     }
 }

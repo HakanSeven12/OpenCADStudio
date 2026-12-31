@@ -84,6 +84,7 @@ impl<'a, Msg: std::fmt::Debug + Clone> shader::Program<Msg> for ViewportPane<'a>
         // Every renderer calls this; only wgpu goes on to `prepare` the
         // primitive. The count is how the app notices when nobody does.
         crate::scene::pipeline::note_scene_draw();
+        let started = iced::time::Instant::now();
         let primitive = match self.pane {
             Some(idx) => self.scene.build_viewport_for_pane(
                 bounds,
@@ -103,6 +104,7 @@ impl<'a, Msg: std::fmt::Debug + Clone> shader::Program<Msg> for ViewportPane<'a>
             ),
         };
         self.scene.record_view_memory();
+        crate::perf::note_scene_drawn(started);
         primitive
     }
 

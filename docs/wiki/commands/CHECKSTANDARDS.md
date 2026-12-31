@@ -18,4 +18,5 @@ A name that is in the standard gets the properties of the standard. For a name t
 ## Notes
 - Whether a layer is on, frozen or locked is not compared and does not change.
 - Names from external references and the layer `Defpoints` are not checked.
-- A kind that no standards file has anything of is not checked.
+- A standards file with no linetype besides `Continuous` allows no other: every other linetype of the drawing is listed.
+- `DIMJOGANG` of a dimension style is not compared.

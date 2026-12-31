@@ -84,7 +84,11 @@ pub fn ensure_iso_dim_style(doc: &mut Document) -> Handle {
     style.dimalttd = 3;
     style.dimaltu = 2;
     style.dimfxl = 1.0;
-    style.dimjogang = std::f64::consts::FRAC_PI_2;
+    style.dimjogang = std::f64::consts::FRAC_PI_4;
+    style.dimtolj = 0;
+    if let Some(text) = doc.text_styles.get("Standard") {
+        style.dimtxsty_handle = text.handle;
+    }
     style.dimmzf = 100.0;
     style.dimaltmzf = 100.0;
     let handle = style.handle;

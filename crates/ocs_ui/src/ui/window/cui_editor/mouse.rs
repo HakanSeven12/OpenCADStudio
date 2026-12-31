@@ -424,7 +424,9 @@ pub fn add_item(file: Option<String>) -> Item {
     )
 }
 
-/// The right-click menu of a row of the page.
+/// The right-click menu of a row of the page. One row in it has the bin, as
+/// the button above the tree: **Delete** for an action that goes, **Do
+/// nothing** and **Clear** for what stays without its command.
 pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
     let row = |key: &str, edit: MouseEdit| {
         Item::new(
@@ -442,11 +444,7 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
     let runs = command_of(cui, target).is_some();
     Some(match target {
         TreeTarget::MouseButton(id, button) => {
-            let mut out = vec![
-                change(Place::Button(id.clone(), *button)),
-                row("mouse-clear", MouseEdit::Clear(target.clone())).enabled(runs),
-                Item::Separator,
-            ];
+            let mut out = vec![change(Place::Button(id.clone(), *button)), Item::Separator];
             if file(cui, id).is_none() {
                 let edited = ctx.user.mouse_button(id, *button).is_some();
                 out.push(row("revert", MouseEdit::Revert(target.clone())).enabled(edited));
@@ -456,6 +454,7 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                 let what = What::MouseButton(id.clone(), *button);
                 out.push(super::tree_menu::to_partial(ctx, what, id, false));
             }
+            out.push(row("mouse-clear", MouseEdit::Clear(target.clone())).enabled(runs));
             out
         }
         TreeTarget::DoubleClick(id) => {
@@ -473,9 +472,6 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                 }),
             ];
             let shipped = of.is_none() && ctx.main.double_click(kind).is_some();
-            if of.is_none() {
-                out.push(row("do-nothing", MouseEdit::Clear(target.clone())).enabled(runs));
-            }
             out.push(Item::Separator);
             if shipped {
                 let edited = ctx.user.double_click(kind).is_some();
@@ -486,7 +482,11 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                 let own = of.is_none() && !shipped;
                 out.push(super::tree_menu::to_partial(ctx, what, id, own));
             }
-            out.push(row("delete", MouseEdit::Remove(target.clone())).enabled(!shipped));
+            out.push(if shipped {
+                row("do-nothing", MouseEdit::Clear(target.clone())).enabled(runs)
+            } else {
+                row("delete", MouseEdit::Remove(target.clone()))
+            });
             out
         }
         _ => return None,

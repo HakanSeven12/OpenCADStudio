@@ -119,6 +119,7 @@ fn sample() -> CuiFile {
                     ToolbarItem::Tool(place("mine", "My own")),
                 ],
                 extra: Vec::new(),
+                deleted: false,
             },
             Toolbar {
                 alias: "draw-circle".into(),
@@ -317,6 +318,7 @@ fn ribbon_sample() -> ribbon::RibbonPanelDef {
         ],
         slideout_from: Some(1),
         extra: Vec::new(),
+        deleted: false,
     }
 }
 

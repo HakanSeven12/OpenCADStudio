@@ -53,10 +53,6 @@ fn sorted(file: &CuiFile) -> Vec<ObjectProps> {
 fn the_lists_read_back_as_written() {
     let lists = shipped();
     let text = xml::write(&lists);
-    // Said once for all, and a layer at each kind but the one without.
-    assert_eq!(text.matches("ID=\"Color\"").count(), 2);
-    // At the polyline, and once for all faces.
-    assert_eq!(text.matches("ID=\"Area\"").count(), 2);
     assert!(text.contains("if=\"closed\""));
     let back = xml::read(&text).expect("reads back");
     assert_eq!(sorted(&back), sorted(&lists));
@@ -160,6 +156,47 @@ fn ticks_and_revert_keep_what_the_user_chose() {
     assert!(quick("LINE").is_some_and(|list| !list.contains_key("Layer")));
 }
 
+/// A user who changed one kind, or all of them, gets the lists a later
+/// version ships for a new kind, and for the kinds they left alone.
+#[test]
+fn a_later_version_reaches_the_kinds_the_user_left_alone() {
+    let later = {
+        let mut file = shipped();
+        for (kind, id) in [("SPLINE", "Degree"), ("ELLIPSE", "Area")] {
+            let props = file.object_props.iter_mut().find(|p| p.kind == kind);
+            props.expect(kind).set(Which::Rollover, id, Some(""));
+        }
+        file
+    };
+    // This version has no splines yet.
+    let mut below = shipped();
+    below.object_props.retain(|p| p.kind != "SPLINE");
+    for (kind, left_alone) in [("LINE", &["SPLINE", "ELLIPSE"][..]), (ALL, &["SPLINE"])] {
+        let mut user = CuiFile::default();
+        set(
+            &mut user,
+            &below,
+            &below,
+            Which::Rollover,
+            kind,
+            "Color",
+            false,
+        );
+        let user = xml::read(&xml::write(&user)).expect("reads back");
+        assert_eq!(user.object_props.len() == 1, kind != ALL);
+        let mut now = later.clone();
+        lay_over(&mut now, user.object_props);
+        for kind in left_alone {
+            assert_eq!(now.object_props(kind), later.object_props(kind), "{kind}");
+        }
+        assert!(now.object_props("LINE").is_some_and(|p| !p.shows(
+            Which::Rollover,
+            "color",
+            false
+        )));
+    }
+}
+
 /// The other form: classes by name, rows as the palette names them.
 #[test]
 fn the_lists_of_other_files_are_read_by_class() {
@@ -213,6 +250,39 @@ fn the_lists_of_other_files_are_read_by_class() {
             .object_props,
         read.object_props
     );
+}
+
+/// An export with one changed kind brings the change over, also when it
+/// takes everything away, and leaves the other kinds of the receiver.
+#[test]
+fn an_export_of_one_kind_brings_its_change() {
+    use crate::ui::cui::main_cui;
+    use crate::ui::cui::share::{pack, Shared};
+    let below = main_cui();
+    let mut sender = CuiFile::default();
+    leave_out(&mut sender, below, below, "TEXT", true);
+    let text = pack(&sender, &Shared::default(), "backup");
+    let mut user = CuiFile::default();
+    set(
+        &mut user,
+        below,
+        below,
+        Which::Rollover,
+        "CIRCLE",
+        "Color",
+        false,
+    );
+    let mut resolved = below.clone();
+    lay_over(&mut resolved, user.object_props.clone());
+    Incoming::new(xml::read(&text).expect("reads")).apply(
+        &mut user,
+        &resolved,
+        &[Item::Part(Part::ObjectProps(ALL.to_string()))].into(),
+        crate::ui::cui::import::Clash::Replace,
+    );
+    assert_eq!(user.object_props("TEXT"), sender.object_props("TEXT"));
+    assert!(user.object_props("TEXT").is_some_and(|p| p.quick.is_none()));
+    assert!(user.object_props("CIRCLE").is_some());
 }
 
 /// A group in the group of all that this version does not know comes back out

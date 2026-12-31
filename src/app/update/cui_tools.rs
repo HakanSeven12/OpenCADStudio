@@ -51,8 +51,15 @@ impl OpenCADStudio {
             }
             Msg::PickTools(target) => {
                 if let Some(state) = self.cui_editor.as_mut() {
+                    // A file's Tabs or Panels: that page node, in its file.
+                    if let TreeTarget::RibbonNode(node, _) = &target {
+                        state.node = *node;
+                    }
                     // A file's row of the tree: nothing else of it picked.
-                    if matches!(target, TreeTarget::Group | TreeTarget::Partial(_)) {
+                    if matches!(
+                        target,
+                        TreeTarget::Group | TreeTarget::Partial(_) | TreeTarget::RibbonNode(..)
+                    ) {
                         state.toolbar = None;
                         state.item = None;
                         state.menu = None;
@@ -149,6 +156,7 @@ impl OpenCADStudio {
                             }
                         }
                     }
+                    Some(Dialog::ConfirmToolbar(alias, _)) => self.cui_delete_toolbar(&alias),
                     _ => {}
                 }
             }
@@ -158,7 +166,7 @@ impl OpenCADStudio {
     }
 
     /// Open `dialog` in the window, the right-click menu closed.
-    fn open_cui_dialog(&mut self, dialog: Dialog) {
+    pub(super) fn open_cui_dialog(&mut self, dialog: Dialog) {
         if let Some(state) = self.cui_editor.as_mut() {
             state.tree_menu = None;
             state.list = None;

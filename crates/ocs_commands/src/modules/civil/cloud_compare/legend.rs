@@ -16,7 +16,7 @@ use crate::modules::civil::cutfill::label_text::{label_text, unit_name};
 /// One colour with the distances it stands for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
-    /// Cut is where the cloud is above the surface.
+    /// Cut is where the cloud is above the surface, or outside the object.
     pub side: Side,
     pub colour: [u8; 3],
     /// The distances, in the unit chosen, plus above the surface.
@@ -80,17 +80,20 @@ impl Painted {
     }
 }
 
-/// Where the cloud is, in words.
-pub fn side_text(side: Side) -> &'static str {
-    match side {
-        Side::Cut => "cloud above the surface",
-        Side::Within => "within the tolerance",
-        Side::Fill => "cloud below the surface",
+/// Where the cloud is, in words; `objects` when it is measured to IFC objects.
+pub fn side_text(side: Side, objects: bool) -> &'static str {
+    match (side, objects) {
+        (Side::Cut, false) => "cloud above the surface",
+        (Side::Cut, true) => "cloud outside the object: too much material",
+        (Side::Within, _) => "within the tolerance",
+        (Side::Fill, false) => "cloud below the surface",
+        (Side::Fill, true) => "cloud inside the object: material missing",
     }
 }
 
-pub fn way_text(way: Way) -> &'static str {
+pub fn way_text(way: Way, objects: bool) -> &'static str {
     match way {
+        Way::Square if objects => "to the nearest face, square to it",
         Way::Square => "square to the surface",
         Way::AlongNormal => "along the normals of the cloud",
         Way::Height => "height difference",
@@ -114,7 +117,7 @@ pub fn draw(outcome: &Outcome, painted: &Painted, names: &BTreeMap<u8, String>, 
         text.height = height;
         EntityType::Text(Box::new(text))
     };
-    let mut lines = vec![format!("{cloud} - {}", distances.surface.1), format!("Distance in {}, {}", painted.unit(), way_text(distances.options.way))];
+    let mut lines = vec![format!("{cloud} - {}", distances.design.title()), format!("Distance in {}, {}", painted.unit(), way_text(distances.options.way, painted.objects))];
     if let Some(classes) = classes_text(outcome, names) {
         lines.push(format!("Classes: {classes}"));
     }
@@ -145,7 +148,7 @@ pub fn draw(outcome: &Outcome, painted: &Painted, names: &BTreeMap<u8, String>, 
         y = bottom;
     };
     for r in painted.rows() {
-        row(r.colour, format!("{}  {}", r.text, side_text(r.side)));
+        row(r.colour, format!("{}  {}", r.text, side_text(r.side, painted.objects)));
     }
     let said = match (distances.left.iter().any(|n| *n > 0), outcome.left_out() > 0) {
         (true, true) => "no distance, or left out by class",

@@ -55,16 +55,12 @@ pub enum HatchEditOperation {
         select: bool,
     },
     AssociatePaths(Vec<document::entities::BoundaryPath>),
-    /// Loops added to the hatch's own (Add boundaries, #5376).
-    AddPaths(Vec<document::entities::BoundaryPath>),
     DrawOrderBoundary {
         above: bool,
     },
     Separate,
     AddBoundaries(Vec<Handle>),
     RemoveBoundaries(Vec<Handle>),
-    /// Remove the boundary loops nearest these WCS points (#5071).
-    RemovePathsAt(Vec<[f64; 3]>),
     DrawOrderFront,
     DrawOrderBack,
 }
@@ -4266,10 +4262,40 @@ pub trait HatchPanel {
     fn begin_hatch_inherit(&mut self) -> bool {
         false
     }
-    /// HATCHEDIT's Remove boundaries: the hatch and the picks made so far,
-    /// so the host can show the hatch without those loops. Default `None`.
-    fn hatch_removal(&self) -> Option<(Handle, &[[f64; 3]])> {
-        None
+    /// HATCHEDIT asks for boundaries to add to the hatch.
+    fn picks_hatch_boundaries(&self) -> bool {
+        false
+    }
+    /// HATCHEDIT's Add boundaries: ask for internal points, or for objects
+    /// (`select`), among `sources` in the hatch's `plane`. What was picked
+    /// and changed before stays.
+    fn pick_hatch_boundaries(
+        &mut self,
+        _plane: WorkingPlane,
+        _sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        _select: bool,
+    ) {}
+    /// HATCHEDIT's Remove boundaries: ask for the loops to take away.
+    /// `false` when the command asks for them in another way (HATCH).
+    fn begin_hatch_removal(&mut self) -> bool {
+        false
+    }
+    /// The loops picked to be added to the hatch (#5376).
+    fn hatch_added_paths(&self) -> Vec<document::entities::BoundaryPath> {
+        Vec::new()
+    }
+    /// The picks, in WCS, that each take away the hatch's loop nearest them
+    /// (#5071).
+    fn hatch_removed_at(&self) -> &[[f64; 3]] {
+        &[]
+    }
+    /// Whether HATCHEDIT has anything to write: settings of the panel, or
+    /// loops added or removed.
+    fn hatch_edit_changes(&self) -> bool {
+        self.hatch_panel_edit()
+            .is_some_and(|(_, before, after)| before != after)
+            || !self.hatch_removed_at().is_empty()
+            || !self.hatch_added_paths().is_empty()
     }
     /// HATCHEDIT's panel edit: the hatch, the settings the panel opened
     /// with, and the settings it shows now. Default `None`.

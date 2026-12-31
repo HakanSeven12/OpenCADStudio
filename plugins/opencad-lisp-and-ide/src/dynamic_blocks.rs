@@ -4,12 +4,14 @@
 use super::block_objects::{edit_snapshot, host_document, pass_uncommitted_handles};
 use crate::context::{active_interactive, with_host};
 use lisp_cad::bridge::{DxfValue, DynamicProperty};
-use ocs_plugin_api::host::codec::entities::Insert;
+use ocs_plugin_api::host::codec::entities::{CellValue, Insert};
 use ocs_plugin_api::host::codec::objects::{
-    BlockEvalValue, BlockEvaluationGraph, BlockVisibilityParameter, Dictionary, DynamicBlockData,
-    Group, Layout, ObjectType,
+    BlockEvalValue, BlockEvaluationGraph, BlockVisibilityParameter, Dictionary, DictionaryVariable,
+    DynamicBlockData, Field, FieldList, Group, ImageDefinition, Layout, MLineStyle,
+    MultiLeaderStyle, ObjectType, Scale, TableStyle, UnderlayDefinition,
 };
 use ocs_plugin_api::host::codec::tables::BlockRecord;
+use ocs_plugin_api::host::codec::types::Color;
 use ocs_plugin_api::host::{Document as CadDocument, EntityType, Handle, TableOperation};
 
 type Groups = Vec<(i16, DxfValue)>;
@@ -62,6 +64,32 @@ pub(super) fn object_to_dxf(doc: &CadDocument, handle: u64) -> Option<Groups> {
         )),
         Some(ObjectType::Group(g)) => Some(group_object(handle, g, doc.object_reactors(handle))),
         Some(ObjectType::Layout(l)) => Some(layout(handle, l)),
+        Some(ObjectType::ImageDefinition(d)) => {
+            Some(image_definition(handle, d, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::UnderlayDefinition(d)) => {
+            Some(underlay_definition(handle, d, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::Scale(s)) => Some(scale_object(handle, s, doc.object_reactors(handle))),
+        Some(ObjectType::MultiLeaderStyle(s)) => {
+            Some(mleader_style(handle, s, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::Field(f)) => Some(field_object(handle, f, doc.object_reactors(handle))),
+        Some(ObjectType::FieldList(fl)) => {
+            Some(field_list(handle, fl, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::DictionaryVariable(v)) => {
+            Some(dictionary_variable(handle, v, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::TableStyle(s)) => {
+            Some(table_style(handle, s, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::MLineStyle(s)) => {
+            Some(mline_style(handle, s, doc.object_reactors(handle)))
+        }
+        Some(ObjectType::PlaceHolder(p)) => {
+            Some(start("ACDBPLACEHOLDER", handle, p.owner, doc.object_reactors(handle)))
+        }
         Some(ObjectType::BlockVisibilityParameter(p)) => {
             Some(visibility(handle, p, doc.object_reactors(handle)))
         }
@@ -119,6 +147,284 @@ fn group_object(handle: Handle, g: &Group, reactors: &[Handle]) -> Groups {
     list.push(int(70, g.unnamed));
     list.push(int(71, g.selectable));
     list.extend(g.entities.iter().map(|h| link(340, *h)));
+    list
+}
+
+fn flag(code: i16, on: bool) -> (i16, DxfValue) {
+    int(code, on)
+}
+
+/// A color as the 32-bit word of the newer styles.
+fn color_word(code: i16, color: Color) -> (i16, DxfValue) {
+    let word = match color {
+        Color::ByLayer => 0xC000_0000_u32,
+        Color::ByBlock => 0xC100_0000,
+        Color::Rgb { r, g, b } => {
+            0xC200_0000 | u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)
+        }
+        Color::Index(index) => 0xC300_0000 | u32::from(index),
+        Color::None => 0xC800_0000,
+    };
+    int(code, word as i32)
+}
+
+/// A color as its index, a true color with its value behind it.
+fn color_index(list: &mut Groups, code: i16, true_code: i16, color: Color) {
+    let index = match color {
+        Color::ByLayer => 256,
+        Color::None => 257,
+        Color::ByBlock => 0,
+        Color::Index(index) => i64::from(index),
+        Color::Rgb { .. } => i64::from(color.approximate_index()),
+    };
+    list.push(int(code, index));
+    if let Some(value) = color.to_true_color_value() {
+        list.push(int(true_code, value));
+    }
+}
+
+/// A link that the file leaves out when it leads nowhere.
+fn optional_link(list: &mut Groups, code: i16, handle: Option<Handle>) {
+    list.extend(handle.filter(|h| !h.is_null()).map(|h| link(code, h)));
+}
+
+fn image_definition(handle: Handle, d: &ImageDefinition, reactors: &[Handle]) -> Groups {
+    let mut list = start("IMAGEDEF", handle, d.owner, reactors);
+    list.extend([
+        text(100, "AcDbRasterImageDef"),
+        int(90, d.class_version),
+        text(1, &d.file_name),
+        point(10, (f64::from(d.size_in_pixels.0), f64::from(d.size_in_pixels.1), 0.0)),
+        point(11, (d.pixel_size.0, d.pixel_size.1, 0.0)),
+        flag(280, d.is_loaded),
+        int(281, d.resolution_unit.to_code()),
+    ]);
+    list
+}
+
+fn underlay_definition(handle: Handle, d: &UnderlayDefinition, reactors: &[Handle]) -> Groups {
+    let mut list = start(d.entity_name(), handle, d.owner_handle, reactors);
+    list.extend([
+        text(100, "AcDbUnderlayDefinition"),
+        text(1, &d.file_path),
+        text(2, &d.page_name),
+    ]);
+    list
+}
+
+fn scale_object(handle: Handle, s: &Scale, reactors: &[Handle]) -> Groups {
+    let mut list = start("SCALE", handle, s.owner_handle, reactors);
+    list.extend([
+        text(100, "AcDbScale"),
+        int(70, 0),
+        text(300, &s.name),
+        real(140, s.paper_units),
+        real(141, s.drawing_units),
+        flag(290, s.is_unit_scale),
+    ]);
+    list
+}
+
+fn mleader_style(handle: Handle, s: &MultiLeaderStyle, reactors: &[Handle]) -> Groups {
+    let mut list = start("MLEADERSTYLE", handle, s.owner_handle, reactors);
+    list.extend([
+        text(100, "AcDbMLeaderStyle"),
+        int(179, 2),
+        int(170, s.content_type as i16),
+        int(171, s.multileader_draw_order as i16),
+        int(172, s.leader_draw_order as i16),
+        int(90, s.max_leader_points),
+        real(40, s.first_segment_angle),
+        real(41, s.second_segment_angle),
+        int(173, s.path_type as i16),
+        color_word(91, s.line_color),
+    ]);
+    optional_link(&mut list, 340, s.line_type_handle);
+    list.extend([
+        int(92, s.line_weight.value()),
+        flag(290, s.enable_landing),
+        real(42, s.landing_gap),
+        flag(291, s.enable_dogleg),
+        real(43, s.landing_distance),
+        text(3, &s.description),
+    ]);
+    optional_link(&mut list, 341, s.arrowhead_handle);
+    list.extend([real(44, s.arrowhead_size), text(300, &s.default_text)]);
+    optional_link(&mut list, 342, s.text_style_handle);
+    list.extend([
+        int(174, s.text_left_attachment as i16),
+        int(178, s.text_right_attachment as i16),
+        int(175, s.text_angle_type as i16),
+        int(176, s.text_alignment as i16),
+        color_word(93, s.text_color),
+        real(45, s.text_height),
+        flag(292, s.text_frame),
+        flag(297, s.text_always_left),
+        real(46, s.align_space),
+    ]);
+    optional_link(&mut list, 343, s.block_content_handle);
+    list.extend([
+        color_word(94, s.block_content_color),
+        real(47, s.block_content_scale_x),
+        real(49, s.block_content_scale_y),
+        real(140, s.block_content_scale_z),
+        flag(293, s.enable_block_scale),
+        real(141, s.block_content_rotation),
+        flag(294, s.enable_block_rotation),
+        int(177, s.block_content_connection as i16),
+        real(142, s.scale_factor),
+        flag(295, s.property_changed),
+        flag(296, s.is_annotative),
+        real(143, s.break_gap_size),
+        int(271, s.text_attachment_direction as i16),
+        int(272, s.text_bottom_attachment as i16),
+        int(273, s.text_top_attachment as i16),
+        flag(298, s.unknown_flag_298),
+    ]);
+    list
+}
+
+/// A value a field holds, up to the mark that ends it.
+fn field_value(list: &mut Groups, value: &CellValue) {
+    let kind = value.type_code();
+    list.extend([int(93, value.flags), int(90, kind)]);
+    if value.flags & 1 == 0 {
+        match kind {
+            0 | 1 => list.push(int(91, value.numeric_value as i32)),
+            2 => list.push(real(140, value.numeric_value)),
+            4 | 0x200 => list.push(text(1, &value.text)),
+            0x10 => list.push(point(11, (value.point_value.x, value.point_value.y, 0.0))),
+            0x20 => {
+                let at = value.point_value;
+                list.push(point(11, (at.x, at.y, at.z)));
+            }
+            0x40 => list.push(link(330, value.handle_value.unwrap_or(Handle::NULL))),
+            _ => {}
+        }
+    }
+    let unit = value.unit_type_code();
+    list.extend([int(94, unit), text(300, &value.format)]);
+    if unit != 12 {
+        list.push(text(302, &value.formatted_value));
+    }
+    list.push(text(304, "ACVALUE_END"));
+}
+
+fn field_object(handle: Handle, f: &Field, reactors: &[Handle]) -> Groups {
+    let mut list = start("FIELD", handle, f.owner, reactors);
+    list.extend([
+        text(100, "AcDbField"),
+        text(1, &f.evaluator_id),
+        text(2, &f.code),
+        count(90, f.child_fields.len()),
+    ]);
+    list.extend(f.child_fields.iter().map(|h| link(360, *h)));
+    list.push(count(97, f.referenced_objects.len()));
+    list.extend(f.referenced_objects.iter().map(|h| link(331, *h)));
+    list.extend([
+        int(91, f.evaluation_option),
+        int(92, f.filing_option),
+        int(94, f.state),
+        int(95, f.evaluation_status),
+        int(96, f.evaluation_error_code),
+        text(300, &f.evaluation_error_message),
+        count(93, f.child_values.len()),
+    ]);
+    for child in &f.child_values {
+        list.push(text(6, &child.key));
+        field_value(&mut list, &child.value);
+    }
+    list.push(text(7, "ACFD_FIELD_VALUE"));
+    field_value(&mut list, &f.value);
+    list.extend([text(301, &f.value_string), int(98, f.value_string_length)]);
+    list
+}
+
+fn field_list(handle: Handle, fl: &FieldList, reactors: &[Handle]) -> Groups {
+    let mut list = start("FIELDLIST", handle, fl.owner, reactors);
+    list.extend([text(100, "AcDbIdSet"), count(90, fl.fields.len())]);
+    list.extend(fl.fields.iter().map(|h| link(330, *h)));
+    list.push(text(100, "AcDbFieldList"));
+    list
+}
+
+fn dictionary_variable(handle: Handle, v: &DictionaryVariable, reactors: &[Handle]) -> Groups {
+    let mut list = start("DICTIONARYVAR", handle, v.owner_handle, reactors);
+    list.extend([
+        text(100, "DictionaryVariables"),
+        int(280, i64::from(v.schema_number)),
+        text(1, &v.value),
+    ]);
+    list
+}
+
+fn table_style(handle: Handle, s: &TableStyle, reactors: &[Handle]) -> Groups {
+    let mut list = start("TABLESTYLE", handle, s.owner_handle, reactors);
+    // The named cell styles describe the style when it has them.
+    let mut rows = s.clone();
+    if !rows.modern_overrides.is_empty() {
+        rows.sync_rows_from_cell_styles();
+    }
+    list.extend([
+        text(100, "AcDbTableStyle"),
+        int(280, s.version),
+        text(3, &s.description),
+        int(70, s.flow_direction as i16),
+        int(71, s.flags.bits()),
+        real(40, s.horizontal_margin),
+        real(41, s.vertical_margin),
+        flag(280, !s.has_title_row()),
+        flag(281, !s.has_header_row()),
+    ]);
+    for row in [&rows.data_row_style, &rows.title_row_style, &rows.header_row_style] {
+        if !row.text_style_name.is_empty() {
+            list.push(text(7, &row.text_style_name));
+        }
+        list.extend([real(140, row.text_height), int(170, row.alignment as i16)]);
+        color_index(&mut list, 62, 420, row.text_color);
+        color_index(&mut list, 63, 421, row.fill_color);
+        list.extend([
+            flag(283, row.fill_enabled),
+            int(90, row.data_type),
+            int(91, row.unit_type),
+            text(1, &row.format_string),
+        ]);
+        let borders = [
+            &row.top_border,
+            &row.horizontal_inside_border,
+            &row.bottom_border,
+            &row.left_border,
+            &row.vertical_inside_border,
+            &row.right_border,
+        ];
+        for (at, border) in (0..).zip(borders) {
+            list.push(int(274 + at, border.line_weight.as_i16()));
+            list.push(flag(284 + at, !border.is_invisible));
+            color_index(&mut list, 64 + at, 422 + at, border.color);
+        }
+    }
+    list
+}
+
+fn mline_style(handle: Handle, s: &MLineStyle, reactors: &[Handle]) -> Groups {
+    let mut list = start("MLINESTYLE", handle, s.owner, reactors);
+    list.extend([
+        text(100, "AcDbMlineStyle"),
+        text(2, &s.name),
+        int(70, s.flags.to_bits() as i16),
+        text(3, &s.description),
+    ]);
+    color_index(&mut list, 62, 420, s.fill_color);
+    list.extend([
+        real(51, s.start_angle),
+        real(52, s.end_angle),
+        count(71, s.element_count()),
+    ]);
+    for element in s.iter() {
+        list.push(real(49, element.offset));
+        color_index(&mut list, 62, 420, element.color);
+        list.push(text(6, &element.linetype));
+    }
     list
 }
 
@@ -894,5 +1200,134 @@ pub(crate) mod tests {
             assert!(out.contains(want), "{want} in {out}");
         }
         assert!(out.contains(r#""Model""#) && out.contains(r#""Layout1""#), "{out}");
+    }
+
+    #[test]
+    fn named_object_dictionary_entget_covers_definitions_scales_styles_and_fields() {
+        use ocs_plugin_api::host::codec::objects::{
+            DictionaryVariable, Field, FieldList, ImageDefinition, MultiLeaderStyle, Scale,
+            UnderlayDefinition,
+        };
+        let mut host = DebugHost::new(None);
+        {
+            let doc = host.document_mut();
+            let root = doc.named_objects_dictionary().unwrap().handle;
+
+            let add_dict = |doc: &mut CadDocument, name: &str| -> Handle {
+                let h = doc.allocate_handle();
+                let mut d = Dictionary::new();
+                d.handle = h;
+                d.owner = root;
+                doc.objects.insert(h, ObjectType::Dictionary(d));
+                if let Some(ObjectType::Dictionary(nod)) = doc.objects.get_mut(&root) {
+                    nod.add_entry(name, h);
+                }
+                h
+            };
+
+            let img_dict = add_dict(doc, "ACAD_IMAGE_DICT");
+            let img_h = doc.allocate_handle();
+            let mut img = ImageDefinition::new("site_plan.png");
+            img.handle = img_h;
+            img.owner = img_dict;
+            img.is_loaded = true;
+            doc.objects.insert(img_h, ObjectType::ImageDefinition(img));
+            if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&img_dict) {
+                d.add_entry("SITE", img_h);
+            }
+
+            let pdf_dict = add_dict(doc, "ACAD_PDFDEFINITIONS");
+            let pdf_h = doc.allocate_handle();
+            let mut pdf = UnderlayDefinition::pdf("sheet1.pdf", "1");
+            pdf.handle = pdf_h;
+            pdf.owner_handle = pdf_dict;
+            doc.objects.insert(pdf_h, ObjectType::UnderlayDefinition(pdf));
+            if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&pdf_dict) {
+                d.add_entry("SHEET1", pdf_h);
+            }
+
+            let scale_dict = add_dict(doc, "ACAD_SCALELIST");
+            let scale_h = doc.allocate_handle();
+            let mut sc = Scale::new("1:50", 1.0, 50.0);
+            sc.handle = scale_h;
+            sc.owner_handle = scale_dict;
+            doc.objects.insert(scale_h, ObjectType::Scale(sc));
+            if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&scale_dict) {
+                d.add_entry("A0", scale_h);
+            }
+
+            let mls_dict = add_dict(doc, "ACAD_MLEADERSTYLE");
+            let mls_h = doc.allocate_handle();
+            let mut mls = MultiLeaderStyle::standard();
+            mls.handle = mls_h;
+            mls.owner_handle = mls_dict;
+            doc.objects.insert(mls_h, ObjectType::MultiLeaderStyle(Box::new(mls)));
+            if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&mls_dict) {
+                d.add_entry("Standard", mls_h);
+            }
+
+            let fl_h = doc.allocate_handle();
+            let f_h = doc.allocate_handle();
+            let mut f = Field::default();
+            f.evaluator_id = "AcVar".to_string();
+            f.code = "%<\\AcVar Filename>%".to_string();
+            f.handle = f_h;
+            f.owner = fl_h;
+            f.value_string = "demo.dwg".to_string();
+            doc.objects.insert(f_h, ObjectType::Field(Box::new(f)));
+            let mut fl = FieldList::default();
+            fl.handle = fl_h;
+            fl.owner = root;
+            fl.fields.push(f_h);
+            doc.objects.insert(fl_h, ObjectType::FieldList(fl));
+            if let Some(ObjectType::Dictionary(nod)) = doc.objects.get_mut(&root) {
+                nod.add_entry("ACAD_FIELDLIST", fl_h);
+            }
+
+            let var_h = doc.allocate_handle();
+            let mut dv = DictionaryVariable::new("MYVAR", "hello");
+            dv.handle = var_h;
+            dv.owner_handle = root;
+            doc.objects.insert(var_h, ObjectType::DictionaryVariable(dv));
+            if let Some(ObjectType::Dictionary(nod)) = doc.objects.get_mut(&root) {
+                nod.add_entry("MYVAR", var_h);
+            }
+        }
+
+        let out = eval(
+            &mut host,
+            r#"
+            (setq id (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_IMAGE_DICT"))) "SITE"))
+            (princ (list "IMG" (cdr (assoc 0 id)) (cdr (assoc 1 id)) (cdr (assoc 280 id)))) (terpri)
+            (setq pd (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_PDFDEFINITIONS"))) "SHEET1"))
+            (princ (list "PDF" (cdr (assoc 0 pd)) (cdr (assoc 1 pd)) (cdr (assoc 2 pd)))) (terpri)
+            (setq sd (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_SCALELIST"))) "A0"))
+            (princ (list "SCALE" (cdr (assoc 0 sd)) (cdr (assoc 300 sd)) (cdr (assoc 140 sd)) (cdr (assoc 141 sd)))) (terpri)
+            (setq ms (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_MLEADERSTYLE"))) "Standard"))
+            (princ (list "MLS" (cdr (assoc 0 ms)) (cdr (assoc 45 ms)))) (terpri)
+            (setq ml (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_MLINESTYLE"))))
+            (setq ml (dictsearch ml "Standard"))
+            (princ (list "MLINE" (cdr (assoc 71 ml)) (cdr (assoc 49 ml)) (cdr (assoc 6 ml)))) (terpri)
+            (setq ts (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_TABLESTYLE"))) "Standard"))
+            (princ (list "TABLE" (cdr (assoc 0 ts)) (length (vl-remove-if-not '(lambda (g) (= (car g) 274)) ts)))) (terpri)
+            (setq fl (dictsearch (namedobjdict) "ACAD_FIELDLIST"))
+            (setq fh (cdr (assoc 330 (member '(100 . "AcDbIdSet") fl))))
+            (setq fd (entget fh))
+            (princ (list "FIELD" (cdr (assoc 0 fl)) (cdr (assoc 90 fl)) (cdr (assoc 0 fd)) (cdr (assoc 1 fd)) (cdr (assoc 301 fd)))) (terpri)
+            (setq dv (dictsearch (namedobjdict) "MYVAR"))
+            (princ (list "DVAR" (cdr (assoc 0 dv)) (cdr (assoc 1 dv))))"#,
+        );
+        for want in [
+            r#"("IMG" "IMAGEDEF" "site_plan.png" 1)"#,
+            r#"("PDF" "PDFDEFINITION" "sheet1.pdf" "1")"#,
+            r#"("SCALE" "SCALE" "1:50" 1.0 50.0)"#,
+            r#"("MLS" "MLEADERSTYLE" 0.18)"#,
+            r#"("MLINE" 2 0.5 "BYLAYER")"#,
+            r#"("TABLE" "TABLESTYLE" 3)"#,
+            r#"("FIELD" "FIELDLIST" 1 "FIELD" "AcVar" "demo.dwg")"#,
+            r#"("DVAR" "DICTIONARYVAR" "hello")"#,
+        ] {
+            assert!(out.contains(want), "missing {want} in:\n{out}");
+        }
     }
 }

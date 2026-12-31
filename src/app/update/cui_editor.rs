@@ -627,7 +627,15 @@ impl OpenCADStudio {
         let before = shown(self);
         let before_list = listed(self);
         let before_pick = picked(self);
+        let next = self.row_after_delete(&msg);
         let mut task = self.update_cui_editor_msg(msg);
+        // The picked row was deleted: on with the next, which may be picked
+        // by the same place.
+        let next = next.filter(|_| picked(self) != before_pick);
+        let deleted = next.is_some();
+        if let Some(next) = next {
+            task = Task::batch([task, self.pick_as_pressed(next)]);
+        }
         let pressed = self.cui_editor.as_ref().is_none_or(|s| s.row_pressed);
         if !pressed {
             // A tree row made or moved is the one picked now: the file or
@@ -648,7 +656,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        let moved = picked(self) != before_pick;
+        let moved = deleted || picked(self) != before_pick;
         if moved {
             self.cui_pick_moved();
         }
@@ -669,7 +677,7 @@ impl OpenCADStudio {
             // The same list: to what the row picked now stands for.
             task = Task::batch([task, self.with_cui_draft(Self::reveal_item)]);
         }
-        if !pressed && picked(self) != before_pick {
+        if !pressed && moved {
             // What was just made or moved: in view, its command lit.
             let row = self.with_cui_draft(Self::show_picked_row);
             let command = self.with_cui_draft(Self::reveal_tool);
@@ -753,6 +761,16 @@ impl OpenCADStudio {
                 )
             });
         }
+        // A file's own row, or a node of it: nothing below it to unfold.
+        if state.toolbar.is_none()
+            && state.menu.is_none()
+            && state.qat_item.is_none()
+            && state.ribbon_pick.is_none()
+            && state.ws_pick.is_none()
+            && state.mouse_pick.is_none()
+        {
+            return Task::none();
+        }
         let key = match (&state.node, &state.ribbon_pick, &state.ws_pick) {
             (Node::Toolbars, ..) => state.toolbar.clone(),
             (Node::Menus | Node::ShortcutMenus, ..) => state.menu.as_ref().map(|m| m.0.clone()),
@@ -769,12 +787,25 @@ impl OpenCADStudio {
             (Node::Workspaces, _, Some(TreeTarget::WsEntry(index))) => {
                 crate::ui::window::cui_editor::workspaces::entry_workspace(resolved, *index)
             }
+            (
+                Node::Workspaces,
+                _,
+                Some(
+                    TreeTarget::WsNode(name, _)
+                    | TreeTarget::WsSide(name, _)
+                    | TreeTarget::WsItem(name, ..),
+                ),
+            ) => Some(name.clone()),
             (Node::MouseButtons | Node::DoubleClick, ..) => {
                 self.unfold_mouse_row();
                 return crate::ui::kit::reveal_picked(tree::TREE_ID);
             }
             _ => None,
         };
+        let general = key
+            .as_deref()
+            .and_then(|key| resolved.shortcut_menu(key))
+            .map(tree::is_general);
         let group = key
             .and_then(|key| tree::file_of(&self.cui, state.node, &key))
             .unwrap_or_default()
@@ -782,11 +813,14 @@ impl OpenCADStudio {
         if let Some(state) = self.cui_editor.as_mut() {
             state.folded.remove(&tree::group_fold(&group));
             state.folded.remove(&tree::node_fold(&group, state.node));
+            if let Some(general) = general {
+                state.folded.remove(&tree::shortcut_fold(&group, general));
+            }
         }
         crate::ui::kit::reveal_picked(tree::TREE_ID)
     }
 
-    fn update_cui_editor_msg(&mut self, msg: Msg) -> Task<Message> {
+    pub(super) fn update_cui_editor_msg(&mut self, msg: Msg) -> Task<Message> {
         if let Msg::LongText(action, to) = msg {
             let Some(state) = self.cui_editor.as_mut() else {
                 return Task::none();
@@ -954,6 +988,11 @@ impl OpenCADStudio {
             }
             Msg::SavePartial(group) => self.save_partial_file(&group, Then::Stay),
             Msg::SavePartialAs(group) => self.save_partial_as(&group, Then::Stay),
+            Msg::RevertPartial(group) => self.revert_partial_file(&group),
+            Msg::PartialReread(group, path, read) => {
+                self.finish_partial_revert(&group, &path, read);
+                Task::none()
+            }
             Msg::SavePartialTo(group, path, then) => self.write_partial_file(&group, &path, then),
             Msg::PartialAnswer(answer) => self.answer_partial(answer),
             Msg::ToPartial(what, group) => {
@@ -1376,11 +1415,17 @@ impl OpenCADStudio {
             return Task::none();
         };
         let select = match &target {
-            TreeTarget::Group | TreeTarget::Partial(_) | TreeTarget::RibbonNode(..) => None,
+            TreeTarget::Group
+            | TreeTarget::Partial(_)
+            | TreeTarget::RibbonNode(..)
+            | TreeTarget::ShortcutKind(..) => None,
             TreeTarget::Toolbar(alias) => Some(Msg::SelectToolbar(alias.clone())),
             TreeTarget::ToolbarItem(alias, index) => Some(Msg::SelectItem(alias.clone(), *index)),
             TreeTarget::Menu(path) => Some(Msg::SelectMenu(path.clone())),
             TreeTarget::QatItem(index) => Some(Msg::SelectQat(*index)),
+            TreeTarget::ObjectKind(kind) => Some(Msg::ObjectProps(
+                crate::ui::window::cui_editor::object_props::PropsEdit::Select(kind.clone()),
+            )),
             TreeTarget::WsRoot => {
                 state.ws_pick = None;
                 state.node = Node::Workspaces;
@@ -1462,7 +1507,13 @@ impl OpenCADStudio {
                 mouse::node_of(&target),
                 Msg::Mouse(MouseEdit::Select(target.clone())),
             ),
-            TreeTarget::RibbonTab(_) | TreeTarget::RibbonTabPanel(..) => (
+            TreeTarget::WsNode(..) | TreeTarget::WsItem(..) => (
+                Node::Workspaces,
+                Msg::Ws(WsEdit::Select(target.clone())),
+            ),
+            TreeTarget::RibbonTab(_)
+            | TreeTarget::RibbonTabPanel(..)
+            | TreeTarget::TabRuleTab(..) => (
                 Node::RibbonTabs,
                 Msg::Ribbon(RibbonEdit::Select(target.clone())),
             ),
@@ -1662,7 +1713,9 @@ impl OpenCADStudio {
                     }
                 }
             }
-            dialog @ (Dialog::ConfirmToolbox(_) | Dialog::ConfirmTool(_)) => {
+            dialog @ (Dialog::ConfirmToolbox(_)
+            | Dialog::ConfirmTool(_)
+            | Dialog::ConfirmToolbar(..)) => {
                 state.dialog = Some(dialog);
                 return self.update_cui_editor(Msg::DeleteAnswer(true));
             }
@@ -1829,21 +1882,11 @@ impl OpenCADStudio {
                             }
                         }
                     }
-                    None => {
-                        let done = if self.cui.from_partial(&alias) {
-                            self.edit_toolboxes(|files, _| partial::delete_toolbar(files, &alias))
-                        } else {
-                            let below = self.cui.below_user().clone();
-                            self.edit_cui(|user, _| edit::delete_toolbar(user, &below, &alias))
-                        };
-                        if done.is_some() {
-                            self.hide_toolbar(&alias);
-                            self.save_config();
-                            if let Some(state) = self.cui_editor.as_mut() {
-                                state.toolbar = None;
-                            }
-                        }
-                    }
+                    // The buttons that open it go with it: ask first.
+                    None => match edit::flyouts_to(self.cui.resolved(), &alias) {
+                        places if places.is_empty() => self.cui_delete_toolbar(&alias),
+                        places => self.open_cui_dialog(Dialog::ConfirmToolbar(alias, places)),
+                    },
                 }
             }
             Msg::Move(up) => {
@@ -1875,6 +1918,28 @@ impl OpenCADStudio {
             other => return Err(other),
         }
         Ok(Task::none())
+    }
+
+    /// Delete toolbar `alias` from the file it is in; one that comes with
+    /// OCS keeps its place on screen, should it be put back.
+    pub(super) fn cui_delete_toolbar(&mut self, alias: &str) {
+        let shipped = self.cui.main().toolbar(alias).is_some();
+        let done = if self.cui.from_partial(alias) {
+            self.edit_toolboxes(|files, _| partial::delete_toolbar(files, alias))
+        } else {
+            let below = self.cui.below_user().clone();
+            self.edit_cui(|user, _| edit::delete_toolbar(user, &below, alias))
+        };
+        if done.is_none() {
+            return;
+        }
+        if !shipped {
+            self.hide_toolbar(alias);
+            self.save_config();
+        }
+        if let Some(state) = self.cui_editor.as_mut() {
+            state.toolbar = None;
+        }
     }
 
     /// The Toolbars node's property fields: the picked toolbar's and item's.

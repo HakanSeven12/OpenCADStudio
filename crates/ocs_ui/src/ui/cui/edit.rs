@@ -302,17 +302,46 @@ pub fn revert_toolbar(user: &mut CuiFile, below: &CuiFile, alias: &str) -> bool 
     before != user.toolbars.len()
 }
 
-/// Delete a toolbar of the user's own; one of the shipped or a partial file
-/// (`below`) is not deleted.
+/// The shown names of the toolbars with a flyout button that opens toolbar
+/// `alias`.
+pub fn flyouts_to(resolved: &CuiFile, alias: &str) -> Vec<String> {
+    resolved
+        .toolbars
+        .iter()
+        .filter(|t| t.items.iter().any(|item| opens(item, alias)))
+        .map(|t| crate::ui::toolbars::button::title(&t.title))
+        .collect()
+}
+
+/// Whether `item` is a flyout button that opens toolbar `alias`.
+pub fn opens(item: &ToolbarItem, alias: &str) -> bool {
+    matches!(item, ToolbarItem::Flyout(f) if f.target.eq_ignore_ascii_case(alias))
+}
+
+/// Delete toolbar `alias` and the flyout buttons that open it. One of the
+/// shipped file (`below`) stays marked as taken out: the buttons are left
+/// out with it (see `merge::take_out_deleted`) and come back with it.
 pub fn delete_toolbar(user: &mut CuiFile, below: &CuiFile, alias: &str) -> Result<(), EditError> {
-    if below.toolbar(alias).is_some() {
-        return Err(EditError::Shipped);
+    if let Some(shipped) = below.toolbar(alias) {
+        user.toolbars
+            .retain(|t| !t.alias.eq_ignore_ascii_case(alias));
+        user.toolbars.push(Toolbar {
+            alias: shipped.alias.clone(),
+            uid: shipped.uid.clone(),
+            title: shipped.title.clone(),
+            deleted: true,
+            ..Toolbar::default()
+        });
+        return Ok(());
     }
     let before = user.toolbars.len();
     user.toolbars
         .retain(|t| !t.alias.eq_ignore_ascii_case(alias));
     if before == user.toolbars.len() {
         return Err(EditError::Missing);
+    }
+    for toolbar in &mut user.toolbars {
+        toolbar.items.retain(|item| !opens(item, alias));
     }
     Ok(())
 }
@@ -888,10 +917,8 @@ mod tests {
             resolved(&user).toolbar("TB_Draw").unwrap().items.len(),
             before + 1
         );
-        assert_eq!(
-            delete_toolbar(&mut user, main_cui(), "TB_Draw"),
-            Err(EditError::Shipped)
-        );
+        assert_eq!(delete_toolbar(&mut user, main_cui(), "TB_Draw"), Ok(()));
+        assert!(resolved(&user).toolbar("TB_Draw").is_none());
         assert!(revert_toolbar(&mut user, main_cui(), "TB_Draw"));
         assert_eq!(
             resolved(&user).toolbar("TB_Draw").unwrap().items.len(),

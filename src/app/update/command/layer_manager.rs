@@ -606,6 +606,20 @@ impl OpenCADStudio {
         }
     }
 
+    /// Ctrl+A in the main window: the Layer manager's table takes it after a
+    /// click in it, but not with the pointer back in the drawing, whose
+    /// objects are meant there (#6372).
+    pub(in crate::app) fn layer_table_select_all(&mut self) -> Option<Task<Message>> {
+        let in_drawing = {
+            let selection = self.tabs[self.active_tab].scene.selection.borrow();
+            selection.input.last_move_pos.is_some() && !selection.input.pointer_away
+        };
+        if in_drawing {
+            return None;
+        }
+        self.layer_manager_key("CTRL+A")
+    }
+
     /// ↑/↓ in the Layer manager's table: the row above or below the anchor
     /// among the rows shown; Shift extends the selection to it. The table
     /// scrolls to keep that row in view (#5035). `None` leaves the key to

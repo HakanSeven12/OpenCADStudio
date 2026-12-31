@@ -58,13 +58,13 @@
           <WSESW Display="yes" ClassName="PROPERTIES" Orientation="left" StackId="LDOCK" StackZOrder="0">
             <Name>Properties</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
+          <WSESW Display="ignore" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
             <Name>Block Palette</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="SURFACEEXPLORER">
+          <WSESW Display="ignore" ClassName="SURFACEEXPLORER">
             <Name>Surface Explorer</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="STRUCTURE">
+          <WSESW Display="ignore" ClassName="STRUCTURE">
             <Name>Browser</Name>
           </WSESW>
           <WSESWStack StackId="LDOCK" ActivePanel="PROPERTIES" Collapse="false"/>
@@ -110,13 +110,13 @@
           <WSESW Display="yes" ClassName="PROPERTIES" Orientation="left" StackId="LDOCK" StackZOrder="0">
             <Name>Properties</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
+          <WSESW Display="ignore" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
             <Name>Block Palette</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="SURFACEEXPLORER">
+          <WSESW Display="ignore" ClassName="SURFACEEXPLORER">
             <Name>Surface Explorer</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="STRUCTURE">
+          <WSESW Display="ignore" ClassName="STRUCTURE">
             <Name>Browser</Name>
           </WSESW>
           <WSESWStack StackId="LDOCK" ActivePanel="PROPERTIES" Collapse="false"/>
@@ -157,13 +157,13 @@
           <WSESW Display="yes" ClassName="PROPERTIES" Orientation="left" StackId="LDOCK" StackZOrder="0">
             <Name>Properties</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
+          <WSESW Display="ignore" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
             <Name>Block Palette</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="SURFACEEXPLORER">
+          <WSESW Display="ignore" ClassName="SURFACEEXPLORER">
             <Name>Surface Explorer</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="STRUCTURE">
+          <WSESW Display="ignore" ClassName="STRUCTURE">
             <Name>Browser</Name>
           </WSESW>
           <WSESWStack StackId="LDOCK" ActivePanel="PROPERTIES" Collapse="false"/>
@@ -205,10 +205,10 @@
           <WSESW Display="yes" ClassName="STRUCTURE" Orientation="left" StackId="LDOCK" StackZOrder="1">
             <Name>Browser</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
+          <WSESW Display="ignore" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
             <Name>Block Palette</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="SURFACEEXPLORER">
+          <WSESW Display="ignore" ClassName="SURFACEEXPLORER">
             <Name>Surface Explorer</Name>
           </WSESW>
           <WSESWStack StackId="LDOCK" ActivePanel="PROPERTIES" Collapse="false"/>
@@ -255,10 +255,10 @@
           <WSESW Display="yes" ClassName="SURFACEEXPLORER" Orientation="left" StackId="LDOCK" StackZOrder="1" OcsGroup="0" dockwidth="360" dockheight="360" dockyval="1">
             <Name>Surface Explorer</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
+          <WSESW Display="ignore" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
             <Name>Block Palette</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="STRUCTURE">
+          <WSESW Display="ignore" ClassName="STRUCTURE">
             <Name>Browser</Name>
           </WSESW>
           <WSESWStack StackId="LDOCK" ActivePanel="PROPERTIES" Collapse="false"/>
@@ -309,13 +309,13 @@
           <WSESW Display="yes" ClassName="PROPERTIES" Orientation="left" StackId="LDOCK" StackZOrder="0">
             <Name>Properties</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
+          <WSESW Display="ignore" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
             <Name>Block Palette</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="SURFACEEXPLORER">
+          <WSESW Display="ignore" ClassName="SURFACEEXPLORER">
             <Name>Surface Explorer</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="STRUCTURE">
+          <WSESW Display="ignore" ClassName="STRUCTURE">
             <Name>Browser</Name>
           </WSESW>
           <WSESWStack StackId="LDOCK" ActivePanel="PROPERTIES" Collapse="false"/>
@@ -373,10 +373,10 @@
           <WSESW Display="yes" ClassName="STRUCTURE" Orientation="left" StackId="LDOCK" StackZOrder="1">
             <Name>Browser</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
+          <WSESW Display="ignore" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
             <Name>Block Palette</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="SURFACEEXPLORER">
+          <WSESW Display="ignore" ClassName="SURFACEEXPLORER">
             <Name>Surface Explorer</Name>
           </WSESW>
           <WSESWStack StackId="LDOCK" ActivePanel="PROPERTIES" Collapse="false"/>
@@ -443,10 +443,10 @@
           <WSESW Display="yes" ClassName="SURFACEEXPLORER" Orientation="left" StackId="LDOCK" StackZOrder="1" OcsGroup="0" dockwidth="360" dockheight="360" dockyval="1">
             <Name>Surface Explorer</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
+          <WSESW Display="ignore" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
             <Name>Block Palette</Name>
           </WSESW>
-          <WSESW Display="no" ClassName="STRUCTURE">
+          <WSESW Display="ignore" ClassName="STRUCTURE">
             <Name>Browser</Name>
           </WSESW>
           <WSESWStack StackId="LDOCK" ActivePanel="PROPERTIES" Collapse="false"/>

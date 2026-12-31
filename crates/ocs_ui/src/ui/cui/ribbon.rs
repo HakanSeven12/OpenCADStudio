@@ -477,6 +477,8 @@ pub struct RibbonPanelDef {
     /// from the alias.
     pub slide_id: String,
     pub extra: Vec<String>,
+    /// A panel of the main file the user's file takes out.
+    pub deleted: bool,
 }
 
 /// `name` when it is set, else `label`.
@@ -578,6 +580,8 @@ pub struct RibbonTabDef {
     /// the ribbon decides.
     pub collapse: Vec<(String, Collapse)>,
     pub extra: Vec<String>,
+    /// A tab of the main file the user's file takes out.
+    pub deleted: bool,
 }
 
 impl RibbonTabDef {

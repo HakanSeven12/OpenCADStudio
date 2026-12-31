@@ -155,6 +155,7 @@ pub const VLA_BLOCKS: u64 = VLA_SYNTHETIC_PREFIX | 6;
 pub const VLA_LAYOUTS: u64 = VLA_SYNTHETIC_PREFIX | 7;
 pub const VLA_UTILITY: u64 = VLA_SYNTHETIC_PREFIX | 8;
 pub const VLA_SUMMARY: u64 = VLA_SYNTHETIC_PREFIX | 9;
+pub const VLA_TEXTSTYLES: u64 = VLA_SYNTHETIC_PREFIX | 14;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TableItemKind {
@@ -163,6 +164,7 @@ pub enum TableItemKind {
     Layout,
     Linetype,
     Group,
+    TextStyle,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -508,6 +510,10 @@ pub fn vlax_collection_items(br: &mut dyn CadBridge, handle: u64) -> Result<Vec<
             .into_iter()
             .map(|n| Value::VlaObject(intern_table_item(TableItemKind::Layout, &n)))
             .collect(),
+        VLA_TEXTSTYLES => collect_table_names(br, "STYLE")
+            .into_iter()
+            .map(|n| Value::VlaObject(intern_table_item(TableItemKind::TextStyle, &n)))
+            .collect(),
         VLA_GROUPS => activex_groups::collection(br),
         _ => match lookup_table_item(handle) {
             Some(item) if matches!(item.kind, TableItemKind::Block) => activex_block::items(br, &item.name)?,
@@ -536,6 +542,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
         VLA_LINETYPES => "IAcadLineTypes".to_string(),
         VLA_BLOCKS => "IAcadBlocks".to_string(),
         VLA_LAYOUTS => "IAcadLayouts".to_string(),
+        VLA_TEXTSTYLES => "IAcadTextStyles".to_string(),
         VLA_GROUPS => "IAcadGroups".to_string(),
         VLA_UTILITY => "IAcadUtility".to_string(),
         VLA_SUMMARY => "IAcadSummaryInfo".to_string(),
@@ -550,6 +557,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
                     TableItemKind::Layout => "IAcadLayout".to_string(),
                     TableItemKind::Linetype => "IAcadLineType".to_string(),
                     TableItemKind::Group => "IAcadGroup".to_string(),
+                    TableItemKind::TextStyle => "IAcadTextStyle".to_string(),
                 }
             } else if let Ok(recs) = br.ent_get(handle, None) {
                 dxf_type_to_object_name(dxf_str(&recs, 0).unwrap_or(""))
@@ -594,6 +602,7 @@ fn vlax_get_property_inner(
             "LINETYPES" => Ok(Value::VlaObject(VLA_LINETYPES)),
             "BLOCKS" => Ok(Value::VlaObject(VLA_BLOCKS)),
             "LAYOUTS" => Ok(Value::VlaObject(VLA_LAYOUTS)),
+            "TEXTSTYLES" => Ok(Value::VlaObject(VLA_TEXTSTYLES)),
             "GROUPS" => Ok(Value::VlaObject(VLA_GROUPS)),
             "UTILITY" => Ok(Value::VlaObject(VLA_UTILITY)),
             "SUMMARYINFO" => Ok(Value::VlaObject(VLA_SUMMARY)),
@@ -601,6 +610,19 @@ fn vlax_get_property_inner(
             "OBJECTNAME" => Ok(Value::Str("IAcadDocument".into())),
             "NAME" => Ok(Value::Str(br.document_name())),
             "FULLNAME" => Ok(Value::Str(br.document_full_name())),
+            "ACTIVESPACE" => {
+                // acPaperSpace = 0 when TILEMODE == 0; acModelSpace = 1 otherwise.
+                let space = match br.get_var("TILEMODE") {
+                    Ok(DxfValue::Int(0)) => 0,
+                    _ => 1,
+                };
+                Ok(Value::Int(space))
+            }
+            "MSPACE" => {
+                // Floating model space active when CVPORT != 1 (CVPORT == 1 is paper space).
+                let in_mspace = !matches!(br.get_var("CVPORT"), Ok(DxfValue::Int(1)));
+                Ok(vlax_bool(in_mspace))
+            }
             "ACTIVELAYER" => {
                 let clayer = match br.get_var("CLAYER") {
                     Ok(DxfValue::Str(s)) if !s.is_empty() => s,
@@ -665,6 +687,15 @@ fn vlax_get_property_inner(
             "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
             _ => Err(LispError::Cad(format!(
                 "ActiveX property '{}' is not supported on IAcadLayouts",
+                prop_upper
+            ))),
+        },
+        VLA_TEXTSTYLES => match prop_upper {
+            "COUNT" => Ok(Value::Int(collect_table_names(br, "STYLE").len() as i64)),
+            "OBJECTNAME" => Ok(Value::Str("IAcadTextStyles".into())),
+            "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadTextStyles",
                 prop_upper
             ))),
         },
@@ -775,6 +806,23 @@ fn get_table_item_property(
             prop_upper
         ))),
         TableItemKind::Group => activex_groups::property(br, &item.name, prop_upper),
+        TableItemKind::TextStyle => {
+            let rec = br.tbl_search("STYLE", &item.name).unwrap_or_default();
+            match prop_upper {
+                "NAME" => Ok(Value::Str(item.name.clone())),
+                "OBJECTNAME" => Ok(Value::Str("IAcadTextStyle".into())),
+                "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+                "HEIGHT" => Ok(Value::Real(dxf_f64(&rec, 40).unwrap_or(0.0))),
+                "WIDTH" => Ok(Value::Real(dxf_f64(&rec, 41).unwrap_or(1.0))),
+                "OBLIQUEANGLE" => Ok(Value::Real(dxf_f64(&rec, 50).unwrap_or(0.0))),
+                "FONTFILE" => Ok(Value::Str(dxf_str(&rec, 3).unwrap_or("").to_string())),
+                "BIGFONTFILE" => Ok(Value::Str(dxf_str(&rec, 4).unwrap_or("").to_string())),
+                _ => Err(LispError::Cad(format!(
+                    "ActiveX property '{}' is not supported on IAcadTextStyle",
+                    prop_upper
+                ))),
+            }
+        }
     }
 }
 
@@ -1036,6 +1084,48 @@ pub fn vlax_put_property(
             };
             br.set_var("CLAYER", DxfValue::Str(layer_name))
                 .map_err(LispError::Cad)?;
+            return Ok(Value::Nil);
+        }
+        if prop_upper == "ACTIVESPACE" {
+            let space = match val {
+                Value::Int(0) => 0,
+                Value::Int(1) => 1,
+                other => {
+                    return Err(LispError::Cad(format!(
+                        "ActiveSpace must be 0 (acPaperSpace) or 1 (acModelSpace), got {other}"
+                    )))
+                }
+            };
+            br.set_var("TILEMODE", DxfValue::Int(space))
+                .map_err(LispError::Cad)?;
+            return Ok(Value::Nil);
+        }
+        if prop_upper == "MSPACE" {
+            let enable = match val {
+                Value::Sym(s) if s.as_str().eq_ignore_ascii_case(":VLAX-TRUE") => true,
+                Value::Sym(s) if s.as_str().eq_ignore_ascii_case(":VLAX-FALSE") => false,
+                Value::T => true,
+                Value::Nil => false,
+                Value::Int(n) => *n != 0,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "boolean (:vlax-true or :vlax-false)",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let on_model_tab = !matches!(br.get_var("TILEMODE"), Ok(DxfValue::Int(0)));
+            let in_mspace = !matches!(br.get_var("CVPORT"), Ok(DxfValue::Int(1)));
+            if on_model_tab && !enable {
+                return Err(LispError::Cad(
+                    "MSpace can be turned off on a layout only".to_string(),
+                ));
+            }
+            if !on_model_tab && enable != in_mspace {
+                let port = if enable { first_layout_viewport(br).unwrap_or(2) } else { 1 };
+                br.set_var("CVPORT", DxfValue::Int(port))
+                    .map_err(LispError::Cad)?;
+            }
             return Ok(Value::Nil);
         }
         return Err(LispError::Cad(format!(
@@ -1687,6 +1777,51 @@ fn vlax_invoke_method_inner(
                 method_upper
             ))),
         },
+        VLA_TEXTSTYLES => match method_upper {
+            "ITEM" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1 (index or name)",
+                        actual: extra.len(),
+                    });
+                }
+                let names = collect_table_names(br, "STYLE");
+                match &extra[0] {
+                    Value::Int(i) => {
+                        let name = usize::try_from(*i)
+                            .ok()
+                            .and_then(|idx| names.get(idx))
+                            .ok_or_else(|| {
+                                LispError::Cad(format!("TextStyle index {} out of range", i))
+                            })?;
+                        Ok(Value::VlaObject(intern_table_item(
+                            TableItemKind::TextStyle,
+                            name,
+                        )))
+                    }
+                    Value::Str(s) => {
+                        let found = names
+                            .iter()
+                            .find(|n| n.eq_ignore_ascii_case(s))
+                            .ok_or_else(|| {
+                                LispError::Cad(format!("TextStyle '{}' not found", s))
+                            })?;
+                        Ok(Value::VlaObject(intern_table_item(
+                            TableItemKind::TextStyle,
+                            found,
+                        )))
+                    }
+                    other => Err(LispError::TypeError {
+                        expected: "integer index or text style name string",
+                        actual: other.to_string(),
+                    }),
+                }
+            }
+            _ => Err(LispError::Cad(format!(
+                "ActiveX method '{}' is not supported on IAcadTextStyles",
+                method_upper
+            ))),
+        },
         VLA_BLOCKS => match method_upper {
             "ITEM" => {
                 if extra.len() != 1 {
@@ -2329,11 +2464,247 @@ fn invoke_entity_method(
                 }),
             }
         }
+        "GETXDATA" => {
+            if extra.len() != 3 {
+                return Err(LispError::WrongArgCount {
+                    expected: "3 (appName 'xDataTypeOut 'xDataValueOut)",
+                    actual: extra.len(),
+                });
+            }
+            let app = match crate::variants::com_plain(&extra[0]) {
+                Value::Str(s) => s,
+                Value::Nil => String::new(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string (application name)",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let out_sym = |v: &Value, name: &'static str| match v {
+                Value::Sym(s) => Ok(s.clone()),
+                Value::Str(s) => Ok(Symbol::new(s)),
+                other => Err(LispError::TypeError {
+                    expected: name,
+                    actual: other.to_string(),
+                }),
+            };
+            let type_sym = out_sym(&extra[1], "output variable symbol for xDataTypeOut")?;
+            let val_sym = out_sym(&extra[2], "output variable symbol for xDataValueOut")?;
+
+            let pattern = if app.is_empty() {
+                "*".to_string()
+            } else {
+                app.clone()
+            };
+            let xrecords = br.ent_get(handle, Some(&[pattern])).map_err(LispError::Cad)?;
+            let mut types = Vec::new();
+            let mut vals = Vec::new();
+            for (code, val) in xrecords {
+                if code != -3 {
+                    continue;
+                }
+                if let DxfValue::XData(apps) = val {
+                    for (app_name, items) in apps {
+                        if items.is_empty() {
+                            continue;
+                        }
+                        if !app.is_empty() && !app_name.eq_ignore_ascii_case(&app) {
+                            continue;
+                        }
+                        types.push(Value::Int(1001));
+                        vals.push(Value::Variant(std::rc::Rc::new(lisp_core::Variant {
+                            vt: 8, // vlax-vbString
+                            value: Value::Str(app_name),
+                        })));
+                        for (gcode, gval) in items {
+                            types.push(Value::Int(gcode as i64));
+                            vals.push(xdata_dxf_to_variant(gcode, gval));
+                        }
+                    }
+                }
+            }
+            if types.is_empty() {
+                Env::setq(env_rc, type_sym, Value::Nil);
+                Env::setq(env_rc, val_sym, Value::Nil);
+            } else {
+                Env::setq(env_rc, type_sym, lisp_core::SafeArray::from_items(2, types));
+                Env::setq(env_rc, val_sym, lisp_core::SafeArray::from_items(12, vals));
+            }
+            Ok(Value::Nil)
+        }
+        "SETXDATA" => {
+            if extra.len() != 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 (xDataType xDataValue)",
+                    actual: extra.len(),
+                });
+            }
+            let new_apps = parse_set_xdata_args(&extra[0], &extra[1])?;
+            if new_apps.is_empty() {
+                return Ok(Value::Nil);
+            }
+            for (app_name, _) in &new_apps {
+                let _ = br.reg_app(app_name);
+            }
+            // Only the applications named here: entmod leaves the data of
+            // the others as it is.
+            let mut full = br.ent_get(handle, None).map_err(LispError::Cad)?;
+            full.retain(|(code, _)| *code != -3);
+            full.push((-3, DxfValue::XData(new_apps)));
+            br.ent_mod(&full).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
         _ => Err(LispError::Cad(format!(
             "ActiveX method '{}' is not supported on {}",
             method_upper, obj_name
         ))),
     }
+}
+
+/// The lowest number of a viewport that is on in the current layout (1 is
+/// the sheet itself).
+fn first_layout_viewport(br: &dyn CadBridge) -> Option<i64> {
+    let tab = match br.get_var("CTAB") {
+        Ok(DxfValue::Str(s)) => s,
+        _ => return None,
+    };
+    let mut lowest: Option<i64> = None;
+    let mut next = br.ent_next(None);
+    while let Some(h) = next {
+        if let Ok(recs) = br.ent_get(h, None) {
+            if dxf_str(&recs, 0).is_some_and(|t| t.eq_ignore_ascii_case("VIEWPORT"))
+                && dxf_str(&recs, 410).is_some_and(|t| t.eq_ignore_ascii_case(&tab))
+                && dxf_i64(&recs, 68).unwrap_or(1) > 0
+            {
+                if let Some(id) = dxf_i64(&recs, 69).filter(|id| *id > 1) {
+                    lowest = Some(lowest.map_or(id, |l| l.min(id)));
+                }
+            }
+        }
+        next = br.ent_next(Some(h));
+    }
+    lowest
+}
+
+fn xdata_dxf_to_variant(code: i16, val: DxfValue) -> Value {
+    let variant = |vt: i64, value: Value| Value::Variant(std::rc::Rc::new(lisp_core::Variant { vt, value }));
+    match val {
+        DxfValue::Str(s) => variant(8, Value::Str(s)),
+        DxfValue::Int(n) => variant(if code == 1070 { 2 } else { 3 }, Value::Int(n)),
+        DxfValue::Real(r) => variant(5, Value::Real(r)),
+        DxfValue::Point(p) => variant(
+            8192 + 5,
+            lisp_core::SafeArray::from_items(5, p.map(Value::Real).to_vec()),
+        ),
+        DxfValue::Handle(h) => variant(8, Value::Str(format!("{h:X}"))),
+        DxfValue::XData(_) => variant(0, Value::Nil),
+    }
+}
+
+fn parse_set_xdata_args(
+    raw_types: &Value,
+    raw_vals: &Value,
+) -> Result<Vec<(String, Vec<(i16, DxfValue)>)>, LispError> {
+    let to_vec = |v: &Value, what: &'static str| -> Result<Vec<Value>, LispError> {
+        let plain = crate::variants::com_plain(v);
+        match plain {
+            Value::Nil => Ok(Vec::new()),
+            Value::Cons(_) => plain.to_vec().ok_or_else(|| LispError::TypeError {
+                expected: what,
+                actual: plain.to_string(),
+            }),
+            other => Err(LispError::TypeError {
+                expected: what,
+                actual: other.to_string(),
+            }),
+        }
+    };
+
+    let type_items = to_vec(raw_types, "safearray or list of DXF group codes")?;
+    let val_items = to_vec(raw_vals, "safearray or list of XData values")?;
+    if type_items.len() != val_items.len() {
+        return Err(LispError::Cad(format!(
+            "SetXData: type array length ({}) does not match value array length ({})",
+            type_items.len(),
+            val_items.len()
+        )));
+    }
+    if type_items.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut apps: Vec<(String, Vec<(i16, DxfValue)>)> = Vec::new();
+    for (tv, vv) in type_items.into_iter().zip(val_items) {
+        let code_i64 = match tv {
+            Value::Int(n) => n,
+            Value::Real(r) if r.fract() == 0.0 => r as i64,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "integer DXF group code",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let code = i16::try_from(code_i64).map_err(|_| {
+            LispError::Cad(format!("SetXData: group code {code_i64} out of range"))
+        })?;
+        if code == 1001 {
+            let app_name = match vv {
+                Value::Str(s) if !s.is_empty() => s,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "non-empty application name string for group 1001",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            apps.push((app_name, Vec::new()));
+            continue;
+        }
+        let Some((_, current)) = apps.last_mut() else {
+            return Err(LispError::Cad(
+                "SetXData: XData must begin with group code 1001 (application name)".into(),
+            ));
+        };
+        let dxf_val = match code {
+            1000 | 1002 | 1003 | 1004 | 1005 => match vv {
+                Value::Str(s) => DxfValue::Str(s),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string for XData string/handle group",
+                        actual: other.to_string(),
+                    })
+                }
+            },
+            1010 | 1011 | 1012 | 1013 => DxfValue::Point(val_to_point(&vv)?),
+            1040 | 1041 | 1042 => DxfValue::Real(val_to_f64(&vv)?),
+            1070 | 1071 => match vv {
+                Value::Int(n) => DxfValue::Int(n),
+                Value::Real(r) if r.fract() == 0.0 => DxfValue::Int(r as i64),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "integer for XData integer group",
+                        actual: other.to_string(),
+                    })
+                }
+            },
+            _ => match vv {
+                Value::Str(s) => DxfValue::Str(s),
+                Value::Int(n) => DxfValue::Int(n),
+                Value::Real(r) => DxfValue::Real(r),
+                Value::Cons(_) => DxfValue::Point(val_to_point(&vv)?),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "XData value",
+                        actual: other.to_string(),
+                    })
+                }
+            },
+        };
+        current.push((code, dxf_val));
+    }
+    Ok(apps)
 }
 
 pub(crate) fn expand_bbox(min: &mut [f64; 3], max: &mut [f64; 3], pt: [f64; 3]) {
@@ -2581,7 +2952,7 @@ pub fn vlax_property_available_p(
         }
         VLA_DOC => {
             if check_writable {
-                prop_upper == "ACTIVELAYER"
+                matches!(prop_upper, "ACTIVELAYER" | "ACTIVESPACE" | "MSPACE")
             } else {
                 matches!(
                     prop_upper,
@@ -2591,6 +2962,7 @@ pub fn vlax_property_available_p(
                         | "LINETYPES"
                         | "BLOCKS"
                         | "LAYOUTS"
+                        | "TEXTSTYLES"
                         | "GROUPS"
                         | "UTILITY" | "SUMMARYINFO"
                         | "APPLICATION"
@@ -2598,13 +2970,15 @@ pub fn vlax_property_available_p(
                         | "NAME"
                         | "FULLNAME"
                         | "ACTIVELAYER"
+                        | "ACTIVESPACE"
+                        | "MSPACE"
                 )
             }
         }
         VLA_MODELSPACE | VLA_PAPERSPACE => {
             !check_writable && matches!(prop_upper, "COUNT" | "NAME" | "OBJECTNAME" | "DOCUMENT")
         }
-        VLA_LAYERS | VLA_LINETYPES | VLA_BLOCKS | VLA_LAYOUTS => {
+        VLA_LAYERS | VLA_LINETYPES | VLA_BLOCKS | VLA_LAYOUTS | VLA_TEXTSTYLES => {
             !check_writable && matches!(prop_upper, "COUNT" | "OBJECTNAME" | "DOCUMENT")
         }
         VLA_UTILITY => !check_writable && matches!(prop_upper, "OBJECTNAME" | "DOCUMENT"),
@@ -2632,6 +3006,20 @@ pub fn vlax_property_available_p(
                 }
                 return match item.kind {
                     TableItemKind::Linetype => false,
+                    TableItemKind::TextStyle => {
+                        !check_writable
+                            && matches!(
+                                prop_upper,
+                                "NAME"
+                                    | "OBJECTNAME"
+                                    | "DOCUMENT"
+                                    | "HEIGHT"
+                                    | "WIDTH"
+                                    | "OBLIQUEANGLE"
+                                    | "FONTFILE"
+                                    | "BIGFONTFILE"
+                            )
+                    }
                     TableItemKind::Group => activex_groups::has_property(prop_upper, check_writable),
                     TableItemKind::Layer => {
                         if check_writable {
@@ -2773,7 +3161,7 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "INSERTBLOCK"
         ),
         VLA_LAYERS | VLA_BLOCKS | VLA_LAYOUTS => matches!(method_upper, "ITEM" | "ADD"),
-        VLA_LINETYPES => method_upper == "ITEM",
+        VLA_LINETYPES | VLA_TEXTSTYLES => method_upper == "ITEM",
         VLA_GROUPS => activex_groups::collection_has_method(method_upper),
         _ => {
             if let Some(item) = lookup_table_item(handle) {
@@ -2826,6 +3214,8 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                     | "MIRROR"
                     | "TRANSFORMBY"
                     | "GETBOUNDINGBOX"
+                    | "GETXDATA"
+                    | "SETXDATA"
                     | "UPDATE"
                     | "HIGHLIGHT"
             )
@@ -2888,14 +3278,15 @@ pub fn vlax_dump_object(
         "AutoSnapMagnet", "AutoSnapMarker", "AutoSnapMarkerColor", "AutoSnapMarkerSize",
         "AutoSnapTooltip", "AutoTrackTooltip", "FullScreenTrackingVector", "PolarTrackingVector",
         // Application & Document collections
-        "Count", "Version", "Preferences", "ActiveDocument", "ActiveLayer", "ModelSpace",
-        "PaperSpace", "Layers", "Linetypes", "Blocks", "Layouts", "Groups", "Utility",
+        "Count", "Version", "Preferences", "ActiveDocument", "ActiveLayer", "ActiveSpace",
+        "MSpace", "ModelSpace", "PaperSpace", "Layers", "Linetypes", "Blocks", "Layouts",
+        "TextStyles", "FontFile", "BigFontFile", "Groups", "Utility",
         "SummaryInfo", "Document", "Application",
     ];
     const KNOWN_METHODS: &[&str] = &[
         // Common entity methods
-        "Copy", "Delete", "Erase", "GetBoundingBox", "GetExtensionDictionary", "Highlight",
-        "Mirror", "Move", "Rotate", "ScaleEntity", "TransformBy", "Update",
+        "Copy", "Delete", "Erase", "GetBoundingBox", "GetExtensionDictionary", "GetXData",
+        "Highlight", "Mirror", "Move", "Rotate", "ScaleEntity", "SetXData", "TransformBy", "Update",
         // Insert, Polyline, Hatch, Multileader & Table methods
         "GetAttributes", "GetDynamicBlockProperties", "GetBulge", "SetBulge", "GetWidth", "SetWidth",
         "AppendOuterLoop", "AppendInnerLoop", "Evaluate", "SetPattern",
@@ -3282,5 +3673,137 @@ mod tests {
         assert_eq!(reset_sz, Value::Int(5));
         drop_scope(202);
         set_scope(0);
+    }
+
+    #[test]
+    fn vla_getxdata_and_setxdata_roundtrip_all_apps_and_clear() {
+        let mock = std::sync::Arc::new(std::sync::Mutex::new(crate::mock::MockCadBridge::new()));
+        let mut env = crate::create_cad_env(mock);
+        let mut eval = |src: &str| -> Value {
+            let exprs = lisp_core::parser::parse(src).unwrap();
+            let mut out = Value::Nil;
+            for e in exprs {
+                out = lisp_core::eval::eval(&e, &mut env).unwrap();
+            }
+            out
+        };
+
+        let res = eval(
+            r#"
+            (progn
+              (setq ent (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0))))
+              (setq obj (vlax-ename->vla-object ent))
+              ;; Missing app sets both output vars to nil
+              (setq typ 'sentinel val 'sentinel)
+              (vla-GetXData obj "APP1" 'typ 'val)
+              (setq miss (list typ val))
+
+              ;; SetXData with Variant(SafeArray) inputs (string, real, int, 3D point)
+              (setq xt (vlax-make-variant
+                         (vlax-safearray-fill
+                           (vlax-make-safearray vlax-vbInteger '(0 . 4))
+                           '(1001 1000 1040 1070 1010))))
+              (setq xv (vlax-make-variant
+                         (vlax-safearray-fill
+                           (vlax-make-safearray vlax-vbVariant '(0 . 4))
+                           (list "APP1" "hello" 2.5 42 (vlax-3d-point '(1.0 2.0 3.0))))))
+              (vla-SetXData obj xt xv)
+
+              ;; Add a second app and verify GetXData for APP1, "" (all), and clearing APP1
+              (vla-SetXData obj '(1001 1000) '("APP2" "second"))
+              (vla-GetXData obj "APP1" 't1 'v1)
+              (setq t1_list (vlax-safearray->list t1))
+              (setq v1_str (vlax-variant-value (cadr (vlax-safearray->list v1))))
+              (setq v1_real (vlax-variant-value (caddr (vlax-safearray->list v1))))
+              (setq v1_int (vlax-variant-value (nth 3 (vlax-safearray->list v1))))
+              (setq v1_pt (vlax-safearray->list (vlax-variant-value (nth 4 (vlax-safearray->list v1)))))
+
+              ;; Empty app name returns all apps
+              (vla-GetXData obj "" 'tall 'vall)
+              (setq all_len (length (vlax-safearray->list tall)))
+
+              ;; Clearing APP1 via (1001) only removes APP1 while keeping APP2
+              (vla-SetXData obj '(1001) '("APP1"))
+              (vla-GetXData obj "APP1" 't1_after 'v1_after)
+              (vla-GetXData obj "APP2" 't2_after 'v2_after)
+              (list miss t1_list v1_str v1_real v1_int v1_pt all_len t1_after v1_after
+                    (vlax-variant-value (cadr (vlax-safearray->list v2_after)))))
+            "#,
+        );
+        assert_eq!(
+            res.to_string(),
+            r#"((nil nil) (1001 1000 1040 1070 1010) "hello" 2.5 42 (1.0 2.0 3.0) 7 nil nil "second")"#
+        );
+    }
+
+    #[test]
+    fn document_activespace_mspace_and_textstyles_roundtrip() {
+        let mock = std::sync::Arc::new(std::sync::Mutex::new(crate::mock::MockCadBridge::new()));
+        let mut env = crate::create_cad_env(mock);
+        let mut eval = |src: &str| -> Value {
+            let exprs = lisp_core::parser::parse(src).unwrap();
+            let mut out = Value::Nil;
+            for e in exprs {
+                out = lisp_core::eval::eval(&e, &mut env).unwrap();
+            }
+            out
+        };
+
+        let res = eval(
+            r#"
+            (progn
+              (setq doc (vla-get-ActiveDocument (vlax-get-acad-object)))
+              ;; Default: TILEMODE=1 -> ActiveSpace=1 (model space)
+              (setq s1 (vla-get-ActiveSpace doc))
+              (vla-put-ActiveSpace doc 0)
+              (setq s0 (vla-get-ActiveSpace doc))
+              (vla-put-MSpace doc :vlax-false)
+              (setq m0 (vla-get-MSpace doc))
+              (vla-put-MSpace doc :vlax-true)
+              (setq m1 (vla-get-MSpace doc))
+              ;; TextStyles collection: Standard style is present and has Height
+              (setq styles (vla-get-TextStyles doc))
+              (setq names nil)
+              (vlax-for ts styles (setq names (cons (vla-get-Name ts) names)))
+              (setq std (vla-item styles "Standard"))
+              ;; First-class vla-get/put function values (evaluated outside call head)
+              (setq txt (vlax-ename->vla-object
+                          (entmakex '((0 . "TEXT") (8 . "0") (10 0.0 0.0 0.0) (40 . 2.5) (1 . "Hi") (72 . 1) (73 . 2) (11 1.0 2.0 0.0)))))
+              ((if t vla-put-TextAlignmentPoint vla-put-InsertionPoint) txt (vlax-3d-point '(7.0 8.0 0.0)))
+              (setq tap (vlax-safearray->list (vlax-variant-value ((if t vla-get-TextAlignmentPoint vla-get-InsertionPoint) txt))))
+              (list s1 s0 m0 m1 (vla-get-Count styles) (vla-get-Name std) (vla-get-Height std) (member "STANDARD" names) tap))
+            "#,
+        );
+        assert_eq!(
+            res.to_string(),
+            r#"(1 0 :vlax-false :vlax-true 1 "STANDARD" 0.0 ("STANDARD") (7.0 8.0 0.0))"#
+        );
+    }
+
+    /// MSpace enters a viewport the layout has, whatever its number, and
+    /// leaves the Model tab alone.
+    #[test]
+    fn mspace_enters_a_viewport_of_the_layout() {
+        let mock = std::sync::Arc::new(std::sync::Mutex::new(crate::mock::MockCadBridge::new()));
+        let mut env = crate::create_cad_env(mock);
+        let src = r#"
+            (setvar "TILEMODE" 0) (setvar "CTAB" "Layout1") (setvar "CVPORT" 1)
+            (foreach v '((9 "Layout2" 1) (6 "Layout1" 1) (3 "Layout1" 0) (4 "Layout1" 1) (1 "Layout1" 1))
+              (entmake (list '(0 . "VIEWPORT") (cons 410 (cadr v)) (cons 68 (caddr v)) (cons 69 (car v)))))
+            (setq doc (vla-get-ActiveDocument (vlax-get-acad-object)))
+            (vla-put-MSpace doc :vlax-true)
+            (setq in (getvar "CVPORT"))
+            (vla-put-MSpace doc :vlax-false)
+            (setq out (getvar "CVPORT"))
+            (setvar "TILEMODE" 1) (setvar "CVPORT" 3)
+            (vla-put-MSpace doc :vlax-true)
+            (list in out (getvar "CVPORT")
+              (vl-catch-all-error-p (vl-catch-all-apply 'vla-put-MSpace (list doc :vlax-false))))
+        "#;
+        let mut out = Value::Nil;
+        for e in lisp_core::parser::parse(src).unwrap() {
+            out = lisp_core::eval::eval(&e, &mut env).unwrap();
+        }
+        assert_eq!(out.to_string(), "(4 1 3 T)");
     }
 }

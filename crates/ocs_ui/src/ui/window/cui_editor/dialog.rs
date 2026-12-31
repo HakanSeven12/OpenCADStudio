@@ -389,7 +389,10 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
             picked,
             draft,
             ..
-        } => tool_dialog(ctx, *create, picked.as_ref(), draft, None, None),
+        } => {
+            let top = super::ribbon::launcher_dialog(ctx);
+            tool_dialog(ctx, *create, picked.as_ref(), draft, None, top)
+        }
         Dialog::Mouse {
             place,
             create,
@@ -435,6 +438,18 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
                     || id.clone(),
                     crate::ui::cui::command::CommandDef::shown_name
                 )
+            ),
+        ),
+        Dialog::ConfirmToolbar(alias, places) => confirm_dialog(
+            crate::tr!("cui", "delete-toolbar"),
+            crate::tr!(
+                "cui",
+                "delete-toolbar-ask",
+                name = ctx.cui.toolbar(alias).map_or_else(
+                    || alias.clone(),
+                    |t| crate::ui::toolbars::button::title(&t.title)
+                ),
+                places = places.join(", ")
             ),
         ),
         Dialog::Pick(into, picked) => {
@@ -504,7 +519,7 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
 /// "Add tool…": a switch between picking an available tool, from one box
 /// holding the search and the tools with the picked one summed up under
 /// it, and making a new one in a short form. The main button names what
-/// it does. `top` holds the rows of the place it is for, on the Mouse page.
+/// it does. `top` holds the rows of the place it is for: on the Mouse page, or a panel's launcher.
 fn tool_dialog<'a>(
     ctx: &Ctx<'a>,
     create: bool,

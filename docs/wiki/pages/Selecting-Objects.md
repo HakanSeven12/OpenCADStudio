@@ -11,7 +11,7 @@ Most editing commands work on a set of selected objects. You can select first an
 | Click empty space, move **right**, click | A **window**: objects entirely inside the rectangle. |
 | Click empty space, move **left**, click | A **crossing** window: objects inside it or crossing its edge. |
 | Press and drag in empty space | A **lasso** around the objects. Dragging right or left gives window or crossing behaviour, as with the rectangle. |
-| **Ctrl+A** | Everything in the current space, except objects on layers that are off or frozen. |
+| **Ctrl+A** | Everything in the current space, except objects on layers that are off or frozen. While a command asks you to select objects, it adds them to that command's selection. |
 | **Esc** | Clears the selection. |
 
 Set `PICKDRAG` to choose the gesture. `PICKAUTO 1` with `PICKDRAG 2` gives classic two-click windows. Hold the button and press Space during a lasso to cycle through Window, Crossing and Fence. With `PICKADD` set to 0 (**Options › Selection › Use Shift to add to selection**), a click replaces the selection instead of adding to it; Shift then adds.

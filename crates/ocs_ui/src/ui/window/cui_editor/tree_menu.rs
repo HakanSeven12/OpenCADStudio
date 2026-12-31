@@ -57,16 +57,22 @@ fn partial_items() -> Vec<Item> {
     ]
 }
 
-/// What the row of a loaded partial file does with that file: save it, or
-/// unload it.
-fn loaded_items(group: &str) -> Vec<Item> {
+/// What the row of a loaded partial file does with that file: save it, put
+/// it back as it was saved, or unload it.
+fn loaded_items(ctx: &Ctx<'_>, group: &str) -> Vec<Item> {
+    use crate::ui::style::panel_look::art;
+    let origin = ctx.loaded.origins().get(&group.to_ascii_lowercase());
+    let on_disk = origin.is_some_and(|origin| origin.path.is_some());
     vec![
         item!("save-partial", Msg::SavePartial(group.to_string())),
         item!("save-partial-as", Msg::SavePartialAs(group.to_string())),
+        item!("revert-partial", Msg::RevertPartial(group.to_string()))
+            .enabled(on_disk && ctx.loaded.unsaved(group)),
         Item::new(
             crate::tr!("cui", "unload-group", group = group.to_string()),
             msg(Msg::UnloadPartial(group.to_string())),
-        ),
+        )
+        .icon(art::FOLDER_MINUS),
         Item::Separator,
     ]
 }
@@ -96,7 +102,8 @@ pub(super) fn to_partial(ctx: &Ctx<'_>, what: What, alias: &str, own: bool) -> I
         if !files.is_empty() {
             files.push(Item::Separator);
         }
-        files.push(item!("to-new-partial", Msg::ToNewPartial(what)));
+        let new = item!("to-new-partial", Msg::ToNewPartial(what));
+        files.push(new.icon(crate::ui::style::panel_look::art::FILE));
     }
     Item::submenu(label, msg(Msg::PartialMenu), files).open(ctx.state.partial_menu)
 }
@@ -154,7 +161,10 @@ fn add_to_item(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Item> {
 fn tools_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
     match target {
         TreeTarget::FileGroup(group) => {
-            let mut out = group.as_deref().map(loaded_items).unwrap_or_default();
+            let mut out = group
+                .as_deref()
+                .map(|group| loaded_items(ctx, group))
+                .unwrap_or_default();
             out.extend(partial_items());
             out.push(Item::Separator);
             out.push(item!(dialog "new-toolbox", Msg::AppendToolbox(group.clone())));
@@ -227,6 +237,8 @@ pub fn has_items(ctx: &Ctx<'_>, target: &TreeTarget) -> bool {
         | TreeTarget::WsItem(..)
         | TreeTarget::PluginTool(_)
         | TreeTarget::Listed(..) => !items(ctx, target).is_empty(),
+        // The mouse buttons are what they are.
+        TreeTarget::RibbonNode(node, _) => *node != Node::MouseButtons,
         _ => true,
     }
 }
@@ -234,7 +246,8 @@ pub fn has_items(ctx: &Ctx<'_>, target: &TreeTarget) -> bool {
 pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
     let page = super::ribbon::menu_items(ctx, target)
         .or_else(|| super::workspaces::menu_items(ctx, target))
-        .or_else(|| super::mouse::menu_items(ctx, target));
+        .or_else(|| super::mouse::menu_items(ctx, target))
+        .or_else(|| super::object_props::menu_items(ctx, target));
     if let Some(items) = page {
         // Every page's main-file row loads or starts a partial file first.
         if !matches!(target, TreeTarget::Group | TreeTarget::WsRoot) {
@@ -253,7 +266,13 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             tools_items(ctx, target)
         }
         TreeTarget::PluginTool(_) | TreeTarget::Listed(..) => {
-            add_to_item(ctx, target).into_iter().collect()
+            let shown = match target {
+                TreeTarget::Listed(super::pick::Of::Palettes, id) => {
+                    super::workspaces::listed_show_palette(ctx, id)
+                }
+                _ => None,
+            };
+            add_to_item(ctx, target).into_iter().chain(shown).collect()
         }
         TreeTarget::Group => {
             let mut out = partial_items();
@@ -262,10 +281,14 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         }
         // A partial file: save or unload it, or load or start another.
         TreeTarget::Partial(group) => {
-            let mut out = loaded_items(group);
+            let mut out = loaded_items(ctx, group);
             out.extend(partial_items());
             append_items(ctx, Some(group.clone()), &mut out);
             out
+        }
+        // Only what the page makes; its file's row has the rest.
+        TreeTarget::ShortcutKind(..) | TreeTarget::RibbonNode(Node::DoubleClick, _) => {
+            page_items(ctx, target)
         }
         TreeTarget::Toolbar(alias) => {
             let shipped = ctx.below_user.toolbar(alias).is_some();
@@ -284,7 +307,7 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             let what = What::Toolbar(alias.clone());
             out.push(to_partial(ctx, what, alias, !shipped));
             // A partial file's goes from that file.
-            out.push(item!("delete", Msg::Delete).enabled(ctx.main.toolbar(alias).is_none()));
+            out.push(item!("delete", Msg::Delete));
             out
         }
         TreeTarget::ToolbarItem(..) | TreeTarget::QatItem(_) => {
@@ -337,6 +360,7 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         | TreeTarget::PanelPart(..)
         | TreeTarget::WsRoot
         | TreeTarget::RibbonNode(..)
+        | TreeTarget::ObjectKind(_)
         | TreeTarget::WsEntry(_)
         | TreeTarget::WsNode(..)
         | TreeTarget::WsSide(..)
@@ -374,6 +398,11 @@ pub fn picked(ctx: &Ctx<'_>) -> TreeTarget {
     };
     picked.unwrap_or_else(|| match &state.tools_pick {
         Some(file @ TreeTarget::Partial(_)) => file.clone(),
+        // A file's Tabs or Panels; on the Mouse page its rows are the file's.
+        Some(own @ TreeTarget::RibbonNode(node, Some(group))) => match node {
+            Node::RibbonTabs | Node::RibbonPanels => own.clone(),
+            _ => TreeTarget::Partial(group.clone()),
+        },
         _ => TreeTarget::Group,
     })
 }
@@ -397,6 +426,8 @@ pub fn actions(ctx: &Ctx<'_>) -> Actions {
         down: find(vec![crate::tr!("cui", "move-down")]),
         delete: find(vec![
             crate::tr!("cui", "delete"),
+            crate::tr!("cui", "do-nothing"),
+            crate::tr!("cui", "mouse-clear"),
             crate::tr!("cui", "remove"),
             crate::tr!("cui", "ws-delete"),
             crate::tr!("cui", "ws-remove"),
@@ -454,7 +485,9 @@ fn same_label(a: &Item, b: &Item) -> bool {
 fn page_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
     use super::ribbon::RibbonEdit;
     let into = match target {
-        TreeTarget::Partial(group) | TreeTarget::RibbonNode(_, Some(group)) => Some(group.clone()),
+        TreeTarget::Partial(group)
+        | TreeTarget::RibbonNode(_, Some(group))
+        | TreeTarget::ShortcutKind(Some(group), _) => Some(group.clone()),
         _ => None,
     };
     match ctx.state.node {
@@ -496,16 +529,18 @@ pub(super) fn icon_of(key: &str) -> Option<&'static [u8]> {
         "move-up" => art::UP,
         "move-down" => art::DOWN,
         "copy" | "duplicate" => art::COPY,
-        "revert" => art::ROTATE,
+        "paste" => art::PASTE,
+        "revert" | "revert-partial" => art::ROTATE,
         "load-partial" => art::FOLDER,
         "new-partial" => art::FILE,
         "save-partial" | "save-partial-as" => art::SAVE,
         "export" => art::UPLOAD,
         "import" => art::DOWNLOAD,
         "show-file" | "copy-to-partial" | "move-to-partial" => art::EXTERNAL,
-        "edit-panel" | "change-command" => art::EDIT,
+        "edit-panel" | "change-command" | "pick-launcher" => art::EDIT,
         "add-panel" => art::PANELS,
-        "delete" | "ws-delete" | "ws-delete-tool" => art::TRASH,
+        "use-for-button" | "use-for-double-click" => art::MOUSE,
+        "delete" | "do-nothing" | "mouse-clear" | "ws-delete" | "ws-delete-tool" => art::TRASH,
         "remove" | "ws-remove" | "remove-from-state" => art::MINUS,
         _ if ["new-", "add-", "ws-add-"]
             .iter()
@@ -521,7 +556,14 @@ pub(super) fn icon_of(key: &str) -> Option<&'static [u8]> {
 fn is_danger(key: &str) -> bool {
     matches!(
         key,
-        "delete" | "ws-delete" | "ws-delete-tool" | "remove" | "ws-remove" | "remove-from-state"
+        "delete"
+            | "do-nothing"
+            | "mouse-clear"
+            | "ws-delete"
+            | "ws-delete-tool"
+            | "remove"
+            | "ws-remove"
+            | "remove-from-state"
     )
 }
 
@@ -530,6 +572,7 @@ const ROW_KEYS: &[&str] = &[
     "add-command",
     "add-control",
     "add-double-click",
+    "add-entry",
     "add-flyout",
     "add-item",
     "add-panel",
@@ -553,9 +596,11 @@ const ROW_KEYS: &[&str] = &[
     "copy",
     "copy-to-partial",
     "delete",
+    "do-nothing",
     "duplicate",
     "edit-panel",
     "load-partial",
+    "mouse-clear",
     "move-down",
     "move-to-partial",
     "move-up",
@@ -567,11 +612,16 @@ const ROW_KEYS: &[&str] = &[
     "new-toolbar",
     "new-toolbox",
     "new-workspace",
+    "paste",
+    "pick-launcher",
     "remove",
     "remove-from-state",
     "revert",
+    "revert-partial",
     "save-partial",
     "save-partial-as",
+    "use-for-button",
+    "use-for-double-click",
     "ws-add-menu",
     "ws-add-palette",
     "ws-add-tab",

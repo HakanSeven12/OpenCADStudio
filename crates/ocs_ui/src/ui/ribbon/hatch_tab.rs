@@ -33,8 +33,10 @@ pub struct HatchTab {
     /// Whether the floating Hatch panel shows.
     pub panel: bool,
     /// An existing hatch is edited: its boundary buttons start a new pick
-    /// and none shows as on.
+    /// and none shows as on until then.
     pub editing: bool,
+    /// Boundaries are picked for the hatch being edited.
+    pub picking: bool,
 }
 
 thread_local! {
@@ -67,7 +69,7 @@ pub fn lit(id: &str) -> bool {
     with(|state| {
         let settings = &state.settings;
         match name {
-            "METHOD" => !state.editing && code == Some(settings.method),
+            "METHOD" => (!state.editing || state.picking) && code == Some(settings.method),
             "KIND" => code == Some(kind_code(&settings.fill)),
             "DOUBLE" => matches!(settings.fill, HatchFill::User { double: true, .. }),
             "ANNOTATIVE" => settings.annotative,

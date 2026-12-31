@@ -41,6 +41,8 @@ pub enum Of {
 pub enum PickInto {
     /// A panel, onto ribbon tab `.0` at `.1` (the end when `None`).
     Tab(String, Option<usize>),
+    /// A ribbon tab, to those shown for a state, by its rule's key.
+    State(String),
     /// A menu, toolbar or ribbon tab, into that list of workspace `.0`,
     /// at `.2` (the end when `None`).
     Workspace(String, WsList, Option<usize>),
@@ -583,6 +585,11 @@ pub(super) fn hint<'a>() -> Element<'a, Message> {
 fn offered(ctx: &Ctx<'_>, into: &PickInto) -> (Of, Vec<String>) {
     match into {
         PickInto::Tab(..) => (Of::Panels, Vec::new()),
+        PickInto::State(key) => {
+            let rule = crate::ui::cui::ribbon::ContextRule::from_key(key);
+            let there = ctx.cui.tab_rule(&rule).map(|r| r.tabs.clone());
+            (Of::StateTabs, there.unwrap_or_default())
+        }
         PickInto::Workspace(name, which, _) => {
             let there = ctx
                 .cui

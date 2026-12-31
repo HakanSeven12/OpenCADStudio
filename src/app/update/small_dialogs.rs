@@ -1781,7 +1781,11 @@ impl OpenCADStudio {
                 if self.table_cell_line_break(&key) {
                     return Task::none();
                 }
-                if let Some(task) = self.layer_manager_key(&key) {
+                let layers = match key.as_str() {
+                    "CTRL+A" => self.layer_table_select_all(),
+                    _ => self.layer_manager_key(&key),
+                };
+                if let Some(task) = layers {
                     return task;
                 }
                 if let Some(task) = self.xref_manager_key(&key) {

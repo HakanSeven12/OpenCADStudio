@@ -11,7 +11,7 @@
 //! round of scans closes; what does not agree is named.
 //!
 //! A cloud can also be measured against faces ([`compare`]), such as the
-//! triangles of a surface ([`faces`]).
+//! triangles of a surface ([`faces`]) or closed bodies ([`bodies`]).
 //!
 //! A cloud can be weeded to a spacing, with edges kept finer ([`weed`]).
 //!
@@ -20,6 +20,7 @@
 //! drawing.
 
 pub mod adjust;
+pub mod bodies;
 pub mod cloud;
 pub mod compare;
 pub mod error;
@@ -30,6 +31,7 @@ pub mod math;
 pub mod points_fit;
 pub mod positions;
 pub mod see_through;
+mod solid;
 pub mod watch;
 pub mod weed;
 

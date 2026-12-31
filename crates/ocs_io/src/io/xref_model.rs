@@ -827,20 +827,10 @@ mod tests {
         use document::tables::BlockRecord;
         use document::Document;
 
-        let dir = std::env::temp_dir().join(format!(
-            "ocs_xref_probe_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&dir).expect("probe dir");
-
         let mut doc = Document::new();
 
         // Cell 1: xref block record — is_xref flag + absolute path.
-        let xref_abs = dir.join("PROBE_REF.dwg").to_string_lossy().into_owned();
+        let xref_abs = std::env::temp_dir().join("PROBE_REF.dwg").to_string_lossy().into_owned();
         let mut br = BlockRecord::new("PROBE_REF");
         br.flags.is_xref = true;
         br.xref_path = xref_abs.clone();
@@ -865,8 +855,6 @@ mod tests {
         doc.header.retain_xref_visibility = true;
 
         let bytes = crate::io::save_to_bytes(&doc, ext, doc.version).expect("probe save");
-        std::fs::write(dir.join(format!("probe.{ext}")), &bytes).expect("probe write");
-
         let back = crate::io::load_bytes(&format!("probe.{ext}"), bytes).expect("probe reload");
 
         let br2 = back
@@ -901,7 +889,6 @@ mod tests {
             back.header.retain_xref_visibility,
             "retain_xref_visibility round-trips as true"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

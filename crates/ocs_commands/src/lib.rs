@@ -18,7 +18,7 @@ pub mod plugin_catalog;
 pub use ocs_base::{
     config, icon_assets, perf, schema_validation, servers, sys, wildcard, APP_VERSION,
 };
-pub use ocs_base::{perf_record, t, tf, tr};
+pub use ocs_base::{perf_record, perf_record_diagnostic, t, tf, tr};
 pub use ocs_io::io;
 pub use ocs_model::{calc, display, entities, filter};
 pub use ocs_render::{scene, snap};

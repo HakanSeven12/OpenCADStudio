@@ -1172,9 +1172,13 @@ impl OpenCADStudio {
                     // Ctrl+A in the MText editor selects all of its text.
                     self.mtext_select_all();
                     Task::none()
-                } else if let Some(task) = self.layer_manager_key("CTRL+A") {
+                } else if let Some(task) = self.layer_table_select_all() {
                     // Cmd+A and remapped shortcuts use the same focus and filter
                     // checks as Ctrl+A in the docked or detached layer table.
+                    task
+                } else if let Some(task) = self.try_selection_keyword("ALL") {
+                    // At "Select objects:" it answers the running command,
+                    // which SELECTALL would end (#6372).
                     task
                 } else {
                     self.dispatch_command("SELECTALL")

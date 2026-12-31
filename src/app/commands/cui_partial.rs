@@ -3,7 +3,7 @@
 
 use iced::Task;
 
-use super::toolbar::{origin_path, parse_cui, read_bytes};
+use super::toolbar::{origin_path, parse_cui, read_bytes, read_partial};
 use crate::app::OpenCADStudio;
 use crate::ui::cui::partial_move::What;
 use crate::ui::cui::{self, share};
@@ -164,6 +164,64 @@ impl OpenCADStudio {
         let line = crate::tr!(
             "cui",
             "partial-save-failed",
+            group = group.to_string(),
+            path = path.to_string(),
+            error = error
+        );
+        self.command_line.push_error(&line);
+        if let Some(state) = self.cui_editor.as_mut() {
+            state.error = Some(line);
+        }
+    }
+
+    /// Revert to saved file: read the file the partial file of `group` came
+    /// from again (see [`Self::finish_partial_revert`]).
+    pub(in crate::app) fn revert_partial_file(&mut self, group: &str) -> Task<Message> {
+        let draft = self.cui_editor.as_ref().and_then(|s| s.draft.as_ref());
+        let origin = draft.and_then(|d| d.cui.origins().get(&group.to_ascii_lowercase()));
+        let Some(path) = origin.and_then(|origin| origin.path.clone()) else {
+            return Task::none();
+        };
+        let group = group.to_string();
+        let from = path.clone();
+        crate::app::update::background_task(
+            "CUI",
+            move || {
+                read_partial(&from).map(|(file, print)| {
+                    let path = from;
+                    Box::new(LoadedFile { path, file, print })
+                })
+            },
+            move |read| window(Msg::PartialReread(group, path, read)),
+        )
+    }
+
+    /// The file of `group` as it was `read` from `path`, in place of the
+    /// window's working copy of it: Apply puts it in effect, Cancel takes
+    /// it back. Not when it cannot be read or holds another group by now
+    /// (the window says why).
+    pub(in crate::app) fn finish_partial_revert(
+        &mut self,
+        group: &str,
+        path: &str,
+        read: Result<Box<LoadedFile>, String>,
+    ) {
+        let draft = self.cui_editor.as_ref().and_then(|s| s.draft.as_ref());
+        // Unloaded while it was read.
+        if draft.is_none_or(|draft| draft.cui.partial(group).is_none()) {
+            return;
+        }
+        let error = match read {
+            Ok(read) if read.file.group.eq_ignore_ascii_case(group) => {
+                self.load_in_window(*read);
+                return;
+            }
+            Ok(read) => format!("{} ≠ {group}", read.file.group),
+            Err(error) => error,
+        };
+        let line = crate::tr!(
+            "cui",
+            "partial-revert-failed",
             group = group.to_string(),
             path = path.to_string(),
             error = error

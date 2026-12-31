@@ -113,6 +113,11 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|command| command.hatch_panel()?.hatch_panel_edit())
                 .is_some();
+        let picking = self.tabs[self.active_tab]
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.hatch_panel())
+            .is_some_and(|panel| panel.picks_hatch_boundaries());
         let settings = running.or_else(|| {
             (!blocked).then(|| self.selected_hatch_settings()).flatten()
         });
@@ -123,6 +128,7 @@ impl OpenCADStudio {
             layers: self.hatch_layer_names(),
             panel: self.hatch_panel_visible(),
             editing,
+            picking,
         });
         self.ribbon.set_hatch_context(state.is_some());
         hatch_tab::set(state);

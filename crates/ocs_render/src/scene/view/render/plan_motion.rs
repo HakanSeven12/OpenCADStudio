@@ -20,17 +20,18 @@ const MAX_WIRES: usize = 96_000;
 // A resident one can be drawn immediately after a shorter quiet period.
 const PREPARE_MS: u128 = 45;
 // Keep the exact pass beyond the native 130 ms navigation LOD interval.
+const SMALL_RESIDENT_MS: u128 = 135;
 const RESIDENT_MS: u128 = 145;
 const QUIET_MS: u128 = 280;
 // Even a resident overview can be expensive to draw. Do not start a
 // full GPU pass in the short gap between successive zoom-out ticks.
 const OVERVIEW_MS: u128 = 420;
 const FALLBACK_MS: u128 = 420;
-// For model tiles only: small and medium prepared windows, and
-// moderate zoom-outs which already have their full-detail buffers.
+// Use the measured output size only for a completed visibility job.
+// A large prepared window still gets the full quiet period.
 const SMALL_DETAIL_MS: u128 = 165;
-const MEDIUM_DETAIL_MS: u128 = 215;
-const MODEL_OVERVIEW_MS: u128 = 320;
+const MEDIUM_DETAIL_MS: u128 = 200;
+const MODEL_OVERVIEW_MS: u128 = 280;
 
 pub(super) struct Detail {
     pub wires: Vec<WireModel>,
@@ -412,7 +413,9 @@ impl Motion {
                 }
                 return OVERVIEW_MS;
             }
-            return RESIDENT_MS;
+            // A large resident pass can still block the following wheel
+            // tick, including on zoom-in. Shorten only the small case.
+            return if count < MIN_WIRES { SMALL_RESIDENT_MS } else { RESIDENT_MS };
         }
         let Some(work) = &self.restore else {
             return QUIET_MS;
@@ -424,7 +427,7 @@ impl Motion {
     }
 
     fn prepared_ms(&self, count: usize) -> u128 {
-        if self.model_tile && count < MIN_WIRES {
+        if count < MIN_WIRES {
             SMALL_DETAIL_MS
         } else if self.model_tile && count < 3 * MIN_WIRES {
             MEDIUM_DETAIL_MS
@@ -833,11 +836,36 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(motion.prepared_ms(MIN_WIRES - 1), 165);
-        assert_eq!(motion.prepared_ms(MIN_WIRES), 215);
+        assert_eq!(motion.prepared_ms(MIN_WIRES), 200);
         assert_eq!(motion.prepared_ms(3 * MIN_WIRES), QUIET_MS);
         assert_eq!(motion.prepared_ms(usize::MAX), QUIET_MS);
         motion.model_tile = false;
-        assert_eq!(motion.prepared_ms(0), QUIET_MS);
+        assert_eq!(motion.prepared_ms(MIN_WIRES - 1), SMALL_DETAIL_MS);
+        assert_eq!(motion.prepared_ms(MIN_WIRES), QUIET_MS);
+    }
+
+    #[test]
+    fn resident_detail_still_waits_for_the_end_of_interaction_lod() {
+        let view = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let start = Instant::now();
+        let mut motion = Motion {
+            last: Some(view),
+            moved: Some(start),
+            ready: Some(Arc::new(OnceLock::from(Plan {
+                id: 5,
+                spacing: view.world_per_pixel,
+                wires: Arc::default(),
+            }))),
+            ..Default::default()
+        };
+        let settling = start + Duration::from_millis(130);
+        let done = start + Duration::from_millis(135);
+        assert!(motion.for_view(view, settling, false, Some(1)).is_some());
+        assert!(motion.for_view(view, done, true, Some(1)).is_some());
+        assert!(motion.for_view(view, done, false, Some(1)).is_none());
+        assert!(motion.for_view(view, done, false, Some(MIN_WIRES)).is_some());
+        assert!(motion.for_view(view, done, false, None).is_some());
+        assert_eq!(motion.quiet_ms(Some(MIN_WIRES)), RESIDENT_MS);
     }
 
     #[test]
@@ -847,8 +875,8 @@ mod tests {
             model_tile: true,
             ..Default::default()
         };
-        assert_eq!(motion.quiet_ms(Some(MIN_WIRES - 1)), RESIDENT_MS);
-        assert_eq!(motion.quiet_ms(Some(MIN_WIRES)), 320);
+        assert_eq!(motion.quiet_ms(Some(MIN_WIRES - 1)), SMALL_RESIDENT_MS);
+        assert_eq!(motion.quiet_ms(Some(MIN_WIRES)), 280);
         assert_eq!(motion.quiet_ms(Some(4 * MIN_WIRES)), OVERVIEW_MS);
         assert_eq!(motion.quiet_ms(None), QUIET_MS);
         motion.model_tile = false;

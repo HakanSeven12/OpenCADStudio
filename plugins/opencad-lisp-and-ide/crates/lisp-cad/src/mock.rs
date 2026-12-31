@@ -299,8 +299,11 @@ impl CadBridge for MockCadBridge {
                             if let DxfValue::XData(xapps) = val {
                                 let kept: Vec<_> = xapps
                                     .into_iter()
-                                    .filter(|(name, _)| {
-                                        apps.iter().any(|p| crate::dxf::dxf_wildcard_match(name, p))
+                                    .filter(|(name, recs)| {
+                                        !recs.is_empty()
+                                            && apps
+                                                .iter()
+                                                .any(|p| crate::dxf::dxf_wildcard_match(name, p))
                                     })
                                     .collect();
                                 if !kept.is_empty() {
@@ -345,8 +348,27 @@ impl CadBridge for MockCadBridge {
             return Ok(());
         }
 
-        if self.entities.contains_key(&handle) {
-            self.entities.insert(handle, elist.to_vec());
+        if let Some(was) = self.entities.get(&handle) {
+            // Extended data is changed for the applications the list names.
+            let apps = |list: &[(i16, DxfValue)]| {
+                list.iter().find_map(|(c, v)| match v {
+                    DxfValue::XData(apps) if *c == -3 => Some(apps.clone()),
+                    _ => None,
+                })
+            };
+            let mut kept = apps(was).unwrap_or_default();
+            for (name, data) in apps(elist).unwrap_or_default() {
+                kept.retain(|(n, _)| !n.eq_ignore_ascii_case(&name));
+                if !data.is_empty() {
+                    kept.push((name, data));
+                }
+            }
+            let mut updated = elist.to_vec();
+            updated.retain(|(c, _)| *c != -3);
+            if !kept.is_empty() {
+                updated.push((-3, DxfValue::XData(kept)));
+            }
+            self.entities.insert(handle, updated);
             Ok(())
         } else {
             Err(format!("Entity {:X} not found", handle))

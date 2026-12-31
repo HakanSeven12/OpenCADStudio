@@ -75,7 +75,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 ## Object snaps
 
-<img src="images/icons/status/osnap.svg" width="20" alt=""> Object snaps pull the cursor to exact points on existing objects. Turn running snaps on or off with **F3**; choose which are active with `OSNAP` (`OS`) or by right-clicking the status bar button.
+<img src="images/icons/status/osnap.svg" width="20" alt=""> Object snaps pull the cursor to exact points on existing objects. Turn running snaps on or off with **F3**; choose which are active with `OSNAP` (`OS`) or by right-clicking the status bar button. The crosshairs jump to the marked point while it is close. To keep them at the pointer, turn off **Magnet** under **Options › Drafting**; a click still takes the marked point.
 
 | | Snap | Override | Snaps to |
 |---|---|---|---|
@@ -97,6 +97,8 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 **Single-pick overrides.** At any point prompt, type the three letters of a snap (`MID`, `CEN` and so on) to use that snap for the next pick only, whatever the running snaps are. `NON` turns snapping off for one pick. The right-click menu has the same choices under **Snap Overrides**, together with **From** and **Mid Between 2 Points**.
 
+**A first point that slides.** With **Perpendicular** on and **Nearest** off, a `LINE` started on an object stays perpendicular to it: the first point moves along the object until you pick the second one. **Tangent** does the same on circles and arcs. To keep the point where you click, turn **Nearest** on or that snap off, or type `NEA` before the pick.
+
 **Point filters and helpers.** `FROM` takes a base point and then an offset from it. `M2P` (or `MTP`) snaps to the midpoint between two points you pick.
 
 ### 3D object snaps
@@ -107,7 +109,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 ## Object snap tracking
 
-<img src="images/icons/status/otrack.svg" width="20" alt=""> With tracking on (**F11**), rest the cursor on a snap point for a moment to acquire it; a small cross marks it. Move away and dotted alignment paths appear horizontally, vertically or at polar angles from it. Click on a path, or where two paths cross, or type a distance along the path.
+<img src="images/icons/status/otrack.svg" width="20" alt=""> With tracking on (**F11**), rest the cursor on a snap point for a moment to acquire it; a small cross marks it. Move away and dotted alignment paths appear horizontally, vertically or at polar angles from it. Click on a path, or where two paths cross, or type a distance along the path. Where two paths cross and hold the cursor, a thin X marks the point.
 
 ## Ortho and polar tracking
 

@@ -173,7 +173,7 @@ pub fn forget(path: &str) {
     cache()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
-        .retain(|k| k.0 != path);
+        .retain(|k| !crate::media::pdf_source::made_from(&k.0, path));
 }
 
 /// Paths and text of a 1-based page, memoised per source and page.

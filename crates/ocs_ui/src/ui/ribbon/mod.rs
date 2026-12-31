@@ -475,6 +475,8 @@ pub struct Ribbon {
     /// The tabs that come with OCS as the customization holds them, in its
     /// order (see `user_tabs::read_shipped_tabs`).
     shipped_cui: Vec<crate::ui::cui::ribbon::RibbonTabDef>,
+    /// The tabs that come with OCS the user deleted, by alias.
+    deleted_tabs: Vec<String>,
     /// The tabs shown only while each state holds (text being edited, table
     /// cells picked, a block open), by module id.
     context_tabs: Vec<(crate::ui::cui::ribbon::ContextRule, Vec<&'static str>)>,
@@ -827,6 +829,7 @@ impl Ribbon {
             user_built: Vec::new(),
             shipped_codes: CodeMap::default(),
             shipped_cui: Vec::new(),
+            deleted_tabs: Vec::new(),
             context_tabs: Vec::new(),
             // Empty until a document is open — populated by sync_ribbon_layers.
             active_layer: String::new(),

@@ -1114,7 +1114,7 @@ impl OpenCADStudio {
         self.file_jobs.opening.take();
         // The part of the open that blocks the UI thread, kept apart from the
         // loader-thread phases so a slow handoff shows up on its own.
-        crate::perf_record!(
+        crate::perf_record_diagnostic!(
             "[perf] open-ui-thread={}ms entities={}",
             ui_started.elapsed().as_millis(),
             entity_count,

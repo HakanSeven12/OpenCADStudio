@@ -97,18 +97,67 @@ pub fn note_view_finish() {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *guard = Some(iced::time::Instant::now());
+        drop(guard);
+        *DRAW_SPANS.lock().unwrap_or_else(|e| e.into_inner()) = DrawSpans::default();
     }
 }
 
-/// Measure the gap between view() finish and prepare() start.
-pub fn take_view_to_prepare_ms() -> Option<f64> {
+/// When the drawing's own part of a frame's draw ran, and when what lies over
+/// it was done.
+#[derive(Clone, Copy, Default)]
+struct DrawSpans {
+    scene: Option<(iced::time::Instant, iced::time::Instant)>,
+    overlay: Option<iced::time::Instant>,
+}
+
+static DRAW_SPANS: Mutex<DrawSpans> = Mutex::new(DrawSpans { scene: None, overlay: None });
+static LAST_GAP: Mutex<String> = Mutex::new(String::new());
+
+/// A drawing view was made ready to draw from `started` until now.
+pub fn note_scene_drawn(started: iced::time::Instant) {
+    if enabled() {
+        let mut spans = DRAW_SPANS.lock().unwrap_or_else(|e| e.into_inner());
+        let first = spans.scene.map_or(started, |(first, _)| first);
+        spans.scene = Some((first, iced::time::Instant::now()));
+    }
+}
+
+/// The markers over the drawing are drawn.
+pub fn note_overlay_drawn() {
+    if enabled() {
+        let mut spans = DRAW_SPANS.lock().unwrap_or_else(|e| e.into_inner());
+        spans.overlay = Some(iced::time::Instant::now());
+    }
+}
+
+/// The gap between view() finish and prepare() start, and what it went into:
+/// the layout and the panels drawn first, the drawing, the markers over it,
+/// and the rest, in which the window system hands over the next picture.
+pub fn take_view_to_prepare() -> Option<(f64, String)> {
     if !enabled() {
         return None;
     }
-    let mut guard = VIEW_FINISH_INSTANT
+    let viewed = VIEW_FINISH_INSTANT
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    guard.take().map(|t| t.elapsed().as_secs_f64() * 1000.0)
+        .unwrap_or_else(|e| e.into_inner())
+        .take()?;
+    let spans = std::mem::take(&mut *DRAW_SPANS.lock().unwrap_or_else(|e| e.into_inner()));
+    let now = iced::time::Instant::now();
+    let ms = |from: iced::time::Instant, to: iced::time::Instant| {
+        to.saturating_duration_since(from).as_secs_f64() * 1000.0
+    };
+    let parts = spans.scene.map_or_else(String::new, |(start, end)| {
+        let over = spans.overlay.filter(|over| *over > end).unwrap_or(end);
+        format!(
+            "layout={:.1} scene={:.1} overlay={:.1} rest={:.1}",
+            ms(viewed, start),
+            ms(start, end),
+            ms(end, over),
+            ms(over, now),
+        )
+    });
+    LAST_GAP.lock().unwrap_or_else(|e| e.into_inner()).clone_from(&parts);
+    Some((ms(viewed, now), parts))
 }
 
 /// Record a completed frame render and report frame-to-frame interval, batched moves, and update time.
@@ -138,6 +187,7 @@ pub fn note_frame_render(encode_ms: f64) {
     let zooms = SCROLL_ZOOMS.swap(0, Ordering::Relaxed);
     let update_us = UPDATE_TIME_US.swap(0, Ordering::Relaxed);
     let prepare_ms = PREPARE_TIME_US.swap(0, Ordering::Relaxed) as f64 / 1000.0;
+    let gap = std::mem::take(&mut *LAST_GAP.lock().unwrap_or_else(|e| e.into_inner()));
     let first_input = FIRST_INPUT.lock().unwrap_or_else(|e| e.into_inner()).take();
     let mut guard = LAST_FRAME_INSTANT.lock().unwrap_or_else(|e| e.into_inner());
     let now = iced::time::Instant::now();
@@ -153,7 +203,7 @@ pub fn note_frame_render(encode_ms: f64) {
                 // `interval` tells a slow frame from a late one: without a
                 // pause it is what the screen waited for.
                 let line = format!(
-                    "[perf] frame-late input={waited:.2}ms interval={interval_ms:.2}ms moves={moves} zooms={zooms} update={update_ms:.2}ms prepare={prepare_ms:.2}ms encode={encode_ms:.2}ms"
+                    "[perf] frame-late input={waited:.2}ms interval={interval_ms:.2}ms moves={moves} zooms={zooms} update={update_ms:.2}ms prepare={prepare_ms:.2}ms encode={encode_ms:.2}ms {gap}"
                 );
                 keep_slowest(&LATE_FRAMES, waited, &line);
             }

@@ -4444,13 +4444,7 @@ bg={bg_ms:.1}ms n={view_count}"
         // value is numeric input, not the prefix of a new command (for example,
         // `3` must not open the 3DALIGN / 3DARRAY suggestions).
         let inline_allowed = self.autocomplete_allowed();
-        // Dynamic prompts list the matches at the cursor; the command line
-        // keeps quiet then, unless it was clicked to type there (#4897).
-        let dyn_lists = self.prefs.dyn_input
-            && self.prefs.dyn_prompt
-            && !self.command_line.claimed
-            && self.tabs[self.active_tab].scene.drawing_feedback_shown();
-        let allow_autocomplete = inline_allowed && !self.input_search_pending() && !dyn_lists;
+        let allow_autocomplete = self.command_line_lists();
         let dyn_capturing = self.dyn_capturing();
 
         // Dragged into the upper half of the drawing, the command line opens
@@ -5842,6 +5836,12 @@ impl OpenCADStudio {
             && (tab.active_cmd.is_none() || self.command_line.has_contextual_suggestions())
     }
 
+    /// Whether the matches for what is typed are listed now. The command line
+    /// lists them wherever the typing started, clicked or not.
+    pub(in crate::app) fn command_line_lists(&self) -> bool {
+        self.autocomplete_allowed() && !self.input_search_pending()
+    }
+
     /// Whether the value boxes of Dynamic Input show at the cursor.
     fn dyn_boxes_shown(&self) -> bool {
         let i = self.active_tab;
@@ -5885,11 +5885,12 @@ impl OpenCADStudio {
     /// and the highlighted one. Five rows, scrolled so the highlighted match
     /// stays in them. Text typed at a clicked box answers it (Fence /
     /// WPolygon / CPolygon): no command names are offered, as on the command
-    /// line.
+    /// line. Only while the command line is hidden: shown, it lists the
+    /// matches itself.
     fn cursor_list_rows(&self) -> (Vec<crate::ui::command_line::CursorRow>, usize) {
         if self.command_line.input.trim().is_empty()
-            || self.input_search_pending()
-            || !self.autocomplete_allowed()
+            || !self.prefs.command_line_hidden
+            || !self.command_line_lists()
             || self.command_line.cursor_list_closed()
         {
             (Vec::new(), 0)

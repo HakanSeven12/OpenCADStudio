@@ -7,12 +7,14 @@ use crate::ui::messages::{PaneMsg, ViewportMsg};
 
 const WINDOW: iced::Size = iced::Size::new(1280.0, 900.0);
 
-/// A drawing with `typed` at the cursor and its list open.
+/// A drawing with `typed` at the cursor and its list open: the command line
+/// is hidden, so the list has no other place.
 fn typing(typed: &str) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     app.prefs.dyn_input = true;
     app.prefs.dyn_prompt = true;
+    app.prefs.command_line_hidden = true;
     type_text(&mut app, typed);
     assert!(app.cursor_list_open());
     app
@@ -128,4 +130,19 @@ fn the_next_letter_opens_a_closed_list_again() {
     type_text(&mut app, "");
     type_text(&mut app, "LINE");
     assert!(app.cursor_list_open());
+}
+
+#[test]
+fn a_shown_command_line_lists_the_matches_without_a_click_on_it() {
+    crate::ui::with_headless_ui(|| {
+        let mut app = typing("LIN");
+        app.prefs.command_line_hidden = false;
+        assert!(!app.command_line.claimed);
+        assert!(!app.cursor_list_open(), "one list, not two");
+        let (rows, _) = app.command_line.dynamic_prompt_rows();
+        let second = rows[1].label.clone();
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), WINDOW, app.view_main());
+        assert!(ui.find(second.as_str()).is_ok(), "{second} is not listed");
+    });
 }

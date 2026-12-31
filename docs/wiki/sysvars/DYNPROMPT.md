@@ -10,7 +10,7 @@ related: DYNMODE, DYNPIVIS, DYNPIFORMAT, DYNPICOORDS
 | Value | Meaning |
 |---|---|
 | 0 | Prompts stay on the command line; the crosshairs show them only while the command line is hidden. |
-| 1 | The current prompt, what is typed and the first matching command names show at the crosshairs. |
+| 1 | The current prompt and what is typed show at the crosshairs. While the command line is hidden, the first matching command names show there too. |
 
 ## Notes
 - A click on a name in the list runs that command. The list holds its place while the pointer is on it or next to it, and follows the crosshairs again when the pointer moves away.

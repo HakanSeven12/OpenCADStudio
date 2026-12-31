@@ -157,7 +157,8 @@ struct Reader<'d> {
 
 fn lift_one(document: &SatDocument, source: &SatBody<'_>, at: Option<u32>, loss: &mut Loss) -> Option<Lifted> {
     let mut first = Loss::default();
-    if let Some(lifted) = lift_placed(document, source, at, &mut first, false, false, TOLERANCE) {
+    let whole = HashSet::new();
+    if let Some(lifted) = lift_placed(document, source, at, &mut first, false, false, TOLERANCE, &whole) {
         loss.append(first);
         return Some(lifted);
     }
@@ -165,14 +166,14 @@ fn lift_one(document: &SatDocument, source: &SatBody<'_>, at: Option<u32>, loss:
     // near it is read (#4533): read it moved near the origin, then move the record back.
     // ponytail: retries only a refused body; drop once solidcore#3400 is fixed upstream.
     let mut second = Loss::default();
-    if let Some(lifted) = lift_placed(document, source, at, &mut second, true, false, TOLERANCE) {
+    if let Some(lifted) = lift_placed(document, source, at, &mut second, true, false, TOLERANCE, &whole) {
         loss.append(second);
         return Some(lifted);
     }
     // A body another program wrote to a coarser tolerance: its spline edges lie a little off its
     // spline faces, and the assembler finds no curve of theirs on the face at the fine one.
     let mut third = Loss::default();
-    if let Some(lifted) = lift_placed(document, source, at, &mut third, false, false, LOOSE_TOLERANCE) {
+    if let Some(lifted) = lift_placed(document, source, at, &mut third, false, false, LOOSE_TOLERANCE, &whole) {
         loss.append(third);
         return Some(lifted);
     }
@@ -180,13 +181,37 @@ fn lift_one(document: &SatDocument, source: &SatBody<'_>, at: Option<u32>, loss:
     // assembler knows no pole on a torus, but it does on the same surface as a spline (#4850).
     if document.records_of_type("torus-surface").iter().any(|record| spindle_lobe(record).is_some()) {
         let mut fourth = Loss::default();
-        if let Some(lifted) = lift_placed(document, source, at, &mut fourth, false, true, LOOSE_TOLERANCE) {
+        if let Some(lifted) = lift_placed(document, source, at, &mut fourth, false, true, LOOSE_TOLERANCE, &whole) {
             loss.append(fourth);
             return Some(lifted);
         }
     }
+    // A few faces the assembler refuses keep the rest from being shown: the body is read without
+    // them, and they are listed as lost, as a face of a surface no record holds is.
+    let mut left_out = refused_faces(&third.refusals);
+    while !left_out.is_empty() {
+        let mut fifth = Loss::default();
+        if let Some(lifted) = lift_placed(document, source, at, &mut fifth, false, false, LOOSE_TOLERANCE, &left_out) {
+            if left_out.len() > lifted.brep.faces.len() {
+                break;
+            }
+            loss.append(fifth);
+            return Some(lifted);
+        }
+        let known = left_out.len();
+        left_out.extend(refused_faces(&fifth.refusals));
+        if left_out.len() == known {
+            break;
+        }
+    }
     loss.append(first);
     None
+}
+
+/// The face records the assembler's refusals name (`face #12`).
+fn refused_faces(refusals: &[String]) -> HashSet<usize> {
+    let number = |text: &str| text.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok());
+    refusals.iter().flat_map(|why| why.split("face #").skip(1).filter_map(number)).collect()
 }
 
 /// Where a body is read near the origin: its first point placed, rounded to whole units so
@@ -203,6 +228,7 @@ fn near_origin_shift(document: &SatDocument, source: &SatBody<'_>, place: &Place
     (shift.iter().all(|v| v.is_finite()) && shift != [0.0; 3]).then_some(shift)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lift_placed(
     document: &SatDocument,
     source: &SatBody<'_>,
@@ -211,6 +237,7 @@ fn lift_placed(
     near_origin: bool,
     spindles_as_splines: bool,
     tolerance: f64,
+    left_out: &HashSet<usize>,
 ) -> Option<Lifted> {
     // The topology is stored in body space; the body's `transform` record places it, applied
     // as the records are read.
@@ -286,7 +313,9 @@ fn lift_placed(
                     note_broken(&mut reader.loss, record);
                     break;
                 };
-                if let Some(added) = reader.face(&face, record) {
+                if left_out.contains(&(record.index as usize)) {
+                    note_broken(&mut reader.loss, record);
+                } else if let Some(added) = reader.face(&face, record) {
                     faces.push(added);
                 }
                 face_pointer = face.next_face();
@@ -1251,6 +1280,27 @@ pub fn lift_wire(document: &SatDocument) -> Option<Vec<WireSpan>> {
 mod tests {
     use super::*;
     use document::entities::acis::types::SatToken;
+
+    /// One face whose edges lie off its surface is lost, not the whole body.
+    #[test]
+    fn a_refused_face_leaves_the_rest_of_the_body() {
+        let mut sat = SatDocument::new();
+        crate::acis::append(&crate::model::make_box([0.0; 3], [10.0, 20.0, 30.0]).unwrap(), &mut sat).unwrap();
+        let (whole, loss) = lift(&sat);
+        assert_eq!((whole.len(), whole[0].brep.faces.len()), (1, 6));
+        assert!(loss.is_empty(), "{loss:?}");
+
+        let plane = sat.records.iter_mut().find(|r| r.entity_type == "plane-surface").unwrap();
+        // Its root point and normal: the plane moved a unit out of its edges.
+        let at = plane.tokens.iter().position(|t| matches!(t, SatToken::Position(..))).unwrap();
+        let SatToken::Position(a, b, c) = plane.tokens[at + 1] else { panic!("{plane:?}") };
+        let SatToken::Position(x, y, z) = &mut plane.tokens[at] else { unreachable!() };
+        (*x, *y, *z) = (*x + a, *y + b, *z + c);
+        let (rest, loss) = lift(&sat);
+        assert_eq!(rest.len(), 1, "{loss:?}");
+        assert_eq!(rest[0].brep.faces.len(), 5);
+        assert_eq!(loss.broken.len(), 1, "the lost face is told: {loss:?}");
+    }
 
     /// `MIRROR` leaves the body as it is and places it by a reflection.
     #[test]

@@ -1191,7 +1191,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "solidcore-step refuses a spline face bounded by vertex loops alone"]
     fn a_rational_spline_surface_keeps_its_weights() {
         // A sphere of radius 5 written as a rational B-spline surface (a
         // complex entity): its volume only comes out right if the knots,
@@ -1370,9 +1369,8 @@ mod tests {
     fn a_sphere_on_a_vertex_loop_gets_a_seam_and_meshes() {
         let curved = read(CURVED).expect("a STEP model");
         let analytic = &curved.products[curved.products[curved.roots[0]].children[0].0];
-        // ponytail: the spline-written sphere is refused by solidcore-step, which reads a face
-        // bounded by vertex loops alone only on an analytic sphere.
-        for body in [&analytic.bodies[0].body] {
+        let nurbs = read(NURBS_SPHERE).expect("a STEP model");
+        for body in [&analytic.bodies[0].body, &only_product(&nurbs).bodies[0].body] {
             assert!(ocs_solid::model::check(body).is_empty(), "{:?}", ocs_solid::model::check(body));
             let mesh = crate::display::solid_mesh::tessellate(
                 body,

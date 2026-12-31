@@ -305,7 +305,7 @@ pub fn tessellate_dimension_inner(
             leader_anchor: stored_text_point(dim)
                 .filter(|point| {
                     style.is_some_and(|s| s.dimtmove == 1)
-                        || radius_hook_point(dim, style, *point, dim_txt as f64)
+                        || radial_hook_point(dim, style, *point, dim_txt as f64)
                 })
                 .map(vec3_local),
         },

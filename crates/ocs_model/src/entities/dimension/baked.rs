@@ -85,7 +85,7 @@ pub fn baked_dimension_geometry(
             leader_anchor: stored_text_point(dimension)
                 .filter(|point| {
                     style.is_some_and(|style| style.dimtmove == 1)
-                        || radius_hook_point(dimension, style, *point, text_height)
+                        || radial_hook_point(dimension, style, *point, text_height)
                 })
                 .map(vec3_local),
         },

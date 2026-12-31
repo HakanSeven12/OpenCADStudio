@@ -1394,34 +1394,35 @@ pub fn diameter_point_on_leader(
     point_on_line(d.angle_vertex, d.definition_point, point, offset)
 }
 
-/// Whether `point` lies on the line through `a` and `b` rather than an
-/// `offset` (a DIMTAD lift) away from it.
-/// A radius with horizontal text placed by a point on its line through the
-/// centre, as DIMRADIUS stores the click: the point is where the leader's
-/// hook starts, so the leader runs straight from the arc point along that
-/// line and the text sits beside the hook (#3149). A file saved elsewhere
+/// A radius or diameter with horizontal text placed by a point on its line
+/// through the centre, as DIMRADIUS and DIMDIAMETER store the click: the
+/// point is where the leader's hook starts, so the leader runs straight from
+/// the circle along that line and the text sits beside the hook (#3149,
+/// #6474). A file saved elsewhere
 /// stores the text's own middle, which stands off that line; a leader within
 /// 15° of horizontal runs straight to the text either way.
-pub fn radius_hook_point(
+pub fn radial_hook_point(
     dim: &Dimension,
     style: Option<&DimStyle>,
     point: Vector3,
     text_height: f64,
 ) -> bool {
-    let Dimension::Radius(d) = dim else {
-        return false;
+    let (center, end) = match dim {
+        Dimension::Radius(d) => (d.angle_vertex, d.definition_point),
+        Dimension::Diameter(d) => ((d.angle_vertex + d.definition_point) * 0.5, d.definition_point),
+        _ => return false,
     };
-    let (dx, dy) = (
-        point.x - d.definition_point.x,
-        point.y - d.definition_point.y,
-    );
+    let tip = radial_leader_tip(dim, point);
+    let (dx, dy) = (point.x - tip.x, point.y - tip.y);
     // Its text has a stored point, which decides by itself.
     dimension_text_reads_horizontal(dim, style, None)
-        && d.angle_vertex.distance(&point) > d.angle_vertex.distance(&d.definition_point)
+        && center.distance(&point) > center.distance(&end)
         && dy.abs().atan2(dx.abs()) > 15.0_f64.to_radians()
-        && point_on_line(d.angle_vertex, d.definition_point, point, text_height * 0.1)
+        && point_on_line(center, end, point, text_height * 0.1)
 }
 
+/// Whether `point` lies on the line through `a` and `b` rather than an
+/// `offset` (a DIMTAD lift) away from it.
 pub fn point_on_line(a: Vector3, b: Vector3, point: Vector3, offset: f64) -> bool {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let length = dx.hypot(dy);
@@ -1523,11 +1524,11 @@ pub fn dimension_text_pos_f64(
             // heights before the text, which is DIMASZ plus DIMGAP.
             Dimension::Radius(_) | Dimension::Diameter(_)
                 if style.is_some_and(|s| s.dimtmove == 1)
-                    || radius_hook_point(dim, style, point, text_height) =>
+                    || radial_hook_point(dim, style, point, text_height) =>
             {
                 let tip = radial_leader_tip(dim, point);
                 let side = if point.x >= tip.x { 1.0 } else { -1.0 };
-                // A clicked radius with DIMTAD set stands its text on the
+                // A clicked dimension with DIMTAD set stands its text on the
                 // landing, which runs on under it (#3937).
                 let lift = if dimtad != 0 && style.is_some_and(|s| s.dimtmove != 1) {
                     if dimtad == 4 { -perp_off } else { perp_off }

@@ -485,3 +485,4 @@
 - **Select Color over a small dialog:** the dialog's window grows while the panel is open, so **OK** and **Cancel** are always in reach, and a plugin's own colour list closes when the panel opens (#6476).
 - **Plugins:** a single row of a list or tree can have a tooltip of its own (plugin API v120) (#6477).
 - **Arrays with replaced items:** `ARRAYEDIT` → **REPlace** now writes the list of the replaced items that AutoCAD keeps, so **Reset** there brings the source back, also in a copy of the array (#6467).
+- **Dimension styles:** **None** and **Background** can be chosen again as the **Fill color** of the text; the choice was ignored, so a color once set stayed (#6480).

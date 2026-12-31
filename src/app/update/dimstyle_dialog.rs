@@ -1834,6 +1834,9 @@ fn ds_set(e: &mut Edit, field: &str, code: &str, text_style: Option<(String, Han
         "dimtaln" => {
             e.dimtaln = value;
         }
+        // The list's two entries without a color; a color comes through
+        // `on_dim_style_color`.
+        "fill" => d.dimtfill = i16::from(code == "background"),
         _ => {}
     }
 }
@@ -2023,6 +2026,21 @@ mod typed_unit_tests {
         assert!((ds.dimtxt - 2.5).abs() < 1e-9, "{}", ds.dimtxt);
         assert!((ds.dimscale - 1.5).abs() < 1e-9, "{}", ds.dimscale);
         assert!((ds.dimjogang.to_degrees() - 45.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_text_fill_goes_back_to_background_and_none() {
+        let (mut app, name) = modify_face();
+        for (pick, fill) in [
+            (DsMsg::Color("fill", document::types::Color::Index(1)), 2),
+            (DsMsg::Set("fill", "background".into()), 1),
+            (DsMsg::Set("fill", "none".into()), 0),
+        ] {
+            let _ = app.update(Message::DimStyleDlg(pick));
+            let _ = app.update(Message::DimStyleDlg(DsMsg::Ok));
+            assert_eq!(style(&app, &name).dimtfill, fill);
+            let _ = app.update(Message::DimStyleDlg(DsMsg::Modify));
+        }
     }
 
     #[test]

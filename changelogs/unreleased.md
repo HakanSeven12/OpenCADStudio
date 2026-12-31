@@ -479,3 +479,4 @@
 - **The main window can open as you left it**, with its size and place, instead of maximized: **Options › Display › Window Elements › Remember the size of the main window** (#6469).
 - **SVG and DWF export:** gradient fills are written in their shades, not as one middle colour. In SVG they are real gradients that other programs can edit. *([@ohagmann](https://github.com/ohagmann))* (#6471)
 - **Diameter dimensions:** with horizontal text outside the circle (the **ISO standard** text alignment), the text stands on a landing at the end of its leader, as that of a radius does. The leader ran through it (#6474).
+- **Text editor:** choosing another justification leaves the text box where you drew it and puts the text in its place there, so **Middle Center** over a title block cell puts the text in the middle of the cell. The frame shows the drawn box exactly (#6473).

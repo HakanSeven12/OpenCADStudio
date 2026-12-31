@@ -54,6 +54,9 @@ pub struct GradientEditorState {
     pub color_1: AcadColor,
     pub color_2: AcadColor,
     pub shade_tint: f32,
+    /// In one-colour mode the tint of colour 1 is the second colour. Until the
+    /// mode, colour 1 or the tint is changed, a gradient keeps its stored one.
+    pub tinted: bool,
     pub kind: GradientKind,
     pub inverted: bool,
     pub angle: String,
@@ -67,6 +70,7 @@ type PreviewKey = (
     AcadColor,
     AcadColor,
     u32,
+    bool,
     GradientKind,
     bool,
     String,
@@ -114,6 +118,11 @@ impl GradientEditorState {
             color_1: color(0),
             color_2: color(1),
             shade_tint: hatch.gradient_color.color_tint as f32,
+            tinted: hatch
+                .gradient_color
+                .colors
+                .get(1)
+                .is_none_or(|entry| entry.color.rgb().is_none()),
             kind,
             inverted,
             angle: format!("{:.1}°", hatch.gradient_color.angle.to_degrees()),
@@ -124,10 +133,19 @@ impl GradientEditorState {
 
     pub fn update(&mut self, message: GradientMsg) {
         match message {
-            GradientMsg::ColorMode(mode) => self.color_mode = mode,
-            GradientMsg::Color(1, color) => self.color_1 = color,
+            GradientMsg::ColorMode(mode) => {
+                self.tinted |= mode != self.color_mode;
+                self.color_mode = mode;
+            }
+            GradientMsg::Color(1, color) => {
+                self.tinted = true;
+                self.color_1 = color;
+            }
             GradientMsg::Color(_, color) => self.color_2 = color,
-            GradientMsg::ShadeTint(value) => self.shade_tint = value.clamp(0.0, 1.0),
+            GradientMsg::ShadeTint(value) => {
+                self.tinted = true;
+                self.shade_tint = value.clamp(0.0, 1.0);
+            }
             GradientMsg::Kind(kind) => {
                 self.kind = kind;
                 if kind == GradientKind::Linear {
@@ -186,7 +204,7 @@ fn preview_sized(
     height: u32,
 ) -> Option<iced::widget::image::Handle> {
     let c1 = rgb(&state.color_1);
-    let c2 = if state.color_mode == GradientColorMode::One {
+    let c2 = if state.color_mode == GradientColorMode::One && state.tinted {
         let c = crate::scene::gradient_tint_color(rgb_array(&state.color_1), state.shade_tint);
         Color::from_rgb(c[0], c[1], c[2])
     } else {
@@ -241,6 +259,7 @@ fn preview(state: &GradientEditorState) -> Element<'static, Message> {
         state.color_1,
         state.color_2,
         state.shade_tint.to_bits(),
+        state.tinted,
         state.kind,
         state.inverted,
         state.angle.clone(),
@@ -268,6 +287,7 @@ pub fn fill_preview(
         color_1,
         color_2,
         shade_tint: 1.0,
+        tinted: false,
         kind,
         inverted,
         angle: format!("{angle_deg}"),

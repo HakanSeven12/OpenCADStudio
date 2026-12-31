@@ -181,36 +181,6 @@ fn loop_runs_round(
     false
 }
 
-/// Preserve the selected hue while moving its HSL lightness towards the
-/// persisted one-colour tint/shade target (0 = black, 1 = white).
-pub fn gradient_tint_color(base: [f32; 4], target: f32) -> [f32; 4] {
-    let max = base[0].max(base[1]).max(base[2]);
-    let min = base[0].min(base[1]).min(base[2]);
-    let lightness = (max + min) * 0.5;
-    let target = target.clamp(0.0, 1.0);
-    let mut result = base;
-    if target <= lightness {
-        let factor = if lightness > 1.0e-6 {
-            target / lightness
-        } else {
-            0.0
-        };
-        for channel in &mut result[..3] {
-            *channel *= factor;
-        }
-    } else {
-        let factor = if lightness < 1.0 - 1.0e-6 {
-            (target - lightness) / (1.0 - lightness)
-        } else {
-            1.0
-        };
-        for channel in &mut result[..3] {
-            *channel += (1.0 - *channel) * factor;
-        }
-    }
-    result
-}
-
 impl Scene {
     // ── Entity management ─────────────────────────────────────────────────
 
@@ -3677,11 +3647,16 @@ impl Scene {
             };
             gradient_color1 = stop(0);
             let color1 = gradient_color1.unwrap_or(color);
-            let color2 = if dxf.gradient_color.is_single_color {
-                gradient_tint_color(color1, dxf.gradient_color.color_tint as f32)
-            } else {
-                stop(1).unwrap_or(color)
-            };
+            // The stored colour counts; the tint stands in only where a
+            // one-colour gradient has no second one.
+            let color2 = stop(1).unwrap_or_else(|| {
+                if dxf.gradient_color.is_single_color {
+                    let tint = dxf.gradient_color.color_tint as f32;
+                    model::hatch_model::gradient_tint_color(color1, tint)
+                } else {
+                    color
+                }
+            });
             let angle_deg = dxf.gradient_color.angle.to_degrees() as f32;
             let (kind, invert) =
                 model::hatch_model::GradientKind::from_name(&dxf.gradient_color.name);

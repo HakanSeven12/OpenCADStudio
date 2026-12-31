@@ -589,6 +589,36 @@ fn properties(h: &Hatch) -> Vec<PropSection> {
     sections
 }
 
+/// Store the second colour of a one-colour gradient, made from its first
+/// colour and its tint. A gradient is drawn with its stored colours, here and
+/// in other programs, so an edit of the first colour or the tint has to reach
+/// them. A two-colour gradient stays as it is.
+pub fn store_tinted_color(gradient: &mut document::entities::hatch::HatchGradientPattern) {
+    if !gradient.is_single_color {
+        return;
+    }
+    let Some(first) = gradient.colors.first().map(|entry| entry.color) else {
+        return;
+    };
+    // A first colour without a value of its own (ByLayer) goes in the second
+    // place too: that has no value either, so the fill takes the tint.
+    let color = first.rgb().map_or(first, |(r, g, b)| {
+        let base = [r, g, b, 255].map(|channel| f32::from(channel) / 255.0);
+        let tint = gradient.color_tint as f32;
+        let [r, g, b, _] = crate::display::hatch_model::gradient_tint_color(base, tint)
+            .map(|channel| (channel * 255.0).round() as u8);
+        document::types::Color::Rgb { r, g, b }
+    });
+    gradient.colors.truncate(1);
+    gradient
+        .colors
+        .push(document::entities::hatch::GradientColorEntry {
+            value: 1.0,
+            color,
+            ..Default::default()
+        });
+}
+
 fn apply_geom_prop(h: &mut Hatch, field: &str, value: &str) {
     use document::entities::{HatchPatternType, HatchStyleType};
     // Non-numeric fields (bool toggles / enum choices) — handled before the
@@ -672,6 +702,8 @@ fn apply_geom_prop(h: &mut Hatch, field: &str, value: &str) {
             let one_color = value == "One color";
             if one_color && !h.gradient_color.is_single_color {
                 h.gradient_color.color_tint = 1.0;
+                h.gradient_color.is_single_color = true;
+                store_tinted_color(&mut h.gradient_color);
             }
             h.gradient_color.is_single_color = one_color;
             return;
@@ -712,6 +744,7 @@ fn apply_geom_prop(h: &mut Hatch, field: &str, value: &str) {
         }
         "gradient_tint" if h.gradient_color.enabled => {
             h.gradient_color.color_tint = v.clamp(0.0, 1.0);
+            store_tinted_color(&mut h.gradient_color);
         }
         "pattern_angle" => {
             let angle = v.to_radians();
@@ -918,6 +951,10 @@ pub fn apply_panel_settings(
             }
         }
     } else if after.gradient_colors != before.gradient_colors && h.gradient_color.enabled {
+        // The panel sets both colours, so the second is no longer a tint.
+        if h.gradient_color.colors.len() > 1 {
+            h.gradient_color.is_single_color = false;
+        }
         for (entry, color) in h
             .gradient_color
             .colors
@@ -1917,6 +1954,85 @@ pub const GRADIENT_COLORS: [document::types::Color; 2] = [
     document::types::Color::Index(5),
     document::types::Color::Index(2),
 ];
+
+#[cfg(test)]
+mod gradient_color_tests {
+    use super::*;
+    use document::entities::hatch::GradientColorEntry;
+    use document::types::Color;
+
+    /// A gradient from blue to white, as a file with a tint of 0 can hold it.
+    fn gradient(one_color: bool) -> Hatch {
+        let mut hatch = Hatch::solid();
+        hatch.gradient_color.enabled = true;
+        hatch.gradient_color.name = "LINEAR".into();
+        hatch.gradient_color.is_single_color = one_color;
+        hatch.gradient_color.colors = [(0.0, 5), (1.0, 7)]
+            .map(|(value, index)| GradientColorEntry {
+                value,
+                color: Color::Index(index),
+                ..Default::default()
+            })
+            .to_vec();
+        hatch
+    }
+
+    fn colors(hatch: &Hatch) -> Vec<Color> {
+        let stored = &hatch.gradient_color.colors;
+        stored.iter().map(|entry| entry.color).collect()
+    }
+
+    const BLUE: Color = Color::Index(5);
+    const BLACK: Color = Color::Rgb { r: 0, g: 0, b: 0 };
+    const WHITE: Color = Color::Rgb {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+
+    #[test]
+    fn a_tint_edit_reaches_the_stored_second_colour() {
+        let mut hatch = gradient(true);
+        apply_geom_prop(&mut hatch, "pattern_angle", "30");
+        assert_eq!(colors(&hatch), [BLUE, Color::Index(7)]);
+        apply_geom_prop(&mut hatch, "gradient_tint", "0");
+        assert_eq!(colors(&hatch), [BLUE, BLACK]);
+        apply_geom_prop(&mut hatch, "gradient_tint", "0.25");
+        assert_eq!(colors(&hatch), [BLUE, Color::Rgb { r: 0, g: 0, b: 128 }]);
+        // Without a second colour in the file it is added.
+        hatch.gradient_color.colors.truncate(1);
+        apply_geom_prop(&mut hatch, "gradient_tint", "1");
+        assert_eq!(colors(&hatch), [BLUE, WHITE]);
+        // A colour without a value of its own leaves the tint to the drawing.
+        hatch.gradient_color.colors[0].color = Color::ByLayer;
+        apply_geom_prop(&mut hatch, "gradient_tint", "0");
+        assert_eq!(colors(&hatch), [Color::ByLayer, Color::ByLayer]);
+    }
+
+    #[test]
+    fn the_colour_mode_stores_the_tint_only_when_it_changes_to_one_colour() {
+        let mut hatch = gradient(true);
+        hatch.gradient_color.colors[1].color = Color::Index(1);
+        apply_geom_prop(&mut hatch, "fill_type", "One color");
+        assert_eq!(colors(&hatch), [BLUE, Color::Index(1)]);
+        apply_geom_prop(&mut hatch, "fill_type", "Two color");
+        assert_eq!(colors(&hatch), [BLUE, Color::Index(1)]);
+        apply_geom_prop(&mut hatch, "fill_type", "One color");
+        assert_eq!(colors(&hatch), [BLUE, WHITE]);
+        assert!(hatch.gradient_color.is_single_color);
+    }
+
+    #[test]
+    fn colours_from_the_hatch_panel_make_a_two_colour_gradient() {
+        let mut hatch = gradient(true);
+        let before = panel_settings(&hatch, false);
+        let mut after = before.clone();
+        after.gradient_colors[1] = Color::Index(1);
+        apply_panel_settings(&mut hatch, &before, &after);
+        assert_eq!(colors(&hatch), [BLUE, Color::Index(1)]);
+        assert!(!hatch.gradient_color.is_single_color);
+    }
+}
 
 #[cfg(test)]
 mod segment_grip_tests {

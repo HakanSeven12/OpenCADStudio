@@ -627,6 +627,7 @@ mod tests {
         let mut nested = HashMap::new();
         nested.insert(handle, vec![EntityType::Line(line)]);
         let command = NcopyCommand {
+            blocks: HashMap::new(),
             nested,
             hit_paths: HashMap::new(),
             hit_areas: HashMap::new(),

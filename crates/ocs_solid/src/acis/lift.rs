@@ -233,7 +233,7 @@ fn lift_placed(
     };
     let mut reader = Reader {
         document,
-        assembly: Assembly::new(tolerance, Some(&TRIMS)),
+        assembly: Assembly::new(tolerance, Some(&TRIMS)).edge_gaps_at_samples(),
         vertices: HashMap::new(),
         edges: HashMap::new(),
         curves: HashMap::new(),
@@ -345,7 +345,7 @@ fn lift_placed(
     for edge in &mut brep.edges {
         if matches!(edge.curve, r::Curve::Circle { .. } | r::Curve::Ellipse { .. }) {
             if let Some(form) = edge.nurbs.take() {
-                edge.curve = form;
+                edge.curve = form.into_inner();
             }
         }
     }

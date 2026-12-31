@@ -155,7 +155,7 @@ impl Builder {
     /// of a surface model), each a list of faces, made as `kind` at
     /// `tolerance`.
     pub fn body(&self, shells: &[Vec<FaceSpec>], kind: Kind, tolerance: f64) -> Result<Brep, String> {
-        let mut assembly = Assembly::new(tolerance, Some(&TRIMS));
+        let mut assembly = Assembly::new(tolerance, Some(&TRIMS)).edge_gaps_at_samples();
         for point in &self.vertices {
             assembly.add_vertex(*point)?;
         }

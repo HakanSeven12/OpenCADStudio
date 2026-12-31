@@ -1332,7 +1332,7 @@ pub fn rebuild_loft_with_options(value: &SolidHistoryLoft) -> Result<Brep, Strin
 /// A magnitude is the length the skin runs on square, as a share of the gap to the next
 /// section; none runs it at the straight way's speed.
 fn loft_ends(settings: &document::objects::SolidHistoryLoftParameters) -> [sc::LoftEnd; 2] {
-    let square = |magnitude: f64| sc::LoftEnd::Square { weight: if magnitude.is_finite() && magnitude > 0.0 { magnitude } else { 1.0 }, order: 1 };
+    let square = |magnitude: f64| sc::LoftEnd::Square { weight: if magnitude.is_finite() && magnitude > 0.0 { magnitude } else { 1.0 }, order: 1, by_control_points: false };
     let right = |angle: f64| (angle - std::f64::consts::FRAC_PI_2).abs() <= 1e-9;
     let (start, end) = match settings.normals {
         2 => (true, false),
@@ -1364,7 +1364,7 @@ fn loft_along(sections: &[LoftSection], path: &EmbeddedEntity, surface: bool) ->
         rail_sections.push(sc::railed::RailSection { origin: plane.origin, normal: plane.normal().unwrap_or([0.0, 0.0, 1.0]), curves });
     }
     let err = |e: model::Error| format!("{e:?}");
-    model::record(&sc::centerline::loft_centerline(&rail_sections, &pieces, !surface && closed).map_err(err)?).map_err(err)
+    model::record(&sc::centerline::loft_centerline(&rail_sections, &pieces, !surface && closed, false).map_err(err)?).map_err(err)
 }
 
 /// Sections lofted in order.
@@ -1425,7 +1425,7 @@ fn loft_sections_with_ends(sections: &[LoftSection], guides: &[Vec<sc::Curve>], 
         return model::record(&sc::railed::loft_rails(&rail_sections, &rails, &how).map_err(err)?).map_err(err);
     }
     if !ruled && !closed && ends != [sc::LoftEnd::Free; 2] {
-        return model::record(&sc::loft_with_ends(&curves, cap, ends).map_err(err)?).map_err(err);
+        return model::record(&sc::loft_with_ends(&curves, cap, ends, false).map_err(err)?).map_err(err);
     }
     let degree = if ruled { 1 } else { (curves.len().saturating_sub(1) as u32).clamp(1, 3) };
     model::loft(&curves, degree, cap).map_err(err)

@@ -129,7 +129,7 @@ pub fn append(brep: &r::Brep, document: &mut SatDocument) -> Result<Written, Una
                 .map(|u| Use {
                     edge: u.edge as usize,
                     forward: u.forward,
-                    pcurve: Some(u.pcurve.clone()),
+                    pcurve: Some((*u.pcurve).clone()),
                 })
                 .collect();
             if !side {

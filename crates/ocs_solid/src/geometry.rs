@@ -201,13 +201,13 @@ pub fn rigidly_moved(brep: &r::Brep, matrix: &[[f64; 4]; 4]) -> Option<r::Brep> 
     for e in &mut out.edges {
         e.curve = mover.curve(&e.curve)?;
         if let Some(n) = &e.nurbs {
-            e.nurbs = Some(mover.curve(n)?);
+            e.nurbs = Some(mover.curve(n)?.into());
         }
     }
     for f in &mut out.faces {
         f.surface = mover.surface(&f.surface)?;
         if let Some(n) = &f.nurbs {
-            f.nurbs = Some(mover.surface(n)?);
+            f.nurbs = Some(mover.surface(n)?.into());
         }
     }
     Some(out)
@@ -753,7 +753,7 @@ pub fn on_nurbs_forms(brep: &r::Brep) -> Option<r::Brep> {
         let editable = solidcore_ops::surface_cvs::move_cvs(&sheet, &[]).ok()?;
         let spline = editable.faces.first()?.surface.clone();
         let mut probe = face.clone();
-        probe.nurbs = Some(spline.clone());
+        probe.nurbs = Some(spline.clone().into());
         Some((spline, form_agrees(&probe)))
     })
 }
@@ -763,7 +763,7 @@ pub fn on_nurbs_forms(brep: &r::Brep) -> Option<r::Brep> {
 /// the way the record surface's does).
 fn reassemble(brep: &r::Brep, place: &Place, surface_of: impl Fn(usize, &r::Face) -> Option<(r::Surface, bool)>) -> Option<r::Brep> {
     static TRACED: Traced = Traced;
-    let mut assembly = solidcore_step::assembly::Assembly::new(brep.tolerance.max(1e-6) * place.scale, Some(&TRACED));
+    let mut assembly = solidcore_step::assembly::Assembly::new(brep.tolerance.max(1e-6) * place.scale, Some(&TRACED)).edge_gaps_at_samples();
     let vertices: Vec<u32> = brep
         .vertices
         .iter()

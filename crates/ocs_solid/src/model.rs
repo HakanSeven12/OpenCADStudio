@@ -31,14 +31,14 @@ pub fn record(body: &Body) -> Result<Brep, Error> {
         }
         if face.nurbs.is_none() {
             if let Some(quadric) = crate::geometry::quadric_of(&face.surface, face.domain) {
-                face.nurbs = Some(std::mem::replace(&mut face.surface, quadric));
+                face.nurbs = Some(std::mem::replace(&mut face.surface, quadric).into());
             }
         }
     }
     for edge in &mut record.edges {
         if edge.nurbs.is_none() {
             if let Some(circle) = crate::geometry::conic_of(&edge.curve, edge.interval) {
-                edge.nurbs = Some(std::mem::replace(&mut edge.curve, circle));
+                edge.nurbs = Some(std::mem::replace(&mut edge.curve, circle).into());
             }
         }
     }

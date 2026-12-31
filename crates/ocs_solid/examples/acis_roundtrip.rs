@@ -45,7 +45,7 @@ fn volume(brep: &solidcore_record::brep::Brep) -> Option<f64> {
                 }
                 eprintln!("   kinds {kinds:?}");
                 for (i, f) in brep.faces.iter().enumerate() {
-                    for s in [Some(&f.surface), f.nurbs.as_ref()].into_iter().flatten() {
+                    for s in [Some(&f.surface), f.nurbs.as_deref()].into_iter().flatten() {
                         if let solidcore_record::brep::Surface::Plane { u_axis, v_axis, .. } = s {
                             let d = u_axis[0] * v_axis[0] + u_axis[1] * v_axis[1] + u_axis[2] * v_axis[2];
                             let lu = (u_axis[0] * u_axis[0] + u_axis[1] * u_axis[1] + u_axis[2] * u_axis[2]).sqrt();

@@ -686,8 +686,13 @@
 /// the height of a large one. A v116 host cannot decode them, so a plugin that
 /// uses them declares v117.
 ///
+/// v118 appends `HostApi::entity_bounds` (`PluginRequest::EntityBounds` /
+/// `PluginResponse::EntityBounds`): tight world-space bounding box of an entity
+/// measured against the host's active drawing tables and font layout (glyph-exact
+/// for `Text`, `MText`, `AttributeEntity`, and `AttributeDefinition`).
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 117;
+pub const API_VERSION: u32 = 118;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

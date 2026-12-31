@@ -5326,6 +5326,46 @@ fn plugin_class_parameters_panel_binds_and_commits() {
 }
 
 #[test]
+fn host_api_entity_bounds_returns_glyph_accurate_text_extents() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let host = HostSession::new(&mut app, 0);
+
+    let mut narrow = document::entities::Text::with_value("IIII", document::types::Vector3::ZERO);
+    narrow.height = 10.0;
+    let mut wide = document::entities::Text::with_value("WWWW", document::types::Vector3::ZERO);
+    wide.height = 10.0;
+    let (n_min, n_max) = host
+        .entity_bounds(&EntityType::Text(Box::new(narrow)))
+        .expect("entity_bounds supported")
+        .expect("narrow text has extents");
+    let (w_min, w_max) = host
+        .entity_bounds(&EntityType::Text(Box::new(wide)))
+        .expect("entity_bounds supported")
+        .expect("wide text has extents");
+    assert!(
+        (w_max[0] - w_min[0]) > (n_max[0] - n_min[0]) + 1.0,
+        "WWWW ({w_min:?}..{w_max:?}) should be wider than IIII ({n_min:?}..{n_max:?})"
+    );
+
+    let empty = document::entities::Text::with_value("", document::types::Vector3::new(10.0, 20.0, 0.0));
+    assert_eq!(
+        host.entity_bounds(&EntityType::Text(Box::new(empty)))
+            .expect("entity_bounds supported"),
+        None,
+        "empty text has no extents"
+    );
+
+    let ray = document::entities::Ray::default();
+    assert_eq!(
+        host.entity_bounds(&EntityType::Ray(ray))
+            .expect("entity_bounds supported"),
+        None,
+        "ray has no extents"
+    );
+}
+
+#[test]
 fn undo_group_keeps_execute_command_and_entity_writes_in_one_step() {
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;

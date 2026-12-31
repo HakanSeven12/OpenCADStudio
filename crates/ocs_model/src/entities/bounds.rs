@@ -735,6 +735,29 @@ pub fn ellipse_bounds(el: &document::entities::Ellipse) -> Option<([f64; 3], [f6
     Some((min, max))
 }
 
+/// Tight glyph-accurate world bounding box of a text-bearing entity (`Text`,
+/// `MText`, `AttributeEntity`, `AttributeDefinition`), measured from the
+/// strokes and fills its font layout draws. Returns `None` when the entity is
+/// not text-bearing or draws no glyphs.
+pub fn text_entity_bounds(
+    document: &document::Document,
+    e: &document::EntityType,
+) -> Option<([f64; 3], [f64; 3])> {
+    use crate::entities::traits::RenderConvertible;
+    let drawn = match e {
+        document::EntityType::Text(text) => text.to_render(document),
+        document::EntityType::MText(text) => text.to_render(document),
+        document::EntityType::AttributeDefinition(text) => text.to_render(document),
+        document::EntityType::AttributeEntity(text) => text.to_render(document),
+        _ => None,
+    };
+    let bounds = drawn.as_ref().and_then(drawn_text_bounds)?;
+    Some((
+        [bounds.min.x, bounds.min.y, bounds.min.z],
+        [bounds.max.x, bounds.max.y, bounds.max.z],
+    ))
+}
+
 /// [`entity_bounds`] with the document, for entities whose extent is not
 /// stored on the entity: an underlay spans its page (or its clip), and a block
 /// reference spans what its definition draws once the reference transform is
@@ -761,21 +784,8 @@ pub fn entity_bounds_in(
     }
     // Text is measured on the characters it draws: the object stores where it
     // starts, not how far its font, justification and wrapping take it.
-    let drawn = {
-        use crate::entities::traits::RenderConvertible;
-        match e {
-            document::EntityType::Text(text) => text.to_render(document),
-            document::EntityType::MText(text) => text.to_render(document),
-            document::EntityType::AttributeDefinition(text) => text.to_render(document),
-            document::EntityType::AttributeEntity(text) => text.to_render(document),
-            _ => None,
-        }
-    };
-    if let Some(bounds) = drawn.as_ref().and_then(drawn_text_bounds) {
-        return (
-            [bounds.min.x, bounds.min.y, bounds.min.z],
-            [bounds.max.x, bounds.max.y, bounds.max.z],
-        );
+    if let Some(bounds) = text_entity_bounds(document, e) {
+        return bounds;
     }
     if let document::EntityType::MultiLeader(ml) = e {
         // The stored box ends at the landing; the text is laid out (#5330).
@@ -1171,5 +1181,67 @@ mod tests {
         let all = insert_world_bounds(&doc, &turned).expect("bounds");
         assert!(all.min.x <= lines.min.x && all.min.y <= lines.min.y, "{all:?} {lines:?}");
         assert!(all.max.x >= lines.max.x && all.max.y > lines.max.y + 1.0, "{all:?} {lines:?}");
+    }
+
+    #[test]
+    fn text_entity_bounds_measures_glyphs_for_text_mtext_and_attributes() {
+        use document::entities::{AttributeDefinition, AttributeEntity, MText, Text};
+        use document::types::Vector3;
+
+        let doc = document::Document::new();
+
+        // Proportional glyph widths: "WWWW" is strictly wider than "IIII" at identical height.
+        let mut narrow = Text::with_value("IIII", Vector3::ZERO);
+        narrow.height = 10.0;
+        let mut wide = Text::with_value("WWWW", Vector3::ZERO);
+        wide.height = 10.0;
+        let (n_min, n_max) =
+            text_entity_bounds(&doc, &document::EntityType::Text(Box::new(narrow)))
+                .expect("narrow text bounds");
+        let (w_min, w_max) =
+            text_entity_bounds(&doc, &document::EntityType::Text(Box::new(wide)))
+                .expect("wide text bounds");
+        assert!(
+            (w_max[0] - w_min[0]) > (n_max[0] - n_min[0]) + 1.0,
+            "expected WWWW ({w_min:?}..{w_max:?}) wider than IIII ({n_min:?}..{n_max:?})"
+        );
+
+        // Empty text draws no glyphs and returns None.
+        let empty = Text::with_value("", Vector3::new(50.0, 60.0, 0.0));
+        assert!(
+            text_entity_bounds(&doc, &document::EntityType::Text(Box::new(empty))).is_none(),
+            "empty text should have no glyph extents"
+        );
+
+        // MText with two lines has greater height than a single line.
+        let mut mt = MText::with_value("LINE1\\PLINE2", Vector3::new(10.0, 20.0, 0.0));
+        mt.height = 5.0;
+        let (m_min, m_max) =
+            text_entity_bounds(&doc, &document::EntityType::MText(Box::new(mt)))
+                .expect("mtext bounds");
+        assert!(m_max[0] > m_min[0] && (m_max[1] - m_min[1]) > 6.0, "{m_min:?}..{m_max:?}");
+
+        // AttributeEntity and AttributeDefinition produce tight glyph bounds.
+        let mut attrib = AttributeEntity::default();
+        attrib.value = "VAL".into();
+        attrib.height = 4.0;
+        attrib.insertion_point = Vector3::new(5.0, 5.0, 0.0);
+        let (a_min, a_max) = text_entity_bounds(
+            &doc,
+            &document::EntityType::AttributeEntity(Box::new(attrib)),
+        )
+        .expect("attrib bounds");
+        assert!(a_max[0] > a_min[0] && a_max[1] > a_min[1], "{a_min:?}..{a_max:?}");
+
+        let mut attdef = AttributeDefinition::default();
+        attdef.tag = "TAG".into();
+        attdef.height = 4.0;
+        attdef.insertion_point = Vector3::new(5.0, 5.0, 0.0);
+        let (d_min, d_max) = text_entity_bounds(
+            &doc,
+            &document::EntityType::AttributeDefinition(Box::new(attdef)),
+        )
+        .expect("attdef bounds");
+        assert!(d_max[0] > d_min[0] && d_max[1] > d_min[1], "{d_min:?}..{d_max:?}");
     }
 }

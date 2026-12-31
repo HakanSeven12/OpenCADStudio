@@ -336,6 +336,30 @@ impl OpenCADStudio {
         self.engage_grip(i, edit, press);
     }
 
+    /// Where the badge for overlapping objects shows (canvas pixels): at the
+    /// cursor. While the cursor moves, the badge keeps to it until the next
+    /// hover pick tells whether objects still overlap there, as the rollover
+    /// highlight does.
+    pub(in crate::app) fn selection_cycle_badge(&self, i: usize) -> Option<Point> {
+        let tab = &self.tabs[i];
+        let cursor = {
+            let selection = tab.scene.selection.borrow();
+            (!selection.input.pointer_away)
+                .then_some(selection.input.last_move_pos)
+                .flatten()?
+        };
+        let (id, found_at) = self.status_ui.cycle_point?;
+        let pick_due = || {
+            let epochs = &tab.scene.epochs;
+            self.status_ui.cycle_vertices_at == (epochs.camera_generation, epochs.geometry_epoch)
+                && (self.pointer_pulses.hover_dwell.as_ref()).is_some_and(|dwell| dwell.tab == i)
+        };
+        (self.status_ui.cycle_hits.len() >= 2
+            && id == tab.id
+            && (found_at == cursor || self.selection_cycle_holds(i, cursor) || pick_due()))
+        .then_some(cursor)
+    }
+
     /// Whether what the cycle lit is still what to pick at `cursor` (canvas
     /// pixels): the cursor is within the pick box of where the cycle started,
     /// and the view and the drawing are the same. A vertex is not for a

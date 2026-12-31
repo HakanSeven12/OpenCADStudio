@@ -4002,17 +4002,7 @@ bg={bg_ms:.1}ms n={view_count}"
             }
 
             if self.selection_ui.selection_cycling > 0 && self.selection_ui.cycle_candidates.is_none() {
-                let cursor = {
-                    let selection = tab.scene.selection.borrow();
-                    (!selection.input.pointer_away)
-                        .then_some(selection.input.last_move_pos)
-                        .flatten()
-                };
-                if let Some(point) = cursor.filter(|&cursor| {
-                    self.status_ui.cycle_hits.len() >= 2
-                        && (self.status_ui.cycle_point == Some((tab.id, cursor))
-                            || self.selection_cycle_holds(i, cursor))
-                }) {
+                if let Some(point) = self.selection_cycle_badge(i) {
                     let icon = iced::widget::svg::<Theme>(iced::widget::svg::Handle::from_memory(
                         include_bytes!("../../../assets/icons/status/selcycle.svg").as_slice(),
                     ))

@@ -743,6 +743,9 @@ pub fn load_file_for_open(
                     recoverable: false,
                 });
             }
+            if initial_error.is_empty() {
+                return finalize_loaded_outcome(path, outcome).map_err(OpenAttemptFailure::from);
+            }
             outcome.document.notifications.notify(
                 document::notification::NotificationType::Error,
                 format!("Initial read failed; recovery mode continued: {initial_error}"),
@@ -2073,6 +2076,7 @@ pub fn stable_sha256_file(
 #[derive(Debug, Clone)]
 pub enum OpenAttempt {
     Strict,
+    /// The strict read's error, empty when recovery was asked for at once.
     Recovery(String, Option<document::ReadStats>),
 }
 

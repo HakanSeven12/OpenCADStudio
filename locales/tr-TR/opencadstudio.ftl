@@ -9231,7 +9231,16 @@ script-files =
     .exit-save = EXIT  __ocs_arg_name__ üzerindeki değişiklikler kaydedilsin mi? [Yes/No] <Yes>:
     .exit-no-path = EXIT: "__ocs_fmt_0__" için henüz dosya yolu yok; önce SAVEAS kullanın.
     .sdi-dirty = SDI: başka bir çizim açmadan önce "__ocs_fmt_0__" çizimini kaydedin veya kapatın.
-
+    .script-stopped = Betik durdu, çizim açılmadı. Çalıştırılmayan satır sayısı: __ocs_fmt_0__
+    .damaged-not-opened = "__ocs_fmt_0__" hasarlı ve açılmadı. RECOVER, okunabilen içerikle açar.
+    .recover-prompt = RECOVER  Kurtarılacak çizimin adını girin:
+    .recoverall-prompt = RECOVERALL  Referanslarıyla kurtarılacak çizimin adını girin:
+    .recover-close-first = RECOVER: önce çizimi kapatın: __ocs_fmt_0__
+    .opened-by = __ocs_fmt_0__ Açan: __ocs_fmt_1__
+    .whohas-prompt = WHOHAS  Bakılacak çizimin adını girin:
+    .whohas-not-found = WHOHAS: dosya bulunamadı: __ocs_fmt_0__
+    .whohas-owner = __ocs_fmt_0__: kullanıcı __ocs_fmt_1__, bilgisayar __ocs_fmt_2__, açılış __ocs_fmt_3__
+    .whohas-nobody = __ocs_fmt_0__ kimsede açık değil.
 
 # Built-in grip help. Parameter names, states and descriptions remain authored data.
 block-grip =

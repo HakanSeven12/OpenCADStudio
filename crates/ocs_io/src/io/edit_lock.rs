@@ -154,8 +154,105 @@ impl std::fmt::Display for EditLeaseError {
     }
 }
 
+/// Who has a drawing open, from the `.dwl` file beside it: AutoCAD writes one
+/// for each drawing it edits, and so does [`EditLease`] (#6439).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DrawingOwner {
+    pub user: String,
+    pub machine: String,
+    /// The long date and the time, as the writer's system writes them.
+    pub since: String,
+}
+
+impl DrawingOwner {
+    /// The owner the `.dwl` beside drawing `path` names.
+    pub fn of(path: &Path) -> Option<Self> {
+        let bytes = std::fs::read(path.with_extension("dwl")).ok()?;
+        let text = String::from_utf8_lossy(&bytes);
+        let mut lines = text.lines().map(|line| line.trim_matches(['\0', ' ', '\r']).to_string());
+        let owner = Self {
+            user: lines.next()?,
+            machine: lines.next().unwrap_or_default(),
+            since: lines.next().unwrap_or_default(),
+        };
+        (!owner.user.is_empty()).then_some(owner)
+    }
+
+    /// This user, on this computer, now.
+    pub fn me() -> Self {
+        let env = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+        let host = || Some(std::fs::read_to_string("/etc/hostname").ok()?.trim().to_string());
+        Self {
+            user: env("USERNAME").or_else(|| env("USER")).unwrap_or_default(),
+            machine: env("COMPUTERNAME").or_else(|| env("HOSTNAME")).or_else(host).unwrap_or_default(),
+            since: ocs_model::entities::field::long_date_time_now(),
+        }
+    }
+}
+
+impl std::fmt::Display for DrawingOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({}), {}", self.user, self.machine, self.since)
+    }
+}
+
+/// The `.dwl` pair of a drawing held for editing: user, machine and date
+/// lines, and the same as XML. It goes with the lease.
+// ponytail: written as UTF-8; how others encode non-ASCII names in it is not known.
+#[derive(Debug)]
+struct OwnerFiles(PathBuf);
+
+impl OwnerFiles {
+    /// `sole` when nobody else can have the drawing open: a file that a
+    /// crash left behind is taken over then. Someone else's is left alone.
+    fn write(path: &Path, sole: bool) -> Option<Self> {
+        if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwg")) {
+            return None;
+        }
+        let me = DrawingOwner::me();
+        let foreign = DrawingOwner::of(path)
+            .is_some_and(|owner| (&owner.user, &owner.machine) != (&me.user, &me.machine));
+        if foreign && !sole {
+            return None;
+        }
+        let DrawingOwner { user, machine, since } = me;
+        let escaped = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;");
+        let xml = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<whprops>\n<username>{}</username>\n\
+             <machinename>{} </machinename>\n<fullname></fullname>\n<datetime>{since}</datetime>\n</whprops>",
+            escaped(&user),
+            escaped(&machine)
+        );
+        let files = Self(path.to_path_buf());
+        write_hidden(&path.with_extension("dwl"), &format!("{user}\n{machine} \n{since}")).ok()?;
+        let _ = write_hidden(&path.with_extension("dwl2"), &xml);
+        Some(files)
+    }
+}
+
+impl Drop for OwnerFiles {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0.with_extension("dwl"));
+        let _ = std::fs::remove_file(self.0.with_extension("dwl2"));
+    }
+}
+
+/// Write a small file that Windows hides, as it does the edit lock (#2671).
+fn write_hidden(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.attributes(windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN);
+    }
+    options.open(path)?.write_all(text.as_bytes())
+}
+
 #[derive(Debug)]
 pub struct EditLease {
+    /// Before the sidecar, so that it goes while the lock is still held.
+    _owner: Option<OwnerFiles>,
     _sidecar: File,
     drawing: Option<File>,
     lock_path: PathBuf,
@@ -165,7 +262,16 @@ pub struct EditLease {
 impl EditLease {
     pub fn acquire(path: &Path) -> Result<Self, EditLeaseError> {
         let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let lock_path = sidecar_path(&canonical);
+        Self::take(&canonical).map_err(|error| match (error, DrawingOwner::of(&canonical)) {
+            (EditLeaseError::Locked(message), Some(owner)) => {
+                EditLeaseError::Locked(crate::tf!("{message} Opened by {owner}").into_owned())
+            }
+            (error, _) => error,
+        })
+    }
+
+    fn take(canonical: &Path) -> Result<Self, EditLeaseError> {
+        let lock_path = sidecar_path(canonical);
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true);
         // Its name starts with a dot, which hides it on Linux and macOS;
@@ -216,14 +322,17 @@ impl EditLease {
         );
         let _ = sidecar.flush();
 
-        let (drawing, platform_warning) = match acquire_drawing_lock(&canonical) {
+        let (drawing, platform_warning) = match acquire_drawing_lock(canonical) {
             Ok(lock) => lock,
             Err(error) => {
                 let _ = std::fs::remove_file(&lock_path);
                 return Err(error);
             }
         };
+        // Without the platform's lock another program may hold the drawing.
+        let sole = drawing.is_some() && cfg!(target_os = "windows");
         Ok(Self {
+            _owner: OwnerFiles::write(canonical, sole),
             _sidecar: sidecar,
             drawing,
             lock_path,
@@ -393,6 +502,35 @@ mod tests {
         drop(first);
         assert!(EditLease::acquire(&path).is_ok());
         let _ = std::fs::remove_file(sidecar_path(&path));
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// The `.dwl` pair names who has the drawing open and goes with the
+    /// lease; someone else's stays.
+    #[test]
+    fn a_lease_says_who_has_the_drawing_open() {
+        let path = unique_path("owned.dwg");
+        std::fs::write(&path, b"dwg").unwrap();
+        let lease = EditLease::acquire(&path).unwrap();
+        let owner = DrawingOwner::of(&path).expect("the pair is written");
+        assert_eq!(owner.user, DrawingOwner::me().user);
+        assert!(path.with_extension("dwl2").exists());
+        let Err(EditLeaseError::Locked(message)) = EditLease::acquire(&path) else {
+            panic!("the second session is refused");
+        };
+        assert!(message.contains(&owner.to_string()), "{message}");
+        drop(lease);
+        assert_eq!(DrawingOwner::of(&path), None);
+        assert!(!path.with_extension("dwl2").exists());
+
+        std::fs::write(path.with_extension("dwl"), "anna\r\nPC-7 \r\nMonday  09:00:00").unwrap();
+        #[cfg(not(target_os = "windows"))]
+        {
+            drop(EditLease::acquire(&path).unwrap());
+            let owner = DrawingOwner::of(&path).unwrap();
+            assert_eq!((owner.user.as_str(), owner.machine.as_str()), ("anna", "PC-7"));
+        }
+        let _ = std::fs::remove_file(path.with_extension("dwl"));
         let _ = std::fs::remove_file(path);
     }
 

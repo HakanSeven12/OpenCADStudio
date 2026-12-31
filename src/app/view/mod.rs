@@ -5690,8 +5690,7 @@ impl OpenCADStudio {
         };
         #[cfg(target_arch = "wasm32")]
         let plugin_drain = Subscription::none();
-        // While a sheet set is open: it reloads when its .dst changes on disk,
-        // and its sheets' .dwl lock files follow the open tabs.
+        // While a sheet set is open: it reloads when its .dst changes on disk.
         #[cfg(not(target_arch = "wasm32"))]
         let sheet_set_poll = if self.sheet_sets.sheet_set.sets.is_empty() {
             Subscription::none()

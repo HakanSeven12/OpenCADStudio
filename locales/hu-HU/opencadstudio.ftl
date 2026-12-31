@@ -9292,7 +9292,16 @@ script-files =
     .exit-save = EXIT  Menti a(z) __ocs_arg_name__ módosításait? [Yes/No] <Yes>:
     .exit-no-path = EXIT: a(z) "__ocs_fmt_0__" rajznak még nincs fájlútvonala; először használja a SAVEAS parancsot.
     .sdi-dirty = SDI: mentse vagy zárja be a(z) "__ocs_fmt_0__" rajzot, mielőtt másikat nyit meg.
-
+    .script-stopped = Script stopped, the drawing was not opened. Rows not run: __ocs_fmt_0__
+    .damaged-not-opened = "__ocs_fmt_0__" is damaged and was not opened. RECOVER opens it with what can be read.
+    .recover-prompt = RECOVER  Enter name of drawing to recover:
+    .recoverall-prompt = RECOVERALL  Enter name of drawing to recover with its references:
+    .recover-close-first = RECOVER: close the drawing first: __ocs_fmt_0__
+    .opened-by = __ocs_fmt_0__ Opened by __ocs_fmt_1__
+    .whohas-prompt = WHOHAS  Enter name of drawing to look up:
+    .whohas-not-found = WHOHAS: file not found: __ocs_fmt_0__
+    .whohas-owner = __ocs_fmt_0__: user __ocs_fmt_1__, computer __ocs_fmt_2__, opened __ocs_fmt_3__
+    .whohas-nobody = Nobody has __ocs_fmt_0__ open.
 
 # Built-in grip help. Parameter names, states and descriptions remain authored data.
 block-grip =

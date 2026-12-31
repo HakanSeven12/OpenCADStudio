@@ -1595,6 +1595,9 @@ pub(crate) struct FileJobs {
     /// `Some` while a CAD file is loading — drives the modal overlay.
     /// Cleared when the load finishes, errors, or the user cancels.
     pub(super) opening: Option<OpenProgress>,
+    /// The drawing RECOVER opens next, read past what is damaged in it.
+    #[cfg(not(target_arch = "wasm32"))]
+    recover: Option<std::path::PathBuf>,
     open_job_serial: u64,
     /// Last repair or failed-open report shown in the recovery modal.
     recovery_report: Option<crate::io::recovery::RecoveryReport>,
@@ -3602,6 +3605,8 @@ impl OpenCADStudio {
             },
             file_jobs: Box::new(FileJobs {
                 opening: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                recover: None,
                 open_job_serial: 0,
                 recovery_report: None,
                 recovery_copies: Vec::new(),

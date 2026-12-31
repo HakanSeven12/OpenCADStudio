@@ -1779,6 +1779,7 @@ impl OpenCADStudio {
             ImageMsg::EmbedRead(tab_id, generation, result) => {
                 self.finish_embedded_image_read(tab_id, generation, result)
             }
+            ImageMsg::BindRead(read) => self.finish_image_bind(read),
             ImageMsg::EmbedPickResult(Ok(image)) => {
                 let i = self.active_tab;
                 self.start_image_embed_command(i, image);

@@ -1981,6 +1981,21 @@ pub enum ImageMsg {
     EmbedRead(u64, u64, Result<crate::io::ole_embed::EmbeddedImage, String>),
     /// Result of the embedded-image picker: bytes prepared for an OLE2FRAME.
     EmbedPickResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
+    /// Worker result for IMAGEBIND.
+    BindRead(Box<ImageBind>),
+}
+
+/// What the worker of IMAGEBIND gives back.
+#[derive(Debug, Clone)]
+pub struct ImageBind {
+    /// The drawing, and its generation when the worker started.
+    pub tab_id: u64,
+    pub generation: u64,
+    /// Every image of the drawing was asked for, not the selected ones.
+    pub all: bool,
+    /// What to say about the images that the worker did not get.
+    pub left: Vec<String>,
+    pub outcome: crate::io::image_store::Outcome,
 }
 
 /// Picking a PDF to attach or import: the messages it sends the application.

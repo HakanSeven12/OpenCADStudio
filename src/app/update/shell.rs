@@ -1598,6 +1598,7 @@ impl OpenCADStudio {
                     self.geometry_cleanup_stop_scan();
                 } else if context == crate::app::update::documents::IMAGE_ATTACH_TASK
                     || context == crate::app::update::documents::IMAGE_EMBED_TASK
+                    || context == crate::app::commands::IMAGE_BIND_TASK
                 {
                     self.file_jobs.pending_image_reads =
                         self.file_jobs.pending_image_reads.saturating_sub(1);

@@ -1512,8 +1512,9 @@ fn validate_ole_frame(
     if (a.x - b.x).abs() <= 1.0e-12 || (a.y - b.y).abs() <= 1.0e-12 {
         return Err("Ole2Frame corners must span a nonzero width and height".into());
     }
-    if new.lock_aspect > 1 {
-        return Err("Ole2Frame.lock_aspect must be 0 or 1".into());
+    // The plot quality: monochrome, low graphics, high graphics or automatic.
+    if new.lock_aspect > 3 {
+        return Err("Ole2Frame.lock_aspect must be 0 to 3".into());
     }
     Ok(())
 }

@@ -10,7 +10,9 @@ use iced::Task;
 
 use super::surfaces::arch_entity;
 use crate::app::{Message, ModalKind, OpenCADStudio};
+use crate::entities::corridor_crossfall::{self as crossfall, Crossfall};
 use crate::entities::corridor_edit::{self as edit, Refusal};
+use crate::modules::civil::corridor_string_pick::{StringPickCommand, STRING_PICKED};
 use crate::scene::ChangeKind;
 use crate::ui::window::corridor_properties::{self as properties, CorridorPropertiesMsg, Named};
 use crate::ui::window::corridor_section::{self as section, CorridorSectionMsg};
@@ -29,10 +31,58 @@ fn named(doc: &Document, dxf: &str) -> Vec<Named> {
         .collect()
 }
 
+/// What a string is called in the panel: its string name, its layer, or
+/// its handle.
+pub(in crate::app) fn string_name(doc: &Document, h: u64) -> String {
+    let Some(e) = doc.get_entity(Handle::new(h)) else { return format!("{h:X}") };
+    if let Some(name) = super::string_name::of(&e.common().extended_data) {
+        return name.to_string();
+    }
+    if let Some(a) = arch_entity(e) {
+        if let Some(name) = crate::entities::corridor::name(a) {
+            return name;
+        }
+    }
+    let layer = &e.common().layer;
+    if layer.is_empty() { format!("{h:X}") } else { crate::tf!("{} (layer)", layer).into_owned() }
+}
+
+/// The panel's rules from the corridor's: each region by its place, as the
+/// panel lists the regions in the definition's order.
+fn panel_rules(definition: &CorridorDefinition, rules: &[Crossfall]) -> Vec<properties::Rule> {
+    let there = |c: &&Crossfall| definition.baselines.get(c.baseline).is_some_and(|b| c.region < b.regions.len());
+    rules.iter().filter(there).map(|c| properties::Rule { baseline: c.baseline, region: c.region, subassembly: c.subassembly, lines: c.lines.map(Some) }).collect()
+}
+
+/// The slope each rule of the shown region gives its strip at the region's
+/// start, as the panel shows it.
+fn start_slopes(doc: &Document, state: &mut properties::State) {
+    state.start_slopes.clear();
+    let Ok(now) = state.request() else { return };
+    let (b, place) = state.region;
+    let Some(r) = state.placed(b, place) else { return };
+    for rule in state.rules.iter().filter(|c| (c.baseline, c.region) == (b, place)) {
+        let [Some(first), Some(second)] = rule.lines else { continue };
+        let said = match edit::crossfall_at_start(doc, &now, b, r, rule.subassembly, [first, second]) {
+            Some(Ok(slope)) => crate::tf!("At the region's start the strings give {}.", percent(slope)).into_owned(),
+            Some(Err(edit::NoSlope::Missing(l))) => crate::tf!("At the region's start {} does not cross the section: the strip keeps its own slope there.", string_name(doc, l)).into_owned(),
+            Some(Err(edit::NoSlope::Together)) => crate::t!("At the region's start the two strings are too near each other to give a slope.").into_owned(),
+            None => continue,
+        };
+        state.start_slopes.insert(rule.subassembly, said);
+    }
+}
+
+/// A slope as the corridor panels show one: in percent, falling negative.
+fn percent(slope: f64) -> String {
+    format!("{:+.2} %", slope * 100.0)
+}
+
 fn why(refusal: &Refusal) -> String {
     match refusal {
         Refusal::Unread => crate::t!("This corridor's definition cannot be read."),
         Refusal::Lossy => crate::t!("Rebuilding this corridor here would lose some of its sections: it is not changed."),
+        Refusal::RulesNotKnown => crate::t!("This corridor keeps its crossfall rules in a version this program does not know: they cannot be changed here."),
         Refusal::Writer(e) => return e.clone(),
     }
     .into_owned()
@@ -77,7 +127,12 @@ impl OpenCADStudio {
             levels: selected(edit::has_levels),
             ..properties::State::default()
         };
+        let rules = crossfall::of_handle(doc, handle.value());
+        state.rules = panel_rules(&state.now, &rules);
+        state.rules_was = state.rules.clone();
+        state.string_names = rules.iter().flat_map(|c| c.lines).map(|l| (l, string_name(doc, l))).collect();
         state.show();
+        start_slopes(doc, &mut state);
         Ok(state)
     }
 
@@ -124,10 +179,10 @@ impl OpenCADStudio {
     }
 
     /// Writes `now` into the corridor and builds it again.
-    fn write_corridor_definition(&mut self, i: usize, corridor: u64, now: &CorridorDefinition, label: &'static str) -> Result<(), String> {
+    fn write_corridor_definition(&mut self, i: usize, corridor: u64, now: &CorridorDefinition, rules: Option<&[Crossfall]>, label: &'static str) -> Result<(), String> {
         let handle = Handle::new(corridor);
         // A refusal comes before the undo step.
-        let change = edit::change(&self.tabs[i].scene.session.document, handle, now).map_err(|r| why(&r))?;
+        let change = edit::change(&self.tabs[i].scene.session.document, handle, now, rules).map_err(|r| why(&r))?;
         self.tabs[i].scene.watch_civil_followers();
         self.push_undo_snapshot(i, label);
         if let Err(r) = change.write(&mut self.tabs[i].scene.session.document) {
@@ -165,7 +220,8 @@ impl OpenCADStudio {
             },
             CorridorPropertiesMsg::Apply => {
                 let handle = state.corridor.as_ref().map_or(0, |c| c.1);
-                let done = state.request().and_then(|now| self.write_corridor_definition(i, handle, &now, PROPERTIES)).and_then(|()| self.corridor_properties_state(i, Some(handle)));
+                let request = state.request().and_then(|now| Ok((state.request_rules(&now)?, now)));
+                let done = request.and_then(|(rules, now)| self.write_corridor_definition(i, handle, &now, Some(&rules), PROPERTIES)).and_then(|()| self.corridor_properties_state(i, Some(handle)));
                 match done {
                     Ok(new) => {
                         // Regions are put in station order: the one shown stays.
@@ -177,10 +233,51 @@ impl OpenCADStudio {
                     Err(e) => state.error = Some(e),
                 }
             }
-            field => state.update(field),
+            CorridorPropertiesMsg::CrossfallPick(h, which) if state.locked.is_none() => {
+                // The panel steps aside and comes back with what was picked.
+                state.picking = Some((h, which));
+                self.dialogs.corridor_properties_dialog = Some(state);
+                self.active_modal = None;
+                self.tabs[i].scene.session.deselect_all();
+                let command = StringPickCommand::default();
+                self.command_line.push_info(&crate::command::CadCommand::prompt(&command));
+                self.tabs[i].active_cmd = Some(Box::new(command));
+                return Task::none();
+            }
+            field => {
+                use CorridorPropertiesMsg as M;
+                // Building the region again for the check is kept to what
+                // can change it: not every key typed in a field.
+                let check = matches!(field, M::Region(..) | M::Assembly(_) | M::Split | M::Remove | M::Lines(_) | M::Clear(_) | M::Surface(..) | M::Farthest(..) | M::CrossfallClear(_));
+                state.update(field);
+                if check {
+                    start_slopes(&self.tabs[i].scene.session.document, &mut state);
+                }
+            }
         }
         self.dialogs.corridor_properties_dialog = Some(state);
         Task::none()
+    }
+
+    /// Takes the string a pick handed back into the properties panel.
+    fn corridor_string_picked(&mut self, args: &str) {
+        let i = self.active_tab;
+        self.tabs[i].active_cmd = None;
+        self.tabs[i].scene.session.deselect_all();
+        let Some(mut state) = self.dialogs.corridor_properties_dialog.take() else { return };
+        let picked = u64::from_str_radix(args.trim(), 16).ok();
+        if let (Some((h, which)), Some(line), Ok(at)) = (state.picking.take(), picked, self.corridor_panel_tab(state.tab)) {
+            let doc = &self.tabs[at].scene.session.document;
+            if doc.get_entity(Handle::new(line)).is_some_and(|e| edit::has_levels(doc, e)) {
+                state.set_crossfall_string(h, which, line);
+                state.string_names.insert(line, string_name(doc, line));
+                start_slopes(doc, &mut state);
+            } else {
+                state.error = Some(crate::t!("A strip takes its crossfall from 3D polylines or feature lines: that object has no levels of its own.").into_owned());
+            }
+        }
+        self.dialogs.corridor_properties_dialog = Some(state);
+        self.active_modal = Some(ModalKind::CorridorProperties);
     }
 
     /// A field or button of the section panel.
@@ -243,7 +340,7 @@ impl OpenCADStudio {
             own.stations.push((station, String::new()));
             own.stations.sort_by(|a, b| a.0.total_cmp(&b.0));
         }
-        self.write_corridor_definition(i, corridor.1, &now, SECTION)?;
+        self.write_corridor_definition(i, corridor.1, &now, None, SECTION)?;
         let (ground, typed, at) = (state.ground.take(), std::mem::take(&mut state.station), state.at);
         let new = self.corridor_section_state(i, Some(corridor.1))?;
         // On the same baseline.
@@ -274,3 +371,13 @@ fn start(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<M
 }
 
 inventory::submit!(super::AppCommandStart::new(&["EDITCORRIDORPROPERTIES", "VIEWEDITCORRIDORSECTION"], start));
+
+fn start_string_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.corridor_string_picked(&command_text[STRING_PICKED.len()..]);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: STRING_PICKED,
+    start: start_string_picked,
+});

@@ -57,15 +57,17 @@ fn build(built: &Rebuilt) -> Option<CorridorBuild> {
 /// rebuild here makes it. Refused, with the drawing as it was, when the
 /// rebuild would leave something out or the record cannot be written.
 fn set_built(document: &mut Document, handle: Handle, new: &CorridorDefinition) -> Result<(), Refusal> {
-    let build = build_of(document, new)?;
+    let rules = super::corridor_crossfall::of_handle(document, handle.value());
+    let build = build_of(document, new, &rules)?;
     c3d::set_built_corridor(document, handle, new, &build).map_err(|e| Refusal::Writer(e.to_string()))
 }
 
 /// The sections, feature lines and extents a rebuild here gives the
-/// definition `new`; refused when it would leave something out.
-pub(super) fn build_of(document: &Document, new: &CorridorDefinition) -> Result<CorridorBuild, Refusal> {
+/// definition `new` with the crossfall rules `rules`; refused when it would
+/// leave something out.
+pub(super) fn build_of(document: &Document, new: &CorridorDefinition, rules: &[super::corridor_crossfall::Crossfall]) -> Result<CorridorBuild, Refusal> {
     let said = |e: ocs_corridor::Error| Refusal::Writer(e.to_string());
-    let built = rebuild_defined(document, new).map_err(said)?;
+    let built = rebuild_defined(document, new, rules).map_err(said)?;
     if built.loses() {
         return Err(Refusal::Lossy);
     }

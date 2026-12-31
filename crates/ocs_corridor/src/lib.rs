@@ -14,7 +14,7 @@ pub mod profile;
 pub mod section;
 pub mod stations;
 
-pub use fit::{Bare, Fit, Site};
+pub use fit::{Bare, Between, Fit, NoSlope, Site};
 pub use path::{Path, PathPiece, PieceKind, Placed};
 pub use profile::{Profile, Pvi};
 pub use section::{Assembly, Link, Node, Point, Section, Shape, Subassembly};

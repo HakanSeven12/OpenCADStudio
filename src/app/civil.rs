@@ -794,9 +794,19 @@ impl OpenCADStudio {
                 notes
             }
         };
+        let doc = &self.tabs[i].scene.session.document;
+        let region = |b: usize, r: usize| {
+            let definition = crate::entities::corridor_edit::definition(doc, h);
+            let named = definition.as_ref().and_then(|d| d.baselines.get(b)?.regions.get(r).map(|x| x.name.clone()));
+            named.filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{}", r + 1))
+        };
+        let part = |p: u64| arch(doc, Handle::new(p)).and_then(crate::entities::corridor::name).unwrap_or_else(|| format!("{p:X}"));
         let mut said: Vec<std::borrow::Cow<'static, str>> = Vec::new();
         for note in notes {
-            let text = match note {
+            let text = match *note {
+                Note::Crossfall(b, r, p, Some(line)) => crate::tf!("Region {}, {}: string {} does not reach every section; there the strip keeps the assembly's own slope.", region(b, r), part(p), super::commands::corridor_panels::string_name(doc, line)),
+                Note::Crossfall(b, r, p, None) => crate::tf!("Region {}, {}: its two strings come too near each other to give a slope at some sections; there the strip keeps the assembly's own slope.", region(b, r), part(p)),
+                Note::CrossfallUnused(b, r, p) => crate::tf!("Region {}, {}: it takes no crossfall from two strings, as it is not a lane or strip that the rule can carry.", region(b, r), part(p)),
                 Note::Targets(..) => crate::t!("Some of its targets are not followed: those subassemblies keep the assembly's widths and slopes."),
                 Note::Short(..) => crate::t!("A line its targets follow is not at every section: the others keep the assembly's shape."),
                 Note::Superelevation(..) => crate::t!("Its superelevation is not applied to some subassemblies."),

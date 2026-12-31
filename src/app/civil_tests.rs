@@ -1525,7 +1525,7 @@ fn a_refused_corridor_definition_leaves_no_undo_step() {
     app.finish_pending_history(i);
     assert_eq!(app.tabs[i].history.undo_stack.len(), steps);
     assert!(app.tabs[i].scene.session.document == was);
-    assert!(edit::change(&was, corridor, &edit::definition(&was, corridor).unwrap()).is_ok());
+    assert!(edit::change(&was, corridor, &edit::definition(&was, corridor).unwrap(), None).is_ok());
 }
 
 /// The picture other programs draw a profile view and an alignment from

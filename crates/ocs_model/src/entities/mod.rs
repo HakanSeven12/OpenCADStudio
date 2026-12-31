@@ -16,6 +16,7 @@ pub mod alignment_gaps;
 pub mod civil;
 pub mod civil_edit;
 pub mod corridor;
+pub mod corridor_crossfall;
 pub mod corridor_edit;
 pub mod corridor_surface;
 mod corridor_site;

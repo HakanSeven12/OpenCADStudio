@@ -206,9 +206,17 @@ const BESIDE: f64 = 0.003;
 impl Ground<'_> {
     /// The stations the offset targets of `region` add: at their corners,
     /// the middles of their arcs and beside their ends, as its settings ask.
-    pub fn stations(&self, path: &Path, region: &CorridorRegion) -> Vec<f64> {
+    /// The corners of the strings a strip takes its slope from, `strings`,
+    /// are stations as the corners of offset targets are.
+    pub fn stations(&self, path: &Path, region: &CorridorRegion, strings: &[u64]) -> Vec<f64> {
         let settings = &region.frequency;
         let mut out = Vec::new();
+        if settings.at_offset_target_geometry_points {
+            for line in strings.iter().filter_map(|h| self.lines.get(h)) {
+                let corners = line.iter().flat_map(|l| &l.corners);
+                out.extend(corners.filter_map(|q| path.station_of(*q)));
+            }
+        }
         for target in region.targets.iter().filter(|t| t.kind == TargetKind::Offset).flat_map(|t| &t.objects) {
             let Some(Some(Line { pieces, corners, .. })) = self.lines.get(target) else {
                 continue;

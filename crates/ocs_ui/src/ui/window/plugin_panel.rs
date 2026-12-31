@@ -25,7 +25,7 @@ use crate::ui::window::plugin_dialog::{
     apply_control_value_updates, collect_svg_handles, column_width, current_cad_color,
     display_order, fill_table_column, find_choice_option_in_controls, format_slider_value, grouped,
     header_title, host_color_field, host_name_field, is_listbox_multi_select, list_row,
-    list_row_content, list_tree_row, marked_input, marked_pick_list, only_in_a_dialog, preview,
+    list_row_content, list_tree_row, marked_input, marked_pick_list, only_in_a_dialog, preview, row_font,
     scrolled, search_field, sized_width, sketch_view, sort_message, sortable, stacked, styled_text,
     svg_image, text_area_field, typed_table_cell, ChoiceOption, FormControlView, HostPickers,
     Marks, PickerMessages, SearchChoices, Sketches, TableSorts, TextAreas, Units,
@@ -376,6 +376,7 @@ impl PluginPanelState {
         collect_svg_handles(&def.controls, &mut svg_handles);
         let disabled_controls = def.disabled.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
+        let marks = Marks::new(&def.italic_rows);
         let list_trees = def.list_trees.clone();
         let icon = def.icon.clone().filter(OwnedIconKind::is_drawable_svg);
         let icon = icon.and_then(|icon| match icon.to_static() {
@@ -412,7 +413,7 @@ impl PluginPanelState {
             typing: Typing::default(),
             table_sorts: TableSorts::default(),
             sketches: Sketches::default(),
-            marks: Marks::default(),
+            marks,
             svg_handles,
             icon,
             open_calendar: None,
@@ -1503,6 +1504,7 @@ impl PluginPanelState {
                             opt,
                             *node,
                             self.row_colors.get(&row_id),
+                            self.marks.is_italic(&row_id),
                             is_selected,
                             enabled.then(|| {
                                 (message(PluginPanelMsg::ListSelect), message(PluginPanelMsg::ListRightClick))
@@ -1512,7 +1514,10 @@ impl PluginPanelState {
                         continue;
                     }
                     let content = list_row_content(
-                        text(opt.as_str()).size(ui_text::UI).line_height(ui_text::line()),
+                        text(opt.as_str())
+                            .size(ui_text::UI)
+                            .line_height(ui_text::line())
+                            .font(row_font(self.marks.is_italic(&row_id))),
                         self.row_colors.get(&row_id),
                     );
                     let mut item_btn = button(

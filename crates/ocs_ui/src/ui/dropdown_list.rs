@@ -1520,9 +1520,22 @@ where
             _ => 0.0,
         };
 
+        // At least what the arrow takes when the label is drawn, or a list as
+        // wide as its longest value would cut that value.
+        let handle_size = match &self.handle {
+            Handle::Arrow { size } => *size,
+            Handle::Static(icon) => icon.size,
+            Handle::Dynamic { open, closed } => {
+                if state.is_open { open.size } else { closed.size }
+            }
+            Handle::None => Some(0.0.into()),
+        };
+        let handle_size = handle_size.unwrap_or_else(|| renderer.default_size());
+        let handle_room = (text_size.0 + self.padding.left).max(handle_size.0);
+
         let size = {
             let intrinsic = Size::new(
-                max_width + swatch_offset(self.swatch.is_some()) + text_size.0 + self.padding.left,
+                max_width + swatch_offset(self.swatch.is_some()) + handle_room,
                 f32::from(self.line_height.to_absolute(text_size)),
             );
 

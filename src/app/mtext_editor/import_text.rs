@@ -30,22 +30,8 @@ pub(crate) fn system_charset() -> u8 {
     }
 }
 
+use crate::io::code_page_encoding;
 use crate::sys::ansi_code_page;
-
-/// The encoding of a Windows code page.
-fn code_page_encoding(page: u32) -> &'static encoding_rs::Encoding {
-    let label = match page {
-        874 => "windows-874",
-        932 => "shift_jis",
-        936 => "gbk",
-        949 => "euc-kr",
-        950 => "big5",
-        1250..=1258 => return encoding_rs::Encoding::for_label(format!("windows-{page}").as_bytes())
-            .unwrap_or(encoding_rs::WINDOWS_1252),
-        _ => "windows-1252",
-    };
-    encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::WINDOWS_1252)
-}
 
 /// The text of a text file's bytes.
 fn decode(bytes: &[u8]) -> String {

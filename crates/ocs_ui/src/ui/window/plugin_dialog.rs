@@ -286,6 +286,7 @@ impl PluginDialogState {
         let disabled_controls = def.disabled.iter().cloned().collect();
         let hidden_controls = def.hidden.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
+        let marks = Marks::new(&def.italic_rows);
         let list_trees = def.list_trees.clone();
         let search_choices = SearchChoices::build(
             def.rows.iter().map(|r| r.controls.as_slice()),
@@ -320,7 +321,7 @@ impl PluginDialogState {
             table_sorts: TableSorts::default(),
             sketches: Sketches::default(),
             maps: Maps::default(),
-            marks: Marks::default(),
+            marks,
             svg_handles,
             open_calendar: None,
         }

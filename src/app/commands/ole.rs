@@ -599,6 +599,9 @@ impl OpenCADStudio {
     }
 
     fn run_ole_export(&mut self, i: usize, rest: &str) -> Task<Message> {
+        use crate::io::ole_embed::{
+            embedded_picture, extract_ole_file, EmbeddedFileKind, ExtractedOleFile,
+        };
         if self.tabs[i].scene.selected_handles_in_order().is_empty() {
             return self.start_ole_selection(i, "OLEEXPORT");
         }
@@ -607,7 +610,11 @@ impl OpenCADStudio {
             else {
                 return None;
             };
-            crate::io::ole_embed::extract_ole_file(ole)
+            let picture = || {
+                let kind = EmbeddedFileKind::Package;
+                embedded_picture(ole).map(|file| ExtractedOleFile { file, kind })
+            };
+            extract_ole_file(ole).or_else(picture)
         }) else {
             self.command_line.push_error(
                 crate::t!("OLEEXPORT: no embedded OLE file selected.").as_ref(),
@@ -786,6 +793,23 @@ impl OpenCADStudio {
             }
         }
         Task::none()
+    }
+
+    /// An OLE object placed now is at 100 % of the size it is given and takes
+    /// OLEQUALITY (automatic: high graphics for a picture).
+    pub(in crate::app) fn ole_frame_placed(&mut self, i: usize, handle: Handle) {
+        let tab = &mut self.tabs[i];
+        if let Some(EntityType::Ole2Frame(ole)) =
+            tab.scene.session.document.get_entity_mut(handle)
+        {
+            ole.lock_aspect = self.prefs.ole_quality.min(2) as u8;
+            let (_, w, h) = ole2frame::frame_box(ole);
+            let state = FrameState {
+                base: Some((w, h)),
+                lock_aspect: true,
+            };
+            tab.ole_frames.insert(handle.value(), state);
+        }
     }
 
     /// Width, Height and the scale rows of OLE objects. The upper-left corner

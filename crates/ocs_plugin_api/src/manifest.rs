@@ -691,8 +691,13 @@
 /// measured against the host's active drawing tables and font layout (glyph-exact
 /// for `Text`, `MText`, `AttributeEntity`, and `AttributeDefinition`).
 ///
+/// v119 appends `DialogDef::italic_rows`, `PanelDef::italic_rows` and
+/// `DialogValue::RowItalic` (wire tag 22, #6466): rows of a `ListBox` in
+/// italics. An older host ignores the lists and cannot decode the value, so a
+/// plugin that sends it declares v119.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 118;
+pub const API_VERSION: u32 = 119;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

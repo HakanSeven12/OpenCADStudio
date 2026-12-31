@@ -24,6 +24,7 @@ impl OpenCADStudio {
         if self.dialog_open(ModalKind::PluginDialog)
             && self.dialog_target_tab_index() == Some(i)
             && self.tabs[i].active_cmd.is_some()
+            && !self.measures_beside(i)
         {
             return Task::none();
         }

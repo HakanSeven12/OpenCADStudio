@@ -2691,7 +2691,8 @@ impl OpenCADStudio {
                 | Some(iced_runtime::Action::Reload)
                 // Raising a window is for the person at the screen.
                 | Some(iced_runtime::Action::Window(
-                    iced_runtime::window::Action::GainFocus(_),
+                    iced_runtime::window::Action::GainFocus(_)
+                    | iced_runtime::window::Action::RequestUserAttention(..),
                 )) => {}
                 // The rest still runs: a request settles in its last message,
                 // and one that never settled kept the session busy.

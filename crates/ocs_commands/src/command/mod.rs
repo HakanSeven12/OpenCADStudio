@@ -2204,11 +2204,9 @@ impl DynRole {
             DynRole::X => "X",
             DynRole::Y => "Y",
             DynRole::Z => "Z",
-            DynRole::Distance
-            | DynRole::LengthChange
-            | DynRole::Angle
-            | DynRole::AngleChange
-            | DynRole::Factor => "",
+            DynRole::Distance | DynRole::Angle | DynRole::Factor => "",
+            // Beside the length or the angle it changes, a plain number too.
+            DynRole::LengthChange | DynRole::AngleChange => "\u{0394} ",
             DynRole::Radius => "R",
             DynRole::Diameter => "\u{2300}",
             DynRole::Width => "W",
@@ -3253,6 +3251,10 @@ pub trait HostDisplay {
     }
     fn area_preview_regions(&self) -> Option<Vec<AreaPreviewRegion>> {
         None
+    }
+    /// The centres of the regions shown (world), each with its name.
+    fn area_marks(&self) -> &[(DVec3, String)] {
+        &[]
     }
 }
 

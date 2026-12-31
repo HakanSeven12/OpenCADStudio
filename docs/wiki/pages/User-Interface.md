@@ -41,6 +41,8 @@ Some tabs appear only when they apply: **Block Editor** while you edit a block, 
 
 **Search.** The search box finds any command on the ribbon, the menus or the Quick Access Toolbar by name and runs it as its button would. Commands that have no button or menu item, such as `BURST`, come last under **Command List**, with their toolbox.
 
+The program opens maximized. To have it open as you left it, with the same size and place or maximized, turn on **Options › Display › Window Elements › Remember the size of the main window**. On Wayland only the size comes back: the desktop places the window.
+
 To hide the ribbon, use `RIBBONCLOSE`; `RIBBON` brings it back. `CLEANSCREEN` (**Ctrl+0**) hides the ribbon and the palettes together.
 
 ## Toolbars and workspaces

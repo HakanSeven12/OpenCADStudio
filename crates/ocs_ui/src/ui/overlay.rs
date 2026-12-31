@@ -5752,13 +5752,9 @@ impl DynInputCanvas {
     }
 
     fn box_content(b: &DynBox) -> String {
-        match b.role {
-            // Formatted live values already carry their unit marker; typed
-            // buffers stay unadorned while they are being edited.
-            DynRole::Angle | DynRole::AngleChange => b.value.clone(),
-            _ if b.label.is_empty() => b.value.clone(),
-            _ => format!("{}{}", b.label, b.value),
-        }
+        // The label stays in front of a value being typed, and is no part of
+        // it. An angle has none: its live value carries the unit marker.
+        format!("{}{}", b.label, b.value)
     }
 
     /// Whether a box of this role shows.
@@ -6891,6 +6887,28 @@ mod dyn_guide_tests {
                 .filter(|rgb| rgb.iter().zip(fill).any(|(a, b)| a.abs_diff(*b) > 32))
                 .count();
             assert!(ink > 15, "no glyphs inside the box at {x}, {y}");
+        }
+    }
+
+    /// The change of a length or an angle is marked, live and while a value
+    /// is typed; the length and the angle themselves are not (#6424).
+    #[test]
+    fn a_change_box_carries_its_mark() {
+        for (role, value, shown) in [
+            (DynRole::Angle, "15°", "15°"),
+            (DynRole::Distance, "20", "20"),
+            (DynRole::AngleChange, "-15°", "Δ -15°"),
+            (DynRole::LengthChange, "+2.", "Δ +2."),
+        ] {
+            let b = DynBox {
+                label: role.label().to_string(),
+                value: value.into(),
+                active: true,
+                locked: false,
+                role,
+                center: None,
+            };
+            assert_eq!(DynInputCanvas::box_content(&b), shown);
         }
     }
 

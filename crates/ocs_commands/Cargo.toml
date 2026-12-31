@@ -57,6 +57,7 @@ ocs_model = { path = "../ocs_model", features = ["test-hooks"] }
 ocs_io = { path = "../ocs_io", features = ["test-hooks"] }
 ocs_render = { path = "../ocs_render", features = ["test-hooks"] }
 ocs_session = { path = "../ocs_session", features = ["test-hooks"] }
+resvg = { version = "0.45", default-features = false }
 tempfile = "3.27"
 
 [target.'cfg(target_os = "windows")'.dependencies]

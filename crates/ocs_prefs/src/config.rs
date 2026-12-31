@@ -125,6 +125,18 @@ pub struct AppConfig {
     pub context_menu: crate::ui::popup::context_menu::MenuCustomization,
     /// MCP control is on at start (the MCP button's last state).
     pub mcp_enabled: bool,
+    /// How the main window was left, while the settings say to remember it.
+    /// One that cannot be read is dropped, not the whole profile.
+    #[serde(deserialize_with = "lenient")]
+    pub main_window: Option<MainWindow>,
+}
+
+/// The main window as it was left.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MainWindow {
+    pub maximized: bool,
+    /// Its size and place while it was not maximized.
+    pub free: Option<crate::ui::dock::WindowPlacement>,
 }
 
 impl Default for AppConfig {
@@ -160,6 +172,7 @@ impl Default for AppConfig {
             model_space: ModelSpaceThemeConfig::default(),
             context_menu: Default::default(),
             mcp_enabled: true,
+            main_window: None,
         }
     }
 }
@@ -357,6 +370,7 @@ impl AppConfig {
         self.geometry_cleanup_file = own.geometry_cleanup_file.clone();
         self.geometry_cleanup_kept = own.geometry_cleanup_kept.clone();
         self.mcp_enabled = own.mcp_enabled;
+        self.main_window = own.main_window;
         self
     }
 

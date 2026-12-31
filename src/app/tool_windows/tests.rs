@@ -950,6 +950,31 @@ fn layers_raises_the_managers_window() {
     assert_eq!(app.windows.os_windows.len(), windows - 1);
 }
 
+/// A window that is open already is activated on Wayland, where the focus
+/// request alone does nothing; elsewhere the focus request is enough.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_window_asked_for_again_is_activated_on_wayland() {
+    use iced::futures::{FutureExt, StreamExt};
+    use iced_runtime::{window::Action as Window, Action};
+    let id = iced::window::Id::unique();
+    for wayland in [false, true] {
+        let mut stream = iced_runtime::task::into_stream(super::come_forward_on(id, wayland))
+            .expect("window actions");
+        let (mut focused, mut activated) = (0, 0);
+        while let Some(Some(action)) = stream.next().now_or_never() {
+            match action {
+                Action::Window(Window::GainFocus(of)) if of == id => focused += 1,
+                Action::Window(Window::RequestUserAttention(of, Some(_))) if of == id => {
+                    activated += 1
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((focused, activated), (1, usize::from(wayland)));
+    }
+}
+
 /// No focus goes to an opener that has gone, nor away from where the
 /// user is working.
 #[cfg(not(target_arch = "wasm32"))]
@@ -1853,4 +1878,50 @@ fn layer_select_all_in_a_separate_window_uses_the_filtered_table() {
         app.tabs[app.active_tab].layers.selected_names(),
         ["A1", "A2"]
     );
+}
+
+/// A dialog opened from Options stands in front of it: Options stays open
+/// behind, and does not come back over the dialog with the next message.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn options_stays_behind_the_dialog_it_opened() {
+    use crate::ui::messages::PluginMsg;
+    use crate::ui::window::options::OptionsMsg;
+    let mut app = OpenCADStudio::new_for_test();
+    app.windows.main_window = Some(iced::window::Id::unique());
+    let _ = app.update_root(Message::Options(OptionsMsg::Open));
+    let options = dialog_window(&mut app, ModalKind::Options).id;
+    let window_of = |app: &OpenCADStudio, kind| {
+        let mut open = app.windows.os_windows.iter();
+        open.find(|w| w.content == Detached::Tool(kind)).map(|w| w.id)
+    };
+    let front = |app: &OpenCADStudio| app.tool_ui.tool_windows.last().map(|tool| tool.kind);
+    let plugins = |app: &mut OpenCADStudio, msg| {
+        let _ = app.update_root(Message::ToolWindow(ModalKind::PluginManager, Box::new(msg)));
+    };
+
+    let open = Message::Plugin(PluginMsg::ManagerOpen);
+    let _ = app.update_root(Message::ToolWindow(ModalKind::Options, Box::new(open)));
+    for _ in 0..3 {
+        assert!(app.tool_open(ModalKind::PluginManager));
+        assert_eq!(front(&app), Some(ModalKind::PluginManager));
+        assert_eq!(window_of(&app, ModalKind::Options), Some(options), "never closed");
+        let _ = app.update_root(Message::Noop);
+    }
+
+    // The dialog closed: Options is in front again, in the same window.
+    plugins(&mut app, Message::CloseModal);
+    let _ = app.update_root(Message::Noop);
+    assert!(!app.tool_open(ModalKind::PluginManager));
+    assert_eq!(front(&app), Some(ModalKind::Options));
+    assert_eq!(window_of(&app, ModalKind::Options), Some(options));
+
+    // Options closed while a dialog of it is up stays closed.
+    let open = Message::Plugin(PluginMsg::ManagerOpen);
+    let _ = app.update_root(Message::ToolWindow(ModalKind::Options, Box::new(open)));
+    let close = Box::new(Message::CloseModal);
+    let _ = app.update_root(Message::ToolWindow(ModalKind::Options, close));
+    plugins(&mut app, Message::CloseModal);
+    let _ = app.update_root(Message::Noop);
+    assert!(!app.tool_open(ModalKind::Options) && !app.tool_open(ModalKind::PluginManager));
 }

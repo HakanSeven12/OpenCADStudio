@@ -154,20 +154,81 @@ pub struct MeasureGeomCommand {
     shift: bool,
 }
 
-/// A closed area a QUICK click picked.
-struct PickedArea {
+/// A closed area a click picked.
+pub struct PickedArea {
     /// Its outline, then its islands, in the working plane.
-    rings: Vec<Vec<[f64; 2]>>,
-    area: f64,
-    perimeter: f64,
+    pub rings: Vec<Vec<[f64; 2]>>,
+    pub area: f64,
+    pub perimeter: f64,
+    /// Its centre of gravity, which an L-shaped one can have outside.
+    pub centre: [f64; 2],
 }
 
 impl PickedArea {
-    fn contains(&self, point: [f64; 2]) -> bool {
+    pub fn contains(&self, point: [f64; 2]) -> bool {
         // Inside the outline and outside each island: the islands of one area
         // do not overlap.
         let inside = |ring: &&Vec<[f64; 2]>| point_in_polygon(point, ring);
         self.rings.iter().filter(inside).count() == 1
+    }
+}
+
+type Sources = FxHashMap<Handle, crate::scene::BoundarySource>;
+
+/// What can enclose an area on `plane`. The blocks among it are read into
+/// `blocks`, for their true curves.
+fn area_sources(scene: &crate::scene::Scene, plane: WorkingPlane, blocks: &mut BlockCurves) -> Sources {
+    let sources = scene.boundary_sources_on_plane(plane, 1e-6);
+    let document = &scene.session.document;
+    for entity in sources.keys().filter_map(|&handle| document.get_entity(handle)) {
+        blocks.read(document, entity);
+    }
+    sources
+}
+
+/// The closed region around `xy`, in `plane`.
+fn closed_area(xy: [f64; 2], sources: &Sources, blocks: &BlockCurves, plane: WorkingPlane) -> Option<PickedArea> {
+    let faces = crate::scene::boundary_faces_around(sources, xy, 0.0);
+    let rings = crate::modules::draw::draw::hatch::resolve_hatch_rings(&faces, xy)?;
+    let (outer, holes) = rings.split_first()?;
+    let outer = ring_measure(outer, sources, blocks, plane);
+    let (mut area, mut perimeter) = (outer.area, outer.perimeter);
+    // About the centre of the outline: no large products far from the origin.
+    let mut moment = [0.0; 2];
+    for hole in holes {
+        let hole = ring_measure(hole, sources, blocks, plane);
+        area -= hole.area;
+        perimeter += hole.perimeter;
+        for axis in 0..2 {
+            moment[axis] -= hole.area * (hole.centre[axis] - outer.centre[axis]);
+        }
+    }
+    let centre = [0, 1].map(|axis| outer.centre[axis] + if area > 0.0 { moment[axis] / area } else { 0.0 });
+    Some(PickedArea { rings, area, perimeter, centre })
+}
+
+/// The closed regions of a drawing on one plane, for a command that keeps
+/// what it picked.
+pub struct ClosedAreas {
+    plane: WorkingPlane,
+    sources: Sources,
+    blocks: BlockCurves,
+}
+
+impl ClosedAreas {
+    pub fn read(scene: &crate::scene::Scene, plane: WorkingPlane) -> Self {
+        let mut blocks = BlockCurves::default();
+        let sources = area_sources(scene, plane, &mut blocks);
+        Self { plane, sources, blocks }
+    }
+
+    pub fn plane(&self) -> WorkingPlane {
+        self.plane
+    }
+
+    /// The region around `xy`, a point in the plane.
+    pub fn around(&self, xy: [f64; 2]) -> Option<PickedArea> {
+        closed_area(xy, &self.sources, &self.blocks, self.plane)
     }
 }
 
@@ -320,6 +381,8 @@ impl MeasureGeomCommand {
             "A" | "ANGLE" => "Angle",
             "AR" | "AREA" => "ARea",
             "V" | "VOLUME" => "Volume",
+            "P" | "POINT" => return Some(CmdResult::Dispatch("MEASUREAREA".into())),
+            "L" | "LENGTH" => return Some(CmdResult::Dispatch("MEASURELENGTH".into())),
             "Q" | "QUICK" => "Quick",
             "M" | "MODE" => "Mode",
             "X" | "EXIT" => return Some(CmdResult::Measurement(String::new())),
@@ -350,6 +413,8 @@ impl MeasureGeomCommand {
             CmdOption::new("Angle", "A"),
             CmdOption::new("ARea", "AR"),
             CmdOption::new("Volume", "V"),
+            CmdOption::new("Area by point", "P"),
+            CmdOption::new("Length", "L"),
             CmdOption {
                 label: crate::tr!("measurement", "quick"),
                 keyword: "Q".into(),
@@ -1857,20 +1922,7 @@ impl MeasureGeomCommand {
         let sources = self.quick_sources.borrow();
         let sources = sources.as_ref()?;
         let blocks = &self.quick_blocks.borrow().blocks;
-        let faces = crate::scene::boundary_faces_around(sources, xy, 0.0);
-        let rings = crate::modules::draw::draw::hatch::resolve_hatch_rings(&faces, xy)?;
-        let (outer, holes) = rings.split_first()?;
-        let (mut area, mut perimeter) = ring_measure(outer, sources, blocks, self.plane);
-        for hole in holes {
-            let (a, p) = ring_measure(hole, sources, blocks, self.plane);
-            area -= a;
-            perimeter += p;
-        }
-        Some(PickedArea {
-            rings,
-            area,
-            perimeter,
-        })
+        closed_area(xy, sources, blocks, self.plane)
     }
 
     /// QUICK click: a closed area around `pt`, else the values at the cursor.
@@ -2554,16 +2606,8 @@ impl crate::command::ObjectPointPick for MeasureGeomCommand {
             return Vec::new();
         }
         if self.quick_sources.borrow().is_none() {
-            let sources = scene.boundary_sources_on_plane(self.plane, 1e-6);
             // A click has no drawing to read them from.
-            let document = &scene.session.document;
-            let blocks = &mut self.quick_blocks.borrow_mut().blocks;
-            for entity in sources
-                .keys()
-                .filter_map(|&handle| document.get_entity(handle))
-            {
-                blocks.read(document, entity);
-            }
+            let sources = area_sources(scene, self.plane, &mut self.quick_blocks.borrow_mut().blocks);
             *self.quick_sources.borrow_mut() = Some(sources);
         }
         let (hits, handles) = Self::quick_hits(
@@ -2974,7 +3018,7 @@ mod measurement_tests {
     #[test]
     fn measuregeom_all_four_modes_remain_available() {
         units();
-        assert_eq!(MeasureGeomCommand::new().options().len(), 8);
+        assert_eq!(MeasureGeomCommand::new().options().len(), 10);
         let mut command = MeasureGeomCommand::new();
         command.on_text_input("D");
         command.on_point(DVec3::ZERO);

@@ -128,6 +128,25 @@ impl GradientKind {
         }
     }
 
+    /// How much of the second colour a gradient shows at `share` of the way
+    /// over its [`GradientContours`]. A linear one runs evenly, and starts up
+    /// to a quarter of the way in when it is shifted; the others rise as a
+    /// sine. Inverted shapes swap the colours.
+    pub fn blend(self, invert: bool, shift: f32, share: f64) -> f64 {
+        let share = share.clamp(0.0, 1.0);
+        let second = if self == GradientKind::Linear {
+            let start = (shift as f64).clamp(0.0, 1.0) / 4.0;
+            start + (1.0 - start) * share
+        } else {
+            (std::f64::consts::FRAC_PI_2 * share).sin()
+        };
+        if invert {
+            1.0 - second
+        } else {
+            second
+        }
+    }
+
     /// Shape selector for the GPU shader (`grad_kind` low bits).
     pub fn shader_kind(self) -> u32 {
         match self {
@@ -518,8 +537,19 @@ impl GradientBox {
         ]
     }
 
+    /// The frame's `u` and `w` of a local point: [`Self::local`] the other way.
+    pub fn along(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let (dx, dy) = (x - self.center[0], y - self.center[1]);
+        [dx * self.cos + dy * self.sin, dy * self.cos - dx * self.sin]
+    }
+
     /// Where between its two colours a gradient of `kind` is at (`u`, `w`):
     /// 0 is the first colour, 1 the second.
+    pub fn mix(&self, kind: GradientKind, invert: bool, shift: f32, u: f64, w: f64) -> f64 {
+        kind.blend(invert, shift, self.contours(kind, shift).share(u, w))
+    }
+
+    /// The lines a gradient of `kind` keeps one colour along.
     ///
     /// The shapes are those BricsCAD V26 plots, measured on its PDF output
     /// over boxes of 50×30, 30×50, 40×40 and 80×20 at 0°, 30°, 90° and 180°
@@ -531,46 +561,103 @@ impl GradientBox {
     /// of twice the half diagonal whose centre lies a half diagonal below
     /// the middle; curved runs across the angle with parabolic contours.
     /// `shift` (0 centred … 1 shifted) moves the light towards the upper
-    /// left of the angle's frame. Inverted shapes swap the colours.
-    pub fn mix(&self, kind: GradientKind, invert: bool, shift: f32, u: f64, w: f64) -> f64 {
+    /// left of the angle's frame.
+    pub fn contours(&self, kind: GradientKind, shift: f32) -> GradientContours {
         let (a, b, d) = (self.half_u, self.half_w, self.half_diagonal);
         let m = a.max(b);
         let shift = (shift as f64).clamp(0.0, 1.0);
-        let rise = |x: f64| (std::f64::consts::FRAC_PI_2 * x.clamp(0.0, 1.0)).sin();
-        let t = match kind {
-            GradientKind::Linear => {
-                let start = shift / 4.0;
-                start + (1.0 - start) * ((u + a) / (2.0 * a)).clamp(0.0, 1.0)
-            }
+        match kind {
+            GradientKind::Linear => GradientContours::Lines { start: -a, peak: a, end: a },
             GradientKind::Cylinder => {
-                let peak = -shift * a / 2.0;
-                if u < peak {
-                    rise((u + a) / (peak + a))
-                } else {
-                    rise((a - u) / (a - peak))
-                }
+                GradientContours::Lines { start: -a, peak: -shift * a / 2.0, end: a }
             }
             GradientKind::Spherical => {
                 let offset = shift * m / 2.0;
-                rise(1.0 - (u + offset).hypot(w - offset) / m)
+                GradientContours::Circles { center: [-offset, offset], radius: m }
             }
-            GradientKind::Hemispherical => {
-                let (cu, cw) = (-0.745 * shift * d, -1.034 * d + 0.307 * shift * d);
-                rise(1.0 - (u - cu).hypot(w - cw) / (2.018 * d))
-            }
+            GradientKind::Hemispherical => GradientContours::Circles {
+                center: [-0.745 * shift * d, -1.034 * d + 0.307 * shift * d],
+                radius: 2.018 * d,
+            },
             GradientKind::Curved => {
                 let q = (a / m) * (a / m);
-                let (u, w) = (u + 0.631 * shift * a, w - 0.124 * shift * b);
-                rise(
-                    (b * (1.0 + 0.133 * q) - w) / (b * (2.0 + 0.198 * q))
-                        - 0.0708 * q * (u / a) * (u / a),
-                )
+                let reach = b * (2.0 + 0.198 * q);
+                GradientContours::Parabolas {
+                    axis: -0.631 * shift * a,
+                    start: b * (1.0 + 0.133 * q) + 0.124 * shift * b,
+                    reach,
+                    bend: 0.0708 * reach / (m * m),
+                }
+            }
+        }
+    }
+}
+
+/// The lines a gradient keeps one colour along, in the `u` and `w` of its
+/// frame. Each stands for the share of the way to its last line, from 0 to 1;
+/// [`GradientKind::blend`] says what colour that is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GradientContours {
+    /// Straight lines across the angle: from `start` along `u` to `peak`, and
+    /// from `end` back to it.
+    Lines { start: f64, peak: f64, end: f64 },
+    /// Circles about `center`, from `radius` down to the centre.
+    Circles { center: [f64; 2], radius: f64 },
+    /// Parabolas open downwards, `w = start - share * reach - bend * (u - axis)²`.
+    Parabolas { axis: f64, start: f64, reach: f64, bend: f64 },
+}
+
+impl GradientContours {
+    /// The share of the way at (`u`, `w`), kept between 0 and 1.
+    pub fn share(&self, u: f64, w: f64) -> f64 {
+        let share = match *self {
+            Self::Lines { start, peak, .. } if u < peak => (u - start) / (peak - start),
+            Self::Lines { peak, end, .. } if end > peak => (end - u) / (end - peak),
+            Self::Lines { .. } => 1.0,
+            Self::Circles { center, radius } => 1.0 - (u - center[0]).hypot(w - center[1]) / radius,
+            Self::Parabolas { axis, start, reach, bend } => {
+                (start - w - bend * (u - axis) * (u - axis)) / reach
             }
         };
-        if invert {
-            1.0 - t
-        } else {
-            t
+        share.clamp(0.0, 1.0)
+    }
+
+    /// How far the colour runs at most.
+    pub fn length(&self) -> f64 {
+        match *self {
+            Self::Lines { start, peak, end } => (peak - start).max(end - peak),
+            Self::Circles { radius, .. } => radius,
+            Self::Parabolas { reach, .. } => reach,
+        }
+    }
+
+    /// The part of the frame past the contour at `share`, where the colour is
+    /// further on: a convex polygon, counter-clockwise, cut off `extent` from
+    /// the middle of the frame. Each lies within those of the smaller shares.
+    pub fn past(&self, share: f64, extent: f64) -> Vec<[f64; 2]> {
+        const ROUND: usize = 64;
+        const BENT: usize = 12;
+        match *self {
+            Self::Lines { start, peak, end } => {
+                let from = start + (peak - start) * share;
+                let to = if end > peak { end + (peak - end) * share } else { extent };
+                vec![[from, -extent], [to, -extent], [to, extent], [from, extent]]
+            }
+            Self::Circles { center, radius } => (0..ROUND)
+                .map(|step| {
+                    let (sin, cos) = (std::f64::consts::TAU * step as f64 / ROUND as f64).sin_cos();
+                    let r = radius * (1.0 - share);
+                    [center[0] + r * cos, center[1] + r * sin]
+                })
+                .collect(),
+            Self::Parabolas { axis, start, reach, bend } => {
+                let top = (0..=BENT).map(|step| {
+                    let u = extent - 2.0 * extent * step as f64 / BENT as f64;
+                    [u, start - share * reach - bend * (u - axis) * (u - axis)]
+                });
+                let low = top.clone().fold(-extent, |low, [_, w]| low.min(w));
+                [[-extent, low], [extent, low]].into_iter().chain(top).collect()
+            }
         }
     }
 }
@@ -1744,6 +1831,39 @@ mod tests {
                 .map(|[start, end]| (end - start).abs())
                 .sum();
             assert!((covered - 60.0).abs() < 1.0e-6, "line at {y}: {covered} of 60 covered");
+        }
+    }
+
+    /// What lies past a contour is bounded by points at that share of the way,
+    /// and by the frame's cut-off, where the colour is further on.
+    #[test]
+    fn what_lies_past_a_contour_is_bounded_by_it() {
+        let frame = GradientBox {
+            center: [100.0, -40.0],
+            cos: 0.8,
+            sin: 0.6,
+            half_u: 25.0,
+            half_w: 15.0,
+            half_diagonal: 27.0,
+        };
+        let [u, w] = frame.along(frame.local(7.0, -3.0));
+        assert!((u - 7.0).abs() < 1e-9 && (w + 3.0).abs() < 1e-9);
+        for (kind, _) in GradientKind::CHOICES {
+            for (shift, share) in [(0.0, 0.25), (0.0, 0.7), (0.6, 0.25), (0.6, 0.7)] {
+                let contours = frame.contours(kind, shift);
+                let outline = contours.past(share, 30.0);
+                let shares: Vec<f64> =
+                    outline.iter().map(|&[u, w]| contours.share(u, w)).collect();
+                assert!(shares.iter().all(|s| *s > share - 1e-9), "{kind:?}: {shares:?}");
+                let on_it = shares.iter().filter(|s| (**s - share).abs() < 1e-9).count();
+                assert!(on_it >= 2, "{kind:?}: {shares:?}");
+                // Counter-clockwise.
+                let area: f64 = (0..outline.len())
+                    .map(|k| (outline[k], outline[(k + 1) % outline.len()]))
+                    .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+                    .sum();
+                assert!(area > 0.0, "{kind:?}");
+            }
         }
     }
 

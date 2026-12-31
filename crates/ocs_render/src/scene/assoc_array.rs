@@ -65,6 +65,13 @@ pub fn body(document: &Document, handle: Handle) -> Option<&AssocArrayActionBody
     }
 }
 
+/// Whether `handle` is the record that lists the replaced items of an array.
+/// The items it lists name it as their second handle.
+fn is_modify_body(document: &Document, handle: Handle) -> bool {
+    matches!(document.objects.get(&handle), Some(ObjectType::Associative(object))
+        if matches!(object.data, AssociativeData::ArrayModifyActionBody(_)))
+}
+
 /// The associative array whose array INSERT is `insert`, if any.
 pub fn array_of_insert(document: &Document, insert: Handle) -> Option<AssocArray> {
     document.objects.iter().find_map(|(&handle, object)| {
@@ -118,13 +125,22 @@ pub fn array_of_insert(document: &Document, insert: Handle) -> Option<AssocArray
 }
 
 /// An array action whose array INSERT is gone (erased or exploded): it has
-/// nothing left to drive and is dropped when the networks are written.
+/// nothing left to drive and is dropped when the networks are written. So is
+/// the action that lists replaced items once no item of a live array names it.
 pub fn orphaned_array_action(document: &Document, handle: Handle) -> bool {
     let Some(action) = action(document, handle) else {
         return false;
     };
     if body(document, action.action_body).is_none() {
         return false;
+    }
+    if is_modify_body(document, action.action_body) {
+        return !document.objects.values().any(|object| {
+            matches!(object, ObjectType::Associative(object)
+                if matches!(&object.data, AssociativeData::ArrayActionBody(body)
+                    if body.items.iter().any(|item| item.second_handle == Some(action.action_body))
+                        && !orphaned_array_action(document, object.owner)))
+        });
     }
     !action.dependencies.iter().any(|link| {
         dependency(document, link.dependency).is_some_and(|dependency| {
@@ -230,7 +246,9 @@ pub fn base_normal(document: &Document, array: &AssocArray) -> DVec3 {
 /// Item placements of a rectangular array in array-local coordinates:
 /// (column, row, level) and the offset of the item's base point. Columns
 /// step along `axis`; rows run at AxesAngle from it about `normal`, and
-/// levels along `normal`.
+/// levels along `normal`. The items are listed column by column, each row
+/// of it and each level of that: AutoCAD writes them so, and loses the
+/// replaced items of a list in another order when a count changes (#6467).
 pub fn rectangular_items(
     params: &[AssocValueParam],
     axis: DVec3,
@@ -248,9 +266,9 @@ pub fn rectangular_items(
     let row_step = row_axis * get("RowSpacing", 0.0) + normal * get("RowElevation", 0.0);
     let level_step = normal * get("LevelSpacing", 0.0);
     let mut items = Vec::with_capacity((columns * rows * levels).max(0) as usize);
-    for level in 0..levels {
+    for column in 0..columns {
         for row in 0..rows {
-            for column in 0..columns {
+            for level in 0..levels {
                 let offset = column_step * f64::from(column)
                     + row_step * f64::from(row)
                     + level_step * f64::from(level);
@@ -303,6 +321,7 @@ pub fn polar_center(document: &Document, array: &AssocArray) -> Option<DVec3> {
 /// Item placements of a polar array about `center`: each item turns about
 /// the centre by its multiple of ItemSpacing (rotated with it unless
 /// AlignItems is 0); rows step the radius out, levels step along the normal.
+/// Listed item by item, as [`rectangular_items`] lists its columns.
 pub fn polar_items(
     params: &[AssocValueParam],
     center: DVec3,
@@ -330,14 +349,14 @@ pub fn polar_items(
     let y = normal.cross(x);
     let start_dir = x * start.cos() + y * start.sin();
     let mut items = Vec::with_capacity((count * rows * levels).max(0) as usize);
-    for level in 0..levels {
+    for item in 0..count {
+        let turn = glam::DQuat::from_axis_angle(normal, sign * f64::from(item) * spacing);
         for row in 0..rows {
             let ring = radius + f64::from(row) * get("RowSpacing", 0.0);
-            let lift = normal
-                * (f64::from(row) * get("RowElevation", 0.0)
-                    + f64::from(level) * get("LevelSpacing", 0.0));
-            for item in 0..count {
-                let turn = glam::DQuat::from_axis_angle(normal, sign * f64::from(item) * spacing);
+            for level in 0..levels {
+                let lift = normal
+                    * (f64::from(row) * get("RowElevation", 0.0)
+                        + f64::from(level) * get("LevelSpacing", 0.0));
                 let position = center + turn * (start_dir * ring) + lift;
                 let placement = if align {
                     DMat4::from_rotation_translation(turn, position)
@@ -422,7 +441,8 @@ pub fn path_stations(
 /// apart from the path's start (its end when `PathDirection` is 0), spread
 /// over the whole path when `Method` is 0 (Divide), turned to the travel
 /// direction when `AlignItems` is set. Rows step to the left of the path
-/// and levels up.
+/// and levels up. Listed item by item, as [`rectangular_items`] lists its
+/// columns.
 pub fn path_items(params: &[AssocValueParam], path: &EntityType) -> Vec<([i32; 3], DMat4)> {
     let get = |name: &str, default: f64| param_value(params, name).unwrap_or(default);
     let Some(curve) = crate::entities::curve::entity_curve(path) else {
@@ -443,9 +463,9 @@ pub fn path_items(params: &[AssocValueParam], path: &EntityType) -> Vec<([i32; 3
     let align = get("AlignItems", 1.0) != 0.0;
     let stations = path_stations(&curve, count as u32, spacing, reversed);
     let mut items = Vec::with_capacity((count * rows * levels).max(0) as usize);
-    for level in 0..levels {
+    for (item, (point, tangent)) in stations.enumerate() {
         for row in 0..rows {
-            for (item, (point, tangent)) in stations.clone().enumerate() {
+            for level in 0..levels {
                 let left = DVec3::new(-tangent.y, tangent.x, 0.0);
                 let position = point
                     + left * (f64::from(row) * get("RowSpacing", 0.0))
@@ -636,6 +656,14 @@ fn rebuild(
                 .collect()
         })
         .unwrap_or_default();
+    // AutoCAD's mark of a replaced item goes with the item.
+    let listed: rustc_hash::FxHashMap<[i32; 3], Handle> = body(document, array.body)
+        .filter(|_| !restore)
+        .into_iter()
+        .flat_map(|body| &body.items)
+        .filter(|item| item.flags & ITEM_LISTED != 0)
+        .filter_map(|item| Some((item.location, item.second_handle?)))
+        .collect();
     let edited: rustc_hash::FxHashMap<[i32; 3], (i32, Option<[f64; 16]>)> =
         body(document, array.body)
             .map(|body| {
@@ -662,7 +690,11 @@ fn rebuild(
     let mut items = Vec::with_capacity(placements.len());
     let mut new_handles = Vec::with_capacity(placements.len());
     for (location, placement) in placements {
-        let (edit_flags, relative) = edited.get(&location).copied().unwrap_or((0, None));
+        let (mut edit_flags, relative) = edited.get(&location).copied().unwrap_or((0, None));
+        let second_handle = listed.get(&location).copied();
+        if second_handle.is_some() {
+            edit_flags |= ITEM_LISTED;
+        }
         if edit_flags & ITEM_ERASED != 0 {
             let turned = (placement.x_axis.truncate() - DVec3::X).length() > 1e-12
                 || (placement.y_axis.truncate() - DVec3::Y).length() > 1e-12;
@@ -682,6 +714,7 @@ fn rebuild(
                     [0.0; 16]
                 },
                 relative_transform: relative,
+                second_handle,
                 ..Default::default()
             });
             continue;
@@ -717,6 +750,7 @@ fn rebuild(
                 [0.0; 16]
             },
             first_handle: Some(handle),
+            second_handle,
             ..Default::default()
         });
         match other {
@@ -789,6 +823,11 @@ fn rebuild(
 const ITEM_ERASED: i32 = 1;
 /// Item flag: the item carries its own transform on top of its place.
 const ITEM_RELATIVE: i32 = 2;
+/// Item flag: the item was replaced, and its second handle names the
+/// ACDBASSOCARRAYMODIFYACTIONBODY that lists it.
+// ponytail: kept where a file has it; REPlace writes none of its own until
+// there is a file by AutoCAD to read the record's action from (#6467).
+const ITEM_LISTED: i32 = 16;
 
 /// What ARRAYEDIT does to one item.
 #[derive(Clone, Copy, Debug)]
@@ -2173,7 +2212,9 @@ pub fn clone_array_for_copy(
             AssociativeData::ArrayActionBody(body) => {
                 for item in &mut body.items {
                     item.first_handle.iter_mut().for_each(remap);
-                    item.second_handle.iter_mut().for_each(remap);
+                    // The list of replaced items stays with the original.
+                    item.second_handle = None;
+                    item.flags &= !ITEM_LISTED;
                 }
                 let parameters = &mut body.parameter_body;
                 parameters.dependencies.iter_mut().for_each(remap);
@@ -2985,6 +3026,78 @@ mod copy_tests {
         let reset = world_items(&scene.session.document, insert);
         assert_eq!(reset.len(), 8);
         assert!(reset.contains(&(0, 0)) && reset.contains(&(20_000, 0)));
+    }
+
+    /// The items are listed column by column, each row of it and each level
+    /// of that; polar arrays go item by item (#6467).
+    #[test]
+    fn array_items_are_listed_column_by_column() {
+        let mut params = rectangular_params(2, 2, 10.0, 10.0);
+        assert!(set_param_value(&mut params, "Levels", 2.0));
+        assert!(set_param_value(&mut params, "LevelSpacing", 5.0));
+        let order = |items: Vec<[i32; 3]>| {
+            assert_eq!(items.len(), 8);
+            assert!(items.windows(2).all(|pair| pair[0] < pair[1]), "{items:?}");
+        };
+        let rectangular = rectangular_items(&params, DVec3::X, DVec3::Z);
+        order(rectangular.iter().map(|(location, _)| *location).collect());
+        assert_eq!(rectangular[1].1, DVec3::new(0.0, 0.0, 5.0));
+        order(polar_items(&params, DVec3::ZERO, DVec3::Z).into_iter().map(|item| item.0).collect());
+        let path = EntityType::Line(document::entities::Line::from_points(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(100.0, 0.0, 0.0),
+        ));
+        order(path_items(&params, &path).into_iter().map(|item| item.0).collect());
+    }
+
+    /// A file's list of the replaced items stays while an item names it, over
+    /// a change of the counts too; Reset lets it go, and a copy has none.
+    #[test]
+    fn the_list_of_replaced_items_stays_with_its_array() {
+        let mut scene = crate::scene::Scene::new();
+        let insert = rectangular(&mut scene);
+        let array = array_of_insert(&scene.session.document, insert).unwrap();
+        let place = nearest_item(&scene.session.document, &array, DVec3::ZERO).unwrap();
+        let other = circle(&mut scene);
+        replace_items(&mut scene, &array, &[other], DVec3::ZERO, &[place]).unwrap();
+        let document = &mut scene.session.document;
+        let (list_action, list) = (document.allocate_handle(), document.allocate_handle());
+        let body = document::objects::AssocArrayModifyActionBody {
+            item_locations: vec![place],
+            ..Default::default()
+        };
+        document.objects.insert(list, associative(
+            list, list_action, "ACDBASSOCARRAYMODIFYACTIONBODY", "AcDbAssocArrayModifyActionBody",
+            AssociativeData::ArrayModifyActionBody(Box::new(body)),
+        ));
+        document.objects.insert(list_action, associative(
+            list_action, Handle::NULL, "ACDBASSOCACTION", "AcDbAssocAction",
+            AssociativeData::Action(AssocAction { action_body: list, ..Default::default() }),
+        ));
+        assert!(orphaned_array_action(document, list_action), "no item names it yet");
+        let Some(ObjectType::Associative(object)) = document.objects.get_mut(&array.body) else { panic!() };
+        let AssociativeData::ArrayActionBody(body) = &mut object.data else { panic!() };
+        let item = body.items.iter_mut().find(|item| item.location == place).unwrap();
+        item.flags |= ITEM_LISTED;
+        item.second_handle = Some(list);
+
+        let named = |scene: &crate::scene::Scene, array: &AssocArray| -> Vec<[i32; 3]> {
+            super::body(&scene.session.document, array.body).unwrap().items.iter()
+                .filter(|item| item.flags & ITEM_LISTED != 0 && item.second_handle == Some(list))
+                .map(|item| item.location)
+                .collect()
+        };
+        update(&mut scene, &array, &[("Items", 5.0)]).unwrap();
+        assert_eq!(named(&scene, &array), [place]);
+        assert!(!orphaned_array_action(&scene.session.document, list_action));
+
+        let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
+        let copied = array_of_insert(&scene.session.document, copy).unwrap();
+        assert!(named(&scene, &copied).is_empty());
+
+        reset_items(&mut scene, &array).unwrap();
+        assert!(named(&scene, &array).is_empty());
+        assert!(orphaned_array_action(&scene.session.document, list_action));
     }
 
     #[test]

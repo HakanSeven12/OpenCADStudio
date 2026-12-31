@@ -4999,6 +4999,7 @@ dependencies = [
  "printpdf",
  "proj4rs-geodesic",
  "rayon",
+ "resvg",
  "roxmltree 0.21.2",
  "rustc-hash 2.1.3",
  "serde",

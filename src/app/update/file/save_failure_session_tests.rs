@@ -790,6 +790,34 @@ fn a_drawing_in_use_at_close_stays_open_until_its_save_succeeds() {
     assert_ne!(std::fs::read(&drawing).unwrap(), before);
 }
 
+/// The other program closed the drawing: a plain save takes the lock and
+/// saves. When that program had saved it first, the message says so and not
+/// that somebody still has it (#6439).
+#[test]
+fn a_save_after_the_other_editor_closed_the_drawing_takes_its_lock() {
+    let scratch = Scratch::new("closed-elsewhere");
+    let (mut app, drawing) = app_with_saved_drawing(&scratch);
+    let i = app.active_tab;
+    let version = app.tabs[i].scene.session.document.version;
+    app.tabs[i].edit_lease = None;
+    app.tabs[i].edit_lock_conflict = true;
+    app.save_tab_synchronously_protected_as(i, drawing.clone(), version, true, false)
+        .expect("nobody has it any more");
+    assert!(!app.tabs[i].edit_lock_conflict);
+
+    app.tabs[i].edit_lease = None;
+    let mut bytes = std::fs::read(&drawing).unwrap();
+    bytes.extend_from_slice(b"saved elsewhere");
+    std::fs::write(&drawing, &bytes).unwrap();
+    app.tabs[i].edit_lock_conflict = true;
+    let error = app
+        .save_tab_synchronously_protected_as(i, drawing.clone(), version, true, false)
+        .expect_err("the other program's work is not overwritten")
+        .to_string();
+    assert!(!error.contains("lock"), "{error}");
+    assert_eq!(std::fs::read(&drawing).unwrap(), bytes);
+}
+
 #[test]
 fn a_drawing_changed_outside_at_quit_is_kept_until_the_user_overwrites_it() {
     let scratch = Scratch::new("changed-outside");

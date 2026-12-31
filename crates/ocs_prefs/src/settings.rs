@@ -836,6 +836,10 @@ pub struct UserSettings {
     /// Help › Check for Updates still asks on demand.
     #[serde(default = "default_true")]
     pub check_updates_at_startup: bool,
+    /// The main window opens as it was left (size, place, maximized or not)
+    /// instead of always maximized (#6469).
+    #[serde(default)]
+    pub remember_window: bool,
     /// A newer release found at startup is downloaded and put in place
     /// without the notice, where this install takes updates in place; it
     /// starts with the next launch (#5582).
@@ -1446,6 +1450,7 @@ impl Default for UserSettings {
             trusted_servers: Vec::new(),
             allow_all_servers: false,
             check_updates_at_startup: true,
+            remember_window: false,
             install_updates_automatically: false,
             app_menu_recent: true,
             start_recent: true,
@@ -1959,6 +1964,7 @@ impl UserSettings {
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
             M::CheckUpdatesAtStartupChanged(on) => self.check_updates_at_startup = on,
+            M::RememberWindowChanged(on) => self.remember_window = on,
             M::InstallUpdatesAutomaticallyChanged(on) => self.install_updates_automatically = on,
             M::AppMenuRecentChanged(on) => self.app_menu_recent = on,
             M::StartRecentChanged(on) => self.start_recent = on,

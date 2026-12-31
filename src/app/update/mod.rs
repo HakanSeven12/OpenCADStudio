@@ -1114,9 +1114,11 @@ impl OpenCADStudio {
             && self.active_modal != Some(super::ModalKind::Options)
         {
             self.options_dialog.options_child = self.active_modal;
-        } else if self.options_dialog.options_child.is_some()
-            && self.active_modal != self.options_dialog.options_child
-        {
+        } else if self.options_dialog.options_child.is_some_and(|child| {
+            // Parked between two messages it is still open.
+            let parked = self.tool_open(child) && self.tool_ui.tool_focus != Some(child);
+            self.active_modal != Some(child) && !parked
+        }) {
             // It closed some other way (OK, Apply): Options comes back too.
             self.options_dialog.options_child = None;
             if self.active_modal.is_none() {

@@ -510,13 +510,23 @@ impl OpenCADStudio {
         self.tool_ui.tool_windows.iter().any(|tool| tool.kind == kind)
     }
 
+    /// Whether `kind` is Options and just opened another dialog (Plugins,
+    /// Units, …): it stays open behind that one instead of giving way to it.
+    fn options_waits(&self, kind: ModalKind) -> bool {
+        kind == ModalKind::Options
+            && self.active_modal.is_some()
+            && self.active_modal == self.options_dialog.options_child
+    }
+
     /// Make parked tool `kind` the active modal for the message about to run.
     /// Refused while a modal dialog (one that is not a tool) is up.
     pub(crate) fn enter_tool(&mut self, kind: ModalKind) -> bool {
         // A tool swapped in earlier in this update and closed since is gone.
         if let Some(focus) = self.tool_ui.tool_focus {
             if self.active_modal != Some(focus) {
-                self.tool_ui.tool_windows.retain(|tool| tool.kind != focus);
+                if !self.options_waits(focus) {
+                    self.tool_ui.tool_windows.retain(|tool| tool.kind != focus);
+                }
                 self.tool_ui.tool_focus = None;
             }
         }
@@ -628,7 +638,9 @@ impl OpenCADStudio {
     pub(crate) fn settle_tool_windows(&mut self) -> Task<Message> {
         if let Some(kind) = self.tool_ui.tool_focus {
             if self.active_modal != Some(kind) {
-                self.tool_ui.tool_windows.retain(|tool| tool.kind != kind);
+                if !self.options_waits(kind) {
+                    self.tool_ui.tool_windows.retain(|tool| tool.kind != kind);
+                }
                 self.tool_ui.tool_focus = None;
             }
         }
@@ -682,7 +694,7 @@ impl OpenCADStudio {
                 Some(id) => {
                     let opener = self.windows.os_windows.iter().find(|w| w.id == id);
                     let owner = self.owner_of(opener.and_then(|w| w.opener));
-                    let forward = own_window(id, owner).chain(iced::window::gain_focus(id));
+                    let forward = own_window(id, owner).chain(come_forward(id));
                     Task::batch([reconciled, forward])
                 }
                 None => reconciled,
@@ -824,7 +836,7 @@ impl OpenCADStudio {
             let window_id = window.id;
             Some(
                 self.fold_pallet_window(window_id, false)
-                    .chain(iced::window::gain_focus(window_id)),
+                    .chain(come_forward(window_id)),
             )
         }
         #[cfg(target_arch = "wasm32")]
@@ -1102,7 +1114,7 @@ impl OpenCADStudio {
             self.windows.os_windows
                 .iter()
                 .find(|window| window.content == Detached::Tool(kind))
-                .map(|window| iced::window::gain_focus(window.id))
+                .map(|window| come_forward(window.id))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -2279,6 +2291,26 @@ fn own_window(id: iced::window::Id, owner: Option<iced::window::Id>) -> Task<Mes
             })
         })
         .discard()
+}
+
+/// Bring window `id`, open already, to the front with the focus.
+#[cfg(not(target_arch = "wasm32"))]
+fn come_forward(id: iced::window::Id) -> Task<Message> {
+    come_forward_on(id, crate::sys::winit_uses_wayland())
+}
+
+/// On Wayland winit's `focus_window` does nothing: a window that is open
+/// already stayed behind the one it was asked for from (Plugins behind
+/// Options). Its attention request asks the compositor to activate the
+/// window, which puts it in front where the compositor allows that.
+#[cfg(not(target_arch = "wasm32"))]
+fn come_forward_on(id: iced::window::Id, wayland: bool) -> Task<Message> {
+    let focus = iced::window::gain_focus(id);
+    if !wayland {
+        return focus;
+    }
+    let attention = iced::window::UserAttention::Informational;
+    focus.chain(iced::window::request_user_attention(id, Some(attention)))
 }
 
 /// Brings the app forward with dialog `id` on top (Windows): the main

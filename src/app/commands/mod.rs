@@ -79,6 +79,8 @@ mod cutbase_tests;
 mod dash;
 mod dash_group;
 mod dash_settings;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) mod dwg_convert;
 mod dgn_import;
 mod geometry_cleanup;
 mod quick_profile;

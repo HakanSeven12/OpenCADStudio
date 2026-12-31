@@ -1855,9 +1855,9 @@ pub fn view_tools_panel<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &T
         tool("VOLUME", "Grading Volume Tools", VOLUME_ICON),
         tool("DETACHED", "Create Detached Surface", DETACH_ICON),
     ];
-    // Four lines under the icon: a name of three words broken once more
-    // at the pallet's narrowest width.
-    kit::palette(title_bar, column![kit::scroll_area(list), tool_pallet::tools_bar(tools, 80.0)], width)
+    // Six lines under the icon: the longest name broken at the pallet's
+    // narrowest width (200).
+    kit::palette(title_bar, column![kit::scroll_area(list), tool_pallet::tools_bar(tools, 106.0)], width)
 }
 
 /// Every value of the criteria under a bar per heading, a slope's with its

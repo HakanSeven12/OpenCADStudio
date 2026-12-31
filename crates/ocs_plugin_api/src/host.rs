@@ -4053,7 +4053,7 @@ pub trait HostApi {
     }
 
     /// Tight world-space bounding box `(min, max)` of `entity` evaluated
-    /// against the active drawing's tables and font layout (API v117,
+    /// against the active drawing's tables and font layout (API v118,
     /// additive; appended at the ABI tail).
     ///
     /// Returns `Ok(Some((min, max)))` when the entity has finite extents,

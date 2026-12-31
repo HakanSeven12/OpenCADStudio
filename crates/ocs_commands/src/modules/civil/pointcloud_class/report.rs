@@ -1,6 +1,7 @@
 //! A report of the classes, the settings and the time taken.
 
 use super::points::Class;
+use super::raised::Patch;
 use std::time::Duration;
 
 /// What the work did.
@@ -12,6 +13,8 @@ pub struct Report {
     pub counts: Vec<(Class, usize)>,
     /// The settings that were used, one line each.
     pub settings: Vec<(String, String)>,
+    /// The patches on steep sides to look at, the largest first.
+    pub raised: Vec<Patch>,
     /// How long the work took.
     pub elapsed: Duration,
 }
@@ -23,6 +26,7 @@ impl Report {
             points,
             counts: Vec::new(),
             settings,
+            raised: Vec::new(),
             elapsed,
         }
     }
@@ -57,6 +61,16 @@ impl Report {
         for (class, count) in &self.counts {
             out.push_str(&format!("    {:<22}{}\n", class.name(), count));
         }
+        for (title, raised) in [("taken for buildings, walls all round", true), ("kept as ground, walls up to the edge of the cloud", false)] {
+            let patches: Vec<&Patch> = self.raised.iter().filter(|patch| patch.out == raised).collect();
+            if patches.is_empty() {
+                continue;
+            }
+            out.push_str(&format!("  {title}\n"));
+            for Patch { middle, size, height, .. } in patches {
+                out.push_str(&format!("    {:.1} x {:.1}, {:.1} high, at {:.1}, {:.1}\n", size[0], size[1], height, middle[0], middle[1]));
+            }
+        }
         out.push_str("  settings\n");
         for (name, value) in &self.settings {
             out.push_str(&format!("    {:<22}{}\n", name, value));
@@ -75,6 +89,12 @@ impl Report {
             "time,elapsed_seconds,{:.6}\n",
             self.elapsed.as_secs_f64()
         ));
+        for (k, Patch { middle, size, height, out: taken }) in self.raised.iter().enumerate() {
+            let kind = if *taken { "raised_building" } else { "raised_ground" };
+            for (name, value) in [("e", middle[0]), ("n", middle[1]), ("size_e", size[0]), ("size_n", size[1]), ("height", *height)] {
+                out.push_str(&format!("{kind},{}_{name},{value:.3}\n", k + 1));
+            }
+        }
         for (name, value) in &self.settings {
             out.push_str(&format!("setting,{},{}\n", name, value));
         }

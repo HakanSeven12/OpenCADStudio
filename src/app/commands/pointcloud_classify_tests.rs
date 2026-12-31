@@ -57,10 +57,15 @@ fn app_with_site(tag: &str) -> (OpenCADStudio, Handle, std::path::PathBuf, usize
 }
 
 fn app_with_site_attached(tag: &str, options: AttachOptions) -> (OpenCADStudio, Handle, std::path::PathBuf, usize) {
+    let (points, ground_points) = site();
+    let (app, handle, path) = app_with_points(tag, &points, options);
+    (app, handle, path, ground_points)
+}
+
+fn app_with_points(tag: &str, points: &[[f64; 3]], options: AttachOptions) -> (OpenCADStudio, Handle, std::path::PathBuf) {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    let (points, ground_points) = site();
-    let path = test_scan_file_of(tag, &points);
+    let path = test_scan_file_of(tag, points);
     let i = app.active_tab;
     let placement = PointCloudPlacement {
         path: path.clone(),
@@ -78,7 +83,7 @@ fn app_with_site_attached(tag: &str, options: AttachOptions) -> (OpenCADStudio, 
         .find(|e| matches!(e, document::EntityType::Extended(x) if matches!(x.data, document::entities::ExtendedEntityData::PointCloudEx(_))))
         .map(|e| e.common().handle)
         .expect("the cloud");
-    (app, handle, path, ground_points)
+    (app, handle, path)
 }
 
 fn run(app: &mut OpenCADStudio, line: &str) {
@@ -143,6 +148,37 @@ fn a_run_finds_the_ground_keeps_the_classes_and_writes_the_report() {
 
 /// A cloud scaled to the grid in plan and not in height is classified as it
 /// stands in the drawing: its ground, tree and noise are found as well.
+#[test]
+fn a_hall_and_a_level_behind_a_wall_are_named() {
+    // a hall of 12 by 10 m, 6 m high, and a level 3 m up behind a wall that
+    // runs across the site, all with their walls
+    let raised = |x: f64, y: f64| if (10.0..=22.0).contains(&x) && (8.0..=18.0).contains(&y) { 6.0 } else if y >= 30.0 { 3.0 } else { 0.0 };
+    let mut points = Vec::new();
+    for i in 0..=80 {
+        for j in 0..=80 {
+            let (x, y) = (i as f64 * 0.5, j as f64 * 0.5);
+            let beside = [(-0.5, 0.0), (0.5, 0.0), (0.0, -0.5), (0.0, 0.5)].map(|(dx, dy)| raised(x + dx, y + dy));
+            let (top, foot) = (raised(x, y), beside.into_iter().fold(raised(x, y), f64::min));
+            points.extend((0..).map(|k| top - 0.5 * f64::from(k)).take_while(|h| *h >= foot).map(|h| [E + x, N + y, ground(x) + h]));
+        }
+    }
+    let (mut app, handle, path) = app_with_points("classify-raised", &points, AttachOptions::default());
+    select(&mut app, handle);
+    let report = std::env::temp_dir().join(format!("ocs-classify-raised-{}.txt", std::process::id()));
+    run(&mut app, &format!("POINTCLOUDCLASSIFY {SETTINGS_TYPED} REPORT={}", report.display()));
+    let said = history(&app);
+    let hall = "12.0 x 10.0, 6.";
+    assert!(said.contains("1 raised patch(es) with steep sides all round were taken for buildings") && said.contains(hall), "{said}");
+    assert!(said.contains("1 raised patch(es) with steep sides stayed ground") && said.contains("40.0 x "), "{said}");
+    let text = std::fs::read_to_string(&report).expect("the text report");
+    assert!(text.contains(hall) && text.contains("kept as ground"), "{text}");
+    let csv = std::fs::read_to_string(report.with_extension("csv")).expect("the csv report");
+    assert!(csv.contains("raised_building,") && csv.contains("raised_ground,"), "{csv}");
+    for f in [report.clone(), report.with_extension("csv"), path] {
+        let _ = std::fs::remove_file(f);
+    }
+}
+
 #[test]
 fn a_plan_scaled_apart_from_the_heights_is_classified_too() {
     let options = AttachOptions {

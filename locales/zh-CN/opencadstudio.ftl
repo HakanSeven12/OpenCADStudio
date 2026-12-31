@@ -12750,6 +12750,10 @@ civil-cmd =
     .pcclass-point-cloud-in-s = __ocs_fmt_0__: point cloud "__ocs_fmt_1__": __ocs_fmt_2__ in __ocs_fmt_3__ s.
     .pcclass-pointcloudstylize-classification-colours = POINTCLOUDSTYLIZE › Classification colours it by class; SURFACEFROMPOINTCLOUD › Ground points only makes a surface of the ground.
     .pcclass-unable-to-save-the-report = __ocs_fmt_0__: unable to save the report __ocs_fmt_1__: __ocs_fmt_2__
+    .pcclass-raised-out = __ocs_fmt_0__: __ocs_fmt_1__ raised patch(es) with steep sides all round were taken for buildings. Ground with walls and no way up looks the same: check them, SET=GROUND gives one back.
+    .pcclass-raised-kept = __ocs_fmt_0__: __ocs_fmt_1__ raised patch(es) with steep sides stayed ground, as they go on to the edge of the cloud. Check them, SET=BUILDING makes one a building.
+    .pcclass-raised-patch = __ocs_fmt_0__ x __ocs_fmt_1__, __ocs_fmt_2__ high, at __ocs_fmt_3__, __ocs_fmt_4__
+    .pcclass-raised-more = and __ocs_fmt_0__ more: REPORT=<file.txt> lists them all.
     .pcclass-settings-lengths-in-drawing-units = __ocs_fmt_0__ settings (lengths in drawing units):
     .pcclass-not-typed = not typed
     .pcclass-not-classified = not classified

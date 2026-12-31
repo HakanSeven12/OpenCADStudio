@@ -12829,6 +12829,10 @@ civil-cmd =
     .pcclass-point-cloud-in-s = __ocs_fmt_0__: 點雲 "__ocs_fmt_1__": __ocs_fmt_2__ (耗時 __ocs_fmt_3__ 秒)。
     .pcclass-pointcloudstylize-classification-colours = POINTCLOUDSTYLIZE › 分類會依類別著色；SURFACEFROMPOINTCLOUD › 僅地面點僅會建立地面曲面。
     .pcclass-unable-to-save-the-report = __ocs_fmt_0__: 無法儲存報表 __ocs_fmt_1__: __ocs_fmt_2__
+    .pcclass-raised-out = __ocs_fmt_0__: __ocs_fmt_1__ raised patch(es) with steep sides all round were taken for buildings. Ground with walls and no way up looks the same: check them, SET=GROUND gives one back.
+    .pcclass-raised-kept = __ocs_fmt_0__: __ocs_fmt_1__ raised patch(es) with steep sides stayed ground, as they go on to the edge of the cloud. Check them, SET=BUILDING makes one a building.
+    .pcclass-raised-patch = __ocs_fmt_0__ x __ocs_fmt_1__, __ocs_fmt_2__ high, at __ocs_fmt_3__, __ocs_fmt_4__
+    .pcclass-raised-more = and __ocs_fmt_0__ more: REPORT=<file.txt> lists them all.
     .pcclass-settings-lengths-in-drawing-units = __ocs_fmt_0__ 設定 (長度單位為圖面單位):
     .pcclass-not-typed = 未輸入
     .pcclass-not-classified = 未分類

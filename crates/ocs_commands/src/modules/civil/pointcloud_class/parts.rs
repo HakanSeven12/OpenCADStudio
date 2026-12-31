@@ -216,11 +216,11 @@ impl Parts<'_> {
     }
 }
 
-/// The part with the most points: true for its points, by their place in the
-/// tree. Only the points that count are looked at. Of two parts as large as
-/// each other it is the one with the first point of the cloud. None when the
-/// user stopped the run.
-pub fn largest(tree: &Tree, counts: &[bool], radius: f64, slope: f64, watch: &Watch) -> Option<Vec<bool>> {
+/// The part each point is in, both by their place in the tree: two points are
+/// in the same part when they get the same number. Only the points that count
+/// are looked at; the number of the others says nothing. None when the user
+/// stopped the run.
+pub fn parts(tree: &Tree, counts: &[bool], radius: f64, slope: f64, watch: &Watch) -> Option<Vec<u32>> {
     let points = tree.spots.len();
     if points == 0 {
         return Some(Vec::new());
@@ -235,23 +235,22 @@ pub fn largest(tree: &Tree, counts: &[bool], radius: f64, slope: f64, watch: &Wa
     }
     drop(states);
     let mut work = Work { parent: &mut parent, size: &mut size, start: 0, states: &mut [], first: 0 };
-    // the first point of the cloud in each part, kept at its root
-    let mut first = vec![u32::MAX; points];
-    let mut best = None;
-    for place in 0..points {
-        if counts[place] {
-            let root = work.root(place) as usize;
-            first[root] = first[root].min(tree.spots[place].i);
-        }
+    Some((0..points).map(|place| work.root(place)).collect())
+}
+
+/// The part with the most points, those that `stay` counted: true for its
+/// points that stay, by their place in the tree. A point that does not stay
+/// still ties its part together. Of two parts as large as each other it is the
+/// one with the first point of the cloud. None when the user stopped the run.
+pub fn largest(tree: &Tree, counts: &[bool], stay: impl Fn(usize) -> bool, radius: f64, slope: f64, watch: &Watch) -> Option<Vec<bool>> {
+    let part = parts(tree, counts, radius, slope, watch)?;
+    // how many points each part has and its first point of the cloud
+    let mut ranks = vec![(0u32, std::cmp::Reverse(u32::MAX)); part.len()];
+    for (place, root) in part.iter().enumerate().filter(|(place, _)| counts[*place] && stay(*place)) {
+        let rank = &mut ranks[*root as usize];
+        rank.0 += 1;
+        rank.1 .0 = rank.1 .0.min(tree.spots[place].i);
     }
-    for place in 0..points {
-        if counts[place] && work.parent[place] as usize == place {
-            let rank = (work.size[place], std::cmp::Reverse(first[place]));
-            if best.is_none_or(|(held, _)| rank > held) {
-                best = Some((rank, place as u32));
-            }
-        }
-    }
-    let best = best.map(|(_, root)| root);
-    Some((0..points).map(|place| counts[place] && Some(work.root(place)) == best).collect())
+    let best = (0..part.len()).max_by_key(|&root| ranks[root]);
+    Some((0..part.len()).map(|place| counts[place] && stay(place) && Some(part[place] as usize) == best).collect())
 }

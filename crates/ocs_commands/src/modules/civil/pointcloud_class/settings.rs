@@ -239,6 +239,7 @@ impl Typed {
                 margin: ClothMargin::new(n("MARGIN")),
                 max_slope: MaxGroundSlope::new(n("MAXSLOPE")),
                 support_radius: ClothSupportRadius::new(n("SUPPORTRADIUS")),
+                object_height: BuildingMinHeight::new(n("BUILDINGHEIGHT")),
                 slope_fit: match self.get("SLOPEFIT") {
                     Some(Value::Number(height)) => Some(SlopeFitSettings {
                         height: ClothHeightDifference::new(height),

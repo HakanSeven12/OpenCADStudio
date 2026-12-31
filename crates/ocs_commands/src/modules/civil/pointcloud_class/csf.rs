@@ -34,6 +34,9 @@
 //! the hole is bridged when the cloth is finished. A hedge is such a ridge,
 //! so the ground under a hedge stays ground. This step is not in the paper.
 //!
+//! What stands on steep sides all round is a roof and is left out before the
+//! cloth falls (see `raised`). This step is not in the paper either.
+//!
 //! The paper also offers an optional step after the simulation: on a steep
 //! slope the cloth does not fit the ground, so the particles that are still
 //! in the air are moved onto the ground when the ground under them and the
@@ -49,7 +52,7 @@
 //! The code is written from the description in the paper. No code was copied.
 
 use super::params::{
-    ClothFitPasses, ClothHeightDifference, ClothIterations, ClothMargin, ClothMinPoints,
+    BuildingMinHeight, ClothFitPasses, ClothHeightDifference, ClothIterations, ClothMargin, ClothMinPoints,
     ClothResolution, ClothRigidness, ClothSearchRadius, ClothStep, ClothSupportRadius,
     ClothThreshold, MaxGroundSlope, Radius,
 };
@@ -58,6 +61,7 @@ use super::sums::{Near, Sums};
 use super::tree::{plan, Tree};
 use super::watch::{per_point, Watch};
 use super::parts;
+use super::raised::{self, Raised};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -96,6 +100,9 @@ pub struct ClothSettings {
     /// The radius in which the ground holds up a point. A point that hangs
     /// over a gap is vegetation and may not hold up the cloth.
     pub support_radius: ClothSupportRadius,
+    /// How high what stands on steep sides all round has to be to count as a
+    /// building and not as ground.
+    pub object_height: BuildingMinHeight,
     /// The post processing of the steep slopes of the paper.
     pub slope_fit: Option<SlopeFitSettings>,
     /// The plane fit of this crate.
@@ -259,12 +266,13 @@ impl Cloth {
 }
 
 /// What the cloth found.
-#[derive(Clone, Debug)]
 pub struct ClothResult {
     /// True for the points that are ground.
     pub ground: Vec<bool>,
     /// The cloth that was used, when there were points to build one.
     pub cloth: Option<Cloth>,
+    /// What stands on steep sides, and what of it was left out of the ground.
+    pub raised: Raised,
 }
 
 /// Find the ground with a cloth that falls on the turned over cloud.
@@ -279,7 +287,7 @@ pub struct ClothResult {
 pub fn filter_ground(points: &[Point], settings: &ClothSettings) -> ClothResult {
     let tree = Tree::build(points, Origin::new(0.0, 0.0), settings.search_radius.get());
     filter_ground_watched(points, &tree, &vec![false; points.len()], settings, &Watch::never())
-        .unwrap_or(ClothResult { ground: vec![false; points.len()], cloth: None })
+        .unwrap_or(ClothResult { ground: vec![false; points.len()], cloth: None, raised: Raised::default() })
 }
 
 /// [`filter_ground`] with the tree over the points and the points `out` left
@@ -292,7 +300,7 @@ pub fn filter_ground_watched(
     watch: &Watch,
 ) -> Option<ClothResult> {
     // By the place in the tree: the points the cloth is made for.
-    let used: Vec<bool> = tree.spots.iter().map(|spot| !out[spot.i as usize]).collect();
+    let mut used: Vec<bool> = tree.spots.iter().map(|spot| !out[spot.i as usize]).collect();
     let mut min_e = f64::INFINITY;
     let mut min_n = f64::INFINITY;
     let mut max_e = f64::NEG_INFINITY;
@@ -304,7 +312,7 @@ pub fn filter_ground_watched(
         max_n = max_n.max(spot.at[1]);
     }
     if min_e > max_e {
-        return Some(ClothResult { ground: vec![false; points.len()], cloth: None });
+        return Some(ClothResult { ground: vec![false; points.len()], cloth: None, raised: Raised::default() });
     }
 
     let resolution = settings.resolution.get();
@@ -327,11 +335,19 @@ pub fn filter_ground_watched(
     // A node with no point within its radius has no corresponding point and
     // gets the height of its neighbours at the end.
     //
-    // Only the ground may hold up the cloth. A roof is a part of its own and
-    // is left out, so the cloth falls through the hole where a building
-    // stands and the ground is bridged over it.
-    let candidates = ground_candidates(points.len(), tree, &used, settings, &watch.part(0.0, 0.5))?;
-    let ceiling = ceilings(tree, &candidates, settings.search_radius.get(), &watch.part(0.5, 0.55), cols * rows, |node| {
+    // Only the ground may hold up the cloth. A roof is a part of its own, or
+    // tied to the ground by its walls alone, and is left out, so the cloth
+    // falls through the hole where a building stands and the ground is
+    // bridged over it.
+    let (radius, slope) = (settings.search_radius.get(), settings.max_slope.get());
+    let raised = raised::find(tree, &used, settings, &watch.part(0.0, 0.2))?;
+    // The walls still tie the ground of a courtyard to the ground outside.
+    let part = parts::largest(tree, &used, |k| raised.patch[k] == raised::NONE, radius, slope, &watch.part(0.2, 0.4))?;
+    // Nor may the plane fit find a roof again: a plane along a wall goes up
+    // to it. So a roof is out from here on.
+    used.iter_mut().zip(&raised.patch).for_each(|(used, patch)| *used &= *patch == raised::NONE);
+    let candidates = without_hanging(points.len(), tree, part, settings, &watch.part(0.4, 0.5))?;
+    let ceiling = ceilings(tree, &candidates, radius, &watch.part(0.5, 0.55), cols * rows, |node| {
         [base_e + (node % cols) as f64 * resolution, base_n + (node / cols) as f64 * resolution, 0.0]
     })?;
     drop(candidates);
@@ -451,6 +467,7 @@ pub fn filter_ground_watched(
     Some(ClothResult {
         ground,
         cloth: Some(cloth),
+        raised,
     })
 }
 
@@ -738,7 +755,8 @@ pub(super) fn fill_holes(height: &mut [f64], landed: &mut [bool], cols: usize, r
     }
 }
 
-/// The points that can hold up the cloth.
+/// The points that can hold up the cloth, of the `candidates` that hang
+/// together.
 ///
 /// The ground is one surface, and no slope on it is steeper than the ground
 /// may have. Two points belong to the same ground when they are near each
@@ -749,9 +767,7 @@ pub(super) fn fill_holes(height: &mut [f64], landed: &mut [bool], cols: usize, r
 ///
 /// The part with the most points is the ground: on a site the ground covers
 /// most of the area, while a roof or a canopy is smaller.
-pub(super) fn ground_candidates(points: usize, tree: &Tree, used: &[bool], settings: &ClothSettings, watch: &Watch) -> Option<Vec<bool>> {
-    let mut candidates = parts::largest(tree, used, settings.search_radius.get(), settings.max_slope.get(), &watch.part(0.0, 0.6))?;
-
+pub(super) fn without_hanging(points: usize, tree: &Tree, mut candidates: Vec<bool>, settings: &ClothSettings, watch: &Watch) -> Option<Vec<bool>> {
     // A point that hangs over a gap is vegetation: the ground holds it up,
     // but the ground does not lie under it. Such a point may not hold up the
     // cloth, or the cloth would climb into the trees and into the hedge. A
@@ -776,12 +792,12 @@ pub(super) fn ground_candidates(points: usize, tree: &Tree, used: &[bool], setti
     let height_if = |held: &[bool]| tree.least(|k| if held[k] { tree.spots[k].at[2] } else { f64::INFINITY });
 
     let lowest = height_if(&candidates);
-    let doubtful = tree.each(&watch.part(0.6, 0.75), || (), |(), me| candidates[me] && hangs(me, &lowest, &|k| candidates[k]))?;
+    let doubtful = tree.each(&watch.part(0.0, 0.4), || (), |(), me| candidates[me] && hangs(me, &lowest, &|k| candidates[k]))?;
     // Over a point that is in no doubt, and so never taken off, it hangs
     // whatever happens to the others.
     let firm: Vec<bool> = candidates.iter().zip(&doubtful).map(|(held, doubt)| *held && !doubt).collect();
     let lowest_firm = height_if(&firm);
-    let sure = tree.each(&watch.part(0.75, 0.9), || (), |(), me| doubtful[me] && hangs(me, &lowest_firm, &|k| firm[k]))?;
+    let sure = tree.each(&watch.part(0.4, 0.8), || (), |(), me| doubtful[me] && hangs(me, &lowest_firm, &|k| firm[k]))?;
     drop((firm, lowest_firm));
 
     // The rest hangs over points that are in doubt themselves. One of those
@@ -794,7 +810,7 @@ pub(super) fn ground_candidates(points: usize, tree: &Tree, used: &[bool], setti
             if watch.stopped() {
                 return None;
             }
-            watch.at(0.9 + 0.1 * k as f64 / rest.len() as f64);
+            watch.at(0.8 + 0.2 * k as f64 / rest.len() as f64);
         }
         let me = place as usize;
         let turn = tree.spots[me].i;

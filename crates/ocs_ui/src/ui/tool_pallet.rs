@@ -191,7 +191,7 @@ pub fn tools_bar<'a>(tools: Vec<Tool>, height: f32) -> Element<'a, Message> {
         // padding.
         let room = (size.width - km::TOOL_GAP * (n - 1.0)) / n - 2.0;
         let named = longest <= room;
-        row(tools.iter().cloned().map(|t| tool(t, named))).spacing(km::TOOL_GAP).height(Length::Fill).into()
+        row(tools.iter().cloned().map(|t| tool(t, named))).spacing(km::TOOL_GAP).height(Length::Fill)
     });
     container(strip)
         .width(Length::Fill)

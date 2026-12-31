@@ -1924,6 +1924,8 @@ impl OpenCADStudio {
                     "INSERT" => ElevationMsg::Insert,
                     "RELATIVE" => ElevationMsg::Relative(arg.into()),
                     "PICKRELATIVE" => ElevationMsg::PickRelative,
+                    // The panel's close button.
+                    "CLOSE" => return self.dock_set_open(PanelId::GradingElevationEditor, false),
                     // `GRADEAHEAD <row> <grade>` / `GRADEBACK <row> <grade>`: typed, then Enter.
                     "GRADEAHEAD" | "GRADEBACK" => {
                         let ahead = name == "GRADEAHEAD";
@@ -1932,9 +1934,8 @@ impl OpenCADStudio {
                     }
                     _ => ElevationMsg::Unselect,
                 };
-                self.on_elevation_editor(m);
-                // QUICKPROFILE opened a section: its point clouds, if ticked.
-                return self.quick_profile_cut_pending(self.active_tab);
+                // As a click does: the marks follow.
+                return self.on_grading_dialog(G::Elevation(m));
             }
             // `CRITERIA=<name>`: the criteria list's choice.
             _ if id.starts_with("CRITERIA=") => return self.on_grading_dialog(G::PickCriteria(id["CRITERIA=".len()..].into())),
@@ -3483,7 +3484,12 @@ impl OpenCADStudio {
     pub(crate) fn elevation_marks(&mut self) {
         let i = self.active_tab;
         let e = &self.dialogs.grading_dialogs.elevations;
-        let v = if e.open { self.elevation_stations() } else { Vec::new() };
+        let mut v = if e.open { self.elevation_stations() } else { Vec::new() };
+        // Measured: with rows picked only their points keep a mark; with
+        // none picked every point has one.
+        if !e.selected.is_empty() {
+            v.retain(|x| x.2.is_some_and(|k| e.selected.contains(&k)));
+        }
         if v.is_empty() {
             if std::mem::take(&mut self.dialogs.grading_dialogs.elevations.marked) {
                 self.tabs[i].scene.set_temp_graphics(Vec::new());

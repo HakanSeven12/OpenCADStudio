@@ -6,6 +6,7 @@
 //! draw order, and clip boundaries. Leaf entities remain responsible for
 //! producing their normal wire, hatch, image, wipeout, or mesh model.
 
+use super::cache::block_cache::refedit;
 use document::entities::Insert;
 use document::types::{Color, Transform, Vector3};
 use document::{Document, EntityType, Handle};
@@ -451,6 +452,7 @@ impl HatchSources {
 }
 
 pub struct RenderSceneGraph<'a> {
+    refedit_placements: refedit::Placements,
     document: &'a Document,
     hatch_sources: Option<&'a HatchSources>,
     frozen_layers: Option<&'a FxHashSet<Handle>>,
@@ -492,8 +494,14 @@ impl<'a> RenderSceneGraph<'a> {
             viewport: None,
             visibility_reveal: None,
             revealed: None,
+            refedit_placements: None,
             dictionary_owners: std::sync::OnceLock::new(),
         }
+    }
+
+    pub(super) fn with_refedit_placements(mut self, copies: &refedit::Placements) -> Self {
+        self.refedit_placements.clone_from(copies);
+        self
     }
 
     pub(super) fn for_hatch_picking(mut self, sources: Option<&'a HatchSources>) -> Self {
@@ -659,6 +667,15 @@ impl<'a> RenderSceneGraph<'a> {
     {
         self.dictionary_owners
             .get_or_init(|| super::block_authoring::DictionaryOwners::publish(self.document));
+        // Use the same compound placement as the wire cache for fills.
+        let placed = if parent.root_handle.is_null() {
+            refedit::resolve(&self.refedit_placements, insert.common.handle, insert)
+        } else {
+            None
+        };
+        let (outer, insert) = placed
+            .as_ref()
+            .map_or((&parent.transform, insert), |(outer, local)| (outer, local));
         let insert_entity = EntityType::Insert(Box::new(insert.clone()));
         let block_style = parent
             .block_style
@@ -701,7 +718,7 @@ impl<'a> RenderSceneGraph<'a> {
                 self.annotation_scale,
                 scale_policy,
             );
-            let transform = local.then(&parent.transform);
+            let transform = local.then(outer);
             let mut context = parent.clone();
             context.transform = transform;
             context.root_handle = root_handle;

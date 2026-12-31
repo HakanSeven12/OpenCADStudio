@@ -1,3 +1,6 @@
+mod placement;
+pub use placement::place_hatch;
+
 use crate::t;
 use document::entities::{BoundaryEdge, Hatch};
 use glam::Vec3;

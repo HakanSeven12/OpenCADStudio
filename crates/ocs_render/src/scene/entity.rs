@@ -2767,6 +2767,7 @@ impl Scene {
             all_visible,
             depth_map.as_ref(),
         )
+        .with_refedit_placements(&self.caches.refedit_placements)
         .with_visibility_reveal(&visibility_reveal)
         .with_revealed((!plot_only).then_some(&self.session.visibility.revealed))
         .with_layer_walk(layer_walk)
@@ -2792,6 +2793,11 @@ impl Scene {
                         &mut hatch_block_memo,
                         &|entity| matches!(entity, EntityType::Hatch(_)),
                     );
+                }
+                // REFEDIT draws the working hatches separately. Hide only
+                // the checked-out INSERT, including its nested fills.
+                if !plot_only && self.session.visibility.refedit_hidden == Some(common.handle) {
+                    return false;
                 }
                 if (self.session.visibility.object_isolation.hides(common.handle)
                     && (plot_only || !self.session.is_revealed(common.handle)))
@@ -2835,11 +2841,8 @@ impl Scene {
                 let style = context.style_for(document, entity);
                 let color = crate::scene::view::render::adapt_to_bg(style.0, hatch_bg);
 
-                let mut placed = EntityType::Hatch(source_hatch.clone());
-                crate::entities::transform::place_entity(&mut placed, &context.transform);
-                let EntityType::Hatch(hatch) = placed else {
-                    return;
-                };
+                let mut hatch = source_hatch.clone();
+                crate::entities::hatch::place_hatch(&mut hatch, &context.transform);
                 let Some(mut model) = Self::hatch_model_from_dxf(&hatch, color) else {
                     return;
                 };
@@ -3014,6 +3017,7 @@ impl Scene {
             all_visible,
             depth_map.as_ref(),
         )
+        .with_refedit_placements(&self.caches.refedit_placements)
         .with_visibility_reveal(&visibility_reveal)
         .with_revealed((!plot_only).then_some(&self.session.visibility.revealed))
         .with_layer_walk(layer_walk)

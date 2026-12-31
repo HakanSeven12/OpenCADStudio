@@ -15,7 +15,8 @@
 use crate::t;
 use document::{EntityType, Handle};
 use glam::DVec3;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
@@ -78,6 +79,9 @@ pub struct RefEditSession {
     /// are not displayed, objects not picked in Nested mode) stay in the
     /// definition untouched.
     pub extracted: Vec<Handle>,
+    /// Definition handle and initial working copy. Preserve unchanged
+    /// pictures, and any object under a non-uniform placement, on Save.
+    pub initial_copies: HashMap<Handle, (Handle, Arc<EntityType>)>,
     /// Host objects moved into the working set with REFSET Add.
     pub added: HashSet<Handle>,
     /// Working-set objects moved out to the host with REFSET Remove.
@@ -902,7 +906,7 @@ fn keeps_circles(transform: &document::types::Transform, normal: document::types
 /// that an uneven scale makes of it, and an ellipse that comes out round back
 /// into a circle or an arc. A circle with a thickness stays one: an ellipse
 /// cannot hold the thickness.
-fn place_reshaping(entity: &mut EntityType, transform: &document::types::Transform) {
+pub fn place_reshaping(entity: &mut EntityType, transform: &document::types::Transform) {
     use document::entities::Ellipse;
     use document::types::{Matrix3, Vector3};
     let round = match &*entity {
@@ -949,7 +953,7 @@ fn place_reshaping(entity: &mut EntityType, transform: &document::types::Transfo
 }
 
 /// The circle or arc that an ellipse with equal axes draws.
-fn round_ellipse(entity: &EntityType) -> Option<EntityType> {
+pub fn round_ellipse(entity: &EntityType) -> Option<EntityType> {
     use document::entities::{Arc, Circle};
     use document::types::Matrix3;
     let EntityType::Ellipse(e) = entity else {

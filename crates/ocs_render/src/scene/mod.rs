@@ -5781,6 +5781,7 @@ pub struct RenderCaches {
         RefCell<HashMap<(u64, Option<u64>), view::render::CachedOverlay>>,
     /// The active model's REFEDIT partition, shared by its plan tiles.
     refedit_base: RefCell<Option<view::render::RefeditBase>>,
+    refedit_placements: cache::block_cache::refedit::Placements,
     /// [`Scene::frozen_view_hidden`], by frozen-set signature and the
     /// dependency index it was read from.
     #[allow(clippy::type_complexity)]
@@ -5925,6 +5926,7 @@ impl RenderCaches {
             plan_images: RefCell::new(HashMap::default()),
             overlay_cache: RefCell::new(HashMap::default()),
             refedit_base: RefCell::new(None),
+            refedit_placements: None,
             frozen_view_hidden: RefCell::new(HashMap::default()),
             stub_expansion_cache: RefCell::new(None),
             viewport_frozen_member_cache: RefCell::new(HashMap::default()),
@@ -6614,6 +6616,7 @@ impl Scene {
                     built.disable_prototypes();
                 }
                 built.scale_handle = annotation_scale_handle;
+                built.refedit_placements = self.caches.refedit_placements.clone();
                 if started.is_some() {
                     crate::perf_record!(
                         "[perf] blk_cache-rebuild total={:.1}ms solid_snaps={snaps_ms:.1}ms depths={depths_ms:.1}ms changed={}",
@@ -6665,6 +6668,7 @@ impl Scene {
                 self.display_options(),
             );
             built.scale_handle = annotation_scale_handle;
+            built.refedit_placements = self.caches.refedit_placements.clone();
             if started.is_some() {
                 crate::perf_record!(
                     "[perf] blk_cache-scale total={:.1}ms rebuilt={}",
@@ -6698,6 +6702,7 @@ impl Scene {
             built.disable_prototypes();
         }
         built.scale_handle = annotation_scale_handle;
+        built.refedit_placements = self.caches.refedit_placements.clone();
         built.text_halos = Arc::clone(text_halos);
         let arc = Arc::new(built);
         let mut cache = self.caches.block_defn_cache.borrow_mut();
@@ -8192,6 +8197,7 @@ impl Scene {
         self.previews.command_preview_hidden.clear();
         self.session.visibility.mtext_editor_hidden = None;
         self.session.visibility.refedit_hidden = None;
+        self.clear_refedit_placements();
         // What else names objects by handle: the next drawing can have the
         // same handles for other objects (#5965).
         self.session.visibility.visibility_states.clear();
@@ -10534,6 +10540,7 @@ impl Scene {
             all_visible,
             depth_map.as_ref(),
         )
+        .with_refedit_placements(&self.caches.refedit_placements)
         .with_visibility_reveal(&visibility_reveal)
         .with_revealed((!plotting).then_some(&self.session.visibility.revealed))
         .with_layer_walk(layer_walk)
@@ -11964,6 +11971,7 @@ impl Scene {
             true,
             &depths,
         )
+        .with_refedit_placements(&self.caches.refedit_placements)
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk);
         graph.walk_root(
@@ -12440,6 +12448,7 @@ impl Scene {
             all_visible,
             depth_map.as_ref(),
         )
+        .with_refedit_placements(&self.caches.refedit_placements)
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk)
         .with_annotation_scale(self.display_settings.annotation_scale)
@@ -13118,6 +13127,7 @@ impl Scene {
             all_visible,
             depth_map.as_ref(),
         )
+        .with_refedit_placements(&self.caches.refedit_placements)
         .with_visibility_reveal(&visibility_reveal)
         .with_revealed(Some(&self.session.visibility.revealed))
         .for_hatch_picking(sources)
@@ -13223,11 +13233,8 @@ impl Scene {
                             if !revealed && layer_hidden_in(document, layer_walk, &layer) {
                                 return;
                             }
-                            let mut placed = EntityType::Hatch(source.clone());
-                            crate::entities::transform::place_entity(&mut placed, &context.transform);
-                            let EntityType::Hatch(hatch) = placed else {
-                                return;
-                            };
+                            let mut hatch = source.clone();
+                            crate::entities::hatch::place_hatch(&mut hatch, &context.transform);
                             let color = crate::scene::view::render::adapt_to_bg(
                                 context.style_for(document, entity).0,
                                 bg,
@@ -16627,7 +16634,8 @@ impl Scene {
         // A first paper-space grip can be the first query at this sheet's
         // scale. Match the patch path: a sheet with only linework and
         // viewport borders does not need the model's block definitions.
-        let needs_blocks = is_model_block || visible.iter().any(|e| entity_uses_block_cache(e));
+        let needs_blocks =
+            is_model_block || visible.iter().any(|e| self.tessellation_needs_cache(e));
         let blk_cache = needs_blocks.then(|| {
             self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport)
         });
@@ -18934,7 +18942,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             context.get_or_init(|| self.tessellation_context());
         let (bg, anno, annotation_scale_handle, paper) =
             (*bg, *anno, *annotation_scale_handle, *paper);
-        let blk_cache = entity_uses_block_cache(e).then(|| {
+        let blk_cache = self.tessellation_needs_cache(e).then(|| {
             blk_cache.get_or_init(|| {
                 self.block_cache_arc_for(
                     annotation_scale_handle,
@@ -18982,7 +18990,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         }
         let context = self.tessellation_context();
         let (bg, anno, annotation_scale_handle, blk_cache, paper) = &context;
-        if entities.iter().any(|e| entity_uses_block_cache(e)) {
+        if entities.iter().any(|e| self.tessellation_needs_cache(e)) {
             let cache = if let Some(name) = isolated {
                 // A thumbnail has no depth test. Its references need only
                 // the definitions reachable from this block.
@@ -19030,7 +19038,9 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     anno,
                     annotation_scale_handle,
                     e,
-                    blk_cache.filter(|_| entity_uses_block_cache(e)),
+                    blk_cache.filter(|cache| {
+                        entity_uses_block_cache(e) || cache.refedit_placements.is_some()
+                    }),
                     None,
                     None,
                     viewport_lt.as_ref(),

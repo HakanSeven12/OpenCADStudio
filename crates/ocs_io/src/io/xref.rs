@@ -2581,10 +2581,10 @@ pub fn ensure_block_entities(doc: &mut Document, block_name: &str) {
 ///   (`EntityCommon` + ACIS `material_handle` bindings on `Solid3D`): the
 ///   target objects are never imported — handles nulled.
 /// - Tolerance `dimension_style_handle`, Shape `style_handle`, MultiLeader
-///   `style_handle`/`text_style_handle`, Table `table_style_handle` and an
+///   `style_handle` and missing text styles, Table `table_style_handle` and an
 ///   unmapped `block_record_handle`: nulled.
 /// - Kept verbatim (audited, benign): linetype handles (the name carries the
-///   lookup), Leader `annotation_handle`, Hatch `boundary_handles`,
+///   lookup), Leader `annotation_handle` (hatch links remap after allocation),
 ///   `attdef_handle`, reactors, xdata, extension dictionaries, graphic data,
 ///   Dimension anonymous-block names on BIND (`*D…` — geometry regenerates
 ///   from the style), Hatch pattern names (no pattern table exists), Shape style
@@ -3114,7 +3114,14 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
         // ── MultiLeader / MLine / Shape style handles (names verbatim) ──
         EntityType::MultiLeader(m) => {
             unremapped += null_handle(&mut m.style_handle);
-            unremapped += null_handle(&mut m.text_style_handle);
+            // The context supplies the font for existing labels. A source
+            // handle can name an unrelated style in the host drawing.
+            for field in [&mut m.text_style_handle, &mut m.context.text_style_handle] {
+                if let Some(handle) = *field {
+                    *field = maps.text_style_handles.get(&handle).copied();
+                    unremapped += usize::from(field.is_none());
+                }
+            }
         }
         EntityType::MLine(m) => {
             unremapped += null_handle(&mut m.style_handle);
@@ -3398,6 +3405,7 @@ fn merge_source_entities(
         .map(|capture| capture.src_entity_handle)
         .collect();
     let mut entity_handle_map: HashMap<Handle, Handle> = HashMap::default();
+    let mut associative = Vec::new();
     let mut unremapped = 0usize;
     for (old_h, mut entity) in ordered_source_entities(source) {
         // Remap every symbol reference so the host's resolver hits the copies
@@ -3434,10 +3442,15 @@ fn merge_source_entities(
         }
         // Clear the foreign handle so document assigns a new one.
         set_handle(&mut entity, Handle::NULL);
+        let linked = matches!(&entity, EntityType::Hatch(h) if h.is_associative);
         if let Ok(new_h) = target.add_entity(entity) {
             entity_handle_map.insert(old_h, new_h);
+            if linked {
+                associative.push(new_h);
+            }
         }
     }
+    remap_hatch_links(target, &associative, &entity_handle_map, true);
     if clips.is_empty() {
         return (unremapped, entity_handle_map);
     }
@@ -3463,6 +3476,53 @@ fn merge_source_entities(
         }
     }
     (unremapped, entity_handle_map)
+}
+
+/// Hatches can precede their outlines in a DWG. Once both are allocated,
+/// move their links together, including the outline's return reactor.
+/// A partial in-place edit may leave an outline in the same definition.
+pub fn remap_hatch_links(
+    doc: &mut Document,
+    hatches: &[Handle],
+    copies: &HashMap<Handle, Handle>,
+    cross_drawing: bool,
+) {
+    for &handle in hatches {
+        let Some(EntityType::Hatch(hatch)) = doc.get_entity_mut(handle) else {
+            continue;
+        };
+        let mut outlines = Vec::new();
+        for path in &mut hatch.paths {
+            if cross_drawing
+                && path
+                    .boundary_handles
+                    .iter()
+                    .any(|h| !copies.contains_key(h))
+            {
+                path.boundary_handles.clear();
+                path.flags.set_external(false);
+                continue;
+            }
+            for h in &mut path.boundary_handles {
+                if let Some(&next) = copies.get(h) {
+                    *h = next;
+                    outlines.push(next);
+                }
+            }
+        }
+        if cross_drawing {
+            hatch.is_associative = !outlines.is_empty();
+        }
+        for outline in outlines {
+            if let Some(entity) = doc.get_entity_mut(outline) {
+                for reactor in &mut entity.common_mut().reactors {
+                    if copies.get(reactor) == Some(&handle) {
+                        *reactor = handle;
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn is_sentinel_linetype(name: &str) -> bool {
@@ -6197,6 +6257,26 @@ mod tests {
             ObjectType::ImageDefinition(_) | ObjectType::UnderlayDefinition(_))).count(), 1);
     }
 
+
+    #[test]
+    fn refedit_xref_remaps_both_multileader_text_styles() {
+        use document::{Document, EntityType, Handle};
+        let mut maps = super::XrefSymbolMaps::default();
+        maps.text_style_handles
+            .insert(Handle::new(31), Handle::new(44));
+        maps.text_style_handles
+            .insert(Handle::new(32), Handle::new(45));
+        let mut leader = document::entities::MultiLeader::new();
+        leader.text_style_handle = Some(Handle::new(31));
+        leader.context.text_style_handle = Some(Handle::new(32));
+        let mut entity = EntityType::MultiLeader(Box::new(leader));
+        super::remap_xref_entity(&Document::new(), &mut entity, &maps);
+        let EntityType::MultiLeader(leader) = entity else {
+            unreachable!()
+        };
+        assert_eq!(leader.text_style_handle, Some(Handle::new(44)));
+        assert_eq!(leader.context.text_style_handle, Some(Handle::new(45)));
+    }
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]

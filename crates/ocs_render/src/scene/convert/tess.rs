@@ -1380,6 +1380,21 @@ fn tessellate_entity_inner(
     let e = contextual.as_ref();
     let h = e.common().handle;
     let sel = selected.contains(&h);
+    if matches!(e, EntityType::LwPolyline(_) | EntityType::Polyline2D(_)) {
+        if let Some(wires) = block_cache.and_then(|cache| {
+            cache.refedit_polyline(
+                document,
+                e,
+                sel,
+                bg_color,
+                anno_scale,
+                complex_linetype_anno(document, anno_scale, viewport_lt.map(|lt| lt.factor)),
+                display_options,
+            )
+        }) {
+            return wires;
+        }
+    }
     // A linetype follows the annotation scale whether or not its object is
     // annotative, so it reads the scale as it came in.
     let linetype_anno = anno_scale;
@@ -1995,6 +2010,11 @@ fn tessellate_entity_inner(
         let is_xref = expanded.is_xref;
         let mut wires = expanded.wires;
 
+        if block_cache.is_some_and(|cache| cache.nested_attributes(h, ins)) {
+            // These have already been drawn in the parent's original frame.
+            wires.push(marker);
+            return wires;
+        }
         crate::scene::convert::insert_tess::append_insert_attribute_wires(
             &mut wires,
             document,

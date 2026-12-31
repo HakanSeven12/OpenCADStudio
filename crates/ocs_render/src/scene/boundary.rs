@@ -636,28 +636,21 @@ fn ring_source_handles_among(
 }
 
 fn curve_forward(curve: &Curve, start: [f64; 2], next: [f64; 2]) -> bool {
-    // For circular geometry, determine direction directly from the
-    // geometric traversal of the detected boundary. This avoids parameter
-    // wrap-around choosing the major arc instead of the minor arc.
+    // The first chord gives the traversal direction even when a projected
+    // endpoint rounds to just before the start of the arc. In that case
+    // parameter_at wraps by a full turn. Unequal X/Y scaling turns arcs
+    // into ellipses and preserves this cross-product test.
+    let counter_clockwise = |centre: [f64; 2]| {
+        let ax = start[0] - centre[0];
+        let ay = start[1] - centre[1];
+        let bx = next[0] - centre[0];
+        let by = next[1] - centre[1];
+        ax * by - ay * bx >= 0.0
+    };
     match curve {
-        Curve::Circle(circle) => {
-            let ax = start[0] - circle.centre[0];
-            let ay = start[1] - circle.centre[1];
-            let bx = next[0] - circle.centre[0];
-            let by = next[1] - circle.centre[1];
-
-            ax * by - ay * bx >= 0.0
-        }
-
-        Curve::Arc(arc) => {
-            let ax = start[0] - arc.centre[0];
-            let ay = start[1] - arc.centre[1];
-            let bx = next[0] - arc.centre[0];
-            let by = next[1] - arc.centre[1];
-
-            ax * by - ay * bx >= 0.0
-        }
-
+        Curve::Circle(circle) => counter_clockwise(circle.centre),
+        Curve::Arc(arc) => counter_clockwise(arc.centre),
+        Curve::Ellipse(arc) => counter_clockwise(arc.ellipse.centre),
         _ => {
             let a = curve.parameter_at(start);
             let b = curve.parameter_at(next);
@@ -1619,6 +1612,15 @@ impl Scene {
         }
     }
 
+    /// Adding the REFEDIT copies can build this index before the copies'
+    /// source handles have been remapped to the working set.
+    pub fn invalidate_hatch_sources(&mut self) {
+        self.caches
+            .associative_hatch_source_cache
+            .borrow_mut()
+            .take();
+    }
+
     fn associative_hatch_dependents(&self, changed: &rustc_hash::FxHashSet<Handle>) -> Vec<Handle> {
         if self.caches.associative_hatch_source_cache.borrow().is_none() {
             let mut index: HashMap<Handle, Vec<Handle>> = HashMap::default();
@@ -1775,6 +1777,19 @@ impl Scene {
                         path.boundary_handles.clear();
                         path.flags.set_external(false);
                         association_changed = true;
+                        modified = true;
+                        continue;
+                    }
+                    if let Some((_, edges)) = self.refedit_polyline_boundary(
+                        &path.boundary_handles,
+                        hatch.normal,
+                        hatch.elevation,
+                    ) {
+                        path.flags.set_polyline(matches!(
+                            edges.as_slice(),
+                            [document::entities::BoundaryEdge::Polyline(_)]
+                        ));
+                        path.edges = edges;
                         modified = true;
                         continue;
                     }

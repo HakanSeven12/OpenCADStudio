@@ -1879,3 +1879,49 @@ fn layer_select_all_in_a_separate_window_uses_the_filtered_table() {
         ["A1", "A2"]
     );
 }
+
+/// A dialog opened from Options stands in front of it: Options stays open
+/// behind, and does not come back over the dialog with the next message.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn options_stays_behind_the_dialog_it_opened() {
+    use crate::ui::messages::PluginMsg;
+    use crate::ui::window::options::OptionsMsg;
+    let mut app = OpenCADStudio::new_for_test();
+    app.windows.main_window = Some(iced::window::Id::unique());
+    let _ = app.update_root(Message::Options(OptionsMsg::Open));
+    let options = dialog_window(&mut app, ModalKind::Options).id;
+    let window_of = |app: &OpenCADStudio, kind| {
+        let mut open = app.windows.os_windows.iter();
+        open.find(|w| w.content == Detached::Tool(kind)).map(|w| w.id)
+    };
+    let front = |app: &OpenCADStudio| app.tool_ui.tool_windows.last().map(|tool| tool.kind);
+    let plugins = |app: &mut OpenCADStudio, msg| {
+        let _ = app.update_root(Message::ToolWindow(ModalKind::PluginManager, Box::new(msg)));
+    };
+
+    let open = Message::Plugin(PluginMsg::ManagerOpen);
+    let _ = app.update_root(Message::ToolWindow(ModalKind::Options, Box::new(open)));
+    for _ in 0..3 {
+        assert!(app.tool_open(ModalKind::PluginManager));
+        assert_eq!(front(&app), Some(ModalKind::PluginManager));
+        assert_eq!(window_of(&app, ModalKind::Options), Some(options), "never closed");
+        let _ = app.update_root(Message::Noop);
+    }
+
+    // The dialog closed: Options is in front again, in the same window.
+    plugins(&mut app, Message::CloseModal);
+    let _ = app.update_root(Message::Noop);
+    assert!(!app.tool_open(ModalKind::PluginManager));
+    assert_eq!(front(&app), Some(ModalKind::Options));
+    assert_eq!(window_of(&app, ModalKind::Options), Some(options));
+
+    // Options closed while a dialog of it is up stays closed.
+    let open = Message::Plugin(PluginMsg::ManagerOpen);
+    let _ = app.update_root(Message::ToolWindow(ModalKind::Options, Box::new(open)));
+    let close = Box::new(Message::CloseModal);
+    let _ = app.update_root(Message::ToolWindow(ModalKind::Options, close));
+    plugins(&mut app, Message::CloseModal);
+    let _ = app.update_root(Message::Noop);
+    assert!(!app.tool_open(ModalKind::Options) && !app.tool_open(ModalKind::PluginManager));
+}

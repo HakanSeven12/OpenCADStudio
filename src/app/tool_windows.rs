@@ -510,13 +510,23 @@ impl OpenCADStudio {
         self.tool_ui.tool_windows.iter().any(|tool| tool.kind == kind)
     }
 
+    /// Whether `kind` is Options and just opened another dialog (Plugins,
+    /// Units, …): it stays open behind that one instead of giving way to it.
+    fn options_waits(&self, kind: ModalKind) -> bool {
+        kind == ModalKind::Options
+            && self.active_modal.is_some()
+            && self.active_modal == self.options_dialog.options_child
+    }
+
     /// Make parked tool `kind` the active modal for the message about to run.
     /// Refused while a modal dialog (one that is not a tool) is up.
     pub(crate) fn enter_tool(&mut self, kind: ModalKind) -> bool {
         // A tool swapped in earlier in this update and closed since is gone.
         if let Some(focus) = self.tool_ui.tool_focus {
             if self.active_modal != Some(focus) {
-                self.tool_ui.tool_windows.retain(|tool| tool.kind != focus);
+                if !self.options_waits(focus) {
+                    self.tool_ui.tool_windows.retain(|tool| tool.kind != focus);
+                }
                 self.tool_ui.tool_focus = None;
             }
         }
@@ -628,7 +638,9 @@ impl OpenCADStudio {
     pub(crate) fn settle_tool_windows(&mut self) -> Task<Message> {
         if let Some(kind) = self.tool_ui.tool_focus {
             if self.active_modal != Some(kind) {
-                self.tool_ui.tool_windows.retain(|tool| tool.kind != kind);
+                if !self.options_waits(kind) {
+                    self.tool_ui.tool_windows.retain(|tool| tool.kind != kind);
+                }
                 self.tool_ui.tool_focus = None;
             }
         }

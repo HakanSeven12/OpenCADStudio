@@ -8,9 +8,10 @@
 //! • Geometry   → text_input per coordinate / dimension field
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
-use std::{fmt, sync::Arc};
+use std::{borrow::Cow, fmt, sync::Arc};
 
 use crate::t;
+use crate::ui::kit::{with_name_column, NameColumn};
 use crate::ui::style::text as ui_text;
 use document::types::{Color as AcadColor, LineWeight};
 use document::Handle;
@@ -680,13 +681,46 @@ impl fmt::Display for LocalizedChoice {
     }
 }
 
-/// A choice row's option as shown: translated, except a Civil object's
-/// style names, which are the drawing's own names.
+/// Translate built-in choices, leaving the drawing's own names alone.
 pub(crate) fn choice_label(field: &str, raw: &str) -> String {
-    if field.starts_with("ext_civil_") && field.ends_with("_style") {
+    if (field.starts_with("ext_civil_") && field.ends_with("_style"))
+        || (field == "material" && !matches!(raw, "ByLayer" | "ByBlock" | "Global"))
+        || (field == "plot_style" && !matches!(raw, "ByLayer" | "ByBlock" | "ByColor" | "Normal"))
+        || (field == "view_plot_style_table" && raw != "None")
+        || field == "view_annotation_scale"
+    {
         raw.to_string()
     } else {
         LocalizedChoice::new(raw.to_string()).to_string()
+    }
+}
+
+/// Editable choices can also be block names. Only transparency has
+/// translatable presets. The message sent on selection keeps the raw value.
+fn edit_choice_label<'a>(field: &str, raw: &'a str) -> Cow<'a, str> {
+    match (field, raw) {
+        ("transparency", "ByLayer" | "ByBlock") => t!(raw),
+        _ => Cow::Borrowed(raw),
+    }
+}
+
+/// Keep the model's mixed-value marker out of both the display and the edit buffer.
+fn property_input<'a>(
+    placeholder: &str,
+    current: &str,
+    typed: Option<&str>,
+) -> text_input::TextInput<'a, Message> {
+    if current == VARIES_LABEL {
+        text_input(t!("Varies").as_ref(), typed.unwrap_or_default())
+    } else {
+        text_input(placeholder, typed.unwrap_or(current))
+    }
+}
+
+fn display_value(raw: &str) -> Cow<'_, str> {
+    match raw {
+        VARIES_LABEL => t!("Varies"),
+        _ => Cow::Borrowed(raw),
     }
 }
 
@@ -890,27 +924,21 @@ impl PropertiesPanel {
             if !open(section) {
                 continue;
             }
-            let mut idx = 0;
-            while idx < section.props.len() {
-                let group_len = if section.title == "View" {
-                    0
-                } else {
-                    coord_group_len(&section.props, idx)
-                };
-                if !shown(&section.props[idx]) {
-                    idx += group_len.max(1);
-                } else if group_len >= 2 {
-                    let base = coord_base(&section.props[idx].label);
+            for group in property_groups(section) {
+                let prop = &group[0];
+                if !shown(prop) {
+                    continue;
+                }
+                if group.len() > 1 {
+                    let base = coord_base(&prop.label);
                     let key = format!("{}:{}", section.title, base);
                     if self.expanded_groups.contains(&key) {
-                        for prop in &section.props[idx..idx + group_len] {
+                        for prop in group {
                             keys.extend(prop_field_keys(prop));
                         }
                     }
-                    idx += group_len;
                 } else {
-                    keys.extend(prop_field_keys(&section.props[idx]));
-                    idx += 1;
+                    keys.extend(prop_field_keys(prop));
                 }
             }
         }
@@ -995,10 +1023,14 @@ impl PropertiesPanel {
         let content: Element<'_, Message> = if self.sections.is_empty() {
             crate::ui::kit::empty_state(t!("Select an object to view properties"))
         } else {
-            let mut col = column![].spacing(0);
-            for section in &self.sections {
-                col = col.push(self.render_section(section));
-            }
+            let names = NameColumn::Palette(self.palette_name_width(width));
+            let col = with_name_column(names, || {
+                column(
+                    self.sections
+                        .iter()
+                        .map(|section| self.render_section(section)),
+                )
+            });
             crate::ui::kit::scroll_area(col.width(Length::Fill))
                 .map(|message| tag_picker(false, message))
         };
@@ -1015,6 +1047,48 @@ impl PropertiesPanel {
     }
 
     // ── Section renderer ──────────────────────────────────────────────────
+
+    /// Keep a common divider for all visible rows. Leave at least half the
+    /// space for editing values and let longer names wrap in a narrow dock.
+    fn palette_name_width(&self, width: f32) -> f32 {
+        use crate::ui::style::{kit_metrics as km, text_metrics};
+        let frame = km::GRID_INSET_L + km::GRID_INSET_R + km::INDENT + 3.0 * km::LINE;
+        let cells = (width - frame).max(0.0);
+        // The colour field needs a swatch and an arrow around its translated
+        // value. Keep the divider stable when a different colour is picked.
+        let by_layer = text_metrics::width(&t!("ByLayer"), ui_text::UI, false);
+        let values = (by_layer + quick::SWATCH_ROOM).clamp(cells * 0.5, cells * 0.6);
+        let limit = (cells - values).floor().min(km::NAME_COL_MOST_W);
+        let mut widest = km::NAME_COL_W;
+        for section in &self.sections {
+            if self.collapsed_sections.contains(&section.title) {
+                continue;
+            }
+            for group in property_groups(section) {
+                if widest >= limit {
+                    return limit;
+                }
+                let prop = &group[0];
+                let (name, extra) = match &prop.value {
+                    PropValue::ParamRow { .. }
+                    | PropValue::ParamAddRow
+                    | PropValue::ParamsVisibilityToggle(_)
+                    | PropValue::EntityLink { .. } => continue,
+                    PropValue::AttrText { tag, .. } => (tag.as_str(), 0.0),
+                    PropValue::PluginParam {
+                        name,
+                        editable: true,
+                        ..
+                    } => (name.as_str(), 0.0),
+                    _ if group.len() > 1 => (coord_base(&prop.label), km::CARET + km::TOOL_GAP),
+                    _ => (prop.label.as_str(), 0.0),
+                };
+                let text = text_metrics::width(name, ui_text::UI, false);
+                widest = widest.max(text + extra + 2.0 * km::CELL_PAD_X + 1.0);
+            }
+        }
+        widest.min(limit)
+    }
 
     fn render_section<'a>(&'a self, section: &'a PropSection) -> Element<'a, Message> {
         let collapsed = self.collapsed_sections.contains(&section.title);
@@ -1043,40 +1117,31 @@ impl PropertiesPanel {
         let mut rows = Vec::new();
         // Consecutive "<Base> X / <Base> Y [/ <Base> Z]" text rows collapse
         // into one clickable summary row; clicking expands the components.
-        let mut idx = 0;
-        while idx < section.props.len() {
-            let group_len = if section.title == "View" {
-                0
-            } else {
-                coord_group_len(&section.props, idx)
-            };
-            if !shown(&section.props[idx]) {
-                idx += group_len.max(1);
+        for group in property_groups(section) {
+            let prop = &group[0];
+            if !shown(prop) {
                 continue;
             }
-            if group_len >= 2 {
-                let base = coord_base(&section.props[idx].label);
+            if group.len() > 1 {
+                let base = coord_base(&prop.label);
                 let key = format!("{}:{}", section.title, base);
                 let expanded = self.expanded_groups.contains(&key);
                 self.building_row(&section.title, base);
-                let joined = section.props[idx..idx + group_len]
+                let joined = group
                     .iter()
                     .map(prop_text_value)
                     .collect::<Vec<_>>()
                     .join(", ");
                 rows.push(render_group_row(base, key, expanded, joined));
                 if expanded {
-                    for prop in &section.props[idx..idx + group_len] {
+                    for prop in group {
                         self.building_row(&section.title, &prop.label);
                         rows.push(self.render_prop_row(prop, coord_component(&prop.label)));
                     }
                 }
-                idx += group_len;
             } else {
-                let prop = &section.props[idx];
                 self.building_row(&section.title, &prop.label);
                 rows.push(self.render_prop_row(prop, &prop.label));
-                idx += 1;
             }
         }
 
@@ -1247,6 +1312,9 @@ impl PropertiesPanel {
             PropValue::ReadOnly(val) if prop.field == VIEW_TEMPLATE_EXCEPTIONS => {
                 render_template_exceptions_row(label, val)
             }
+            PropValue::ReadOnly(val) if prop.field == "plot_style" && val != VARIES_LABEL => {
+                render_ro_row(label, &choice_label(prop.field, val))
+            }
             PropValue::ReadOnly(val) => render_ro_row(label, val),
             PropValue::ReadOnlyWithTooltip { value, tooltip } => {
                 render_ro_with_tooltip_row(label, value, tooltip)
@@ -1302,7 +1370,7 @@ impl PropertiesPanel {
         };
         let combo = combo_box(
             &self.layer_combo,
-            VARIES_LABEL,
+            t!("Varies").as_ref(),
             selected.as_ref(),
             |v0| Message::Prop(PropMsg::LayerChanged(v0)),
         )
@@ -1512,7 +1580,7 @@ impl PropertiesPanel {
     fn render_lw_varies_row<'a>(&'a self, label: &'a str) -> Element<'a, Message> {
         let combo = combo_box(
             &self.lineweight_combo,
-            VARIES_LABEL,
+            t!("Varies").as_ref(),
             None,
             |item: LwItem| Message::Prop(PropMsg::LwChanged(item.0)),
         )
@@ -1540,7 +1608,7 @@ impl PropertiesPanel {
     ) -> Element<'a, Message> {
         let combo = combo_box(
             &self.lineweight_combo,
-            VARIES_LABEL,
+            t!("Varies").as_ref(),
             None,
             move |item: LwItem| Message::Prop(PropMsg::FieldLwChanged {
                 field,
@@ -1586,7 +1654,7 @@ impl PropertiesPanel {
         });
         let combo = combo_box(
             &self.linetype_combo,
-            VARIES_LABEL,
+            t!("Varies").as_ref(),
             selected.as_ref(),
             |item: LinetypeItem| Message::Prop(PropMsg::LinetypeChanged(item.name)),
         )
@@ -1635,7 +1703,7 @@ impl PropertiesPanel {
         let open = self.open_choice == Some((field, quick));
         let varies = current == VARIES_LABEL;
         let shown = if varies {
-            VARIES_LABEL.to_string()
+            t!("Varies").into_owned()
         } else {
             choice_label(field, current)
         };
@@ -1702,16 +1770,14 @@ impl PropertiesPanel {
         let link = self.property_links.get(field);
         let source = link.and_then(Option::as_ref);
         let typed = self.edit_buf.get(&key).map(String::as_str);
-        let display = typed
-            .or_else(|| source.filter(|_| active).map(String::as_str))
-            .unwrap_or(entity_val);
+        let display = typed.or_else(|| source.filter(|_| active).map(String::as_str));
         let placeholder = match field {
             "authoring_base_state_label" => crate::tr!("block-grip", "not-flipped"),
             "authoring_flipped_state_label" => crate::tr!("block-grip", "flipped"),
             "authoring_action_chain" => r#"["…", "…"]"#.to_owned(),
             _ => String::new(),
         };
-        let ti = text_input(&placeholder, display)
+        let ti = property_input(&placeholder, entity_val, display)
             .id(self.field_id(&FieldKey::Geom(field)))
             .on_input(move |v| Message::Prop(PropMsg::GeomInput { field, value: v }))
             .on_submit(Message::Prop(PropMsg::GeomCommit(field)))
@@ -1773,9 +1839,9 @@ impl PropertiesPanel {
         let key = FieldKey::Geom(field);
         let active = self.active_field.as_ref() == Some(&key);
         let typed = self.edit_buf.get(&key);
-        let display = typed.map(|s| s.as_str()).unwrap_or(entity_val);
+        let current = edit_choice_label(field, entity_val);
 
-        let input = text_input("", display)
+        let input = property_input("", &current, typed.map(String::as_str))
             .id(self.field_id(&FieldKey::Geom(field)))
             .on_input(move |v| Message::Prop(PropMsg::GeomInput { field, value: v }))
             .on_submit(Message::Prop(PropMsg::GeomCommit(field)))
@@ -1870,24 +1936,26 @@ impl PropertiesPanel {
             .map(|s| s.to_lowercase());
         let mut rows = Vec::new();
         let mut initial_selected: Option<usize> = None;
+        let mut labels = Vec::new();
         // Rows are built only while the list is open (see `BlockChoice`).
         for opt in options.iter().filter(|_| open) {
+            let shown = edit_choice_label(field, opt);
+            labels.push(shown.clone());
             if let Some(f) = &filter {
-                if !opt.to_lowercase().contains(f.as_str()) {
+                if !shown.to_lowercase().contains(f.as_str()) {
                     continue;
                 }
             }
-            let value = opt.clone();
             let msg = Message::Prop(PropMsg::GeomChoiceChanged {
                 field,
-                value: value.clone(),
+                value: opt.clone(),
             });
-            if typed.is_some_and(|t| t.eq_ignore_ascii_case(opt.as_str())) {
+            if typed.is_some_and(|t| t.eq_ignore_ascii_case(&shown) || t.eq_ignore_ascii_case(opt)) {
                 initial_selected = Some(rows.len());
             }
             rows.push(crate::ui::kit::dropdown_option(
-                opt.as_str(),
-                value,
+                shown.as_ref(),
+                shown.as_ref(),
                 msg,
                 false,
             ));
@@ -1904,7 +1972,7 @@ impl PropertiesPanel {
                 head.into(),
                 list,
                 if open {
-                    self.list_width(options.iter().map(|o| o.as_str()))
+                    self.list_width(labels.iter().map(|label| label.as_ref()))
                 } else {
                     0.0
                 },
@@ -1989,7 +2057,7 @@ impl PropertiesPanel {
         let field = PLUGIN_EDIT_FIELD;
         let open = self.open_choice == Some((field, quick))
             && self.open_plugin_choice.as_deref() == Some(key);
-        let shown = if mixed { VARIES_LABEL.to_string() } else { current.to_string() };
+        let shown = if mixed { t!("Varies").into_owned() } else { current.to_string() };
         let head = crate::ui::kit::dropdown_head(
             shown,
             mixed,
@@ -2042,15 +2110,11 @@ impl PropertiesPanel {
         entity_val: &'a str,
     ) -> Element<'a, Message> {
         let key = attr_edit_key(tag, nth);
-        let display = self
-            .edit_buf
-            .get(&key)
-            .map(|s| s.as_str())
-            .unwrap_or(entity_val);
+        let typed = self.edit_buf.get(&key).map(String::as_str);
 
         let active = self.active_field.as_ref() == Some(&key);
         let tag_for_input = tag.to_string();
-        let ti = text_input("", display)
+        let ti = property_input("", entity_val, typed)
             .id(self.field_id(&key))
             .on_input(move |v| Message::Prop(PropMsg::AttrInput {
                 tag: tag_for_input.clone(),
@@ -2090,7 +2154,7 @@ impl PropertiesPanel {
             .map(|s| s.as_str())
             .unwrap_or(name);
         let name_active = self.active_field.as_ref() == Some(&name_key);
-        let name_input = text_input("name", name_display)
+        let name_input = text_input(t!("name").as_ref(), name_display)
             .id(self.field_id(&name_key))
             .on_input(move |v| Message::Prop(PropMsg::ParamInput {
                 index,
@@ -2114,7 +2178,7 @@ impl PropertiesPanel {
             .map(|s| s.as_str())
             .unwrap_or(formula);
         let formula_active = self.active_field.as_ref() == Some(&formula_key);
-        let formula_input = text_input("formula", formula_display)
+        let formula_input = text_input(t!("formula").as_ref(), formula_display)
             .id(self.field_id(&formula_key))
             .on_input(move |v| Message::Prop(PropMsg::ParamInput {
                 index,
@@ -2211,7 +2275,7 @@ impl PropertiesPanel {
     ) -> Element<'a, Message> {
         let head = button(
             row![
-                text(crate::ui::text_util::elide(current, 16))
+                text(crate::ui::text_util::elide(&display_value(current), 16))
                     .size(ui_text::UI)
                     .line_height(crate::ui::style::text::line())
                     .width(Length::Fill),
@@ -2359,6 +2423,26 @@ fn render_bool_row<'a>(label: &'a str, field: &'static str, value: bool) -> Elem
 
 // ── Collapsible coordinate groups (Position / Start / Scale …) ────────────
 
+/// Measure and render the same labels, including coordinate summaries.
+/// The View section always lists its coordinates separately.
+fn property_groups(
+    section: &PropSection,
+) -> impl Iterator<Item = &[crate::scene::model::object::Property]> {
+    let separate = section.title == t!("View").as_ref();
+    let mut props = section.props.as_slice();
+    std::iter::from_fn(move || {
+        props.first()?;
+        let count = if separate {
+            1
+        } else {
+            coord_group_len(props, 0).max(1)
+        };
+        let (group, rest) = props.split_at(count);
+        props = rest;
+        Some(group)
+    })
+}
+
 /// The X/Y/Z suffix rank of a coordinate row label, with its base ("Position
 /// X" → ("Position", 0)). `None` for non-coordinate labels.
 fn coord_suffix(label: &str) -> Option<(&str, usize)> {
@@ -2440,7 +2524,7 @@ fn prop_text_value(prop: &crate::scene::model::object::Property) -> String {
         | PropValue::EditText(s)
         | PropValue::EditNumber(s, _)
         | PropValue::ReadOnly(s)
-        | PropValue::ReadOnlyWithTooltip { value: s, .. } => s.clone(),
+        | PropValue::ReadOnlyWithTooltip { value: s, .. } => display_value(s).into_owned(),
         _ => String::new(),
     }
 }
@@ -2462,7 +2546,7 @@ fn render_group_row(
             } else {
                 crate::ui::icons::themed_arrow_right(crate::ui::style::kit_metrics::CARET)
             },
-            crate::ui::kit::name_text(crate::ui::text_util::elide(base, name_chars())),
+            crate::ui::kit::name_text(base),
         ]
         .spacing(crate::ui::style::kit_metrics::TOOL_GAP)
         .align_y(iced::Center),
@@ -2471,18 +2555,17 @@ fn render_group_row(
     .style(crate::ui::kit::cell_button_style)
     .padding(0)
     .width(Length::Fill);
-    let name = full_label_tooltip(name, base, name_chars());
     // The field copies the value, so the locally-built `joined` is fine here.
     let value = crate::ui::kit::read_only_field(&joined);
     crate::ui::kit::row_view(
-        name,
+        name.into(),
         value,
         crate::ui::kit::row_selected(),
         crate::ui::kit::row_select(),
     )
 }
 fn render_annotative_scale_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
-    let field = crate::ui::kit::read_only_field(value);
+    let field = crate::ui::kit::read_only_field(&display_value(value));
 
     let manage = button(
         text("...")
@@ -2503,7 +2586,7 @@ fn render_annotative_scale_row<'a>(label: &'a str, value: &'a str) -> Element<'a
 /// How many settings of the viewports differ from their view template, with a
 /// button that takes them back to it.
 fn render_template_exceptions_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
-    let field = crate::ui::kit::read_only_field(value);
+    let field = crate::ui::kit::read_only_field(&display_value(value));
     if value == "0" {
         return prop_row_widget(label, field);
     }
@@ -2523,7 +2606,7 @@ fn render_template_exceptions_row<'a>(label: &'a str, value: &'a str) -> Element
     prop_row_widget(label, controls.into())
 }
 fn render_hyperlink_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
-    let field = crate::ui::kit::read_only_field(value);
+    let field = crate::ui::kit::read_only_field(&display_value(value));
     let manage = button(
         text("...")
             .size(ui_text::UI)
@@ -2538,11 +2621,11 @@ fn render_hyperlink_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Messa
         .width(Length::Fill);
     prop_row_widget(label, controls.into())
 }
-fn render_ro_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
+fn render_ro_row<'a>(label: &'a str, value: &str) -> Element<'a, Message> {
     // A read-only value is shown as a non-editable but selectable field: no
     // on_input means the caret never appears, but the text can be selected
     // (carrying the full, un-truncated value) and copied with Ctrl+C.
-    let field = crate::ui::kit::read_only_field(value);
+    let field = crate::ui::kit::read_only_field(&display_value(value));
     prop_row_widget(label, field)
 }
 
@@ -2551,7 +2634,7 @@ fn render_ro_with_tooltip_row<'a>(
     value: &'a str,
     tooltip_text: &'a str,
 ) -> Element<'a, Message> {
-    let field = crate::ui::kit::read_only_field(value);
+    let field = crate::ui::kit::read_only_field(&display_value(value));
     let wrapped = crate::ui::kit::tooltip(field, tooltip_text, crate::ui::kit::TipPosition::Top);
     prop_row_widget(label, wrapped)
 }
@@ -2693,19 +2776,6 @@ fn render_params_visibility_toggle_row<'a>(value: bool) -> Element<'a, Message> 
     .into()
 }
 
-/// Wrap a row's name column so hovering it shows the whole name when the
-/// column only fits the first `max` characters of `label`.
-fn full_label_tooltip<'a>(
-    label_col: impl Into<Element<'a, Message>>,
-    label: &'a str,
-    max: usize,
-) -> Element<'a, Message> {
-    if label.chars().count() <= max {
-        return label_col.into();
-    }
-    crate::ui::kit::tooltip(label_col, label, crate::ui::kit::TipPosition::Top)
-}
-
 /// Build a label | widget property row.
 /// Padding of a combo's right end: room for its arrow where that shows.
 fn caret_room() -> f32 {
@@ -2738,26 +2808,12 @@ fn prop_row_with_active<'a>(
     widget: Element<'a, Message>,
     active: bool,
 ) -> Element<'a, Message> {
-    let name = crate::ui::kit::name_text(crate::ui::text_util::elide(label, name_chars()));
-    let name = full_label_tooltip(name, label, name_chars());
     crate::ui::kit::row_view(
-        name,
+        crate::ui::kit::name_text(label),
         widget,
         active || crate::ui::kit::row_selected(),
         crate::ui::kit::row_select(),
     )
-}
-
-/// Characters of a name that fit the fixed name column.
-const NAME_CHARS: usize = 20;
-
-/// Characters of a name that fit the column of the rows being built.
-fn name_chars() -> usize {
-    if crate::ui::kit::name_column_fits() {
-        usize::MAX
-    } else {
-        NAME_CHARS
-    }
 }
 
 // ── Color display helper ──────────────────────────────────────────────────
@@ -3554,6 +3610,50 @@ mod tests {
                 }],
             },
         ]
+    }
+
+    #[test]
+    fn translated_names_fit_the_palette_and_wrap_above_the_next_property() {
+        use crate::scene::model::object::{PropSection, PropValue, Property};
+        use crate::ui::style::{kit_metrics as km, text};
+
+        let _guard = crate::ui::headless_ui_lock();
+        let labels = [
+            "Tabela stylów wydruku",
+            "Ikona UCS w początku układu",
+            "Dopasuj orientację do układu",
+            "Opis",
+        ];
+        let mut panel = super::PropertiesPanel::default();
+        panel.sections = vec![PropSection {
+            title: "Blok".into(),
+            props: labels
+                .iter()
+                .map(|name| Property {
+                    label: (*name).into(),
+                    field: "name",
+                    value: PropValue::ReadOnly("Model".into()),
+                })
+                .collect(),
+        }];
+
+        for width in [420.0, 250.0, crate::ui::dock::DOCK_MIN_W] {
+            let mut ui = iced_test::simulator(panel.view(width, Default::default()));
+            let mut bottom = 0.0;
+            for name in labels {
+                let bounds = ui.find(name).expect("full name").visible_bounds().unwrap();
+                assert!(bounds.y >= bottom, "{name} overlaps the previous row");
+                assert!(bounds.x + bounds.width < width, "{name} outside the panel");
+                if width == 420.0 || name == "Opis" {
+                    assert_eq!(bounds.height, text::UI_LINE, "{name}");
+                } else {
+                    assert!(bounds.height >= 2.0 * text::UI_LINE, "{name}");
+                }
+                bottom = bounds.y + bounds.height;
+            }
+            assert_eq!(crate::ui::kit::name_column(), km::NAME_COL_W);
+            assert_eq!(crate::ui::kit::row_indent(), km::INDENT);
+        }
     }
 
     #[test]

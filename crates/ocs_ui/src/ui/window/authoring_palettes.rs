@@ -32,12 +32,12 @@ impl Tab {
         Self::Constraints,
     ];
 
-    fn label(self) -> &'static str {
+    fn label(self) -> std::borrow::Cow<'static, str> {
         match self {
-            Self::Parameters => "Parameters",
-            Self::Actions => "Actions",
-            Self::ParameterSets => "Parameter Sets",
-            Self::Constraints => "Constraints",
+            Self::Parameters => crate::t!("Parameters"),
+            Self::Actions => crate::t!("Actions"),
+            Self::ParameterSets => crate::t!("Parameter Sets"),
+            Self::Constraints => crate::t!("Constraints"),
         }
     }
 
@@ -439,7 +439,7 @@ pub fn view(
 ) -> Element<'static, Message> {
     let tabs = column(Tab::ALL.into_iter().map(|category| {
         container(kit::side_tab(
-            &crate::t!(category.label()),
+            &category.label(),
             category == selected_tab,
             Message::BlockWindows(BlockWindowsMsg::AuthoringPaletteTabSelected(category)),
         ))

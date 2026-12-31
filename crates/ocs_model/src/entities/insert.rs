@@ -9,6 +9,7 @@ use crate::entities::common::{
 };
 use crate::entities::traits::Grippable;
 use crate::entities::transform::EntityTransform;
+use crate::t;
 
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use document::objects::BlockBasePointParameter;
@@ -263,6 +264,11 @@ pub fn visible_attribute_grips(
     out
 }
 
+/// The group follows the effective block name, which belongs to the drawing.
+pub fn attribute_section_title(block: &str) -> String {
+    format!("{}{block}", t!("Block:"))
+}
+
 pub fn properties(ins: &Insert) -> Vec<PropSection> {
     let annotative = ins
         .common
@@ -285,28 +291,28 @@ pub fn properties(ins: &Insert) -> Vec<PropSection> {
         .collect();
     let mut sections = vec![
         PropSection {
-            title: "Geometry".into(),
+            title: t!("Geometry").into_owned(),
             props: vec![
-                edit("Position X", "ins_x", ins.insert_point.x),
-                edit("Position Y", "ins_y", ins.insert_point.y),
-                edit("Position Z", "ins_z", ins.insert_point.z),
-                edit_factor("Scale X", "x_scale", ins.x_scale()),
-                edit_factor("Scale Y", "y_scale", ins.y_scale()),
-                edit_factor("Scale Z", "z_scale", ins.z_scale()),
+                edit(t!("Position X").as_ref(), "ins_x", ins.insert_point.x),
+                edit(t!("Position Y").as_ref(), "ins_y", ins.insert_point.y),
+                edit(t!("Position Z").as_ref(), "ins_z", ins.insert_point.z),
+                edit_factor(t!("Scale X").as_ref(), "x_scale", ins.x_scale()),
+                edit_factor(t!("Scale Y").as_ref(), "y_scale", ins.y_scale()),
+                edit_factor(t!("Scale Z").as_ref(), "z_scale", ins.z_scale()),
             ],
         },
         PropSection {
-            title: "Misc".into(),
+            title: t!("Misc").into_owned(),
             props: vec![
-                ro("Name", "block", ins.block_name.clone()),
-                edit_angle("Rotation", "rotation", ins.rotation.to_degrees()),
+                ro(t!("Name").as_ref(), "block", ins.block_name.clone()),
+                edit_angle(t!("Rotation").as_ref(), "rotation", ins.rotation.to_degrees()),
                 ro(
-                    "Annotative",
+                    t!("Annotative").as_ref(),
                     "annotative",
-                    if annotative { "Yes" } else { "No" },
+                    if annotative { t!("Yes") } else { t!("No") }.into_owned(),
                 ),
-                ro("Block Unit", "block_unit", String::new()),
-                ro("Unit factor", "unit_factor", String::new()),
+                ro(t!("Block Unit").as_ref(), "block_unit", String::new()),
+                ro(t!("Unit factor").as_ref(), "unit_factor", String::new()),
             ],
         },
     ];
@@ -315,7 +321,7 @@ pub fn properties(ins: &Insert) -> Vec<PropSection> {
     // attribute group.
     if !attrs.is_empty() {
         sections.push(PropSection {
-            title: format!("Block:{}", ins.block_name),
+            title: attribute_section_title(&ins.block_name),
             props: attrs,
         });
     }

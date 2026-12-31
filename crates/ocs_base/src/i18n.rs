@@ -851,6 +851,198 @@ mod tests {
         }
     }
 
+    // Tool names are also command tokens. Only the displayed text is localized (#6234).
+    #[test]
+    fn block_editor_ribbon_and_authoring_palettes_are_localized() {
+        let english = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+        load_language(&english, Language::EnUs).unwrap();
+        let palette = "authoring-palettes";
+        let attributes = english
+            .with_fluent_message_and_bundle(palette, |message, _| {
+                message
+                    .attributes()
+                    .map(|attribute| attribute.id().to_owned())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+
+        for language in [Language::ZhTw, Language::ZhCn, Language::PlPl] {
+            let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+            load_language(&loader, language).unwrap();
+            let check = |title: &str| {
+                let (message, attribute) = catalog_ids(title).expect(title);
+                let label = loader.get_attr(message, attribute);
+                assert!(!label.trim().is_empty(), "{title} in {language:?}");
+                assert_ne!(label, title, "{title} in {language:?}");
+                // A composed set name can contain a single untranslated parameter.
+                assert!(
+                    !label.contains("Polar") && !label.contains("Visibility"),
+                    "{title} in {language:?}: {label}"
+                );
+                label
+            };
+            assert_ne!(check("Vertical"), check("Perpendicular"), "{language:?}");
+            for title in [
+                "Block Editor",
+                "Construction Geometry",
+                "Action Parameters",
+                "Authoring Palettes",
+                "Parameters",
+                "Constraints",
+                "Geometric Constraints",
+                "Constraint Parameters",
+                "Polar",
+                "Visibility",
+                "Move",
+                "Polar Array",
+            ] {
+                check(title);
+            }
+            for attribute in &attributes {
+                check(&english.get_attr(palette, attribute));
+            }
+        }
+    }
+
+    #[test]
+    fn traditional_chinese_block_editor_uses_the_same_terms_across_controls() {
+        let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+        load_language(&loader, Language::ZhTw).unwrap();
+        let label = |source: &str| {
+            let (group, key) = catalog_ids(source).expect(source);
+            loader.get_attr(group, key)
+        };
+        let visibility = loader.get_attr("bparameter-type", "visibility");
+        assert_eq!(visibility, "可見性");
+        assert_eq!(label("Visibility"), visibility);
+        assert_eq!(label("Visibility States"), label("Visibility state"));
+        assert_eq!(label("Visibility Mode"), format!("{visibility}模式"));
+        for (term, key) in [
+            ("可見性", "visibility-set"),
+            ("可見性", "visibility-tip"),
+            ("可見性", "this-block-already-has-a-visibility-parameter"),
+            ("查閱", "lookup-set"),
+            ("查閱", "lookup-tip"),
+            ("查閱", "lookup-action-tip"),
+            ("查閱", "lookup-action-bar"),
+        ] {
+            let text = loader.get_attr("authoring-palettes", key);
+            assert!(text.contains(term), "{key}: {text}");
+        }
+        assert_eq!(label("Lookup"), "查閱");
+        assert_eq!(label("Lookup Table"), "查閱表");
+        assert_eq!(label("Lookup table"), label("Lookup Table"));
+        for source in [
+            "Constraints",
+            "Geometric Constraints",
+            "Constraint Parameters",
+            "Delete Constraints",
+        ] {
+            assert!(label(source).contains("拘束"), "{source}");
+        }
+    }
+
+    #[test]
+    fn block_editor_property_labels_and_choices_are_localized() {
+        for language in [Language::PlPl, Language::ZhCn, Language::ZhTw] {
+            let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+            load_language(&loader, language).unwrap();
+            // These captions also arrive through dynamic lookups from the model.
+            for source in [
+                "Add parameter",
+                "name",
+                "formula",
+                "Varies",
+                "Block Reference",
+                "Block Unit",
+                "Unit factor",
+                "Enable Annotative to match orientation to layout.",
+                "ByLayer",
+                "ByBlock",
+                "ByColor",
+                "Plot style is locked to color in Color-Dependent (CTB) mode",
+                "Global",
+                "US Survey Inches",
+                "US Survey Yards",
+                "US Survey Miles",
+                "Constraint status",
+                "Unconstrained",
+                "Partially constrained",
+                "Fully constrained",
+                "Over-constrained",
+                "Construction geometry",
+                "Dashed",
+                "Distance name",
+                "Distance description",
+                "Angle name",
+                "Angle description",
+                "X name",
+                "X description",
+                "Y name",
+                "Y description",
+                "Label position",
+                "Reference point",
+                "End point",
+                "Base location",
+                "Startpoint",
+            ] {
+                let (message, attribute) = catalog_ids(source).expect(source);
+                let label = loader.get_attr(message, attribute);
+                assert!(!label.trim().is_empty(), "{source} in {language:?}");
+                assert_ne!(label, source, "{source} in {language:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn block_editor_context_menu_labels_are_localized() {
+        for language in [Language::PlPl, Language::ZhCn, Language::ZhTw] {
+            let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+            load_language(&loader, language).unwrap();
+            for source in [
+                "Edit Block",
+                "Create Block",
+                "Insert Block",
+                "Parameter",
+                "Line",
+                "Edit block geometry",
+                "Draw Order",
+                "Pan",
+                "Recent Input",
+                "Base angle",
+                "Frame",
+                "RotateOnly",
+                "Reposition",
+                "sTretch",
+                "CPolygon",
+                "WPolygon",
+                "Update Legend",
+                "Align Point Cloud",
+                "Adjust Point Clouds",
+                "Compare Cloud with Surface",
+                "Weed Point Cloud",
+            ] {
+                let (message, attribute) = catalog_ids(source).expect(source);
+                let label = loader.get_attr(message, attribute);
+                assert!(!label.trim().is_empty(), "{source} in {language:?}");
+                assert_ne!(label, source, "{source} in {language:?}");
+            }
+            for (group, key, source) in [
+                ("context-menu", "count", "Count"),
+                ("context-menu", "scale", "Scale"),
+                ("context-menu", "enter", "Enter"),
+                ("bparameter-type", "base", "Base"),
+                ("bparameter-type", "visibility", "Visibility"),
+            ] {
+                let label = loader.get_attr(group, key);
+                assert!(
+                    !label.is_empty() && label != source,
+                    "{key} in {language:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn flip_frame_error_uses_each_locale_catalog() {
         let source = "The block parameter frame is unavailable.";

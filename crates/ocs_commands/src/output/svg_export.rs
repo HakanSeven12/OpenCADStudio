@@ -19,10 +19,10 @@ use std::path::Path;
 
 use crate::output::pdf_export::{index_to_paper, linetype_dot_mm, object_to_paper};
 use crate::output::plot_stamp::PlotStamp;
-use crate::output::plot::{self, PlotImage, PlotOptions, PlotPage, PlotWire};
+use crate::output::plot::{self, GradientRun, PlotImage, PlotOptions, PlotPage, PlotWire};
 use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::scene::WireModel;
-use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
+use crate::scene::model::hatch_model::{GradientContours, HatchModel, HatchPattern};
 
 /// Screen pixels (96 dpi) to millimetres.
 const PX_TO_MM: f64 = 25.4 / 96.0;
@@ -341,6 +341,7 @@ fn emit_page_content(
     let mut plot_styles = ObjectPlotStyles::new(plot_style);
     let mut vp_clips: rustc_hash::FxHashMap<(usize, usize), String> =
         rustc_hash::FxHashMap::default();
+    let mut gradients = 0;
     for (wires, hatches, wipeouts, images) in [
         (first_wires, first_hatches, first_wipeouts, first_images),
         (second_wires, second_hatches, second_wipeouts, second_images),
@@ -417,7 +418,7 @@ fn emit_page_content(
                     emit_wire_fills(&mut rendered, &wire.wire, ox, oy, plot_style, options, map);
                 }
                 DrawItem::Hatch(hatch) => {
-                    emit_hatch(&mut rendered, hatch, ox, oy, plot_style, options, map)
+                    emit_hatch(&mut rendered, &mut gradients, hatch, ox, oy, plot_style, options, map)
                 }
                 DrawItem::Text(wire) => {
                     let outlined = glyphs.is_some_and(|glyphs| {
@@ -830,9 +831,11 @@ fn emit_wire_fills(
 
 // ── Hatches / wipeouts ─────────────────────────────────────────────────────
 
+/// `gradients` counts the gradients of the page, each of which has a name.
 #[allow(clippy::too_many_arguments)]
 fn emit_hatch(
     out: &mut String,
+    gradients: &mut usize,
     hatch: &HatchModel,
     ox: f64,
     oy: f64,
@@ -851,9 +854,12 @@ fn emit_hatch(
     let mut screening = 1.0;
     let mut lw_override_mm: Option<f64> = None;
     let mut color_overridden = false;
+    // A gradient's colours are true colours: a colour-dependent table does not
+    // map them, and its white plots white, as in the PDF.
+    let is_gradient = matches!(hatch.pattern, HatchPattern::Gradient { .. });
     if !is_wipeout {
         if let Some(table) = plot_style {
-            if hatch.aci > 0 || table.is_stb {
+            if table.is_stb || (hatch.aci > 0 && !is_gradient) {
                 if let Some([cr, cg, cb]) = table.resolve_style_color(hatch.aci) {
                     [r, g, b] = [cr, cg, cb];
                     color_overridden = true;
@@ -868,6 +874,7 @@ fn emit_hatch(
     } else if !color_overridden
         && hatch.aci != 0
         && !(hatch.aci == 7 && matches!(hatch.pattern, HatchPattern::Solid))
+        && !is_gradient
     {
         [r, g, b] = index_to_paper(hatch.aci, [r, g, b]);
     }
@@ -927,8 +934,12 @@ fn emit_hatch(
         return;
     }
 
-    if let HatchPattern::Gradient { color2, .. } = &hatch.pattern {
-        let second = screened_color(index_to_paper(0, [color2[0], color2[1], color2[2]]), screening);
+    // A plot style colour paints the whole fill.
+    let mut gradient = None;
+    if let (HatchPattern::Gradient { color2, .. }, false) = (&hatch.pattern, color_overridden) {
+        let second = screened_color([color2[0], color2[1], color2[2]], screening);
+        gradient = GradientRun::of(hatch, [[r, g, b], second]);
+        // Without a frame to run across, the middle colour.
         [r, g, b] = [
             (r + second[0]) * 0.5,
             (g + second[1]) * 0.5,
@@ -978,12 +989,103 @@ fn emit_hatch(
     if !any {
         return;
     }
+    let opacity = svg_opacity(a, options.transparency);
+    let mut fill = hex_color([r, g, b]);
+    if let Some(run) = gradient {
+        let id = format!("gradient-{gradients}");
+        *gradients += 1;
+        let place = |[u, w]: [f64; 2]| {
+            let [x, y] = run.frame.local(u, w);
+            map.apply(x + wox + ox, y + woy + oy)
+        };
+        if !gradient_element(out, &id, &run, map.scale, place) {
+            // A shape SVG has no gradient for: its steps, cut to the outline.
+            out.push_str(&format!(
+                "<clipPath id=\"{id}\"><path d=\"{}\" clip-rule=\"evenodd\"/></clipPath>\n\
+                 <g clip-path=\"url(#{id})\" stroke=\"none\"{opacity}>\n",
+                d.trim_end(),
+            ));
+            for (outline, color) in run.steps(map.scale) {
+                let points: Vec<String> = outline
+                    .into_iter()
+                    .map(|point| {
+                        let (x, y) = place(point);
+                        format!("{},{}", fmt(x), fmt(y))
+                    })
+                    .collect();
+                out.push_str(&format!(
+                    "<polygon points=\"{}\" fill=\"{}\"/>\n",
+                    points.join(" "),
+                    hex_color(color),
+                ));
+            }
+            out.push_str("</g>\n");
+            return;
+        }
+        fill = format!("url(#{id})");
+    }
     out.push_str(&format!(
-        "<path d=\"{}\" fill=\"{}\" fill-rule=\"evenodd\" stroke=\"none\"{}/>\n",
+        "<path d=\"{}\" fill=\"{fill}\" fill-rule=\"evenodd\" stroke=\"none\"{opacity}/>\n",
         d.trim_end(),
-        hex_color([r, g, b]),
-        svg_opacity(a, options.transparency),
     ));
+}
+
+/// The gradient element `id` for `run`, whose frame `place` puts on the page
+/// at `scale`. False, and nothing written, for contours that are neither
+/// straight lines nor circles.
+fn gradient_element(
+    out: &mut String,
+    id: &str,
+    run: &GradientRun,
+    scale: f64,
+    place: impl Fn([f64; 2]) -> (f64, f64),
+) -> bool {
+    // Stops to follow the sine the colours rise by, within one part in 200.
+    const STOPS: usize = 8;
+    let shares = (0..=STOPS).map(|stop| stop as f64 / STOPS as f64);
+    // Each stop is where it stands on the element's way, and its share.
+    let (name, stops): (_, Vec<(f64, f64)>) = match run.contours {
+        GradientContours::Lines { start, peak, end } => {
+            let ((x1, y1), (x2, y2)) = (place([start, 0.0]), place([end, 0.0]));
+            let ends =
+                format!("x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"", fmt(x1), fmt(y1), fmt(x2), fmt(y2));
+            out.push_str(&format!(
+                "<linearGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" {ends}>"
+            ));
+            let stops = if end > peak {
+                let top = (peak - start) / (end - start);
+                let down = shares.clone().rev().skip(1);
+                shares
+                    .map(|share| (top * share, share))
+                    .chain(down.map(|share| (1.0 - (1.0 - top) * share, share)))
+                    .collect()
+            } else {
+                vec![(0.0, 0.0), (1.0, 1.0)]
+            };
+            ("linearGradient", stops)
+        }
+        GradientContours::Circles { center, radius } => {
+            let (x, y) = place(center);
+            out.push_str(&format!(
+                "<radialGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" \
+                 cx=\"{}\" cy=\"{}\" r=\"{}\">",
+                fmt(x),
+                fmt(y),
+                fmt(radius * scale)
+            ));
+            ("radialGradient", shares.rev().map(|share| (1.0 - share, share)).collect())
+        }
+        GradientContours::Parabolas { .. } => return false,
+    };
+    for (offset, share) in stops {
+        out.push_str(&format!(
+            "<stop offset=\"{}\" stop-color=\"{}\"/>",
+            fmt(offset),
+            hex_color(run.color(share))
+        ));
+    }
+    out.push_str(&format!("</{name}>\n"));
+    true
 }
 
 // ── Optional text as vector outlines ───────────────────────────────────────
@@ -1616,6 +1718,7 @@ pub(crate) fn xml_escape(s: &str) -> String {
 mod tests {
     use super::*;
     use crate::output::plot::PlotContent;
+    use crate::scene::model::hatch_model::GradientKind;
 
     fn page_with(content: crate::output::plot::PlotContent, w: f64, h: f64) -> PlotPage {
         PlotPage {
@@ -1934,6 +2037,109 @@ mod tests {
             "placement metadata must beat the raw entity fallback: {svg}"
         );
         assert!(!svg.contains("data-layer=\"Parcels\""), "{svg}");
+    }
+
+    /// A page of 60 × 50 mm with a gradient from red to white over a square at
+    /// 30°, for colour 1.
+    fn gradient_page(kind: GradientKind, invert: bool) -> PlotPage {
+        let hatch = HatchModel {
+            entity: None,
+            effective_layer: None,
+            pattern_origin: None,
+            render_instance: None,
+            world_origin: [10.0, 10.0],
+            boundary: vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]].into(),
+            boundary_wcs: None,
+            fill_plane: None,
+            fill_plane_boundary: None,
+            boundary_exterior: None,
+            boundary_sources: None,
+            boundary_paths: None,
+            style: document::entities::HatchStyleType::Normal,
+            pattern: HatchPattern::Gradient {
+                angle_deg: 30.0,
+                color2: [1.0; 4],
+                kind,
+                invert,
+                shift: 0.4,
+                frame: None,
+            },
+            name: "GRADIENT".into(),
+            color: [1.0, 0.0, 0.0, 1.0],
+            aci: 1,
+            line_weight_px: 1.0,
+            angle_offset: 0.0,
+            scale: 1.0,
+            draw_depth: 0.3,
+        };
+        page_with(PlotContent { hatches: vec![hatch], ..Default::default() }, 60.0, 50.0)
+    }
+
+    /// Every gradient shape is drawn between its own two colours, as on the
+    /// screen: its white stays white and a colour-dependent table leaves it
+    /// alone. The page is turned and scaled, which the shades follow.
+    #[test]
+    fn a_gradient_is_drawn_in_its_shades() {
+        const PIXELS_PER_MM: f64 = 10.0;
+        let mut table = PlotStyleTable::identity("Grey.ctb");
+        table.aci_entries[1].color = Some([90; 3]);
+        for (kind, invert) in GradientKind::CHOICES {
+            let mut page = gradient_page(kind, invert);
+            page.rotation_deg = 90;
+            page.scale = 1.5;
+            let svg = build_svg(&page, Some(&table)).expect("builds");
+            let native = svg.matches("Gradient id=").count();
+            assert_eq!(native, usize::from(kind != GradientKind::Curved), "{svg}");
+
+            let tree = resvg::usvg::Tree::from_str(&svg, &Default::default()).expect("reads");
+            let mut picture = resvg::tiny_skia::Pixmap::new(600, 500).unwrap();
+            let fit = 600.0 / tree.size().width();
+            let to_pixels = resvg::tiny_skia::Transform::from_scale(fit, fit);
+            resvg::render(&tree, to_pixels, &mut picture.as_mut());
+
+            let map = PageMap { paper_w: 60.0, paper_h: 50.0, scale: 1.5, rotation_deg: 90 };
+            let frame = page.content.hatches[0].gradient_box(30.0).unwrap();
+            for (x, y) in (0..81).map(|k| (1.0 + 2.25 * (k % 9) as f64, 1.0 + 2.25 * (k / 9) as f64)) {
+                let [u, w] = frame.along([x, y]);
+                let light = (frame.mix(kind, invert, 0.4, u, w) * 255.0) as i32;
+                let (px, py) = map.apply(x + 10.0, y + 10.0);
+                let at = |mm: f64| (mm * PIXELS_PER_MM) as u32;
+                let shown = picture.pixel(at(px), at(py)).unwrap();
+                let (r, g, b) = (shown.red(), shown.green(), shown.blue());
+                assert!(
+                    r == 255 && g == b && (g as i32 - light).abs() <= 5,
+                    "{kind:?} {invert} at ({x}, {y}): {:?}, not {light}",
+                    [r, g, b]
+                );
+            }
+        }
+    }
+
+    /// Two gradients of a page have their own names, a see-through one carries
+    /// the transparency once, and a named plot style with a colour paints the
+    /// whole fill in it.
+    #[test]
+    fn gradients_keep_their_names_transparency_and_plot_style() {
+        for (kind, uses) in [(GradientKind::Linear, "fill"), (GradientKind::Curved, "clip-path")] {
+            let mut page = gradient_page(kind, false);
+            page.content.hatches[0].color[3] = 0.4;
+            page.content.hatches.push(page.content.hatches[0].clone());
+            page.options.transparency = true;
+            let svg = build_svg(&page, None).expect("builds");
+            for name in ["gradient-0", "gradient-1"] {
+                assert_eq!(svg.matches(&format!("id=\"{name}\"")).count(), 1, "{svg}");
+                assert_eq!(svg.matches(&format!("{uses}=\"url(#{name})\"")).count(), 1, "{svg}");
+            }
+            assert_eq!(svg.matches("opacity=\"0.4\"").count(), 2, "{svg}");
+
+            let mut table = PlotStyleTable::identity("Grey.stb");
+            table.is_stb = true;
+            let mut normal = table.aci_entries[1].clone();
+            normal.color = Some([90; 3]);
+            table.named_entries.insert("Normal".to_string(), normal);
+            let svg = build_svg(&page, Some(&table)).expect("builds");
+            assert!(svg.contains("fill=\"#5a5a5a\"") && !svg.contains("gradient-"), "{svg}");
+        }
     }
 
     #[test]

@@ -2394,6 +2394,20 @@ fn write_grading_records(document: &mut Document) {
         }
         Ok(())
     });
+    // One the writer refused stays a block that keeps no handles of the
+    // record it was taken back from once none of them is in the drawing: a
+    // handle to nothing is a fault in the drawing.
+    let left: Vec<(Handle, Link)> = document
+        .entities()
+        .filter(|e| matches!(e, EntityType::Insert(_)))
+        .filter_map(|e| link_of(e).filter(|l| l.kept.is_some()).map(|l| (e.common().handle, l)))
+        .collect();
+    for (insert, link) in left {
+        let gone = link.kept.as_ref().is_some_and(|k| [k.copy, k.grading].iter().chain(&k.lines).all(|h| document.get_entity(*h).is_none()));
+        if gone {
+            crate::entities::dispatch::set_entity_xdata(document, insert, GRADING_APP, Some(xdata_of(&Link { kept: None, ..link })));
+        }
+    }
 }
 
 /// The infills' part of [`write_real_gradings`]: each infill of a group

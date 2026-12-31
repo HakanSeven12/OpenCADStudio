@@ -543,7 +543,7 @@ impl LocalDimension<'_> {
                 leader_anchor: stored_text_point(dim)
                     .filter(|point| {
                         style.is_some_and(|s| s.dimtmove == 1)
-                            || radius_hook_point(dim, style, *point, dim_txt)
+                            || radial_hook_point(dim, style, *point, dim_txt)
                     })
                     .map(vec3_local),
             },

@@ -39,8 +39,8 @@ pub struct PatFamily {
     pub dashes: Vec<f32>,
 }
 
-/// The standard gradient fill shapes. Spherical / Hemispherical run from the
-/// boundary centre outward; the others run along `angle_deg`.
+/// The standard gradient fill shapes; [`GradientBox::contours`] says how each
+/// runs over its fill.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GradientKind {
     Linear,
@@ -65,11 +65,6 @@ impl GradientKind {
         (GradientKind::Hemispherical, true),
         (GradientKind::Curved, true),
     ];
-
-    /// Radial fills shade from the boundary centre outward.
-    pub fn radial(self) -> bool {
-        matches!(self, GradientKind::Spherical | GradientKind::Hemispherical)
-    }
 
     pub fn choice_label(self, inverted: bool) -> &'static str {
         match (self, inverted) {
@@ -144,17 +139,6 @@ impl GradientKind {
             1.0 - second
         } else {
             second
-        }
-    }
-
-    /// Shape selector for the GPU shader (`grad_kind` low bits).
-    pub fn shader_kind(self) -> u32 {
-        match self {
-            GradientKind::Linear => 0,
-            GradientKind::Cylinder => 1,
-            GradientKind::Spherical => 2,
-            GradientKind::Hemispherical => 3,
-            GradientKind::Curved => 4,
         }
     }
 }
@@ -533,6 +517,40 @@ pub struct GradientBox {
 }
 
 impl GradientBox {
+    /// The frame of a gradient at `angle_deg` over `outline`, whose paths
+    /// non-finite points separate; `None` when it has no area along or across
+    /// the angle.
+    pub fn over(outline: impl IntoIterator<Item = [f64; 2]>, angle_deg: f32) -> Option<Self> {
+        let (sin, cos) = (angle_deg as f64).to_radians().sin_cos();
+        let mut u = [f64::INFINITY, f64::NEG_INFINITY];
+        let mut w = u;
+        let mut x = u;
+        let mut y = u;
+        for [px, py] in outline {
+            if !(px.is_finite() && py.is_finite()) {
+                continue;
+            }
+            let (pu, pw) = (px * cos + py * sin, -px * sin + py * cos);
+            for (range, value) in [(&mut u, pu), (&mut w, pw), (&mut x, px), (&mut y, py)] {
+                range[0] = range[0].min(value);
+                range[1] = range[1].max(value);
+            }
+        }
+        let (half_u, half_w) = ((u[1] - u[0]) / 2.0, (w[1] - w[0]) / 2.0);
+        if !(half_u > 1.0e-9 && half_w > 1.0e-9 && half_u.is_finite() && half_w.is_finite()) {
+            return None;
+        }
+        let (mid_u, mid_w) = ((u[0] + u[1]) / 2.0, (w[0] + w[1]) / 2.0);
+        Some(GradientBox {
+            center: [mid_u * cos - mid_w * sin, mid_u * sin + mid_w * cos],
+            cos,
+            sin,
+            half_u,
+            half_w,
+            half_diagonal: ((x[1] - x[0]) / 2.0).hypot((y[1] - y[0]) / 2.0),
+        })
+    }
+
     /// The local point at (`u`, `w`).
     pub fn local(&self, u: f64, w: f64) -> [f64; 2] {
         [
@@ -667,63 +685,30 @@ impl GradientContours {
 }
 
 impl HatchModel {
-    pub fn gradient_frame(
-        &self,
-        angle_deg: f32,
-        shift: f32,
-    ) -> Option<ocs_geom::geom2d::GradientFrame> {
-        let boundary: Vec<[f64; 2]> = match self.gradient_outline() {
-            Some(whole) => self.in_drawn_frame(whole),
-            None => {
-                let outline = self.drawn_outline();
-                outline.iter().map(|point| point.map(f64::from)).collect()
-            }
-        };
-        ocs_geom::geom2d::gradient_frame(
-            &boundary,
-            (angle_deg as f64).to_radians(),
-            shift as f64,
-            Tolerance::default(),
-        )
-    }
-
     /// The frame a gradient at `angle_deg` is shaded in; `None` for a
     /// boundary without area along or across the angle.
     pub fn gradient_box(&self, angle_deg: f32) -> Option<GradientBox> {
         if let HatchPattern::Gradient { frame: Some(GradientArea::Frame(frame)), .. } = &self.pattern {
             return Some(*frame);
         }
-        let (sin, cos) = (angle_deg as f64).to_radians().sin_cos();
-        let mut u = [f64::INFINITY, f64::NEG_INFINITY];
-        let mut w = u;
-        let mut x = u;
-        let mut y = u;
-        let whole = self.gradient_outline().map(|whole| whole.as_slice()).unwrap_or_default();
-        let whole = whole.iter().map(|at| [at[0], at[1]]);
-        let own = (whole.len() == 0).then(|| self.boundary.iter().map(|point| point.map(f64::from)));
-        for [px, py] in whole.chain(own.into_iter().flatten()) {
-            if !(px.is_finite() && py.is_finite()) {
-                continue;
-            }
-            let (pu, pw) = (px * cos + py * sin, -px * sin + py * cos);
-            for (range, value) in [(&mut u, pu), (&mut w, pw), (&mut x, px), (&mut y, py)] {
-                range[0] = range[0].min(value);
-                range[1] = range[1].max(value);
+        match self.gradient_outline() {
+            Some(whole) => GradientBox::over(whole.iter().map(|at| [at[0], at[1]]), angle_deg),
+            None => GradientBox::over(self.boundary.iter().map(|at| at.map(f64::from)), angle_deg),
+        }
+    }
+
+    /// [`Self::gradient_box`] in the frame the fill is drawn in on the screen
+    /// ([`Self::drawn_outline`]): its own plane where it does not lie level.
+    pub fn drawn_gradient_box(&self, angle_deg: f32) -> Option<GradientBox> {
+        if self.plane_frame().is_none() {
+            return self.gradient_box(angle_deg);
+        }
+        match self.gradient_outline() {
+            Some(whole) => GradientBox::over(self.in_drawn_frame(whole), angle_deg),
+            None => {
+                GradientBox::over(self.drawn_outline().iter().map(|at| at.map(f64::from)), angle_deg)
             }
         }
-        let (half_u, half_w) = ((u[1] - u[0]) / 2.0, (w[1] - w[0]) / 2.0);
-        if !(half_u > 1.0e-9 && half_w > 1.0e-9 && half_u.is_finite() && half_w.is_finite()) {
-            return None;
-        }
-        let (mid_u, mid_w) = ((u[0] + u[1]) / 2.0, (w[0] + w[1]) / 2.0);
-        Some(GradientBox {
-            center: [mid_u * cos - mid_w * sin, mid_u * sin + mid_w * cos],
-            cos,
-            sin,
-            half_u,
-            half_w,
-            half_diagonal: ((x[1] - x[0]) / 2.0).hypot((y[1] - y[0]) / 2.0),
-        })
     }
 
     /// Turns a gradient to `angle_deg` (`None` keeps its angle) and keeps the

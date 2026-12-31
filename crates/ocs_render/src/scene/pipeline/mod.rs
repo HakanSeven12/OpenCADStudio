@@ -30,6 +30,11 @@ macro_rules! draw_order_shader {
                 "/../../src/shaders/text_halo.wgsl"
             )),
             "\n",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../src/shaders/gradient.wgsl"
+            )),
+            "\n",
             include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/shaders/", $file))
         )
     };
@@ -71,6 +76,8 @@ pub mod hatch_gpu;
 mod hatch_dot_tests;
 #[cfg(test)]
 mod hatch_lod_reuse_tests;
+#[cfg(test)]
+mod hatch_gradient_tests;
 #[cfg(test)]
 mod hatch_tone_tests;
 #[cfg(test)]

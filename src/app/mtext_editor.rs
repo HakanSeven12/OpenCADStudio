@@ -94,6 +94,9 @@ pub struct MTextEditorState {
     pub(super) opened: u64,
     /// World insertion point (WCS, same convention the committed entity uses).
     pub pos: DVec3,
+    /// How far `pos` went since the editor opened, for the box to stay in its
+    /// place under another attachment point.
+    pub(super) moved: DVec3,
     /// The editable text buffer (raw value with inline codes).
     pub content: text_editor::Content,
     /// Structured mirror of `content`, parsed via document `parse_mtext` — the
@@ -330,6 +333,7 @@ impl MTextEditorState {
             rect_width: (height * 20.0).max(1.0),
             keep_width: false,
             hug_text: false,
+            moved: DVec3::ZERO,
             joins_run: None,
             rect_width_draft: None,
             box_dragging: false,
@@ -1447,6 +1451,8 @@ mod data_tests;
 mod field_tests;
 #[cfg(test)]
 mod list_tests;
+#[cfg(test)]
+mod justify_tests;
 #[cfg(test)]
 mod mleader_inline_height_tests;
 #[cfg(test)]

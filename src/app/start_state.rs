@@ -74,6 +74,7 @@ impl ColorPickerState {
             color_picker: None,
             color_books: Default::default(),
             color_books_read: false,
+            color_picker_window: None,
         }
     }
 }

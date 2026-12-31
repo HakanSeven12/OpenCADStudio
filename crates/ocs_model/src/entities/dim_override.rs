@@ -646,6 +646,22 @@ pub fn variable_for_code(code: i16) -> Option<(&'static str, VarKind)> {
         .map(|&(name, _, kind)| (name, kind))
 }
 
+/// The name of the variable stored as a handle under `code`: a text style, an
+/// arrow block or a linetype.
+pub fn handle_variable(code: i16) -> Option<&'static str> {
+    Some(match code {
+        DIMTXSTY => "DIMTXSTY",
+        DIMLDRBLK => "DIMLDRBLK",
+        DIMBLK => "DIMBLK",
+        DIMBLK1 => "DIMBLK1",
+        DIMBLK2 => "DIMBLK2",
+        DIMLTYPE => "DIMLTYPE",
+        DIMLTEX1 => "DIMLTEX1",
+        DIMLTEX2 => "DIMLTEX2",
+        _ => return None,
+    })
+}
+
 /// The group code and storage kind of the dimension variable `name`.
 pub fn named_var(name: &str) -> Option<(i16, VarKind)> {
     NAMED_VARS

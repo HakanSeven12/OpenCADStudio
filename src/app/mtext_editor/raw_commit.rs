@@ -8,6 +8,8 @@ struct DraftSave {
     annotative: bool,
     keep_width: bool,
     joins_run: Option<u64>,
+    /// How far the text's point went with its justification.
+    moved: DVec3,
 }
 
 /// Every editor value one undo step brings back, not only the text.
@@ -36,6 +38,7 @@ editor_history! {
     mask_draft: Option<super::entity_options::MaskDraft>,
     direction: Option<document::entities::DrawingDirection>,
     field_host: Option<super::raw_field::FieldHost>,
+    pos: DVec3, moved: DVec3,
     sel: Option<(usize, usize)>, caret: usize, sel_anchor: usize,
     typing_format: super::raw_edit::TypingFormat, rect_width_draft: Option<String>,
 }
@@ -182,20 +185,71 @@ impl MTextEditorState {
             .chain(empty)
             .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
             .unwrap_or_default();
+        if let Some(fixed) = self.box_height() {
+            // The box as it was drawn, and what of the text runs past it.
+            let box_top = (fixed * self.box_drop()) as f32;
+            return (top.max(box_top), bottom.min(box_top - fixed as f32));
+        }
         let bottom = bottom.min(top.min(0.0) - height * 1.8) - padding;
         let top = top + padding;
-        let fixed_height = self
-            .rect_height
-            .trim()
-            .parse::<f32>()
-            .unwrap_or(0.0)
-            .max(0.0);
-        let bottom = if fixed_height > 0.0 {
-            bottom.min(top - fixed_height)
-        } else {
-            bottom
-        };
-        (top, bottom)
+        // What is left is the height of columns.
+        let columns = typed::length(&self.rect_height).unwrap_or(0.0).max(0.0) as f32;
+        (top, bottom.min(top - columns))
+    }
+
+    /// The left and the top edge of what is laid out, from the text's location.
+    fn text_corner(&self) -> [f64; 2] {
+        let edges = self.glyph_boxes.iter().map(|b| [b.xmin, b.ymax]);
+        let corner = edges.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+        corner.unwrap_or_default().map(f64::from)
+    }
+
+    /// The height given to the box. Columns use the field for their own.
+    fn box_height(&self) -> Option<f64> {
+        typed::length(&self.rect_height)
+            .filter(|height| self.column_type == 0 && *height > 0.0)
+    }
+
+    /// Where the attachment point is on the box's height: 0 at the top, 1 at
+    /// the bottom.
+    fn box_drop(&self) -> f64 {
+        use AttachmentPoint as A;
+        match self.attachment {
+            A::TopLeft | A::TopCenter | A::TopRight => 0.0,
+            A::MiddleLeft | A::MiddleCenter | A::MiddleRight => 0.5,
+            A::BottomLeft | A::BottomCenter | A::BottomRight => 1.0,
+        }
+    }
+
+    /// Where the attachment point is on the box's width: 0 at the left, 1 at
+    /// the right.
+    fn box_share(&self) -> f64 {
+        match self.box_growth() {
+            2.0 => 0.5,
+            growth if growth < 0.0 => 1.0,
+            _ => 0.0,
+        }
+    }
+
+    /// Move the text's location in the frame the text is laid out in.
+    fn shift(&mut self, right: f64, up: f64) {
+        let (sin, cos) = self.rotation_input_value().unwrap_or(0.0).sin_cos();
+        let by = self.axes[0] * (right * cos - up * sin) + self.axes[1] * (right * sin + up * cos);
+        self.pos += by;
+        self.moved += by;
+    }
+
+    /// The height drag of the box: its top edge stays, whichever point of it
+    /// the text hangs on.
+    pub(in crate::app) fn drag_box_height(&mut self, height: f64) {
+        let before = self.box_height().unwrap_or_else(|| {
+            let (top, bottom) = self.frame_extent();
+            f64::from(top - bottom)
+        });
+        self.rect_height = height.to_string();
+        if self.box_height().is_some() {
+            self.shift(0.0, (before - height) * self.box_drop());
+        }
     }
 
     /// Which way the box grows from its attachment point: 1 rightwards,
@@ -211,6 +265,37 @@ impl MTextEditorState {
 }
 
 impl crate::app::OpenCADStudio {
+    /// Another attachment point for the text. The box stays where it is and
+    /// the text goes to its place in it, so a text drawn over a cell of a
+    /// title block is centred in the cell.
+    pub(in crate::app) fn mtext_justify(&mut self, attachment: AttachmentPoint) {
+        let as_cell = self.table_edit_ui.table_cell_editor.is_some();
+        let Some(ed) = self.mtext_editor.as_mut() else {
+            return;
+        };
+        ed.record_undo();
+        // A table cell and a leader place their text themselves.
+        let placed_by_owner = as_cell || ed.hug_text;
+        let (share, drop, corner) = (ed.box_share(), ed.box_drop(), ed.text_corner());
+        ed.attachment = attachment;
+        self.rebuild_mtext_preview();
+        let Some(ed) = self.mtext_editor.as_mut().filter(|_| !placed_by_owner) else {
+            return;
+        };
+        // A side without a size of its own is as long as the text.
+        let [left, top] = ed.text_corner();
+        let right = if ed.rect_width > 0.0 {
+            (ed.box_share() - share) * ed.rect_width
+        } else {
+            corner[0] - left
+        };
+        let up = match ed.box_height() {
+            Some(height) => (drop - ed.box_drop()) * height,
+            None => corner[1] - top,
+        };
+        ed.shift(right, up);
+    }
+
     /// The status bar's box-width field: kept as typed; a positive number
     /// sets the box width, as the command's box does.
     pub(in crate::app) fn mtext_rect_width_field(&mut self, value: String) {
@@ -342,7 +427,7 @@ impl crate::app::OpenCADStudio {
     /// Write the draft to the entity `h` it edits, when something differs.
     /// Returns false when the draft could not be saved.
     fn update_from_mtext_draft(&mut self, i: usize, h: Handle, mt: MText, save: DraftSave) -> bool {
-        let DraftSave { field_host, annotative, keep_width, joins_run } = save;
+        let DraftSave { field_host, annotative, keep_width, joins_run, moved } = save;
         if self.tabs[i].scene.is_layer_locked(h) {
             self.mtext_commit_error(
                 "MTEXT: the target layer is locked; the draft was not saved.",
@@ -352,6 +437,7 @@ impl crate::app::OpenCADStudio {
         let (unchanged, annotation_changed) = match self.tabs[i].scene.session.document.get_entity(h) {
             Some(EntityType::MText(t)) => (
                 t.value == mt.value
+                    && moved == DVec3::ZERO
                     && t.height == mt.height
                     && t.rotation == mt.rotation
                     && t.dwg_x_direction == mt.dwg_x_direction
@@ -404,6 +490,9 @@ impl crate::app::OpenCADStudio {
                     t.common.color = mt.common.color;
                     t.style = mt.style;
                     t.attachment_point = mt.attachment_point;
+                    t.insertion_point.x += moved.x;
+                    t.insertion_point.y += moved.y;
+                    t.insertion_point.z += moved.z;
                     t.line_spacing_factor = mt.line_spacing_factor;
                     t.line_spacing_style = mt.line_spacing_style;
                     t.rectangle_width = mt.rectangle_width;
@@ -553,6 +642,7 @@ impl crate::app::OpenCADStudio {
             ed.height_opened = original.height;
             ed.original = Some(original);
         }
+        ed.moved = DVec3::ZERO;
         ed.height_dirty = false;
         ed.rotation_dirty = false;
         ed.object_color = None;
@@ -603,6 +693,7 @@ impl crate::app::OpenCADStudio {
         let editing = ed.editing;
         let joins_run = ed.joins_run;
         let keep_width = ed.keep_width;
+        let moved = ed.moved;
         let field_host = ed.field_host.clone();
         // A FIELD host's template is made from its edited text; a value
         // re-serialised with whole-text defaults no longer matches it.
@@ -633,7 +724,7 @@ impl crate::app::OpenCADStudio {
             self.record_gap("a text was edited here, which a script cannot repeat");
         }
         let handle = if let Some(h) = editing {
-            let save = DraftSave { field_host, annotative, keep_width, joins_run };
+            let save = DraftSave { field_host, annotative, keep_width, joins_run, moved };
             if !self.update_from_mtext_draft(i, h, mt, save) {
                 return false;
             }

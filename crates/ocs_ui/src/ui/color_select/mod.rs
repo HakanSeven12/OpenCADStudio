@@ -12,7 +12,7 @@ pub mod picker;
 pub mod widgets;
 
 pub use math::nearest_aci;
-pub use picker::{ColorPicker, ColorPickerMsg, Outcome};
+pub use picker::{ColorPicker, ColorPickerMsg, Outcome, PICKER_SIZE};
 
 use crate::ui::message::Message;
 use crate::t;

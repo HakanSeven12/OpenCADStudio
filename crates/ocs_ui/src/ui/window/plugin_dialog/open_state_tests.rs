@@ -406,6 +406,37 @@ fn list_rows_turn_to_italics_and_back() {
     }
 }
 
+/// API v120: a row has a tooltip of its own from the start or live, the other
+/// rows keep the list's, and a click still picks the row (#6477).
+#[test]
+fn a_list_row_has_a_tooltip_of_its_own() {
+    use ocs_plugin_api::dialog::{list_row_id, ListTreeRow};
+
+    let row = list_row_id("objects", 1);
+    for tree in [Vec::new(), vec![ListTreeRow::default(); 3]] {
+        let def = DialogDef::new("Objects")
+            .with_control(object_list())
+            .list_tree("objects", tree)
+            .tooltip("objects", "The standard")
+            .tooltip(&row, "An object");
+        let mut state = PluginDialogState::new(def);
+        assert!(state.marks.tips_by_row("objects") && !state.marks.tips_by_row("object"));
+        assert_eq!(clicked_row(state.view(), "Paving"), Some(1));
+        state.update_values(HashMap::from([(row.clone(), DialogValue::RowTooltip(None))]));
+        assert!(!state.marks.tips_by_row("objects"));
+        let live = DialogValue::RowTooltip(Some("A group".into()));
+        state.update_values(HashMap::from([(format!("{row}:tooltip"), live)]));
+        assert!(state.marks.tips_by_row("objects"));
+        assert_eq!(clicked_row(state.view(), "Paving"), Some(1));
+    }
+    let tip = |marks: &Marks, by_row, id: &str| {
+        let shown: Element<'_, Message> = marks.tipped(by_row, id, "objects", iced::widget::text("x"));
+        shown.as_widget().tag() != Element::<Message>::from(iced::widget::text("x")).as_widget().tag()
+    };
+    let marks = Marks::new(&[], &HashMap::from([(row.clone(), "An object".to_string())]));
+    assert!(tip(&marks, true, &row) && !tip(&marks, true, "objects#0") && !tip(&marks, false, &row));
+}
+
 /// The pixels of a panel drawn without a window.
 fn panel_picture(state: &PluginPanelState) -> Vec<u8> {
     use iced::advanced::{layout::Limits, renderer::Headless, widget::Tree, Layout, Renderer};

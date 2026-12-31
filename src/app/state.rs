@@ -118,6 +118,8 @@ pub(crate) struct ColorPickerState {
     /// lazily when the Select Color panel first opens.
     pub(super) color_books: std::sync::Arc<Vec<crate::ui::color_select::book::ColorBook>>,
     pub(super) color_books_read: bool,
+    /// The dialog whose own window was sized for the Select Color panel.
+    pub(super) color_picker_window: Option<ModalKind>,
 }
 
 /// The multiline, multileader and dimension style lists' selection.

@@ -318,6 +318,28 @@ options, clear the old rows and set the new ones. An older host ignores the
 rows a panel or dialog opens with, but it cannot read `RowItalic`: declare
 API v119 when sending it.
 
+## A tooltip for one list row (API v120)
+
+A row of a `ListBox`, plain or in a tree, can have a tooltip of its own, for
+example to say what kind of row it is. It goes in the same `tooltips` as those
+of the controls, under the row's id. A row without one keeps the list's.
+
+```rust
+use ocs_plugin_api::dialog::{DialogValue, list_row_id};
+
+let group = list_row_id("objects", 0);
+let panel = panel.with_tooltip(&group, "A main group of the standard");
+let dialog = dialog.tooltip(&group, "A main group of the standard");
+
+// Later, with `:tooltip` when the same update has something else for the row.
+let on = (format!("{group}:tooltip"), DialogValue::RowTooltip(Some("An object".into())));
+let off = (group, DialogValue::RowTooltip(None));
+```
+
+Tooltips follow row indices, as accents and italics do: when filtering or
+reordering the options, clear the old rows and set the new ones. An older host
+cannot read `RowTooltip`: declare API v120 when sending it.
+
 ## List rows (API v92)
 
 A `ListRow` is one row of a list as a control of its own: with a mark, a

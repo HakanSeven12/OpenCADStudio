@@ -260,7 +260,7 @@ fn hash_preview_hatches(hatches: &[HatchModel], h: &mut impl std::hash::Hasher) 
                 for component in color2 {
                     component.to_bits().hash(h);
                 }
-                kind.shader_kind().hash(h);
+                (*kind as u8).hash(h);
                 invert.hash(h);
                 shift.to_bits().hash(h);
             }

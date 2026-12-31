@@ -1,10 +1,8 @@
-//! Arcs, centre lines and gradient frames built from points, against figures worked by hand.
+//! Arcs and centre lines built from points, against figures worked by hand.
 
 use super::centerline::centerline_between;
 use super::construct::*;
 use super::curve::{Arc, Curve, Line};
-use super::gradient::gradient_frame;
-use super::Tolerance;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI};
 
 fn close(got: [f64; 2], want: [f64; 2]) {
@@ -101,26 +99,4 @@ fn a_centre_line_halves_the_corner_that_was_picked() {
     let made = centerline_between(across, up, [-5.0, 0.0], [0.0, 5.0], 0.0, 0.0).unwrap();
     close(made.base_start, [5.0, -5.0]);
     close(made.base_end, [-5.0, 5.0]);
-}
-
-#[test]
-fn a_gradient_frame_spans_the_boundary_along_its_angle() {
-    let plate = [[0.0, 0.0], [4.0, 0.0], [4.0, 2.0], [f64::NAN, 9.0], [0.0, 2.0]];
-    let tolerance = Tolerance::new(1e-9);
-    let along = gradient_frame(&plate, 0.0, 0.0, tolerance).unwrap();
-    close(along.center, [2.0, 1.0]);
-    assert_eq!((along.projection_min, along.projection_span), (0.0, 4.0));
-    assert!((along.radius - 5f64.sqrt()).abs() < 1e-12);
-    let up = gradient_frame(&plate, FRAC_PI_2, 0.0, tolerance).unwrap();
-    assert!((up.projection_span - 2.0).abs() < 1e-12);
-    // Shifted, the centre goes a quarter of the box up and to the left; more is held to that.
-    let shifted = gradient_frame(&plate, 0.0, 1.0, tolerance).unwrap();
-    close(shifted.center, [1.0, 1.5]);
-    assert!((shifted.projection_min + 1.0).abs() < 1e-12);
-    assert!((shifted.radius - 3f64.hypot(1.5)).abs() < 1e-12);
-    assert_eq!(gradient_frame(&plate, 0.0, 7.0, tolerance), Some(shifted));
-
-    assert!(gradient_frame(&[], 0.0, 0.0, tolerance).is_none());
-    assert!(gradient_frame(&[[f64::NAN, 0.0]], 0.0, 0.0, tolerance).is_none());
-    assert!(gradient_frame(&plate, f64::NAN, 0.0, tolerance).is_none());
 }

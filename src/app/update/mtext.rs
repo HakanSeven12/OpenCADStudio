@@ -48,7 +48,7 @@ impl OpenCADStudio {
             MTextMsg::ColumnHeight(value) => return self.on_m_text_column_height(value),
             MTextMsg::ColumnFlowReversed(value) => return self.on_m_text_column_flow_reversed(value),
             MTextMsg::ParagraphNumber(field, value) => self.mtext_apply_paragraph_number(field, value),
-            MTextMsg::Justify(ap) => return self.on_m_text_justify(ap),
+            MTextMsg::Justify(ap) => self.mtext_justify(ap),
             MTextMsg::Align(a) => self.mtext_apply_align(a),
             MTextMsg::LineSpacing(f) => return self.on_m_text_line_spacing(f),
             MTextMsg::Edit(action) => return self.on_m_text_edit(action),
@@ -237,19 +237,6 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    /// Toolbar justification / attachment-point change.
-    fn on_m_text_justify(
-        &mut self,
-        ap: document::entities::mtext::AttachmentPoint,
-    ) -> Task<Message> {
-        if let Some(ed) = self.mtext_editor.as_mut() {
-            ed.record_undo();
-            ed.attachment = ap;
-        }
-        self.rebuild_mtext_preview();
-        Task::none()
-    }
-
     /// Toolbar line-spacing change.
     fn on_m_text_line_spacing(&mut self, f: f64) -> Task<Message> {
         if let Some(ed) = self.mtext_editor.as_mut() {
@@ -375,7 +362,7 @@ impl OpenCADStudio {
                     ed.record_undo();
                     ed.height_dragging = true;
                 }
-                ed.rect_height = height.to_string();
+                ed.drag_box_height(height);
             } else {
                 ed.height_dragging = false;
             }

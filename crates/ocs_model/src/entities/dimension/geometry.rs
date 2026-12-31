@@ -1321,7 +1321,10 @@ pub fn append_diameter_dimension(
             );
         }
     } else if params.text_movement == 0 {
-        if text_outside && !suppressed {
+        if text_outside && !suppressed && params.horizontal_text && text_is_outside {
+            // As a radius: a hook that carries the horizontal text (#6474).
+            append_radial_leader(g, tip, direction, params.text_position, &params);
+        } else if text_outside && !suppressed {
             let leader_length = (text_anchor - tip).dot(direction);
 
             if leader_length > 1e-6 {

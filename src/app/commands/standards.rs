@@ -210,7 +210,12 @@ fn dim_differences(here: (&Document, &DimStyle), standard: (&Document, &DimStyle
     use crate::entities::dim_override as vars;
     use document::xdata::XDataValue;
     let mut found = Vec::new();
-    let variable = |code: i16| vars::variable_for_code(code).map_or_else(|| code.to_string(), |(name, _)| name.to_string());
+    let variable = |code: i16| {
+        vars::variable_for_code(code)
+            .map(|(name, _)| name)
+            .or_else(|| vars::handle_variable(code))
+            .map_or_else(|| code.to_string(), str::to_string)
+    };
     let text = |value: &XDataValue| match value {
         XDataValue::Real(v) => format!("{v}"),
         XDataValue::Integer16(v) => v.to_string(),
@@ -219,7 +224,8 @@ fn dim_differences(here: (&Document, &DimStyle), standard: (&Document, &DimStyle
     };
     let back = vars::diff_pairs(standard.1, here.1);
     for (code, value) in vars::diff_pairs(here.1, standard.1) {
-        if matches!(value, XDataValue::Handle(_)) {
+        // The jog angle is left out, as in the reference's own check.
+        if matches!(value, XDataValue::Handle(_)) || code == vars::DIMJOGANG {
             continue;
         }
         let own = back.iter().find(|(other, _)| *other == code).map(|(_, value)| text(value)).unwrap_or_default();
@@ -260,9 +266,10 @@ fn differences(kind: Kind, name: &str, here: &Document, standard: &Document) -> 
         }
         Kind::TextStyle => {
             let (Some(a), Some(b)) = (here.text_styles.get(name), standard.text_styles.get(name)) else { return found };
-            // Neither the case of the name nor the height typed last matter.
+            // Neither the case of the name nor the height typed last matter,
+            // and each drawing has handles of its own.
             let mut b: TextStyle = b.clone();
-            (b.name, b.last_height) = (a.name.clone(), a.last_height);
+            (b.name, b.last_height, b.handle) = (a.name.clone(), a.last_height, a.handle);
             for change in crate::app::text_style_users::property_changes(a, &b) {
                 found.push(Difference { property: change.property.label(), here: change.from, standard: change.to });
             }
@@ -281,10 +288,6 @@ fn differences(kind: Kind, name: &str, here: &Document, standard: &Document) -> 
 fn check(document: &Document, files: &[(String, Arc<Document>)]) -> Vec<Problem> {
     let mut problems = Vec::new();
     for kind in KINDS {
-        // Files that say nothing about a kind do not forbid it.
-        if files.iter().all(|(_, file)| kind.names(file).is_empty()) {
-            continue;
-        }
         let mut names = kind.names(document);
         names.sort_by_key(|name| name.to_lowercase());
         for name in names {
@@ -1052,5 +1055,44 @@ mod tests {
         let left: Vec<String> = app.dialogs.standards.problems.iter().map(Problem::line).collect();
         assert!(left.is_empty(), "{left:?}");
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Handles of their own make no difference, the linked variables have
+    /// their names, and a standard without linetypes allows none (#6478).
+    #[test]
+    fn only_what_differs_is_listed() {
+        let (app, i) = app();
+        let mut standard = app.tabs[i].scene.session.document.clone();
+        let mut drawing = standard.clone();
+        drawing.allocate_handle();
+        for document in [&mut standard, &mut drawing] {
+            let mut style = TextStyle::new("NOTES");
+            style.handle = document.allocate_handle();
+            style.font_file = "arial.ttf".into();
+            document.text_styles.add(style).unwrap();
+        }
+        let files = |standard: Document| [("office.dws".to_string(), Arc::new(standard))];
+        let lines = |drawing: &Document, standard: Document| -> Vec<String> {
+            check(drawing, &files(standard)).iter().map(Problem::line).collect()
+        };
+        assert_eq!(lines(&drawing, standard.clone()), [""; 0]);
+        for name in ["ISO-25", "Annotative"] {
+            let style = drawing.dim_styles.get(name).unwrap();
+            assert_eq!((style.dimtolj, style.dimjogang), (0, std::f64::consts::FRAC_PI_4));
+            assert_eq!(style.dimtxsty_handle, drawing.text_styles.get("Standard").unwrap().handle);
+        }
+
+        let notes = drawing.text_styles.get("NOTES").unwrap().handle;
+        drawing.dim_styles.get_mut("ISO-25").unwrap().dimtxsty_handle = notes;
+        let found = lines(&drawing, standard.clone());
+        assert!(found.len() == 1 && found[0].contains("DIMTXSTY NOTES → STANDARD"), "{found:?}");
+
+        let own = Kind::Linetype.names(&standard);
+        assert!(!own.is_empty());
+        for name in &own {
+            standard.line_types.remove(name);
+        }
+        let found = check(&drawing, &files(standard));
+        assert_eq!(found.iter().filter(|problem| problem.kind == Kind::Linetype).count(), own.len());
     }
 }

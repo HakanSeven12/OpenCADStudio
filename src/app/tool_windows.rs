@@ -277,13 +277,32 @@ impl OpenCADStudio {
             };
             window.placement.w = target.width;
             window.placement.h = target.height;
-            return iced::window::resize(window.id, target);
+            let resized = iced::window::resize(window.id, target);
+            // A window low on the screen must not grow behind the taskbar.
+            #[cfg(target_os = "windows")]
+            let resized = resized.chain(iced::window::run(window.id, fit_dialog_to_work_area).discard());
+            return resized;
         }
         #[allow(unreachable_code)]
         {
             let _ = (kind, page);
             Task::none()
         }
+    }
+
+    /// The Select Color panel is drawn over the dialog that opened it, inside
+    /// that dialog's window: a smaller window grows for as long as it is open.
+    fn fit_color_picker_window(&mut self) -> Task<Message> {
+        let shown = self.active_modal.filter(|_| self.colors.color_picker.is_some());
+        let before = std::mem::replace(&mut self.colors.color_picker_window, shown);
+        if before == shown {
+            return Task::none();
+        }
+        let back = before.map_or_else(Task::none, |kind| self.fit_tool_window_page(kind, None));
+        let grown = shown.map_or_else(Task::none, |kind| {
+            self.fit_tool_window_page(kind, Some(crate::ui::color_select::PICKER_SIZE))
+        });
+        back.chain(grown)
     }
 
     /// Fit tool `kind`'s window of its own to its content again, which
@@ -689,7 +708,7 @@ impl OpenCADStudio {
                 self.windows.pointer_feed = feed;
                 set_pointer_feed(feed);
             }
-            let reconciled = self.reconcile_os_windows();
+            let reconciled = self.reconcile_os_windows().chain(self.fit_color_picker_window());
             match self.tool_ui.tool_window_to_raise.take() {
                 Some(id) => {
                     let opener = self.windows.os_windows.iter().find(|w| w.id == id);

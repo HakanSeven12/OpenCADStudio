@@ -1,6 +1,7 @@
 // Batched hatch rendering. The kernel triangulates each boundary once; the
 // fragment shader only evaluates the fill pattern inside that mesh.
 
+use super::GradientShape;
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern, PatFamily};
 use iced::wgpu;
 
@@ -18,21 +19,18 @@ pub struct HatchInstance {
     pub aabb: [f32; 4],             //  32  (local-space xmin,ymin,xmax,ymax)
     pub world_origin: [f32; 2],     //  48  (anchor high half, added back in VS)
     pub world_origin_low: [f32; 2], //  56  (anchor low residual — double-single)
-    pub angle_offset: f32,          //  64
-    pub scale: f32,                 //  68
-    pub grad_cos: f32,              //  72
-    pub grad_sin: f32,              //  76
-    pub grad_min: f32,              //  80
-    pub grad_range: f32,            //  84
-    pub mode: u32,                  //  88  (0=pattern, 1=solid, 2=gradient)
+    pub gradient: [f32; 4],         //  64  (`GradientShape::shape`)
+    pub angle_offset: f32,          //  80
+    pub scale: f32,                 //  84
+    pub mode: u32,                  //  88  (0=pattern, 1=solid, 2-5=gradient)
     pub visible: u32,               //  92  (CPU sets to 0 to skip)
     pub family_offset: u32,         //  96
     pub family_count: u32,          // 100
     /// Signed draw-order depth (-1,1); 0.0 = neutral. Applied as a clip-z
     /// bias in the vertex shader so this fill orders against other types.
     pub draw_depth: f32, // 104
-    /// Gradient shape (`GradientKind::shader_kind`), bit 4 = inverted stops.
-    pub grad_kind: u32, // 108
+    /// `GradientShape::across`.
+    pub gradient_across: f32, // 108
 }
 
 const _: () = assert!(std::mem::size_of::<HatchInstance>() == 112);
@@ -371,32 +369,10 @@ fn hatch_instance(
     let family_offset = tables.families.len() as u32;
     let mut family_count = 0u32;
 
-    let mut grad_kind = 0u32;
-    let (mode, color2, grad_cos, grad_sin, grad_min, grad_range) = match &h.pattern {
-        HatchPattern::Solid => (1u32, [0.0; 4], 0.0, 0.0, 0.0, 1.0),
-        HatchPattern::Gradient {
-            angle_deg,
-            color2,
-            kind,
-            invert,
-            shift,
-            ..
-        } => {
-            grad_kind = kind.shader_kind() | if *invert { 16 } else { 0 };
-            let frame = h.gradient_frame(*angle_deg, *shift);
-            if kind.radial() {
-                let center = frame.map_or([0.0, 0.0], |frame| {
-                    [frame.center[0] as f32, frame.center[1] as f32]
-                });
-                let radius = frame.map_or(1.0, |frame| frame.radius as f32);
-                (3u32, *color2, center[0], center[1], 0.0, radius)
-            } else {
-                let r = angle_deg.to_radians();
-                let minimum = frame.map_or(0.0, |frame| frame.projection_min as f32);
-                let span = frame.map_or(1.0, |frame| frame.projection_span as f32);
-                (2u32, *color2, r.cos(), r.sin(), minimum, span)
-            }
-        }
+    let mut gradient = GradientShape { colors: [h.color, [0.0; 4]], ..Default::default() };
+    match &h.pattern {
+        HatchPattern::Solid => gradient.mode = 1,
+        HatchPattern::Gradient { .. } => gradient = GradientShape::of(h),
         HatchPattern::Pattern(fams) => {
             for fam in fams {
                 let dash_offset = tables.dashes.len() as u32;
@@ -428,32 +404,29 @@ fn hatch_instance(
                 });
                 family_count += 1;
             }
-            (0u32, [0.0; 4], 0.0, 0.0, 0.0, 1.0)
         }
-    };
+    }
+    let GradientShape { mode, shape, across, colors: [color, color2] } = gradient;
 
     let bounds = boundary_box(h);
     let (wo_hi, wo_lo) = split_origin_ds(h.world_origin);
     HatchInstance {
-        color: h.color,
+        color,
         color2,
         // Empty / all-NaN — skip but keep the slot so indices
         // stay in lockstep with the input list (visibility=0).
         aabb: bounds.unwrap_or([0.0; 4]),
         world_origin: wo_hi,
         world_origin_low: wo_lo,
+        gradient: shape,
         angle_offset: h.angle_offset,
         scale: h.scale.max(1e-6),
-        grad_cos,
-        grad_sin,
-        grad_min,
-        grad_range,
         mode,
         visible: u32::from(has_mesh && bounds.is_some()),
         family_offset,
         family_count,
         draw_depth: if group.len() == 1 { h.draw_depth } else { 0.0 },
-        grad_kind,
+        gradient_across: across,
     }
 }
 

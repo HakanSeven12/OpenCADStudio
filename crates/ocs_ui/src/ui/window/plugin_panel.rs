@@ -215,7 +215,7 @@ impl PluginPanelState {
         collect_svg_handles(&def.controls, &mut svg_handles);
         let disabled_controls = def.disabled.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
-        let marks = Marks::new(&def.italic_rows);
+        let marks = Marks::new(&def.italic_rows, &def.tooltips);
         let list_trees = def.list_trees.clone();
         let icon = def.icon.clone().filter(OwnedIconKind::is_drawable_svg);
         let icon = icon.and_then(|icon| match icon.to_static() {

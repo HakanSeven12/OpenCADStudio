@@ -1220,7 +1220,7 @@ fn start_hatchedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["HATCHEDIT"],
+    &["HATCHEDIT", "-HATCHEDIT"],
     start_hatchedit
 ));
 

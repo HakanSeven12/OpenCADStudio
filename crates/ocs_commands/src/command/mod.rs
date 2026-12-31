@@ -910,6 +910,9 @@ pub struct ScriptPromptCommand {
     name: &'static str,
     answers: Vec<String>,
     flow: PromptFlow,
+    /// From this answer on a row is taken as typed: spaces and commas do not
+    /// split it or make it a point.
+    raw_from: usize,
 }
 
 impl ScriptPromptCommand {
@@ -918,7 +921,15 @@ impl ScriptPromptCommand {
             name,
             answers: Vec::new(),
             flow,
+            raw_from: usize::MAX,
         }
+    }
+
+    /// Take the answers from number `from` on as typed (names with spaces,
+    /// `255,128,0`).
+    pub fn raw_from(mut self, from: usize) -> Self {
+        self.raw_from = from;
+        self
     }
 
     fn answer(&mut self, text: String) -> CmdResult {
@@ -959,6 +970,14 @@ impl CadCommand for ScriptPromptCommand {
 
     fn wants_text_input(&self) -> bool {
         true
+    }
+
+    fn input_kind(&self) -> InputKind {
+        if self.answers.len() >= self.raw_from {
+            InputKind::FreeText
+        } else {
+            InputKind::SingleToken
+        }
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {

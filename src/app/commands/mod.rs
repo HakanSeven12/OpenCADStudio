@@ -78,6 +78,7 @@ mod audit_erased_tests;
 mod cutbase_tests;
 mod dash;
 mod dash_group;
+mod dash_settings;
 mod dgn_import;
 mod geometry_cleanup;
 mod quick_profile;

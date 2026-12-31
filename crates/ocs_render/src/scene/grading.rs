@@ -2994,7 +2994,11 @@ fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacin
                 }
             }
             (_, Some((.., turn, _))) => ((turn.abs() / step).ceil() - 1.0).clamp(1.0, MAX_PIECES),
-            (_, None) if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES).ceil(),
+            // An end projection stays whole (measured: of 907 end
+            // projections 20 or longer in 453 drawings none holds a point
+            // of the surface; a face 150 long between its grading's ends,
+            // k13, its footprint and far side cut at the spacing).
+            (_, None) if spacing > 0.0 && !frame.is_some_and(|f| f.is_end(a, b)) => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES).ceil(),
             _ => 1.0,
         } as usize;
         points.extend((1..steps).map(|k| {
@@ -3021,11 +3025,12 @@ fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacin
 const MAX_PIECES: f64 = 10_000.0;
 
 /// What a face's ring needs from its grading's site to place its daylight
-/// points: the footprint line and the other gradings' projection
-/// segments lying on it.
+/// points: the footprint line, the other gradings' projection segments
+/// lying on it and its own end projections' segments.
 struct Frame {
     footprint: Vec<[f64; 2]>,
     doubled: Vec<([f64; 2], [f64; 2])>,
+    ends: Vec<([f64; 2], [f64; 2])>,
 }
 
 impl Frame {
@@ -3047,7 +3052,14 @@ impl Frame {
             .flat_map(|g| [points(g.start_edge), points(g.end_edge)])
             .flat_map(|line| line.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
             .collect();
-        Some(Frame { footprint: points(own.footprint_edge), doubled })
+        let ends = [points(own.start_edge), points(own.end_edge)].iter().flat_map(|line| line.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>()).collect();
+        Some(Frame { footprint: points(own.footprint_edge), doubled, ends })
+    }
+
+    /// Whether `a`..`b` is a segment of the grading's own end projections.
+    fn is_end(&self, a: [f64; 3], b: [f64; 3]) -> bool {
+        let same = |p: [f64; 2], q: [f64; 3]| (p[0] - q[0]).hypot(p[1] - q[1]) <= 1e-9 * (1.0 + q[0].abs().max(q[1].abs()));
+        self.ends.iter().any(|(p, q)| (same(*p, a) && same(*q, b)) || (same(*q, a) && same(*p, b)))
     }
 
     fn on_footprint(&self, p: [f64; 2]) -> bool {

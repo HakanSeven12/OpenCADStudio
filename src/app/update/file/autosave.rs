@@ -627,10 +627,6 @@ impl OpenCADStudio {
         if let Some(dir) = autosave_session_dir() {
             let _ = std::fs::remove_file(dir.join(format!("{}.tabs", autosave_session())));
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        for path in &self.sheet_sets.sheet_set.locks {
-            crate::app::commands::sheet_set::release_lock(path);
-        }
         // Web counterpart: drop each open tab's OPFS snapshot, plus any
         // removes a save deferred while a snapshot round was still writing.
         // A tab close is not an exit, so this only runs on the explicit exit

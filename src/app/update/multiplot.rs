@@ -715,7 +715,7 @@ impl OpenCADStudio {
             let mut content = slice_plot_content(&base_content, frame.wcs_aabb());
             let (_, _, x1, y1) = frame.turned_window();
             self.lay_points_in_window(&mut content, &PlotView::plan(twist), [x0, y0, x1, y1], scale);
-            pages.push(PdfPageInput {
+            let page = PdfPageInput {
                 content,
                 paper_w: sheet_w,
                 paper_h: sheet_h,
@@ -728,7 +728,9 @@ impl OpenCADStudio {
                 options,
                 plot_style: style.clone(),
                 geopdf: None,
-            });
+                stamp: None,
+            };
+            pages.push(self.with_stamp(page, Some(&frame.label)));
             titles.push(frame.label.clone());
         }
 

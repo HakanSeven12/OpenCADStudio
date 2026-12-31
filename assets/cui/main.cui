@@ -5467,6 +5467,38 @@
           <CLICommand>EXIT</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="recover">
+        <Macro>
+          <Name>Recover</Name>
+          <Command>^C^C_RECOVER</Command>
+          <Image ID="drawing_recovery"/>
+          <CLICommand>RECOVER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="dwgconvert">
+        <Macro>
+          <Name>Convert Drawings</Name>
+          <Command>^C^C_DWGCONVERT</Command>
+          <Image ID="save"/>
+          <CLICommand>DWGCONVERT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="whohas">
+        <Macro>
+          <Name>Who Has the Drawing</Name>
+          <Command>^C^C_WHOHAS</Command>
+          <Image ID="drawing_recovery"/>
+          <CLICommand>WHOHAS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plotstamp">
+        <Macro>
+          <Name>Plot Stamp</Name>
+          <Command>^C^C_PLOTSTAMP</Command>
+          <Image ID="plot"/>
+          <CLICommand>PLOTSTAMP</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="drawingrecovery">
         <Macro>
           <Name>Drawing Recovery</Name>
@@ -15658,6 +15690,24 @@
             <NameRef>&amp;Drawing Recovery</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="drawingrecovery"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Recover...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="recover"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Convert Drawings...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="dwgconvert"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Who Has the Drawing...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="whohas"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>

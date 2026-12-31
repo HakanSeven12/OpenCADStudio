@@ -4051,6 +4051,17 @@ pub trait HostApi {
     ) -> bool {
         false
     }
+
+    /// Tight world-space bounding box `(min, max)` of `entity` evaluated
+    /// against the active drawing's tables and font layout (API v118,
+    /// additive; appended at the ABI tail).
+    ///
+    /// Returns `Ok(Some((min, max)))` when the entity has finite extents,
+    /// `Ok(None)` when the entity has no extents (e.g. empty text, ray,
+    /// xline), and `Err(_)` when the host does not support this query.
+    fn entity_bounds(&self, _entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
+        Err("entity_bounds is not supported by this host".to_owned())
+    }
 }
 
 /// The most rows one plugin may show for a selection

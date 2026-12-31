@@ -22,7 +22,8 @@ use sha2::{Digest, Sha256};
 use crate::output::pdf_export::{index_to_paper, linetype_dot_mm, object_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
 use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
-use crate::output::svg_export::{plot_stamp_label, screened_color, stamp_wire_from_atlas};
+use crate::output::plot_stamp::PlotStamp;
+use crate::output::svg_export::screened_color;
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 use crate::scene::model::underlay_vector::CAP_PER_EM;
 use crate::scene::model::wire_model::SearchableTextRun;
@@ -55,10 +56,10 @@ pub struct DwfSheet<'a> {
     pub page: &'a PlotPage,
 }
 
-/// The plot stamp of a package: its label and, for the pages that ask for
-/// text as outlines, the label laid out as glyph quads.
+/// The plot stamp of a page and, when the page asks for text as outlines, the
+/// stamp laid out as glyph quads.
 struct Stamp {
-    label: String,
+    text: PlotStamp,
     outline: Option<WireModel>,
 }
 
@@ -67,33 +68,26 @@ pub fn build_dwf(
     sheets: &[DwfSheet<'_>],
     fallback_plot_style: Option<&PlotStyleTable>,
 ) -> Result<Vec<u8>, String> {
-    let stamped = |sheet: &DwfSheet<'_>| sheet.page.options.stamp;
-    let label = sheets.iter().any(stamped).then(plot_stamp_label);
-    let outlined = sheets
+    // The stamps are laid out first, so that the one snapshot of the atlas
+    // knows their glyphs too.
+    let stamps: Vec<Option<Stamp>> = sheets
         .iter()
-        .any(|sheet| stamped(sheet) && sheet.page.options.text_as_outlines);
+        .map(|sheet| {
+            let text = sheet.page.plot_stamp()?;
+            let outline = sheet.page.options.text_as_outlines.then(|| text.wire());
+            Some(Stamp { text, outline })
+        })
+        .collect();
+    let outlined = stamps.iter().flatten().any(|stamp| stamp.outline.is_some());
     let laid_out = sheets
         .iter()
         .flat_map(|sheet| sheet.page.content.wires.iter())
         .any(|wire| !wire.wire.text_verts.is_empty());
-    // The atlas as it stands, once for the package, when a page has text
-    // laid out on it. A stamp to be drawn is laid out on it first, under
-    // the same lock, so that the one snapshot knows the stamp's glyphs too.
-    let (outline, glyphs) = match (outlined || laid_out)
+    let glyphs = (outlined || laid_out)
         .then(|| sdf_atlas::text_atlas().lock().ok())
         .flatten()
-    {
-        Some(mut atlas) => {
-            let outline = label
-                .as_deref()
-                .filter(|_| outlined)
-                .and_then(|label| stamp_wire_from_atlas(&mut atlas, label));
-            (outline, Some(GlyphSnapshot::from_atlas(&atlas)))
-        }
-        None => (None, None),
-    };
-    let stamp = label.map(|label| Stamp { label, outline });
-    build_dwf_with_glyphs(sheets, fallback_plot_style, glyphs.as_ref(), stamp.as_ref())
+        .map(|atlas| GlyphSnapshot::from_atlas(&atlas));
+    build_dwf_with_glyphs(sheets, fallback_plot_style, glyphs.as_ref(), &stamps)
 }
 
 /// [`build_dwf`] with the glyphs of the atlas the pages' text was laid out
@@ -102,7 +96,7 @@ fn build_dwf_with_glyphs(
     sheets: &[DwfSheet<'_>],
     fallback_plot_style: Option<&PlotStyleTable>,
     glyphs: Option<&GlyphSnapshot>,
-    stamp: Option<&Stamp>,
+    stamps: &[Option<Stamp>],
 ) -> Result<Vec<u8>, String> {
     if sheets.is_empty() {
         return Err("Nothing to export: no sheet was given.".to_string());
@@ -112,7 +106,7 @@ fn build_dwf_with_glyphs(
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for (index, sheet) in sheets.iter().enumerate() {
         let page = sheet.page;
-        let stream = page_stream(page, fallback_plot_style, glyphs, stamp)?;
+        let stream = page_stream(page, fallback_plot_style, glyphs, stamps.get(index).and_then(Option::as_ref))?;
         let section_id = object_id(&stream, index, 0);
         let stream_id = object_id(&stream, index, 1);
         let section = format!("{EPLOT_SECTION}_{section_id}");
@@ -390,7 +384,7 @@ fn page_stream(
     if bounds[0] < bounds[2] && bounds[1] < bounds[3] {
         emit_page_content(&mut stream, page, plot_style, glyphs, &map, bounds)?;
     }
-    if let Some(stamp) = stamp.filter(|_| page.options.stamp) {
+    if let Some(stamp) = stamp {
         // The stamp lies on the paper, outside the plot's scale, turn and
         // window.
         let paper = PageMap {
@@ -907,10 +901,9 @@ fn fill_polygon(stream: &mut Stream, color: [u8; 3], polygon: &[[f64; 2]], bound
     }
 }
 
-/// The plot stamp: 4 mm in from the paper's left edge and 3 mm up, six
-/// points to the em, a dark grey, as the PDF backend writes it. It is text
-/// in a plain sans-serif font, or its glyphs drawn when the page asks for
-/// text as outlines and they could be laid out.
+/// The plot stamp in a dark grey, as the PDF backend writes it. It is text, or
+/// its glyphs drawn when the page asks for text as outlines and they could be
+/// laid out.
 fn emit_stamp(stream: &mut Stream, stamp: &Stamp, context: &Context) {
     if let Some(wire) = stamp.outline.as_ref().filter(|wire| {
         context.options.text_as_outlines
@@ -922,16 +915,14 @@ fn emit_stamp(stream: &mut Stream, stamp: &Stamp, context: &Context) {
         emit_text(stream, wire, context);
         return;
     }
-    let em = (6.0 * PT_TO_MM * UNITS_PER_MM).round() as i32;
+    let text = &stamp.text;
+    let em = (text.height * UNITS_PER_MM).round() as i32;
     stream.color([64, 64, 64]);
-    stream.font("Arial", em, 0);
-    stream.text(
-        [
-            (4.0 * UNITS_PER_MM).round() as i32,
-            (3.0 * UNITS_PER_MM).round() as i32,
-        ],
-        &stamp.label,
-    );
+    // A quarter turn is a quarter of the 65536 steps of a circle. The name
+    // stands in quotes in the file.
+    let family = if text.font.is_empty() { "Arial".to_string() } else { text.font.replace('\'', "") };
+    stream.font(&family, em, if text.vertical { 16384 } else { 0 });
+    stream.text(text.at.map(|mm| (mm * UNITS_PER_MM).round() as i32), &text.label);
 }
 
 // ── Raster images ───────────────────────────────────────────────────────────
@@ -1840,6 +1831,7 @@ mod tests {
             options: PlotOptions::default(),
             plot_style: None,
             geopdf: None,
+            stamp: None,
         }
     }
 
@@ -1931,7 +1923,7 @@ mod tests {
             }],
             None,
             Some(glyphs),
-            None,
+            &[],
         )
         .expect("builds");
         reader::sheet(&bytes, "Model").expect("the reader opens the sheet")

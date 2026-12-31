@@ -80,6 +80,10 @@ mod audit_erased_tests;
 mod cutbase_tests;
 mod dash;
 mod dash_group;
+mod dash_settings;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) mod dwg_convert;
+mod plot_stamp;
 mod dgn_import;
 mod geometry_cleanup;
 mod quick_profile;
@@ -1516,6 +1520,13 @@ pub fn start_allowed(cmd: &str) -> bool {
     is_spacemouse_command(cmd)
         || sheet_list
         || matches!(verb, "OPEN" | "SCRIPT" | "SCR" | "FILEDIA" | "SDI" | "EXIT")
+        // They read files by name and leave the open drawings alone.
+        || matches!(
+            verb,
+            "RECOVER" | "RECOVERALL" | "WHOHAS" | "DWGCONVERT" | "-DWGCONVERT" | "DWGCONVERTSTEP"
+        )
+        // A setting of the program.
+        || matches!(verb, "PLOTSTAMP" | "-PLOTSTAMP")
         || matches!(
             cmd,
             "NEW"

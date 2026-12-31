@@ -51,6 +51,7 @@ impl OpenCADStudio {
                                 crate::tf!("Recent file no longer exists: {}", path.display())
                                     .as_ref(),
                             );
+                            self.stop_script_after_failed_open();
                             Task::none()
                         }
                     }
@@ -142,6 +143,7 @@ impl OpenCADStudio {
                     && !crate::app::control::controlled_open_pending(self)
                 {
                     self.refuse_open_type(&path);
+                    self.stop_script_after_failed_open();
                     return self.drain_pending_open();
                 }
                 // SDI 1: one drawing at a time, so the current one closes first.
@@ -155,6 +157,7 @@ impl OpenCADStudio {
                             )
                             .as_ref(),
                         );
+                        self.stop_script_after_failed_open();
                         return Task::none();
                     }
                     self.on_tab_close(i)
@@ -201,13 +204,26 @@ impl OpenCADStudio {
                     .default_paper_bg_color
                     .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
                 let view_backgrounds = (!self.lifecycle.headless).then_some((model_bg, paper_bg));
+                let opened = move |result| {
+                    Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
+                };
+                // RECOVER asked for this drawing: read past what is damaged.
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.file_jobs.recover.take().as_ref() == Some(&path) {
+                    let read = crate::loader::recover_path_with_phase(
+                        path,
+                        progress,
+                        view_backgrounds,
+                        String::new(),
+                        None,
+                    );
+                    return Task::batch([sdi_close, Task::perform(read, opened)]);
+                }
                 Task::batch([
                     sdi_close,
                     Task::perform(
                         crate::loader::open_path_with_phase(path, progress, view_backgrounds),
-                        move |result| {
-                            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
-                        },
+                        opened,
                     ),
                 ])
             }
@@ -219,6 +235,7 @@ impl OpenCADStudio {
                 if let Some(p) = self.file_jobs.opening.take() {
                     self.command_line
                         .push_info(crate::tf!("Open cancelled: \"{}\"", p.name).as_ref());
+                    self.stop_script_after_failed_open();
                 }
                 // A cancelled recovered open keeps its snapshot (re-offered
                 // next boot — it is the only copy); the remaining queued
@@ -607,7 +624,15 @@ impl OpenCADStudio {
                 // prompt, so it takes the recovery read straight away, as a
                 // headless read does.
                 let controlled = crate::app::control::controlled_open_pending(self);
-                if e.recovery_available {
+                // An unattended script does not repair a drawing by itself.
+                if e.recovery_available && self.lifecycle.headless && !controlled {
+                    if let Some(opening) = self.file_jobs.opening.as_ref() {
+                        let name = opening.name.clone();
+                        self.command_line.push_error(
+                            crate::tf!("\"{name}\" is damaged and was not opened. RECOVER opens it with what can be read.").as_ref(),
+                        );
+                    }
+                } else if e.recovery_available {
                     if let Some(opening) = self.file_jobs.opening.as_mut() {
                         opening.recovery_error = Some(e.message);
                         opening.recovery_read_stats = e.read_stats;
@@ -618,6 +643,7 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                 }
+                self.stop_script_after_failed_open();
                 // If the user cancelled, the overlay was already cleared and
                 // we suppress the noise.
                 let opening = self.file_jobs.opening.take();
@@ -653,7 +679,7 @@ impl OpenCADStudio {
                     // The report modal holds the open queue; an automation
                     // client already has the error and must be able to open
                     // the next drawing.
-                    if !controlled {
+                    if !controlled && !self.lifecycle.headless {
                         self.active_modal = Some(super::super::ModalKind::Recovery);
                         return Task::none();
                     }
@@ -937,6 +963,7 @@ impl OpenCADStudio {
                     self.command_line
                         .push_error(crate::tf!("Open failed: {e}").as_ref());
                     self.close_active_modal();
+                    self.stop_script_after_failed_open();
                     return self.drain_pending_open();
                 };
                 let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
@@ -988,6 +1015,7 @@ impl OpenCADStudio {
                 if let Some(opening) = declined {
                     self.command_line
                         .push_info(crate::tf!("Recovery cancelled: \"{}\"", opening.name).as_ref());
+                    self.stop_script_after_failed_open();
                 }
                 self.drain_pending_open()
             }

@@ -84,8 +84,6 @@ pub struct SheetSetManager {
     pub by_category: bool,
     /// Model Views: location id, folder and its drawings.
     pub locations: Vec<(String, String, Vec<String>)>,
-    /// Drawings this application holds `.dwl` / `.dwl2` lock files for.
-    pub locks: HashSet<std::path::PathBuf>,
     /// Model Views: drawings shown open (path keys) and their named model
     /// views, read when a drawing is opened in the tree.
     pub open_drawings: HashSet<String>,

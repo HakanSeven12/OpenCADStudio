@@ -294,6 +294,7 @@ mod text_style_ui_tests;
 mod text_style_update_tests;
 pub(crate) mod text_style_users;
 mod tolerance_dialog;
+pub(crate) mod tool_form;
 pub(crate) mod tool_windows;
 #[cfg(test)]
 mod undo_sweep_tests;
@@ -1376,6 +1377,11 @@ pub(crate) struct DialogStates {
     wblock: Option<crate::ui::window::wblock::WblockState>,
     /// Working copy of the structured feature-control-frame editor.
     geometric_tolerance: Option<crate::ui::window::geometric_tolerance::State>,
+    /// The built-in command behind the open form (see `tool_form`).
+    tool_form: Option<tool_form::ToolForm>,
+    /// The files DWGCONVERT lists, and its run.
+    #[cfg(not(target_arch = "wasm32"))]
+    dwg_convert: commands::dwg_convert::ConvertState,
     /// The Text to MText Settings dialog's working copy.
     txt2mtxt_dialog: Option<settings::Txt2MtxtSettings>,
     /// MATCHPROP's Property Settings window.
@@ -1595,6 +1601,9 @@ pub(crate) struct FileJobs {
     /// `Some` while a CAD file is loading — drives the modal overlay.
     /// Cleared when the load finishes, errors, or the user cancels.
     pub(super) opening: Option<OpenProgress>,
+    /// The drawing RECOVER opens next, read past what is damaged in it.
+    #[cfg(not(target_arch = "wasm32"))]
+    recover: Option<std::path::PathBuf>,
     open_job_serial: u64,
     /// Last repair or failed-open report shown in the recovery modal.
     recovery_report: Option<crate::io::recovery::RecoveryReport>,
@@ -3498,6 +3507,9 @@ impl OpenCADStudio {
                 import_dialogs: Default::default(),
                 wblock: None,
                 geometric_tolerance: None,
+                tool_form: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                dwg_convert: Default::default(),
                 txt2mtxt_dialog: None,
                 matchprop_dialog: None,
                 qselect: None,
@@ -3605,6 +3617,8 @@ impl OpenCADStudio {
             },
             file_jobs: Box::new(FileJobs {
                 opening: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                recover: None,
                 open_job_serial: 0,
                 recovery_report: None,
                 recovery_copies: Vec::new(),
@@ -4472,6 +4486,7 @@ impl OpenCADStudio {
         def: ocs_plugin_api::dialog::DialogDef,
         explicit_plugin_id: Option<String>,
     ) {
+        self.dialogs.tool_form = None;
         // A host-paged table is a dock-panel binding: a modal dialog that
         // carries one opens with a note in place of the control, and no
         // page is ever served for it.
@@ -4668,6 +4683,9 @@ impl OpenCADStudio {
         action: String,
         value: Option<ocs_plugin_api::dialog::DialogValue>,
     ) -> Task<Message> {
+        if let Some(form) = self.tool_form() {
+            return self.tool_form_event(form, control_id, action, value);
+        }
         let Some(tab_idx) = self.dialog_target_tab_index() else { return Task::none() };
         let (action_resp, panel_updates, fallback_notify) =
             if let Some(state) = &self.plugins.plugin_dialog_state {
@@ -4747,6 +4765,9 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn on_plugin_dialog_submit(&mut self) -> Task<Message> {
+        if let Some(form) = self.tool_form() {
+            return self.accept_tool_form(form);
+        }
         let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
         let owner_plugin_id = self
             .plugins.plugin_dialog_state
@@ -4815,6 +4836,10 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn on_plugin_dialog_cancel(&mut self) -> Task<Message> {
+        if self.tool_form().is_some() {
+            self.close_active_modal();
+            return Task::none();
+        }
         let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
         let owner_plugin_id = self
             .plugins.plugin_dialog_state

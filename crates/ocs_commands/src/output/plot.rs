@@ -326,6 +326,8 @@ pub struct PlotPage {
     /// Explicit model-space GeoPDF registration. Plot-file export may consume
     /// this; preview and ordinary printing always ignore it.
     pub geopdf: Option<crate::output::geopdf_export::GeoPdfFrame>,
+    /// The stamp `options.stamp` asks for, as set up; `None`: the plain one.
+    pub stamp: Option<crate::output::plot_stamp::PlotStamp>,
 }
 
 /// Bounds of the rectangle `[x0, y0, x1, y1]` turned counter-clockwise by

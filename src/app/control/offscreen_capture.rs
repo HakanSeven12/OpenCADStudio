@@ -479,6 +479,7 @@ fn build_offscreen_page(
         clip: None,
         plot_style: None,
         geopdf: None,
+        stamp: None,
         options: PdfPlotOptions {
             object_lineweights: true,
             scale_lineweights: false,

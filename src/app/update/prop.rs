@@ -988,6 +988,9 @@ impl OpenCADStudio {
                                 );
                             }
                             h.gradient_color.colors[idx].color = color;
+                            if idx == 0 {
+                                crate::entities::hatch::store_tinted_color(&mut h.gradient_color);
+                            }
                         }
                     });
                     // Rebuild hatch seeds so the gradient fill picks up the new

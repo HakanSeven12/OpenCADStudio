@@ -2009,6 +2009,16 @@ pub struct PreparedOpenGeometry {
     pub sheet_ready: Option<Box<PreparedSheet>>,
 }
 
+/// Reports how much of the first view's geometry is built, 0..=1000.
+pub type OpenGeometryProgress = Arc<dyn Fn(u16) + Send + Sync>;
+
+/// `progress` for part `part` of `parts` equal ones.
+#[cfg(not(target_arch = "wasm32"))]
+fn progress_part(progress: &OpenGeometryProgress, part: usize, parts: usize) -> OpenGeometryProgress {
+    let progress = Arc::clone(progress);
+    Arc::new(move |value| progress(((part * 1000 + value as usize) / parts) as u16))
+}
+
 /// Builds the saved paper layout's viewports on the opening worker.
 #[cfg(not(target_arch = "wasm32"))]
 struct SheetPrewarmJob {
@@ -2021,6 +2031,7 @@ struct SheetPrewarmJob {
     model_bg: [f32; 4],
     paper_bg: [f32; 4],
     sheet: String,
+    progress: Option<OpenGeometryProgress>,
 }
 
 /// Saved-layout geometry for [`Scene::install_prepared_sheet`].
@@ -2073,16 +2084,28 @@ impl SheetPrewarmJob {
         // Enter the saved layout so its PSLTSCALE and frozen layers determine
         // the keys used by the receiving scene.
         scene.set_current_layout(self.sheet);
-        let _ = scene.paper_sheet_wires_arc();
         let viewports = scene.paper_viewport_handles().2;
-        for &viewport in viewports.iter() {
+        // The sheet itself, then each of its viewports drawn and made ready
+        // to pick in.
+        let part = |scene: &Scene, index: usize| {
+            let progress = self.progress.as_ref().map(|p| progress_part(p, index, 2 * viewports.len() + 1));
+            if let Some(progress) = &progress {
+                progress(0);
+            }
+            *scene.tessellation.open_progress.borrow_mut() = progress;
+        };
+        part(&scene, 0);
+        let _ = scene.paper_sheet_wires_arc();
+        for (index, &viewport) in viewports.iter().enumerate() {
+            part(&scene, index + 1);
             let _ = scene.model_wires_for_viewport_arc(viewport, 0.0);
             let frozen = scene.viewport_hidden_handles(viewport);
             let _ = scene.hatch_models_for_viewport(viewport, &frozen, false);
             let _ = scene.wipeout_models_for_viewport(viewport, &frozen);
             let _ = scene.meshes_for_viewport(viewport, &frozen);
         }
-        for &viewport in viewports.iter() {
+        for (index, &viewport) in viewports.iter().enumerate() {
+            part(&scene, viewports.len() + 1 + index);
             scene.session.active_viewport = Some(viewport);
             scene.warm_interaction_caches();
         }
@@ -3513,7 +3536,7 @@ pub fn prepare_open_geometry(
     caches: &mut DerivedCaches,
     model_bg: [f32; 4],
 ) -> (Document, PreparedOpenGeometry) {
-    prepare_open_geometry_with_sheet(doc, caches, model_bg, None)
+    prepare_open_geometry_with_sheet(doc, caches, model_bg, None, None)
 }
 
 /// Also prepares the saved paper layout when the drawing opens on one.
@@ -3523,6 +3546,7 @@ pub fn prepare_open_geometry_with_sheet(
     caches: &mut DerivedCaches,
     model_bg: [f32; 4],
     paper_bg: Option<[f32; 4]>,
+    progress: Option<OpenGeometryProgress>,
 ) -> (Document, PreparedOpenGeometry) {
     let mut scene = Scene::new();
     scene.session.document = doc;
@@ -3573,12 +3597,14 @@ pub fn prepare_open_geometry_with_sheet(
                 model_bg,
                 paper_bg,
                 sheet,
+                progress: progress.clone(),
             };
             Some(Box::new(job.run()))
         });
     let wires = if !saved_model || Scene::low_memory_viewing() {
         WireSet::default()
     } else {
+        *scene.tessellation.open_progress.borrow_mut() = progress;
         scene.model_tile_wires_arc(0, &camera, 1.0, 1.0)
     };
     let wires_ms = crate::perf::elapsed_ms(t_wires);
@@ -4682,6 +4708,9 @@ pub struct Tessellation {
     /// Set while `resident_wires_for` assembles a set that will become the
     /// memo's backing; new runs then go straight into it (`Pending`).
     building_resident_set: std::cell::Cell<bool>,
+    /// Told how much of a resident set is tessellated (0..=1000) while a
+    /// drawing opens. `None` afterwards.
+    open_progress: RefCell<Option<OpenGeometryProgress>>,
     /// How complex linetypes are walked in the viewport whose resident set is
     /// being read or built. `None` outside one, or where nothing depends on it.
     viewport_complex_lt: std::cell::Cell<Option<viewport_walk::ViewportLt>>,
@@ -4815,6 +4844,7 @@ impl Tessellation {
             resident_tess_memo: RefCell::new(Default::default()),
             resident_memo_backing: RefCell::new(MemoBacking::default()),
             building_resident_set: std::cell::Cell::new(false),
+            open_progress: RefCell::new(None),
             viewport_complex_lt: std::cell::Cell::new(None),
             base_exclude: RefCell::new(None),
             base_reached: RefCell::new(None),
@@ -16839,6 +16869,24 @@ impl Scene {
                     solid_ranges: Vec<(Handle, usize, usize)>,
                 }
                 let t_tess_miss = perf.then(iced::time::Instant::now);
+                // While a drawing opens: the lines, then the solids' snap
+                // points, each solid worth about a hundred plain objects.
+                // The block definitions came before, the packing follows.
+                const SOLID_SNAPS: usize = 100;
+                let progress = self.tessellation.open_progress.borrow().clone();
+                let steps = if progress.is_some() {
+                    let solids = misses.iter().filter(|e| Self::is_solid_shell_entity(e)).count();
+                    (misses.len() + solids * SOLID_SNAPS).max(1)
+                } else {
+                    1
+                };
+                let done = std::sync::atomic::AtomicUsize::new(0);
+                let advance = |count: usize| {
+                    if let Some(progress) = &progress {
+                        let done = done.fetch_add(count, Ordering::Relaxed) + count;
+                        progress((200 + done * 650 / steps) as u16);
+                    }
+                };
                 let chunks: Vec<MissChunk> = misses
                     .par_chunks(miss_chunk)
                     .map(|chunk| {
@@ -16872,6 +16920,7 @@ impl Scene {
                             }
                             handles.push(h);
                         }
+                        advance(chunk.len());
                         MissChunk {
                             wires,
                             handles,
@@ -16897,6 +16946,7 @@ impl Scene {
                         out.extend(chunk.wires);
                         for (h, start, end) in chunk.solid_ranges {
                             self.attach_solid_snaps(h, &mut out[base + start..base + end]);
+                            advance(SOLID_SNAPS);
                         }
                         for h in chunk.handles {
                             // The resident set built from `out` becomes the

@@ -91,7 +91,10 @@ fn gathering_layer_commands_act_on_the_layer_that_shows_the_clicked_part() {
 #[test]
 fn the_block_selection_setting_gives_the_reference_its_own_layer() {
     let mut app = app();
-    let _ = app.run_command_line("LAYFRZ SETTINGS NESTING BLOCK");
+    let _ = app.run_command_line("LAYFRZ");
+    for word in ["SE", "NESTING", "BLOCK"] {
+        let _ = app.feed_active_cmd(word);
+    }
     assert_eq!(app.prefs.layer_pick_nesting, 1);
     click(&mut app, 50.0);
     let _ = app.feed_command(StepInput::Enter);

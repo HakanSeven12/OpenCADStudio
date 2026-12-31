@@ -65,10 +65,9 @@ impl Change {
             None => c3d::set_corridor_definition(document, self.corridor, &self.definition),
         };
         done.map_err(|e| Refusal::Writer(e.to_string()))?;
-        // Rules in a version not known stay as they are.
-        if crossfall::of_handle(document, self.corridor.value()) != self.rules {
-            let _kept = crossfall::set(document, self.corridor, &self.rules);
-        }
+        // Rules in a version not known stay as they are; the names of the
+        // lines it follows are written as they are now.
+        let _kept = crossfall::set(document, self.corridor, &self.rules);
         Ok(())
     }
 }

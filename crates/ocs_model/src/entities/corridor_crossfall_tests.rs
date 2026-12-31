@@ -9,7 +9,7 @@ fn rule(region: usize, subassembly: u64, lines: [u64; 2]) -> Crossfall {
 fn kept(rules: &[Crossfall]) -> ExtendedData {
     let mut data = ExtendedData::default();
     let mut record = ExtendedDataRecord::new(APP);
-    record.values = values(rules).unwrap();
+    record.values = values(rules, &[]).unwrap();
     data.add_record(record);
     data
 }
@@ -22,15 +22,37 @@ fn rules_are_read_as_written() {
     // The strings are handles, followed when the drawing is copied.
     let record = kept(&rules[..1]);
     let stored = &record.get_record(APP).unwrap().values;
-    assert!(matches!(stored[3..], [XDataValue::Handle(_), XDataValue::Handle(_), XDataValue::Handle(_)]));
-    assert_eq!(values(&[]), None, "no rule takes the record away");
+    assert!(matches!(stored[4..], [XDataValue::Handle(_), XDataValue::Handle(_), XDataValue::Handle(_)]));
+    assert_eq!(values(&[], &[]), None, "no rule and no name take the record away");
+}
+
+#[test]
+fn the_names_of_the_lines_are_read_beside_the_rules() {
+    let rules = [rule(0, 0x2A, [0x30, 0x31])];
+    let names = [(0x30, Named { how: How::StringName, text: "EOS".into() }), (0x55, Named { how: How::Layer, text: "KERBS".into() }), (0x56, Named { how: How::Name, text: "FL 1".into() })];
+    let mut data = ExtendedData::default();
+    let mut record = ExtendedDataRecord::new(APP);
+    record.values = values(&rules, &names).unwrap();
+    data.add_record(record);
+    assert_eq!(read_all(&data), Ok((rules.to_vec(), names.to_vec())));
+    // Names alone, of a corridor with no rule: kept too.
+    record = ExtendedDataRecord::new(APP);
+    record.values = values(&[], &names[1..]).unwrap();
+    data.upsert_record(record);
+    assert_eq!(read_all(&data), Ok((Vec::new(), names[1..].to_vec())));
+    // The first version, rules alone, is still read.
+    record = ExtendedDataRecord::new(APP);
+    record.values = vec![XDataValue::Integer16(1), XDataValue::Integer16(0), XDataValue::Integer16(0)];
+    record.values.extend([0x2A, 0x30, 0x31].map(|h| XDataValue::Handle(Handle::new(h))));
+    data.upsert_record(record);
+    assert_eq!(read_all(&data), Ok((rules.to_vec(), Vec::new())));
 }
 
 #[test]
 fn a_version_not_known_is_left_alone() {
     let mut data = ExtendedData::default();
     let mut record = ExtendedDataRecord::new(APP);
-    record.values = vec![XDataValue::Integer16(2), XDataValue::String("later".into())];
+    record.values = vec![XDataValue::Integer16(3), XDataValue::String("later".into())];
     data.add_record(record);
     assert_eq!(read(&data), Err(Unknown));
     // A rule cut short is not guessed at either.

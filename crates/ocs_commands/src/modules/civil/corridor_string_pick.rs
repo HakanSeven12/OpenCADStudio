@@ -1,5 +1,6 @@
-//! The string Corridor Properties steps aside for: one 3D line a strip
-//! takes its crossfall from, picked in the drawing and ended by Enter.
+//! The line Corridor Properties steps aside for: one 3D line a strip takes
+//! its crossfall from, or one to take the place of a line that is gone,
+//! picked in the drawing and ended by Enter.
 
 use crate::command::{CadCommand, CmdResult, InputKind, SelectionEntity};
 use document::Handle;
@@ -12,6 +13,15 @@ pub const STRING_PICKED: &str = "_CORRIDOR_STRING_PICKED";
 #[derive(Default)]
 pub struct StringPickCommand {
     picked: Option<Handle>,
+    /// For a line that is gone, not a crossfall string.
+    gone: bool,
+}
+
+impl StringPickCommand {
+    /// The pick of a line to take the place of one that is gone.
+    pub fn for_gone() -> Self {
+        Self { picked: None, gone: true }
+    }
 }
 
 impl CadCommand for StringPickCommand {
@@ -20,6 +30,9 @@ impl CadCommand for StringPickCommand {
     }
 
     fn prompt(&self) -> String {
+        if self.gone {
+            return crate::t!("Select the line to put in the place of the one gone, then press Enter:").into_owned();
+        }
         crate::t!("Select the string the crossfall is taken from, then press Enter:").into_owned()
     }
 

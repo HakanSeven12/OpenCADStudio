@@ -1,6 +1,7 @@
 //! The EDITCORRIDORPROPERTIES panel: a corridor's regions with their
 //! stations and assembly, how often each applies it, its targets, and the
-//! strips that carry on at the slope between two strings. Apply writes them
+//! strips that carry on at the slope between two strings, and the lines it
+//! follows that are gone with what could take their place. Apply writes them
 //! all as one undo step.
 
 use std::collections::HashMap;
@@ -30,6 +31,24 @@ pub struct Rule {
     pub region: usize,
     pub subassembly: u64,
     pub lines: [Option<u64>; 2],
+}
+
+/// A line the corridor follows that is gone, and the lines that could take
+/// its place. Nothing is put in until the row is ticked and applied.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GoneRow {
+    pub handle: u64,
+    /// What it was known by, and where it was used, as told to the user.
+    pub name: String,
+    pub place: String,
+    /// Whether it was used for levels: a line put in its place needs them.
+    pub levels: bool,
+    /// The lines that could take its place, each with how it is told.
+    pub candidates: Vec<(u64, String)>,
+    /// The one chosen: the only one that fits, or the one picked.
+    pub chosen: Option<u64>,
+    /// Whether the chosen one is put in its place.
+    pub used: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -64,6 +83,10 @@ pub struct State {
     /// The string the panel stepped aside to pick: its subassembly and which
     /// of the two.
     pub picking: Option<(u64, usize)>,
+    /// The lines it follows that are gone.
+    pub gone: Vec<GoneRow>,
+    /// The gone line the panel stepped aside to pick a line for.
+    pub gone_picking: Option<u64>,
     /// The region shown: its baseline and its place there.
     pub region: (usize, usize),
     pub fields: Fields,
@@ -122,6 +145,14 @@ pub enum CorridorPropertiesMsg {
     CrossfallClear(u64),
     Farthest(usize, bool),
     Clear(usize),
+    /// The line (second) chosen to take the place of a gone one (first).
+    GoneChoose(u64, u64),
+    /// The chosen line is put in the place of the gone one, or not.
+    GoneUse(u64, bool),
+    /// Zoom to a line offered.
+    GoneZoom(u64),
+    /// Pick in the drawing a line to take the place of the gone one.
+    GonePick(u64),
     Apply,
 }
 
@@ -237,16 +268,17 @@ impl State {
                 }
             }
         }
-        Ok(now)
+        Ok(crate::entities::corridor_gone::swap(&now, &[], &self.swaps()).0)
     }
 
     /// The crossfall rules to write with the definition `now` that
     /// [`Self::request`] gives, or what is wrong with them.
     pub fn request_rules(&self, now: &CorridorDefinition) -> Result<Vec<Crossfall>, String> {
         let mut out = Vec::new();
+        let swaps = self.swaps();
         for rule in &self.rules {
             let part = self.part_name(rule.subassembly);
-            let [Some(first), Some(second)] = rule.lines else {
+            let [Some(first), Some(second)] = rule.lines.map(|l| l.map(|l| swaps.iter().find(|s| s.0 == l).map_or(l, |s| s.1))) else {
                 return Err(crate::tf!("Pick both strings {} takes its crossfall from, or clear them.", part).into_owned());
             };
             if first == second {
@@ -269,9 +301,24 @@ impl State {
         order.iter().position(|o| *o == place)
     }
 
+    /// The ticked rows: each gone line with the one put in its place.
+    pub fn swaps(&self) -> Vec<(u64, u64)> {
+        self.gone.iter().filter(|r| r.used).filter_map(|r| Some((r.handle, r.chosen?))).collect()
+    }
+
+    /// Takes the line `line`, told as `told`, as the one chosen to take the
+    /// place of the gone line `gone`.
+    pub fn choose_picked(&mut self, gone: u64, line: u64, told: String) {
+        let Some(row) = self.gone.iter_mut().find(|r| r.handle == gone) else { return };
+        if !row.candidates.iter().any(|c| c.0 == line) {
+            row.candidates.push((line, told));
+        }
+        self.update(CorridorPropertiesMsg::GoneChoose(gone, line));
+    }
+
     /// Whether Apply has something to write.
     pub fn changed(&self) -> bool {
-        self.request().is_ok_and(|now| self.request_rules(&now).is_ok() && (self.was.as_ref().is_some_and(|was| **was != now) || self.rules != self.rules_was))
+        self.request().is_ok_and(|now| self.request_rules(&now).is_ok() && (self.was.as_ref().is_some_and(|was| **was != now) || self.rules != self.rules_was || !self.swaps().is_empty()))
     }
 
     /// The name of the subassembly `h` as the target slots give it.
@@ -417,7 +464,19 @@ impl State {
                 self.rules.retain(|c| !((c.baseline, c.region) == place && c.subassembly == h));
             }
             // The app steps aside for the pick.
-            M::CrossfallPick(..) => {}
+            M::CrossfallPick(..) | M::GonePick(_) | M::GoneZoom(_) => {}
+            // The targets and rules keep the gone line: the ticked ones are
+            // put in its place only in what Apply writes.
+            M::GoneChoose(gone, line) => {
+                if let Some(row) = self.gone.iter_mut().find(|r| r.handle == gone) {
+                    row.chosen = Some(line);
+                }
+            }
+            M::GoneUse(gone, on) => {
+                if let Some(row) = self.gone.iter_mut().find(|r| r.handle == gone && r.chosen.is_some()) {
+                    row.used = on;
+                }
+            }
             M::Farthest(slot, on) => {
                 let Some(slot) = self.shown_slots().get(slot).cloned() else { return };
                 if let Some(t) = self.shown_region_mut().and_then(|r| r.targets.iter_mut().find(|t| t.subassembly == slot.subassembly && t.kind == slot.kind)) {
@@ -473,6 +532,28 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     let mut page = column![].spacing(8).padding(iced::Padding { right: 14.0, ..iced::Padding::ZERO });
     if let Some(why) = &state.locked {
         page = page.push(note(why.clone()));
+    }
+    if !state.gone.is_empty() {
+        page = page.push(text(t!("Lines it follows that are gone")).size(13));
+        page = page.push(note(t!("It keeps the shape it was last built with. Tick a line to put it in the place of the one gone; Apply puts in all that are ticked.").into_owned()));
+    }
+    for row in &state.gone {
+        let g = row.handle;
+        page = page.push(text(row.name.clone()).size(12));
+        page = page.push(note(row.place.clone()));
+        if row.candidates.is_empty() {
+            page = page.push(note(t!("No line known by that name is in the drawing: pick one.").into_owned()));
+        } else if row.candidates.len() > 1 && row.chosen.is_none() {
+            page = page.push(note(t!("Several lines are known by that name: choose one.").into_owned()));
+        }
+        for (line, told) in &row.candidates {
+            let l = *line;
+            let pick = iced::widget::radio(told.clone(), l, row.chosen, move |c| msg(M::GoneChoose(g, c))).size(14).text_size(12);
+            page = page.push(row![pick, dialog_button_styled_opt(t!("Zoom"), Some(msg(M::GoneZoom(l))), button::secondary)].spacing(8).align_y(iced::Center));
+        }
+        let tick = checkbox(row.used).label(t!("Put it in the place of the one gone")).size(14).text_size(12);
+        let tick = if open && row.chosen.is_some() { tick.on_toggle(move |v| msg(M::GoneUse(g, v))) } else { tick };
+        page = page.push(row![tick, dialog_button_styled_opt(t!("Pick"), open.then(|| msg(M::GonePick(g))), button::secondary)].spacing(8).align_y(iced::Center));
     }
     let mut list = column![].spacing(2);
     for (b, line) in state.now.baselines.iter().enumerate() {
@@ -690,6 +771,87 @@ mod tests {
         assert_eq!(s.shown_region().unwrap().targets.len(), 1);
         s.update(M::Assembly(("Other".into(), 20)));
         assert!(s.shown_region().unwrap().targets.is_empty() && s.changed());
+    }
+
+    #[test]
+    fn a_gone_line_is_put_in_only_when_ticked_and_taken_back_when_not() {
+        use CorridorPropertiesMsg as M;
+        let mut s = panel();
+        s.update(M::Lines(0));
+        s.set_crossfall_string(11, 0, 7);
+        s.set_crossfall_string(11, 1, 31);
+        let was = written(&s);
+        s.gone = vec![GoneRow { handle: 7, candidates: vec![(40, "A".into()), (41, "B".into())], ..GoneRow::default() }];
+        s.update(M::GoneUse(7, true));
+        assert_eq!(written(&s), was, "nothing chosen, nothing put in");
+        s.update(M::GoneChoose(7, 40));
+        assert_eq!(written(&s), was, "chosen, not ticked");
+        s.update(M::GoneUse(7, true));
+        assert_eq!(written(&s), (vec![40, 8], vec![[40, 31]]));
+        s.update(M::GoneChoose(7, 41));
+        assert_eq!(written(&s), (vec![41, 8], vec![[41, 31]]));
+        s.update(M::GoneUse(7, false));
+        assert_eq!(written(&s), was, "untick takes it back");
+        // Put in where the rule's other string is: the two must still be two.
+        s.update(M::GoneChoose(7, 31));
+        s.update(M::GoneUse(7, true));
+        assert!(s.request_rules(&s.request().unwrap()).unwrap_err().contains("must be two"));
+        s.choose_picked(7, 50, "Picked".into());
+        assert_eq!((s.gone[0].chosen, s.gone[0].candidates.len()), (Some(50), 3));
+    }
+
+    /// What Apply would write: the width target's lines and the rule's.
+    fn written(s: &State) -> (Vec<u64>, Vec<[u64; 2]>) {
+        let now = s.request().unwrap();
+        let rules = s.request_rules(&now).unwrap().iter().map(|c| c.lines).collect();
+        (now.baselines[0].regions[0].targets[0].objects.clone(), rules)
+    }
+
+    /// Only the gone line is ever put back or swapped: a line the corridor
+    /// already follows, chosen and then unticked, stays where it was; two
+    /// gone lines given the same new one, and a choice changed while
+    /// ticked, each touch only their own.
+    #[test]
+    fn untick_puts_back_only_the_gone_line() {
+        use CorridorPropertiesMsg as M;
+        let row = |handle, candidates: &[u64]| GoneRow { handle, candidates: candidates.iter().map(|c| (*c, String::new())).collect(), ..GoneRow::default() };
+        // Gone 7 and 8 are the width target's; 31 is the rule's already.
+        let fresh = || {
+            let mut s = panel();
+            s.update(M::Lines(0));
+            s.set_crossfall_string(11, 0, 30);
+            s.set_crossfall_string(11, 1, 31);
+            s.gone = vec![row(7, &[31, 40]), row(8, &[40])];
+            (s.was, s.rules_was) = (Some(Arc::new(s.now.clone())), s.rules.clone());
+            s
+        };
+        let was = written(&fresh());
+        assert_eq!(was, (vec![7, 8], vec![[30, 31]]));
+
+        let mut s = fresh();
+        s.update(M::GoneChoose(7, 31));
+        s.update(M::GoneUse(7, true));
+        assert_eq!(written(&s), (vec![31, 8], vec![[30, 31]]));
+        s.update(M::GoneUse(7, false));
+        assert_eq!(written(&s), was, "the rule's 31 stays");
+
+        let mut s = fresh();
+        for g in [7, 8] {
+            s.update(M::GoneChoose(g, 40));
+            s.update(M::GoneUse(g, true));
+        }
+        assert_eq!(written(&s).0, [40, 40]);
+        s.update(M::GoneUse(7, false));
+        assert_eq!(written(&s).0, [7, 40], "8 keeps its new line");
+
+        let mut s = fresh();
+        s.update(M::GoneChoose(7, 40));
+        s.update(M::GoneUse(7, true));
+        s.update(M::GoneChoose(7, 31));
+        assert_eq!(written(&s), (vec![31, 8], vec![[30, 31]]));
+        s.update(M::GoneUse(7, false));
+        assert_eq!(written(&s), was);
+        assert!(!s.changed(), "nothing left to write");
     }
 
     #[test]

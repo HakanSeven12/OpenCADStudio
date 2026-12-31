@@ -1153,6 +1153,10 @@ pub enum Outcome {
     /// The drawing holds the sections the host application built, and a
     /// rebuild here would leave out what the notes say: those stay.
     KeptBuilt { notes: Vec<Note> },
+    /// Lines it follows are gone, `gone`: it keeps the shape it was last
+    /// built with, or the drawing's own sections, until they are replaced
+    /// or taken out of it (see [`super::corridor_gone`]).
+    KeptLast { gone: Vec<u64> },
 }
 
 /// What [`rebuild_drawn`] said of the corridor `handle` when it was rebuilt as
@@ -1168,6 +1172,10 @@ pub fn rebuilt(rebuilds: &Rebuilds, document: &Document, handle: Handle) -> Opti
 pub fn rebuild_drawn(rebuilds: &Rebuilds, document: &Document, handle: Handle) -> Result<Outcome, Error> {
     let data = civil(document, handle.value(), CivilKind::Corridor).ok_or_else(|| refuse("the object is not a corridor"))?;
     let rules = crossfall::of_handle(document, handle.value());
+    let gone: Vec<u64> = super::corridor_gone::gone(document, handle).into_iter().map(|g| g.handle).collect();
+    if !gone.is_empty() {
+        return keep_last(rebuilds, document, data, handle, &rules, gone);
+    }
     let built = rebuild_at(document, handle)?;
     if built.loses() && is_built(data) {
         return Ok(Outcome::KeptBuilt { notes: built.notes });
@@ -1193,6 +1201,36 @@ pub fn rebuild_drawn(rebuilds: &Rebuilds, document: &Document, handle: Handle) -
     }
     let said = Outcome::Rebuilt { sections, notes: built.notes, left };
     list.push(Kept { seen: seen(document, &from), from, print, corridor: handle.value(), own: own(document, handle.value()), drawn: Some(drawn), surfaces: Arc::new(surfaces), said: Some(said.clone()), rules: Some((handle.value(), crossfall::print(&rules))) });
+    Ok(said)
+}
+
+/// Keeps what the corridor `data` drew last, with lines it follows gone:
+/// the last rebuild kept of it, else the drawing's own sections. Refused for
+/// one that was never built.
+fn keep_last(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntity, handle: Handle, rules: &[Crossfall], gone: Vec<u64>) -> Result<Outcome, Error> {
+    let find = |h: u64| source(document, h);
+    let from = inputs(&find, data, rules);
+    let prints = record(data).zip(fingerprint(&find, &from));
+    let (key, print) = prints.ok_or_else(|| refuse("the corridor's records cannot be read"))?;
+    let said = Outcome::KeptLast { gone };
+    rebuilds.open();
+    let mut kept = rebuilds.0.lock().map_err(|_poisoned| refuse("the rebuilt corridors cannot be kept"))?;
+    let list = kept.get_or_insert_mut(key, Vec::new);
+    if let Some(k) = list.iter_mut().find(|k| k.print == print) {
+        k.said = Some(said.clone());
+        return Ok(said);
+    }
+    let last = list.iter().rev().find(|k| k.corridor == handle.value() && k.drawn.is_some());
+    let (drawn, surfaces) = match last {
+        Some(k) => (k.drawn.clone(), k.surfaces.clone()),
+        None if is_built(data) => (None, Arc::default()),
+        None => return Err(refuse("lines it follows are gone and it was never built")),
+    };
+    if list.len() >= MOST_KEPT {
+        let oldest = list.iter().position(|k| k.drawn.is_some()).unwrap_or(0);
+        list.remove(oldest);
+    }
+    list.push(Kept { seen: seen(document, &from), from, print, corridor: handle.value(), own: own(document, handle.value()), drawn, surfaces, said: Some(said.clone()), rules: Some((handle.value(), crossfall::print(rules))) });
     Ok(said)
 }
 

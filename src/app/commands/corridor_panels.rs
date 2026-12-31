@@ -54,6 +54,73 @@ fn panel_rules(definition: &CorridorDefinition, rules: &[Crossfall]) -> Vec<prop
     rules.iter().filter(there).map(|c| properties::Rule { baseline: c.baseline, region: c.region, subassembly: c.subassembly, lines: c.lines.map(Some) }).collect()
 }
 
+/// What a gone line was known by, as the user is told.
+pub(in crate::app) fn gone_name(gone: &crate::entities::corridor_gone::Gone) -> String {
+    use crate::entities::corridor_crossfall::How;
+    match &gone.name {
+        Some(n) if n.how == How::Layer => crate::tf!("{} (layer)", n.text).into_owned(),
+        Some(n) => n.text.clone(),
+        None => crate::tf!("A line ({})", format!("{:X}", gone.handle)).into_owned(),
+    }
+}
+
+/// What the user is told of the corridor `corridor` that keeps its last shape
+/// because the lines `gone` are.
+pub(in crate::app) fn gone_said(corridor: &str, gone: &[String]) -> std::borrow::Cow<'static, str> {
+    match gone {
+        [one] => crate::tf!("Corridor {} keeps the shape it was last built with: {}, a line it follows, is gone. Corridor Properties offers what can take its place.", corridor, one),
+        _ => crate::tf!("Corridor {} keeps the shape it was last built with: lines it follows are gone ({}). Corridor Properties offers what can take their place.", corridor, gone.join(", ")),
+    }
+}
+
+/// The lines gone of the corridor `handle` and what could take their place,
+/// as the panel shows them.
+fn gone_rows(doc: &Document, handle: Handle, state: &properties::State, known: &[(u64, crossfall::Named)]) -> Vec<properties::GoneRow> {
+    use crate::entities::corridor_gone::{offers_known, Use};
+    let place = |&(b, r, part, used): &(usize, usize, u64, Use)| {
+        let region = state.now.baselines.get(b).and_then(|l| l.regions.get(r));
+        let called = region.map(|x| x.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{}", r + 1));
+        let slots = region.and_then(|x| state.slots.get(&x.assembly));
+        let part = slots.and_then(|s| s.iter().find(|s| s.subassembly == part)).map_or_else(|| format!("{part:X}"), |s| s.part.clone());
+        let what = match used {
+            Use::Width => crate::t!("its width"),
+            Use::Level => crate::t!("its level"),
+            Use::Crossfall => crate::t!("its crossfall"),
+        };
+        crate::tf!("Region {}, {}: {}", called, part, what).into_owned()
+    };
+    offers_known(doc, handle, known)
+        .into_iter()
+        .map(|o| properties::GoneRow {
+            handle: o.gone.handle,
+            name: gone_name(&o.gone),
+            place: o.gone.uses.iter().map(place).collect::<Vec<_>>().join("; "),
+            levels: o.gone.uses.iter().any(|u| u.3 != Use::Width),
+            candidates: o.candidates.iter().map(|c| (c.handle, told(doc, c.handle, c.length, c.start, c.reaches))).collect(),
+            chosen: o.chosen,
+            used: false,
+        })
+        .collect()
+}
+
+/// A line offered in the place of a gone one: its name, length and start,
+/// and whether it reaches the region.
+fn told(doc: &Document, line: u64, length: f64, start: [f64; 3], reaches: bool) -> String {
+    let (name, length, e, n) = (string_name(doc, line), format!("{length:.3}"), format!("{:.3}", start[0]), format!("{:.3}", start[1]));
+    if reaches {
+        crate::tf!("{}: {} long, from E {} N {}", name, length, e, n).into_owned()
+    } else {
+        crate::tf!("{}: {} long, from E {} N {}; it does not reach the region", name, length, e, n).into_owned()
+    }
+}
+
+/// A line picked for the gone one `gone` of the corridor `corridor`, as the
+/// panel shows it: also whether it reaches the region.
+fn told_picked(doc: &Document, corridor: u64, gone: u64, line: u64) -> Option<String> {
+    let c = crate::entities::corridor_gone::picked(doc, Handle::new(corridor), gone, line)?;
+    Some(told(doc, line, c.length, c.start, c.reaches))
+}
+
 /// The slope each rule of the shown region gives its strip at the region's
 /// start, as the panel shows it.
 fn start_slopes(doc: &Document, state: &mut properties::State) {
@@ -65,7 +132,10 @@ fn start_slopes(doc: &Document, state: &mut properties::State) {
         let [Some(first), Some(second)] = rule.lines else { continue };
         let said = match edit::crossfall_at_start(doc, &now, b, r, rule.subassembly, [first, second]) {
             Some(Ok(slope)) => crate::tf!("At the region's start the strings give {}.", percent(slope)).into_owned(),
-            Some(Err(edit::NoSlope::Missing(l))) => crate::tf!("At the region's start {} does not cross the section: the strip keeps its own slope there.", string_name(doc, l)).into_owned(),
+            Some(Err(edit::NoSlope::Missing(l))) => {
+                let called = state.string_names.get(&l).cloned().unwrap_or_else(|| string_name(doc, l));
+                crate::tf!("At the region's start {} does not cross the section: the strip keeps its own slope there.", called).into_owned()
+            }
             Some(Err(edit::NoSlope::Together)) => crate::t!("At the region's start the two strings are too near each other to give a slope.").into_owned(),
             None => continue,
         };
@@ -132,6 +202,13 @@ impl OpenCADStudio {
         state.rules_was = state.rules.clone();
         state.string_names = rules.iter().flat_map(|c| c.lines).map(|l| (l, string_name(doc, l))).collect();
         state.show();
+        state.gone = gone_rows(doc, handle, &state, &scene.civil_follow.names);
+        // A string that is gone is shown by the name kept of it.
+        for row in &state.gone {
+            if let Some(shown) = state.string_names.get_mut(&row.handle) {
+                shown.clone_from(&row.name);
+            }
+        }
         start_slopes(doc, &mut state);
         Ok(state)
     }
@@ -233,6 +310,19 @@ impl OpenCADStudio {
                     Err(e) => state.error = Some(e),
                 }
             }
+            CorridorPropertiesMsg::GoneZoom(line) => {
+                let _ = self.tabs[i].scene.zoom_to_entities(&[Handle::new(line)]);
+            }
+            CorridorPropertiesMsg::GonePick(gone) if state.locked.is_none() => {
+                state.gone_picking = Some(gone);
+                self.dialogs.corridor_properties_dialog = Some(state);
+                self.active_modal = None;
+                self.tabs[i].scene.session.deselect_all();
+                let command = StringPickCommand::for_gone();
+                self.command_line.push_info(&crate::command::CadCommand::prompt(&command));
+                self.tabs[i].active_cmd = Some(Box::new(command));
+                return Task::none();
+            }
             CorridorPropertiesMsg::CrossfallPick(h, which) if state.locked.is_none() => {
                 // The panel steps aside and comes back with what was picked.
                 state.picking = Some((h, which));
@@ -248,7 +338,7 @@ impl OpenCADStudio {
                 use CorridorPropertiesMsg as M;
                 // Building the region again for the check is kept to what
                 // can change it: not every key typed in a field.
-                let check = matches!(field, M::Region(..) | M::Assembly(_) | M::Split | M::Remove | M::Lines(_) | M::Clear(_) | M::Surface(..) | M::Farthest(..) | M::CrossfallClear(_));
+                let check = matches!(field, M::Region(..) | M::Assembly(_) | M::Split | M::Remove | M::Lines(_) | M::Clear(_) | M::Surface(..) | M::Farthest(..) | M::CrossfallClear(_) | M::GoneChoose(..) | M::GoneUse(..));
                 state.update(field);
                 if check {
                     start_slopes(&self.tabs[i].scene.session.document, &mut state);
@@ -266,7 +356,18 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.deselect_all();
         let Some(mut state) = self.dialogs.corridor_properties_dialog.take() else { return };
         let picked = u64::from_str_radix(args.trim(), 16).ok();
-        if let (Some((h, which)), Some(line), Ok(at)) = (state.picking.take(), picked, self.corridor_panel_tab(state.tab)) {
+        if let (Some(gone), Some(line), Ok(at)) = (state.gone_picking.take(), picked, self.corridor_panel_tab(state.tab)) {
+            let doc = &self.tabs[at].scene.session.document;
+            let levels = state.gone.iter().find(|r| r.handle == gone).is_some_and(|r| r.levels);
+            let fits = doc.get_entity(Handle::new(line)).is_some_and(|e| if levels { edit::has_levels(doc, e) } else { edit::is_line(doc, e) });
+            let corridor = state.corridor.as_ref().map_or(0, |c| c.1);
+            match told_picked(doc, corridor, gone, line).filter(|_| fits) {
+                Some(told) => state.choose_picked(gone, line, told),
+                None if levels => state.error = Some(crate::t!("A line used for levels needs levels of its own: that object has none.").into_owned()),
+                None => state.error = Some(crate::t!("That object is not a line a corridor can follow.").into_owned()),
+            }
+            start_slopes(doc, &mut state);
+        } else if let (Some((h, which)), Some(line), Ok(at)) = (state.picking.take(), picked, self.corridor_panel_tab(state.tab)) {
             let doc = &self.tabs[at].scene.session.document;
             if doc.get_entity(Handle::new(line)).is_some_and(|e| edit::has_levels(doc, e)) {
                 state.set_crossfall_string(h, which, line);

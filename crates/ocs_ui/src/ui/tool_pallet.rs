@@ -177,7 +177,7 @@ pub fn tools_bar<'a>(tools: Vec<Tool>, height: f32) -> Element<'a, Message> {
         } else {
             icon.into()
         };
-        let b = button(container(face).center_x(Length::Fill).height(Length::Fill).align_y(if named { iced::Top } else { iced::Center }))
+        let b = button(container(face).center_x(Length::Fill).height(Length::Fill).align_y(if named { iced::alignment::Vertical::Top } else { iced::alignment::Vertical::Center }))
             .clip(true)
             .on_press_maybe(t.press)
             .width(Length::FillPortion(1))

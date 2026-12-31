@@ -1,6 +1,7 @@
 // Texture-backed hatch renderer for devices without storage buffers. Boundary
 // geometry comes from the same kernel mesh as the storage backend.
 
+use super::GradientShape;
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 use iced::wgpu;
 
@@ -90,13 +91,10 @@ struct TextureHatchUniform {
     color: [f32; 4],      //  0
     color2: [f32; 4],     // 16
     mode: u32,            // 32
-    _reserved: u32,       // 36
+    gradient_across: f32, // 36
     angle_offset: f32,    // 40
     scale: f32,           // 44
-    grad_cos: f32,        // 48
-    grad_sin: f32,        // 52
-    grad_min: f32,        // 56
-    grad_range: f32,      // 60
+    gradient: [f32; 4],   // 48
     origin: [f32; 2],     // 64
     origin_low: [f32; 2], // 72
     n_families: u32,      // 80
@@ -195,29 +193,15 @@ impl TextureHatch {
         bgl1: &wgpu::BindGroupLayout,
     ) -> Option<Self> {
         let model = models[0];
-        // ── Decode pattern mode (mirrors WipeoutGpu::new) ─────────────────
-        // The gradient shape (kind + invert bit) rides in the mode's high
-        // bits — the 96-byte uniform has no spare slot.
-        let (mode, color2, grad_cos, grad_sin) = match &model.pattern {
-            HatchPattern::Solid => (1u32, [0.0f32; 4], 0.0f32, 0.0f32),
-            HatchPattern::Pattern(_) => (0u32, [0.0f32; 4], 0.0f32, 0.0f32),
-            HatchPattern::Gradient {
-                angle_deg,
-                color2,
-                kind,
-                invert,
-                ..
-            } => {
-                let gk = (kind.shader_kind() | if *invert { 16 } else { 0 }) << 8;
-                if kind.radial() {
-                    // Radial: centre is the local origin; grad_cos/sin unused.
-                    (3u32 | gk, *color2, 0.0, 0.0)
-                } else {
-                    let r = angle_deg.to_radians();
-                    (2u32 | gk, *color2, r.cos(), r.sin())
-                }
-            }
+        let gradient = match &model.pattern {
+            HatchPattern::Gradient { .. } => GradientShape::of(model),
+            other => GradientShape {
+                mode: u32::from(matches!(other, HatchPattern::Solid)),
+                colors: [model.color, [0.0; 4]],
+                ..Default::default()
+            },
         };
+        let GradientShape { mode, shape, across, colors: [color, color2] } = gradient;
 
         // ── Bounding box ─────────────────────────────────────────────────
         let (mut min_x, mut max_x, mut min_y, mut max_y) = (
@@ -298,34 +282,6 @@ impl TextureHatch {
             &placements,
             wgpu::BufferUsages::VERTEX,
         );
-
-        // ── Gradient projection range (snapped-local space) ───────────────
-        let base_mode = mode & 0xFF;
-        let frame = match &model.pattern {
-            HatchPattern::Gradient {
-                angle_deg, shift, ..
-            } => model.gradient_frame(*angle_deg, *shift),
-            _ => None,
-        };
-        let (grad_min, grad_range, radial_center) = if base_mode == 2 {
-            frame.map_or((0.0, 1.0, [0.0, 0.0]), |frame| {
-                (
-                    frame.projection_min as f32,
-                    frame.projection_span as f32,
-                    [0.0, 0.0],
-                )
-            })
-        } else if base_mode == 3 {
-            frame.map_or((0.0, 1.0, [0.0, 0.0]), |frame| {
-                (
-                    0.0,
-                    frame.radius as f32,
-                    [frame.center[0] as f32, frame.center[1] as f32],
-                )
-            })
-        } else {
-            (0.0, 1.0, [0.0, 0.0])
-        };
 
         // ── Pack the data texture: families | dashes ─────────────────────
         let mut texels: Vec<[f32; 4]> = Vec::new();
@@ -412,26 +368,15 @@ impl TextureHatch {
 
         // ── Uniform header ────────────────────────────────────────────────
         let uniform_data = TextureHatchUniform {
-            color: model.color,
+            color,
             color2,
             mode,
-            _reserved: 0,
+            gradient_across: across,
             angle_offset: model.angle_offset,
             // Clamp like the desktop renderer so scale==0 can't make perp_step 0
             // → round(perp/0)=NaN → an invisible hatch.
             scale: model.scale.max(1e-6),
-            grad_cos: if base_mode == 3 {
-                radial_center[0]
-            } else {
-                grad_cos
-            },
-            grad_sin: if base_mode == 3 {
-                radial_center[1]
-            } else {
-                grad_sin
-            },
-            grad_min,
-            grad_range,
+            gradient: shape,
             origin: [origin[0] as f32, origin[1] as f32],
             origin_low: [
                 (origin[0] - origin[0] as f32 as f64) as f32,

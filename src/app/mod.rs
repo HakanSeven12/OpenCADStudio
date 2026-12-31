@@ -1382,6 +1382,9 @@ pub(crate) struct DialogStates {
     geometric_tolerance: Option<crate::ui::window::geometric_tolerance::State>,
     /// The built-in command behind the open form (see `tool_form`).
     tool_form: Option<tool_form::ToolForm>,
+    /// What MEASURELENGTH counts, and whether its list is open.
+    total_length: commands::measure_length::LengthState,
+    length_list: bool,
     /// The copies BSEARCH found.
     block_search: commands::block_search::SearchState,
     /// The standards files of STANDARDS and what CHECKSTANDARDS found.
@@ -3517,6 +3520,8 @@ impl OpenCADStudio {
                 wblock: None,
                 geometric_tolerance: None,
                 tool_form: None,
+                total_length: Default::default(),
+                length_list: false,
                 block_search: Default::default(),
                 standards: Default::default(),
                 #[cfg(not(target_arch = "wasm32"))]
@@ -4588,6 +4593,9 @@ impl OpenCADStudio {
     /// Whether the open plugin dialog belongs to a command that another one
     /// has replaced. A command that waits under a transparent one still runs.
     pub(crate) fn plugin_dialog_lost_its_command(&self) -> bool {
+        if self.dialogs.length_list && self.tool_form().is_some() && self.length_list_lost_its_command() {
+            return true;
+        }
         let Some(state) = self.plugins.plugin_dialog_state.as_ref() else { return false };
         let Some(tab) = self.dialog_target_tab_index().and_then(|i| self.tabs.get(i)) else {
             return false;
@@ -4849,6 +4857,10 @@ impl OpenCADStudio {
 
     pub(crate) fn on_plugin_dialog_cancel(&mut self) -> Task<Message> {
         if self.tool_form().is_some() {
+            // The list of MEASURELENGTH ends its command, as Esc does.
+            if self.dialogs.length_list {
+                return self.update(Message::Command("MEASURELENGTHSTEP cancel".into()));
+            }
             self.close_active_modal();
             return Task::none();
         }

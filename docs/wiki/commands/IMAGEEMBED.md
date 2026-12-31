@@ -1,6 +1,6 @@
 ---
 summary: Places a raster image inside the drawing, so the drawing carries the picture without the image file.
-related: IMAGEATTACH, INSERTOBJ, OLELINKS
+related: IMAGEATTACH, IMAGEBIND, INSERTOBJ, OLELINKS
 ---
 ## Usage
 1. Pick the image file in the file window. PNG, JPEG, BMP and TIFF files are accepted.
@@ -12,3 +12,4 @@ related: IMAGEATTACH, INSERTOBJ, OLELINKS
 ## Notes
 - The picture is stored in the drawing as an embedded OLE object, so the drawing file travels alone.
 - To keep only a link to the file instead, use [`IMAGEATTACH`](IMAGEATTACH-Command).
+- To embed an image that is already attached, use [`IMAGEBIND`](IMAGEBIND-Command).

@@ -320,6 +320,7 @@ impl MeasureGeomCommand {
             "A" | "ANGLE" => "Angle",
             "AR" | "AREA" => "ARea",
             "V" | "VOLUME" => "Volume",
+            "L" | "LENGTH" => return Some(CmdResult::Dispatch("MEASURELENGTH".into())),
             "Q" | "QUICK" => "Quick",
             "M" | "MODE" => "Mode",
             "X" | "EXIT" => return Some(CmdResult::Measurement(String::new())),
@@ -350,6 +351,7 @@ impl MeasureGeomCommand {
             CmdOption::new("Angle", "A"),
             CmdOption::new("ARea", "AR"),
             CmdOption::new("Volume", "V"),
+            CmdOption::new("Length", "L"),
             CmdOption {
                 label: crate::tr!("measurement", "quick"),
                 keyword: "Q".into(),
@@ -2974,7 +2976,7 @@ mod measurement_tests {
     #[test]
     fn measuregeom_all_four_modes_remain_available() {
         units();
-        assert_eq!(MeasureGeomCommand::new().options().len(), 8);
+        assert_eq!(MeasureGeomCommand::new().options().len(), 9);
         let mut command = MeasureGeomCommand::new();
         command.on_text_input("D");
         command.on_point(DVec3::ZERO);

@@ -438,6 +438,8 @@ impl OpenCADStudio {
         updated.lower_right_corner = built.lower_right_corner;
         updated.envelope = built.envelope;
         updated.storage = built.storage;
+        updated.lock_aspect = built.lock_aspect;
+        updated.ole_object_type = built.ole_object_type;
 
         let held_undo = self.tabs[i]
             .history

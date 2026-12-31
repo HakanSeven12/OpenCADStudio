@@ -6219,6 +6219,14 @@
           <CLICommand>IMAGEEMBED</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="imagebind">
+        <Macro>
+          <Name>Embed Attached Image</Name>
+          <Command>^C^C_IMAGEBIND</Command>
+          <Image ID="xref_bind"/>
+          <CLICommand>IMAGEBIND</CLICommand>
+        </Macro>
+      </MenuMacro>
     </MacroGroup>
     <MacroGroup Name="Inquiry">
       <MenuMacro UID="dist_2">
@@ -6307,6 +6315,14 @@
           <Command>^C^C_MEASUREGEOM;_AR</Command>
           <Image ID="measure_geometry"/>
           <CLICommand>MEASUREGEOM</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="measurelength">
+        <Macro>
+          <Name>Total Length</Name>
+          <Command>^C^C_MEASURELENGTH</Command>
+          <Image ID="measure-length"/>
+          <CLICommand>MEASURELENGTH</CLICommand>
         </Macro>
       </MenuMacro>
       <MenuMacro UID="measuregeom_v">
@@ -14034,6 +14050,11 @@
               <MacroRef MenuMacroID="externalreferences"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="imagebind"/>
+            </MenuItem>
+          </PopMenuItem>
         </PopMenu>
         <PopMenu UID="cmObjectPdfUnderlay">
           <Alias>OBJECT_PDFUNDERLAY</Alias>
@@ -15151,6 +15172,12 @@
             <NameRef>Ar&amp;ea</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="measuregeom_ar"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Total &amp;Length</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="measurelength"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
@@ -22008,6 +22035,7 @@
                 <RibbonCommandButton MenuMacroID="measureradius_2"/>
                 <RibbonCommandButton MenuMacroID="measureangle_2"/>
                 <RibbonCommandButton MenuMacroID="area_2"/>
+                <RibbonCommandButton MenuMacroID="measurelength"/>
                 <RibbonCommandButton MenuMacroID="measuregeom_v"/>
               </RibbonSplitButton>
               <RibbonRowPanel>
@@ -22826,6 +22854,7 @@
                 <RibbonCommandButton MenuMacroID="measureradius_2"/>
                 <RibbonCommandButton MenuMacroID="measureangle_2"/>
                 <RibbonCommandButton MenuMacroID="area_2"/>
+                <RibbonCommandButton MenuMacroID="measurelength"/>
                 <RibbonCommandButton MenuMacroID="measuregeom_v"/>
               </RibbonSplitButton>
               <RibbonRowPanel>
@@ -24796,6 +24825,7 @@
               <RibbonCommandButton MenuMacroID="imagetab_show" ButtonStyle="LargeWithText" KeyTip="SI"/>
               <RibbonCommandButton MenuMacroID="imagetab_transparency" ButtonStyle="LargeWithText" KeyTip="BT"/>
               <RibbonCommandButton MenuMacroID="externalreferences" ButtonStyle="LargeWithText" KeyTip="XR"/>
+              <RibbonCommandButton MenuMacroID="imagebind" ButtonStyle="LargeWithText" KeyTip="EM"/>
             </RibbonRow>
             <RibbonPanelBreak/>
             <RibbonRow>

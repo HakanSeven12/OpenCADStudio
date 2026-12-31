@@ -345,8 +345,9 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `IMAGE` | — | Attaches or manages raster images (alias of IMAGEATTACH). † |
 | `IMAGEADJUST` | `IAD` | IMAGEADJUST: chosen images (pickfirst first), then the dialog. |
 | `IMAGEATTACH` | `IAT` | Menu: Raster Image Reference.... |
+| `IMAGEBIND` | — | Embeds attached images in the drawing: the selected ones, or all with `ALL`. |
 | `IMAGECLIP` | `ICL` | Menu: Image. |
-| `IMAGEEMBED` | — | Embeds an attached image in the drawing. † |
+| `IMAGEEMBED` | — | Places an image file inside the drawing. |
 | `IMPORT` | — | Menu: Import.... |
 | `IMPORTOBJ` | — | Imports an OBJ mesh file. † |
 | `LANDXMLIMPORT` | — | LANDXMLIMPORT <path> — import survey points (LandXML <CgPoint> elements) as Point objects. Reads the coordinate text content (northing easting elevation) → Point at (easting, northing, elev). |

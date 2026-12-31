@@ -941,7 +941,7 @@ fn audit_python_ole2frame_lifecycle_over_real_ipc() {
                 "'upper_left_corner':{'x':42.0,'y':40.0,'z':0.0}",
                 "nonzero width and height",
             ),
-            ("'lock_aspect':2", "0 or 1"),
+            ("'lock_aspect':4", "0 to 3"),
             (
                 "'lower_right_corner':{'x':float('nan'),'y':0.0,'z':0.0}",
                 "finite",
@@ -973,7 +973,7 @@ fn audit_python_ole2frame_lifecycle_over_real_ipc() {
                 v.lower_right_corner.x = 50.0;
             }
         },
-        expect_created: "ul10.0,25.0 lr30.0,10.0 lock0 picture119",
+        expect_created: "ul10.0,25.0 lr30.0,10.0 lock2 picture119",
         expect_edited: "ul12.0,40.0 lr42.0,10.0 lock1 picture119",
         expect_reedited: "ul12.0,40.0 lr50.0,10.0 lock1 picture119",
         expect_edited_dxf: "",

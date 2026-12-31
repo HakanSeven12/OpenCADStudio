@@ -254,6 +254,31 @@ pub fn segment_index_points(entity: &EntityType, index: usize) -> Option<Vec<[f6
     (points.len() >= 2).then_some(points)
 }
 
+/// The number of segments of a polyline; 0 for an object without segments.
+pub fn part_count(entity: &EntityType) -> usize {
+    Path::of(entity).map_or(0, |path| (0..path.count()).filter(|&index| path.segment(index).len() >= 2).count())
+}
+
+/// The length along segment `index` of a polyline.
+pub fn part_length(entity: &EntityType, index: usize) -> Option<f64> {
+    let path = Path::of(entity)?;
+    (path.segment(index).len() >= 2).then(|| path.segment_length(index))
+}
+
+pub fn part_is_arc(entity: &EntityType, index: usize) -> bool {
+    match Path::of(entity) {
+        Some(Path::Planar(PlanarCurve { curve: Curve::Polyline(polyline), .. }, _)) => {
+            polyline.vertices.get(index).is_some_and(|vertex| vertex.bulge != 0.0)
+        }
+        _ => false,
+    }
+}
+
+/// The segment of a polyline nearest `point`, seen in plan.
+pub fn nearest_part(entity: &EntityType, point: DVec3) -> Option<usize> {
+    Path::of(entity)?.part_at(&SubPick { to_screen: &|p| [p.x, p.y], at: [point.x, point.y], reach: 0.0, modes: SubModes(SubModes::EDGES) })
+}
+
 /// The segment of `curve` nearest `point`, seen in plan.
 fn nearest_segment(curve: &PlanarCurve, point: DVec3) -> Option<usize> {
     Path::Planar(curve.clone(), Vec::new()).part_at(&SubPick {

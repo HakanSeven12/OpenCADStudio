@@ -3009,3 +3009,4 @@ fn gpu_cull_logic_matches_cpu_visible() {
             );
         }
     }
+}

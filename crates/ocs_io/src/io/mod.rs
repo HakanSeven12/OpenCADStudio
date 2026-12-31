@@ -26,6 +26,7 @@ pub mod gltf;
 pub mod held_files;
 pub mod iges_import;
 pub mod iges_surfaces;
+pub mod image_store;
 pub mod line_read;
 pub use crate::catalog::linetypes;
 pub mod model_import;

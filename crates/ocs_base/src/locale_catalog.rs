@@ -13430,6 +13430,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Close Files Palette" => Some(("cui-title", "close-files-palette")),
         "Close Geometry Cleanup" => Some(("cui-title", "close-geometry-cleanup")),
         "Embed Image" => Some(("cui-title", "embed-image")),
+        "Embed Attached Image" => Some(("cui-title", "embed-attached-image")),
         "Isometric Drafting" => Some(("cui-title", "isometric-drafting")),
         "Isometric Plane" => Some(("cui-title", "isometric-plane")),
         "Viewport Setup" => Some(("cui-title", "viewport-setup")),

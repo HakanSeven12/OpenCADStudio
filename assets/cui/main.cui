@@ -6219,6 +6219,14 @@
           <CLICommand>IMAGEEMBED</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="imagebind">
+        <Macro>
+          <Name>Embed Attached Image</Name>
+          <Command>^C^C_IMAGEBIND</Command>
+          <Image ID="xref_bind"/>
+          <CLICommand>IMAGEBIND</CLICommand>
+        </Macro>
+      </MenuMacro>
     </MacroGroup>
     <MacroGroup Name="Inquiry">
       <MenuMacro UID="dist_2">
@@ -13946,6 +13954,11 @@
           <PopMenuItem>
             <MenuItem>
               <MacroRef MenuMacroID="externalreferences"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="imagebind"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
@@ -24704,6 +24717,7 @@
               <RibbonCommandButton MenuMacroID="imagetab_show" ButtonStyle="LargeWithText" KeyTip="SI"/>
               <RibbonCommandButton MenuMacroID="imagetab_transparency" ButtonStyle="LargeWithText" KeyTip="BT"/>
               <RibbonCommandButton MenuMacroID="externalreferences" ButtonStyle="LargeWithText" KeyTip="XR"/>
+              <RibbonCommandButton MenuMacroID="imagebind" ButtonStyle="LargeWithText" KeyTip="EM"/>
             </RibbonRow>
             <RibbonPanelBreak/>
             <RibbonRow>

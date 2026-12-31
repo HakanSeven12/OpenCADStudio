@@ -44,6 +44,7 @@ pub mod compare;
 pub mod convert;
 pub mod creation_style;
 pub mod frame;
+mod image_bind;
 pub mod cloud_look;
 pub mod cloud_snap;
 mod views_aside;

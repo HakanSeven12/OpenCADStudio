@@ -2030,6 +2030,8 @@ impl OpenCADStudio {
             // `OBJECTSCALE ADD|DELETE <scale>` names its scale on the same
             // line; a bare OBJECTSCALE asks for objects first.
             || tokens[0].eq_ignore_ascii_case("OBJECTSCALE")
+            // IMAGEBIND takes ALL and the answer about the size on one line.
+            || tokens[0].trim_start_matches(['_', '.']).eq_ignore_ascii_case("IMAGEBIND")
             // DIMUPDATE takes its KEEP / CLEAR answer on the same line.
             || tokens[0].eq_ignore_ascii_case("DIMUPDATE")
             // TEXTMASK takes OFFSET <n> / OFF on the same line.

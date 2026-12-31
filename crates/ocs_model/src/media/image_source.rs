@@ -201,6 +201,28 @@ pub fn registered_source_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
     registered_bytes(path).or_else(|| registered_bytes_by_name(path))
 }
 
+/// The bytes of the file that [`decode_reference`] draws `path` from, under the
+/// same rules about servers.
+pub fn reference_bytes(path: &str) -> Option<Vec<u8>> {
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let allowed = crate::servers::allowed(path);
+        if is_http_reference(path) {
+            return allowed.then(|| fetch_remote(path)).flatten();
+        }
+        if registered_bytes(path).is_none() && allowed {
+            if let Ok(bytes) = std::fs::read(path) {
+                return Some(bytes);
+            }
+        }
+    }
+    registered_source_bytes(path).map(std::sync::Arc::unwrap_or_clone)
+}
+
 /// Drop every memoised image so the next resolve re-reads / re-fetches. Called
 /// when a new document is opened — a fresh drawing shouldn't inherit a prior
 /// one's stale successes or offline failures.

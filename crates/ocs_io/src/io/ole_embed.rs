@@ -300,6 +300,16 @@ pub fn build_embedded_ole(
     upper_left: Vector3,
     lower_right: Vector3,
 ) -> Ole2Frame {
+    embedded_ole(image, upper_left, lower_right).0
+}
+
+/// [`build_embedded_ole`], and whether other programs draw the picture with
+/// fewer pixels than it has.
+pub(super) fn embedded_ole(
+    image: &EmbeddedImage,
+    upper_left: Vector3,
+    lower_right: Vector3,
+) -> (Ole2Frame, bool) {
     let stream = |name: &str, data: &[u8]| {
         CompoundEntry::Stream(CompoundStream {
             name: name.to_string(),
@@ -310,6 +320,8 @@ pub fn build_embedded_ole(
             content: CompoundStreamContent::Binary(BinaryRecord::split(data, 4096)),
         })
     };
+    let raster = image::guess_format(&image.bytes).is_ok();
+    let mut coarser = false;
     let (class_id, entries) = match &image.source {
         Some(file) => (
             CLSID_PACKAGE,
@@ -329,12 +341,11 @@ pub fn build_embedded_ole(
             // Other programs draw the metafile of the class, and an empty
             // frame without one. A picture that is a metafile itself is drawn
             // from the native data, here only.
-            if image::guess_format(&image.bytes).is_ok() {
+            if raster {
                 entries.push(stream(OLE_STREAM, &ole_stream()));
-                entries.push(stream(
-                    CONTENTS,
-                    &metafile_contents(image, METAFILE_LIMIT),
-                ));
+                let contents;
+                (contents, coarser) = metafile_contents(image, METAFILE_LIMIT);
+                entries.push(stream(CONTENTS, &contents));
                 (CLSID_STATIC_METAFILE, entries)
             } else {
                 ([0; 16], entries)
@@ -367,7 +378,7 @@ pub fn build_embedded_ole(
         compound_file: Some(file),
         trailing_records: Vec::new(),
     };
-    ole
+    (ole, coarser)
 }
 
 /// CLSID_Package {0003000C-0000-0000-C000-000000000046}, the system's
@@ -385,7 +396,7 @@ const CLSID_STATIC_METAFILE: [u8; 16] = [
     0x19, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
 ];
 /// AutoCAD draws nothing of a static object whose picture takes over 20 MiB.
-const METAFILE_LIMIT: usize = 20_900_000;
+pub(super) const METAFILE_LIMIT: usize = 20_900_000;
 /// The plot quality (DXF 73) for photographs.
 const PLOT_HIGH_GRAPHICS: u8 = 2;
 const OLE_STREAM: &str = "\u{1}Ole";
@@ -489,6 +500,27 @@ pub fn packaged_file(ole: &Ole2Frame) -> Option<PackagedFile> {
             .into_owned()
     });
     Some(PackagedFile { name, bytes })
+}
+
+/// The format of the picture an embedded image keeps, told by its first bytes.
+pub fn embedded_picture_format(ole: &Ole2Frame) -> Option<image::ImageFormat> {
+    let root = &ole.storage.compound_file.as_ref()?.root;
+    let mut head = [0u8; 16];
+    match &find_stream(root, OLE10NATIVE)?.content {
+        CompoundStreamContent::Binary(records) => {
+            BinaryRecordsReader::new(records).read_exact_at(4, &mut head)?;
+        }
+        other => head.copy_from_slice(other.encode().get(4..20)?),
+    }
+    image::guess_format(&head).ok()
+}
+
+/// The picture an embedded image keeps, as a file again.
+pub fn embedded_picture(ole: &Ole2Frame) -> Option<PackagedFile> {
+    let extension = embedded_picture_format(ole)?.extensions_str().first()?;
+    let root = &ole.storage.compound_file.as_ref()?.root;
+    let bytes = find_stream(root, OLE10NATIVE)?.content.encode().get(4..)?.to_vec();
+    Some(PackagedFile { name: format!("image.{extension}"), bytes })
 }
 
 fn classify_extension(name: &str) -> EmbeddedFileKind {
@@ -958,13 +990,9 @@ fn opaque(bytes: &[u8]) -> image::RgbImage {
     if !picture.color().has_alpha() {
         return picture.into_rgb8();
     }
-    let picture = picture.into_rgba8();
-    image::RgbImage::from_fn(picture.width(), picture.height(), |x, y| {
-        let image::Rgba([red, green, blue, alpha]) = *picture.get_pixel(x, y);
-        let alpha = u32::from(alpha);
-        let laid = |channel: u8| (u32::from(channel) * alpha + 255 * (255 - alpha) + 127) / 255;
-        image::Rgb([red, green, blue].map(|channel| laid(channel) as u8))
-    })
+    let mut picture = picture.into_rgba8();
+    super::image_store::on_white(&mut picture);
+    image::DynamicImage::ImageRgba8(picture).into_rgb8()
 }
 
 /// The colours of the picture when an indexed DIB can hold them all. A scanned
@@ -1049,8 +1077,8 @@ fn presentation_dib(image: &EmbeddedImage) -> Vec<u8> {
 
 /// The `CONTENTS` stream of a static metafile: the size and a copy of the
 /// metafile's header, then the metafile. It draws the picture with averaged
-/// pixels, and a coarser copy of one whose rows take over `limit` bytes.
-fn metafile_contents(image: &EmbeddedImage, limit: usize) -> Vec<u8> {
+/// pixels; `true` for a coarser copy of one that takes over `limit` bytes.
+fn metafile_contents(image: &EmbeddedImage, limit: usize) -> (Vec<u8>, bool) {
     let mut rgb = opaque(&image.bytes);
     let (width, height) = rgb.dimensions();
     let (mut head, mut rows) = dib(&rgb);
@@ -1085,7 +1113,7 @@ fn metafile_contents(image: &EmbeddedImage, limit: usize) -> Vec<u8> {
     out.extend(records);
     out.extend(rows);
     put(&mut out, &[14, 20, 0, 16, 20]);
-    out
+    (out, (columns, lines) != (width, height))
 }
 
 /// The most pixels of the same shape whose rows take up to `limit` bytes.
@@ -1321,11 +1349,11 @@ mod tests {
             name: "big.bmp".into(),
             source: None,
         };
-        let record = 180 + 12 + 16;
-        let whole = metafile_contents(&image, 210_000);
-        assert_eq!(whole[record + 40..record + 44], 700u32.to_le_bytes(), "a byte per pixel");
-        let contents = metafile_contents(&image, 100_000);
+        assert!(!metafile_contents(&image, 210_000).1, "a byte per pixel");
+        let (contents, coarser) = metafile_contents(&image, 100_000);
+        assert!(coarser);
         assert!(contents.len() < 102_000 && contents.len() > 98_000);
+        let record = 180 + 12 + 16;
         let word = |at: usize| u32::from_le_bytes(contents[at..at + 4].try_into().unwrap());
         assert_eq!(word(record), 81);
         let read = [word(record + 40), word(record + 44)];

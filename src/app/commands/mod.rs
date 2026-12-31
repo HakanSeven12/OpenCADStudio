@@ -134,6 +134,7 @@ mod repeat_internal_tests;
 pub(in crate::app) use cui_files::pick_import;
 pub(in crate::app) use dgn_import::read_reference_drawings;
 pub(in crate::app) use geometry_cleanup::SCAN_TASK as GEOMETRY_CLEANUP_SCAN_TASK;
+pub(in crate::app) use image_bind::IMAGE_BIND_TASK;
 pub(in crate::app) use named_selections::{
     set_target_caption, NamedSelectionSaveError, SetTargetRow,
 };
@@ -205,6 +206,7 @@ pub(crate) mod grading;
 mod dem_files;
 mod drape_image;
 mod hyperlink;
+mod image_bind;
 mod inquiry;
 pub(crate) mod layer_file_reads;
 mod layerprops;

@@ -2976,7 +2976,7 @@ mod measurement_tests {
     #[test]
     fn measuregeom_all_four_modes_remain_available() {
         units();
-        assert_eq!(MeasureGeomCommand::new().options().len(), 8);
+        assert_eq!(MeasureGeomCommand::new().options().len(), 9);
         let mut command = MeasureGeomCommand::new();
         command.on_text_input("D");
         command.on_point(DVec3::ZERO);

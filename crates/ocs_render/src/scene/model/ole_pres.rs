@@ -59,20 +59,23 @@ impl Picture {
     }
 }
 
+/// What `cache` holds for `key`, which becomes its most recently used entry.
+fn recall<K: PartialEq, V: Clone>(cache: &mut VecDeque<(K, V)>, key: &K) -> Option<V> {
+    let pos = cache.iter().position(|(k, _)| k == key)?;
+    let entry = cache.remove(pos)?;
+    let hit = entry.1.clone();
+    cache.push_back(entry);
+    Some(hit)
+}
+
 /// Memoised [`picture`] lookup so zoom/pan reseeds skip Compound File parsing
 /// and `WMFC` chunk reassembly for an unchanged OLE payload.
 pub fn picture_cached(data: &[u8]) -> Option<Arc<Picture>> {
     static CACHE: OnceLock<Mutex<PictureCache>> = OnceLock::new();
     let key = fingerprint(data);
     let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
-    {
-        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(pos) = guard.iter().position(|(k, _)| *k == key) {
-            let (_, hit) = guard.remove(pos).expect("index found");
-            let out = Arc::clone(&hit);
-            guard.push_back((key, hit));
-            return Some(out);
-        }
+    if let Some(hit) = recall(&mut cache.lock().unwrap_or_else(|e| e.into_inner()), &key) {
+        return Some(hit);
     }
     let decoded = Arc::new(picture(data)?);
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -132,14 +135,8 @@ impl Picture {
         let clamped = long_side.clamp(1, gdi::TARGET_DIM);
         let key = (is_wmf, fingerprint(bytes), clamped);
         let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
-        {
-            let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(pos) = guard.iter().position(|(k, _)| *k == key) {
-                let (_, hit) = guard.remove(pos).expect("index found");
-                let out = hit.clone();
-                guard.push_back((key, hit));
-                return Some(out);
-            }
+        if let Some(hit) = recall(&mut cache.lock().unwrap_or_else(|e| e.into_inner()), &key) {
+            return Some(hit);
         }
         let rendered = self.render(gdi::Target {
             long_side: clamped,

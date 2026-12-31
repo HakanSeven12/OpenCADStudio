@@ -267,7 +267,9 @@ impl DimCommand {
             // DIMLINEAR / DIMALIGNED pick objects after an Enter.
             let _ = command.on_enter();
         }
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(entity));
+        if let Some(c) = command.pick_injection_mut() {
+            c.inject_picked_entity(entity);
+        }
         let result = command.on_entity_pick(handle, point);
         self.wrap(result)
     }
@@ -871,7 +873,9 @@ impl crate::command::EntityPickOptions for DimCommand {
 impl crate::command::TextEditing for DimCommand {
     fn on_editor_text(&mut self, value: String) {
         if let Some((_, command)) = self.inner.as_mut() {
-            command.text_editing_mut().map(|c| c.on_editor_text(value));
+            if let Some(c) = command.text_editing_mut() {
+                c.on_editor_text(value);
+            }
         }
     }
     fn text_field(&self) -> Option<(String, Vec<Handle>)> {

@@ -221,61 +221,14 @@ fn start_dash_group(
     };
     match arg(0) {
         "?" => {
-            let pattern = if arg(1).is_empty() { "*" } else { arg(1) };
-            let mut rows: Vec<String> = app.tabs[i]
-                .scene
-                .session
-                .groups()
-                .filter(|group| crate::io::xref_model::wildcard_match(&group.name, pattern))
-                .map(|group| {
-                    let mut row = group.name.clone();
-                    if !group.description.is_empty() {
-                        row.push_str(&format!("  {}", group.description));
-                    }
-                    row
-                })
-                .collect();
-            rows.sort();
-            if rows.is_empty() {
-                app.command_line
-                    .push_info(crate::t!("GROUP: no groups in this drawing.").as_ref());
-            } else {
-                app.command_line.push_output(&rows.join("\n"));
-            }
+            list_groups(app, i, if arg(1).is_empty() { "*" } else { arg(1) });
             Some(app.finish_dispatch(command_text))
         }
         "CREATE" => gather(app, CREATE_PICKED, "Select objects:"),
         "ADD" => gather(app, ADD_PICKED, "Select objects:"),
         "REMOVE" => gather(app, REMOVE_PICKED, "Remove objects:"),
         CREATE_PICKED => {
-            let handles: Vec<_> = app.tabs[i]
-                .scene
-                .selected_entities()
-                .into_iter()
-                .map(|(handle, _)| handle)
-                .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
-                .collect();
-            app.tabs[i].scene.session.deselect_all();
-            if handles.is_empty() {
-                return Some(app.finish_dispatch(command_text));
-            }
-            let unnamed = arg(1) == "*" || arg(1).is_empty();
-            let name = if unnamed {
-                super::super::helpers::next_group_auto_name(&app.tabs[i].scene)
-            } else {
-                arg(1).to_string()
-            };
-            let undo = app.begin_group_undo(i, "GROUP");
-            let group = app.tabs[i].scene.create_group(name.clone(), handles);
-            let description = arg(2).to_string();
-            if let Some(document::objects::ObjectType::Group(group)) =
-                app.tabs[i].scene.session.document.objects.get_mut(&group)
-            {
-                group.description = description;
-                group.unnamed = unnamed;
-            }
-            app.tabs[i].dirty = true;
-            app.commit_group_undo(i, undo);
+            create_group_of_selected(app, i, arg(1), arg(2));
             Some(app.finish_dispatch(command_text))
         }
         ADD_PICKED | REMOVE_PICKED => {
@@ -351,6 +304,62 @@ fn start_dash_group(
             Some(app.finish_dispatch(command_text))
         }
         _ => Some(app.finish_dispatch(command_text)),
+    }
+}
+
+/// Groups the selected objects as `name`; an empty name or `*` makes an
+/// unnamed group.
+fn create_group_of_selected(app: &mut OpenCADStudio, i: usize, name: &str, description: &str) {
+    let handles: Vec<_> = app.tabs[i]
+        .scene
+        .selected_entities()
+        .into_iter()
+        .map(|(handle, _)| handle)
+        .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+        .collect();
+    app.tabs[i].scene.session.deselect_all();
+    if handles.is_empty() {
+        return;
+    }
+    let unnamed = name == "*" || name.is_empty();
+    let name = if unnamed {
+        super::super::helpers::next_group_auto_name(&app.tabs[i].scene)
+    } else {
+        name.to_string()
+    };
+    let undo = app.begin_group_undo(i, "GROUP");
+    let group = app.tabs[i].scene.create_group(name.clone(), handles);
+    if let Some(document::objects::ObjectType::Group(group)) =
+        app.tabs[i].scene.session.document.objects.get_mut(&group)
+    {
+        group.description = description.to_string();
+        group.unnamed = unnamed;
+    }
+    app.tabs[i].dirty = true;
+    app.commit_group_undo(i, undo);
+}
+
+/// The groups whose names match `pattern`, with their descriptions.
+fn list_groups(app: &mut OpenCADStudio, i: usize, pattern: &str) {
+    let mut rows: Vec<String> = app.tabs[i]
+        .scene
+        .session
+        .groups()
+        .filter(|group| crate::io::xref_model::wildcard_match(&group.name, pattern))
+        .map(|group| {
+            let mut row = group.name.clone();
+            if !group.description.is_empty() {
+                row.push_str(&format!("  {}", group.description));
+            }
+            row
+        })
+        .collect();
+    rows.sort();
+    if rows.is_empty() {
+        app.command_line
+            .push_info(crate::t!("GROUP: no groups in this drawing.").as_ref());
+    } else {
+        app.command_line.push_output(&rows.join("\n"));
     }
 }
 

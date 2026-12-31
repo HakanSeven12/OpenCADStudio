@@ -790,12 +790,10 @@ mod tests {
         // default round-trips as None, and a set descriptor survives.
         let bytes = bincode::serialize(&crate::host::CustomGripResponse::default()).unwrap();
         assert!(
-            matches!(
-                bincode::deserialize::<crate::host::CustomGripResponse>(&bytes)
-                    .unwrap()
-                    .descriptor,
-                None
-            ),
+            bincode::deserialize::<crate::host::CustomGripResponse>(&bytes)
+                .unwrap()
+                .descriptor
+                .is_none(),
             "a default response stays descriptor-free"
         );
         let bytes = bincode::serialize(&crate::host::CustomGripResponse {

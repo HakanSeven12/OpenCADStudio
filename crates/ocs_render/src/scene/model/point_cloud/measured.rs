@@ -8,11 +8,12 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::SystemTime;
 
 use document::types::Vector3;
+
+use super::{modified_time, next_id};
 
 /// Where a cloud lies, to the last bit: its origin and its axes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,18 +70,9 @@ fn normals() -> MutexGuard<'static, HashMap<PathBuf, Kept<Normals>>> {
     STORE.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
-}
-
-fn next() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
-
 fn get<T: Clone>(mut store: MutexGuard<'_, HashMap<PathBuf, Kept<T>>>, path: &Path, lie: Lie, points: usize) -> Option<T> {
     let kept = store.get(path)?;
-    if modified(path) != Some(kept.modified) || kept.points != points {
+    if modified_time(path) != Some(kept.modified) || kept.points != points {
         // another file now, or gone
         store.remove(path);
         return None;
@@ -91,9 +83,9 @@ fn get<T: Clone>(mut store: MutexGuard<'_, HashMap<PathBuf, Kept<T>>>, path: &Pa
 /// Keeps the colours of the cloud read from `path` that lies at `lie`. False
 /// when the file cannot be found.
 pub fn set_colours(path: &Path, lie: Lie, values: Vec<u8>, palette: Vec<[u8; 3]>, over: i16) -> bool {
-    let Some(modified) = modified(path) else { return false };
+    let Some(modified) = modified_time(path) else { return false };
     let points = values.len();
-    let what = Colours { values: Arc::new(values), palette: Arc::new(palette), over, generation: next() };
+    let what = Colours { values: Arc::new(values), palette: Arc::new(palette), over, generation: next_id() };
     colours().insert(path.to_path_buf(), Kept { modified, lie, points, what });
     true
 }
@@ -110,9 +102,9 @@ pub fn clear_colours(path: &Path) {
 
 /// Keeps the normals found for the cloud read from `path` that lies at `lie`.
 pub fn set_normals(path: &Path, lie: Lie, values: Vec<[i8; 3]>) -> bool {
-    let Some(modified) = modified(path) else { return false };
+    let Some(modified) = modified_time(path) else { return false };
     let points = values.len();
-    normals().insert(path.to_path_buf(), Kept { modified, lie, points, what: Normals { values: Arc::new(values), generation: next() } });
+    normals().insert(path.to_path_buf(), Kept { modified, lie, points, what: Normals { values: Arc::new(values), generation: next_id() } });
     true
 }
 

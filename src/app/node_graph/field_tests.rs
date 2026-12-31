@@ -421,9 +421,12 @@ fn tab_skips_folded_coordinates_until_they_open() {
     assert_point(rig.location(id), [-4.5, 2.0, 3.0]);
 }
 
+/// A way to leave the field of a node.
+type Leave = fn(&mut Rig, NodeId);
+
 #[test]
 fn leaving_a_field_any_way_commits() {
-    let leave: [(&str, fn(&mut Rig, NodeId)); 3] = [
+    let leave: [(&str, Leave); 3] = [
         ("another field", |rig, id| {
             let y = rig.field(id, "y");
             rig.click(y);

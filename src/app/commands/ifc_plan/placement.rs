@@ -486,7 +486,9 @@ impl OpenCADStudio {
 
     pub(super) fn pick_ifc_insertion(&mut self) -> Task<Message> {
         // Closing the detached dialog normally drops its prepared IFC.
-        let mut state = self.dialogs.import_dialogs.ifc_plan.take().unwrap();
+        let Some(mut state) = self.dialogs.import_dialogs.ifc_plan.take() else {
+            return Task::none();
+        };
         self.close_active_modal();
         state.awaiting_point = true;
         self.dialogs.import_dialogs.ifc_plan = Some(state);

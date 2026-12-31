@@ -242,6 +242,7 @@ pub enum HostRequest {
 
 /// Responses the plugin runner sends back for `HostRequest`.
 #[derive(Debug, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)] // reason: public plugin interface
 pub enum HostResponse {
     Bool(bool),
     CommandStep(Box<CommandStep>),
@@ -820,6 +821,7 @@ pub enum PluginResponse {
     SetDrawOrderResult(Result<(), String>),
     /// v118 (additive; appended at the tail): answer to
     /// [`PluginRequest::EntityBounds`].
+    #[allow(clippy::type_complexity)] // reason: public plugin interface
     EntityBounds(Result<Option<([f64; 3], [f64; 3])>, String>),
 }
 
@@ -832,6 +834,7 @@ pub enum HostToPlugin {
 
 /// Messages sent from the plugin runner to the host.
 #[derive(Debug, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)] // reason: public plugin interface
 pub enum PluginToHost {
     Request(Box<PluginRequest>),
     Response(HostResponse),

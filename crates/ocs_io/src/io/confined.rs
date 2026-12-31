@@ -115,6 +115,8 @@ fn final_path(file: &File) -> io::Result<PathBuf> {
     let handle = file.as_raw_handle() as HANDLE;
     let mut buffer = vec![0u16; 512];
     loop {
+        // SAFETY: the handle belongs to `file`, which outlives the call, and
+        // the length given is the length of the live buffer.
         let len = unsafe {
             GetFinalPathNameByHandleW(
                 handle,
@@ -175,6 +177,8 @@ fn final_path(file: &File) -> io::Result<PathBuf> {
     use std::os::fd::AsRawFd;
     let mut buffer = [0u8; libc::PATH_MAX as usize];
     let fd = file.as_raw_fd();
+    // SAFETY: `fd` belongs to `file`, which outlives the call. F_GETPATH writes
+    // at most PATH_MAX bytes, the size of the buffer.
     if unsafe { libc::fcntl(fd, libc::F_GETPATH, buffer.as_mut_ptr()) } == -1 {
         return Err(io::Error::last_os_error());
     }
@@ -207,7 +211,10 @@ fn links(file: &File) -> u32 {
         GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
     };
     let handle = file.as_raw_handle() as HANDLE;
+    // SAFETY: a plain C struct of integers, for which all zeroes is a value.
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: the handle belongs to `file`, which outlives the call, and
+    // `info` is a live struct of the type the call fills.
     if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
         return 1;
     }

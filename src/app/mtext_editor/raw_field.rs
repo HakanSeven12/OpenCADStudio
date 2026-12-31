@@ -179,7 +179,9 @@ impl FieldHost {
                 // A deletion may take a field whole; a replacement may not.
                 && (added == 0 || !overlaps(q, q + removed))
         };
-        let moved = |q: usize| -> Vec<(usize, Range<usize>)> {
+        /// The fields still there, each with its new place.
+        type Moved = Vec<(usize, Range<usize>)>;
+        let moved = |q: usize| -> Moved {
             let shift = |x: usize| x - removed + added;
             self.spans
                 .iter()
@@ -196,7 +198,7 @@ impl FieldHost {
                 })
                 .collect()
         };
-        let mut readings: Vec<(usize, Vec<(usize, Range<usize>)>)> = places
+        let mut readings: Vec<(usize, Moved)> = places
             .into_iter()
             .filter(|q| fits(*q))
             .map(|q| (q, moved(q)))
@@ -345,9 +347,7 @@ impl FieldHost {
                 field.objects = objects;
                 Some(field)
             });
-            let Some(field) = field else {
-                return None;
-            };
+            let field = field?;
             template.push_str(&value[at..span.start]);
             template.push_str(&format!("%<\\_FldIdx {}>%", children.len()));
             children.push(field);

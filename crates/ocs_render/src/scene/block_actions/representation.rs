@@ -44,6 +44,164 @@ fn sync_nested_cache(
     Ok(())
 }
 
+/// Give an evaluated member the handles, dictionaries and state of the
+/// representation member it replaces. For a nested reference whose block
+/// changed, returns the old and the new block name.
+fn keep_member_identity(
+    scene: &mut Scene,
+    def: Handle,
+    from: Handle,
+    to: Handle,
+    entity: &mut EntityType,
+) -> Result<Option<(String, String)>, &'static str> {
+    let mut changed_insert = None;
+    let previous = scene
+        .session.document
+        .get_entity(to)
+        .cloned()
+        .ok_or("Missing representation member.")?;
+    let current = previous.common();
+    match (&mut *entity, &previous) {
+        (EntityType::Insert(insert), EntityType::Insert(old)) => {
+            if insert.block_name != old.block_name {
+                changed_insert = Some((old.block_name.clone(), insert.block_name.clone()));
+            }
+            let mut used = std::collections::BTreeSet::new();
+            for attribute in &mut insert.attributes {
+                let retained = old.attributes.iter().find(|a| {
+                    a.tag.eq_ignore_ascii_case(&attribute.tag)
+                        && !used.contains(&a.common.handle)
+                });
+                attribute.common.handle = retained
+                    .map(|a| a.common.handle)
+                    .unwrap_or_else(|| scene.session.document.allocate_handle());
+                attribute.common.owner_handle = to;
+                attribute.common.xdictionary_handle =
+                    retained.and_then(|a| a.common.xdictionary_handle);
+                attribute.common.raw_record = None;
+                used.insert(attribute.common.handle);
+            }
+            insert.seqend_handle = if insert.attributes.is_empty() {
+                None
+            } else {
+                old.seqend_handle
+                    .or_else(|| Some(scene.session.document.allocate_handle()))
+            };
+            for attribute in &old.attributes {
+                if !used.contains(&attribute.common.handle) {
+                    scene.session.document.remove_entity_arc(attribute.common.handle);
+                }
+            }
+        }
+        (EntityType::Polyline3D(poly), EntityType::Polyline3D(old)) => {
+            for (i, v) in poly.vertices.iter_mut().enumerate() {
+                v.handle = old
+                    .vertices
+                    .get(i)
+                    .map(|v| v.handle)
+                    .unwrap_or_else(|| scene.session.document.allocate_handle());
+            }
+        }
+        _ => {}
+    }
+    entity.common_mut().xdictionary_handle = current.xdictionary_handle;
+    entity.common_mut().reactors = current.reactors.clone();
+    if crate::scene::block_visibility::parameter(&scene.session.document, def)
+        .is_some_and(|p| p.all_blocks.contains(&from))
+    {
+        entity.common_mut().invisible = current.invisible;
+    }
+    Ok(changed_insert)
+}
+
+/// A member the representation does not hold yet gets handles of its own.
+fn prepare_new_member(scene: &mut Scene, to: Handle, entity: &mut EntityType) {
+    Scene::reset_clone_subhandles(&mut scene.session.document, entity);
+    if let EntityType::Insert(insert) = &mut *entity {
+        for attribute in &mut insert.attributes {
+            attribute.common.owner_handle = to;
+        }
+        if insert.seqend_handle.is_some() || !insert.attributes.is_empty() {
+            insert.seqend_handle = Some(scene.session.document.allocate_handle());
+        }
+    }
+    entity.common_mut().xdictionary_handle = None;
+    entity.common_mut().reactors.clear();
+}
+
+/// Point a nested reference at the block it now shows, and carry its cache over
+/// when it shows an evaluated representation of its own.
+fn repoint_nested(
+    scene: &mut Scene,
+    from: Handle,
+    to: Handle,
+    (old, name): (&str, &str),
+    mapping: &FxHashMap<Handle, Handle>,
+) -> Result<(), &'static str> {
+    let old = scene
+        .session.document
+        .block_records
+        .get(old)
+        .map_or(Handle::NULL, |b| b.handle);
+    if let Some(new) = scene.session.document.block_records.get(name).map(|b| b.handle) {
+        scene.session.repoint_representation(to, old, new, name);
+        if scene
+            .session.document
+            .dynamic_definition_for_insert(from)
+            .is_some_and(|def| def != new)
+        {
+            sync_nested_cache(&mut scene.session.document, from, to, mapping)?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_extension_dictionary(
+    scene: &mut Scene,
+    from: Handle,
+    root: Handle,
+    to: Handle,
+    mapping: &FxHashMap<Handle, Handle>,
+) -> Result<(), &'static str> {
+    let cloned = ocs_session::Session::clone_xdict_tree(
+        &mut scene.session.document,
+        from,
+        root,
+        to,
+        mapping,
+        &FxHashMap::default(),
+        &mut vec![],
+    )
+    .ok_or("Could not copy the new member's extension dictionary.")?;
+    scene
+        .session.document
+        .get_entity_mut(to)
+        .ok_or("Missing representation member.")?
+        .common_mut()
+        .xdictionary_handle = Some(cloned);
+    Ok(())
+}
+
+/// Remove the members the evaluated definition no longer has.
+fn remove_dropped(scene: &mut Scene, old: Vec<Handle>, ordered: &[Handle]) {
+    for h in old {
+        if !ordered.contains(&h) {
+            let attrs = match scene.session.document.get_entity(h) {
+                Some(EntityType::Insert(i)) => i
+                    .attributes
+                    .iter()
+                    .map(|a| a.common.handle)
+                    .collect::<Vec<_>>(),
+                _ => vec![],
+            };
+            for attr in attrs {
+                scene.session.document.remove_entity_arc(attr);
+            }
+            scene.session.document.remove_entity_arc(h);
+        }
+    }
+}
+
 pub(super) fn reconcile(
     scene: &mut Scene,
     def: Handle,
@@ -118,77 +276,12 @@ pub(super) fn reconcile(
             }
         }
         let source_xdict = entity.common().xdictionary_handle;
-        let mut changed_insert = None;
-        if existing {
-            let previous = scene
-                .session.document
-                .get_entity(to)
-                .cloned()
-                .ok_or("Missing representation member.")?;
-            let current = previous.common();
-            match (&mut entity, &previous) {
-                (EntityType::Insert(insert), EntityType::Insert(old)) => {
-                    if insert.block_name != old.block_name {
-                        changed_insert = Some((old.block_name.clone(), insert.block_name.clone()));
-                    }
-                    let mut used = std::collections::BTreeSet::new();
-                    for attribute in &mut insert.attributes {
-                        let retained = old.attributes.iter().find(|a| {
-                            a.tag.eq_ignore_ascii_case(&attribute.tag)
-                                && !used.contains(&a.common.handle)
-                        });
-                        attribute.common.handle = retained
-                            .map(|a| a.common.handle)
-                            .unwrap_or_else(|| scene.session.document.allocate_handle());
-                        attribute.common.owner_handle = to;
-                        attribute.common.xdictionary_handle =
-                            retained.and_then(|a| a.common.xdictionary_handle);
-                        attribute.common.raw_record = None;
-                        used.insert(attribute.common.handle);
-                    }
-                    insert.seqend_handle = if insert.attributes.is_empty() {
-                        None
-                    } else {
-                        old.seqend_handle
-                            .or_else(|| Some(scene.session.document.allocate_handle()))
-                    };
-                    for attribute in &old.attributes {
-                        if !used.contains(&attribute.common.handle) {
-                            scene.session.document.remove_entity_arc(attribute.common.handle);
-                        }
-                    }
-                }
-                (EntityType::Polyline3D(poly), EntityType::Polyline3D(old)) => {
-                    for (i, v) in poly.vertices.iter_mut().enumerate() {
-                        v.handle = old
-                            .vertices
-                            .get(i)
-                            .map(|v| v.handle)
-                            .unwrap_or_else(|| scene.session.document.allocate_handle());
-                    }
-                }
-                _ => {}
-            }
-            entity.common_mut().xdictionary_handle = current.xdictionary_handle;
-            entity.common_mut().reactors = current.reactors.clone();
-            if crate::scene::block_visibility::parameter(&scene.session.document, def)
-                .is_some_and(|p| p.all_blocks.contains(&from))
-            {
-                entity.common_mut().invisible = current.invisible;
-            }
+        let changed_insert = if existing {
+            keep_member_identity(scene, def, from, to, &mut entity)?
         } else {
-            Scene::reset_clone_subhandles(&mut scene.session.document, &mut entity);
-            if let EntityType::Insert(insert) = &mut entity {
-                for attribute in &mut insert.attributes {
-                    attribute.common.owner_handle = to;
-                }
-                if insert.seqend_handle.is_some() || !insert.attributes.is_empty() {
-                    insert.seqend_handle = Some(scene.session.document.allocate_handle());
-                }
-            }
-            entity.common_mut().xdictionary_handle = None;
-            entity.common_mut().reactors.clear();
-        }
+            prepare_new_member(scene, to, &mut entity);
+            None
+        };
         entity.common_mut().handle = to;
         entity.common_mut().owner_handle = rep;
         if crate::scene::block_construction::is_construction(entity.common()) {
@@ -196,23 +289,12 @@ pub(super) fn reconcile(
         }
         entity.common_mut().raw_record = None;
         if existing {
-            *scene.session.document.get_entity_mut(to).unwrap() = entity;
+            *scene
+                .session.document
+                .get_entity_mut(to)
+                .ok_or("Missing representation member.")? = entity;
             if let Some((old, name)) = changed_insert {
-                let old = scene
-                    .session.document
-                    .block_records
-                    .get(&old)
-                    .map_or(Handle::NULL, |b| b.handle);
-                if let Some(new) = scene.session.document.block_records.get(&name).map(|b| b.handle) {
-                    scene.session.repoint_representation(to, old, new, &name);
-                    if scene
-                        .session.document
-                        .dynamic_definition_for_insert(from)
-                        .is_some_and(|def| def != new)
-                    {
-                        sync_nested_cache(&mut scene.session.document, from, to, &mapping)?;
-                    }
-                }
+                repoint_nested(scene, from, to, (&old, &name), &mapping)?;
             }
         } else {
             scene
@@ -220,22 +302,7 @@ pub(super) fn reconcile(
                 .add_entity(entity)
                 .map_err(|_| "Could not add a representation member.")?;
             if let Some(root) = source_xdict {
-                let cloned = ocs_session::Session::clone_xdict_tree(
-                    &mut scene.session.document,
-                    from,
-                    root,
-                    to,
-                    &mapping,
-                    &FxHashMap::default(),
-                    &mut vec![],
-                )
-                .ok_or("Could not copy the new member's extension dictionary.")?;
-                scene
-                    .session.document
-                    .get_entity_mut(to)
-                    .unwrap()
-                    .common_mut()
-                    .xdictionary_handle = Some(cloned);
+                copy_extension_dictionary(scene, from, root, to, &mapping)?;
             }
         }
         let attributes = match scene.session.document.get_entity(to) {
@@ -250,29 +317,14 @@ pub(super) fn reconcile(
         authoring::set_entity_tag(&mut scene.session.document, to, authoring::element_tag(id, to));
         ordered.push(to);
     }
-    for h in old {
-        if !ordered.contains(&h) {
-            let attrs = match scene.session.document.get_entity(h) {
-                Some(EntityType::Insert(i)) => i
-                    .attributes
-                    .iter()
-                    .map(|a| a.common.handle)
-                    .collect::<Vec<_>>(),
-                _ => vec![],
-            };
-            for attr in attrs {
-                scene.session.document.remove_entity_arc(attr);
-            }
-            scene.session.document.remove_entity_arc(h);
-        }
-    }
+    remove_dropped(scene, old, &ordered);
     let pairs: Vec<_> = sources.iter().map(|from| (*from, mapping[from])).collect();
     crate::scene::block_visibility::follow_draw_order(&mut scene.session.document, def, rep, &pairs);
     scene
         .session.document
         .block_records
         .get_mut(name)
-        .unwrap()
+        .ok_or("Missing representation.")?
         .entity_handles = ordered;
     // New members were allocated above the terminator written with the
     // representation; keep it after the members the record now lists. A
@@ -280,12 +332,21 @@ pub(super) fn reconcile(
     scene
         .reterminate_block_definition(name)
         .map_err(|_| "Could not re-terminate the representation.")?;
+    place_base_point(scene, def, name, evaluated)
+}
+
+fn place_base_point(
+    scene: &mut Scene,
+    def: Handle,
+    name: &str,
+    evaluated: &Document,
+) -> Result<(), &'static str> {
     // A Stretch action can move the evaluated Base Point for this reference.
     let source_name = evaluated
         .block_records
         .iter()
         .find(|b| b.handle == def)
-        .unwrap()
+        .ok_or("The block definition is no longer available.")?
         .name
         .as_str();
     let def_origin = crate::scene::render_graph::block_base_point(evaluated, source_name);
@@ -302,7 +363,7 @@ pub(super) fn reconcile(
         .session.document
         .block_records
         .get(name)
-        .unwrap()
+        .ok_or("Missing representation.")?
         .block_entity_handle;
     if let Some(EntityType::Block(block)) = scene.session.document.get_entity_mut(marker) {
         block.base_point = base;
@@ -311,7 +372,7 @@ pub(super) fn reconcile(
         .session.document
         .block_records
         .get_mut(name)
-        .unwrap()
+        .ok_or("Missing representation.")?
         .base_point = base;
     Ok(())
 }
@@ -414,7 +475,9 @@ pub(super) fn apply_visibility(
             })
         });
         if let Some(hidden) = hidden {
-            let entity = doc.get_entity_mut(h).unwrap();
+            let Some(entity) = doc.get_entity_mut(h) else {
+                continue;
+            };
             entity.common_mut().invisible =
                 *hidden || crate::scene::block_construction::is_construction(entity.common());
         }

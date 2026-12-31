@@ -201,10 +201,7 @@ impl BlockStyle {
         let mut resolved = render_style_for_block_sub_viewport(
             document,
             entity,
-            self.insert.0,
-            self.insert.1,
-            self.insert.2,
-            self.insert.3,
+            (self.insert.0, self.insert.1, self.insert.2, self.insert.3),
             self.layer0,
             viewport,
         );

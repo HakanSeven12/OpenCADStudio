@@ -28,7 +28,7 @@ impl OpenCADStudio {
                     return Vec::new();
                 };
                 mesh.edge_verts
-                    .chunks_exact(2)
+                    .as_chunks::<2>().0.iter()
                     .enumerate()
                     .map(|(index, points)| {
                         let first_low = mesh
@@ -270,6 +270,170 @@ impl OpenCADStudio {
             remembered.open_in_editor = s.block_open_in_editor;
             remembered.wblock_mode = bc::mode_from_code(s.wblock_object_mode);
         }
+        self.apply_command_settings(s);
+        self.apply_interface_settings(s);
+        self.apply_saved_drafting_settings(s);
+        self.quick_properties_pos = iced::Point::new(
+            s.quick_properties_pos[0].max(0.0),
+            s.quick_properties_pos[1].max(0.0),
+        );
+        // A language that cannot be set leaves the one in use.
+        if crate::i18n::set_language(s.language).is_err() {
+            self.prefs.language = language_in_use;
+        }
+        self.prefs.cliprompt_lines = crate::app::settings::clamp_clipromptlines(s.cliprompt_lines);
+        self.command_line
+            .set_cliprompt_lines(self.prefs.cliprompt_lines.clamp(0, 50) as u8);
+        self.command_line
+            .set_opacity_percent(s.command_line_opacity);
+        self.command_line
+            .set_font(&s.command_line_font, s.command_line_font_size);
+        self.prefs.commandline_fade_ms =
+            crate::app::settings::clamp_commandline_fade_ms(s.commandline_fade_ms);
+        self.command_line
+            .set_commandline_fade_ms(self.prefs.commandline_fade_ms.clamp(0, 60000) as u32);
+        self.apply_palette_settings(s);
+        // Push restored display defaults onto every drawing tab that exists now.
+        // Tabs created later pick them up at their construction site.
+        for idx in 0..self.tabs.len() {
+            self.apply_display_defaults(idx);
+        }
+        self.rebuild_ribbon_modules();
+    }
+
+    /// What the palettes remember: blocks, counts, sheet sets, tools, files.
+    fn apply_palette_settings(&mut self, s: &crate::app::settings::UserSettings) {
+        // Block usage: clone but cap to sane sizes (MRU 20, freq map 200)
+        self.prefs.block_mru = s.block_mru.iter().take(20).cloned().collect();
+        self.prefs.block_freq = s
+            .block_freq
+            .iter()
+            .take(200)
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
+        self.prefs.block_mru_list = s.block_mru_list.min(100);
+        self.prefs.block_redefine_mode = s.block_redefine_mode.min(2);
+        self.prefs.xfadectl = s.xfadectl.min(90);
+        self.sync_display_options();
+        self.palettes.count_palette.color = s.count_color;
+        self.palettes.count_palette.error_color = s.count_error_color;
+        self.palettes.count_palette.service = s.count_service;
+        self.palettes.geometry_cleanup.auto_zoom_off = !s.geometry_cleanup_zoom_pan;
+        self.palettes.count_palette.invalid_choice = s.count_invalid_area.min(2);
+        self.sheet_sets.sheet_set.settings = s.sheet_set;
+        self.palettes.quick_calc.apply_settings(&s.quick_calc);
+        self.tool_ui.tool_palettes.apply_persisted(s.tool_palettes.clone());
+        self.refresh_tool_palettes();
+        self.block_dialogs.block_palette.recent = s.block_recent.clone();
+        self.block_dialogs.block_palette.favorites = s.block_favorites.clone();
+        self.block_dialogs.block_palette.libraries = s.block_libraries.clone();
+        self.xref_ui.xref_attach_defaults = s.xref_attach.clone();
+        self.block_dialogs.block_palette.view =
+            crate::ui::window::block_palette::ViewMode::from_u8(s.block_palette_view);
+        self.block_dialogs.block_palette.tab =
+            crate::ui::window::block_palette::Tab::from_u8(s.block_palette_tab);
+        self.block_dialogs.block_palette.library_resume = Some(std::path::PathBuf::from(&s.block_library_folder))
+            .filter(|dir| !s.block_library_folder.is_empty() && dir.is_dir());
+        self.palettes.files_palette.folder = Some(std::path::PathBuf::from(&s.files_palette_folder))
+            .filter(|dir| !s.files_palette_folder.is_empty() && dir.is_dir());
+        self.files_palette_restore();
+        self.block_dialogs.block_palette.set_options(s.block_insert.clone());
+        self.trim_recent_blocks();
+    }
+
+    /// Object snaps, constraints, selection and the defaults of new drawings.
+    fn apply_saved_drafting_settings(&mut self, s: &crate::app::settings::UserSettings) {
+        let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode(s.osmode);
+        self.snapper.enabled = modes.into_iter().collect();
+        self.snapper.snap_enabled = snap_enabled;
+        let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode3d(s.osmode3d);
+        self.snapper.enabled3d = modes.into_iter().collect();
+        self.snapper.snap3d_enabled = snap_enabled;
+        self.snapper.cloud_classes = s.cloud_snap_classes.clone();
+        self.prefs.quick_dimension_snap_priority = s.quick_dimension_snap_priority.min(1);
+        self.prefs.dimension_continue_mode = s.dimension_continue_mode.clamp(0, 1);
+        self.prefs.delete_objects = s.delete_objects.clamp(0, 3);
+        crate::scene::text::sdf_atlas::set_textfill(s.textfill);
+        self.prefs.auto_constrain.sanitize();
+        self.auto_constrain.auto_constrain_distance_input =
+            format!("{}", self.prefs.auto_constrain.distance_tolerance);
+        self.auto_constrain.auto_constrain_angle_input =
+            format!("{}", self.prefs.auto_constrain.angle_tolerance_deg);
+        self.prefs.constraint_bar_display = s.constraint_bar_display.clamp(0, 3);
+        self.prefs.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
+        self.prefs.default_save_format =
+            crate::io::canonical_save_format(&s.default_save_format).to_string();
+        // Profiles from before the flag: any format but the standard one was picked.
+        self.prefs.default_save_format_chosen = s.default_save_format_chosen
+            || self.prefs.default_save_format != crate::io::DEFAULT_SAVE_FORMAT;
+        self.prefs.pick_add_retains = s.pick_add && s.pick_add_retains;
+        let pick_drag_mode = s.pick_drag_mode.filter(|&mode| mode <= 2);
+        self.pick_drag_mode = pick_drag_mode.unwrap_or(2);
+        self.prefs.pick_auto = if pick_drag_mode.is_none() && s.pick_drag_rect {
+            // Older profiles used a rectangle for both click-click and drag.
+            3
+        } else {
+            s.pick_auto & 7
+        };
+        self.prefs.scale_pick_mode = s.scale_pick_mode.min(1);
+        crate::modules::draw::defaults::set_scale_pick_mode(s.scale_pick_mode);
+        crate::modules::draw::defaults::set_insunits_def_source(s.insunits_def_source);
+        crate::modules::draw::defaults::set_insunits_def_target(s.insunits_def_target);
+        self.prefs.insunits_def_source = crate::modules::draw::defaults::get_insunits_def_source();
+        self.prefs.insunits_def_target = crate::modules::draw::defaults::get_insunits_def_target();
+    }
+
+    /// Colours, the snap angle, servers, plugins and the command line's size.
+    fn apply_interface_settings(&mut self, s: &crate::app::settings::UserSettings) {
+        self.options_dialog.crosshair_color_input = s
+            .crosshair_color
+            .map(crate::app::config::rgb_to_hex)
+            .unwrap_or_default();
+        self.snap_ui.snap_marker_color_input = s
+            .snap_marker_color
+            .map(crate::app::config::rgb_to_hex)
+            .unwrap_or_default();
+        self.command_line_ui.command_text_color_input = s
+            .command_text_color
+            .map(crate::app::config::rgb_to_hex)
+            .unwrap_or_default();
+        crate::ui::command_line::set_text_color(s.command_text_color);
+        self.prefs.lineweight_display_scale = s.lineweight_display_scale.clamp(25, 200);
+        self.prefs.snap_angle_deg = if s.snap_angle_deg.is_finite() {
+            s.snap_angle_deg.rem_euclid(360.0)
+        } else {
+            0.0
+        };
+        // The Options field edits a buffer rather than the value, so it has to
+        // be reseeded whenever the value is restored from behind it.
+        self.snap_ui.snap_angle_input = crate::app::settings::format_snap_angle(self.prefs.snap_angle_deg);
+        // Ortho + running OSNAP are per-drawing (adopted from the header on
+        // open / tab switch), not app-global, so they are not applied here.
+        self.snapper.otrack_enabled = s.otrack;
+        self.missing_fonts_ui.font_source_input = s.font_source_url.clone();
+        crate::servers::set_saved(s.trusted_servers.iter().cloned(), s.allow_all_servers);
+        self.plugin_ui.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
+        self.command_line.history_height = if s.command_history_height.is_finite() {
+            s.command_history_height.clamp(
+                crate::ui::command_line::HISTORY_HEIGHT_MIN,
+                crate::ui::command_line::HISTORY_HEIGHT_MAX,
+            )
+        } else {
+            crate::ui::command_line::HISTORY_HEIGHT_DEFAULT
+        };
+        self.command_line.width = if s.command_line_width.is_finite() {
+            s.command_line_width.clamp(
+                crate::ui::command_line::WIDTH_MIN,
+                crate::ui::command_line::WIDTH_MAX,
+            )
+        } else {
+            crate::ui::command_line::WIDTH_DEFAULT
+        };
+        self.command_line.tools_hidden = s.command_line_tools_hidden;
+    }
+
+    /// Settings of commands and entities: fades, text editor, folders, imports.
+    fn apply_command_settings(&mut self, s: &crate::app::settings::UserSettings) {
         self.prefs.xref_fade = s.xref_fade.clamp(-90, 90);
         self.prefs.layer_lock_fade = s.layer_lock_fade.clamp(-90, 90);
         self.sync_display_options();
@@ -318,150 +482,6 @@ impl OpenCADStudio {
         crate::modules::insert::dgn_import::set_settings(s.dgn_import);
         self.prefs.pdf_shx_text = crate::modules::insert::pdf_shx_text::settings();
         self.prefs.dgn_import = crate::modules::insert::dgn_import::settings();
-        self.options_dialog.crosshair_color_input = s
-            .crosshair_color
-            .map(crate::app::config::rgb_to_hex)
-            .unwrap_or_default();
-        self.snap_ui.snap_marker_color_input = s
-            .snap_marker_color
-            .map(crate::app::config::rgb_to_hex)
-            .unwrap_or_default();
-        self.command_line_ui.command_text_color_input = s
-            .command_text_color
-            .map(crate::app::config::rgb_to_hex)
-            .unwrap_or_default();
-        crate::ui::command_line::set_text_color(s.command_text_color);
-        self.prefs.lineweight_display_scale = s.lineweight_display_scale.clamp(25, 200);
-        self.prefs.snap_angle_deg = if s.snap_angle_deg.is_finite() {
-            s.snap_angle_deg.rem_euclid(360.0)
-        } else {
-            0.0
-        };
-        // The Options field edits a buffer rather than the value, so it has to
-        // be reseeded whenever the value is restored from behind it.
-        self.snap_ui.snap_angle_input = crate::app::settings::format_snap_angle(self.prefs.snap_angle_deg);
-        // Ortho + running OSNAP are per-drawing (adopted from the header on
-        // open / tab switch), not app-global, so they are not applied here.
-        self.snapper.otrack_enabled = s.otrack;
-        self.missing_fonts_ui.font_source_input = s.font_source_url.clone();
-        crate::servers::set_saved(s.trusted_servers.iter().cloned(), s.allow_all_servers);
-        self.plugin_ui.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
-        self.command_line.history_height = if s.command_history_height.is_finite() {
-            s.command_history_height.clamp(
-                crate::ui::command_line::HISTORY_HEIGHT_MIN,
-                crate::ui::command_line::HISTORY_HEIGHT_MAX,
-            )
-        } else {
-            crate::ui::command_line::HISTORY_HEIGHT_DEFAULT
-        };
-        self.command_line.width = if s.command_line_width.is_finite() {
-            s.command_line_width.clamp(
-                crate::ui::command_line::WIDTH_MIN,
-                crate::ui::command_line::WIDTH_MAX,
-            )
-        } else {
-            crate::ui::command_line::WIDTH_DEFAULT
-        };
-        self.command_line.tools_hidden = s.command_line_tools_hidden;
-        let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode(s.osmode);
-        self.snapper.enabled = modes.into_iter().collect();
-        self.snapper.snap_enabled = snap_enabled;
-        let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode3d(s.osmode3d);
-        self.snapper.enabled3d = modes.into_iter().collect();
-        self.snapper.snap3d_enabled = snap_enabled;
-        self.snapper.cloud_classes = s.cloud_snap_classes.clone();
-        self.prefs.quick_dimension_snap_priority = s.quick_dimension_snap_priority.min(1);
-        self.prefs.dimension_continue_mode = s.dimension_continue_mode.clamp(0, 1);
-        self.prefs.delete_objects = s.delete_objects.clamp(0, 3);
-        crate::scene::text::sdf_atlas::set_textfill(s.textfill);
-        self.prefs.auto_constrain.sanitize();
-        self.auto_constrain.auto_constrain_distance_input =
-            format!("{}", self.prefs.auto_constrain.distance_tolerance);
-        self.auto_constrain.auto_constrain_angle_input =
-            format!("{}", self.prefs.auto_constrain.angle_tolerance_deg);
-        self.prefs.constraint_bar_display = s.constraint_bar_display.clamp(0, 3);
-        self.prefs.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
-        self.prefs.default_save_format =
-            crate::io::canonical_save_format(&s.default_save_format).to_string();
-        // Profiles from before the flag: any format but the standard one was picked.
-        self.prefs.default_save_format_chosen = s.default_save_format_chosen
-            || self.prefs.default_save_format != crate::io::DEFAULT_SAVE_FORMAT;
-        self.prefs.pick_add_retains = s.pick_add && s.pick_add_retains;
-        let pick_drag_mode = s.pick_drag_mode.filter(|&mode| mode <= 2);
-        self.pick_drag_mode = pick_drag_mode.unwrap_or(2);
-        self.prefs.pick_auto = if pick_drag_mode.is_none() && s.pick_drag_rect {
-            // Older profiles used a rectangle for both click-click and drag.
-            3
-        } else {
-            s.pick_auto & 7
-        };
-        self.prefs.scale_pick_mode = s.scale_pick_mode.min(1);
-        crate::modules::draw::defaults::set_scale_pick_mode(s.scale_pick_mode);
-        crate::modules::draw::defaults::set_insunits_def_source(s.insunits_def_source);
-        crate::modules::draw::defaults::set_insunits_def_target(s.insunits_def_target);
-        self.prefs.insunits_def_source = crate::modules::draw::defaults::get_insunits_def_source();
-        self.prefs.insunits_def_target = crate::modules::draw::defaults::get_insunits_def_target();
-        self.quick_properties_pos = iced::Point::new(
-            s.quick_properties_pos[0].max(0.0),
-            s.quick_properties_pos[1].max(0.0),
-        );
-        // A language that cannot be set leaves the one in use.
-        if crate::i18n::set_language(s.language).is_err() {
-            self.prefs.language = language_in_use;
-        }
-        self.prefs.cliprompt_lines = crate::app::settings::clamp_clipromptlines(s.cliprompt_lines);
-        self.command_line
-            .set_cliprompt_lines(self.prefs.cliprompt_lines.clamp(0, 50) as u8);
-        self.command_line
-            .set_opacity_percent(s.command_line_opacity);
-        self.command_line
-            .set_font(&s.command_line_font, s.command_line_font_size);
-        self.prefs.commandline_fade_ms =
-            crate::app::settings::clamp_commandline_fade_ms(s.commandline_fade_ms);
-        self.command_line
-            .set_commandline_fade_ms(self.prefs.commandline_fade_ms.clamp(0, 60000) as u32);
-        // Block usage: clone but cap to sane sizes (MRU 20, freq map 200)
-        self.prefs.block_mru = s.block_mru.iter().take(20).cloned().collect();
-        self.prefs.block_freq = s
-            .block_freq
-            .iter()
-            .take(200)
-            .map(|(k, v)| (k.clone(), *v))
-            .collect();
-        self.prefs.block_mru_list = s.block_mru_list.min(100);
-        self.prefs.block_redefine_mode = s.block_redefine_mode.min(2);
-        self.prefs.xfadectl = s.xfadectl.min(90);
-        self.sync_display_options();
-        self.palettes.count_palette.color = s.count_color;
-        self.palettes.count_palette.error_color = s.count_error_color;
-        self.palettes.count_palette.service = s.count_service;
-        self.palettes.geometry_cleanup.auto_zoom_off = !s.geometry_cleanup_zoom_pan;
-        self.palettes.count_palette.invalid_choice = s.count_invalid_area.min(2);
-        self.sheet_sets.sheet_set.settings = s.sheet_set;
-        self.palettes.quick_calc.apply_settings(&s.quick_calc);
-        self.tool_ui.tool_palettes.apply_persisted(s.tool_palettes.clone());
-        self.refresh_tool_palettes();
-        self.block_dialogs.block_palette.recent = s.block_recent.clone();
-        self.block_dialogs.block_palette.favorites = s.block_favorites.clone();
-        self.block_dialogs.block_palette.libraries = s.block_libraries.clone();
-        self.xref_ui.xref_attach_defaults = s.xref_attach.clone();
-        self.block_dialogs.block_palette.view =
-            crate::ui::window::block_palette::ViewMode::from_u8(s.block_palette_view);
-        self.block_dialogs.block_palette.tab =
-            crate::ui::window::block_palette::Tab::from_u8(s.block_palette_tab);
-        self.block_dialogs.block_palette.library_resume = Some(std::path::PathBuf::from(&s.block_library_folder))
-            .filter(|dir| !s.block_library_folder.is_empty() && dir.is_dir());
-        self.palettes.files_palette.folder = Some(std::path::PathBuf::from(&s.files_palette_folder))
-            .filter(|dir| !s.files_palette_folder.is_empty() && dir.is_dir());
-        self.files_palette_restore();
-        self.block_dialogs.block_palette.set_options(s.block_insert.clone());
-        self.trim_recent_blocks();
-        // Push restored display defaults onto every drawing tab that exists now.
-        // Tabs created later pick them up at their construction site.
-        for idx in 0..self.tabs.len() {
-            self.apply_display_defaults(idx);
-        }
-        self.rebuild_ribbon_modules();
     }
 
     pub(crate) fn record_block_insert(&mut self, name: &str) {
@@ -481,7 +501,7 @@ impl OpenCADStudio {
                 .iter()
                 .map(|(k, v)| (k.clone(), *v))
                 .collect();
-            items.sort_by(|a, b| b.1.cmp(&a.1));
+            items.sort_by_key(|item| std::cmp::Reverse(item.1));
             items.truncate(200);
             self.prefs.block_freq = items.into_iter().collect();
         }
@@ -1053,18 +1073,24 @@ impl OpenCADStudio {
         self.ribbon.set_layout(cfg.ribbon.layout);
         self.plot_ui.plot_dialog = cfg.plot;
         self.menus.context_menu_custom = cfg.context_menu;
+        self.apply_shortcut_config(cfg.shortcuts);
+    }
+
+    /// The keys of the settings, with the defaults shipped since they were
+    /// saved and the ones the customization file holds.
+    fn apply_shortcut_config(&mut self, shortcuts: crate::app::config::ShortcutConfig) {
         // Once at start: settings applied again have nothing left to move.
-        let moved = self.shortcut_editor.keys_in_cui && cfg.shortcuts.keys_in_cui;
+        let moved = self.shortcut_editor.keys_in_cui && shortcuts.keys_in_cui;
         self.shortcut_editor.removed_keys = if moved {
             Default::default()
         } else {
-            crate::app::shortcuts::keys_taken_out(&cfg.shortcuts)
+            crate::app::shortcuts::keys_taken_out(&shortcuts)
         };
-        let known = cfg.shortcuts.known_defaults;
-        self.shortcut_editor.keys_in_cui = cfg.shortcuts.keys_in_cui;
+        let known = shortcuts.known_defaults;
+        self.shortcut_editor.keys_in_cui = shortcuts.keys_in_cui;
         self.shortcut_editor.cui_bindings.clear();
         self.shortcut_editor.replaced_keys.clear();
-        self.shortcut_editor.shortcut_bindings = cfg.shortcuts.bindings.into_iter().collect();
+        self.shortcut_editor.shortcut_bindings = shortcuts.bindings.into_iter().collect();
         // The key of Quick Properties ran an action of its own before it ran
         // the command.
         for action in self.shortcut_editor.shortcut_bindings.values_mut() {
@@ -1073,7 +1099,7 @@ impl OpenCADStudio {
             }
         }
         // The customization file says whether it has its own keys.
-        let in_cui = if cfg.shortcuts.keys_in_cui {
+        let in_cui = if shortcuts.keys_in_cui {
             crate::app::shortcuts::defaults_in_cui()
         } else {
             Default::default()

@@ -20,9 +20,12 @@ fn ring_kept_before(inner: &[[f64; 2]]) -> Vec<[f64; 2]> {
     [inner, &around[..]].concat()
 }
 
+/// The corners of a closed outline.
+type Ring = Vec<[f64; 2]>;
+
 /// The outlines of inverted clips, drawn every way round, with the part each cuts out of
 /// a block of 20 by 10.
-fn inside_out() -> Vec<(Vec<[f64; 2]>, Vec<[f64; 2]>)> {
+fn inside_out() -> Vec<(Ring, Ring)> {
     let corners = [[5.0, 2.0], [15.0, 2.0], [15.0, 8.0], [5.0, 8.0]];
     let mut drawn: Vec<Vec<[f64; 2]>> = Vec::new();
     for k in 0..4 {
@@ -107,7 +110,7 @@ fn the_parts_of_a_clip_hold_what_its_outline_holds() {
         };
         let lines: std::collections::HashSet<_> = ends.map(line).collect();
         let sides = if hole.is_empty() { &outline } else { &hole };
-        let own: std::collections::HashSet<_> = sides_of(&[sides.clone()])
+        let own: std::collections::HashSet<_> = sides_of(std::slice::from_ref(sides))
             .iter()
             .map(|[a, b]| {
                 let inward = (*b - *a).perp().normalize()

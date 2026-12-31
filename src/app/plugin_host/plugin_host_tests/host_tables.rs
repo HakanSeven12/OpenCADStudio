@@ -196,7 +196,6 @@ fn a_write_rule_on_a_list_field_needs_the_same_read_path_and_an_element() {
         write: Some("/civil/position".to_owned()),
         read: read.map(str::to_owned),
         index,
-        ..Default::default()
     };
     let panel = |columns: Vec<HostTableColumn>| PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
         id: "points".to_owned(),
@@ -335,7 +334,7 @@ fn acquire_grant(
     };
     let ocs_plugin_api::ops::OpItemOutcome::Applied { summary_json } = &response.results[0].outcome
     else {
-        panic!("the acquire is applied: {:?}", &response.results[0].outcome);
+        panic!("the acquire is applied: {:?}", response.results[0].outcome);
     };
     let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
     summary["grant_id"].as_str().expect("a grant id").to_owned()
@@ -503,8 +502,7 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
     };
     let reasons = |panel: &PanelDef| {
         crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
-            .err()
-            .expect("the binding is refused with a reason")
+            .expect_err("the binding is refused with a reason")
     };
     // The page cap: an op serves 1..=200 rows per page, no more.
     let over = table(
@@ -681,8 +679,7 @@ fn a_read_column_whose_path_the_kind_does_not_list_refuses_the_registration() {
         });
     let reason =
         crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
-            .err()
-            .expect("the read column the kind does not list is refused");
+            .expect_err("the read column the kind does not list is refused");
     assert!(reason.contains("cogo_point"), "{reason}");
     assert!(reason.contains("/civil/vertices"), "{reason}");
     assert!(
@@ -727,8 +724,7 @@ fn a_page_source_table_refuses_a_column_with_a_read_path() {
     });
     let reason =
         crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
-            .err()
-            .expect("the page source's read column is refused");
+            .expect_err("the page source's read column is refused");
     assert!(reason.contains("grid"), "{reason}");
     assert!(reason.contains("/civil/position"), "{reason}");
     // A page source whose columns carry no read path still checks clean.
@@ -984,8 +980,7 @@ fn a_table_with_more_read_columns_than_the_get_paths_refuses_the_registration() 
             child: None,
         });
     let reason = crate::app::plugin_host::host_tables::validate_host_table_bindings(&wide.controls)
-        .err()
-        .expect("the over-wide read table is refused");
+        .expect_err("the over-wide read table is refused");
     assert!(reason.contains("65 read columns"), "{reason}");
     assert!(reason.contains("entity.get@1"), "{reason}");
     assert!(!register(&mut app, "acme.points", wide));

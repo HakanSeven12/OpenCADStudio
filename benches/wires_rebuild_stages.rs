@@ -89,7 +89,7 @@ fn split_stage() {
     for _ in 0..WARMUP + RUNS {
         let start = Instant::now();
         let mut sink = 0usize;
-        for pair in pairs.chunks_exact(2) {
+        for pair in pairs.as_chunks::<2>().0 {
             let (hi, lo) = points_to_ds(black_box(pair).iter().copied());
             sink = sink.wrapping_add(hi.len() + lo.len());
         }

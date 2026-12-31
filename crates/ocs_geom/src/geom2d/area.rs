@@ -420,7 +420,7 @@ fn covered_ring_area(curve: &Curve, segments_per_radian: f64) -> Option<f64> {
         size.max((point[0] - ring[0][0]).abs())
             .max((point[1] - ring[0][1]).abs())
     });
-    if ring.len() < 3 || !(extent > 0.0) || !extent.is_finite() {
+    if ring.len() < 3 || extent <= 0.0 || !extent.is_finite() {
         return None;
     }
     let shapes = ring.simplify_shape(FillRule::NonZero);

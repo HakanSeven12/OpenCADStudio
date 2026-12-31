@@ -206,9 +206,7 @@ impl QSelectCondition {
         if type_filter.is_none() && property.is_none() {
             return Some(crate::t!("Choose an object type or property.").into_owned());
         }
-        let Some(property) = property else {
-            return None;
-        };
+        let property = property?;
         if matches!(operator, QSelectOp::Any) {
             return None;
         }

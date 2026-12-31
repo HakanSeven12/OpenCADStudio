@@ -133,6 +133,120 @@ pub async fn recover_path_with_phase(
     .await
 }
 
+/// Read the drawing at `path`: its content, and the session that an IFCCAD
+/// file is saved back through.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_drawing(
+    path: &Path,
+    progress: &Arc<OpenProgressState>,
+    attempt: &OpenAttempt,
+) -> Result<(document::ReadOutcome, Option<ocs_save::IfccadSession>), OpenAttemptFailure> {
+    let parser_progress = {
+        let progress = Arc::clone(progress);
+        let callback: Arc<dyn Fn(u16) + Send + Sync> = Arc::new(move |value| {
+            progress.set_fraction(
+                OPEN_PHASE_PARSING,
+                value as usize,
+                1000,
+            );
+        });
+        callback
+    };
+    std::fs::File::open(path).map_err(|error| {
+        // 32 = ERROR_SHARING_VIOLATION, 33 = ERROR_LOCK_VIOLATION:
+        // another program holds the drawing without read sharing,
+        // so nothing on the machine can read the bytes until it
+        // closes the file — not even read-only.
+        let message = match error.raw_os_error() {
+            Some(32) | Some(33) => format!(
+                "\"{}\" is in use by another program. Close the file there and \
+             reopen it here, or open a copy of the file.",
+                path.display()
+            ),
+            _ => format!("failed to open drawing: {error}"),
+        };
+        OpenAttemptFailure {
+            message,
+            read_stats: None,
+            recoverable: false,
+        }
+    })?;
+    Ok(if is_ifccad_path(path, None) {
+        let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+        let (outcome, session) = ocs_save::read_ifccad_for_edit(&bytes)?;
+        (finalize_loaded_outcome(path, outcome)?, session)
+    } else {
+        (
+            load_file_for_open(
+                path,
+                Some(parser_progress),
+                attempt,
+                crate::config::low_memory_viewing(),
+            )?,
+            None,
+        )
+    })
+}
+
+/// Bring in what the drawing refers to: its external references, underlays
+/// and pictures. Returns the state of each reference.
+#[cfg(not(target_arch = "wasm32"))]
+fn resolve_references(
+    doc: &mut Document,
+    path: &Path,
+    progress: &Arc<OpenProgressState>,
+    ifccad_session: Option<&ocs_save::IfccadSession>,
+) -> Vec<crate::io::xref::XrefInfo> {
+    let batch = crate::io::xref::ifc_slice::ReadBatch::default();
+    if let Some(preview) = batch.preview(doc) {
+        let _ = progress.saved_ifc_preview.set(preview);
+    }
+    // Before the references bring in pictures of their own,
+    // whose paths start from another folder.
+    let missing_pictures = path
+        .parent()
+        .map(|base_dir| crate::io::xref::missing_pictures(doc, base_dir))
+        .unwrap_or_default();
+    let mut xref_infos = if let Some(base_dir) = path.parent() {
+        let xref_progress = {
+            let progress = Arc::clone(progress);
+            let callback: Arc<dyn Fn(usize, usize) + Send + Sync> =
+                Arc::new(move |completed, total| {
+                    progress.set_fraction(
+                        OPEN_PHASE_XREF,
+                        completed,
+                        total,
+                    );
+                });
+            callback
+        };
+        // The underlay files are read as they are now: what
+        // was read from them before (attached, or in a
+        // drawing opened earlier) may be out of date.
+        for object in doc.objects.values() {
+            if let document::objects::ObjectType::UnderlayDefinition(def) = object {
+                if crate::io::xref::resolve_path(&def.file_path, base_dir).is_some() {
+                    crate::scene::model::pdf_raster::forget(&def.file_path);
+                }
+            }
+        }
+        crate::io::xref::register_underlay_sources(doc, base_dir);
+        crate::io::xref::resolve_xrefs_with_preview(
+            doc,
+            base_dir,
+            Some(xref_progress),
+            ifccad_session,
+            batch,
+        )
+    } else {
+        Vec::new()
+    };
+    refresh_opened_ifc_dimensions(doc, &xref_infos);
+    crate::scene::follow_line::refresh_opened(doc);
+    xref_infos.extend(missing_pictures);
+    xref_infos
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 async fn open_path_with_phase_attempt(
     path: PathBuf,
@@ -158,54 +272,10 @@ async fn open_path_with_phase_attempt(
                 // Parallel work apart from the UI thread's: see `par::background`.
                 ocs_base::par::background(|| -> Result<_, OpenAttemptFailure> {
                     use iced::time::Instant;
-                    progress2.expect(&path2);
+                    progress2.plan_for(&path2);
                     progress2.set_fraction(OPEN_PHASE_PARSING, 0, 1000);
                     let t_parse = Instant::now();
-                    let parser_progress = {
-                        let progress = Arc::clone(&progress2);
-                        let callback: Arc<dyn Fn(u16) + Send + Sync> = Arc::new(move |value| {
-                            progress.set_fraction(
-                                OPEN_PHASE_PARSING,
-                                value as usize,
-                                1000,
-                            );
-                        });
-                        callback
-                    };
-                    std::fs::File::open(&path2).map_err(|error| {
-                        // 32 = ERROR_SHARING_VIOLATION, 33 = ERROR_LOCK_VIOLATION:
-                        // another program holds the drawing without read sharing,
-                        // so nothing on the machine can read the bytes until it
-                        // closes the file — not even read-only.
-                        let message = match error.raw_os_error() {
-                            Some(32) | Some(33) => format!(
-                                "\"{}\" is in use by another program. Close the file there and \
-                             reopen it here, or open a copy of the file.",
-                                path2.display()
-                            ),
-                            _ => format!("failed to open drawing: {error}"),
-                        };
-                        OpenAttemptFailure {
-                            message,
-                            read_stats: None,
-                            recoverable: false,
-                        }
-                    })?;
-                    let (outcome, ifccad_session) = if is_ifccad_path(&path2, None) {
-                        let bytes = std::fs::read(&path2).map_err(|error| error.to_string())?;
-                        let (outcome, session) = ocs_save::read_ifccad_for_edit(&bytes)?;
-                        (finalize_loaded_outcome(&path2, outcome)?, session)
-                    } else {
-                        (
-                            load_file_for_open(
-                                &path2,
-                                Some(parser_progress),
-                                &attempt,
-                                crate::config::low_memory_viewing(),
-                            )?,
-                            None,
-                        )
-                    };
+                    let (outcome, ifccad_session) = read_drawing(&path2, &progress2, &attempt)?;
                     let read_stats = outcome.stats;
                     let mut doc = outcome.document;
                     let parse_ms = t_parse.elapsed().as_millis() as u32;
@@ -222,53 +292,8 @@ async fn open_path_with_phase_attempt(
                     crate::io::linetypes::repair_document(&mut doc);
                     progress2.set_fraction(OPEN_PHASE_XREF, 0, 1);
                     let t_xref = Instant::now();
-                    let batch = crate::io::xref::ifc_slice::ReadBatch::default();
-                    if let Some(preview) = batch.preview(&doc) {
-                        let _ = progress2.saved_ifc_preview.set(preview);
-                    }
-                    // Before the references bring in pictures of their own,
-                    // whose paths start from another folder.
-                    let missing_pictures = path2
-                        .parent()
-                        .map(|base_dir| crate::io::xref::missing_pictures(&doc, base_dir))
-                        .unwrap_or_default();
-                    let mut xref_infos = if let Some(base_dir) = path2.parent() {
-                        let xref_progress = {
-                            let progress = Arc::clone(&progress2);
-                            let callback: Arc<dyn Fn(usize, usize) + Send + Sync> =
-                                Arc::new(move |completed, total| {
-                                    progress.set_fraction(
-                                        OPEN_PHASE_XREF,
-                                        completed,
-                                        total,
-                                    );
-                                });
-                            callback
-                        };
-                        // The underlay files are read as they are now: what
-                        // was read from them before (attached, or in a
-                        // drawing opened earlier) may be out of date.
-                        for object in doc.objects.values() {
-                            if let document::objects::ObjectType::UnderlayDefinition(def) = object {
-                                if crate::io::xref::resolve_path(&def.file_path, base_dir).is_some() {
-                                    crate::scene::model::pdf_raster::forget(&def.file_path);
-                                }
-                            }
-                        }
-                        crate::io::xref::register_underlay_sources(&doc, base_dir);
-                        crate::io::xref::resolve_xrefs_with_preview(
-                            &mut doc,
-                            base_dir,
-                            Some(xref_progress),
-                            ifccad_session.as_ref(),
-                            batch,
-                        )
-                    } else {
-                        Vec::new()
-                    };
-                    refresh_opened_ifc_dimensions(&mut doc, &xref_infos);
-                    crate::scene::follow_line::refresh_opened(&mut doc);
-                    xref_infos.extend(missing_pictures);
+                    let xref_infos =
+                        resolve_references(&mut doc, &path2, &progress2, ifccad_session.as_ref());
                     let xref_ms = t_xref.elapsed().as_millis() as u32;
                     let (solid_bytes, drawn_objects) = crate::scene::open_work(&doc);
                     progress2.expect_solids(solid_bytes, drawn_objects);
@@ -322,11 +347,7 @@ async fn open_path_with_phase_attempt(
                                 model_bg,
                                 Some(paper_bg),
                                 Some(Arc::new(move |value| {
-                                    progress.set_fraction(
-                                        OPEN_PHASE_FINALIZING,
-                                        value as usize,
-                                        1000,
-                                    );
+                                    progress.set_fraction(OPEN_PHASE_FINALIZING, value as usize, 1000);
                                 })),
                             );
                         doc = prepared_doc;
@@ -566,7 +587,7 @@ async fn load_web_bytes(
                 if recovery_mode && source_sha256.is_none() {
                     source_sha256 = web_worker::sha256_document(bytes).await.ok();
                 }
-                let read_stats = merge_read_stats(error.read_stats, initial_stats.take());
+                let read_stats = merge_read_stats(error.read_stats.map(|stats| *stats), initial_stats.take());
                 let message = if recovery_mode && !error.message.contains("initial read failed:") {
                     format!(
                         "initial read failed: {initial_error}; recovery read failed: {}",
@@ -579,7 +600,7 @@ async fn load_web_bytes(
                     message: format!("Web parser worker: {message}"),
                     recovery_available: !recovery_mode && recoverable_parse_error,
                     source_sha256,
-                    read_stats,
+                    read_stats: read_stats.map(Box::new),
                 });
             }
         }

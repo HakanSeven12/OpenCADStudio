@@ -447,8 +447,8 @@ pub fn bezier_patches(surface: &NurbsSurface3) -> Option<Vec<Vec<BezierPatch>>> 
         for iv in 0..v_breaks.len() - 1 {
             let mut coordinates: [Vec<f64>; 4] = Default::default();
             for i in 0..=p {
-                for j in 0..=q {
-                    let point = columns[iv][j][iu * (p + 1) + i];
+                for column in &columns[iv] {
+                    let point = column[iu * (p + 1) + i];
                     for axis in 0..4 {
                         coordinates[axis].push(point[axis]);
                     }
@@ -466,6 +466,9 @@ pub fn bezier_patches(surface: &NurbsSurface3) -> Option<Vec<Vec<BezierPatch>>> 
     Some(patches)
 }
 
+/// Each segment's homogeneous control points, and the breakpoints.
+type Segments = (Vec<Vec<[f64; 4]>>, Vec<f64>);
+
 /// A curve's homogeneous control points cut into Bézier segments over
 /// `domain`, and the breakpoints between them (the domain's ends included).
 fn decompose(
@@ -473,7 +476,7 @@ fn decompose(
     knots: &[f64],
     points: &[[f64; 4]],
     (start, end): (f64, f64),
-) -> Option<(Vec<Vec<[f64; 4]>>, Vec<f64>)> {
+) -> Option<Segments> {
     let mut knots = knots.to_vec();
     let mut points = points.to_vec();
     let mut breaks: Vec<f64> = knots.iter().copied().filter(|knot| *knot >= start && *knot <= end).collect();

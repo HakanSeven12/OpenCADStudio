@@ -8,11 +8,14 @@ use crate::ui::messages::ContextMenuMsg;
 use crate::ui::popup::context_menu::{MenuAction, MenuRow};
 use document::types::Vector3;
 
+/// An owner's app, plugin id, entries and answer.
+type TestMenuOwner = (String, String, Vec<(String, String)>, bool);
+
 // The tests' stand-in owner of an XDATA app: its app, plugin id, entries
 // and answer; and the picks it was handed, as (entry, handles).
 thread_local! {
     pub(in crate::app::plugin_host) static TEST_CONTEXT_MENU_OWNER: std::cell::RefCell<
-        Option<(String, String, Vec<(String, String)>, bool)>,
+        Option<TestMenuOwner>,
     > = const { std::cell::RefCell::new(None) };
     pub(in crate::app::plugin_host) static TEST_CONTEXT_MENU_PICKS:
         std::cell::RefCell<Vec<(String, Vec<Handle>)>> =

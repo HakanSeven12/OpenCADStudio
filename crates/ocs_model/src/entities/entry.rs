@@ -457,6 +457,22 @@ pub fn parse_entry(text: &str, kind: EntryKind) -> Result<f64, EntryError> {
     remember(read_entry(text, kind, true))
 }
 
+impl crate::catalog::paper_catalog::PaperUnits {
+    /// How a typed paper distance reads: a plain number is in this unit, not
+    /// the drawing's, and a unit name converts (`1in` in a millimetre sheet).
+    pub fn entry_kind(self) -> EntryKind {
+        EntryKind::Length(LengthBase::Fixed(self.to_mm(1.0)))
+    }
+
+    /// A typed paper distance in this unit, or `None` when the text does not
+    /// read as one.
+    pub fn read(self, text: &str) -> Option<f64> {
+        parse_entry(text, self.entry_kind())
+            .ok()
+            .filter(|value| value.is_finite())
+    }
+}
+
 /// [`parse_entry`], but a comma at the top level is refused whatever the
 /// conventions say. `parse_length`, `parse_angle` and `parse_direction`
 /// never took a comma: some callers try them on text that may still be a

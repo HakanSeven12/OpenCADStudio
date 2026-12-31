@@ -22,7 +22,8 @@ use OpenCADStudio::scene::model::wire_model::{SnapHint, WireExtras, WireGeom, Wi
 use OpenCADStudio::scene::pick::interaction_index::InteractionIndex;
 use OpenCADStudio::scene::pick::quadtree::QuadTree;
 use OpenCADStudio::scene::view::camera::{Camera, Projection};
-use OpenCADStudio::scene::Scene;
+use OpenCADStudio::scene::{PickView, Scene};
+use OpenCADStudio::snap::SolidMeshSnapModes;
 
 #[path = "support/harness.rs"]
 mod harness;
@@ -32,10 +33,13 @@ use harness::BenchmarkRunner;
 const WARMUP: usize = 2;
 const RUNS: usize = 7;
 
+/// An axis-aligned box: minimum x and y, maximum x and y.
+type Aabb = [f64; 4];
+
 /// Fixture 1: 80,000 entity AABBs including a realistic proportion of long
 /// straddler grid/border lines that cross quadrant midlines, plus 200 local
 /// viewport query rectangles.
-fn build_quadtree_fixture() -> ([f64; 4], Vec<(Handle, [f64; 4])>, Vec<[f64; 4]>) {
+fn build_quadtree_fixture() -> (Aabb, Vec<(Handle, Aabb)>, Vec<Aabb>) {
     let world = [-5_000.0, -5_000.0, 5_000.0, 5_000.0];
     let mut items = Vec::with_capacity(80_000);
     for i in 0..80_000usize {
@@ -154,7 +158,7 @@ fn build_3d_wires_fixture() -> (Arc<Vec<WireModel>>, Mat4, DVec3, Rectangle, Vec
         let points: Vec<[f32; 3]> = (0..12)
             .map(|s| {
                 let t = s as f32 / 11.0;
-                [x + t * 24.0, y + (t * 3.14).sin() * 12.0, z + t * 15.0]
+                [x + t * 24.0, y + (t * std::f32::consts::PI).sin() * 12.0, z + t * 15.0]
             })
             .collect();
         let key_vertices: Vec<[f64; 3]> = points
@@ -195,11 +199,13 @@ fn build_3d_wires_fixture() -> (Arc<Vec<WireModel>>, Mat4, DVec3, Rectangle, Vec
         width: 1280.0,
         height: 720.0,
     };
-    let mut cam = Camera::default();
-    cam.target = DVec3::new(0.0, 0.0, 0.0);
-    cam.distance = 2_400.0;
-    cam.rotation = Quat::from_euler(EulerRot::XYZ, 0.65, 0.0, 0.55);
-    cam.projection = Projection::Perspective;
+    let cam = Camera {
+        target: DVec3::new(0.0, 0.0, 0.0),
+        distance: 2_400.0,
+        rotation: Quat::from_euler(EulerRot::XYZ, 0.65, 0.0, 0.55),
+        projection: Projection::Perspective,
+        ..Camera::default()
+    };
     let view_rot = cam.view_proj_rte(bounds);
     let eye = cam.eye();
 
@@ -214,7 +220,7 @@ fn build_3d_wires_fixture() -> (Arc<Vec<WireModel>>, Mat4, DVec3, Rectangle, Vec
 }
 
 /// Fixture 5: Scene containing 16 tessellated 3D solid tori & spheres for
-/// `Scene::solid_click_hit` (3D raycasting) and `Scene::solid_face_snaps`
+/// `Scene::solid_click_hit` (3D raycasting) and `Scene::solid_mesh_snaps`
 /// (`NearestFace` + `FacePerpendicular`).
 fn build_3d_solid_scene_fixture() -> (Scene, Mat4, DVec3, Rectangle, Vec<ScreenPoint>) {
     let mut scene = Scene::new();
@@ -240,11 +246,13 @@ fn build_3d_solid_scene_fixture() -> (Scene, Mat4, DVec3, Rectangle, Vec<ScreenP
         width: 1280.0,
         height: 720.0,
     };
-    let mut cam = Camera::default();
-    cam.target = DVec3::ZERO;
-    cam.distance = 480.0;
-    cam.rotation = Quat::from_euler(EulerRot::XYZ, 0.58, 0.0, 0.42);
-    cam.projection = Projection::Perspective;
+    let cam = Camera {
+        target: DVec3::ZERO,
+        distance: 480.0,
+        rotation: Quat::from_euler(EulerRot::XYZ, 0.58, 0.0, 0.42),
+        projection: Projection::Perspective,
+        ..Camera::default()
+    };
     let view_rot = cam.view_proj_rte(bounds);
     let eye = cam.eye();
 
@@ -442,6 +450,12 @@ fn main() {
     if runner.should_run("solid_3d_raycast_and_face_snaps") {
         let (scene, view_rot, eye, bounds, cursors) = build_3d_solid_scene_fixture();
         let base_pt = Some(DVec3::new(0.0, 0.0, 120.0));
+        let view = PickView { view_rot, eye, bounds };
+        let modes = SolidMeshSnapModes {
+            face_perpendicular: true,
+            face_nearest: true,
+            ..Default::default()
+        };
         let mut expected_hits = 0usize;
         for &cursor in &cursors {
             if scene
@@ -451,7 +465,7 @@ fn main() {
                 expected_hits += 1;
             }
             if scene
-                .solid_face_snaps(cursor, view_rot, eye, bounds, 24.0, base_pt, true, true)
+                .solid_mesh_snaps(cursor, view, 24.0, base_pt, modes, None)
                 .is_some()
             {
                 expected_hits += 1;
@@ -471,16 +485,7 @@ fn main() {
                     hits += 1;
                 }
                 if scene
-                    .solid_face_snaps(
-                        cursor,
-                        black_box(view_rot),
-                        black_box(eye),
-                        bounds,
-                        24.0,
-                        base_pt,
-                        true,
-                        true,
-                    )
+                    .solid_mesh_snaps(cursor, black_box(view), 24.0, base_pt, modes, None)
                     .is_some()
                 {
                     hits += 1;

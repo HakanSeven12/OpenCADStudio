@@ -41,27 +41,7 @@ impl OpenCADStudio {
             }
             MultiPlotMsg::PickFromDrawing => self.start_multiplot_frame_pick(),
             MultiPlotMsg::AddWindow => self.start_multiplot_window_pick(),
-            MultiPlotMsg::SetDetectMode(mode) => {
-                self.multiplot.detect_mode = mode;
-                self.multiplot.sample_size = None;
-                self.multiplot.match_sample_size = false;
-                self.multiplot.target_name = match mode {
-                    FrameDetectMode::Block => self
-                        .multiplot
-                        .available_blocks
-                        .first()
-                        .cloned()
-                        .unwrap_or_default(),
-                    FrameDetectMode::Layer => self
-                        .multiplot
-                        .available_layers
-                        .first()
-                        .cloned()
-                        .unwrap_or_default(),
-                };
-                self.rescan_multiplot_frames();
-                Task::none()
-            }
+            MultiPlotMsg::SetDetectMode(mode) => self.on_multi_plot_set_detect_mode(mode),
             MultiPlotMsg::SetTargetName(name) => {
                 self.multiplot.target_name = name;
                 self.multiplot.sample_size = None;
@@ -85,31 +65,8 @@ impl OpenCADStudio {
                 self.rescan_multiplot_frames();
                 Task::none()
             }
-            MultiPlotMsg::SetSortOrder(order) => {
-                self.multiplot.sort_order = order;
-                sort_frames(
-                    &mut self.multiplot.frames,
-                    order,
-                    &self.multiplot.sort_attribute,
-                );
-                refresh_frame_labels(&mut self.multiplot.frames, &self.multiplot.sort_attribute);
-                self.multiplot.focused_frame = None;
-                self.sync_multiplot_preview();
-                Task::none()
-            }
-            MultiPlotMsg::SetSortAttribute(tag) => {
-                self.multiplot.sort_attribute = tag;
-                if self.multiplot.sort_order == FrameSortOrder::ByAttribute {
-                    sort_frames(
-                        &mut self.multiplot.frames,
-                        FrameSortOrder::ByAttribute,
-                        &self.multiplot.sort_attribute,
-                    );
-                }
-                refresh_frame_labels(&mut self.multiplot.frames, &self.multiplot.sort_attribute);
-                self.sync_multiplot_preview();
-                Task::none()
-            }
+            MultiPlotMsg::SetSortOrder(order) => self.on_multi_plot_set_sort_order(order),
+            MultiPlotMsg::SetSortAttribute(tag) => self.on_multi_plot_set_sort_attribute(tag),
             MultiPlotMsg::ToggleFrame(idx) => {
                 if let Some(frame) = self.multiplot.frames.get_mut(idx) {
                     frame.enabled = !frame.enabled;
@@ -131,72 +88,10 @@ impl OpenCADStudio {
                 self.sync_multiplot_preview();
                 Task::none()
             }
-            MultiPlotMsg::MoveUp(idx) => {
-                if idx > 0 && idx < self.multiplot.frames.len() {
-                    self.multiplot.frames.swap(idx, idx - 1);
-                    self.multiplot.sort_order = FrameSortOrder::Manual;
-                    if self.multiplot.focused_frame == Some(idx) {
-                        self.multiplot.focused_frame = Some(idx - 1);
-                    } else if self.multiplot.focused_frame == Some(idx - 1) {
-                        self.multiplot.focused_frame = Some(idx);
-                    }
-                    self.sync_multiplot_preview();
-                }
-                Task::none()
-            }
-            MultiPlotMsg::MoveDown(idx) => {
-                if idx + 1 < self.multiplot.frames.len() {
-                    self.multiplot.frames.swap(idx, idx + 1);
-                    self.multiplot.sort_order = FrameSortOrder::Manual;
-                    if self.multiplot.focused_frame == Some(idx) {
-                        self.multiplot.focused_frame = Some(idx + 1);
-                    } else if self.multiplot.focused_frame == Some(idx + 1) {
-                        self.multiplot.focused_frame = Some(idx);
-                    }
-                    self.sync_multiplot_preview();
-                }
-                Task::none()
-            }
-            MultiPlotMsg::RemoveFrame(idx) => {
-                if idx < self.multiplot.frames.len() {
-                    self.multiplot.frames.remove(idx);
-                    self.multiplot.focused_frame = match self.multiplot.focused_frame {
-                        Some(f) if f == idx => None,
-                        Some(f) if f > idx => Some(f - 1),
-                        other => other,
-                    };
-                    refresh_frame_labels(
-                        &mut self.multiplot.frames,
-                        &self.multiplot.sort_attribute,
-                    );
-                    self.multiplot.status_message = Some(
-                        crate::tf!(
-                            "Found {} frame(s) in Model Space.",
-                            self.multiplot.frames.len()
-                        )
-                        .into_owned(),
-                    );
-                    self.sync_multiplot_preview();
-                }
-                Task::none()
-            }
-            MultiPlotMsg::FocusFrame(idx) => {
-                if idx < self.multiplot.frames.len() {
-                    self.multiplot.focused_frame = Some(idx);
-                    let aabb = self.multiplot.frames[idx].wcs_aabb();
-                    self.sync_multiplot_preview();
-                    let scene = &mut self.tabs[self.active_tab].scene;
-                    if scene.session.current_layout == "Model" {
-                        let pad_x = (aabb[2] - aabb[0]) * 0.1;
-                        let pad_y = (aabb[3] - aabb[1]) * 0.1;
-                        scene.zoom_to_window(
-                            glam::DVec3::new(aabb[0] - pad_x, aabb[1] - pad_y, 0.0),
-                            glam::DVec3::new(aabb[2] + pad_x, aabb[3] + pad_y, 0.0),
-                        );
-                    }
-                }
-                Task::none()
-            }
+            MultiPlotMsg::MoveUp(idx) => self.on_multi_plot_move_up(idx),
+            MultiPlotMsg::MoveDown(idx) => self.on_multi_plot_move_down(idx),
+            MultiPlotMsg::RemoveFrame(idx) => self.on_multi_plot_remove_frame(idx),
+            MultiPlotMsg::FocusFrame(idx) => self.on_multi_plot_focus_frame(idx),
             MultiPlotMsg::TogglePreview(on) => {
                 self.multiplot.show_preview = on;
                 self.sync_multiplot_preview();
@@ -242,23 +137,144 @@ impl OpenCADStudio {
             MultiPlotMsg::ExportFolderPath(Some(dir)) | MultiPlotMsg::ExportFolderTo(dir) => {
                 self.run_multiplot_individual_pdfs(dir)
             }
-            MultiPlotMsg::Finished(result) => {
-                self.multiplot.publishing = false;
-                match result {
-                    Ok(summary) => {
-                        self.multiplot.status_message = None;
-                        self.command_line.push_info(&summary);
-                        self.clear_multiplot_preview();
-                        self.close_active_modal();
-                    }
-                    Err(error) => {
-                        self.multiplot.status_message = Some(error.clone());
-                        self.command_line.push_error(&error);
-                    }
-                }
-                Task::none()
+            MultiPlotMsg::Finished(result) => self.on_multi_plot_finished(result),
+        }
+    }
+
+    fn on_multi_plot_set_detect_mode(&mut self, mode: FrameDetectMode) -> Task<Message> {
+        self.multiplot.detect_mode = mode;
+        self.multiplot.sample_size = None;
+        self.multiplot.match_sample_size = false;
+        self.multiplot.target_name = match mode {
+            FrameDetectMode::Block => self
+                .multiplot
+                .available_blocks
+                .first()
+                .cloned()
+                .unwrap_or_default(),
+            FrameDetectMode::Layer => self
+                .multiplot
+                .available_layers
+                .first()
+                .cloned()
+                .unwrap_or_default(),
+        };
+        self.rescan_multiplot_frames();
+        Task::none()
+    }
+
+    fn on_multi_plot_set_sort_order(&mut self, order: FrameSortOrder) -> Task<Message> {
+        self.multiplot.sort_order = order;
+        sort_frames(
+            &mut self.multiplot.frames,
+            order,
+            &self.multiplot.sort_attribute,
+        );
+        refresh_frame_labels(&mut self.multiplot.frames, &self.multiplot.sort_attribute);
+        self.multiplot.focused_frame = None;
+        self.sync_multiplot_preview();
+        Task::none()
+    }
+
+    fn on_multi_plot_set_sort_attribute(&mut self, tag: String) -> Task<Message> {
+        self.multiplot.sort_attribute = tag;
+        if self.multiplot.sort_order == FrameSortOrder::ByAttribute {
+            sort_frames(
+                &mut self.multiplot.frames,
+                FrameSortOrder::ByAttribute,
+                &self.multiplot.sort_attribute,
+            );
+        }
+        refresh_frame_labels(&mut self.multiplot.frames, &self.multiplot.sort_attribute);
+        self.sync_multiplot_preview();
+        Task::none()
+    }
+
+    fn on_multi_plot_move_up(&mut self, idx: usize) -> Task<Message> {
+        if idx > 0 && idx < self.multiplot.frames.len() {
+            self.multiplot.frames.swap(idx, idx - 1);
+            self.multiplot.sort_order = FrameSortOrder::Manual;
+            if self.multiplot.focused_frame == Some(idx) {
+                self.multiplot.focused_frame = Some(idx - 1);
+            } else if self.multiplot.focused_frame == Some(idx - 1) {
+                self.multiplot.focused_frame = Some(idx);
+            }
+            self.sync_multiplot_preview();
+        }
+        Task::none()
+    }
+
+    fn on_multi_plot_move_down(&mut self, idx: usize) -> Task<Message> {
+        if idx + 1 < self.multiplot.frames.len() {
+            self.multiplot.frames.swap(idx, idx + 1);
+            self.multiplot.sort_order = FrameSortOrder::Manual;
+            if self.multiplot.focused_frame == Some(idx) {
+                self.multiplot.focused_frame = Some(idx + 1);
+            } else if self.multiplot.focused_frame == Some(idx + 1) {
+                self.multiplot.focused_frame = Some(idx);
+            }
+            self.sync_multiplot_preview();
+        }
+        Task::none()
+    }
+
+    fn on_multi_plot_remove_frame(&mut self, idx: usize) -> Task<Message> {
+        if idx < self.multiplot.frames.len() {
+            self.multiplot.frames.remove(idx);
+            self.multiplot.focused_frame = match self.multiplot.focused_frame {
+                Some(f) if f == idx => None,
+                Some(f) if f > idx => Some(f - 1),
+                other => other,
+            };
+            refresh_frame_labels(
+                &mut self.multiplot.frames,
+                &self.multiplot.sort_attribute,
+            );
+            self.multiplot.status_message = Some(
+                crate::tf!(
+                    "Found {} frame(s) in Model Space.",
+                    self.multiplot.frames.len()
+                )
+                .into_owned(),
+            );
+            self.sync_multiplot_preview();
+        }
+        Task::none()
+    }
+
+    fn on_multi_plot_focus_frame(&mut self, idx: usize) -> Task<Message> {
+        if idx < self.multiplot.frames.len() {
+            self.multiplot.focused_frame = Some(idx);
+            let aabb = self.multiplot.frames[idx].wcs_aabb();
+            self.sync_multiplot_preview();
+            let scene = &mut self.tabs[self.active_tab].scene;
+            if scene.session.current_layout == "Model" {
+                let pad_x = (aabb[2] - aabb[0]) * 0.1;
+                let pad_y = (aabb[3] - aabb[1]) * 0.1;
+                scene.zoom_to_window(
+                    glam::DVec3::new(aabb[0] - pad_x, aabb[1] - pad_y, 0.0),
+                    glam::DVec3::new(aabb[2] + pad_x, aabb[3] + pad_y, 0.0),
+                );
             }
         }
+        Task::none()
+    }
+
+    fn on_multi_plot_finished(&mut self, result: Result<String, String>) -> Task<Message> {
+        self.multiplot.publishing = false;
+        match result {
+            Ok(summary) => {
+                self.multiplot.status_message = None;
+                self.command_line.push_info(&summary);
+                self.clear_multiplot_preview();
+                self.close_active_modal();
+            }
+            Err(error) => {
+                self.multiplot.status_message = Some(error.clone());
+                self.command_line.push_error(&error);
+            }
+        }
+        Task::none()
     }
 
     fn refresh_multiplot_catalogs(&mut self) {
@@ -1070,10 +1086,11 @@ mod tests {
             {
                 let mut ins = Insert::new("TITLE_BLOCK", Vector3::new(x, y, 0.0));
                 ins.rotation = rot_deg.to_radians();
-                let mut attr = AttributeEntity::default();
-                attr.tag = "SHEET".to_string();
-                attr.value = sheet.to_string();
-                ins.attributes.push(attr);
+                ins.attributes.push(AttributeEntity {
+                    tag: "SHEET".to_string(),
+                    value: sheet.to_string(),
+                    ..Default::default()
+                });
                 doc.add_entity(EntityType::Insert(Box::new(ins))).unwrap();
 
                 // Duplicate overlapping insert on first frame to verify dedup.

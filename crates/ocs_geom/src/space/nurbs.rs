@@ -859,7 +859,7 @@ impl NurbsCurve3 {
             let offset = here - target;
             let slope = offset.dot(first);
             let curvature = first.dot(first) + offset.dot(second);
-            if !(curvature > 0.0) {
+            if curvature.is_nan() || curvature <= 0.0 {
                 return None;
             }
             let mut next = parameter - slope / curvature;
@@ -1069,7 +1069,6 @@ impl NurbsCurve3 {
                 self.refine(from, middle, tolerance, depth + 1, out);
                 out.push(curved.to_array());
                 self.refine(middle, to, tolerance, depth + 1, out);
-                return;
             }
         }
     }

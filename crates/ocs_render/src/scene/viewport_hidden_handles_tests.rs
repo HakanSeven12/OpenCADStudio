@@ -126,7 +126,7 @@ fn hidden_handles_do_not_depend_on_the_dependency_index() {
     // view_arena_base (whose model_base_wires rebuilds a dropped dependency
     // index). The hidden set itself must not depend on that index: dropping
     // it and rebuilding via model_base_wires must not change the result.
-    let Fixture { mut scene, first, .. } = fixture(true);
+    let Fixture { scene, first, .. } = fixture(true);
     scene.caches.dependency_index_cache.borrow_mut().take();
     let before = scene.viewport_hidden_handles(first);
     let _ = scene.model_base_wires(None);

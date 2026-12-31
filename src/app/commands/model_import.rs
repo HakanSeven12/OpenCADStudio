@@ -706,12 +706,13 @@ impl OpenCADStudio {
             .collect();
         // The import runs through the objects in the window's order; the
         // window lists a mesh's materials last assigned first.
-        let several: Vec<(String, Vec<(String, Option<[u8; 3]>)>)> = selected
+        type Material = (String, Option<[u8; 3]>);
+        let several: Vec<(String, Vec<Material>)> = selected
             .iter()
             .filter_map(|name| scene.objects.iter().find(|(n, _)| n == name))
             .filter_map(|(name, object)| match object {
                 TdsObject::Mesh(mesh) => {
-                    let mut materials: Vec<(String, Option<[u8; 3]>)> = Vec::new();
+                    let mut materials: Vec<Material> = Vec::new();
                     for (material, faces) in mesh.groups.iter().rev() {
                         if !faces.is_empty() && !materials.iter().any(|(m, _)| m == material) {
                             let diffuse = scene
@@ -924,49 +925,7 @@ impl OpenCADStudio {
                     let Some(dictionary) = dictionary else {
                         continue;
                     };
-                    let source = scene.materials.iter().find(|m| m.name == *name);
-                    let mut material = document::objects::Material::new();
-                    material.handle = document.allocate_handle();
-                    material.owner = dictionary;
-                    material.name = name.clone();
-                    let color = |rgb: Option<[u8; 3]>| match rgb {
-                        Some([r, g, b]) => document::objects::MaterialColor {
-                            flag: 1,
-                            factor: 1.0,
-                            rgb: Some(crate::scene::convert::acis_import::packed_true_colour(
-                                r, g, b,
-                            )),
-                        },
-                        None => document::objects::MaterialColor::default(),
-                    };
-                    material.ambient_color = color(source.and_then(|m| m.ambient));
-                    material.diffuse_color = color(source.and_then(|m| m.diffuse));
-                    material.specular_color = color(source.and_then(|m| m.specular));
-                    // Shininess is the gloss, transparency takes from the
-                    // opacity, and a texture map is the diffuse map's file.
-                    if let Some(shininess) = source.and_then(|m| m.shininess) {
-                        // As the reference keeps it: one less the roughness,
-                        // in single precision.
-                        material.specular_gloss_factor = f64::from(1.0 - (1.0 - shininess));
-                    }
-                    if let Some(transparency) = source.and_then(|m| m.transparency) {
-                        material.opacity_percent = f64::from(1.0 - transparency);
-                    }
-                    if let Some((file, _)) = source.and_then(|m| m.map.as_ref()) {
-                        material.diffuse_map.file_name = file.clone();
-                        material.diffuse_map.source = 1;
-                        material.diffuse_map.projection = 1;
-                    }
-                    let handle = material.handle;
-                    if let Some(ObjectType::Dictionary(dictionary)) =
-                        document.objects.get_mut(&dictionary)
-                    {
-                        dictionary.add_entry(name.clone(), handle);
-                    }
-                    document
-                        .objects
-                        .insert(handle, ObjectType::Material(Box::new(material)));
-                    handle
+                    add_tds_material(document, dictionary, name, scene.materials.iter().find(|m| m.name == *name))
                 }
             };
             materials.insert(name.clone(), handle);
@@ -978,25 +937,7 @@ impl OpenCADStudio {
                 let _ = document.layers.add(layer);
             }
         }
-        for view in &import.views {
-            let mut named = document::tables::View::new(view.name.as_str());
-            named.target =
-                document::types::Vector3::new(view.target[0], view.target[1], view.target[2]);
-            named.direction = document::types::Vector3::new(
-                view.direction[0],
-                view.direction[1],
-                view.direction[2],
-            );
-            named.height = view.height;
-            named.width = view.height * aspect;
-            named.lens_length = view.lens;
-            named.perspective = true;
-            named.handle = match document.views.get(&view.name) {
-                Some(old) => old.handle,
-                None => document.allocate_handle(),
-            };
-            document.views.add_or_replace(named);
-        }
+        add_tds_views(document, &import.views, aspect);
         let current_layer = document.header.current_layer_name.clone();
         let scene_materials = &scene.materials;
         let legacy = import.globals || import.steps.iter().any(|s| !matches!(s, TdsStep::Part(_)));
@@ -1005,15 +946,7 @@ impl OpenCADStudio {
         }
         let scene = &mut self.tabs[i].scene;
         if import.globals {
-            for (color, spec) in crate::io::tds_legacy::RENDER_SETTINGS {
-                scene.add_entity(legacy_insert("AVE_RENDER", Some(color), spec, "AVE_RENDER"));
-            }
-            scene.add_entity(legacy_insert(
-                "AVE_GLOBAL",
-                Some(1),
-                crate::io::tds_legacy::GLOBAL_MATERIAL,
-                "AVE_MATERIAL",
-            ));
+            add_tds_render_settings(scene);
         }
         let mut parts: Vec<Option<crate::io::tds_import::TdsPart>> =
             import.parts.into_iter().map(Some).collect();
@@ -1060,62 +993,18 @@ impl OpenCADStudio {
                     }
                 }
                 TdsStep::Material(name) => {
-                    let source = scene_materials.iter().find(|m| m.name == name);
-                    let unit = |c: Option<[u8; 3]>| {
-                        c.unwrap_or([0; 3]).map(|v| f64::from(f32::from(v) / 255.0))
-                    };
-                    let colours = [
-                        unit(source.and_then(|m| m.ambient)),
-                        unit(source.and_then(|m| m.diffuse)),
-                        unit(source.and_then(|m| m.specular)),
-                    ];
-                    let finish = crate::io::tds_legacy::MaterialFinish::of(source);
-                    let handle = materials.get(&name);
-                    let handle = handle
-                        .map(|h| format!("{:X}", h.value()))
-                        .unwrap_or_default();
-                    let mut insert =
-                        document::entities::Insert::new("RM_SDB", document::types::Vector3::ZERO);
-                    insert.common.layer = current_layer.clone();
-                    insert
-                        .common
-                        .extended_data
-                        .add_record(crate::io::tds_legacy::material_xdata(
-                            &name,
-                            colours,
-                            &finish,
-                            first_material,
-                            &handle,
-                        ));
-                    first_material = false;
-                    let values = crate::io::tds_legacy::material_values(
+                    let mut insert = tds_material_insert(
+                        scene_materials.iter().find(|m| m.name == name),
                         &name,
-                        colours[1],
-                        finish.roughness,
+                        materials.get(&name).copied(),
+                        first_material,
                         asked,
                     );
-                    with_attributes(
-                        &mut insert,
-                        crate::io::tds_legacy::material_block(),
-                        |tag| {
-                            values
-                                .iter()
-                                .find(|(t, _)| *t == tag)
-                                .map(|(_, v)| v.clone())
-                        },
-                    );
+                    insert.common.layer = current_layer.clone();
+                    first_material = false;
                     let record = scene.add_entity(document::EntityType::Insert(Box::new(insert)));
                     for (_, mesh) in waiting.iter().filter(|(m, _)| *m == name) {
-                        if let Some(entity) = scene.session.document.get_entity_mut(*mesh) {
-                            let finish = crate::io::tds_legacy::finish_xdata(record);
-                            let data = &mut entity.common_mut().extended_data;
-                            let rest: Vec<_> = data.records().to_vec();
-                            *data = document::xdata::ExtendedData::new();
-                            data.add_record(finish);
-                            for r in rest {
-                                data.add_record(r);
-                            }
-                        }
+                        link_tds_finish(&mut scene.session.document, *mesh, record);
                     }
                     waiting.retain(|(m, _)| *m != name);
                     records.insert(name, record);
@@ -1126,34 +1015,8 @@ impl OpenCADStudio {
                     color,
                     spot,
                 } => {
-                    let at = document::types::Vector3::new(position[0], position[1], position[2]);
-                    let (block, definitions, record) = match spot {
-                        None => (
-                            "overhead",
-                            crate::io::tds_legacy::light_block(),
-                            crate::io::tds_legacy::light_xdata(&name, color),
-                        ),
-                        Some((target, hotspot, falloff)) => (
-                            "sh_spot",
-                            crate::io::tds_legacy::spot_block(),
-                            crate::io::tds_legacy::spot_xdata(
-                                &name, target, color, hotspot, falloff,
-                            ),
-                        ),
-                    };
-                    let mut insert = document::entities::Insert::new(block, at);
-                    if let Some((target, ..)) = spot {
-                        aim_at(
-                            &mut insert,
-                            at,
-                            document::types::Vector3::new(target[0], target[1], target[2]),
-                        );
-                    }
+                    let mut insert = tds_light_insert(&name, position, color, spot);
                     insert.common.layer = current_layer.clone();
-                    insert.common.extended_data.add_record(record);
-                    with_attributes(&mut insert, definitions, |tag| {
-                        (tag == "SNAME").then(|| name.clone())
-                    });
                     scene.add_entity(document::EntityType::Insert(Box::new(insert)));
                 }
             }
@@ -1169,6 +1032,199 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         self.refresh_properties();
     }
+}
+
+/// Links the mesh `mesh` to its material record, ahead of its other data.
+fn link_tds_finish(document: &mut document::Document, mesh: document::Handle, record: document::Handle) {
+    if let Some(entity) = document.get_entity_mut(mesh) {
+        let finish = crate::io::tds_legacy::finish_xdata(record);
+        let data = &mut entity.common_mut().extended_data;
+        let rest: Vec<_> = data.records().to_vec();
+        *data = document::xdata::ExtendedData::new();
+        data.add_record(finish);
+        for r in rest {
+            data.add_record(r);
+        }
+    }
+}
+
+/// The legacy render settings of a 3D Studio import.
+fn add_tds_render_settings(scene: &mut crate::scene::Scene) {
+    for (color, spec) in crate::io::tds_legacy::RENDER_SETTINGS {
+        scene.add_entity(legacy_insert("AVE_RENDER", Some(color), spec, "AVE_RENDER"));
+    }
+    scene.add_entity(legacy_insert(
+        "AVE_GLOBAL",
+        Some(1),
+        crate::io::tds_legacy::GLOBAL_MATERIAL,
+        "AVE_MATERIAL",
+    ));
+}
+
+/// The material `name` of a 3D Studio file, added to the drawing from its
+/// colours in `source`.
+fn add_tds_material(
+    document: &mut document::Document,
+    dictionary: document::Handle,
+    name: &str,
+    source: Option<&crate::io::tds_import::TdsMaterial>,
+) -> document::Handle {
+    use document::objects::ObjectType;
+    let mut material = document::objects::Material::new();
+    material.handle = document.allocate_handle();
+    material.owner = dictionary;
+    material.name = name.to_string();
+    let color = |rgb: Option<[u8; 3]>| match rgb {
+        Some([r, g, b]) => document::objects::MaterialColor {
+            flag: 1,
+            factor: 1.0,
+            rgb: Some(crate::scene::convert::acis_import::packed_true_colour(
+                r, g, b,
+            )),
+        },
+        None => document::objects::MaterialColor::default(),
+    };
+    material.ambient_color = color(source.and_then(|m| m.ambient));
+    material.diffuse_color = color(source.and_then(|m| m.diffuse));
+    material.specular_color = color(source.and_then(|m| m.specular));
+    // Shininess is the gloss, transparency takes from the
+    // opacity, and a texture map is the diffuse map's file.
+    if let Some(shininess) = source.and_then(|m| m.shininess) {
+        // As the reference keeps it: one less the roughness,
+        // in single precision.
+        material.specular_gloss_factor = f64::from(1.0 - (1.0 - shininess));
+    }
+    if let Some(transparency) = source.and_then(|m| m.transparency) {
+        material.opacity_percent = f64::from(1.0 - transparency);
+    }
+    if let Some((file, _)) = source.and_then(|m| m.map.as_ref()) {
+        material.diffuse_map.file_name = file.clone();
+        material.diffuse_map.source = 1;
+        material.diffuse_map.projection = 1;
+    }
+    let handle = material.handle;
+    if let Some(ObjectType::Dictionary(dictionary)) =
+        document.objects.get_mut(&dictionary)
+    {
+        dictionary.add_entry(name.to_string(), handle);
+    }
+    document
+        .objects
+        .insert(handle, ObjectType::Material(Box::new(material)));
+    handle
+}
+
+/// The cameras of a 3D Studio file as named views, `aspect` wide.
+fn add_tds_views(document: &mut document::Document, views: &[crate::io::tds_import::TdsCameraView], aspect: f64) {
+    for view in views {
+        let mut named = document::tables::View::new(view.name.as_str());
+        named.target =
+            document::types::Vector3::new(view.target[0], view.target[1], view.target[2]);
+        named.direction = document::types::Vector3::new(
+            view.direction[0],
+            view.direction[1],
+            view.direction[2],
+        );
+        named.height = view.height;
+        named.width = view.height * aspect;
+        named.lens_length = view.lens;
+        named.perspective = true;
+        named.handle = match document.views.get(&view.name) {
+            Some(old) => old.handle,
+            None => document.allocate_handle(),
+        };
+        document.views.add_or_replace(named);
+    }
+}
+
+/// The block insert that keeps a legacy render material; `material` is the
+/// drawing's material of that name, `first` whether it is the import's first.
+fn tds_material_insert(
+    source: Option<&crate::io::tds_import::TdsMaterial>,
+    name: &str,
+    material: Option<document::Handle>,
+    first: bool,
+    asked: bool,
+) -> document::entities::Insert {
+    let unit = |c: Option<[u8; 3]>| {
+        c.unwrap_or([0; 3]).map(|v| f64::from(f32::from(v) / 255.0))
+    };
+    let colours = [
+        unit(source.and_then(|m| m.ambient)),
+        unit(source.and_then(|m| m.diffuse)),
+        unit(source.and_then(|m| m.specular)),
+    ];
+    let finish = crate::io::tds_legacy::MaterialFinish::of(source);
+    let handle = material
+        .map(|h| format!("{:X}", h.value()))
+        .unwrap_or_default();
+    let mut insert =
+        document::entities::Insert::new("RM_SDB", document::types::Vector3::ZERO);
+    insert
+        .common
+        .extended_data
+        .add_record(crate::io::tds_legacy::material_xdata(
+            name,
+            colours,
+            &finish,
+            first,
+            &handle,
+        ));
+    let values = crate::io::tds_legacy::material_values(
+        name,
+        colours[1],
+        finish.roughness,
+        asked,
+    );
+    with_attributes(
+        &mut insert,
+        crate::io::tds_legacy::material_block(),
+        |tag| {
+            values
+                .iter()
+                .find(|(t, _)| *t == tag)
+                .map(|(_, v)| v.clone())
+        },
+    );
+    insert
+}
+
+/// The block insert of a legacy light: a point light, or a spot with its
+/// target, hotspot and falloff.
+fn tds_light_insert(
+    name: &str,
+    position: [f64; 3],
+    color: [f64; 3],
+    spot: Option<([f64; 3], f64, f64)>,
+) -> document::entities::Insert {
+    let at = document::types::Vector3::new(position[0], position[1], position[2]);
+    let (block, definitions, record) = match spot {
+        None => (
+            "overhead",
+            crate::io::tds_legacy::light_block(),
+            crate::io::tds_legacy::light_xdata(name, color),
+        ),
+        Some((target, hotspot, falloff)) => (
+            "sh_spot",
+            crate::io::tds_legacy::spot_block(),
+            crate::io::tds_legacy::spot_xdata(
+                name, target, color, hotspot, falloff,
+            ),
+        ),
+    };
+    let mut insert = document::entities::Insert::new(block, at);
+    if let Some((target, ..)) = spot {
+        aim_at(
+            &mut insert,
+            at,
+            document::types::Vector3::new(target[0], target[1], target[2]),
+        );
+    }
+    insert.common.extended_data.add_record(record);
+    with_attributes(&mut insert, definitions, |tag| {
+        (tag == "SNAME").then(|| name.to_string())
+    });
+    insert
 }
 
 /// A legacy render settings insert at the origin on the render layer.
@@ -1561,7 +1617,7 @@ mod import_tests {
         let asks = |app: &OpenCADStudio| {
             app.dialogs.import_dialogs.file.as_ref().expect("the window").asks_up_axis()
         };
-        let mut send = |app: &mut OpenCADStudio, message| app.update_import_dialog(message);
+        let send = |app: &mut OpenCADStudio, message| app.update_import_dialog(message);
         let _ = send(&mut app, ImportDialogMsg::Path("part.stp".into()));
         assert!(!asks(&app), "the window opens on PDF files");
         let by_extension = FORMATS.iter().position(|f| f.name == "All Files").expect("All Files");

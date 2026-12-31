@@ -354,7 +354,7 @@ fn one_source_is_copied_and_none_is_refused() {
     let a = surface(0.0, 0.0, 10.0, 10.0, 2.5, 9, |x, y| {
         3.0 + 0.1 * x - 0.05 * y
     });
-    let copy = drawn(&extreme_surface(&[a.clone()], Extreme::Lowest, 1.0).unwrap());
+    let copy = drawn(&extreme_surface(std::slice::from_ref(&a), Extreme::Lowest, 1.0).unwrap());
     for (x, y) in [(0.0, 0.0), (3.3, 7.1), (10.0, 10.0), (9.9, 0.2)] {
         let (x, y) = (E + x, N + y);
         assert!((elevation(&copy, x, y).unwrap() - elevation(&a, x, y).unwrap()).abs() < 1e-7);

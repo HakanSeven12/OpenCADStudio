@@ -64,32 +64,35 @@ pub fn soffice() -> Option<&'static Path> {
                 .into_iter()
                 .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
                 .flat_map(|dir| names.iter().map(move |name| dir.join(name)));
-            let mut installed = Vec::new();
             #[cfg(target_os = "macos")]
-            {
-                installed.push(PathBuf::from(
-                    "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-                ));
+            let installed = {
+                let mut installed =
+                    vec![PathBuf::from("/Applications/LibreOffice.app/Contents/MacOS/soffice")];
                 if let Some(home) = std::env::var_os("HOME") {
                     installed.push(
                         PathBuf::from(home)
                             .join("Applications/LibreOffice.app/Contents/MacOS/soffice"),
                     );
                 }
-            }
+                installed
+            };
             #[cfg(target_os = "windows")]
-            for root in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
-                if let Some(dir) = std::env::var_os(root) {
-                    installed.extend(names.iter().map(|name| {
-                        PathBuf::from(&dir)
-                            .join("LibreOffice")
-                            .join("program")
-                            .join(name)
-                    }));
+            let installed = {
+                let mut installed = Vec::new();
+                for root in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
+                    if let Some(dir) = std::env::var_os(root) {
+                        installed.extend(names.iter().map(|name| {
+                            PathBuf::from(&dir)
+                                .join("LibreOffice")
+                                .join("program")
+                                .join(name)
+                        }));
+                    }
                 }
-            }
+                installed
+            };
             #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            installed.push(PathBuf::from("/usr/bin/soffice"));
+            let installed = [PathBuf::from("/usr/bin/soffice")];
             from_path.chain(installed).find(|path| path.is_file())
         })
         .as_deref()

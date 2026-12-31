@@ -71,16 +71,21 @@ fn setup(family: usize, testing: bool) -> (OpenCADStudio, Handle, Handle, Handle
         5 => actions::Kind::Array,
         _ => actions::Kind::Move,
     };
-    actions::create_with_options(
+    actions::create_with_frame_points(
         doc,
         def,
         kind,
         parameter,
         None,
         &[member],
-        DVec3::ZERO,
-        actions::needs_frame(kind).then_some([DVec3::new(-2., -2., 0.), DVec3::new(2., 2., 0.)]),
-        (kind == actions::Kind::Array).then_some((2., 2.)),
+        actions::ActionPlace {
+            location: DVec3::ZERO,
+            frame: actions::needs_frame(kind)
+                .then_some([DVec3::new(-2., -2., 0.), DVec3::new(2., 2., 0.)])
+                .as_ref()
+                .map(|points| points.as_slice()),
+            array_offsets: (kind == actions::Kind::Array).then_some((2., 2.)),
+        },
     )
     .unwrap();
     // An unchanged fill must remain visible while the whole reference is hidden.
@@ -492,16 +497,14 @@ fn setup_point_transport(
         panic!()
     };
     parameter.parameter.parameter.chain_actions = chained;
-    actions::create_with_options(
+    actions::create_with_frame_points(
         doc,
         def,
         actions::Kind::Move,
         child,
         None,
         &targets,
-        DVec3::ZERO,
-        None,
-        None,
+        actions::ActionPlace { location: DVec3::ZERO, frame: None, array_offsets: None },
     )
     .unwrap();
     let document::objects::ObjectType::DynamicBlock(object) =
@@ -1477,7 +1480,7 @@ fn block_move_point_targets_can_be_picked_in_the_viewport() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
+        .selection_gathering().is_some_and(|cap| cap.is_selection_gathering()));
     click(&mut app, child.end, false);
     let _ = app.feed_command(crate::command::StepInput::Enter);
     let _ = app.feed_command(crate::command::StepInput::Point(DVec3::new(3., 3., 0.)));
@@ -1674,7 +1677,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
                 .active_cmd
                 .as_ref()
                 .unwrap()
-                .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()),
+                .selection_gathering().is_some_and(|cap| cap.is_selection_gathering()),
             "removed region for lasso={lasso}"
         );
         select(&mut app, false);

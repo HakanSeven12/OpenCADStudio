@@ -135,7 +135,9 @@ impl crate::app::OpenCADStudio {
             });
         match result {
             Ok((edit, fields)) => {
-                let ed = self.mtext_editor.as_mut().unwrap();
+                let Some(ed) = self.mtext_editor.as_mut() else {
+                    return;
+                };
                 if edit.raw != raw {
                     ed.record_undo();
                     ed.content = text_editor::Content::with_text(&edit.raw);

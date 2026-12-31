@@ -366,57 +366,7 @@ pub fn view(state: &AdjustWindow, sizing: crate::ui::modal::ModalSizing) -> Elem
         } else {
             t!(format!("SIDES — INPUT AND {}", state.apply.name().to_uppercase()).as_str()).into_owned()
         };
-        let mut hr = row![];
-        for (v, w, right) in TABLE_COLS {
-            let c = container(small(t!(v).into_owned()).style(muted_style)).width(Length::Fixed(w)).padding([3, 6]);
-            hr = hr.push(if right { c.align_x(iced::alignment::Horizontal::Right) } else { c });
-        }
-        table = table.push(hr);
-        let mut label = String::new();
-        for (k, r) in a.table(&state.points).into_iter().enumerate() {
-            if let Some((n, kind)) = r.side {
-                label = format!("{n} {}", trv::leg_name(kind, r.part));
-            }
-            let (color, keep) = match r.method.as_str() {
-                "Input" => (INPUT_COLOR, true),
-                "Angular" => (state.settings.angular_color, state.all_methods),
-                name => {
-                    let m = Method::ALL.into_iter().find(|m| m.name() == name);
-                    (m.map_or(INPUT_COLOR, |m| state.settings.color(Some(m))), state.all_methods || m == Some(state.apply))
-                }
-            };
-            if !keep {
-                continue;
-            }
-            let (dx, dy) = r.deltas.map_or((String::new(), String::new()), |(d, _, _)| (format!("{:.4}", d[0]), format!("{:.4}", d[1])));
-            let values = [
-                std::mem::take(&mut label),
-                String::new(),
-                r.bearing.unwrap_or_default(),
-                format!("{:.4}", r.end[1]),
-                format!("{:.4}", r.end[0]),
-                r.distance.map(|d| format!("{d:.3}")).unwrap_or_default(),
-                dx,
-                dy,
-            ];
-            let mut cells = row![];
-            for (j, (v, (_, w, right))) in values.into_iter().zip(TABLE_COLS).enumerate() {
-                let content: Element<'_, Message> = if j == 1 {
-                    row![dot(color), small(t!(r.method.as_str()).into_owned())].spacing(6).align_y(iced::Center).into()
-                } else {
-                    small(v).into()
-                };
-                let c = container(content).width(Length::Fixed(w)).padding([4, 6]);
-                cells = cells.push(if right { c.align_x(iced::alignment::Horizontal::Right) } else { c });
-            }
-            let selected = state.selected == Some(k);
-            let body = container(cells).style(move |th: &Theme| container::Style {
-                background: selected.then(|| Background::Color(crate::ui::style::chrome::row_selected(th))),
-                border: Border { color: crate::ui::style::chrome::border(th), width: 0.0, radius: 0.0.into() },
-                ..Default::default()
-            });
-            table = table.push(iced::widget::mouse_area(body).on_press(msg(AdjustMsg::SelectRow(k))));
-        }
+        table = results_table(state, a, table);
     }
     let _ = u;
     let methods = column![small(t!("Choose the method to apply").into_owned()).style(muted_style), row![infos, cards].spacing(8)].spacing(5);
@@ -470,6 +420,66 @@ pub fn view(state: &AdjustWindow, sizing: crate::ui::modal::ModalSizing) -> Elem
     .spacing(6)
     .align_y(iced::Center);
     column![scrollable(col).height(sizing.height), footer].spacing(10).padding([10, 12]).width(sizing.width).height(sizing.height).into()
+}
+
+/// Every side with the bearing, end point and corrections of each method.
+fn results_table<'a>(
+    state: &'a AdjustWindow,
+    a: &Adjustment,
+    mut table: iced::widget::Column<'a, Message>,
+) -> iced::widget::Column<'a, Message> {
+    let mut hr = row![];
+    for (v, w, right) in TABLE_COLS {
+        let c = container(small(t!(v).into_owned()).style(muted_style)).width(Length::Fixed(w)).padding([3, 6]);
+        hr = hr.push(if right { c.align_x(iced::alignment::Horizontal::Right) } else { c });
+    }
+    table = table.push(hr);
+    let mut label = String::new();
+    for (k, r) in a.table(&state.points).into_iter().enumerate() {
+        if let Some((n, kind)) = r.side {
+            label = format!("{n} {}", trv::leg_name(kind, r.part));
+        }
+        let (color, keep) = match r.method.as_str() {
+            "Input" => (INPUT_COLOR, true),
+            "Angular" => (state.settings.angular_color, state.all_methods),
+            name => {
+                let m = Method::ALL.into_iter().find(|m| m.name() == name);
+                (m.map_or(INPUT_COLOR, |m| state.settings.color(Some(m))), state.all_methods || m == Some(state.apply))
+            }
+        };
+        if !keep {
+            continue;
+        }
+        let (dx, dy) = r.deltas.map_or((String::new(), String::new()), |(d, _, _)| (format!("{:.4}", d[0]), format!("{:.4}", d[1])));
+        let values = [
+            std::mem::take(&mut label),
+            String::new(),
+            r.bearing.unwrap_or_default(),
+            format!("{:.4}", r.end[1]),
+            format!("{:.4}", r.end[0]),
+            r.distance.map(|d| format!("{d:.3}")).unwrap_or_default(),
+            dx,
+            dy,
+        ];
+        let mut cells = row![];
+        for (j, (v, (_, w, right))) in values.into_iter().zip(TABLE_COLS).enumerate() {
+            let content: Element<'_, Message> = if j == 1 {
+                row![dot(color), small(t!(r.method.as_str()).into_owned())].spacing(6).align_y(iced::Center).into()
+            } else {
+                small(v).into()
+            };
+            let c = container(content).width(Length::Fixed(w)).padding([4, 6]);
+            cells = cells.push(if right { c.align_x(iced::alignment::Horizontal::Right) } else { c });
+        }
+        let selected = state.selected == Some(k);
+        let body = container(cells).style(move |th: &Theme| container::Style {
+            background: selected.then(|| Background::Color(crate::ui::style::chrome::row_selected(th))),
+            border: Border { color: crate::ui::style::chrome::border(th), width: 0.0, radius: 0.0.into() },
+            ..Default::default()
+        });
+        table = table.push(iced::widget::mouse_area(body).on_press(msg(AdjustMsg::SelectRow(k))));
+    }
+    table
 }
 
 /// The swatches a method's colour is picked from.

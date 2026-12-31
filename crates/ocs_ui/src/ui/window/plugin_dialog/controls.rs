@@ -166,8 +166,8 @@ pub fn apply_control_value_updates(
                 bool_values.insert(k, b);
             }
             DialogValue::Choice { index, .. } => {
-                if multi_choice_values.contains_key(&k) {
-                    multi_choice_values.insert(k, vec![index]);
+                if let Some(indices) = multi_choice_values.get_mut(&k) {
+                    *indices = vec![index];
                 } else {
                     choice_values.insert(k, index);
                 }
@@ -313,10 +313,10 @@ pub fn is_listbox_multi_select(controls: &[DialogControl], control_id: &str) -> 
             | DialogControl::Scroll { controls: sub, .. }
             | DialogControl::Fields { controls: sub, .. }
             | DialogControl::Tabs { pages: sub, .. }
-            | DialogControl::Popup { controls: sub, .. } => {
-                if is_listbox_multi_select(sub, control_id) {
-                    return true;
-                }
+            | DialogControl::Popup { controls: sub, .. }
+                if is_listbox_multi_select(sub, control_id) =>
+            {
+                return true;
             }
             _ => {}
         }

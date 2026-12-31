@@ -302,7 +302,7 @@ impl AppConfig {
                     if !config.settings.layout_in_cui {
                         keep_before_cui(&path);
                     }
-                    (config, None)
+                    (*config, None)
                 }
                 FileLoad::Missing => (Self::default(), None),
                 FileLoad::Unreadable { error, backup } => (
@@ -516,7 +516,7 @@ fn config_path() -> Option<std::path::PathBuf> {
 /// What reading the settings file found.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) enum FileLoad {
-    Loaded(AppConfig),
+    Loaded(Box<AppConfig>),
     /// No settings file yet: a first run.
     Missing,
     /// The file is there but could not be read or parsed. It was moved aside
@@ -536,7 +536,7 @@ pub(crate) fn load_file(path: &std::path::Path) -> FileLoad {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return FileLoad::Missing,
         Err(error) => error.to_string(),
         Ok(body) => match serde_json::from_str(&body) {
-            Ok(config) => return FileLoad::Loaded(config),
+            Ok(config) => return FileLoad::Loaded(Box::new(config)),
             Err(error) => error.to_string(),
         },
     };
@@ -666,8 +666,7 @@ mod tests {
     fn system_scheme_resolves_to_a_concrete_theme_and_keeps_its_name() {
         // Fresh configs keep the existing default; SYSTEM is opt-in.
         assert_ne!(UiThemeConfig::default().name, "System");
-        let mut cfg = UiThemeConfig::default();
-        cfg.name = "System".to_string();
+        let mut cfg = UiThemeConfig { name: "System".to_string(), ..Default::default() };
         let resolved = cfg.to_iced();
         // Case-insensitive like the other stored names.
         cfg.name = "system".to_string();

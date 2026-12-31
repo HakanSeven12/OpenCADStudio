@@ -172,7 +172,8 @@ pub fn pyramid_solid(center: [f64; 3], radius: f64, height: f64, sides: usize) -
 
 /// Solid pyramid or polygonal frustum on a regular polygon of `sides` corners.
 pub fn pyramid_frustum_solid(center: [f64; 3], base_radius: f64, top_radius: f64, height: f64, sides: usize) -> Option<Brep> {
-    if sides < 3 || !(base_radius > 0.0) || !(height > 0.0) || !(top_radius >= 0.0) {
+    let positive = base_radius > 0.0 && height > 0.0 && top_radius >= 0.0;
+    if sides < 3 || !positive {
         return None;
     }
     let base = polygon(&regular_polygon(center, base_radius, sides));

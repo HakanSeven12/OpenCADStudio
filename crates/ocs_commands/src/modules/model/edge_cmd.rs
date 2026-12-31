@@ -10,17 +10,15 @@ use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
 
 thread_local! {
-
-    static FILLET_RADIUS_BITS: std::cell::Cell<u64> = const { std::cell::Cell::new(1.0f64.to_bits()) };
-
+    static FILLET_RADIUS: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) };
 }
 
 fn fillet_radius() -> f64 {
-    f64::from_bits(FILLET_RADIUS_BITS.get())
+    FILLET_RADIUS.get()
 }
 
 fn set_fillet_radius(value: f64) {
-    FILLET_RADIUS_BITS.set(value.to_bits());
+    FILLET_RADIUS.set(value);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -472,16 +470,17 @@ impl CadCommand for SolidEdgeCommand {
             };
             return CmdResult::ReportError(reason.into_owned());
         }
-        let Some(seed) = self.body(handle).and_then(|body| {
-            ocs_solid::model::nearest_real_edge(body, point.to_array()).map(|(edge, _)| edge)
-        }) else {
+        let Some((_, body)) = self.bodies.iter().find(|(candidate, _)| *candidate == handle) else {
+            return CmdResult::NeedPoint;
+        };
+        let Some((seed, _)) = ocs_solid::model::nearest_real_edge(body, point.to_array()) else {
             return CmdResult::NeedPoint;
         };
         self.handle = Some(handle);
         self.last_pick = Some(point);
 
         if self.step == EdgeStep::PickingLoop {
-            self.loop_candidates = edge_loops(self.body(handle).expect("pick body exists"), seed);
+            self.loop_candidates = edge_loops(body, seed);
             if self.operation == EdgeOperation::Chamfer {
                 if let Some(base_face) = self.base_face {
                     self.loop_candidates.retain(|(face, _)| *face == base_face);
@@ -499,14 +498,11 @@ impl CadCommand for SolidEdgeCommand {
 
         if self.operation == EdgeOperation::Chamfer {
             if self.base_face.is_none() {
-                self.base_face = self
-                    .body(handle)
-                    .and_then(|body| nearest_edge_face(body, seed, point.to_array()));
+                self.base_face = nearest_edge_face(body, seed, point.to_array());
             }
             let Some(base_face) = self.base_face else {
                 return CmdResult::NeedPoint;
             };
-            let body = self.body(handle).expect("pick body exists");
             if !edge_belongs_to_face(body, seed, base_face) {
                 // The first edge has two faces, and a pick on the edge does
                 // not say which: take the one all the picked edges share.
@@ -524,9 +520,7 @@ impl CadCommand for SolidEdgeCommand {
 
         let edges = match self.selection_mode {
             EdgeSelectionMode::Edge => vec![seed],
-            EdgeSelectionMode::Chain => {
-                edge_chain(self.body(handle).expect("pick body exists"), seed)
-            }
+            EdgeSelectionMode::Chain => edge_chain(body, seed),
         };
         self.add_batch(edges, point);
         self.rebuild_preview();

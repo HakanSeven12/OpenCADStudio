@@ -2,7 +2,8 @@
 //! it, and what it leaves alone.
 
 use super::*;
-use crate::ui::command_line::CommandLineMsg;
+use crate::command::DynGuide;
+use crate::ui::command_line::{CommandLineMsg, CursorRow};
 use canvas::Program;
 use iced::event::Status;
 use mouse::{Button, Event as Mouse};

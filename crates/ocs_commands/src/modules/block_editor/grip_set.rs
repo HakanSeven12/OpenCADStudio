@@ -55,11 +55,11 @@ impl GripSetCommand {
             context: None,
         })
     }
-    fn finish(&self, count: Option<usize>) -> CmdResult {
+    fn finish(&self, index: usize, count: Option<usize>) -> CmdResult {
         CmdResult::Edit(DocumentEdit::SetBlockParameterGrips {
             document: self.document,
             definition: self.definition,
-            parameter: self.candidates[self.selected.unwrap()].0.handle,
+            parameter: self.candidates[index].0.handle,
             expected: self.expected.clone(),
             count,
         })
@@ -118,7 +118,7 @@ impl CadCommand for GripSetCommand {
         if let Some(index) = self.selected {
             return Some(
                 if text.eq_ignore_ascii_case("Reposition") || text.eq_ignore_ascii_case("R") {
-                    self.finish(None)
+                    self.finish(index, None)
                 } else if let Some(count) = crate::entities::entry::parse_entry(
                     text,
                     crate::entities::entry::EntryKind::Count,
@@ -128,7 +128,7 @@ impl CadCommand for GripSetCommand {
                 .map(|count| count as usize)
                 {
                     if self.candidates[index].1.contains(&count) {
-                        self.finish(Some(count))
+                        self.finish(index, Some(count))
                     } else {
                         CmdResult::ReportError(
                             crate::t!("Choose an available grip count.").into_owned(),

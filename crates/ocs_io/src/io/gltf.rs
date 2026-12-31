@@ -277,7 +277,9 @@ impl File<'_> {
         let buffer = self.buffers.get(view.get("buffer")?.as_u64()? as usize)?.as_deref()?;
         let offset = |v: &Value| v.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
         let start = offset(view).checked_add(offset(source))?;
-        let (size, read, full): (usize, fn(&[u8]) -> f64, f64) = match component {
+        /// Reads one component from its bytes.
+        type Reader = fn(&[u8]) -> f64;
+        let (size, read, full): (usize, Reader, f64) = match component {
             5120 => (1, |b| b[0] as i8 as f64, 127.0),
             5121 => (1, |b| b[0] as f64, 255.0),
             5122 => (2, |b| i16::from_le_bytes([b[0], b[1]]) as f64, 32767.0),
@@ -481,3 +483,7 @@ mod tests {
         assert_eq!(square(6, &[a, b, c, d]), two);
     }
 }
+
+#[cfg(test)]
+#[path = "gltf_tests.rs"]
+mod gltf_tests;

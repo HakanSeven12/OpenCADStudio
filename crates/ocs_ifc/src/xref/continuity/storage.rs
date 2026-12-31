@@ -168,6 +168,7 @@ fn read_record(doc: &Document, entry: &Entry) -> Result<StoredSnapshot, String> 
         return Err("Invalid IFC snapshot digest".into());
     }
     let mut actual = 0usize;
+    let mut chunks = Vec::with_capacity(count);
     for chunk in &e[6..] {
         let s = chunk
             .value
@@ -182,14 +183,12 @@ fn read_record(doc: &Document, entry: &Entry) -> Result<StoredSnapshot, String> 
         if actual > length {
             return Err("IFC snapshot byte count mismatch".into());
         }
+        chunks.push(s);
     }
     if actual != length {
         return Err("IFC snapshot byte count mismatch".into());
     }
-    let mut bytes = Vec::with_capacity(length);
-    for chunk in &e[6..] {
-        bytes.extend_from_slice(chunk.value.as_string().unwrap().as_bytes());
-    }
+    let bytes = chunks.concat().into_bytes();
     if digest(&bytes) != expected {
         return Err("IFC snapshot checksum mismatch".into());
     }

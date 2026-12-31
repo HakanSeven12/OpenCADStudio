@@ -151,7 +151,7 @@ fn options() -> AdjustOptions {
 /// Each scan was put onto the one before with a small error, and the errors
 /// add up: the last one is 75 mm off and does not meet the first.
 fn drift() -> Vec<Off> {
-    (0..6).map(|k| f64::from(k)).map(|k| off(0.012 * k, -0.008 * k, 0.004 * k, 0.0006 * k)).collect()
+    (0..6).map(f64::from).map(|k| off(0.012 * k, -0.008 * k, 0.004 * k, 0.0006 * k)).collect()
 }
 
 fn same(_: usize, p: Vec3) -> Vec3 {

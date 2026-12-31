@@ -440,7 +440,7 @@ fn header_line(panel: &Panel) -> Element<'static, Message> {
     let mut cells = vec![
         glyph_spacer(),
         header_cell(
-            &crate::t!("Name").into_owned(),
+            &crate::t!("Name"),
             COLUMNS[0].0,
             "parameters-manager-header-Name".to_owned(),
         ),

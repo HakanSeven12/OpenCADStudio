@@ -4,6 +4,8 @@ pub mod changelog;
 pub mod clipboard;
 pub mod defaults;
 pub mod donate;
+// The Draw panel of the Draw tab, beside its Modify and Layers panels.
+#[allow(clippy::module_inception)]
 pub mod draw;
 pub mod fence;
 pub mod groups;

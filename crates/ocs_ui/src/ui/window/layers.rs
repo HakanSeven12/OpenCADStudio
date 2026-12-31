@@ -28,6 +28,11 @@ use super::layer_exceptions::{colour_cell_shows, marked};
 use super::layer_table_rows::virtual_rows;
 use ocs_session::view_templates::Property as Exception;
 
+mod cells;
+mod tree;
+
+use cells::layer_row;
+
 // ── Per-viewport column descriptor ───────────────────────────────────────────
 
 #[derive(Clone, Debug)]
@@ -852,299 +857,6 @@ impl LayerPanel {
         }
     }
 
-    /// The filter tree beside the table on a wide pallet: flat lines, the
-    /// chosen one in the selection colour, each with its layer count.
-    fn tree(&self) -> Element<'_, Message> {
-        let mut list = column![].spacing(0);
-        let xrefs = self.xref_counts();
-        let highlighted: rustc_hash::FxHashSet<_> = self.eye_layers
-            .iter()
-            .map(|name| name.to_ascii_lowercase())
-            .collect();
-        for line in self.tree_rows_with(&xrefs) {
-            let (depth, toggle, icon, label, count, chosen, on_press) = match &line {
-                TreeRow::Section(section, depth) => {
-                    let (count, chosen, on_press) = if *section == TreeSection::All {
-                        (
-                            Some(self.layers.len()),
-                            self.view == TreeNode::All,
-                            Message::Layer(LayerMsg::Show(TreeNode::All)),
-                        )
-                    } else {
-                        (None, false, Message::Layer(LayerMsg::TreeSection(*section)))
-                    };
-                    let icon = match section {
-                        TreeSection::Groups => Some(crate::ui::icons::FOLDER_OPEN),
-                        TreeSection::Filters => Some(crate::ui::icons::ST_FILTER),
-                        TreeSection::Xrefs => Some(crate::ui::icons::DOC),
-                        TreeSection::All => None,
-                    };
-                    (
-                        *depth,
-                        Some(*section),
-                        icon,
-                        section.label(),
-                        count,
-                        chosen,
-                        on_press,
-                    )
-                }
-                TreeRow::Node(node, depth) => {
-                    let icon = match node {
-                        TreeNode::Group(_) => Some(crate::ui::icons::FOLDER_OPEN),
-                        TreeNode::Filter(_) => Some(crate::ui::icons::ST_FILTER),
-                        TreeNode::Xref(_) => Some(crate::ui::icons::DOC),
-                        _ => None,
-                    };
-                    (
-                        *depth,
-                        None,
-                        icon,
-                        node.label(),
-                        Some(self.tree_count(node, &xrefs)),
-                        self.view == *node,
-                        Message::Layer(LayerMsg::Show(node.clone())),
-                    )
-                }
-            };
-            // The open/close arrow, a button of its own: on "All" the label
-            // shows the node.
-            let arrow: Element<'_, Message> = match toggle {
-                Some(section) => button(
-                    container(if self.section_open(section) {
-                        crate::ui::icons::themed_arrow_down(km::CARET)
-                    } else {
-                        crate::ui::icons::themed_arrow_right(km::CARET)
-                    })
-                    .center(Length::Fill),
-                )
-                .on_press(Message::Layer(LayerMsg::TreeSection(section)))
-                .style(button::text)
-                .padding(0)
-                .width(km::INDENT)
-                .height(km::ROW_H)
-                .into(),
-                None => iced::widget::Space::new().width(km::INDENT).into(),
-            };
-            let icon: Element<'_, Message> = match icon {
-                Some(bytes) => container(crate::ui::icons::themed_secondary(bytes, km::ROW_ICON))
-                    .padding(Padding::ZERO.right(km::TOOL_GAP))
-                    .into(),
-                None => iced::widget::Space::new().width(0).into(),
-            };
-            let no_selection = matches!(&line, TreeRow::Node(TreeNode::Selected, _))
-                && self.selected_object_layers.is_empty();
-            let member_count = count;
-            let count: Element<'_, Message> = match member_count {
-                _ if no_selection => text("—")
-                    .size(ui_text::UI)
-                    .line_height(ui_line())
-                    .style(muted_style)
-                    .into(),
-                Some(n) => text(n.to_string())
-                    .size(ui_text::UI)
-                    .line_height(ui_line())
-                    .style(move |theme: &Theme| text::Style {
-                        color: Some(if chosen {
-                            chrome::text(theme)
-                        } else {
-                            crate::ui::style::readable::muted_text(theme)
-                        }),
-                    })
-                    .into(),
-                None => iced::widget::Space::new().width(0).into(),
-            };
-            let label = text(label)
-                .size(ui_text::UI)
-                .line_height(ui_line())
-                .wrapping(iced::widget::text::Wrapping::None)
-                .width(Fill);
-            let label = if no_selection {
-                label.style(muted_style)
-            } else {
-                label
-            };
-            let entry = button(
-                row![label, count]
-                    .spacing(km::TOOL_GAP)
-                    .align_y(iced::Center)
-                    .height(Length::Fill),
-            )
-            .on_press(on_press)
-            .style(move |theme: &Theme, status| tree_line_style(theme, status, chosen))
-            .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
-            .height(km::ROW_H)
-            .width(Fill);
-            let entry: Element<'_, Message> = match &line {
-                // Renaming in place: a field instead of the line.
-                TreeRow::Node(node, _)
-                    if self.tree_rename.as_ref().is_some_and(|(n, _)| n == node) =>
-                {
-                    let typed = self.tree_rename.as_ref().map_or("", |(_, t)| t.as_str());
-                    text_input("", typed)
-                        .id(tree_rename_input_id())
-                        .on_input(|v0| Message::Layer(LayerMsg::TreeRenameEdit(v0)))
-                        .on_submit(Message::Layer(LayerMsg::TreeRenameCommit))
-                        .size(ui_text::UI)
-                        .line_height(ui_line())
-                        .padding(kit::FIELD_PAD)
-                        .width(Fill)
-                        .style(kit::field_style)
-                        .into()
-                }
-                TreeRow::Node(node, _) => {
-                    let menu_node = node.clone();
-                    let entry = iced_aw::ContextMenu::new(entry, move || tree_menu(&menu_node));
-                    let mut area = mouse_area(entry);
-                    if let TreeNode::Group(group) = node {
-                        // Dragged rows drop onto a group (#2610).
-                        area = area
-                            .on_enter(Message::Layer(LayerMsg::DragOver(Some(group.clone()))))
-                            .on_exit(Message::Layer(LayerMsg::DragOver(None)))
-                            .on_release(Message::Layer(LayerMsg::Drop(group.clone())));
-                    }
-                    if matches!(node, TreeNode::Group(_) | TreeNode::Filter(_)) {
-                        area = area.on_double_click(Message::Layer(LayerMsg::TreeAction(
-                            node.clone(),
-                            TreeAction::Rename,
-                        )));
-                    }
-                    let dropping = matches!(node, TreeNode::Group(g)
-                        if self.dragging && self.drag_over.as_deref() == Some(g.as_str()));
-                    container(area)
-                        .style(move |theme: &Theme| container::Style {
-                            border: Border {
-                                color: if dropping {
-                                    chrome::accent(theme)
-                                } else {
-                                    Color::TRANSPARENT
-                                },
-                                width: km::line(),
-                                radius: 0.0.into(),
-                            },
-                            ..Default::default()
-                        })
-                        .into()
-                }
-                TreeRow::Section(..) => entry.into(),
-            };
-            // The node's eye: all its layers' objects lit in the drawing.
-            let eye: Element<'_, Message> = match &line {
-                TreeRow::Node(node, _) if self.tree_rename.is_none() => {
-                    let on = member_count.is_some_and(|n| n > 0 && n <= highlighted.len()) && {
-                        let matches = self.node_predicate(node);
-                        self.layers.iter().filter(|layer| matches(layer))
-                            .all(|layer| highlighted.contains(&layer.name.to_ascii_lowercase()))
-                    };
-                    let eye = button(if on {
-                        crate::ui::icons::themed_primary(crate::ui::icons::EYE, km::BAR_ICON)
-                    } else {
-                        crate::ui::icons::themed_secondary(crate::ui::icons::EYE, km::BAR_ICON)
-                    })
-                    .on_press(Message::Layer(LayerMsg::NodeEye(node.clone())))
-                    .focusable(false)
-                    .style(button::text)
-                    .padding((km::BAR_BUTTON - km::BAR_ICON) / 2.0);
-                    // Shown while on, or under the pointer: the tree stays
-                    // quiet as in the mockup.
-                    if on {
-                        eye.into()
-                    } else {
-                        iced::widget::hover(
-                            iced::widget::Space::new()
-                                .width(km::BAR_BUTTON)
-                                .height(km::BAR_BUTTON),
-                            eye,
-                        )
-                    }
-                }
-                _ => iced::widget::Space::new().width(km::BAR_BUTTON).into(),
-            };
-            list = list.push(
-                row![
-                    iced::widget::Space::new().width(f32::from(depth) * km::INDENT),
-                    arrow,
-                    icon,
-                    entry,
-                    eye
-                ]
-                .height(km::ROW_H)
-                .align_y(iced::Center),
-            );
-        }
-        container(kit::scroll_area(list))
-            .width(Length::Fixed(TREE_W))
-            .height(Length::Fill)
-            .padding(Padding::ZERO.left(km::GRID_INSET_L).top(km::TOOL_GAP))
-            .into()
-    }
-
-    /// Under the table: invert the node, what the eyes light, the current
-    /// layer and the node shown with its counts.
-    fn tree_footer(&self, shown: usize, selected: usize) -> Element<'_, Message> {
-        let ribbon_follows = self.ribbon_follows;
-        let node = match &self.view {
-            TreeNode::Group(name) => crate::tf!("Group “{}”", name).into_owned(),
-            TreeNode::Filter(name) => crate::tf!("Filter “{}”", name).into_owned(),
-            other => other.label(),
-        };
-        let mut summary = format!(
-            "{} · {}",
-            node,
-            crate::tf!("{} of {} layers shown", shown, self.layers.len())
-        );
-        if selected > 0 {
-            summary.push_str(" · ");
-            summary.push_str(&crate::tf!("{} selected", selected));
-        }
-        let lit: Element<'_, Message> = if self.eye_layers.is_empty() {
-            iced::widget::Space::new().width(0).into()
-        } else {
-            row![
-                crate::ui::icons::themed(crate::ui::icons::EYE, km::BAR_ICON),
-                text(crate::tf!(
-                    "Highlighting {} objects of {}. Selection unchanged.",
-                    self.highlighted,
-                    self.eye_layers.join(", ")
-                ))
-                .size(ui_text::UI)
-                .line_height(ui_line()),
-            ]
-            .spacing(km::TOOL_GAP)
-            .align_y(iced::Center)
-            .into()
-        };
-        kit::footer(
-            row![
-                checkbox(self.invert)
-                    .label(t!("Invert filter"))
-                    .text_size(ui_text::UI)
-                    .size(km::CHECK)
-                    .on_toggle(|v0| Message::Layer(LayerMsg::Invert(v0))),
-                lit,
-                iced::widget::Space::new().width(Length::Fill),
-                checkbox(ribbon_follows)
-                    .label(t!("Ribbon list follows the tree"))
-                    .text_size(ui_text::UI)
-                    .size(km::CHECK)
-                    .on_toggle(|v0| Message::Layer(LayerMsg::RibbonFollows(v0))),
-                text(format!("{}:", t!("Current layer")))
-                    .size(ui_text::UI)
-                    .line_height(ui_line())
-                    .style(muted_style),
-                text(self.current_layer.as_str())
-                    .size(ui_text::UI)
-                    .line_height(ui_line()),
-                text(summary)
-                    .size(ui_text::UI)
-                    .line_height(ui_line())
-                    .style(muted_style),
-            ]
-            .spacing(km::GRID_INSET_L)
-            .align_y(iced::Center),
-        )
-    }
-
     /// Visit the affected rows in one pass, even after Select All.
     pub fn rows_named_mut<'a>(
         &'a mut self,
@@ -1405,16 +1117,17 @@ impl LayerPanel {
             self.pending_new_layer = None;
             return;
         };
-        if !self.layers.iter().any(|layer| &layer.name == anchor) {
+        let Some(anchor_idx) = self.layers.iter().position(|layer| &layer.name == anchor) else {
             return;
-        }
+        };
         let selected = self.selected.and_then(|i| self.layers.get(i)).map(|l| l.name.clone());
         let selected_multi = self.selected_multi.iter()
             .filter_map(|&i| self.layers.get(i).map(|l| l.name.clone()))
             .collect();
         let layer = self.layers.remove(new_idx);
-        let anchor_idx = self.layers.iter().position(|row| &row.name == anchor).unwrap();
-        self.layers.insert(anchor_idx + 1, layer);
+        // The anchor moved up by one if the new layer stood above it.
+        let below_anchor = if new_idx <= anchor_idx { anchor_idx } else { anchor_idx + 1 };
+        self.layers.insert(below_anchor, layer);
         self.restore_selected_layers(selected, selected_multi);
     }
 
@@ -1577,6 +1290,100 @@ impl LayerPanel {
         };
 
         // ── Column header ─────────────────────────────────────────────────
+        let header_row = self.header_row(name_col_w, col_w, &columns, active_vp);
+
+        let col_header = container(header_row)
+            .style(|theme: &Theme| container::Style {
+                background: Some(Background::Color(chrome::surface_raised(theme))),
+                ..Default::default()
+            })
+            .height(km::ROW_H)
+            .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
+            .width(Length::Fill);
+
+        let visible = self.visible_indices();
+        let shown = visible.len();
+        // The header and table are as wide as the wider of their columns and
+        // the pallet, so the header's grey band and borders always run to the
+        // pallet's edge, and columns past the edge scroll the table sideways
+        // while the toolbar stays put. The width is worked out, not left to
+        // `Fill`: inside the sideways scrollable a filling row measured as
+        // wide as the pallet, the columns past it were cut off and there was
+        // nothing to scroll.
+        // The table sits inside the palette's insets, as the bands above it
+        // do.
+        let shown_vps = self
+            .vp_cols
+            .iter()
+            .filter(|vp| active_vp.is_none_or(|h| h == vp.handle))
+            .count();
+        let content_w = table_content_width(name_col_w, col_w, &columns, shown_vps)
+            .max((table_w - km::GRID_INSET_L - km::GRID_INSET_R).max(0.0));
+
+        // The actual table height is only known at layout time. Reuse the
+        // scroll position tracked for arrow navigation in a dock or a window.
+        let widths = col_w.clone();
+        let table = iced::widget::responsive(move |size| {
+            let offset = self.table_view.map_or(0.0, |view| view.offset);
+            let content = virtual_rows(shown, offset, size.height, |position| {
+                let i = visible[position];
+                (
+                    self.layers[i].name.as_str(),
+                    self.table_row(i, name_col_w, &widths, &columns, active_vp, plot_styles),
+                )
+            });
+            scrollable(content)
+                .id(iced::advanced::widget::Id::new(LAYER_TABLE_SCROLL_ID))
+                .on_scroll(|viewport| {
+                    Message::Layer(LayerMsg::TableScrolled(
+                        crate::ui::list_keys::ListView::from_viewport(viewport),
+                    ))
+                })
+                .width(Fill)
+                .height(Fill)
+        });
+        let grid = column![col_header, table]
+            .width(Length::Fixed(content_w))
+            .height(Length::Fill);
+        let grid = scrollable(grid)
+            .direction(iced::widget::scrollable::Direction::Horizontal(
+                iced::widget::scrollable::Scrollbar::new()
+                    .width(km::SCROLL_THUMB_W)
+                    .scroller_width(km::SCROLL_THUMB_W),
+            ))
+            .style(kit::scroll_style)
+            .width(Length::Fill)
+            .height(Length::Fill);
+        let grid = container(grid)
+            .padding(Padding::ZERO.left(km::GRID_INSET_L).right(km::GRID_INSET_R))
+            .width(Length::Fill)
+            .height(Length::Fill);
+        if band == WidthBand::Wide {
+            column![
+                toolbar,
+                row![
+                    self.tree(),
+                    container(iced::widget::Space::new().width(km::line()).height(Fill))
+                        .style(|theme: &Theme| container::Style {
+                            background: Some(Background::Color(chrome::border(theme))),
+                            ..Default::default()
+                        }),
+                    grid
+                ].height(Fill),
+                self.tree_footer(shown, selected.len()),
+            ].height(Fill).into()
+        } else {
+            column![toolbar, grid, self.compact_footer(shown)].height(Fill).into()
+        }
+    }
+
+    fn header_row<'a>(
+        &'a self,
+        name_col_w: f32,
+        col_w: &HashMap<LayerSortCol, f32>,
+        columns: &[LayerSortCol],
+        active_vp: Option<Handle>,
+    ) -> iced::widget::Row<'a, Message> {
         let sc = self.sort_col;
         let sa = self.sort_asc;
         // A right-click anywhere on the header opens the column menu; on a
@@ -1675,90 +1482,7 @@ impl LayerPanel {
             iced::widget::Space::new().width(Fill).height(Fill).into(),
             None,
         ));
-
-        let col_header = container(header_row)
-            .style(|theme: &Theme| container::Style {
-                background: Some(Background::Color(chrome::surface_raised(theme))),
-                ..Default::default()
-            })
-            .height(km::ROW_H)
-            .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
-            .width(Length::Fill);
-
-        let visible = self.visible_indices();
-        let shown = visible.len();
-        // The header and table are as wide as the wider of their columns and
-        // the pallet, so the header's grey band and borders always run to the
-        // pallet's edge, and columns past the edge scroll the table sideways
-        // while the toolbar stays put. The width is worked out, not left to
-        // `Fill`: inside the sideways scrollable a filling row measured as
-        // wide as the pallet, the columns past it were cut off and there was
-        // nothing to scroll.
-        // The table sits inside the palette's insets, as the bands above it
-        // do.
-        let shown_vps = self
-            .vp_cols
-            .iter()
-            .filter(|vp| active_vp.is_none_or(|h| h == vp.handle))
-            .count();
-        let content_w = table_content_width(name_col_w, col_w, &columns, shown_vps)
-            .max((table_w - km::GRID_INSET_L - km::GRID_INSET_R).max(0.0));
-
-        // The actual table height is only known at layout time. Reuse the
-        // scroll position tracked for arrow navigation in a dock or a window.
-        let widths = col_w.clone();
-        let table = iced::widget::responsive(move |size| {
-            let offset = self.table_view.map_or(0.0, |view| view.offset);
-            let content = virtual_rows(shown, offset, size.height, |position| {
-                let i = visible[position];
-                (
-                    self.layers[i].name.as_str(),
-                    self.table_row(i, name_col_w, &widths, &columns, active_vp, plot_styles),
-                )
-            });
-            scrollable(content)
-                .id(iced::advanced::widget::Id::new(LAYER_TABLE_SCROLL_ID))
-                .on_scroll(|viewport| {
-                    Message::Layer(LayerMsg::TableScrolled(
-                        crate::ui::list_keys::ListView::from_viewport(viewport),
-                    ))
-                })
-                .width(Fill)
-                .height(Fill)
-        });
-        let grid = column![col_header, table]
-            .width(Length::Fixed(content_w))
-            .height(Length::Fill);
-        let grid = scrollable(grid)
-            .direction(iced::widget::scrollable::Direction::Horizontal(
-                iced::widget::scrollable::Scrollbar::new()
-                    .width(km::SCROLL_THUMB_W)
-                    .scroller_width(km::SCROLL_THUMB_W),
-            ))
-            .style(kit::scroll_style)
-            .width(Length::Fill)
-            .height(Length::Fill);
-        let grid = container(grid)
-            .padding(Padding::ZERO.left(km::GRID_INSET_L).right(km::GRID_INSET_R))
-            .width(Length::Fill)
-            .height(Length::Fill);
-        if band == WidthBand::Wide {
-            column![
-                toolbar,
-                row![
-                    self.tree(),
-                    container(iced::widget::Space::new().width(km::line()).height(Fill))
-                        .style(|theme: &Theme| container::Style {
-                            background: Some(Background::Color(chrome::border(theme))),
-                            ..Default::default()
-                        }),
-                    grid
-                ].height(Fill),
-                self.tree_footer(shown, selected.len()),
-            ].height(Fill).into()
-        } else {
-            column![toolbar, grid, self.compact_footer(shown)].height(Fill).into()
-        }
+        header_row
     }
 
     fn table_row<'a>(
@@ -2295,544 +2019,9 @@ pub fn transparency_input_id() -> iced::widget::Id {
     iced::widget::Id::new("layer-transparency-input")
 }
 
-#[allow(clippy::too_many_arguments)]
-fn layer_row<'a>(
-    layer: &'a Layer,
-    is_selected: bool,
-    is_current: bool,
-    is_editing: bool,
-    edit_buf: &'a str,
-    color_picker_open: bool,
-    trans_buf: Option<&'a str>,
-    desc_buf: Option<&'a str>,
-    lt_combo: Option<&'a combo_box::State<LinetypeItem>>,
-    lw_combo_state: Option<&'a combo_box::State<LwItem>>,
-    vp_cols: &'a [VpCol],
-    active_vp: Option<Handle>,
-    linetype_items: &'a [LinetypeItem],
-    name_col_w: f32,
-    col_w: &HashMap<LayerSortCol, f32>,
-    columns: &[LayerSortCol],
-    eye_on: bool,
-    plot_styles: Option<&'a [(String, Handle)]>,
-    is_anchor: bool,
-) -> Element<'a, Message> {
-    let w = |col: LayerSortCol| Length::Fixed(column_width(col_w, col));
-    // #22: messages carry the layer name (resolved at dispatch time) so a
-    // resort between view() and the handler cannot mistarget the row.
-    let lname = layer.name.clone();
-    let svg_btn = |bytes: &'static [u8], on_press: Message| -> Element<'a, Message> {
-        button(crate::ui::icons::semantic(bytes, ICON_SZ))
-            .on_press(on_press)
-            // Every layer has these buttons, so Tab passes over them and
-            // stops only on the fields of a row.
-            .focusable(false)
-            .style(kit::cell_button_style)
-            .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
-            .height(Length::Fixed(ROW_H))
-            .into()
-    };
-
-    let vis_svg = crate::ui::icons::layer_visible(layer.visible);
-    let frz_svg = crate::ui::icons::layer_freeze(layer.frozen);
-    let lck_svg = crate::ui::icons::layer_lock(layer.locked);
-    let plot_icon: Element<'_, Message> = if layer.plottable {
-        crate::ui::icons::themed(crate::ui::icons::PRINT, ICON_SZ)
-    } else {
-        // The cross lies on the printer's corner: beside it, it pushed the
-        // printer out of the column's middle.
-        iced::widget::stack![
-            crate::ui::icons::themed(crate::ui::icons::PRINT, ICON_SZ),
-            container(crate::ui::icons::themed_danger(crate::ui::icons::CLOSE, ICON_SZ * 0.65))
-                .align_right(ICON_SZ)
-                .align_bottom(ICON_SZ),
-        ]
-        .into()
-    };
-
-    let plot_btn: Element<'_, Message> = button(plot_icon)
-        .on_press(Message::Layer(LayerMsg::TogglePlot(lname.clone())))
-        .focusable(false)
-        .style(kit::cell_button_style)
-        .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
-        .height(Length::Fixed(ROW_H))
-        .into();
-
-    // Current: a tick; with objects: a dot; empty: a ring (#2610).
-    let status_dot: Element<'_, Message> = if is_current {
-        crate::ui::icons::themed(crate::ui::icons::CHECK, km::BAR_ICON)
-    } else {
-        let filled = layer.objects > 0;
-        container(
-            iced::widget::Space::new()
-                .width(km::DIRTY_DOT)
-                .height(km::DIRTY_DOT),
-        )
-        .style(move |theme: &Theme| {
-            let ink = chrome::muted(theme);
-            container::Style {
-                background: filled.then_some(Background::Color(ink)),
-                border: Border {
-                    color: ink,
-                    width: km::line(),
-                    radius: (km::DIRTY_DOT / 2.0).into(),
-                },
-                ..Default::default()
-            }
-        })
-        .into()
-    };
-
-    // Name cell
-    let name_cell: Element<'_, Message> = if is_editing {
-        text_input("", edit_buf)
-            .id(rename_input_id())
-            .on_input(|v0| Message::Layer(LayerMsg::RenameEdit(v0)))
-            .on_submit(Message::Layer(LayerMsg::RenameCommit))
-            .size(ui_text::UI)
-            .line_height(ui_line())
-            .padding(kit::FIELD_PAD)
-            .style(kit::field_style)
-            .width(Length::Fixed(name_col_w))
-            .into()
-    } else {
-        // Roughly the characters that fit the column (~6 px a glyph): a
-        // longer name gets its full text as a tooltip.
-        let name_budget = ((name_col_w / 6.0) as usize).max(8);
-        // One line, cut with "…" in the middle: a wrapped name spilled into
-        // the rows below (#2251), and names that differ only at the end
-        // still read apart.
-        // A click selects the row like the rest of it (Ctrl/Shift extend);
-        // a double click or F2 renames (#2610).
-        let name_btn = mouse_area(
-            container(
-                kit::one_line_middle(text(layer.name.as_str()))
-                    .size(ui_text::UI)
-                    .line_height(ui_line())
-                    .width(Fill),
-            )
-            .clip(true)
-            .padding(kit::FIELD_PAD)
-            .height(Length::Fixed(ROW_H))
-            .width(Length::Fixed(name_col_w)),
-        )
-        .on_press(Message::Layer(LayerMsg::Select(lname.clone())))
-        .on_double_click(Message::Layer(LayerMsg::RenameStart(lname.clone())));
-        // When the name is truncated, reveal the full text on hover so the
-        // user can still read it without widening the column.
-        if layer.name.chars().count() > name_budget {
-            crate::ui::kit::tooltip(
-                name_btn,
-                layer.name.clone(),
-                crate::ui::kit::TipPosition::FollowCursor,
-            )
-        } else {
-            name_btn.into()
-        }
-    };
-
-    // Color cell — looks like a combo_box input; click opens swatch dropdown below row.
-    // Shared colour selector. Layers carry a concrete colour (no ByLayer /
-    // ByBlock); true colours stay RGB instead of being collapsed to ACI 7.
-    let color_cell: Element<'_, Message> =
-        container(crate::ui::color_select::color_selector_with_name(
-            layer.color,
-            layer.color_name.as_deref(),
-            color_picker_open,
-            crate::ui::color_select::ColorExtras {
-                by_layer: false,
-                by_block: false,
-                flat: true,
-                ..Default::default()
-            },
-            |v0| Message::Layer(LayerMsg::ColorSet(v0)),
-            Message::Layer(LayerMsg::ColorPickerToggle(lname.clone())),
-            Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
-                crate::ui::messages::ColorPickTarget::Layer(lname.clone()),
-                layer.color,
-            )),
-        ))
-        .width(w(LayerSortCol::Color))
-        .into();
-
-    // Linetype cell — uses LinetypeItem (with ASCII art) same as Properties panel
-    let cur_lt_item = LinetypeItem {
-        name: layer.linetype.clone(),
-        art: String::new(), // art comes from combo state items; just match by name
-    };
-    let lt_cell: Element<'_, Message> = if let Some(state) = lt_combo {
-        crate::ui::wide_menu::wide_menu(
-            combo_box(
-                state,
-                t!("linetype").as_ref(),
-                Some(&cur_lt_item),
-                |item: LinetypeItem| Message::Layer(LayerMsg::LinetypeSet(item.name)),
-            )
-            .size(ui_text::UI)
-            .line_height(ui_line())
-            .padding(kit::FIELD_PAD)
-            .width(w(LayerSortCol::Linetype))
-            .input_style(cell_field_style)
-            .menu_style(kit::pick_menu_style),
-            LINETYPE_MENU_W,
-        )
-    } else {
-        mouse_area(
-            kit::one_line(text(layer.linetype.as_str()))
-                .size(ui_text::UI)
-                .line_height(ui_line())
-                .style(muted_style)
-                .width(w(LayerSortCol::Linetype)),
-        )
-        .on_press(Message::Layer(LayerMsg::SelectToEdit(lname.clone())))
-        .into()
-    };
-
-    // Lineweight cell
-    let cur_lw_item = LwItem(layer.lineweight);
-    let lw_cell: Element<'_, Message> = if let Some(state) = lw_combo_state {
-        combo_box(
-            state,
-            t!("lineweight").as_ref(),
-            Some(&cur_lw_item),
-            |item: LwItem| Message::Layer(LayerMsg::LineweightSet(item.0)),
-        )
-        .size(ui_text::UI)
-        .line_height(ui_line())
-        .padding(kit::FIELD_PAD)
-        .width(w(LayerSortCol::Lineweight))
-        .input_style(cell_field_style)
-        .menu_style(kit::pick_menu_style)
-        .into()
-    } else {
-        mouse_area(
-            kit::one_line(text(cur_lw_item.to_string()))
-                .size(ui_text::UI)
-                .line_height(ui_line())
-                .style(muted_style)
-                .width(w(LayerSortCol::Lineweight)),
-        )
-        .on_press(Message::Layer(LayerMsg::SelectToEdit(lname.clone())))
-        .into()
-    };
-
-    // Transparency cell: typing only fills the field; Enter or leaving it
-    // applies the value as one undo step.
-    let trans_str = trans_buf.map_or_else(|| layer.transparency.to_string(), str::to_owned);
-    let lname_trans = lname.clone();
-    let mut trans_cell = text_input("0", &trans_str)
-        .on_input(move |s| Message::Layer(LayerMsg::TransparencyEdit(lname_trans.clone(), s)))
-        .on_submit(Message::Layer(LayerMsg::TransparencyCommit))
-        .size(ui_text::UI)
-        .line_height(ui_line())
-        .padding(kit::FIELD_PAD)
-        .style(cell_field_style)
-        .width(w(LayerSortCol::Transparency));
-    if trans_buf.is_some() {
-        trans_cell = trans_cell.id(transparency_input_id());
-    }
-
-    // Description: typed like the transparency, applied on Enter or leaving.
-    let desc_str = desc_buf.unwrap_or(layer.description.as_str());
-    let lname_desc = lname.clone();
-    let mut desc_cell = text_input("—", desc_str)
-        .on_input(move |s| Message::Layer(LayerMsg::DescriptionEdit(lname_desc.clone(), s)))
-        .on_submit(Message::Layer(LayerMsg::DescriptionCommit))
-        .size(ui_text::UI)
-        .line_height(ui_line())
-        .padding(kit::FIELD_PAD)
-        .style(cell_field_style)
-        .width(w(LayerSortCol::Description));
-    if desc_buf.is_some() {
-        desc_cell = desc_cell.id(description_input_id());
-    }
-
-    // Objects: the count, and how many sit inside blocks when some do.
-    let objects_text = kit::one_line(text(layer.objects.to_string()))
-        .size(ui_text::UI)
-        .line_height(ui_line())
-        .width(w(LayerSortCol::Objects))
-        .align_x(iced::alignment::Horizontal::Right);
-    let objects_cell: Element<'_, Message> = if layer.in_blocks > 0 {
-        crate::ui::kit::tooltip(
-            objects_text,
-            crate::tf!("{} of them in blocks", layer.in_blocks),
-            crate::ui::kit::TipPosition::FollowCursor,
-        )
-    } else {
-        objects_text.into()
-    };
-
-    // The eye: this layer's objects lit in the drawing, the selection kept.
-    let eye = button(if eye_on {
-        crate::ui::icons::themed_primary(crate::ui::icons::EYE, km::BAR_ICON)
-    } else {
-        crate::ui::icons::themed_disabled(crate::ui::icons::EYE, km::BAR_ICON)
-    })
-    .on_press(Message::Layer(LayerMsg::Eye(lname.clone())))
-    .focusable(false)
-    .width(km::BAR_BUTTON)
-    .height(km::BAR_BUTTON)
-    .padding((km::BAR_BUTTON - km::BAR_ICON) / 2.0)
-    .style(kit::flat_button_style(eye_on));
-    let mut row_content = row![
-        // A double click on the status makes the layer current.
-        mouse_area(
-            container(status_dot)
-                .width(COL_STATUS)
-                .height(Length::Fixed(ROW_H))
-                .align_x(iced::Center)
-                .align_y(iced::Center),
-        )
-        .on_double_click(Message::Layer(LayerMsg::SetCurrent)),
-        name_cell,
-        container(eye).width(COL_EYE).align_x(iced::Center),
-    ]
-    .spacing(km::TOOL_GAP)
-    .width(Fill)
-    .align_y(iced::Center);
-    // The movable columns, in the chosen order.
-    let mut cells: Vec<(LayerSortCol, Element<'a, Message>)> = vec![
-        (
-            LayerSortCol::On,
-            container(svg_btn(vis_svg, Message::Layer(LayerMsg::ToggleVisible(lname.clone()))))
-                .width(w(LayerSortCol::On))
-                .align_x(iced::Center)
-                .into(),
-        ),
-        (
-            LayerSortCol::Freeze,
-            container(svg_btn(frz_svg, Message::Layer(LayerMsg::ToggleFreeze(lname.clone()))))
-                .width(w(LayerSortCol::Freeze))
-                .align_x(iced::Center)
-                .into(),
-        ),
-        (
-            LayerSortCol::Lock,
-            container(svg_btn(lck_svg, Message::Layer(LayerMsg::ToggleLock(lname.clone()))))
-                .width(w(LayerSortCol::Lock))
-                .align_x(iced::Center)
-                .into(),
-        ),
-        (
-            LayerSortCol::Plot,
-            container(plot_btn)
-                .width(w(LayerSortCol::Plot))
-                .align_x(iced::Center)
-                .into(),
-        ),
-        (LayerSortCol::Color, color_cell),
-        (LayerSortCol::Linetype, lt_cell),
-        (LayerSortCol::Lineweight, lw_cell),
-        (LayerSortCol::Transparency, trans_cell.into()),
-        (
-            LayerSortCol::PlotStyle,
-            plot_style_cell(layer, plot_styles, is_anchor, w(LayerSortCol::PlotStyle)),
-        ),
-        (LayerSortCol::Description, desc_cell.into()),
-        (LayerSortCol::Objects, objects_cell),
-    ];
-    // Per-viewport freeze columns
-    let mut vp_groups: Vec<Element<'a, Message>> = Vec::new();
-    for (vp_idx, vp_col) in vp_cols.iter().enumerate() {
-        if active_vp.is_some_and(|h| h != vp_col.handle) {
-            continue;
-        }
-        let is_vp_frozen = layer.vp_frozen.get(vp_idx).copied().unwrap_or(false);
-        let vp_frz_svg = crate::ui::icons::layer_vp_freeze(is_vp_frozen);
-        // The viewport's colour for this layer: its override, else the layer's.
-        let vp_color = layer.vp_colors.get(vp_idx).copied().flatten();
-        let shown = vp_color.unwrap_or(layer.color);
-        let vp_color_btn = button(crate::ui::color_select::swatch(iced_color_from_acad(
-            &shown,
-        )))
-        .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
-            crate::ui::messages::ColorPickTarget::LayerViewport(lname.clone(), vp_col.handle),
-            shown,
-        )))
-        .focusable(false)
-        .padding(km::LINE * 2.0)
-        .style(button::text);
-        let exceptions = layer
-            .vp_exceptions
-            .get(vp_idx)
-            .map_or(&[][..], Vec::as_slice);
-        let mut group = row![
-            container(marked(
-                svg_btn(
-                    vp_frz_svg,
-                    Message::Layer(LayerMsg::ToggleVpFreeze(lname.clone(), vp_idx)),
-                ),
-                exceptions,
-                &[Exception::Frozen],
-            ))
-            .width(Length::Fixed(COL_ICON))
-            .align_x(iced::Center),
-            container(marked(
-                vp_color_btn,
-                exceptions,
-                colour_cell_shows(active_vp.is_some()),
-            ))
-            .width(Length::Fixed(COL_ICON))
-            .align_x(iced::Center),
-        ]
-        .spacing(km::TOOL_GAP)
-        .align_y(iced::Center);
-        // In the active viewport: its linetype, lineweight and transparency
-        // for the layer, the layer's own where it has no override.
-        if active_vp.is_some() {
-            let (n1, n2, n3) = (lname.clone(), lname.clone(), lname.clone());
-            let lt = layer.vp_linetypes.get(vp_idx).cloned().flatten().unwrap_or_else(|| layer.linetype.clone());
-            let names: Vec<String> = linetype_items
-                .iter()
-                .map(|i| i.name.clone())
-                .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case("ByLayer") && !n.eq_ignore_ascii_case("ByBlock"))
-                .collect();
-            let lw = layer.vp_lineweights.get(vp_idx).copied().flatten().unwrap_or(layer.lineweight);
-            let weights: Vec<LwItem> = lw_options()
-                .into_iter()
-                .filter(|i| !matches!(i.0, LineWeight::ByLayer | LineWeight::ByBlock))
-                .collect();
-            let tr = layer.vp_transparency.get(vp_idx).copied().flatten().unwrap_or(layer.transparency);
-            let amounts: Vec<i32> = (0..=90).step_by(10).collect();
-            group = group
-                .push(marked(
-                    crate::ui::dropdown_list::pick_list(Some(lt), names, |n: &String| n.clone())
-                        .on_select(move |n| Message::Layer(LayerMsg::VpLinetypeSet(n1.clone(), vp_idx, n)))
-                        .text_size(ui_text::UI)
-                        .padding(kit::FIELD_PAD)
-                        .width(Length::Fixed(VP_LINETYPE_W)),
-                    exceptions,
-                    &[Exception::Linetype],
-                ))
-                .push(marked(
-                    crate::ui::dropdown_list::pick_list(Some(LwItem(lw)), weights, |i: &LwItem| i.to_string())
-                        .on_select(move |i: LwItem| Message::Layer(LayerMsg::VpLineweightSet(n2.clone(), vp_idx, i.0)))
-                        .text_size(ui_text::UI)
-                        .padding(kit::FIELD_PAD)
-                        .width(Length::Fixed(VP_LINEWEIGHT_W)),
-                    exceptions,
-                    &[Exception::Lineweight],
-                ))
-                .push(marked(
-                    crate::ui::dropdown_list::pick_list(Some(tr), amounts, |v: &i32| v.to_string())
-                        .on_select(move |v| Message::Layer(LayerMsg::VpTransparencySet(n3.clone(), vp_idx, v)))
-                        .text_size(ui_text::UI)
-                        .padding(kit::FIELD_PAD)
-                        .width(Length::Fixed(VP_TRANSPARENCY_W)),
-                    exceptions,
-                    &[Exception::Transparency],
-                ));
-        }
-        vp_groups.push(group.into());
-    }
-    // In an active viewport its overrides come right after the name, as the
-    // header has them (#4055).
-    if active_vp.is_some() {
-        for group in vp_groups.drain(..) {
-            row_content = row_content.push(group);
-        }
-    }
-    for col in columns {
-        if let Some(at) = cells.iter().position(|(c, _)| c == col) {
-            let (_, cell) = cells.swap_remove(at);
-            row_content = row_content.push(cell);
-        }
-    }
-    for group in vp_groups {
-        row_content = row_content.push(group);
-    }
-
-    row_content = row_content.push(iced::widget::Space::new().width(Fill));
-
-    mouse_area(
-        container(row_content)
-            .style(move |theme: &Theme| container::Style {
-                background: is_selected.then(|| Background::Color(chrome::row_selected(theme))),
-                text_color: Some(chrome::text(theme)),
-                ..Default::default()
-            })
-            .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
-            .height(Length::Fixed(ROW_H))
-            .width(Fill),
-    )
-    .on_press(Message::Layer(LayerMsg::Select(lname)))
-    .on_release(Message::Layer(LayerMsg::DragEnd))
-    .into()
-}
-
-/// A table cell's field: plain text until hovered or typed in (#2610
-/// mockup), then a field.
-fn cell_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
-    let mut style = kit::field_style(theme, status);
-    style.background = Background::Color(Color::TRANSPARENT);
-    if matches!(
-        status,
-        text_input::Status::Active | text_input::Status::Disabled
-    ) {
-        style.border.color = Color::TRANSPARENT;
-    }
-    style
-}
-
 /// The tree's rename field, focused when a rename starts.
 pub fn tree_rename_input_id() -> iced::widget::Id {
     iced::widget::Id::new("layer-tree-rename")
-}
-
-/// A tree line: flat, the chosen one in the selection colour, a light
-/// hover.
-fn tree_line_style(theme: &Theme, status: button::Status, chosen: bool) -> button::Style {
-    let pair = if chosen {
-        Some((chrome::row_selected(theme), chrome::text(theme)))
-    } else if matches!(status, button::Status::Hovered) {
-        Some((chrome::hover(theme), chrome::text(theme)))
-    } else {
-        None
-    };
-    button::Style {
-        background: pair.map(|p| Background::Color(p.0)),
-        text_color: pair.map_or(chrome::text(theme), |p| p.1),
-        ..Default::default()
-    }
-}
-
-/// A filter tree node's right-click menu: one level (#2610).
-fn tree_menu(node: &TreeNode) -> Element<'static, Message> {
-    let entry = |label: Cow<'static, str>, action: TreeAction| {
-        Item::new(label, Message::Layer(LayerMsg::TreeAction(node.clone(), action)))
-    };
-    let mut items: Vec<Item> = Vec::new();
-    match node {
-        TreeNode::Filter(_) => {
-            items.push(entry(t!("Edit…"), TreeAction::Edit));
-            items.push(entry(t!("Rename"), TreeAction::Rename).shortcut("F2"));
-            items.push(entry(t!("Delete"), TreeAction::Delete));
-            items.push(Item::Separator);
-        }
-        TreeNode::Group(_) => {
-            items.push(entry(t!("Rename"), TreeAction::Rename).shortcut("F2"));
-            items.push(entry(
-                crate::tr!("layer-groups", "delete").into(),
-                TreeAction::Delete,
-            ));
-            items.push(Item::Separator);
-        }
-        TreeNode::Unused => {
-            items.push(entry(t!("Delete with Purge…"), TreeAction::Purge));
-            items.push(Item::Separator);
-        }
-        _ => {}
-    }
-    items.extend([
-        entry(t!("Turn all on"), TreeAction::On),
-        entry(t!("Turn all off"), TreeAction::Off),
-        entry(t!("Freeze all"), TreeAction::Freeze),
-        entry(t!("Thaw all"), TreeAction::Thaw),
-        entry(t!("Lock all"), TreeAction::Lock),
-        entry(t!("Unlock all"), TreeAction::Unlock),
-    ]);
-    menu::view(items)
 }
 
 /// A layer row's right-click menu, as in the mockup. One level: the groups
@@ -2888,73 +2077,6 @@ fn row_menu(name: &str, groups: &[(String, bool)], in_group: bool) -> Element<'s
 }
 
 // ── Display helpers ───────────────────────────────────────────────────────
-
-/// The Plot Style cell: the layer's named style, a list of the drawing's
-/// styles on the anchor row, or in a colour-dependent drawing the colour's
-/// style, greyed. A dependent layer whose style differs from its reference's
-/// is marked overridden.
-fn plot_style_cell<'a>(
-    layer: &'a Layer,
-    plot_styles: Option<&'a [(String, Handle)]>,
-    is_anchor: bool,
-    width: Length,
-) -> Element<'a, Message> {
-    let Some(styles) = plot_styles else {
-        let label = match layer.color {
-            AcadColor::Index(index) => format!("Color_{index}"),
-            _ => String::new(),
-        };
-        return kit::one_line(text(label))
-            .size(ui_text::UI)
-            .line_height(ui_line())
-            .style(muted_style)
-            .width(width)
-            .into();
-    };
-    let current = styles
-        .iter()
-        .find(|(_, handle)| *handle == layer.plot_style_handle)
-        .map_or("Normal", |(name, _)| name.as_str());
-    let overridden = layer
-        .xref_plot_style
-        .as_deref()
-        .is_some_and(|own| !own.eq_ignore_ascii_case(current));
-    let cell: Element<'a, Message> = if is_anchor {
-        let mut names: Vec<String> = styles.iter().map(|(name, _)| name.clone()).collect();
-        if !names.iter().any(|name| name == "Normal") {
-            names.insert(0, "Normal".to_string());
-        }
-        crate::ui::dropdown_list::pick_list(Some(current.to_string()), names, |name| name.clone())
-            .on_select(|name: String| Message::Layer(LayerMsg::PlotStyleSet(name)))
-            .text_size(ui_text::UI)
-            .padding(kit::FIELD_PAD)
-            .width(width)
-            .into()
-    } else {
-        let label = if overridden {
-            format!("{current} *")
-        } else {
-            current.to_string()
-        };
-        mouse_area(
-            kit::one_line(text(label))
-                .size(ui_text::UI)
-                .line_height(ui_line())
-                .width(width),
-        )
-        .on_press(Message::Layer(LayerMsg::SelectToEdit(layer.name.clone())))
-        .into()
-    };
-    if overridden {
-        crate::ui::kit::tooltip(
-            cell,
-            t!("Overridden in this drawing"),
-            crate::ui::kit::TipPosition::Bottom,
-        )
-    } else {
-        cell
-    }
-}
 
 pub fn iced_color_from_acad(c: &AcadColor) -> Color {
     match c {
@@ -3178,12 +2300,14 @@ mod table_scroll_tests {
 
     #[test]
     fn tree_counts_and_selection_survive_a_sort_with_nested_references() {
-        let mut panel = LayerPanel::default();
-        panel.layers = ["Z", "Plan|WALLS", "PLAN|Nested|Door", "A", "Site|Axes"]
-            .map(|name| Layer::new(name, AcadColor::Index(7)))
-            .into();
-        panel.selected = Some(2);
-        panel.selected_multi = vec![1, 2];
+        let mut panel = LayerPanel {
+            layers: ["Z", "Plan|WALLS", "PLAN|Nested|Door", "A", "Site|Axes"]
+                .map(|name| Layer::new(name, AcadColor::Index(7)))
+                .into(),
+            selected: Some(2),
+            selected_multi: vec![1, 2],
+            ..Default::default()
+        };
         panel.refresh_sort();
         assert_eq!(panel.layers[panel.selected.unwrap()].name, "PLAN|Nested|Door");
         let owners = panel.xref_counts();

@@ -890,6 +890,75 @@ pub fn table_insert_view<'a>(
     .spacing(5);
     // In window mode one value of each pair comes from the window ("Auto");
     // the switch marks the one kept.
+    let settings = table_size_fields(state);
+    let cell_styles = cell_style_fields(state);
+    // Left: what the table starts from and its sample; right: how it is
+    // placed and sized, and the row styles.
+    let preview: Element<'a, Message> = if state.preview {
+        iced::widget::canvas(InsertTablePreview {
+            layout: insert_table_preview_layout(state),
+        })
+        .width(Fill)
+        .height(Fill)
+        .into()
+    } else {
+        Space::new().height(Fill).into()
+    };
+    let left = column![
+        group(
+            t!("Table style"),
+            row![
+                style,
+                button(text(t!("Table Style…")).size(11))
+                    .on_press(Message::Table(TableMsg::InsertManageStyles))
+                    .padding([4, 8]),
+            ]
+            .spacing(8)
+            .align_y(iced::Center)
+            .into()
+        ),
+        group(
+            t!("Insert options"),
+            column![source, link_picker].spacing(4).into()
+        ),
+        checkbox(state.preview)
+            .label(t!("Preview"))
+            .on_toggle(|v| Message::Table(TableMsg::InsertField(TableInsertField::Preview(v))))
+            .size(14),
+        preview,
+    ]
+    .spacing(8)
+    .width(Fill);
+    let right = match (&state.template, state.source) {
+        (Some((width, lines)), TableSource::Empty) => starting_table_sections(state, width, lines, insertion),
+        _ => column![
+            group(t!("Insertion behavior"), insertion.into()),
+            group(t!("Column & row settings"), settings.into()),
+            group(t!("Set cell styles"), cell_styles.into()),
+        ],
+    }
+    .spacing(8)
+    .width(Fill);
+    column![
+        row![left, right].spacing(10).height(Fill),
+        text(&state.error).size(11),
+        row![
+            Space::new().width(Fill),
+            dialog_button(t!("Cancel"), Message::CloseModal, false),
+            dialog_button(t!("OK"), Message::Table(TableMsg::InsertApply), true),
+        ]
+        .spacing(8),
+    ]
+    .spacing(8)
+    .padding(10)
+    .width(sizing.width)
+    .height(sizing.height)
+    .into()
+}
+
+/// Columns, rows and their sizes. In window mode one value of each pair comes
+/// from the window ("Auto"); the switch marks the one kept.
+fn table_size_fields<'a>(state: &'a TableInsertState) -> iced::widget::Column<'a, Message> {
     let window = state.insertion == TableInsertion::Window;
     let setting = |label: Cow<'static, str>,
                    value: &'a str,
@@ -932,7 +1001,7 @@ pub fn table_insert_view<'a>(
         }
         line.into()
     };
-    let settings = column![
+    column![
         setting(
             t!("Columns"),
             &state.columns,
@@ -970,8 +1039,11 @@ pub fn table_insert_view<'a>(
             |v| Message::Table(TableMsg::InsertField(TableInsertField::RowHeight(v)))
         ),
     ]
-    .spacing(5);
-    let cell_styles = column![
+    .spacing(5)
+}
+
+fn cell_style_fields(state: &TableInsertState) -> iced::widget::Column<'_, Message> {
+    column![
         cell_style_picker_from(
             t!("First row"),
             &state.first_row_style,
@@ -991,135 +1063,81 @@ pub fn table_insert_view<'a>(
             |v| { Message::Table(TableMsg::InsertField(TableInsertField::OtherRowStyle(v))) }
         ),
     ]
-    .spacing(5);
-    // Left: what the table starts from and its sample; right: how it is
-    // placed and sized, and the row styles.
-    let preview: Element<'a, Message> = if state.preview {
-        iced::widget::canvas(InsertTablePreview {
-            layout: insert_table_preview_layout(state),
-        })
-        .width(Fill)
-        .height(Fill)
-        .into()
-    } else {
-        Space::new().height(Fill).into()
-    };
-    let left = column![
-        group(
-            t!("Table style"),
-            row![
-                style,
-                button(text(t!("Table Style…")).size(11))
-                    .on_press(Message::Table(TableMsg::InsertManageStyles))
-                    .padding([4, 8]),
+    .spacing(5)
+}
+
+/// The sections shown when the table style brings a starting table.
+fn starting_table_sections<'a>(
+    state: &'a TableInsertState,
+    width: &str,
+    lines: &str,
+    insertion: iced::widget::Column<'a, Message>,
+) -> iced::widget::Column<'a, Message> {
+    let fixed =
+        |label: Cow<'static, str>, value: &str, suffix: Option<Cow<'static, str>>| {
+            let mut line = row![
+                text(label).size(11).style(muted).width(118),
+                text(value.to_string()).size(12).style(muted).width(Fill),
             ]
-            .spacing(8)
-            .align_y(iced::Center)
-            .into()
-        ),
-        group(
-            t!("Insert options"),
-            column![source, link_picker].spacing(4).into()
-        ),
-        checkbox(state.preview)
-            .label(t!("Preview"))
-            .on_toggle(|v| Message::Table(TableMsg::InsertField(TableInsertField::Preview(v))))
-            .size(14),
-        preview,
+            .spacing(6)
+            .align_y(iced::Center);
+            if let Some(suffix) = suffix {
+                line = line.push(text(suffix).size(11).style(muted));
+            }
+            Element::from(line)
+        };
+    let sizes = column![
+        labeled_count(t!("Additional columns"), &state.extra_columns, |v| {
+            Message::Table(TableMsg::InsertField(TableInsertField::ExtraColumns(v)))
+        }),
+        fixed(t!("Column width"), width, None),
+        labeled_count(t!("Additional rows"), &state.extra_rows, |v| {
+            Message::Table(TableMsg::InsertField(TableInsertField::ExtraRows(v)))
+        }),
+        fixed(t!("Row height"), lines, Some(t!("Line(s)"))),
     ]
-    .spacing(8)
-    .width(Fill);
-    let right = match (&state.template, state.source) {
-        (Some((width, lines)), TableSource::Empty) => {
-            let fixed =
-                |label: Cow<'static, str>, value: &str, suffix: Option<Cow<'static, str>>| {
-                    let mut line = row![
-                        text(label).size(11).style(muted).width(118),
-                        text(value.to_string()).size(12).style(muted).width(Fill),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center);
-                    if let Some(suffix) = suffix {
-                        line = line.push(text(suffix).size(11).style(muted));
-                    }
-                    Element::from(line)
-                };
-            let sizes = column![
-                labeled_count(t!("Additional columns"), &state.extra_columns, |v| {
-                    Message::Table(TableMsg::InsertField(TableInsertField::ExtraColumns(v)))
-                }),
-                fixed(t!("Column width"), width, None),
-                labeled_count(t!("Additional rows"), &state.extra_rows, |v| {
-                    Message::Table(TableMsg::InsertField(TableInsertField::ExtraRows(v)))
-                }),
-                fixed(t!("Row height"), lines, Some(t!("Line(s)"))),
-            ]
-            .spacing(5);
-            let o = state.template_options;
-            let option = |label: Cow<'static, str>, index: usize, on: bool| {
-                Element::from(
-                    checkbox(on)
-                        .label(label)
-                        .on_toggle(move |v| {
-                            Message::Table(TableMsg::InsertField(TableInsertField::TemplateOption(index, v)))
-                        })
-                        .size(14)
-                        .text_size(12),
-                )
-            };
-            let options = column![
-                text(t!("Keep from the starting table:"))
-                    .size(11)
-                    .style(muted),
-                row![
-                    column![
-                        option(t!("Label cell text"), 0, o.label_text),
-                        option(t!("Data cell text"), 1, o.data_text),
-                        option(t!("Blocks"), 5, o.blocks),
-                        option(t!("Cell style overrides"), 6, o.cell_style_overrides),
-                    ]
-                    .spacing(4)
-                    .width(Fill),
-                    column![
-                        option(t!("Data links"), 4, o.data_links),
-                        option(t!("Fields"), 3, o.fields),
-                        option(t!("Formulas"), 2, o.formulas),
-                    ]
-                    .spacing(4)
-                    .width(Fill),
-                ]
-                .spacing(8),
-            ]
-            .spacing(6);
-            column![
-                group(t!("Insertion behavior"), insertion.into()),
-                group(t!("Column & row settings"), sizes.into()),
-                group(t!("Starting table"), options.into()),
-            ]
-        }
-        _ => column![
-            group(t!("Insertion behavior"), insertion.into()),
-            group(t!("Column & row settings"), settings.into()),
-            group(t!("Set cell styles"), cell_styles.into()),
-        ],
-    }
-    .spacing(8)
-    .width(Fill);
-    column![
-        row![left, right].spacing(10).height(Fill),
-        text(&state.error).size(11),
+    .spacing(5);
+    let o = state.template_options;
+    let option = |label: Cow<'static, str>, index: usize, on: bool| {
+        Element::from(
+            checkbox(on)
+                .label(label)
+                .on_toggle(move |v| {
+                    Message::Table(TableMsg::InsertField(TableInsertField::TemplateOption(index, v)))
+                })
+                .size(14)
+                .text_size(12),
+        )
+    };
+    let options = column![
+        text(t!("Keep from the starting table:"))
+            .size(11)
+            .style(muted),
         row![
-            Space::new().width(Fill),
-            dialog_button(t!("Cancel"), Message::CloseModal, false),
-            dialog_button(t!("OK"), Message::Table(TableMsg::InsertApply), true),
+            column![
+                option(t!("Label cell text"), 0, o.label_text),
+                option(t!("Data cell text"), 1, o.data_text),
+                option(t!("Blocks"), 5, o.blocks),
+                option(t!("Cell style overrides"), 6, o.cell_style_overrides),
+            ]
+            .spacing(4)
+            .width(Fill),
+            column![
+                option(t!("Data links"), 4, o.data_links),
+                option(t!("Fields"), 3, o.fields),
+                option(t!("Formulas"), 2, o.formulas),
+            ]
+            .spacing(4)
+            .width(Fill),
         ]
         .spacing(8),
     ]
-    .spacing(8)
-    .padding(10)
-    .width(sizing.width)
-    .height(sizing.height)
-    .into()
+    .spacing(6);
+    column![
+        group(t!("Insertion behavior"), insertion.into()),
+        group(t!("Column & row settings"), sizes.into()),
+        group(t!("Starting table"), options.into()),
+    ]
 }
 
 pub fn data_link_view(
@@ -1157,129 +1175,7 @@ pub fn data_link_view(
         .width(Length::Fixed(220.0))
         .height(Fill);
     let right: Element<'_, Message> = if state.editing {
-        let mut editor = column![
-            labeled_input(t!("Data link name"), &state.name, |v| {
-                Message::DataLink(DataLinkMsg::Field(DataLinkField::Name(v)))
-            }),
-            row![
-                text(t!("File")).size(11).style(muted).width(118),
-                text_input("", &state.path)
-                    .on_input(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::Path(v))))
-                    .padding([4, 7])
-                    .size(12)
-                    .width(Fill),
-                button(text("…"))
-                    .on_press(Message::DataLink(DataLinkMsg::Browse))
-                    .padding([4, 9])
-            ]
-            .spacing(6)
-            .align_y(iced::Center),
-            row![
-                text(t!("Path type")).size(11).style(muted).width(118),
-                pick_list(
-                    Some(state.path_type),
-                    vec![
-                        LinkPathType::Full,
-                        LinkPathType::Relative,
-                        LinkPathType::FileName
-                    ],
-                    |value| value.to_string()
-                )
-                .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::PathType(value))))
-                .width(Fill)
-                .padding([3, 6])
-            ]
-            .spacing(8),
-            row![
-                text(t!("Link option")).size(11).style(muted).width(118),
-                pick_list(
-                    Some(state.range_kind),
-                    vec![
-                        LinkRange::EntireSheet,
-                        LinkRange::NamedRange,
-                        LinkRange::CellRange
-                    ],
-                    |value| value.to_string()
-                )
-                .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::RangeKind(value))))
-                .width(Fill)
-                .padding([3, 6])
-            ]
-            .spacing(8),
-        ]
-        .spacing(6);
-        if !state.sheets.is_empty() && state.range_kind != LinkRange::NamedRange {
-            editor = editor.push(
-                row![
-                    text(t!("Sheet")).size(11).style(muted).width(118),
-                    pick_list(Some(state.sheet.clone()), state.sheets.clone(), |value| {
-                        value.clone()
-                    })
-                    .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::Sheet(value))))
-                    .width(Fill)
-                    .padding([3, 6]),
-                ]
-                .spacing(8),
-            );
-        }
-        if state.range_kind == LinkRange::NamedRange && !state.named_ranges.is_empty() {
-            editor = editor.push(
-                row![
-                    text(t!("Named range")).size(11).style(muted).width(118),
-                    pick_list(
-                        Some(state.range.clone()),
-                        state.named_ranges.clone(),
-                        |value| value.clone()
-                    )
-                    .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::Range(value))))
-                    .width(Fill)
-                    .padding([3, 6]),
-                ]
-                .spacing(8),
-            );
-        } else if state.range_kind != LinkRange::EntireSheet {
-            editor = editor.push(labeled_input(t!("Range"), &state.range, |v| {
-                Message::DataLink(DataLinkMsg::Field(DataLinkField::Range(v)))
-            }));
-        }
-        editor = editor.push(
-            checkbox(state.more_options)
-                .label(t!("More options"))
-                .on_toggle(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::MoreOptions(v))))
-                .size(14),
-        );
-        if state.more_options {
-            editor = editor
-                .push(
-                    checkbox(state.allow_write)
-                        .label(t!("Allow writing to source file"))
-                        .on_toggle(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::AllowWrite(v))))
-                        .size(14),
-                )
-                .push(
-                    checkbox(state.use_source_formatting)
-                        .label(t!("Use source formatting"))
-                        .on_toggle(|v| {
-                            Message::DataLink(DataLinkMsg::Field(DataLinkField::UseSourceFormatting(v)))
-                        })
-                        .size(14),
-                )
-                .push(
-                    checkbox(state.update_source_formatting)
-                        .label(t!("Keep table updated to source formatting"))
-                        .on_toggle(|v| {
-                            Message::DataLink(DataLinkMsg::Field(DataLinkField::UpdateSourceFormatting(v)))
-                        })
-                        .size(14),
-                );
-        }
-        editor = editor.push(
-            checkbox(state.insert_table)
-                .label(t!("Insert table after saving link"))
-                .on_toggle(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::InsertTable(v))))
-                .size(14),
-        );
-        group(t!("Link settings"), editor.into())
+        link_editor(state)
     } else if let Some(link) = &state.selected {
         column![
             group(
@@ -1354,6 +1250,133 @@ pub fn data_link_view(
     .into()
 }
 
+/// The fields of the data link being edited.
+fn link_editor(state: &DataLinkManagerState) -> Element<'_, Message> {
+    let mut editor = column![
+        labeled_input(t!("Data link name"), &state.name, |v| {
+            Message::DataLink(DataLinkMsg::Field(DataLinkField::Name(v)))
+        }),
+        row![
+            text(t!("File")).size(11).style(muted).width(118),
+            text_input("", &state.path)
+                .on_input(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::Path(v))))
+                .padding([4, 7])
+                .size(12)
+                .width(Fill),
+            button(text("…"))
+                .on_press(Message::DataLink(DataLinkMsg::Browse))
+                .padding([4, 9])
+        ]
+        .spacing(6)
+        .align_y(iced::Center),
+        row![
+            text(t!("Path type")).size(11).style(muted).width(118),
+            pick_list(
+                Some(state.path_type),
+                vec![
+                    LinkPathType::Full,
+                    LinkPathType::Relative,
+                    LinkPathType::FileName
+                ],
+                |value| value.to_string()
+            )
+            .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::PathType(value))))
+            .width(Fill)
+            .padding([3, 6])
+        ]
+        .spacing(8),
+        row![
+            text(t!("Link option")).size(11).style(muted).width(118),
+            pick_list(
+                Some(state.range_kind),
+                vec![
+                    LinkRange::EntireSheet,
+                    LinkRange::NamedRange,
+                    LinkRange::CellRange
+                ],
+                |value| value.to_string()
+            )
+            .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::RangeKind(value))))
+            .width(Fill)
+            .padding([3, 6])
+        ]
+        .spacing(8),
+    ]
+    .spacing(6);
+    if !state.sheets.is_empty() && state.range_kind != LinkRange::NamedRange {
+        editor = editor.push(
+            row![
+                text(t!("Sheet")).size(11).style(muted).width(118),
+                pick_list(Some(state.sheet.clone()), state.sheets.clone(), |value| {
+                    value.clone()
+                })
+                .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::Sheet(value))))
+                .width(Fill)
+                .padding([3, 6]),
+            ]
+            .spacing(8),
+        );
+    }
+    if state.range_kind == LinkRange::NamedRange && !state.named_ranges.is_empty() {
+        editor = editor.push(
+            row![
+                text(t!("Named range")).size(11).style(muted).width(118),
+                pick_list(
+                    Some(state.range.clone()),
+                    state.named_ranges.clone(),
+                    |value| value.clone()
+                )
+                .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::Range(value))))
+                .width(Fill)
+                .padding([3, 6]),
+            ]
+            .spacing(8),
+        );
+    } else if state.range_kind != LinkRange::EntireSheet {
+        editor = editor.push(labeled_input(t!("Range"), &state.range, |v| {
+            Message::DataLink(DataLinkMsg::Field(DataLinkField::Range(v)))
+        }));
+    }
+    editor = editor.push(
+        checkbox(state.more_options)
+            .label(t!("More options"))
+            .on_toggle(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::MoreOptions(v))))
+            .size(14),
+    );
+    if state.more_options {
+        editor = editor
+            .push(
+                checkbox(state.allow_write)
+                    .label(t!("Allow writing to source file"))
+                    .on_toggle(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::AllowWrite(v))))
+                    .size(14),
+            )
+            .push(
+                checkbox(state.use_source_formatting)
+                    .label(t!("Use source formatting"))
+                    .on_toggle(|v| {
+                        Message::DataLink(DataLinkMsg::Field(DataLinkField::UseSourceFormatting(v)))
+                    })
+                    .size(14),
+            )
+            .push(
+                checkbox(state.update_source_formatting)
+                    .label(t!("Keep table updated to source formatting"))
+                    .on_toggle(|v| {
+                        Message::DataLink(DataLinkMsg::Field(DataLinkField::UpdateSourceFormatting(v)))
+                    })
+                    .size(14),
+            );
+    }
+    editor = editor.push(
+        checkbox(state.insert_table)
+            .label(t!("Insert table after saving link"))
+            .on_toggle(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::InsertTable(v))))
+            .size(14),
+    );
+    group(t!("Link settings"), editor.into())
+}
+
 fn wizard_nav(state: &DataExtractionState) -> iced::widget::Row<'_, Message> {
     let back = dialog_button_styled_opt(
         t!("Back"),
@@ -1404,269 +1427,10 @@ pub fn data_extraction_view(
     .gap(4);
 
     let body: Element<'_, Message> = match state.page {
-        ExtractionPage::Begin => group(
-            t!("Begin"),
-            column![
-                radio_button(
-                    state.begin == ExtractionBegin::New,
-                    t!("Create a new data extraction"),
-                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Begin(ExtractionBegin::New)))
-                ),
-                radio_button(
-                    state.begin == ExtractionBegin::Template,
-                    t!("Use a previous extraction as a template (.dxex)"),
-                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Begin(
-                        ExtractionBegin::Template
-                    )))
-                ),
-                radio_button(
-                    state.begin == ExtractionBegin::Edit,
-                    t!("Edit an existing data extraction"),
-                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Begin(ExtractionBegin::Edit)))
-                ),
-                row![
-                    text(t!("Extraction settings"))
-                        .size(11)
-                        .style(muted)
-                        .width(118),
-                    text_input("", &state.settings_path)
-                        .on_input(|v| Message::DataExtraction(DataExtractionMsg::Field(
-                            DataExtractionField::SettingsPath(v)
-                        )))
-                        .padding([4, 7])
-                        .size(12)
-                        .width(Fill),
-                    button(text("…"))
-                        .on_press(Message::DataExtraction(DataExtractionMsg::BrowseSettings))
-                        .padding([4, 9])
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-            ]
-            .spacing(5)
-            .into(),
-        ),
-        ExtractionPage::Source => group(
-            t!("Define data source"),
-            column![
-                radio_button(
-                    state.source != ExtractionSource::CurrentSelection,
-                    t!("Drawings/Sheet set"),
-                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Source(
-                        ExtractionSource::DrawingsAndFolders
-                    )))
-                ),
-                row![
-                    Space::new().width(22),
-                    checkbox(state.include_current)
-                        .label(t!("Include current drawing"))
-                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
-                            DataExtractionField::IncludeCurrent(v)
-                        )))
-                        .size(14),
-                ],
-                radio_button(
-                    state.source == ExtractionSource::CurrentSelection,
-                    t!("Select objects in the current drawing"),
-                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Source(
-                        ExtractionSource::CurrentSelection
-                    )))
-                ),
-                text(t!("Drawing files and folders:")).size(11).style(muted),
-                container(scrollable(
-                    text(if state.source_files.is_empty() {
-                        t!("Only the current drawing.").into_owned()
-                    } else {
-                        state.source_files.join("\n")
-                    })
-                    .size(11)
-                ))
-                .padding(6)
-                .height(Length::Fixed(110.0))
-                .width(Fill)
-                .style(|theme: &Theme| container::Style {
-                    border: Border {
-                        width: 1.0,
-                        radius: 4.0.into(),
-                        color: theme.palette().background.strong.color,
-                    },
-                    ..Default::default()
-                }),
-                row![
-                    button(text(t!("Add drawings…")).size(12))
-                        .on_press(Message::DataExtraction(DataExtractionMsg::AddDrawings))
-                        .padding([5, 10]),
-                    add_folder,
-                    button(text(t!("Remove all")).size(12))
-                        .on_press(Message::DataExtraction(DataExtractionMsg::ClearSources))
-                        .padding([5, 10]),
-                    checkbox(state.include_subfolders)
-                        .label(t!("Include subfolders"))
-                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
-                            DataExtractionField::IncludeSubfolders(v)
-                        )))
-                        .size(14),
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-            ]
-            .spacing(6)
-            .into(),
-        ),
-        ExtractionPage::Objects => {
-            let header = row![
-                Space::new().width(22),
-                text(t!("Object")).size(11).style(muted).width(Fill),
-                text(t!("Display Name")).size(11).style(muted).width(Fill),
-                text(t!("Type")).size(11).style(muted).width(110),
-            ]
-            .spacing(6);
-            let mut list = column![].spacing(3);
-            for (i, item) in state.objects.iter().enumerate() {
-                if !state.shows_object(item) {
-                    continue;
-                }
-                list = list.push(
-                    row![
-                        checkbox(item.checked)
-                            .on_toggle(move |v| {
-                                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Object(i, v)))
-                            })
-                            .size(14),
-                        text(format!("{}  ({})", item.name, item.count))
-                            .size(12)
-                            .width(Fill),
-                        text(item.name.as_str()).size(12).width(Fill),
-                        text(if item.block {
-                            t!("Block")
-                        } else {
-                            t!("Non-block")
-                        })
-                        .size(12)
-                        .width(110),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
-                );
-            }
-            let options = row![
-                column![
-                    checkbox(state.display_all_types)
-                        .label(t!("Display all object types"))
-                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
-                            DataExtractionField::DisplayAllTypes(v)
-                        )))
-                        .size(14),
-                    row![
-                        Space::new().width(22),
-                        form_radio(
-                            t!("Display blocks only"),
-                            true,
-                            Some(state.blocks_only),
-                            |value| Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::BlocksOnly(value))),
-                        ),
-                    ],
-                    row![
-                        Space::new().width(22),
-                        form_radio(
-                            t!("Display non-blocks only"),
-                            false,
-                            Some(state.blocks_only),
-                            |value| Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::BlocksOnly(value))),
-                        ),
-                    ],
-                ]
-                .spacing(3)
-                .width(Fill),
-                column![
-                    checkbox(state.attributed_blocks_only)
-                        .label(t!("Display blocks with attributes only"))
-                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
-                            DataExtractionField::AttributedBlocksOnly(v)
-                        )))
-                        .size(14),
-                    checkbox(state.in_use_only)
-                        .label(t!("Display objects currently in-use only"))
-                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
-                            DataExtractionField::InUseOnly(v)
-                        )))
-                        .size(14),
-                ]
-                .spacing(3)
-                .width(Fill),
-            ]
-            .spacing(10);
-            column![
-                group(
-                    t!("Select the objects to extract data from"),
-                    column![header, scrollable(list).height(Fill)].spacing(4).into()
-                ),
-                group(t!("Display options"), options.into()),
-            ]
-            .spacing(8)
-            .into()
-        }
-        ExtractionPage::Properties => {
-            let header = row![
-                Space::new().width(22),
-                text(t!("Property")).size(11).style(muted).width(Fill),
-                text(t!("Display Name")).size(11).style(muted).width(Fill),
-                text(t!("Category")).size(11).style(muted).width(130),
-            ]
-            .spacing(6);
-            let mut order: Vec<usize> = (0..state.properties.len())
-                .filter(|&i| state.categories.contains(&state.properties[i].category))
-                .collect();
-            order.sort_by_key(|&i| state.properties[i].name.to_ascii_lowercase());
-            let mut list = column![].spacing(3);
-            for i in order {
-                let item = &state.properties[i];
-                list = list.push(
-                    row![
-                        checkbox(item.checked)
-                            .on_toggle(move |v| {
-                                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Property(i, v)))
-                            })
-                            .size(14),
-                        text(item.name.as_str()).size(12).width(Fill),
-                        text(item.name.as_str()).size(12).width(Fill),
-                        text(item.category.as_str()).size(12).width(130),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
-                );
-            }
-            let all_categories: BTreeSet<&str> = state
-                .properties
-                .iter()
-                .map(|value| value.category.as_str())
-                .collect();
-            let mut filter = column![].spacing(3);
-            for category in all_categories {
-                let key = category.to_string();
-                filter = filter.push(
-                    checkbox(state.categories.contains(category))
-                        .label(category)
-                        .on_toggle(move |v| {
-                            Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Category(
-                                key.clone(),
-                                v,
-                            )))
-                        })
-                        .size(14),
-                );
-            }
-            row![
-                group(
-                    t!("Properties"),
-                    column![header, scrollable(list).height(Fill)].spacing(4).into()
-                ),
-                container(group(t!("Category filter"), scrollable(filter).into()))
-                    .width(Length::Fixed(190.0)),
-            ]
-            .spacing(8)
-            .into()
-        }
+        ExtractionPage::Begin => extraction_begin(state),
+        ExtractionPage::Source => extraction_source(state, add_folder.into()),
+        ExtractionPage::Objects => extraction_objects(state),
+        ExtractionPage::Properties => extraction_properties(state),
         ExtractionPage::Refine => group(
             t!("Refine data"),
             column![
@@ -1728,89 +1492,8 @@ pub fn data_extraction_view(
             .spacing(7)
             .into(),
         ),
-        ExtractionPage::TableStyle => group(
-            t!("Table style"),
-            column![
-                row![
-                    text(t!("Table style")).size(11).style(muted).width(118),
-                    pick_list(
-                        Some(state.table_style.clone()),
-                        state.table_styles.clone(),
-                        |value| value.clone()
-                    )
-                    .on_select(|value| Message::DataExtraction(DataExtractionMsg::Field(
-                        DataExtractionField::TableStyle(value)
-                    )))
-                    .padding([3, 6])
-                    .width(Fill)
-                ]
-                .spacing(8),
-                row![
-                    text(t!("Title")).size(11).style(muted).width(118),
-                    text_input(t!("<Title>").as_ref(), &state.table_title)
-                        .on_input(|v| Message::DataExtraction(DataExtractionMsg::Field(
-                            DataExtractionField::TableTitle(v)
-                        )))
-                        .padding([4, 7])
-                        .size(12)
-                        .width(Fill)
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                cell_style_picker(t!("Title cell style"), &state.title_cell_style, |v| {
-                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::TitleCellStyle(v)))
-                }),
-                cell_style_picker(t!("Header cell style"), &state.header_cell_style, |v| {
-                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::HeaderCellStyle(v)))
-                }),
-                cell_style_picker(t!("Data cell style"), &state.data_cell_style, |v| {
-                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::DataCellStyle(v)))
-                }),
-                checkbox(state.property_headers)
-                    .label(t!("Use property names as additional column headers"))
-                    .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
-                        DataExtractionField::PropertyHeaders(v)
-                    )))
-                    .size(14),
-                preview_grid(&state.preview),
-            ]
-            .spacing(7)
-            .into(),
-        ),
-        ExtractionPage::Finish => group(
-            t!("Finish"),
-            column![
-                text(t!("Any external files to create will be created when clicking Finish."))
-                    .size(12),
-                text(t!(
-                    "If you chose to insert a table, you will be prompted for an insertion point after you click Finish."
-                ))
-                .size(12),
-                text(format!(
-                    "{}: {}",
-                    t!("Rows"),
-                    state.preview.len().saturating_sub(1)
-                ))
-                .size(11),
-                text(format!(
-                    "{}: {}{}",
-                    t!("Output"),
-                    if state.output_table {
-                        t!("Drawing table")
-                    } else {
-                        "".into()
-                    },
-                    if state.output_file {
-                        format!("  {}", t!("External file"))
-                    } else {
-                        String::new()
-                    }
-                ))
-                .size(11)
-            ]
-            .spacing(7)
-            .into(),
-        ),
+        ExtractionPage::TableStyle => extraction_table_style(state),
+        ExtractionPage::Finish => extraction_finish(state),
     };
     column![
         text(format!(
@@ -1828,6 +1511,369 @@ pub fn data_extraction_view(
     .width(sizing.width)
     .height(sizing.height)
     .into()
+}
+
+fn extraction_begin(state: &DataExtractionState) -> Element<'_, Message> {
+    group(
+        t!("Begin"),
+        column![
+            radio_button(
+                state.begin == ExtractionBegin::New,
+                t!("Create a new data extraction"),
+                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Begin(ExtractionBegin::New)))
+            ),
+            radio_button(
+                state.begin == ExtractionBegin::Template,
+                t!("Use a previous extraction as a template (.dxex)"),
+                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Begin(
+                    ExtractionBegin::Template
+                )))
+            ),
+            radio_button(
+                state.begin == ExtractionBegin::Edit,
+                t!("Edit an existing data extraction"),
+                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Begin(ExtractionBegin::Edit)))
+            ),
+            row![
+                text(t!("Extraction settings"))
+                    .size(11)
+                    .style(muted)
+                    .width(118),
+                text_input("", &state.settings_path)
+                    .on_input(|v| Message::DataExtraction(DataExtractionMsg::Field(
+                        DataExtractionField::SettingsPath(v)
+                    )))
+                    .padding([4, 7])
+                    .size(12)
+                    .width(Fill),
+                button(text("…"))
+                    .on_press(Message::DataExtraction(DataExtractionMsg::BrowseSettings))
+                    .padding([4, 9])
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        ]
+        .spacing(5)
+        .into(),
+    )
+}
+
+fn extraction_source<'a>(
+    state: &'a DataExtractionState,
+    add_folder: Element<'a, Message>,
+) -> Element<'a, Message> {
+    group(
+        t!("Define data source"),
+        column![
+            radio_button(
+                state.source != ExtractionSource::CurrentSelection,
+                t!("Drawings/Sheet set"),
+                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Source(
+                    ExtractionSource::DrawingsAndFolders
+                )))
+            ),
+            row![
+                Space::new().width(22),
+                checkbox(state.include_current)
+                    .label(t!("Include current drawing"))
+                    .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
+                        DataExtractionField::IncludeCurrent(v)
+                    )))
+                    .size(14),
+            ],
+            radio_button(
+                state.source == ExtractionSource::CurrentSelection,
+                t!("Select objects in the current drawing"),
+                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Source(
+                    ExtractionSource::CurrentSelection
+                )))
+            ),
+            text(t!("Drawing files and folders:")).size(11).style(muted),
+            container(scrollable(
+                text(if state.source_files.is_empty() {
+                    t!("Only the current drawing.").into_owned()
+                } else {
+                    state.source_files.join("\n")
+                })
+                .size(11)
+            ))
+            .padding(6)
+            .height(Length::Fixed(110.0))
+            .width(Fill)
+            .style(|theme: &Theme| container::Style {
+                border: Border {
+                    width: 1.0,
+                    radius: 4.0.into(),
+                    color: theme.palette().background.strong.color,
+                },
+                ..Default::default()
+            }),
+            row![
+                button(text(t!("Add drawings…")).size(12))
+                    .on_press(Message::DataExtraction(DataExtractionMsg::AddDrawings))
+                    .padding([5, 10]),
+                add_folder,
+                button(text(t!("Remove all")).size(12))
+                    .on_press(Message::DataExtraction(DataExtractionMsg::ClearSources))
+                    .padding([5, 10]),
+                checkbox(state.include_subfolders)
+                    .label(t!("Include subfolders"))
+                    .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
+                        DataExtractionField::IncludeSubfolders(v)
+                    )))
+                    .size(14),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        ]
+        .spacing(6)
+        .into(),
+    )
+}
+
+fn extraction_objects(state: &DataExtractionState) -> Element<'_, Message> {
+    let header = row![
+        Space::new().width(22),
+        text(t!("Object")).size(11).style(muted).width(Fill),
+        text(t!("Display Name")).size(11).style(muted).width(Fill),
+        text(t!("Type")).size(11).style(muted).width(110),
+    ]
+    .spacing(6);
+    let mut list = column![].spacing(3);
+    for (i, item) in state.objects.iter().enumerate() {
+        if !state.shows_object(item) {
+            continue;
+        }
+        list = list.push(
+            row![
+                checkbox(item.checked)
+                    .on_toggle(move |v| {
+                        Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Object(i, v)))
+                    })
+                    .size(14),
+                text(format!("{}  ({})", item.name, item.count))
+                    .size(12)
+                    .width(Fill),
+                text(item.name.as_str()).size(12).width(Fill),
+                text(if item.block {
+                    t!("Block")
+                } else {
+                    t!("Non-block")
+                })
+                .size(12)
+                .width(110),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        );
+    }
+    let options = row![
+        column![
+            checkbox(state.display_all_types)
+                .label(t!("Display all object types"))
+                .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
+                    DataExtractionField::DisplayAllTypes(v)
+                )))
+                .size(14),
+            row![
+                Space::new().width(22),
+                form_radio(
+                    t!("Display blocks only"),
+                    true,
+                    Some(state.blocks_only),
+                    |value| Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::BlocksOnly(value))),
+                ),
+            ],
+            row![
+                Space::new().width(22),
+                form_radio(
+                    t!("Display non-blocks only"),
+                    false,
+                    Some(state.blocks_only),
+                    |value| Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::BlocksOnly(value))),
+                ),
+            ],
+        ]
+        .spacing(3)
+        .width(Fill),
+        column![
+            checkbox(state.attributed_blocks_only)
+                .label(t!("Display blocks with attributes only"))
+                .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
+                    DataExtractionField::AttributedBlocksOnly(v)
+                )))
+                .size(14),
+            checkbox(state.in_use_only)
+                .label(t!("Display objects currently in-use only"))
+                .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
+                    DataExtractionField::InUseOnly(v)
+                )))
+                .size(14),
+        ]
+        .spacing(3)
+        .width(Fill),
+    ]
+    .spacing(10);
+    column![
+        group(
+            t!("Select the objects to extract data from"),
+            column![header, scrollable(list).height(Fill)].spacing(4).into()
+        ),
+        group(t!("Display options"), options.into()),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn extraction_properties(state: &DataExtractionState) -> Element<'_, Message> {
+    let header = row![
+        Space::new().width(22),
+        text(t!("Property")).size(11).style(muted).width(Fill),
+        text(t!("Display Name")).size(11).style(muted).width(Fill),
+        text(t!("Category")).size(11).style(muted).width(130),
+    ]
+    .spacing(6);
+    let mut order: Vec<usize> = (0..state.properties.len())
+        .filter(|&i| state.categories.contains(&state.properties[i].category))
+        .collect();
+    order.sort_by_key(|&i| state.properties[i].name.to_ascii_lowercase());
+    let mut list = column![].spacing(3);
+    for i in order {
+        let item = &state.properties[i];
+        list = list.push(
+            row![
+                checkbox(item.checked)
+                    .on_toggle(move |v| {
+                        Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Property(i, v)))
+                    })
+                    .size(14),
+                text(item.name.as_str()).size(12).width(Fill),
+                text(item.name.as_str()).size(12).width(Fill),
+                text(item.category.as_str()).size(12).width(130),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        );
+    }
+    let all_categories: BTreeSet<&str> = state
+        .properties
+        .iter()
+        .map(|value| value.category.as_str())
+        .collect();
+    let mut filter = column![].spacing(3);
+    for category in all_categories {
+        let key = category.to_string();
+        filter = filter.push(
+            checkbox(state.categories.contains(category))
+                .label(category)
+                .on_toggle(move |v| {
+                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Category(
+                        key.clone(),
+                        v,
+                    )))
+                })
+                .size(14),
+        );
+    }
+    row![
+        group(
+            t!("Properties"),
+            column![header, scrollable(list).height(Fill)].spacing(4).into()
+        ),
+        container(group(t!("Category filter"), scrollable(filter).into()))
+            .width(Length::Fixed(190.0)),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn extraction_table_style(state: &DataExtractionState) -> Element<'_, Message> {
+    group(
+        t!("Table style"),
+        column![
+            row![
+                text(t!("Table style")).size(11).style(muted).width(118),
+                pick_list(
+                    Some(state.table_style.clone()),
+                    state.table_styles.clone(),
+                    |value| value.clone()
+                )
+                .on_select(|value| Message::DataExtraction(DataExtractionMsg::Field(
+                    DataExtractionField::TableStyle(value)
+                )))
+                .padding([3, 6])
+                .width(Fill)
+            ]
+            .spacing(8),
+            row![
+                text(t!("Title")).size(11).style(muted).width(118),
+                text_input(t!("<Title>").as_ref(), &state.table_title)
+                    .on_input(|v| Message::DataExtraction(DataExtractionMsg::Field(
+                        DataExtractionField::TableTitle(v)
+                    )))
+                    .padding([4, 7])
+                    .size(12)
+                    .width(Fill)
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            cell_style_picker(t!("Title cell style"), &state.title_cell_style, |v| {
+                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::TitleCellStyle(v)))
+            }),
+            cell_style_picker(t!("Header cell style"), &state.header_cell_style, |v| {
+                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::HeaderCellStyle(v)))
+            }),
+            cell_style_picker(t!("Data cell style"), &state.data_cell_style, |v| {
+                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::DataCellStyle(v)))
+            }),
+            checkbox(state.property_headers)
+                .label(t!("Use property names as additional column headers"))
+                .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
+                    DataExtractionField::PropertyHeaders(v)
+                )))
+                .size(14),
+            preview_grid(&state.preview),
+        ]
+        .spacing(7)
+        .into(),
+    )
+}
+
+fn extraction_finish(state: &DataExtractionState) -> Element<'_, Message> {
+    group(
+        t!("Finish"),
+        column![
+            text(t!("Any external files to create will be created when clicking Finish."))
+                .size(12),
+            text(t!(
+                "If you chose to insert a table, you will be prompted for an insertion point after you click Finish."
+            ))
+            .size(12),
+            text(format!(
+                "{}: {}",
+                t!("Rows"),
+                state.preview.len().saturating_sub(1)
+            ))
+            .size(11),
+            text(format!(
+                "{}: {}{}",
+                t!("Output"),
+                if state.output_table {
+                    t!("Drawing table")
+                } else {
+                    "".into()
+                },
+                if state.output_file {
+                    format!("  {}", t!("External file"))
+                } else {
+                    String::new()
+                }
+            ))
+            .size(11)
+        ]
+        .spacing(7)
+        .into(),
+    )
 }
 
 /// The notice DATAEXTRACTION shows on a drawing that was never saved.

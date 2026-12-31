@@ -522,7 +522,7 @@ impl Opening {
                 let fold = clear / f64::from(FOLDS);
                 let out = (fold * fold - step * step).max(0.0).sqrt() / 2.0;
                 let turn = |i: u32| {
-                    DVec2::new(left + step * f64::from(i), middle + if i % 2 == 0 { -out } else { out })
+                    DVec2::new(left + step * f64::from(i), middle + if i.is_multiple_of(2) { -out } else { out })
                 };
                 door.lines.push((0..=FOLDS).map(turn).collect());
             }

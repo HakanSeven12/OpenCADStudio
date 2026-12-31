@@ -1281,58 +1281,7 @@ pub fn view(
 
     let mut top = column![tabs, kit::band(header)];
     if palette.tab == Tab::Libraries {
-        let names: Vec<String> = palette.libraries.clone();
-        let selected = palette.libraries.first().cloned();
-        let mut lib_row = row![
-            pick_list(selected, names, |v: &String| v.clone())
-                .on_select(|v: String| pm(BlockPaletteMsg::LibrarySelect(v)))
-                .placeholder(crate::t!("No library").into_owned())
-                .text_size(crate::ui::style::text::UI)
-                .padding(kit::BOX_PAD)
-                .style(kit::pick_list_style)
-                .menu_style(kit::pick_menu_style)
-                .width(Fill),
-            kit::tool_button(
-                kit::tool_icon(crate::ui::icons::FOLDER_OPEN),
-                crate::t!("Browse...").into_owned(),
-                Some(pm(BlockPaletteMsg::LibraryBrowse)),
-                false,
-            ),
-            kit::tool_button(
-                kit::tool_icon(crate::ui::icons::DOC),
-                crate::t!("Open a drawing's blocks...").into_owned(),
-                Some(pm(BlockPaletteMsg::LibraryBrowseDrawing)),
-                false,
-            ),
-        ]
-        .spacing(km::TOOL_GAP)
-        .align_y(iced::Center);
-        let in_sub = palette.library_dir.as_ref().is_some_and(|d| {
-            palette
-                .libraries
-                .first()
-                .is_some_and(|root| d != &PathBuf::from(root))
-        });
-        if in_sub {
-            lib_row = lib_row.push(kit::tool_button(
-                crate::ui::icons::themed_arrow_up(km::BAR_ICON),
-                crate::t!("Up").into_owned(),
-                Some(pm(BlockPaletteMsg::LibraryUp)),
-                false,
-            ));
-        }
-        top = top.push(kit::band(lib_row));
-        if let (Some(root), Some(dir)) = (palette.libraries.first(), palette.library_dir.as_ref()) {
-            let root = PathBuf::from(root);
-            let shown = match dir.strip_prefix(root.parent().unwrap_or(&root)) {
-                Ok(rel) => rel.display().to_string(),
-                Err(_) => dir.display().to_string(),
-            };
-            top = top.push(kit::band(kit::value_text(
-                format!("{} {shown}", crate::t!("Path:")),
-                true,
-            )));
-        }
+        top = library_bands(top, palette);
     }
     let heading =
         container(kit::section_bar(palette.tab.heading(), Vec::new())).padding(iced::Padding {
@@ -1422,6 +1371,66 @@ pub fn view(
     };
 
     kit::palette(title_bar, column![top, body, options_card(palette)], width)
+}
+
+/// `top` with the library picked and the folder shown.
+fn library_bands<'a>(
+    mut top: iced::widget::Column<'a, Message>,
+    palette: &'a BlockPalette,
+) -> iced::widget::Column<'a, Message> {
+    let names: Vec<String> = palette.libraries.clone();
+    let selected = palette.libraries.first().cloned();
+    let mut lib_row = row![
+        pick_list(selected, names, |v: &String| v.clone())
+            .on_select(|v: String| pm(BlockPaletteMsg::LibrarySelect(v)))
+            .placeholder(crate::t!("No library").into_owned())
+            .text_size(crate::ui::style::text::UI)
+            .padding(kit::BOX_PAD)
+            .style(kit::pick_list_style)
+            .menu_style(kit::pick_menu_style)
+            .width(Fill),
+        kit::tool_button(
+            kit::tool_icon(crate::ui::icons::FOLDER_OPEN),
+            crate::t!("Browse...").into_owned(),
+            Some(pm(BlockPaletteMsg::LibraryBrowse)),
+            false,
+        ),
+        kit::tool_button(
+            kit::tool_icon(crate::ui::icons::DOC),
+            crate::t!("Open a drawing's blocks...").into_owned(),
+            Some(pm(BlockPaletteMsg::LibraryBrowseDrawing)),
+            false,
+        ),
+    ]
+    .spacing(km::TOOL_GAP)
+    .align_y(iced::Center);
+    let in_sub = palette.library_dir.as_ref().is_some_and(|d| {
+        palette
+            .libraries
+            .first()
+            .is_some_and(|root| d != &PathBuf::from(root))
+    });
+    if in_sub {
+        lib_row = lib_row.push(kit::tool_button(
+            crate::ui::icons::themed_arrow_up(km::BAR_ICON),
+            crate::t!("Up").into_owned(),
+            Some(pm(BlockPaletteMsg::LibraryUp)),
+            false,
+        ));
+    }
+    top = top.push(kit::band(lib_row));
+    if let (Some(root), Some(dir)) = (palette.libraries.first(), palette.library_dir.as_ref()) {
+        let root = PathBuf::from(root);
+        let shown = match dir.strip_prefix(root.parent().unwrap_or(&root)) {
+            Ok(rel) => rel.display().to_string(),
+            Err(_) => dir.display().to_string(),
+        };
+        top = top.push(kit::band(kit::value_text(
+            format!("{} {shown}", crate::t!("Path:")),
+            true,
+        )));
+    }
+    top
 }
 
 /// `name` on one line the width of what is left, cut with "…" when it
@@ -1598,6 +1607,26 @@ pub fn block_card_border(theme: &Theme, is_placing: bool) -> Color {
     }
 }
 
+impl BlockPalette {
+    /// Applies a message that only changes the palette's view. Hands back
+    /// the messages that need the drawing, the files or the settings.
+    pub fn edit(&mut self, msg: BlockPaletteMsg) -> Option<BlockPaletteMsg> {
+        match msg {
+            BlockPaletteMsg::Search(search) => self.search = search,
+            BlockPaletteMsg::ToggleOptions => self.options_collapsed ^= true,
+            BlockPaletteMsg::Press(item) => self.pressed = Some(item),
+            BlockPaletteMsg::Scrolled {
+                offset,
+                height,
+                width,
+            } => self.scroll = (offset, height, width),
+            BlockPaletteMsg::GalleryScrolled(offset) => self.gallery_offset = offset,
+            other => return Some(other),
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1627,9 +1656,11 @@ mod tests {
 
     #[test]
     fn plain_text_finds_a_name_by_any_part_of_it() {
-        let mut palette = BlockPalette::default();
-        palette.tab = Tab::Current;
-        palette.blocks = vec![entry("BMPM(T) - Fuse"), entry("Door")];
+        let mut palette = BlockPalette {
+            tab: Tab::Current,
+            blocks: vec![entry("BMPM(T) - Fuse"), entry("Door")],
+            ..Default::default()
+        };
         for (search, found) in [
             ("", 2),
             ("bmp", 1),
@@ -1812,25 +1843,5 @@ mod tests {
         assert!(palette.contains("width: 101.0"), "{palette}");
         assert!(!palette.contains("width: 63.0"), "{palette}");
         assert!(gallery.contains("width: 63.0"), "{gallery}");
-    }
-}
-
-impl BlockPalette {
-    /// Applies a message that only changes the palette's view. Hands back
-    /// the messages that need the drawing, the files or the settings.
-    pub fn edit(&mut self, msg: BlockPaletteMsg) -> Option<BlockPaletteMsg> {
-        match msg {
-            BlockPaletteMsg::Search(search) => self.search = search,
-            BlockPaletteMsg::ToggleOptions => self.options_collapsed ^= true,
-            BlockPaletteMsg::Press(item) => self.pressed = Some(item),
-            BlockPaletteMsg::Scrolled {
-                offset,
-                height,
-                width,
-            } => self.scroll = (offset, height, width),
-            BlockPaletteMsg::GalleryScrolled(offset) => self.gallery_offset = offset,
-            other => return Some(other),
-        }
-        None
     }
 }

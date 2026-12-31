@@ -235,6 +235,180 @@ pub fn comparable(document: &Document, handles: &[Handle]) -> (Vec<Handle>, usiz
     (known, left)
 }
 
+/// What a search compares: the group, and the candidates by their key.
+struct Search<'a> {
+    group: &'a [Shape],
+    others: &'a [Shape],
+    by_key: FxHashMap<&'a str, Vec<usize>>,
+    /// Copies may be mirrored.
+    mirrored: bool,
+    /// Copies may have another size.
+    scaled: bool,
+    /// The size of the group.
+    extent: f64,
+    /// The largest distance between a point and its place.
+    room: f64,
+}
+
+impl Search<'_> {
+    /// How many candidates have the key of `shape`.
+    fn rarity(&self, shape: &Shape) -> usize {
+        self.by_key.get(shape.key.as_str()).map_or(0, Vec::len)
+    }
+
+    /// The candidates with the key of the group's object at `index`.
+    fn same(&self, index: usize) -> impl Iterator<Item = &Shape> {
+        let others: &[Shape] = self.others;
+        self.by_key.get(self.group[index].key.as_str()).into_iter().flatten().map(move |&i| &others[i])
+    }
+
+    /// The placements that take the points `from` of the group to `to`.
+    fn consider(&self, from: [DVec2; 2], to: [DVec2; 2], placements: &mut Vec<Placement>) {
+        let (want, have) = (from[0].distance(from[1]), to[0].distance(to[1]));
+        if have <= self.room || (!self.scaled && (want - have).abs() > self.room * 2.0) {
+            return;
+        }
+        for mirror in [false, true] {
+            if mirror && !self.mirrored {
+                continue;
+            }
+            if let Some(mut at) = Placement::between(from, to, mirror) {
+                if !self.scaled {
+                    at.size = 1.0;
+                    at.origin = DVec2::ZERO;
+                    at.origin = to[0] - at.apply(from[0]);
+                }
+                placements.push(at);
+            }
+        }
+    }
+
+    /// Where the group may lie, by two points of it at each candidate.
+    fn placements(&self) -> Vec<Placement> {
+        let group = self.group;
+        // The two points that fix a placement: the farthest of one object, the
+        // rarest first, else of two objects.
+        let mut order: Vec<usize> = (0..group.len()).collect();
+        order.sort_by_key(|&index| self.rarity(&group[index]));
+        let farthest = |shape: &Shape| {
+            let mut best = (0, 0, 0.0);
+            for a in 0..shape.points.len() {
+                for b in a + 1..shape.points.len() {
+                    let d = shape.points[a].distance(shape.points[b]);
+                    if d > best.2 {
+                        best = (a, b, d);
+                    }
+                }
+            }
+            best
+        };
+        let single = order.iter().copied().find(|&index| farthest(&group[index]).2 > self.room * 10.0);
+        let mut placements: Vec<Placement> = Vec::new();
+        if let Some(index) = single {
+            let (a, b, _) = farthest(&group[index]);
+            let from = [group[index].points[a], group[index].points[b]];
+            for other in self.same(index) {
+                for (i, p) in other.points.iter().enumerate() {
+                    for (j, q) in other.points.iter().enumerate() {
+                        if i != j {
+                            self.consider(from, [*p, *q], &mut placements);
+                        }
+                    }
+                }
+            }
+        } else {
+            // Circles, points and texts only: their centers.
+            let first = order[0];
+            let origin = group[first].points[0];
+            let second = order[1..]
+                .iter()
+                .copied()
+                .max_by(|&a, &b| group[a].points[0].distance(origin).total_cmp(&group[b].points[0].distance(origin)))
+                .filter(|&index| group[index].points[0].distance(origin) > self.room);
+            match second {
+                Some(second) => {
+                    let from = [origin, group[second].points[0]];
+                    for a in self.same(first) {
+                        for b in self.same(second) {
+                            if a.handle != b.handle {
+                                self.consider(from, [a.points[0], b.points[0]], &mut placements);
+                            }
+                        }
+                    }
+                }
+                // One round object: it has a place and a size, no direction.
+                None => {
+                    for other in self.same(first) {
+                        let size = match (group[first].lengths.first(), other.lengths.first()) {
+                            (Some(a), Some(b)) if self.scaled && *a > 0.0 => b / a,
+                            _ => 1.0,
+                        };
+                        placements.push(Placement { origin: other.points[0] - origin * size, size, ..Placement::HERE });
+                    }
+                }
+            }
+        }
+        placements
+    }
+
+    /// The groups that lie at `placements`. `pattern` is the group itself.
+    fn matches(&self, pattern: &[Handle], mut placements: Vec<Placement>) -> Vec<Found> {
+        let (group, others, extent) = (self.group, self.others, self.extent);
+        // The candidates by the cell their first point is in; a point is looked
+        // for in the cells around it.
+        let cell = (extent * 0.05).max(self.room * 4.0);
+        let place = |p: DVec2| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
+        let mut grid: FxHashMap<(i64, i64), Vec<usize>> = FxHashMap::default();
+        for (index, other) in others.iter().enumerate() {
+            for p in &other.points {
+                let list = grid.entry(place(*p)).or_default();
+                if list.last() != Some(&index) {
+                    list.push(index);
+                }
+            }
+        }
+        // As it lies first, then unmirrored, so that a symmetric group is not
+        // called mirrored.
+        let here = |at: &Placement| (at.angle.sin().abs() + (1.0 - at.angle.cos()).abs() + at.origin.length() / extent.max(1.0e-12)) < 1.0e-6;
+        placements.sort_by_key(|at| (at.mirrored, !here(at)));
+        let mut used: FxHashSet<usize> = FxHashSet::default();
+        let mut found: Vec<Found> = Vec::new();
+        let own: FxHashSet<Handle> = pattern.iter().copied().collect();
+        for at in &placements {
+            let room = self.room * at.size.max(1.0);
+            let mut members: Vec<usize> = Vec::with_capacity(group.len());
+            for shape in group {
+                let (x, y) = place(at.apply(shape.points[0]));
+                let hit = (-1..=1)
+                    .flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy)))
+                    .filter_map(|key| grid.get(&key))
+                    .flatten()
+                    .copied()
+                    .find(|index| {
+                        let other = &others[*index];
+                        !used.contains(index) && !members.contains(index) && other.key == shape.key && fits(shape, at, other, room)
+                    });
+                match hit {
+                    Some(index) => members.push(index),
+                    None => break,
+                }
+            }
+            if members.len() < group.len() {
+                continue;
+            }
+            let handles: Vec<Handle> = members.iter().map(|&index| others[index].handle).collect();
+            // A copy made of a part of the group itself is none.
+            let shared = handles.iter().filter(|handle| own.contains(handle)).count();
+            if shared != 0 && shared != own.len() {
+                continue;
+            }
+            used.extend(members);
+            found.push(Found { handles, placement: *at });
+        }
+        found
+    }
+}
+
 /// The groups among `candidates` with the geometry of `pattern`. No object is
 /// in two groups. The pattern itself is found too when it is a candidate.
 pub fn find_copies(document: &Document, pattern: &[Handle], candidates: &[Handle], options: &Options) -> Vec<Found> {
@@ -254,8 +428,7 @@ pub fn find_copies(document: &Document, pattern: &[Handle], candidates: &[Handle
     for (index, other) in others.iter().enumerate() {
         by_key.entry(&other.key).or_default().push(index);
     }
-    let rarity = |shape: &Shape| by_key.get(shape.key.as_str()).map_or(0, Vec::len);
-    if group.iter().any(|shape| rarity(shape) == 0) {
+    if group.iter().any(|shape| !by_key.contains_key(shape.key.as_str())) {
         return Vec::new();
     }
     let (mut lo, mut hi) = (DVec2::MAX, DVec2::MIN);
@@ -267,140 +440,9 @@ pub fn find_copies(document: &Document, pattern: &[Handle], candidates: &[Handle
     let noise = lo.abs().max(hi.abs()).max_element() * 1.0e-12;
     let room = (extent * options.tolerance).max(noise).max(1.0e-12);
 
-    // The two points that fix a placement: the farthest of one object, the
-    // rarest first, else of two objects.
-    let mut order: Vec<usize> = (0..group.len()).collect();
-    order.sort_by_key(|&index| rarity(&group[index]));
-    let farthest = |shape: &Shape| {
-        let mut best = (0, 0, 0.0);
-        for a in 0..shape.points.len() {
-            for b in a + 1..shape.points.len() {
-                let d = shape.points[a].distance(shape.points[b]);
-                if d > best.2 {
-                    best = (a, b, d);
-                }
-            }
-        }
-        best
-    };
-    let single = order.iter().copied().find(|&index| farthest(&group[index]).2 > room * 10.0);
-    let mut placements: Vec<Placement> = Vec::new();
-    let mut consider = |from: [DVec2; 2], to: [DVec2; 2]| {
-        let (want, have) = (from[0].distance(from[1]), to[0].distance(to[1]));
-        if have <= room || (!options.scaled && (want - have).abs() > room * 2.0) {
-            return;
-        }
-        for mirror in [false, true] {
-            if mirror && !mirrored {
-                continue;
-            }
-            if let Some(mut at) = Placement::between(from, to, mirror) {
-                if !options.scaled {
-                    at.size = 1.0;
-                    at.origin = DVec2::ZERO;
-                    at.origin = to[0] - at.apply(from[0]);
-                }
-                placements.push(at);
-            }
-        }
-    };
-    let same = |index: usize| by_key.get(group[index].key.as_str()).into_iter().flatten().map(|&i| &others[i]);
-    if let Some(index) = single {
-        let (a, b, _) = farthest(&group[index]);
-        let from = [group[index].points[a], group[index].points[b]];
-        for other in same(index) {
-            for (i, p) in other.points.iter().enumerate() {
-                for (j, q) in other.points.iter().enumerate() {
-                    if i != j {
-                        consider(from, [*p, *q]);
-                    }
-                }
-            }
-        }
-    } else {
-        // Circles, points and texts only: their centers.
-        let first = order[0];
-        let origin = group[first].points[0];
-        let second = order[1..]
-            .iter()
-            .copied()
-            .max_by(|&a, &b| group[a].points[0].distance(origin).total_cmp(&group[b].points[0].distance(origin)))
-            .filter(|&index| group[index].points[0].distance(origin) > room);
-        match second {
-            Some(second) => {
-                let from = [origin, group[second].points[0]];
-                for a in same(first) {
-                    for b in same(second) {
-                        if a.handle != b.handle {
-                            consider(from, [a.points[0], b.points[0]]);
-                        }
-                    }
-                }
-            }
-            // One round object: it has a place and a size, no direction.
-            None => {
-                for other in same(first) {
-                    let size = match (group[first].lengths.first(), other.lengths.first()) {
-                        (Some(a), Some(b)) if options.scaled && *a > 0.0 => b / a,
-                        _ => 1.0,
-                    };
-                    placements.push(Placement { origin: other.points[0] - origin * size, size, ..Placement::HERE });
-                }
-            }
-        }
-    }
-
-    // The candidates by the cell their first point is in; a point is looked
-    // for in the cells around it.
-    let cell = (extent * 0.05).max(room * 4.0);
-    let place = |p: DVec2| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
-    let mut grid: FxHashMap<(i64, i64), Vec<usize>> = FxHashMap::default();
-    for (index, other) in others.iter().enumerate() {
-        for p in &other.points {
-            let list = grid.entry(place(*p)).or_default();
-            if list.last() != Some(&index) {
-                list.push(index);
-            }
-        }
-    }
-    // As it lies first, then unmirrored, so that a symmetric group is not
-    // called mirrored.
-    let here = |at: &Placement| (at.angle.sin().abs() + (1.0 - at.angle.cos()).abs() + at.origin.length() / extent.max(1.0e-12)) < 1.0e-6;
-    placements.sort_by_key(|at| (at.mirrored, !here(at)));
-    let mut used: FxHashSet<usize> = FxHashSet::default();
-    let mut found: Vec<Found> = Vec::new();
+    let search = Search { group: &group, others: &others, by_key, mirrored, scaled: options.scaled, extent, room };
+    let mut found = search.matches(pattern, search.placements());
     let own: FxHashSet<Handle> = pattern.iter().copied().collect();
-    for at in &placements {
-        let room = room * at.size.max(1.0);
-        let mut members: Vec<usize> = Vec::with_capacity(group.len());
-        for shape in &group {
-            let (x, y) = place(at.apply(shape.points[0]));
-            let hit = (-1..=1)
-                .flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy)))
-                .filter_map(|key| grid.get(&key))
-                .flatten()
-                .copied()
-                .find(|index| {
-                    let other = &others[*index];
-                    !used.contains(index) && !members.contains(index) && other.key == shape.key && fits(shape, at, other, room)
-                });
-            match hit {
-                Some(index) => members.push(index),
-                None => break,
-            }
-        }
-        if members.len() < group.len() {
-            continue;
-        }
-        let handles: Vec<Handle> = members.iter().map(|&index| others[index].handle).collect();
-        // A copy made of a part of the group itself is none.
-        let shared = handles.iter().filter(|handle| own.contains(handle)).count();
-        if shared != 0 && shared != own.len() {
-            continue;
-        }
-        used.extend(members);
-        found.push(Found { handles, placement: *at });
-    }
     // The group itself first, then as they lie on the page.
     let corner = |found: &Found| found.placement.apply(DVec2::new(lo.x, hi.y));
     found.sort_by(|a, b| {

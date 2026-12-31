@@ -140,21 +140,26 @@ pub fn baked_dimension_geometry(
             jog_angle,
         );
     }
+    cut_at_breaks(document, dimension.base().common.handle, origin, &mut geometry);
+    geometry
+}
+
+/// Leave gaps in the lines of dimension `handle` where its breaks cross them.
+fn cut_at_breaks(document: &Document, handle: Handle, origin: Vector3, geometry: &mut DimGeom) {
     apply_dimension_breaks(
         document,
-        dimension.base().common.handle,
+        handle,
         &mut geometry.dim_lines,
         origin,
         None,
     );
     apply_dimension_breaks(
         document,
-        dimension.base().common.handle,
+        handle,
         &mut geometry.ext_lines,
         origin,
         geometry.ext2_start.as_mut(),
     );
-    geometry
 }
 
 /// Build measurement text for a saved dimension block.

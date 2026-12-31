@@ -1015,13 +1015,9 @@ fn triangulate_contours_cached(key: GlyphTopologyKey, contours: &[Vec<[f32; 2]>]
     }
     let path = builder.build();
 
+    type Scratch = (FillTessellator, VertexBuffers<[f32; 2], u32>, Vec<[u32; 2]>, Vec<u32>);
     thread_local! {
-        static TESS_SCRATCH: std::cell::RefCell<(
-            FillTessellator,
-            VertexBuffers<[f32; 2], u32>,
-            Vec<[u32; 2]>,
-            Vec<u32>,
-        )> = std::cell::RefCell::new((
+        static TESS_SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new((
             FillTessellator::new(),
             VertexBuffers::new(),
             Vec::new(),

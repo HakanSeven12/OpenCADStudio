@@ -1793,15 +1793,17 @@ mod tests {
     /// readers below exist for the out-of-domain, hand-written ones.
     #[test]
     fn quad_settings_round_trip_and_clamp_their_width() {
-        let mut set = UserSettings::default();
-        set.quad = true;
-        set.quad_on_hover = false;
-        set.quad_on_select = false;
-        set.quad_on_right_click = false;
-        set.quad_suppress_hover_when_selection = false;
-        set.quad_width = 9;
-        set.quad_command_launch = true;
-        set.quad_hover_delay_ms = 450;
+        let set = UserSettings {
+            quad: true,
+            quad_on_hover: false,
+            quad_on_select: false,
+            quad_on_right_click: false,
+            quad_suppress_hover_when_selection: false,
+            quad_width: 9,
+            quad_command_launch: true,
+            quad_hover_delay_ms: 450,
+            ..Default::default()
+        };
         let text = serde_json::to_string(&set).unwrap();
         let back: UserSettings = serde_json::from_str(&text).unwrap();
         assert_eq!(back, set);
@@ -1913,8 +1915,7 @@ mod tests {
         // diagonal arms) back on every launch for every drawing. The flag is
         // session-only now: it is dropped when saving and ignored when a
         // settings file still carries it.
-        let mut settings = UserSettings::default();
-        settings.isometric_drafting = true;
+        let settings = UserSettings { isometric_drafting: true, ..Default::default() };
         let json = serde_json::to_string(&settings).expect("serialize settings");
         assert!(
             !json.contains("isometric_drafting"),

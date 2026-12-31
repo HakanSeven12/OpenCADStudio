@@ -115,7 +115,7 @@ impl Of {
 
     /// Whether they come from a customization file: those show under it.
     /// The palettes and controls are OCS's own.
-    fn from_files(self) -> bool {
+    fn are_from_files(self) -> bool {
         !matches!(self, Of::Palettes | Of::Controls)
     }
 }
@@ -191,7 +191,7 @@ fn kept(lists: &RefCell<Lists>, source: &Source<'_>, of: Of) -> Rc<[Item]> {
             low: title.to_lowercase(),
             file: partials
                 .iter()
-                .rposition(|p| of.from_files() && without_group(&p.group, &id).is_some()),
+                .rposition(|p| of.are_from_files() && without_group(&p.group, &id).is_some()),
             id,
             title,
         })
@@ -363,7 +363,7 @@ fn rows_of<'l>(
         {
             continue;
         }
-        if of.from_files() && file != Some(item.file) {
+        if of.are_from_files() && file != Some(item.file) {
             file = Some(item.file);
             let key = place.fold(group_at(cui, item.file));
             open = !needle.is_empty() || !state.folded.contains(&key);
@@ -414,7 +414,7 @@ fn drawn<'a>(
     let first = top.saturating_sub(OVERSCAN).min(rows.len());
     let shown = (height / km::TREE_ROW_H).ceil() as usize + 2 * OVERSCAN;
     let last = (first + shown).min(rows.len());
-    let depth = |row: &Row| u16::from(of.from_files() && matches!(row, Row::Item(_)));
+    let depth = |row: &Row| u16::from(of.are_from_files() && matches!(row, Row::Item(_)));
     let on = |row: &Row| matches!(row, Row::Item(item) if lit.is_some_and(|l| l.eq_ignore_ascii_case(&item.id)));
     // The rows off screen count for the lines of those on it, and for Up
     // and Down while the column has the arrow keys.
@@ -444,7 +444,7 @@ fn drawn<'a>(
             }
             Row::Item(item) => {
                 let mut drawn = ctx.row(item.title.clone()).depth(depth(row));
-                if of.from_files() {
+                if of.are_from_files() {
                     drawn = drawn.caret_room();
                 }
                 // A dot where there is no picture, as in the tree.

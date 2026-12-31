@@ -898,52 +898,8 @@ fn apply_property(doc: &mut Document, handle: Handle, field: &str, value: &str) 
         set(doc, handle, DIMCEN, Some(XDataValue::Real(value)));
         return true;
     }
-    let handle_field = match field {
-        "dim_radial_arrow" => Some(DIMLDRBLK),
-        "dim_arrowhead_1" => Some(DIMBLK1),
-        "dim_arrowhead_2" => Some(DIMBLK2),
-        "dim_linetype" => Some(DIMLTYPE),
-        "dim_ext_linetype_1" => Some(DIMLTEX1),
-        "dim_ext_linetype_2" => Some(DIMLTEX2),
-        "dim_text_style" => Some(DIMTXSTY),
-        _ => None,
-    };
-    if let Some(code) = handle_field {
-        let resolved = match field {
-            "dim_radial_arrow" | "dim_arrowhead_1" | "dim_arrowhead_2" => {
-                crate::entities::arrowheads::resolve(doc, trimmed)
-            }
-            "dim_text_style" => doc
-                .text_styles
-                .iter()
-                .find(|style| style.name == trimmed)
-                .map(|style| style.handle),
-            _ => doc
-                .line_types
-                .iter()
-                .find(|line_type| line_type.name == trimmed)
-                .map(|line_type| line_type.handle),
-        };
-        let Some(resolved) = resolved else {
-            return false;
-        };
-        // With separate arrows off both ends draw DIMBLK, so a one-end pick
-        // turns them on and keeps the other end's arrow. (#1916)
-        if matches!(field, "dim_arrowhead_1" | "dim_arrowhead_2")
-            && inherited_int(doc, handle, DIMSAH) == 0
-        {
-            let both = inherited_handle(doc, handle, DIMBLK);
-            let other = if code == DIMBLK1 { DIMBLK2 } else { DIMBLK1 };
-            set(doc, handle, other, Some(XDataValue::Handle(both)));
-            set(doc, handle, DIMSAH, Some(XDataValue::Integer16(1)));
-        }
-        // A tick size overrides the arrow blocks, so picking an arrow turns
-        // the ticks off. (#3679)
-        if code != DIMLDRBLK && inherited_real(doc, handle, DIMTSZ) > 0.0 {
-            set(doc, handle, DIMTSZ, Some(XDataValue::Real(0.0)));
-        }
-        set(doc, handle, code, Some(XDataValue::Handle(resolved)));
-        return true;
+    if let Some(applied) = apply_object_property(doc, handle, field, trimmed) {
+        return applied;
     }
     let inverse_boolean_code = match field {
         "dim_line_1" => Some(DIMSD1),
@@ -964,68 +920,8 @@ fn apply_property(doc: &mut Document, handle: Handle, field: &str, value: &str) 
         );
         return true;
     }
-    let bit_field = match field {
-        "dim_suppress_leading_zeros" => Some((DIMZIN, 4)),
-        "dim_suppress_trailing_zeros" => Some((DIMZIN, 8)),
-        "dim_alt_suppress_leading_zeros" => Some((DIMALTZ, 4)),
-        "dim_alt_suppress_trailing_zeros" => Some((DIMALTZ, 8)),
-        "dim_tolerance_suppress_leading_zeros" => Some((DIMTZIN, 4)),
-        "dim_tolerance_suppress_trailing_zeros" => Some((DIMTZIN, 8)),
-        "dim_alt_tolerance_suppress_leading_zeros" => Some((DIMALTTZ, 4)),
-        "dim_alt_tolerance_suppress_trailing_zeros" => Some((DIMALTTZ, 8)),
-        "dim_angle_suppress_leading_zeros" => Some((DIMAZIN, 1)),
-        "dim_angle_suppress_trailing_zeros" => Some((DIMAZIN, 2)),
-        _ => None,
-    };
-    if let Some((code, bit)) = bit_field {
-        let Some(enabled) = yes(trimmed) else {
-            return false;
-        };
-        let current = inherited_int(doc, handle, code);
-        let value = if enabled != 0 {
-            current | bit
-        } else {
-            current & !bit
-        };
-        set(doc, handle, code, Some(XDataValue::Integer16(value)));
-        return true;
-    }
-    let zero_base = match field {
-        "dim_suppress_zero_feet" => Some((DIMZIN, true)),
-        "dim_suppress_zero_inches" => Some((DIMZIN, false)),
-        "dim_alt_suppress_zero_feet" => Some((DIMALTZ, true)),
-        "dim_alt_suppress_zero_inches" => Some((DIMALTZ, false)),
-        "dim_tolerance_suppress_zero_feet" => Some((DIMTZIN, true)),
-        "dim_tolerance_suppress_zero_inches" => Some((DIMTZIN, false)),
-        "dim_alt_tolerance_suppress_zero_feet" => Some((DIMALTTZ, true)),
-        "dim_alt_tolerance_suppress_zero_inches" => Some((DIMALTTZ, false)),
-        _ => None,
-    };
-    if let Some((code, feet_field)) = zero_base {
-        let Some(enabled) = yes(trimmed).map(|value| value != 0) else {
-            return false;
-        };
-        let current = inherited_int(doc, handle, code);
-        let mut suppress_feet = matches!(current & 3, 0 | 3);
-        let mut suppress_inches = matches!(current & 3, 0 | 2);
-        if feet_field {
-            suppress_feet = enabled;
-        } else {
-            suppress_inches = enabled;
-        }
-        let base = match (suppress_feet, suppress_inches) {
-            (true, true) => 0,
-            (false, false) => 1,
-            (false, true) => 2,
-            (true, false) => 3,
-        };
-        set(
-            doc,
-            handle,
-            code,
-            Some(XDataValue::Integer16((current & !3) | base)),
-        );
-        return true;
+    if let Some(applied) = apply_zero_suppression(doc, handle, field, trimmed) {
+        return applied;
     }
     if field == "dim_text_fill_color" {
         let mode = match trimmed.to_ascii_lowercase().as_str() {
@@ -1062,35 +958,7 @@ fn apply_property(doc: &mut Document, handle: Handle, field: &str, value: &str) 
         return true;
     }
     if field == "dim_tolerance_display" {
-        let current_gap = inherited_real(doc, handle, DIMGAP).abs();
-        let upper = inherited_real(doc, handle, DIMTP);
-        let lower = inherited_real(doc, handle, DIMTM);
-        let (tolerance, limits, basic) = match trimmed.to_ascii_lowercase().as_str() {
-            "symmetrical" => {
-                set(doc, handle, DIMTM, Some(XDataValue::Real(upper)));
-                (1, 0, false)
-            }
-            "deviation" => {
-                if (upper - lower).abs() <= 1e-12 {
-                    let distinct_lower = if upper.abs() > 1e-12 { 0.0 } else { 0.0001 };
-                    set(doc, handle, DIMTM, Some(XDataValue::Real(distinct_lower)));
-                }
-                (1, 0, false)
-            }
-            "limits" => (0, 1, false),
-            "basic" => (0, 0, true),
-            "none" => (0, 0, false),
-            _ => return false,
-        };
-        set(doc, handle, DIMTOL, Some(XDataValue::Integer16(tolerance)));
-        set(doc, handle, DIMLIM, Some(XDataValue::Integer16(limits)));
-        let gap = if basic {
-            -current_gap.max(0.0001)
-        } else {
-            current_gap
-        };
-        set(doc, handle, DIMGAP, Some(XDataValue::Real(gap)));
-        return true;
+        return apply_tolerance_display(doc, handle, trimmed);
     }
     if let Some(code) = property_real_code(field) {
         if trimmed.is_empty() {
@@ -1121,107 +989,7 @@ fn apply_property(doc: &mut Document, handle: Handle, field: &str, value: &str) 
         return true;
     }
     if let Some(code) = property_int_code(field) {
-        let parsed = match field {
-            "dim_line_lineweight" | "dim_ext_line_lineweight" => parse_lineweight_label(trimmed),
-            "dim_precision"
-            | "dim_alt_precision"
-            | "dim_tolerance_precision"
-            | "dim_alt_tolerance_precision" => parse_precision_label(trimmed),
-            // "On" is text aligned with its dimension line: the horizontal
-            // flag (DIMTIH/DIMTOH) off.
-            "dim_text_outside_align" | "dim_text_inside_align" | "dim_line_inside" => {
-                yes(trimmed).map(|value| i16::from(value == 0))
-            }
-            "dim_ext_line_fixed" | "dim_text_inside" | "dim_line_forced" | "dim_alt_enabled" => {
-                yes(trimmed)
-            }
-            "dim_decimal_separator" => trimmed.chars().next().map(|character| character as i16),
-            "dim_units" => match trimmed.to_ascii_lowercase().as_str() {
-                "scientific" => Some(1),
-                "decimal" => Some(2),
-                "engineering" => Some(3),
-                "architectural" => Some(4),
-                "fractional" => Some(5),
-                "desktop" => Some(6),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_angle_units" => match trimmed.to_ascii_lowercase().as_str() {
-                "decimal degrees" => Some(0),
-                "degrees/minutes/seconds" => Some(1),
-                "gradians" => Some(2),
-                "radians" => Some(3),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_fractional_type" => match trimmed.to_ascii_lowercase().as_str() {
-                "horizontal" => Some(0),
-                "diagonal" => Some(1),
-                "not stacked" => Some(2),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_text_view_direction" => match trimmed.to_ascii_lowercase().as_str() {
-                "left-to-right" => Some(0),
-                "right-to-left" => Some(1),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_text_pos_vert" => match trimmed.to_ascii_lowercase().as_str() {
-                "centered" => Some(0),
-                "above" => Some(1),
-                "outside" => Some(2),
-                "jis" => Some(3),
-                "below" => Some(4),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_text_pos_hor" => match trimmed.to_ascii_lowercase().as_str() {
-                "centered" => Some(0),
-                "at extension line 1" => Some(1),
-                "at extension line 2" => Some(2),
-                "over extension line 1" => Some(3),
-                "over extension line 2" => Some(4),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_fit" => match trimmed.to_ascii_lowercase().as_str() {
-                "both text and arrows" => Some(0),
-                "arrows" => Some(1),
-                "text" => Some(2),
-                "best fit" => Some(3),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_text_movement" => match trimmed.to_ascii_lowercase().as_str() {
-                "keep dim line with text" => Some(0),
-                "move text, add leader" => Some(1),
-                "move text, no leader" => Some(2),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_arc_symbol" => match trimmed.to_ascii_lowercase().as_str() {
-                "preceding dimension text" => Some(0),
-                "above dimension text" => Some(1),
-                "none" => Some(2),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_alt_format" => match trimmed.to_ascii_lowercase().as_str() {
-                "scientific" => Some(1),
-                "decimal" => Some(2),
-                "engineering" => Some(3),
-                "architectural stacked" => Some(4),
-                "fractional stacked" => Some(5),
-                "architectural" => Some(6),
-                "fractional" => Some(7),
-                "desktop" => Some(8),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_tolerance_pos_vert" => match trimmed.to_ascii_lowercase().as_str() {
-                "bottom" => Some(0),
-                "middle" => Some(1),
-                "top" => Some(2),
-                _ => trimmed.parse().ok(),
-            },
-            "dim_tolerance_alignment" => match trimmed.to_ascii_lowercase().as_str() {
-                "decimal separator" | "align decimal separators" => Some(0),
-                "operational symbols" | "align operational symbols" => Some(1),
-                _ => trimmed.parse().ok(),
-            },
-            _ => trimmed.parse().ok(),
-        };
+        let parsed = parse_int_property(field, trimmed);
         let Some(number) = parsed else {
             return false;
         };
@@ -1229,6 +997,277 @@ fn apply_property(doc: &mut Document, handle: Handle, field: &str, value: &str) 
         return true;
     }
     false
+}
+
+/// Show the tolerance as `trimmed` names it: `false` for an unknown name.
+fn apply_tolerance_display(doc: &mut Document, handle: Handle, trimmed: &str) -> bool {
+    let current_gap = inherited_real(doc, handle, DIMGAP).abs();
+    let upper = inherited_real(doc, handle, DIMTP);
+    let lower = inherited_real(doc, handle, DIMTM);
+    let (tolerance, limits, basic) = match trimmed.to_ascii_lowercase().as_str() {
+        "symmetrical" => {
+            set(doc, handle, DIMTM, Some(XDataValue::Real(upper)));
+            (1, 0, false)
+        }
+        "deviation" => {
+            if (upper - lower).abs() <= 1e-12 {
+                let distinct_lower = if upper.abs() > 1e-12 { 0.0 } else { 0.0001 };
+                set(doc, handle, DIMTM, Some(XDataValue::Real(distinct_lower)));
+            }
+            (1, 0, false)
+        }
+        "limits" => (0, 1, false),
+        "basic" => (0, 0, true),
+        "none" => (0, 0, false),
+        _ => return false,
+    };
+    set(doc, handle, DIMTOL, Some(XDataValue::Integer16(tolerance)));
+    set(doc, handle, DIMLIM, Some(XDataValue::Integer16(limits)));
+    let gap = if basic {
+        -current_gap.max(0.0001)
+    } else {
+        current_gap
+    };
+    set(doc, handle, DIMGAP, Some(XDataValue::Real(gap)));
+    true
+}
+
+/// The stored number of a row of choices, a precision, a lineweight or a
+/// number, `None` when it does not read.
+fn parse_int_property(field: &str, trimmed: &str) -> Option<i16> {
+    match field {
+        "dim_line_lineweight" | "dim_ext_line_lineweight" => parse_lineweight_label(trimmed),
+        "dim_precision"
+        | "dim_alt_precision"
+        | "dim_tolerance_precision"
+        | "dim_alt_tolerance_precision" => parse_precision_label(trimmed),
+        // "On" is text aligned with its dimension line: the horizontal
+        // flag (DIMTIH/DIMTOH) off.
+        "dim_text_outside_align" | "dim_text_inside_align" | "dim_line_inside" => {
+            yes(trimmed).map(|value| i16::from(value == 0))
+        }
+        "dim_ext_line_fixed" | "dim_text_inside" | "dim_line_forced" | "dim_alt_enabled" => {
+            yes(trimmed)
+        }
+        "dim_decimal_separator" => trimmed.chars().next().map(|character| character as i16),
+        "dim_units" => match trimmed.to_ascii_lowercase().as_str() {
+            "scientific" => Some(1),
+            "decimal" => Some(2),
+            "engineering" => Some(3),
+            "architectural" => Some(4),
+            "fractional" => Some(5),
+            "desktop" => Some(6),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_angle_units" => match trimmed.to_ascii_lowercase().as_str() {
+            "decimal degrees" => Some(0),
+            "degrees/minutes/seconds" => Some(1),
+            "gradians" => Some(2),
+            "radians" => Some(3),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_fractional_type" => match trimmed.to_ascii_lowercase().as_str() {
+            "horizontal" => Some(0),
+            "diagonal" => Some(1),
+            "not stacked" => Some(2),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_text_view_direction" => match trimmed.to_ascii_lowercase().as_str() {
+            "left-to-right" => Some(0),
+            "right-to-left" => Some(1),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_text_pos_vert" => match trimmed.to_ascii_lowercase().as_str() {
+            "centered" => Some(0),
+            "above" => Some(1),
+            "outside" => Some(2),
+            "jis" => Some(3),
+            "below" => Some(4),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_text_pos_hor" => match trimmed.to_ascii_lowercase().as_str() {
+            "centered" => Some(0),
+            "at extension line 1" => Some(1),
+            "at extension line 2" => Some(2),
+            "over extension line 1" => Some(3),
+            "over extension line 2" => Some(4),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_fit" => match trimmed.to_ascii_lowercase().as_str() {
+            "both text and arrows" => Some(0),
+            "arrows" => Some(1),
+            "text" => Some(2),
+            "best fit" => Some(3),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_text_movement" => match trimmed.to_ascii_lowercase().as_str() {
+            "keep dim line with text" => Some(0),
+            "move text, add leader" => Some(1),
+            "move text, no leader" => Some(2),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_arc_symbol" => match trimmed.to_ascii_lowercase().as_str() {
+            "preceding dimension text" => Some(0),
+            "above dimension text" => Some(1),
+            "none" => Some(2),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_alt_format" => match trimmed.to_ascii_lowercase().as_str() {
+            "scientific" => Some(1),
+            "decimal" => Some(2),
+            "engineering" => Some(3),
+            "architectural stacked" => Some(4),
+            "fractional stacked" => Some(5),
+            "architectural" => Some(6),
+            "fractional" => Some(7),
+            "desktop" => Some(8),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_tolerance_pos_vert" => match trimmed.to_ascii_lowercase().as_str() {
+            "bottom" => Some(0),
+            "middle" => Some(1),
+            "top" => Some(2),
+            _ => trimmed.parse().ok(),
+        },
+        "dim_tolerance_alignment" => match trimmed.to_ascii_lowercase().as_str() {
+            "decimal separator" | "align decimal separators" => Some(0),
+            "operational symbols" | "align operational symbols" => Some(1),
+            _ => trimmed.parse().ok(),
+        },
+        _ => trimmed.parse().ok(),
+    }
+}
+
+/// Apply a row that hides leading or trailing zeros, or zero feet or inches: `None`
+/// for any other row.
+fn apply_zero_suppression(
+    doc: &mut Document,
+    handle: Handle,
+    field: &str,
+    trimmed: &str,
+) -> Option<bool> {
+    let bit_field = match field {
+        "dim_suppress_leading_zeros" => Some((DIMZIN, 4)),
+        "dim_suppress_trailing_zeros" => Some((DIMZIN, 8)),
+        "dim_alt_suppress_leading_zeros" => Some((DIMALTZ, 4)),
+        "dim_alt_suppress_trailing_zeros" => Some((DIMALTZ, 8)),
+        "dim_tolerance_suppress_leading_zeros" => Some((DIMTZIN, 4)),
+        "dim_tolerance_suppress_trailing_zeros" => Some((DIMTZIN, 8)),
+        "dim_alt_tolerance_suppress_leading_zeros" => Some((DIMALTTZ, 4)),
+        "dim_alt_tolerance_suppress_trailing_zeros" => Some((DIMALTTZ, 8)),
+        "dim_angle_suppress_leading_zeros" => Some((DIMAZIN, 1)),
+        "dim_angle_suppress_trailing_zeros" => Some((DIMAZIN, 2)),
+        _ => None,
+    };
+    if let Some((code, bit)) = bit_field {
+        let Some(enabled) = yes(trimmed) else {
+            return Some(false);
+        };
+        let current = inherited_int(doc, handle, code);
+        let value = if enabled != 0 {
+            current | bit
+        } else {
+            current & !bit
+        };
+        set(doc, handle, code, Some(XDataValue::Integer16(value)));
+        return Some(true);
+    }
+    let zero_base = match field {
+        "dim_suppress_zero_feet" => Some((DIMZIN, true)),
+        "dim_suppress_zero_inches" => Some((DIMZIN, false)),
+        "dim_alt_suppress_zero_feet" => Some((DIMALTZ, true)),
+        "dim_alt_suppress_zero_inches" => Some((DIMALTZ, false)),
+        "dim_tolerance_suppress_zero_feet" => Some((DIMTZIN, true)),
+        "dim_tolerance_suppress_zero_inches" => Some((DIMTZIN, false)),
+        "dim_alt_tolerance_suppress_zero_feet" => Some((DIMALTTZ, true)),
+        "dim_alt_tolerance_suppress_zero_inches" => Some((DIMALTTZ, false)),
+        _ => None,
+    };
+    if let Some((code, feet_field)) = zero_base {
+        let Some(enabled) = yes(trimmed).map(|value| value != 0) else {
+            return Some(false);
+        };
+        let current = inherited_int(doc, handle, code);
+        let mut suppress_feet = matches!(current & 3, 0 | 3);
+        let mut suppress_inches = matches!(current & 3, 0 | 2);
+        if feet_field {
+            suppress_feet = enabled;
+        } else {
+            suppress_inches = enabled;
+        }
+        let base = match (suppress_feet, suppress_inches) {
+            (true, true) => 0,
+            (false, false) => 1,
+            (false, true) => 2,
+            (true, false) => 3,
+        };
+        set(
+            doc,
+            handle,
+            code,
+            Some(XDataValue::Integer16((current & !3) | base)),
+        );
+        return Some(true);
+    }
+    None
+}
+
+/// Apply a row that names an arrowhead, a linetype or a text style: `None` for any
+/// other row, else whether the name was found.
+fn apply_object_property(
+    doc: &mut Document,
+    handle: Handle,
+    field: &str,
+    trimmed: &str,
+) -> Option<bool> {
+    let handle_field = match field {
+        "dim_radial_arrow" => Some(DIMLDRBLK),
+        "dim_arrowhead_1" => Some(DIMBLK1),
+        "dim_arrowhead_2" => Some(DIMBLK2),
+        "dim_linetype" => Some(DIMLTYPE),
+        "dim_ext_linetype_1" => Some(DIMLTEX1),
+        "dim_ext_linetype_2" => Some(DIMLTEX2),
+        "dim_text_style" => Some(DIMTXSTY),
+        _ => None,
+    };
+    if let Some(code) = handle_field {
+        let resolved = match field {
+            "dim_radial_arrow" | "dim_arrowhead_1" | "dim_arrowhead_2" => {
+                crate::entities::arrowheads::resolve(doc, trimmed)
+            }
+            "dim_text_style" => doc
+                .text_styles
+                .iter()
+                .find(|style| style.name == trimmed)
+                .map(|style| style.handle),
+            _ => doc
+                .line_types
+                .iter()
+                .find(|line_type| line_type.name == trimmed)
+                .map(|line_type| line_type.handle),
+        };
+        let Some(resolved) = resolved else {
+            return Some(false);
+        };
+        // With separate arrows off both ends draw DIMBLK, so a one-end pick
+        // turns them on and keeps the other end's arrow. (#1916)
+        if matches!(field, "dim_arrowhead_1" | "dim_arrowhead_2")
+            && inherited_int(doc, handle, DIMSAH) == 0
+        {
+            let both = inherited_handle(doc, handle, DIMBLK);
+            let other = if code == DIMBLK1 { DIMBLK2 } else { DIMBLK1 };
+            set(doc, handle, other, Some(XDataValue::Handle(both)));
+            set(doc, handle, DIMSAH, Some(XDataValue::Integer16(1)));
+        }
+        // A tick size overrides the arrow blocks, so picking an arrow turns
+        // the ticks off. (#3679)
+        if code != DIMLDRBLK && inherited_real(doc, handle, DIMTSZ) > 0.0 {
+            set(doc, handle, DIMTSZ, Some(XDataValue::Real(0.0)));
+        }
+        set(doc, handle, code, Some(XDataValue::Handle(resolved)));
+        return Some(true);
+    }
+    None
 }
 
 fn parse_precision_label(value: &str) -> Option<i16> {

@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 /// with the part of the whole run the current step stands for.
 #[derive(Clone, Copy)]
 pub struct Watch<'a> {
-    stop: &'a AtomicBool,
-    permille: &'a AtomicU16,
+    /// None for a run that nobody watches.
+    flags: Option<(&'a AtomicBool, &'a AtomicU16)>,
     from: f64,
     span: f64,
 }
@@ -19,8 +19,7 @@ impl<'a> Watch<'a> {
     /// A watch over the whole run.
     pub fn new(stop: &'a AtomicBool, permille: &'a AtomicU16) -> Self {
         Self {
-            stop,
-            permille,
+            flags: Some((stop, permille)),
             from: 0.0,
             span: 1000.0,
         }
@@ -29,21 +28,22 @@ impl<'a> Watch<'a> {
     /// A watch that is never stopped and that nobody reads: for the calls
     /// that run without a window.
     pub fn never() -> Watch<'static> {
-        static STOP: AtomicBool = AtomicBool::new(false);
-        static DONE: AtomicU16 = AtomicU16::new(0);
-        Watch::new(&STOP, &DONE)
+        Watch {
+            flags: None,
+            from: 0.0,
+            span: 1000.0,
+        }
     }
 
     /// True once the user has asked the run to stop.
     pub fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
+        self.flags.is_some_and(|(stop, _)| stop.load(Ordering::Relaxed))
     }
 
     /// The part of this step from `from` to `to` (shares of 0 to 1).
     pub fn part(&self, from: f64, to: f64) -> Watch<'a> {
         Watch {
-            stop: self.stop,
-            permille: self.permille,
+            flags: self.flags,
             from: self.from + self.span * from,
             span: self.span * (to - from),
         }
@@ -52,8 +52,9 @@ impl<'a> Watch<'a> {
     /// This step is `share` (0 to 1) done.
     pub fn at(&self, share: f64) {
         let value = (self.from + self.span * share.clamp(0.0, 1.0)).round();
-        self.permille
-            .store(value.clamp(0.0, 1000.0) as u16, Ordering::Relaxed);
+        if let Some((_, permille)) = self.flags {
+            permille.store(value.clamp(0.0, 1000.0) as u16, Ordering::Relaxed);
+        }
     }
 }
 

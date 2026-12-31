@@ -21,6 +21,12 @@ use crate::ui::window::change_elevation::{ChangeElevationMsg, Running, State};
 /// From this many objects the window works them out in the background.
 pub(in crate::app) const BACKGROUND_FROM: usize = 500;
 
+/// What the work found: the changed objects, or why there are none.
+type Worked = Result<Vec<Item>, String>;
+
+/// The work to run off the UI thread.
+type Work = Box<dyn FnOnce() + Send>;
+
 /// A window's Apply being worked out in the background. Nothing is written
 /// until it is all worked out, so dropping it leaves the drawing alone.
 pub(crate) struct Job {
@@ -30,7 +36,7 @@ pub(crate) struct Job {
     epoch: u64,
     request: Request,
     stop: Arc<AtomicBool>,
-    result: Arc<Mutex<Option<Result<Vec<Item>, String>>>>,
+    result: Arc<Mutex<Option<Worked>>>,
     percent: Arc<AtomicU16>,
 }
 
@@ -126,7 +132,7 @@ impl OpenCADStudio {
     /// The window's Apply on tab `i`. A few objects are done here; many
     /// start a job, returning its number and the work to run off the UI
     /// thread.
-    pub(in crate::app) fn elevation_apply(&mut self, i: usize, request: Request) -> Result<Option<(u64, Box<dyn FnOnce() + Send>)>, String> {
+    pub(in crate::app) fn elevation_apply(&mut self, i: usize, request: Request) -> Result<Option<(u64, Work)>, String> {
         if self.dialogs.change_elevation_job.is_some() {
             return Ok(None);
         }

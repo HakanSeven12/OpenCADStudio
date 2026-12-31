@@ -252,6 +252,55 @@ impl Default for CreatePointManualCommand {
     }
 }
 
+impl CreatePointManualCommand {
+    /// The angle typed: on to the distance, or refused; `C` turns the sense.
+    fn angle_given(&mut self, typed: &str) -> Option<CmdResult> {
+        if typed.eq_ignore_ascii_case("C") {
+            self.counter_clockwise = !self.counter_clockwise;
+            self.step = Step::Angle;
+            return Some(CmdResult::NeedPoint);
+        }
+        // Measured: an angle within ±360° is taken, negative too.
+        self.step = Step::Angle;
+        match degrees(typed) {
+            Some(a) if a.abs() <= 360.0 => self.step = Step::Distance(a),
+            Some(a) => {
+                return Some(CmdResult::ReportError(format!(
+                    "{}\n{}",
+                    crate::tf!("'Transparent Commands Angle Property' validation error - value '{:.4} (d)' out of range.", a),
+                    crate::tf!("Please enter a value greater than or equal to {} and less than or equal to {}", "-360.0000 (d)", "360.0000 (d)"),
+                )));
+            }
+            None => return Self::invalid(),
+        }
+        Some(self.unit_line())
+    }
+
+    /// The bearing typed in quadrant `q`: on to the distance, or refused.
+    fn bearing_given(&mut self, q: u8, typed: &str) -> CmdResult {
+        use super::point_intersect::{azimuth_of, bearing_text};
+        // Measured: each refusal writes the unit line again; a bearing
+        // above 90° is shown as that azimuth's bearing against the
+        // first quadrant's range, whatever the quadrant.
+        let refused = |why: String| CmdResult::ReportError(format!("{why}\n{}", t(DIRECTION_UNIT)));
+        self.step = Step::Bearing(q);
+        match spaced_dms(typed) {
+            // The bearing turns from north or south toward east or west.
+            Some(b) if (0.0..=90.0).contains(&b) => self.step = Step::Distance(azimuth_of(q, b)),
+            Some(b) if b < 0.0 => return refused(t("Please specify a positive bearing value.")),
+            Some(b) => {
+                return refused(format!(
+                    "{}\n{}",
+                    crate::tf!("'Transparent Commands Bearing Property' validation error - value '{}' out of range.", bearing_text(b)),
+                    crate::tf!("Please enter a value greater than or equal to {} and less than or equal to {}", "N0° 00' 00\"E", "N90° 00' 00\"E"),
+                ));
+            }
+            None => return refused(t("Invalid input")),
+        }
+        self.unit_line()
+    }
+}
+
 impl CadCommand for CreatePointManualCommand {
     fn point_field(&self) -> Option<crate::command::PointField> {
         match self.step {
@@ -391,25 +440,7 @@ impl CadCommand for CreatePointManualCommand {
                 }
             }
             Step::Bearing(q) => {
-                use super::point_intersect::{azimuth_of, bearing_text};
-                // Measured: each refusal writes the unit line again; a bearing
-                // above 90° is shown as that azimuth's bearing against the
-                // first quadrant's range, whatever the quadrant.
-                let refused = |why: String| Some(CmdResult::ReportError(format!("{why}\n{}", t(DIRECTION_UNIT))));
-                self.step = Step::Bearing(q);
-                match spaced_dms(typed) {
-                    // The bearing turns from north or south toward east or west.
-                    Some(b) if (0.0..=90.0).contains(&b) => self.step = Step::Distance(azimuth_of(q, b)),
-                    Some(b) if b < 0.0 => return refused(t("Please specify a positive bearing value.")),
-                    Some(b) => {
-                        return refused(format!(
-                            "{}\n{}",
-                            crate::tf!("'Transparent Commands Bearing Property' validation error - value '{}' out of range.", bearing_text(b)),
-                            crate::tf!("Please enter a value greater than or equal to {} and less than or equal to {}", "N0° 00' 00\"E", "N90° 00' 00\"E"),
-                        ));
-                    }
-                    None => return refused(t("Invalid input")),
-                }
+                return Some(self.bearing_given(q, typed));
             }
             Step::Azimuth => {
                 if typed.is_empty() {
@@ -437,24 +468,7 @@ impl CadCommand for CreatePointManualCommand {
                 if typed.is_empty() {
                     return Some(self.resume());
                 }
-                if typed.eq_ignore_ascii_case("C") {
-                    self.counter_clockwise = !self.counter_clockwise;
-                    self.step = Step::Angle;
-                    return Some(CmdResult::NeedPoint);
-                }
-                // Measured: an angle within ±360° is taken, negative too.
-                self.step = Step::Angle;
-                match degrees(typed) {
-                    Some(a) if a.abs() <= 360.0 => self.step = Step::Distance(a),
-                    Some(a) => {
-                        return Some(CmdResult::ReportError(format!(
-                            "{}\n{}",
-                            crate::tf!("'Transparent Commands Angle Property' validation error - value '{:.4} (d)' out of range.", a),
-                            crate::tf!("Please enter a value greater than or equal to {} and less than or equal to {}", "-360.0000 (d)", "360.0000 (d)"),
-                        )));
-                    }
-                    None => return Self::invalid(),
-                }
+                return self.angle_given(typed);
             }
             Step::Distance(direction) => {
                 if typed.is_empty() {

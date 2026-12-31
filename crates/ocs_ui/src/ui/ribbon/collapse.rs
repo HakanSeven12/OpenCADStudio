@@ -332,6 +332,23 @@ fn drag_to(order: &mut [usize], panel: usize, x: f32, bounds: &[Rectangle]) -> b
     slot != start
 }
 
+/// How far each gap closes so a row wider than `max_w` shows more of itself.
+fn squeeze_of(widths: &[Widths], levels: &[Level], max_w: f32) -> f32 {
+    let width_of = |lv: Level, i: usize| match lv {
+        Level::Full => widths[i].full,
+        Level::Compact => widths[i].compact,
+        Level::Collapsed => widths[i].button,
+        Level::Tight => widths[i].tight,
+    };
+    let n = levels.len();
+    let total: f32 = (0..n).map(|i| width_of(levels[i], i)).sum();
+    if n > 1 && total > max_w {
+        ((total - max_w) / (n - 1) as f32).min(MAX_PANEL_SQUEEZE)
+    } else {
+        0.0
+    }
+}
+
 /// How far a row `used` wide moves right to sit in the middle of `max_w`:
 /// nothing unless `centered` and the row leaves room to spare.
 fn centered_shift(centered: bool, used: f32, max_w: f32) -> f32 {
@@ -440,31 +457,255 @@ impl<'a> CollapsePanels<'a> {
 
     /// The shown element of panel `i` at `level` — an index into its `elements`
     /// array, which the tree slots mirror (`slot(i, level)`).
-    fn shown(&self, i: usize, level: Level) -> &Element<'a, Message> {
-        self.panels[i].elements[level as usize]
-            .as_ref()
-            .expect("selected ribbon density is built during layout")
+    /// `None` before the layout that builds the shown density.
+    fn shown(&self, i: usize, level: Level) -> Option<&Element<'a, Message>> {
+        self.panels[i].elements[level as usize].as_ref()
     }
 
-    fn shown_mut(&mut self, i: usize, level: Level) -> &mut Element<'a, Message> {
-        self.panels[i].elements[level as usize]
-            .as_mut()
-            .expect("selected ribbon density is built during layout")
+    fn shown_mut(&mut self, i: usize, level: Level) -> Option<&mut Element<'a, Message>> {
+        self.panels[i].elements[level as usize].as_mut()
     }
 
-    fn ensure_element(&mut self, tree: &mut widget::Tree, i: usize, level: Level) {
-        let index = level as usize;
-        if self.panels[i].elements[index].is_none() {
-            let mut element = (self.panels[i].build)(level);
+    /// The element of panel `i` at `level`, built now if it was not yet.
+    fn ensure_element(
+        &mut self,
+        tree: &mut widget::Tree,
+        i: usize,
+        level: Level,
+    ) -> &mut Element<'a, Message> {
+        let Panel {
+            build, elements, ..
+        } = &mut self.panels[i];
+        elements[level as usize].get_or_insert_with(|| {
+            let mut element = build(level);
             tree.children[slot(i, level)].diff(element.as_widget_mut());
-            self.panels[i].elements[index] = Some(element);
+            element
+        })
+    }
+
+    /// The natural width and height of every panel at all four densities:
+    /// from the cache while nothing changed, else measured.
+    fn natural_sizes(
+        &mut self,
+        tree: &mut widget::Tree,
+        renderer: &Renderer,
+        natural: &layout::Limits,
+    ) -> (Vec<Widths>, Vec<[f32; 4]>) {
+        let n = self.panels.len();
+        let cache = &tree.state.downcast_ref::<State>().measure;
+        if cache.matches(self.measure_key, n) {
+            return (cache.widths.clone(), cache.heights.clone());
         }
+        let mut widths = Vec::with_capacity(n);
+        let mut heights = Vec::with_capacity(n);
+        for i in 0..n {
+            let [f, c, b, t] = [Level::Full, Level::Compact, Level::Collapsed, Level::Tight]
+                .map(|level| {
+                    self.ensure_element(tree, i, level)
+                        .as_widget_mut()
+                        .layout(&mut tree.children[slot(i, level)], renderer, natural)
+                        .size()
+                });
+            widths.push(Widths {
+                full: f.width,
+                compact: c.width,
+                button: b.width,
+                tight: t.width,
+            });
+            heights.push([f.height, c.height, b.height, t.height]);
+        }
+        let cache = &mut tree.state.downcast_mut::<State>().measure;
+        cache.key = Some(self.measure_key);
+        cache.widths.clone_from(&widths);
+        cache.heights.clone_from(&heights);
+        (widths, heights)
     }
 
     fn levels_snapshot(&self, n: usize) -> Vec<Level> {
         let mut v = self.levels.borrow().clone();
         v.resize(n, Level::Full);
         v
+    }
+
+    /// Drag a panel by its title strip: to another place in the row or off
+    /// it. True while the panels take no input of their own.
+    fn drag_panel(
+        &self,
+        state: &mut State,
+        event: &Event,
+        layout: Layout<'_>,
+        levels: &[Level],
+        cursor: &mut mouse::Cursor,
+        shell: &mut Shell<'_, Message>,
+    ) -> bool {
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if self.drag_strip > 0.0 && !shell.is_event_captured() =>
+            {
+                // A press on a full or compact panel's title strip may become
+                // a drag; until the pointer moves it stays an ordinary click.
+                state.drag = cursor.position().and_then(|at| {
+                    layout.children().enumerate().find_map(|(i, child)| {
+                        let b = child.bounds();
+                        let strip = b.y + b.height - self.drag_strip;
+                        (matches!(levels.get(i), Some(Level::Full | Level::Compact))
+                            && b.contains(at)
+                            && at.y >= strip)
+                            .then(|| Drag {
+                                panel: i,
+                                press: at,
+                                grab: at - b.position(),
+                                moving: false,
+                                cancelled: false,
+                                order: (0..self.panels.len()).collect(),
+                                cursor: at,
+                                floatable: self.on_float.is_some() && self.panels[i].floatable,
+                                outside: false,
+                            })
+                    })
+                });
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                if let Some(drag) = state.drag.as_mut() {
+                    if !drag.moving && position.distance(drag.press) >= DRAG_THRESHOLD {
+                        drag.moving = true;
+                        shell.invalidate_layout();
+                    }
+                    if drag.moving {
+                        drag.cursor = *position;
+                        if !drag.cancelled {
+                            let outside = drag.floatable && off_row(layout.bounds(), *position);
+                            if outside != drag.outside {
+                                drag.outside = outside;
+                                shell.invalidate_layout();
+                            }
+                            let bounds: Vec<Rectangle> =
+                                layout.children().map(|child| child.bounds()).collect();
+                            if !outside && drag_to(&mut drag.order, drag.panel, position.x, &bounds)
+                            {
+                                shell.invalidate_layout();
+                            }
+                        }
+                        shell.request_redraw();
+                        shell.capture_event();
+                        return true;
+                    }
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                if let Some(drag) = state.drag.take() {
+                    if drag.moving {
+                        // The pressed button lets go without a click.
+                        *cursor = mouse::Cursor::Unavailable;
+                        if !drag.cancelled && drag.outside {
+                            if let Some(on_float) = &self.on_float {
+                                shell.publish(on_float(
+                                    self.panels[drag.panel].id.clone(),
+                                    drag.cursor - drag.grab,
+                                ));
+                            }
+                        } else if !drag.cancelled && drag.reordered() {
+                            if let Some(on_reorder) = &self.on_reorder {
+                                shell.publish(on_reorder(
+                                    drag.order
+                                        .iter()
+                                        .map(|&i| self.panels[i].id.clone())
+                                        .collect(),
+                                ));
+                            }
+                        }
+                        shell.invalidate_layout();
+                        shell.capture_event();
+                    }
+                }
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                ..
+            }) => {
+                // Escape puts the panel back; the release still ends the drag.
+                if let Some(drag) = state.drag.as_mut().filter(|drag| drag.moving) {
+                    drag.cancelled = true;
+                    drag.outside = false;
+                    drag.order = (0..self.panels.len()).collect();
+                    shell.invalidate_layout();
+                    shell.request_redraw();
+                }
+            }
+            Event::Mouse(_) if state.drag.as_ref().is_some_and(|drag| drag.moving) => {
+                // The panels take no pointer input while one is dragged.
+                return true;
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
+/// What `event` does to a pan along a row at `bounds`.
+fn pan_phase(event: &Event, cursor: mouse::Cursor, bounds: Rectangle) -> Option<PanPhase> {
+    match event {
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+            cursor.position_over(bounds).map(PanPhase::Press)
+        }
+        Event::Mouse(mouse::Event::CursorMoved { position }) => Some(PanPhase::Move(*position)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+            Some(PanPhase::Release)
+        }
+        #[cfg(target_arch = "wasm32")]
+        Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => bounds
+            .contains(*position)
+            .then_some(PanPhase::Press(*position)),
+        #[cfg(target_arch = "wasm32")]
+        Event::Touch(iced::touch::Event::FingerMoved { position, .. }) => {
+            Some(PanPhase::Move(*position))
+        }
+        #[cfg(target_arch = "wasm32")]
+        Event::Touch(
+            iced::touch::Event::FingerLifted { .. } | iced::touch::Event::FingerLost { .. },
+        ) => Some(PanPhase::Release),
+        _ => None,
+    }
+}
+
+impl State {
+    /// Pan a row that overflows: the pointer leaves its panels while it moves.
+    fn pan_row(
+        &mut self,
+        phase: Option<PanPhase>,
+        cursor: &mut mouse::Cursor,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        match phase {
+            Some(PanPhase::Press(at)) if self.overflow > 0.0 => {
+                self.pan = Some(Pan {
+                    from: at.x,
+                    scroll: self.scroll,
+                    moving: false,
+                });
+            }
+            // A press on a panel's title strip drags the panel instead.
+            Some(PanPhase::Move(at)) if self.drag.is_none() => {
+                if let Some(pan) = self.pan {
+                    let dx = at.x - pan.from;
+                    let moving = pan.moving || dx.abs() > DRAG_THRESHOLD;
+                    self.pan = Some(Pan { moving, ..pan });
+                    if moving {
+                        self.scroll = (pan.scroll - dx).clamp(0.0, self.overflow);
+                        *cursor = mouse::Cursor::Unavailable;
+                        shell.invalidate_layout();
+                        shell.request_redraw();
+                        shell.capture_event();
+                    }
+                }
+            }
+            // The buttons see the release away from them: no click.
+            Some(PanPhase::Release) if self.pan.take().is_some_and(|pan| pan.moving) => {
+                *cursor = mouse::Cursor::Unavailable;
+                shell.capture_event();
+            }
+            _ => {}
+        }
     }
 }
 
@@ -507,70 +748,12 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         // Auto needs each panel's natural width at all four densities to pick the
         // degradation; heights drive the row height. A forced mode pins every
         // panel to one level, so it measures nothing at all.
-        let mut widths = Vec::with_capacity(n);
-        let mut heights = Vec::with_capacity(n);
         let auto = self.mode == CollapseMode::Auto;
-        if auto {
-            let cache = &tree.state.downcast_ref::<State>().measure;
-            if cache.matches(self.measure_key, n) {
-                widths.clone_from(&cache.widths);
-                heights.clone_from(&cache.heights);
-            } else {
-                for i in 0..n {
-                    self.ensure_element(tree, i, Level::Full);
-                    let f = self.panels[i].elements[Level::Full as usize]
-                        .as_mut()
-                        .unwrap()
-                        .as_widget_mut()
-                        .layout(&mut tree.children[slot(i, Level::Full)], renderer, &natural)
-                        .size();
-                    self.ensure_element(tree, i, Level::Compact);
-                    let c = self.panels[i].elements[Level::Compact as usize]
-                        .as_mut()
-                        .unwrap()
-                        .as_widget_mut()
-                        .layout(
-                            &mut tree.children[slot(i, Level::Compact)],
-                            renderer,
-                            &natural,
-                        )
-                        .size();
-                    self.ensure_element(tree, i, Level::Collapsed);
-                    let b = self.panels[i].elements[Level::Collapsed as usize]
-                        .as_mut()
-                        .unwrap()
-                        .as_widget_mut()
-                        .layout(
-                            &mut tree.children[slot(i, Level::Collapsed)],
-                            renderer,
-                            &natural,
-                        )
-                        .size();
-                    self.ensure_element(tree, i, Level::Tight);
-                    let t = self.panels[i].elements[Level::Tight as usize]
-                        .as_mut()
-                        .unwrap()
-                        .as_widget_mut()
-                        .layout(
-                            &mut tree.children[slot(i, Level::Tight)],
-                            renderer,
-                            &natural,
-                        )
-                        .size();
-                    widths.push(Widths {
-                        full: f.width,
-                        compact: c.width,
-                        button: b.width,
-                        tight: t.width,
-                    });
-                    heights.push([f.height, c.height, b.height, t.height]);
-                }
-                let cache = &mut tree.state.downcast_mut::<State>().measure;
-                cache.key = Some(self.measure_key);
-                cache.widths.clone_from(&widths);
-                cache.heights.clone_from(&heights);
-            }
-        }
+        let (widths, heights) = if auto {
+            self.natural_sizes(tree, renderer, &natural)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let levels = if let Some(level) = self.mode.forced_level() {
             vec![level; n]
         } else {
@@ -598,18 +781,7 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         // Auto this only fires when everything is already tight, so it never
         // overlaps a full/compact panel; a forced density is left to overflow.
         let squeeze = if auto {
-            let width_of = |lv: Level, i: usize| match lv {
-                Level::Full => widths[i].full,
-                Level::Compact => widths[i].compact,
-                Level::Collapsed => widths[i].button,
-                Level::Tight => widths[i].tight,
-            };
-            let total: f32 = (0..n).map(|i| width_of(levels[i], i)).sum();
-            if n > 1 && total > max_w {
-                ((total - max_w) / (n - 1) as f32).min(MAX_PANEL_SQUEEZE)
-            } else {
-                0.0
-            }
+            squeeze_of(&widths, &levels, max_w)
         } else {
             0.0
         };
@@ -639,7 +811,7 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
             .map(|i| {
                 let level = levels[i];
                 let tree_idx = slot(i, level);
-                let node = self.shown_mut(i, level).as_widget_mut().layout(
+                let node = self.ensure_element(tree, i, level).as_widget_mut().layout(
                     &mut tree.children[tree_idx],
                     renderer,
                     &natural,
@@ -757,164 +929,17 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         }
         // A row that overflows also follows a drag along it, as a finger
         // moves it; a press that hardly moves stays a click on its button.
-        let phase = match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                cursor.position_over(bounds).map(PanPhase::Press)
-            }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => Some(PanPhase::Move(*position)),
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                Some(PanPhase::Release)
-            }
-            #[cfg(target_arch = "wasm32")]
-            Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => bounds
-                .contains(*position)
-                .then_some(PanPhase::Press(*position)),
-            #[cfg(target_arch = "wasm32")]
-            Event::Touch(iced::touch::Event::FingerMoved { position, .. }) => {
-                Some(PanPhase::Move(*position))
-            }
-            #[cfg(target_arch = "wasm32")]
-            Event::Touch(
-                iced::touch::Event::FingerLifted { .. } | iced::touch::Event::FingerLost { .. },
-            ) => Some(PanPhase::Release),
-            _ => None,
-        };
-        match phase {
-            Some(PanPhase::Press(at)) if state.overflow > 0.0 => {
-                state.pan = Some(Pan {
-                    from: at.x,
-                    scroll: state.scroll,
-                    moving: false,
-                });
-            }
-            // A press on a panel's title strip drags the panel instead.
-            Some(PanPhase::Move(at)) if state.drag.is_none() => {
-                if let Some(pan) = state.pan {
-                    let dx = at.x - pan.from;
-                    let moving = pan.moving || dx.abs() > DRAG_THRESHOLD;
-                    state.pan = Some(Pan { moving, ..pan });
-                    if moving {
-                        state.scroll = (pan.scroll - dx).clamp(0.0, state.overflow);
-                        cursor = mouse::Cursor::Unavailable;
-                        shell.invalidate_layout();
-                        shell.request_redraw();
-                        shell.capture_event();
-                    }
-                }
-            }
-            Some(PanPhase::Release) => {
-                // The buttons see the release away from them: no click.
-                if state.pan.take().is_some_and(|pan| pan.moving) {
-                    cursor = mouse::Cursor::Unavailable;
-                    shell.capture_event();
-                }
-            }
-            _ => {}
-        }
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                if self.drag_strip > 0.0 && !shell.is_event_captured() =>
-            {
-                // A press on a full or compact panel's title strip may become
-                // a drag; until the pointer moves it stays an ordinary click.
-                state.drag = cursor.position().and_then(|at| {
-                    layout.children().enumerate().find_map(|(i, child)| {
-                        let b = child.bounds();
-                        let strip = b.y + b.height - self.drag_strip;
-                        (matches!(levels.get(i), Some(Level::Full | Level::Compact))
-                            && b.contains(at)
-                            && at.y >= strip)
-                            .then(|| Drag {
-                                panel: i,
-                                press: at,
-                                grab: at - b.position(),
-                                moving: false,
-                                cancelled: false,
-                                order: (0..self.panels.len()).collect(),
-                                cursor: at,
-                                floatable: self.on_float.is_some() && self.panels[i].floatable,
-                                outside: false,
-                            })
-                    })
-                });
-            }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                if let Some(drag) = state.drag.as_mut() {
-                    if !drag.moving && position.distance(drag.press) >= DRAG_THRESHOLD {
-                        drag.moving = true;
-                        shell.invalidate_layout();
-                    }
-                    if drag.moving {
-                        drag.cursor = *position;
-                        if !drag.cancelled {
-                            let outside = drag.floatable && off_row(layout.bounds(), *position);
-                            if outside != drag.outside {
-                                drag.outside = outside;
-                                shell.invalidate_layout();
-                            }
-                            let bounds: Vec<Rectangle> =
-                                layout.children().map(|child| child.bounds()).collect();
-                            if !outside && drag_to(&mut drag.order, drag.panel, position.x, &bounds)
-                            {
-                                shell.invalidate_layout();
-                            }
-                        }
-                        shell.request_redraw();
-                        shell.capture_event();
-                        return;
-                    }
-                }
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if let Some(drag) = state.drag.take() {
-                    if drag.moving {
-                        // The pressed button lets go without a click.
-                        cursor = mouse::Cursor::Unavailable;
-                        if !drag.cancelled && drag.outside {
-                            if let Some(on_float) = &self.on_float {
-                                shell.publish(on_float(
-                                    self.panels[drag.panel].id.clone(),
-                                    drag.cursor - drag.grab,
-                                ));
-                            }
-                        } else if !drag.cancelled && drag.reordered() {
-                            if let Some(on_reorder) = &self.on_reorder {
-                                shell.publish(on_reorder(
-                                    drag.order
-                                        .iter()
-                                        .map(|&i| self.panels[i].id.clone())
-                                        .collect(),
-                                ));
-                            }
-                        }
-                        shell.invalidate_layout();
-                        shell.capture_event();
-                    }
-                }
-            }
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                ..
-            }) => {
-                // Escape puts the panel back; the release still ends the drag.
-                if let Some(drag) = state.drag.as_mut().filter(|drag| drag.moving) {
-                    drag.cancelled = true;
-                    drag.outside = false;
-                    drag.order = (0..self.panels.len()).collect();
-                    shell.invalidate_layout();
-                    shell.request_redraw();
-                }
-            }
-            Event::Mouse(_) if state.drag.as_ref().is_some_and(|drag| drag.moving) => {
-                // The panels take no pointer input while one is dragged.
-                return;
-            }
-            _ => {}
+        state.pan_row(pan_phase(event, cursor, bounds), &mut cursor, shell);
+        if self.drag_panel(state, event, layout, &levels, &mut cursor, shell) {
+            return;
         }
         for (i, child_layout) in layout.children().enumerate() {
             let level = levels[i];
             let tree_idx = slot(i, level);
-            self.shown_mut(i, level).as_widget_mut().update(
+            let Some(shown) = self.shown_mut(i, level) else {
+                continue;
+            };
+            shown.as_widget_mut().update(
                 &mut tree.children[tree_idx],
                 event,
                 child_layout,
@@ -948,7 +973,10 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         for (i, child_layout) in layout.children().enumerate() {
             let level = levels[i];
             let tree_idx = slot(i, level);
-            let it = self.shown(i, level).as_widget().mouse_interaction(
+            let Some(shown) = self.shown(i, level) else {
+                continue;
+            };
+            let it = shown.as_widget().mouse_interaction(
                 &tree.children[tree_idx],
                 child_layout,
                 cursor,
@@ -973,7 +1001,10 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         for (i, child_layout) in layout.children().enumerate() {
             let level = levels[i];
             let tree_idx = slot(i, level);
-            self.shown_mut(i, level).as_widget_mut().operate(
+            let Some(shown) = self.shown_mut(i, level) else {
+                continue;
+            };
+            shown.as_widget_mut().operate(
                 &mut tree.children[tree_idx],
                 child_layout,
                 renderer,
@@ -1149,7 +1180,10 @@ impl CollapsePanels<'_> {
             }
             let level = levels[i];
             let tree_idx = slot(i, level);
-            self.shown(i, level).as_widget().draw(
+            let Some(shown) = self.shown(i, level) else {
+                continue;
+            };
+            shown.as_widget().draw(
                 &tree.children[tree_idx],
                 renderer,
                 theme,
@@ -1342,16 +1376,17 @@ impl overlay::Overlay<Message, Theme, Renderer> for GhostOverlay<'_, '_> {
                 quad(b),
                 Background::Color(background.scale_alpha(GHOST_ALPHA)),
             );
-            let child = layout.children().next().unwrap();
-            self.content.as_widget().draw(
-                self.tree,
-                renderer,
-                theme,
-                style,
-                child,
-                mouse::Cursor::Unavailable,
-                &b,
-            );
+            if let Some(child) = layout.children().next() {
+                self.content.as_widget().draw(
+                    self.tree,
+                    renderer,
+                    theme,
+                    style,
+                    child,
+                    mouse::Cursor::Unavailable,
+                    &b,
+                );
+            }
             // A veil of the background fades the panel's own colours too.
             renderer.fill_quad(
                 quad(b),

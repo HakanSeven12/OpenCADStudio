@@ -21,7 +21,7 @@ use super::vec::Vec2;
 /// offset would shrink to nothing or turn inside out, and for a curve whose
 /// direction vanishes along its length.
 pub fn offset_curve(curve: &Curve, distance: f64, tolerance: f64) -> Option<Curve> {
-    if !distance.is_finite() || !(tolerance > 0.0) {
+    if !distance.is_finite() || tolerance.is_nan() || tolerance <= 0.0 {
         return None;
     }
     let shift = |p: [f64; 2], along: [f64; 2]| -> Option<[f64; 2]> {

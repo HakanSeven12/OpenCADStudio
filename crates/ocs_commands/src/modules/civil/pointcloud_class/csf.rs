@@ -352,9 +352,58 @@ pub fn filter_ground_watched(
     })?;
     drop(candidates);
 
+    let (turned, mut landed) = fallen(&ceiling, cols, rows, settings, watch)?;
+
+    let mut height: Vec<f64> = turned.iter().map(|value| -value).collect();
+
+    // The post processing of the paper: a particle that is still in the air
+    // is moved onto the ground when the ground under it and the ground under
+    // a neighbouring particle that has landed are at the same height.
+    if let Some(slope) = settings.slope_fit {
+        post_process_slopes(&mut height, &mut landed, &ceiling, cols, rows, slope);
+    }
+
+    fill_holes(&mut height, &mut landed, cols, rows);
+
+    let cloth = Cloth {
+        cols,
+        rows,
+        base_e,
+        base_n,
+        resolution,
+        height,
+    };
+
+    let threshold = settings.threshold.get();
+    let near_cloth = tree.each(&watch.part(0.6, 0.7), || (), |(), place| {
+        let at = &tree.spots[place].at;
+        used[place] && cloth.height_at(at[0], at[1]).is_some_and(|level| (at[2] - level).abs() <= threshold)
+    })?;
+
+    let found = match settings.plane_fit {
+        Some(plane) => fit_planes(points.len(), tree, &used, near_cloth, threshold, plane, &watch.part(0.7, 1.0))?,
+        None => near_cloth,
+    };
+    let mut ground = vec![false; points.len()];
+    for (spot, found) in tree.spots.iter().zip(found) {
+        ground[spot.i as usize] = found;
+    }
+    watch.at(1.0);
+
+    Some(ClothResult {
+        ground,
+        cloth: Some(cloth),
+        raised,
+    })
+}
+
+/// The cloth after its fall on the turned over cloud: the height of every
+/// node, and whether it has landed. A node falls no further than its place in
+/// `ceiling`. None when the user stopped the run.
+fn fallen(ceiling: &[f64], cols: usize, rows: usize, settings: &ClothSettings, watch: &Watch) -> Option<(Vec<f64>, Vec<bool>)> {
     // The cloth starts above the whole turned over cloud.
     let highest = ceiling.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let start = highest + margin;
+    let start = highest + settings.margin.get();
     let mut turned = vec![start; cols * rows];
     let mut landed = vec![false; cols * rows];
     let mut shift = vec![0.0f64; cols * rows];
@@ -427,48 +476,7 @@ pub fn filter_ground_watched(
             turned[node] += value;
         }
     }
-
-    let mut height: Vec<f64> = turned.iter().map(|value| -value).collect();
-
-    // The post processing of the paper: a particle that is still in the air
-    // is moved onto the ground when the ground under it and the ground under
-    // a neighbouring particle that has landed are at the same height.
-    if let Some(slope) = settings.slope_fit {
-        post_process_slopes(&mut height, &mut landed, &ceiling, cols, rows, slope);
-    }
-
-    fill_holes(&mut height, &mut landed, cols, rows);
-
-    let cloth = Cloth {
-        cols,
-        rows,
-        base_e,
-        base_n,
-        resolution,
-        height,
-    };
-
-    let threshold = settings.threshold.get();
-    let near_cloth = tree.each(&watch.part(0.6, 0.7), || (), |(), place| {
-        let at = &tree.spots[place].at;
-        used[place] && cloth.height_at(at[0], at[1]).is_some_and(|level| (at[2] - level).abs() <= threshold)
-    })?;
-
-    let found = match settings.plane_fit {
-        Some(plane) => fit_planes(points.len(), tree, &used, near_cloth, threshold, plane, &watch.part(0.7, 1.0))?,
-        None => near_cloth,
-    };
-    let mut ground = vec![false; points.len()];
-    for (spot, found) in tree.spots.iter().zip(found) {
-        ground[spot.i as usize] = found;
-    }
-    watch.at(1.0);
-
-    Some(ClothResult {
-        ground,
-        cloth: Some(cloth),
-        raised,
-    })
+    Some((turned, landed))
 }
 
 /// True when the cloth around a node lets it rest on its point.

@@ -58,6 +58,10 @@ pub struct ClipBoundary {
 
 type Point3 = [f64; 3];
 type Runs = (Vec<Vec<Point3>>, Vec<Vec<Point3>>);
+/// Polyline vertices, each with the bulge to the next.
+type BulgedRun = Vec<([f64; 2], f64)>;
+/// Start and end angle of an arc, in radians.
+type ArcSpan = (f64, f64);
 
 fn lerp(a: Point3, b: Point3, t: f64) -> Point3 {
     std::array::from_fn(|axis| a[axis] + (b[axis] - a[axis]) * t)
@@ -177,7 +181,9 @@ impl ClipBoundary {
         }
         if closed && runs.len() > 1 && runs[0].0 == runs[runs.len() - 1].0 {
             let (_, first) = runs.remove(0);
-            runs.last_mut().unwrap().1.extend_from_slice(&first[1..]);
+            if let Some((_, last)) = runs.last_mut() {
+                last.extend_from_slice(&first[1..]);
+            }
         }
         split_runs(runs)
     }
@@ -252,10 +258,10 @@ impl ClipBoundary {
 
     /// A polyline with arc segments split into the runs inside and outside,
     /// each a list of vertices with the bulge to the next.
-    fn split_bulged(&self, vertices: &[([f64; 2], f64)], closed: bool) -> (Vec<Vec<([f64; 2], f64)>>, Vec<Vec<([f64; 2], f64)>>) {
+    fn split_bulged(&self, vertices: &[([f64; 2], f64)], closed: bool) -> (Vec<BulgedRun>, Vec<BulgedRun>) {
         let n = vertices.len();
         let count = if closed { n } else { n.saturating_sub(1) };
-        let mut runs: Vec<(bool, Vec<([f64; 2], f64)>)> = Vec::new();
+        let mut runs: Vec<(bool, BulgedRun)> = Vec::new();
         for i in 0..count {
             let ((a, bulge), b) = (vertices[i], vertices[(i + 1) % n].0);
             for (start, sub, end, side) in self.bulged_pieces(a, b, bulge) {
@@ -272,9 +278,10 @@ impl ClipBoundary {
         }
         if closed && runs.len() > 1 && runs[0].0 == runs[runs.len() - 1].0 {
             let (_, first) = runs.remove(0);
-            let last = &mut runs.last_mut().unwrap().1;
-            last.pop();
-            last.extend(first);
+            if let Some((_, last)) = runs.last_mut() {
+                last.pop();
+                last.extend(first);
+            }
         }
         let mut inside = Vec::new();
         let mut outside = Vec::new();
@@ -308,7 +315,7 @@ impl ClipBoundary {
 
     /// An arc about `center` (start angle `a0`, sweep `sweep` counter-clockwise,
     /// radians) split into the arcs inside and outside, as (start, end) angles.
-    fn split_arc(&self, center: Point3, radius: f64, a0: f64, sweep: f64, closed: bool) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
+    fn split_arc(&self, center: Point3, radius: f64, a0: f64, sweep: f64, closed: bool) -> (Vec<ArcSpan>, Vec<ArcSpan>) {
         let mut offsets = vec![0.0, sweep];
         for angle in self.circle_crossings([center[0], center[1]], radius) {
             let offset = (angle - a0).rem_euclid(std::f64::consts::TAU);
@@ -329,7 +336,9 @@ impl ClipBoundary {
         }
         if closed && runs.len() > 1 && runs[0].0 == runs[runs.len() - 1].0 {
             let (_, first) = runs.remove(0);
-            runs.last_mut().unwrap().1 .1 = first.1 + std::f64::consts::TAU;
+            if let Some((_, last)) = runs.last_mut() {
+                last.1 = first.1 + std::f64::consts::TAU;
+            }
         }
         let mut inside = Vec::new();
         let mut outside = Vec::new();
@@ -701,9 +710,7 @@ impl Scene {
                 let inside = points.iter().filter(|p| boundary.contains([p[0], p[1]])).count();
                 if points.is_empty() {
                     ClipOutcome::Unchanged
-                } else if inside == points.len() {
-                    by_point(boundary, keep, (points[0][0], points[0][1], points[0][2]))
-                } else if inside == 0 {
+                } else if inside == points.len() || inside == 0 {
                     by_point(boundary, keep, (points[0][0], points[0][1], points[0][2]))
                 } else {
                     ClipOutcome::Failed(format!("crosses the boundary; a {kind} is not cut"))

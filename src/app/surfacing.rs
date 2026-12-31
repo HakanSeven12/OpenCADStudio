@@ -293,49 +293,272 @@ impl OpenCADStudio {
         Ok(crate::tf!("Rebuilt; the curve moved at most {}.", crate::entities::common::format_length(worst)).into_owned())
     }
 
+    /// PLANESURF.
+    fn planar_surfaces(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let mut bodies = Vec::new();
+        if req.points.len() == 2 {
+            let z = self.surfacing_ucs_z(i);
+            let (x, _) = crate::scene::view::transform::ocs_axes((z.x, z.y, z.z));
+            let plane = Plane::orthonormal(req.points[0].to_array(), [x.0, x.1, x.2], z.to_array())
+                .ok_or("no plane")?;
+            let corner = plane.project(req.points[1].to_array()).ok_or("no plane")?;
+            use ocs_geom::geom2d::{Curve, Line};
+            let rect = [[0.0, 0.0], [corner[0], 0.0], corner, [0.0, corner[1]]];
+            let loop_: Vec<Curve> = (0..4)
+                .map(|k| Curve::Line(Line { start: rect[k], end: rect[(k + 1) % 4] }))
+                .collect();
+            bodies.push(ocs_solid::model::planar_region(plane, &[loop_]).ok_or("the corners make no area")?);
+        } else {
+            for handle in &req.objects[0] {
+                let Some(planar) = self.tabs[i]
+                    .scene
+                    .session.document
+                    .get_entity(*handle)
+                    .and_then(crate::entities::curve::entity_curve)
+                else {
+                    continue;
+                };
+                if let Some(body) = ocs_solid::model::planar_region(planar.plane, &[vec![planar.curve.clone()]]) {
+                    bodies.push(body);
+                }
+            }
+        }
+        if bodies.is_empty() {
+            return Err(crate::t!("No closed planar objects to make planar surfaces of.").into_owned());
+        }
+        self.push_undo_snapshot(i, name);
+        let count = bodies.len();
+        for body in bodies {
+            self.surfacing_add_surface(body, SurfaceKind::Plane);
+        }
+        Ok(crate::tf!("{count} planar surface(s) created.").into_owned())
+    }
+
+    /// SURFBLEND.
+    fn blend_surfaces(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let picked = |slot: usize| req.picks[slot].first().copied();
+        let ((ha, pa), (hb, pb)) = (picked(0).ok_or("no first edge")?, picked(1).ok_or("no second edge")?);
+        let (a, ea) = self.surfacing_edge(i, ha, pa).ok_or("the first pick is no surface edge")?;
+        let (b, eb) = self.surfacing_edge(i, hb, pb).ok_or("the second pick is no surface edge")?;
+        let continuity = req.value("continuity", 1.0).round().clamp(0.0, 2.0) as u8;
+        let crown = (req.value("bulge", 0.5).clamp(0.0, 1.0) - 0.5) * 2.0;
+        let body = surfacing::blend(&a, ea, &b, eb, [continuity; 2], [crown; 2])?;
+        self.push_undo_snapshot(i, name);
+        self.surfacing_add_surface(body, new_surface_kind());
+        Ok(String::new())
+    }
+
+    /// SURFFILLET.
+    fn fillet_surfaces(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let picked = |slot: usize| req.picks[slot].first().copied();
+        let ((ha, pa), (hb, pb)) = (picked(0).ok_or("no first surface")?, picked(1).ok_or("no second surface")?);
+        let a = self.surfacing_body(i, ha).ok_or("the first pick is no surface")?;
+        let b = self.surfacing_body(i, hb).ok_or("the second pick is no surface")?;
+        let radius = req.value("radius", 1.0);
+        let trim = req.value("trim", 1.0) >= 0.5;
+        let picks = Some((pa.to_array(), pb.to_array()));
+        let (fillet, trimmed) = surfacing::fillet(&a, &b, radius, trim, picks)?;
+        self.push_undo_snapshot(i, name);
+        self.surfacing_add_surface(fillet, new_surface_kind());
+        if let Some((ta, tb)) = trimmed {
+            self.surfacing_replace(i, ha, ta, None);
+            self.surfacing_replace(i, hb, tb, None);
+        }
+        Ok(String::new())
+    }
+
+    /// SURFEXTEND.
+    fn extend_surfaces(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let distance = req.value("distance", 1.0);
+        let stretch = req.value("stretch", 0.0) >= 0.5;
+        let mut changed: Vec<(Handle, Brep)> = Vec::new();
+        for (handle, point) in &req.picks[0] {
+            let body = match changed.iter().position(|(h, _)| h == handle) {
+                Some(k) => changed[k].1.clone(),
+                None => self.surfacing_body(i, *handle).ok_or("a pick is no surface")?,
+            };
+            let edge = crate::scene::model::solid_model::nearest_edge(&body, point.to_array())
+                .ok_or("a pick is no surface edge")?;
+            let extended = surfacing::extend(&body, edge, distance, stretch)?;
+            match changed.iter_mut().find(|(h, _)| h == handle) {
+                Some(slot) => slot.1 = extended,
+                None => changed.push((*handle, extended)),
+            }
+        }
+        self.push_undo_snapshot(i, name);
+        for (handle, body) in changed {
+            self.surfacing_replace(i, handle, body, None);
+        }
+        Ok(String::new())
+    }
+
+    /// SURFTRIM.
+    fn trim_surface(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let picked = |slot: usize| req.picks[slot].first().copied();
+        let (handle, point) = picked(0).ok_or("no area picked")?;
+        if !req.objects[0].contains(&handle) {
+            return Err(crate::t!("The area picked is not on a surface being trimmed.").into_owned());
+        }
+        let (body, face) = self.surfacing_face(i, handle, point).ok_or("the pick is no surface")?;
+        let curves: Vec<Span> = self.surfacing_curves(i, &req.objects[1])?.into_iter().flatten().collect();
+        let z = self.surfacing_ucs_z(i).to_array();
+        // Projected onto the surface along the UCS z axis, or as they are where they lie on it.
+        let on: Vec<Span> = match surfacing::project(&body, face, &curves, z) {
+            Ok(projected) if !projected.is_empty() => projected,
+            _ => curves,
+        };
+        let trimmed = surfacing::trim(&body, face, &on, point.to_array())?;
+        self.push_undo_snapshot(i, name);
+        self.surfacing_replace(i, handle, trimmed, None);
+        Ok(String::new())
+    }
+
+    /// SURFSCULPT.
+    fn sculpt_solid(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let bodies: Vec<Brep> = req.objects[0]
+            .iter()
+            .map(|h| self.surfacing_body(i, *h).ok_or("an object is no surface"))
+            .collect::<Result<_, _>>()?;
+        let refs: Vec<&Brep> = bodies.iter().collect();
+        let (body, closed) = surfacing::sew(&refs, TOLERANCE)?;
+        if !closed {
+            return Err(crate::t!("The surfaces do not enclose a volume.").into_owned());
+        }
+        self.push_undo_snapshot(i, name);
+        let history = crate::scene::model::solid_history::brep_op(&body);
+        self.add_solid_model(crate::modules::insert::solid3d_cmds::empty_solid3d(), body, history);
+        Ok(String::new())
+    }
+
+    /// CONVTONURBS.
+    fn convert_to_nurbs(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let mut made: Vec<(Handle, Vec<Brep>)> = Vec::new();
+        for handle in &req.objects[0] {
+            let body = self.surfacing_body(i, *handle).ok_or("an object has no B-rep")?;
+            made.push((*handle, surfacing::to_nurbs_sheets(&body)?));
+        }
+        self.push_undo_snapshot(i, name);
+        let mut count = 0;
+        for (handle, sheets) in made {
+            for sheet in sheets {
+                self.surfacing_add_surface(sheet, SurfaceKind::Nurb);
+                count += 1;
+            }
+            self.tabs[i].scene.erase_entities(&[handle]);
+        }
+        Ok(crate::tf!("{count} NURBS surface(s) created.").into_owned())
+    }
+
+    /// CVADD and CVREMOVE.
+    fn change_control_rows(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let picked = |slot: usize| req.picks[slot].first().copied();
+        let (handle, point) = picked(0).ok_or("no surface picked")?;
+        let body = self.surfacing_body(i, handle).ok_or("the pick is no surface")?;
+        let along_v = req.value("direction", 0.0) >= 0.5;
+        let changed = if name == "CVADD" {
+            surfacing::add_control_row(&body, point.to_array(), along_v)?
+        } else {
+            surfacing::remove_control_row(&body, along_v, TOLERANCE)?
+        };
+        self.push_undo_snapshot(i, name);
+        self.surfacing_replace(i, handle, changed.clone(), Some(SurfaceKind::Nurb));
+        if self.tabs[i].scene.control_net_shown(handle) {
+            if let Ok(net) = surfacing::control_net(&changed) {
+                self.tabs[i].scene.show_control_net(handle, &net);
+            }
+        }
+        Ok(String::new())
+    }
+
+    /// CVREBUILD on surfaces.
+    fn rebuild_surfaces(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let counts = [req.value("u_count", 8.0), req.value("v_count", 8.0)].map(|c| c.round().max(2.0) as usize);
+        let degrees = [req.value("u_degree", 3.0), req.value("v_degree", 3.0)].map(|d| d.round().clamp(1.0, 7.0) as usize);
+        let spans = [0, 1].map(|k| counts[k].saturating_sub(degrees[k]).max(1));
+        let mut made = Vec::new();
+        let document = &self.tabs[i].scene.session.document;
+        let surfaces: Vec<Handle> = (req.objects[0].iter().copied())
+            .filter(|h| !matches!(document.get_entity(*h), Some(EntityType::Spline(_))))
+            .collect();
+        for handle in &surfaces {
+            let body = self.surfacing_body(i, *handle).ok_or("an object is no surface")?;
+            // Rebuilt to the net asked for however far that moves it; how far is said.
+            let (rebuilt, moved) = surfacing::rebuild(&body, degrees, spans, 1e3)?;
+            made.push((*handle, rebuilt, moved));
+        }
+        self.push_undo_snapshot(i, name);
+        let mut worst = 0.0_f64;
+        for (handle, body, moved) in made {
+            worst = worst.max(moved);
+            self.surfacing_replace(i, handle, body, Some(SurfaceKind::Nurb));
+        }
+        Ok(crate::tf!("Rebuilt; the surface moved at most {}.", crate::entities::common::format_length(worst)).into_owned())
+    }
+
+    /// PROJECTGEOMETRY.
+    fn project_geometry(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let picked = |slot: usize| req.picks[slot].first().copied();
+        let (handle, point) = picked(0).ok_or("no target picked")?;
+        let (body, face) = self.surfacing_face(i, handle, point).ok_or("the target is no surface or solid face")?;
+        let curves: Vec<Span> = self.surfacing_curves(i, &req.objects[0])?.into_iter().flatten().collect();
+        let direction = match req.value("project", 0.0) as i32 {
+            1 => {
+                let camera = self.tabs[i].scene.view_state.camera.borrow().clone();
+                (camera.rotation * glam::Vec3::NEG_Z).as_dvec3()
+            }
+            2 => match req.points[..] {
+                [from, to, ..] if from.distance(to) > 0.0 => to - from,
+                _ => return Err(crate::t!("The two points must differ.").into_owned()),
+            },
+            _ => self.surfacing_ucs_z(i),
+        }
+        .to_array();
+        let projected = surfacing::project(&body, face, &curves, direction)?;
+        let entities: Vec<EntityType> = projected
+            .iter()
+            .filter_map(|(c, interval)| super::solid_edit_ops::curve_entity(c, *interval, DVec3::ZERO))
+            .collect();
+        if entities.is_empty() {
+            return Err(crate::t!("Nothing projects onto the target.").into_owned());
+        }
+        self.push_undo_snapshot(i, name);
+        // SURFACEAUTOTRIM: a surface loses the area the projected curves enclose.
+        let trimmed = crate::modules::mesh::var("SURFACEAUTOTRIM") != 0.0
+            && matches!(self.tabs[i].scene.session.document.get_entity(handle), Some(EntityType::Surface(_)))
+            && {
+                let middle = projected
+                    .iter()
+                    .filter_map(|(c, span)| ocs_solid::geometry::point_on(c, (span[0] + span[1]) / 2.0))
+                    .fold((DVec3::ZERO, 0usize), |(sum, n), p| (sum + DVec3::from_array(p), n + 1));
+                let inside = (middle.0 / middle.1.max(1) as f64).to_array();
+                surfacing::trim(&body, face, &projected, inside)
+                    .ok()
+                    .is_some_and(|cut| self.surfacing_replace(i, handle, cut, None))
+            };
+        if trimmed {
+            return Ok(crate::t!("The surface was trimmed by the projected curves.").into_owned());
+        }
+        let count = self.commit_new_curves(entities);
+        Ok(crate::tf!("{count} curve(s) projected.").into_owned())
+    }
+
     fn surfacing(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
         let name = req.command;
         let picked = |slot: usize| req.picks[slot].first().copied();
         let refused = |e: String| e;
         match name {
             "PLANESURF" => {
-                let mut bodies = Vec::new();
-                if req.points.len() == 2 {
-                    let z = self.surfacing_ucs_z(i);
-                    let (x, _) = crate::scene::view::transform::ocs_axes((z.x, z.y, z.z));
-                    let plane = Plane::orthonormal(req.points[0].to_array(), [x.0, x.1, x.2], z.to_array())
-                        .ok_or("no plane")?;
-                    let corner = plane.project(req.points[1].to_array()).ok_or("no plane")?;
-                    use ocs_geom::geom2d::{Curve, Line};
-                    let rect = [[0.0, 0.0], [corner[0], 0.0], corner, [0.0, corner[1]]];
-                    let loop_: Vec<Curve> = (0..4)
-                        .map(|k| Curve::Line(Line { start: rect[k], end: rect[(k + 1) % 4] }))
-                        .collect();
-                    bodies.push(ocs_solid::model::planar_region(plane, &[loop_]).ok_or("the corners make no area")?);
-                } else {
-                    for handle in &req.objects[0] {
-                        let Some(planar) = self.tabs[i]
-                            .scene
-                            .session.document
-                            .get_entity(*handle)
-                            .and_then(crate::entities::curve::entity_curve)
-                        else {
-                            continue;
-                        };
-                        if let Some(body) = ocs_solid::model::planar_region(planar.plane, &[vec![planar.curve.clone()]]) {
-                            bodies.push(body);
-                        }
-                    }
-                }
-                if bodies.is_empty() {
-                    return Err(crate::t!("No closed planar objects to make planar surfaces of.").into_owned());
-                }
-                self.push_undo_snapshot(i, name);
-                let count = bodies.len();
-                for body in bodies {
-                    self.surfacing_add_surface(body, SurfaceKind::Plane);
-                }
-                Ok(crate::tf!("{count} planar surface(s) created.").into_owned())
+                self.planar_surfaces(i, req)
             }
             "SURFNETWORK" => {
                 let us: Vec<Span> = self.surfacing_curves(i, &req.objects[0])?.into_iter().flatten().collect();
@@ -353,72 +576,16 @@ impl OpenCADStudio {
                 Ok(String::new())
             }
             "SURFBLEND" => {
-                let ((ha, pa), (hb, pb)) = (picked(0).ok_or("no first edge")?, picked(1).ok_or("no second edge")?);
-                let (a, ea) = self.surfacing_edge(i, ha, pa).ok_or("the first pick is no surface edge")?;
-                let (b, eb) = self.surfacing_edge(i, hb, pb).ok_or("the second pick is no surface edge")?;
-                let continuity = req.value("continuity", 1.0).round().clamp(0.0, 2.0) as u8;
-                let crown = (req.value("bulge", 0.5).clamp(0.0, 1.0) - 0.5) * 2.0;
-                let body = surfacing::blend(&a, ea, &b, eb, [continuity; 2], [crown; 2]).map_err(refused)?;
-                self.push_undo_snapshot(i, name);
-                self.surfacing_add_surface(body, new_surface_kind());
-                Ok(String::new())
+                self.blend_surfaces(i, req)
             }
             "SURFFILLET" => {
-                let ((ha, pa), (hb, pb)) = (picked(0).ok_or("no first surface")?, picked(1).ok_or("no second surface")?);
-                let a = self.surfacing_body(i, ha).ok_or("the first pick is no surface")?;
-                let b = self.surfacing_body(i, hb).ok_or("the second pick is no surface")?;
-                let radius = req.value("radius", 1.0);
-                let trim = req.value("trim", 1.0) >= 0.5;
-                let picks = Some((pa.to_array(), pb.to_array()));
-                let (fillet, trimmed) = surfacing::fillet(&a, &b, radius, trim, picks).map_err(refused)?;
-                self.push_undo_snapshot(i, name);
-                self.surfacing_add_surface(fillet, new_surface_kind());
-                if let Some((ta, tb)) = trimmed {
-                    self.surfacing_replace(i, ha, ta, None);
-                    self.surfacing_replace(i, hb, tb, None);
-                }
-                Ok(String::new())
+                self.fillet_surfaces(i, req)
             }
             "SURFEXTEND" => {
-                let distance = req.value("distance", 1.0);
-                let stretch = req.value("stretch", 0.0) >= 0.5;
-                let mut changed: Vec<(Handle, Brep)> = Vec::new();
-                for (handle, point) in &req.picks[0] {
-                    let body = match changed.iter().position(|(h, _)| h == handle) {
-                        Some(k) => changed[k].1.clone(),
-                        None => self.surfacing_body(i, *handle).ok_or("a pick is no surface")?,
-                    };
-                    let edge = crate::scene::model::solid_model::nearest_edge(&body, point.to_array())
-                        .ok_or("a pick is no surface edge")?;
-                    let extended = surfacing::extend(&body, edge, distance, stretch).map_err(refused)?;
-                    match changed.iter_mut().find(|(h, _)| h == handle) {
-                        Some(slot) => slot.1 = extended,
-                        None => changed.push((*handle, extended)),
-                    }
-                }
-                self.push_undo_snapshot(i, name);
-                for (handle, body) in changed {
-                    self.surfacing_replace(i, handle, body, None);
-                }
-                Ok(String::new())
+                self.extend_surfaces(i, req)
             }
             "SURFTRIM" => {
-                let (handle, point) = picked(0).ok_or("no area picked")?;
-                if !req.objects[0].contains(&handle) {
-                    return Err(crate::t!("The area picked is not on a surface being trimmed.").into_owned());
-                }
-                let (body, face) = self.surfacing_face(i, handle, point).ok_or("the pick is no surface")?;
-                let curves: Vec<Span> = self.surfacing_curves(i, &req.objects[1])?.into_iter().flatten().collect();
-                let z = self.surfacing_ucs_z(i).to_array();
-                // Projected onto the surface along the UCS z axis, or as they are where they lie on it.
-                let on: Vec<Span> = match surfacing::project(&body, face, &curves, z) {
-                    Ok(projected) if !projected.is_empty() => projected,
-                    _ => curves,
-                };
-                let trimmed = surfacing::trim(&body, face, &on, point.to_array()).map_err(refused)?;
-                self.push_undo_snapshot(i, name);
-                self.surfacing_replace(i, handle, trimmed, None);
-                Ok(String::new())
+                self.trim_surface(i, req)
             }
             "SURFUNTRIM" => {
                 let (handle, point) = picked(0).ok_or("no surface picked")?;
@@ -442,19 +609,7 @@ impl OpenCADStudio {
                 Ok(String::new())
             }
             "SURFSCULPT" => {
-                let bodies: Vec<Brep> = req.objects[0]
-                    .iter()
-                    .map(|h| self.surfacing_body(i, *h).ok_or("an object is no surface"))
-                    .collect::<Result<_, _>>()?;
-                let refs: Vec<&Brep> = bodies.iter().collect();
-                let (body, closed) = surfacing::sew(&refs, TOLERANCE).map_err(refused)?;
-                if !closed {
-                    return Err(crate::t!("The surfaces do not enclose a volume.").into_owned());
-                }
-                self.push_undo_snapshot(i, name);
-                let history = crate::scene::model::solid_history::brep_op(&body);
-                self.add_solid_model(crate::modules::insert::solid3d_cmds::empty_solid3d(), body, history);
-                Ok(String::new())
+                self.sculpt_solid(i, req)
             }
             "SURFEXTRACTCURVE" => {
                 let (handle, point) = picked(0).ok_or("no surface picked")?;
@@ -469,21 +624,7 @@ impl OpenCADStudio {
                 Ok(String::new())
             }
             "CONVTONURBS" => {
-                let mut made: Vec<(Handle, Vec<Brep>)> = Vec::new();
-                for handle in &req.objects[0] {
-                    let body = self.surfacing_body(i, *handle).ok_or("an object has no B-rep")?;
-                    made.push((*handle, surfacing::to_nurbs_sheets(&body).map_err(refused)?));
-                }
-                self.push_undo_snapshot(i, name);
-                let mut count = 0;
-                for (handle, sheets) in made {
-                    for sheet in sheets {
-                        self.surfacing_add_surface(sheet, SurfaceKind::Nurb);
-                        count += 1;
-                    }
-                    self.tabs[i].scene.erase_entities(&[handle]);
-                }
-                Ok(crate::tf!("{count} NURBS surface(s) created.").into_owned())
+                self.convert_to_nurbs(i, req)
             }
             "CVSHOW" => {
                 for handle in &req.objects[0] {
@@ -500,22 +641,7 @@ impl OpenCADStudio {
                 Ok(String::new())
             }
             "CVADD" | "CVREMOVE" => {
-                let (handle, point) = picked(0).ok_or("no surface picked")?;
-                let body = self.surfacing_body(i, handle).ok_or("the pick is no surface")?;
-                let along_v = req.value("direction", 0.0) >= 0.5;
-                let changed = if name == "CVADD" {
-                    surfacing::add_control_row(&body, point.to_array(), along_v).map_err(refused)?
-                } else {
-                    surfacing::remove_control_row(&body, along_v, TOLERANCE).map_err(refused)?
-                };
-                self.push_undo_snapshot(i, name);
-                self.surfacing_replace(i, handle, changed.clone(), Some(SurfaceKind::Nurb));
-                if self.tabs[i].scene.control_net_shown(handle) {
-                    if let Ok(net) = surfacing::control_net(&changed) {
-                        self.tabs[i].scene.show_control_net(handle, &net);
-                    }
-                }
-                Ok(String::new())
+                self.change_control_rows(i, req)
             }
             "CVREBUILD" if req.objects[0].iter().all(|h| {
                 matches!(self.tabs[i].scene.session.document.get_entity(*h), Some(EntityType::Spline(_)))
@@ -524,27 +650,7 @@ impl OpenCADStudio {
                 self.rebuild_splines(i, req)
             }
             "CVREBUILD" => {
-                let counts = [req.value("u_count", 8.0), req.value("v_count", 8.0)].map(|c| c.round().max(2.0) as usize);
-                let degrees = [req.value("u_degree", 3.0), req.value("v_degree", 3.0)].map(|d| d.round().clamp(1.0, 7.0) as usize);
-                let spans = [0, 1].map(|k| counts[k].saturating_sub(degrees[k]).max(1));
-                let mut made = Vec::new();
-                let document = &self.tabs[i].scene.session.document;
-                let surfaces: Vec<Handle> = (req.objects[0].iter().copied())
-                    .filter(|h| !matches!(document.get_entity(*h), Some(EntityType::Spline(_))))
-                    .collect();
-                for handle in &surfaces {
-                    let body = self.surfacing_body(i, *handle).ok_or("an object is no surface")?;
-                    // Rebuilt to the net asked for however far that moves it; how far is said.
-                    let (rebuilt, moved) = surfacing::rebuild(&body, degrees, spans, 1e3).map_err(refused)?;
-                    made.push((*handle, rebuilt, moved));
-                }
-                self.push_undo_snapshot(i, name);
-                let mut worst = 0.0_f64;
-                for (handle, body, moved) in made {
-                    worst = worst.max(moved);
-                    self.surfacing_replace(i, handle, body, Some(SurfaceKind::Nurb));
-                }
-                Ok(crate::tf!("Rebuilt; the surface moved at most {}.", crate::entities::common::format_length(worst)).into_owned())
+                self.rebuild_surfaces(i, req)
             }
             "3DEDITBAR" => {
                 let (handle, point) = picked(0).ok_or("no surface picked")?;
@@ -556,48 +662,7 @@ impl OpenCADStudio {
                 Ok(String::new())
             }
             "PROJECTGEOMETRY" => {
-                let (handle, point) = picked(0).ok_or("no target picked")?;
-                let (body, face) = self.surfacing_face(i, handle, point).ok_or("the target is no surface or solid face")?;
-                let curves: Vec<Span> = self.surfacing_curves(i, &req.objects[0])?.into_iter().flatten().collect();
-                let direction = match req.value("project", 0.0) as i32 {
-                    1 => {
-                        let camera = self.tabs[i].scene.view_state.camera.borrow().clone();
-                        (camera.rotation * glam::Vec3::NEG_Z).as_dvec3()
-                    }
-                    2 => match req.points[..] {
-                        [from, to, ..] if from.distance(to) > 0.0 => to - from,
-                        _ => return Err(crate::t!("The two points must differ.").into_owned()),
-                    },
-                    _ => self.surfacing_ucs_z(i),
-                }
-                .to_array();
-                let projected = surfacing::project(&body, face, &curves, direction).map_err(refused)?;
-                let entities: Vec<EntityType> = projected
-                    .iter()
-                    .filter_map(|(c, interval)| super::solid_edit_ops::curve_entity(c, *interval, DVec3::ZERO))
-                    .collect();
-                if entities.is_empty() {
-                    return Err(crate::t!("Nothing projects onto the target.").into_owned());
-                }
-                self.push_undo_snapshot(i, name);
-                // SURFACEAUTOTRIM: a surface loses the area the projected curves enclose.
-                let trimmed = crate::modules::mesh::var("SURFACEAUTOTRIM") != 0.0
-                    && matches!(self.tabs[i].scene.session.document.get_entity(handle), Some(EntityType::Surface(_)))
-                    && {
-                        let middle = projected
-                            .iter()
-                            .filter_map(|(c, span)| ocs_solid::geometry::point_on(c, (span[0] + span[1]) / 2.0))
-                            .fold((DVec3::ZERO, 0usize), |(sum, n), p| (sum + DVec3::from_array(p), n + 1));
-                        let inside = (middle.0 / middle.1.max(1) as f64).to_array();
-                        surfacing::trim(&body, face, &projected, inside)
-                            .ok()
-                            .is_some_and(|cut| self.surfacing_replace(i, handle, cut, None))
-                    };
-                if trimmed {
-                    return Ok(crate::t!("The surface was trimmed by the projected curves.").into_owned());
-                }
-                let count = self.commit_new_curves(entities);
-                Ok(crate::tf!("{count} curve(s) projected.").into_owned())
+                self.project_geometry(i, req)
             }
             "OFFSETEDGE" => {
                 let (handle, at) = picked(0).ok_or("no face picked")?;

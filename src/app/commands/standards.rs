@@ -335,7 +335,7 @@ fn bring(document: &mut Document, kind: Kind, name: &str, standard: &Document) {
 /// handle and its name, and a layer whether it is on, frozen or locked.
 fn adopt(document: &mut Document, kind: Kind, name: &str, standard: &Document) -> bool {
     macro_rules! swap {
-        ($table:ident, |$old:ident, $new:ident| $keep:expr) => {{
+        ($table:ident, |$old:ident, $new:ident| $($keep:expr)?) => {{
             let Some($old) = document.$table.remove(name) else { return false };
             bring(document, kind, name, standard);
             let Some(mut $new) = document.$table.remove(name) else {
@@ -344,7 +344,7 @@ fn adopt(document: &mut Document, kind: Kind, name: &str, standard: &Document) -
             };
             $new.handle = $old.handle;
             $new.name = $old.name.clone();
-            $keep;
+            $($keep;)?
             document.$table.add_or_replace($new);
             true
         }};
@@ -354,9 +354,9 @@ fn adopt(document: &mut Document, kind: Kind, name: &str, standard: &Document) -
             new.flags = old.flags;
             new.xref_block_record_handle = old.xref_block_record_handle;
         }),
-        Kind::Linetype => swap!(line_types, |old, new| ()),
+        Kind::Linetype => swap!(line_types, |old, new|),
         Kind::TextStyle => swap!(text_styles, |old, new| new.last_height = old.last_height),
-        Kind::DimStyle => swap!(dim_styles, |old, new| ()),
+        Kind::DimStyle => swap!(dim_styles, |old, new|),
     }
 }
 
@@ -498,13 +498,15 @@ impl OpenCADStudio {
     /// The file a name in the list stands for: as it is, or beside the drawing.
     fn standards_path(&self, i: usize, name: &str) -> PathBuf {
         let path = PathBuf::from(name);
+        // The list comes from the drawing: a server is asked only when allowed.
+        let there = |path: &Path| crate::servers::allowed(&path.to_string_lossy()) && path.exists();
         let beside = || {
             let folder = self.tabs[i].current_path.as_ref()?.parent()?;
             // A path of another computer: its last part, with either slash.
             let file = name.rsplit(['/', '\\']).next()?;
-            [folder.join(name), folder.join(file)].into_iter().find(|path| path.exists())
+            [folder.join(name), folder.join(file)].into_iter().find(|path| there(path))
         };
-        if path.is_absolute() && path.exists() { path } else { beside().unwrap_or(path) }
+        if path.is_absolute() && there(&path) { path } else { beside().unwrap_or(path) }
     }
 
     fn read_standards(&mut self, i: usize) -> Vec<(String, Arc<Document>)> {
@@ -884,6 +886,7 @@ fn start_dash_standards(app: &mut OpenCADStudio, command_text: &str, i: usize) -
     let mut files = listed(&app.tabs[i].scene.session.document);
     match what.as_str() {
         "ATTACH" => {
+            crate::servers::allow_chosen(Path::new(&file));
             let path = app.standards_path(i, &file);
             if !path.is_file() {
                 app.command_line.push_error(crate::t!("No such file or folder.").as_ref());

@@ -885,7 +885,7 @@ mod tests {
         let env = iced::futures::executor::block_on(receiver.next()).unwrap();
         assert_eq!(env.request["op"], "state");
         let reply = app.control_request(env.request).0;
-        let _ = env.reply.send(reply);
+        env.reply.send(reply);
         let (status, body) = read_response(&mut state_conn);
         assert_eq!(status, 200, "{body}");
 
@@ -897,7 +897,7 @@ mod tests {
 
         // Release the 4 parked slots cleanly.
         for env in held_envelopes {
-            let _ = env.reply.send(json!({
+            env.reply.send(json!({
                 "ok": false,
                 "status": "cancelled",
                 "code": "cancelled",

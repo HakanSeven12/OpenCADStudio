@@ -58,9 +58,12 @@ pub(crate) fn attout_text(doc: &document::Document, handles: &[Handle]) -> Optio
     Some(text)
 }
 
+/// A row of an ATTOUT file: the block reference, and its tags with their values.
+type AttinRow = (Handle, Vec<(String, String)>);
+
 /// Rows of an ATTOUT file as (handle, [(tag, value)]); `Err` without a
 /// HANDLE column. Blank rows, unparsable handles and `<>` cells are skipped.
-pub(crate) fn attin_rows(text: &str) -> Result<Vec<(Handle, Vec<(String, String)>)>, ()> {
+pub(crate) fn attin_rows(text: &str) -> Result<Vec<AttinRow>, ()> {
     let mut lines = text.lines();
     let header: Vec<&str> = lines.next().unwrap_or_default().split('\t').collect();
     let handle_col = header
@@ -99,13 +102,13 @@ pub(super) fn decode(bytes: &[u8]) -> String {
     match bytes {
         [0xFF, 0xFE, rest @ ..] => String::from_utf16_lossy(
             &rest
-                .chunks_exact(2)
+                .as_chunks::<2>().0.iter()
                 .map(|p| u16::from_le_bytes([p[0], p[1]]))
                 .collect::<Vec<_>>(),
         ),
         [0xFE, 0xFF, rest @ ..] => String::from_utf16_lossy(
             &rest
-                .chunks_exact(2)
+                .as_chunks::<2>().0.iter()
                 .map(|p| u16::from_be_bytes([p[0], p[1]]))
                 .collect::<Vec<_>>(),
         ),
@@ -115,25 +118,6 @@ pub(super) fn decode(bytes: &[u8]) -> String {
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_attout(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        match cmd.trim().to_ascii_uppercase().as_str() {
-            "ATTOUT" => Some(self.attout(i)),
-            "ATTIN" => Some(Task::perform(
-                async {
-                    let handle = crate::sys::file_dialog()
-                        .set_title("ATTIN")
-                        .add_filter(crate::t!("Text").as_ref(), &["txt"])
-                        .add_filter(crate::t!("All Files").as_ref(), &["*"])
-                        .pick_file()
-                        .await?;
-                    Some(decode(&handle.read().await))
-                },
-                |v0| Message::FileImport(FileImportMsg::AttInPicked(v0)),
-            )),
-            _ => None,
-        }
-    }
-
     fn attout(&mut self, i: usize) -> Task<Message> {
         let handles = self.tabs[i].scene.selected_handles_in_order();
         if handles.is_empty() {
@@ -256,7 +240,20 @@ impl OpenCADStudio {
     }
 }
 
-inventory::submit!(crate::app::commands::AppCommandFamily {
-    order: 370,
-    dispatch: |app, cmd, i| app.dispatch_attout(cmd, i),
-});
+inventory::submit!(super::AppCommandStart::new(&["ATTOUT"], |app, _, i| {
+    Some(app.attout(i))
+}));
+inventory::submit!(super::AppCommandStart::new(&["ATTIN"], |_, _, _| {
+    Some(Task::perform(
+        async {
+            let handle = crate::sys::file_dialog()
+                .set_title("ATTIN")
+                .add_filter(crate::t!("Text").as_ref(), &["txt"])
+                .add_filter(crate::t!("All Files").as_ref(), &["*"])
+                .pick_file()
+                .await?;
+            Some(decode(&handle.read().await))
+        },
+        |v0| Message::FileImport(FileImportMsg::AttInPicked(v0)),
+    ))
+}));

@@ -485,10 +485,11 @@ fn validate_dimension(
     if base.style_name.trim().is_empty() {
         return Err("Dimension.style_name is empty".into());
     }
+    type Named<'a, T> = Vec<(&'a str, T)>;
     let (points, scalars, distinct): (
-        Vec<(&str, &crate::host::document::types::Vector3)>,
-        Vec<(&str, f64)>,
-        Vec<(&str, &str)>,
+        Named<&crate::host::document::types::Vector3>,
+        Named<f64>,
+        Named<&str>,
     ) = match new {
         D::Aligned(d) => (
             vec![
@@ -2436,11 +2437,11 @@ pub fn validate_canvas_entity_references(
                 continue;
             }
             let matches = match document.objects.get(&handle) {
-                Some(ObjectType::ClassObject(object)) => match (&object.data, wanted) {
-                    (ClassObjectData::SectionViewStyle(_), "SectionViewStyle") => true,
-                    (ClassObjectData::ViewRep(_), "ViewRep") => true,
-                    _ => false,
-                },
+                Some(ObjectType::ClassObject(object)) => matches!(
+                    (&object.data, wanted),
+                    (ClassObjectData::SectionViewStyle(_), "SectionViewStyle")
+                        | (ClassObjectData::ViewRep(_), "ViewRep")
+                ),
                 _ => false,
             };
             if !matches {
@@ -3631,7 +3632,7 @@ mod tests {
     #[test]
     fn unsupported_canvas_kind_has_typed_snapshot_fields() {
         use crate::host::document;
-        let hatch = document::EntityType::Hatch(Box::new(document::entities::Hatch::default()));
+        let hatch = document::EntityType::Hatch(Box::default());
         let snapshot = entity_snapshot(&hatch).unwrap();
         let fields = snapshot
             .get("Hatch")
@@ -3645,8 +3646,7 @@ mod tests {
     #[test]
     fn changed_geometry_is_validated_without_rejecting_untouched_legacy_values() {
         use crate::host::document;
-        let mut before = document::entities::Circle::default();
-        before.radius = f64::NAN;
+        let before = document::entities::Circle { radius: f64::NAN, ..Default::default() };
         let mut layer_only = before.clone();
         layer_only.common.layer = "OTHER".into();
         assert!(
@@ -3672,8 +3672,10 @@ mod tests {
     #[test]
     fn new_phase_seven_shapes_reject_invalid_geometry_and_keep_legacy_fields() {
         use crate::host::document::{self, types::Vector3};
-        let mut ray = document::entities::Ray::default();
-        ray.direction = Vector3::new(2.0, 0.0, 0.0);
+        let mut ray = document::entities::Ray {
+            direction: Vector3::new(2.0, 0.0, 0.0),
+            ..Default::default()
+        };
         assert!(
             validate_new_canvas_entity(&document::EntityType::Ray(ray.clone()))
                 .unwrap_err()
@@ -3779,7 +3781,7 @@ mod tests {
     #[test]
     fn canvas_layer_patch_preserves_unmapped_hatch_fields() {
         use crate::host::document;
-        let hatch = document::EntityType::Hatch(Box::new(document::entities::Hatch::default()));
+        let hatch = document::EntityType::Hatch(Box::default());
         let patched = patch_canvas_layer(&hatch, "HATCHES").unwrap();
         assert_eq!(patched.common().layer, "HATCHES");
         assert_eq!(hatch.common().layer, "0");

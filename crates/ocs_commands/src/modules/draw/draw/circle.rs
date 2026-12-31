@@ -1062,8 +1062,7 @@ fn score_ttr_candidate(
     obj2: &TangentObject,
     radius: f64,
     r_inv: f64,
-    hit1: DVec3,
-    hit2: DVec3,
+    [hit1, hit2]: [DVec3; 2],
     cursor: Option<DVec3>,
 ) -> f64 {
     let t1 = closest_point_on_obj(obj1, c, radius);
@@ -1106,8 +1105,8 @@ pub fn pick_best_ttr_candidate(
     let r_inv = 1.0 / radius.max(1e-6);
 
     candidates.into_iter().min_by(|&c_a, &c_b| {
-        let score_a = score_ttr_candidate(c_a, &obj1, &obj2, radius, r_inv, hit1, hit2, cursor);
-        let score_b = score_ttr_candidate(c_b, &obj1, &obj2, radius, r_inv, hit1, hit2, cursor);
+        let score_a = score_ttr_candidate(c_a, &obj1, &obj2, radius, r_inv, [hit1, hit2], cursor);
+        let score_b = score_ttr_candidate(c_b, &obj1, &obj2, radius, r_inv, [hit1, hit2], cursor);
         score_a.total_cmp(&score_b)
     })
 }

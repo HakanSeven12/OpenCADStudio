@@ -136,10 +136,7 @@ fn placed_edges(scene: &Scene, handle: Handle) -> Vec<[[f64; 3]; 2]> {
             [world.x, world.y, world.z]
         })
         .collect();
-    placed
-        .chunks_exact(2)
-        .map(|pair| [pair[0], pair[1]])
-        .collect()
+    placed.as_chunks::<2>().0.to_vec()
 }
 
 fn distance_to_segment(point: [f64; 3], segment: &[[f64; 3]; 2]) -> f64 {

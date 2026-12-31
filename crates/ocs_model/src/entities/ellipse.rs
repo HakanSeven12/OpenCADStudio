@@ -574,7 +574,8 @@ mod grip_tests {
         let by_property = |field: &'static str, value: &'static str| {
             move |e: &mut Ellipse| apply_geom_prop(e, field, value)
         };
-        let edits: [Box<dyn Fn(&mut Ellipse)>; 3] = [
+        type Edit = Box<dyn Fn(&mut Ellipse)>;
+        let edits: [Edit; 3] = [
             Box::new(by_property("minor_r", "20")),
             Box::new(by_property("ratio", "2")),
             Box::new(|e| apply_axis_grip(e, 2, DVec3::new(0.0, 20.0, 0.0))),

@@ -250,7 +250,7 @@ impl OpenCADStudio {
                 .iter()
                 .filter_map(|(h, o)| arch(o).filter(|a| a.dxf_name == class && want(a)).map(|a| (style_name(a), h.value())))
                 .collect();
-            v.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+            v.sort_by_key(|a| a.0.to_lowercase());
             v
         };
         let point_styles = styles("AECC_POINT_STYLE", &|_| true);
@@ -406,25 +406,7 @@ impl OpenCADStudio {
         }
         match message {
             PointGroupMsg::Locked(on) => state.locked = on,
-            // Ticking a code appends it to the Include raw description rule
-            // (turned on); unticking takes it out unless it is the rule's
-            // only code (measured: "STA*, TR*" → "TR*", then "TR*" stays).
-            PointGroupMsg::RawCode(k, on) => {
-                let Some(code) = state.codes.get_mut(k) else { return Task::none() };
-                code.2 = on;
-                let code = code.0.clone();
-                let rule = state.include.get_mut(pq::Attr::Raw);
-                let mut items: Vec<String> = rule.text.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
-                if on {
-                    items.push(code);
-                    rule.on = true;
-                } else if items.len() > 1 {
-                    if let Some(at) = items.iter().position(|t| *t == code) {
-                        items.remove(at);
-                    }
-                }
-                rule.text = items.join(", ");
-            }
+            PointGroupMsg::RawCode(k, on) => self.tick_point_group_code(k, on),
             PointGroupMsg::Tab(tab) => {
                 // Include and Exclude are read as they are left.
                 let leaving = match state.tab {
@@ -450,27 +432,8 @@ impl OpenCADStudio {
                 state.label_style = state.label_styles.iter().position(|x| x.0 == s).unwrap_or(state.label_style);
                 state.styles_picked = true;
             }
-            PointGroupMsg::Group(k, on) => {
-                if let Some(g) = state.groups.get_mut(k) {
-                    g.picked = on;
-                }
-            }
-            PointGroupMsg::Rule(exclude, k, on) => {
-                let rules = if exclude { &mut state.exclude } else { &mut state.include };
-                let rule = &mut rules.0[k.min(4)];
-                rule.on = on;
-                if !on {
-                    rule.text.clear();
-                }
-            }
-            PointGroupMsg::SetRule(exclude, k, s) => {
-                let rules = if exclude { &mut state.exclude } else { &mut state.include };
-                rules.0[k.min(4)] = pq::Rule { on: true, text: s };
-            }
-            PointGroupMsg::RuleText(exclude, k, s) => {
-                let rules = if exclude { &mut state.exclude } else { &mut state.include };
-                rules.0[k.min(4)].text = s;
-            }
+            message @ (PointGroupMsg::Group(..) | PointGroupMsg::Rule(..) | PointGroupMsg::SetRule(..)
+            | PointGroupMsg::RuleText(..)) => self.edit_point_group_rules(message),
             // Include all points turns the other Include rules off.
             PointGroupMsg::IncludeAll(on) => {
                 state.include_all = on;
@@ -503,6 +466,133 @@ impl OpenCADStudio {
                 state.modify_query = on;
                 state.row = None;
             }
+            message @ (PointGroupMsg::InsertRow | PointGroupMsg::DeleteRow | PointGroupMsg::SelectRow(_)
+            | PointGroupMsg::RowJoint(..) | PointGroupMsg::RowOpen(..) | PointGroupMsg::RowAttr(..)
+            | PointGroupMsg::RowOp(..) | PointGroupMsg::RowValue(..) | PointGroupMsg::RowClose(..)) => self.edit_point_group_query(message),
+            // Reset goes back to the rows the rules make.
+            PointGroupMsg::Reset => {
+                let mut copy = state.clone();
+                copy.modify_query = false;
+                if let Ok(q) = copy.query() {
+                    state.rows = pq::rows_of(&q.include, &q.exclude);
+                }
+            }
+            PointGroupMsg::Override(k, on) => match k {
+                0 => state.override_raw.0 = on,
+                1 => state.override_elevation.0 = on,
+                2 => state.override_style = on,
+                _ => state.override_label = on,
+            },
+            PointGroupMsg::OverrideText(k, s) => {
+                if k == 0 {
+                    state.override_raw.1 = s;
+                } else {
+                    state.override_elevation.1 = s;
+                }
+            }
+            message @ (PointGroupMsg::ListFilter(_) | PointGroupMsg::ListSort(_)
+            | PointGroupMsg::ListSwitch(_) | PointGroupMsg::ListPick(_)) => self.edit_point_group_list(message),
+            PointGroupMsg::RowsScrolled(_) | PointGroupMsg::ListScrolled(_) => {}
+            PointGroupMsg::ListShow(n) => self.show_listed_points(n),
+            PointGroupMsg::DismissError => {}
+            PointGroupMsg::Help => self.command_line.push_info(
+                crate::t!("Defines a point group: the points it takes from other groups, rules and a query, the styles it draws them with and what it overrides in them.").as_ref(),
+            ),
+            PointGroupMsg::Apply => {
+                self.write_point_group();
+            }
+            PointGroupMsg::Ok => {
+                if self.write_point_group() {
+                    self.point_ui.point_tools.point_group = None;
+                    self.close_active_modal();
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Selects and shows the point `n` of the list, else the row picked, else
+    /// every point listed.
+    fn show_listed_points(&mut self, n: Option<u32>) {
+        let Some(state) = self.point_ui.point_tools.point_group.as_mut() else { return };
+        // The row double-clicked, else the row picked, else every
+        // point listed.
+        let numbers: Vec<u32> = match n.or(state.list.picked) {
+            Some(n) => vec![n],
+            None => {
+                let members = state.members();
+                state.list.rows(&state.points, &members).iter().map(|p| p.number).collect()
+            }
+        };
+        let i = self.active_tab;
+        let handles: Vec<Handle> = numbers.iter().filter_map(|n| cogo_point_entity(&self.tabs[i].scene.session.document, *n)).collect();
+        let scene = &mut self.tabs[i].scene;
+        scene.session.deselect_all();
+        for h in &handles {
+            scene.select_entity(*h, false);
+        }
+        // A lone point has no extent to fit; the view stays where it is.
+        if handles.len() > 1 {
+            scene.zoom_to_entities(&handles);
+        }
+        self.refresh_properties();
+        self.refresh_selected_grips();
+    }
+
+    /// Ticking a code appends it to the Include raw description rule
+    /// (turned on); unticking takes it out unless it is the rule's
+    /// only code (measured: "STA*, TR*" → "TR*", then "TR*" stays).
+    fn tick_point_group_code(&mut self, k: usize, on: bool) {
+        let Some(state) = self.point_ui.point_tools.point_group.as_mut() else { return };
+        let Some(code) = state.codes.get_mut(k) else { return };
+        code.2 = on;
+        let code = code.0.clone();
+        let rule = state.include.get_mut(pq::Attr::Raw);
+        let mut items: Vec<String> = rule.text.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+        if on {
+            items.push(code);
+            rule.on = true;
+        } else if items.len() > 1 {
+            if let Some(at) = items.iter().position(|t| *t == code) {
+                items.remove(at);
+            }
+        }
+        rule.text = items.join(", ");
+    }
+
+    /// The groups taken in and the Include and Exclude rules.
+    fn edit_point_group_rules(&mut self, message: PointGroupMsg) {
+        let Some(state) = self.point_ui.point_tools.point_group.as_mut() else { return };
+        match message {
+            PointGroupMsg::Group(k, on) => {
+                if let Some(g) = state.groups.get_mut(k) {
+                    g.picked = on;
+                }
+            }
+            PointGroupMsg::Rule(exclude, k, on) => {
+                let rules = if exclude { &mut state.exclude } else { &mut state.include };
+                let rule = &mut rules.0[k.min(4)];
+                rule.on = on;
+                if !on {
+                    rule.text.clear();
+                }
+            }
+            PointGroupMsg::SetRule(exclude, k, s) => {
+                let rules = if exclude { &mut state.exclude } else { &mut state.include };
+                rules.0[k.min(4)] = pq::Rule { on: true, text: s };
+            }
+            PointGroupMsg::RuleText(exclude, k, s) => {
+                let rules = if exclude { &mut state.exclude } else { &mut state.include };
+                rules.0[k.min(4)].text = s;
+            }
+            _ => {}
+        }
+    }
+
+    /// The rows of the query.
+    fn edit_point_group_query(&mut self, message: PointGroupMsg) {
+        let Some(state) = self.point_ui.point_tools.point_group.as_mut() else { return };
+        match message {
             PointGroupMsg::InsertRow => {
                 let at = state.row.map_or(state.rows.len(), |r| r + 1);
                 state.rows.insert(at, pq::Row::default());
@@ -548,27 +638,14 @@ impl OpenCADStudio {
                     r.close = v;
                 }
             }
-            // Reset goes back to the rows the rules make.
-            PointGroupMsg::Reset => {
-                let mut copy = state.clone();
-                copy.modify_query = false;
-                if let Ok(q) = copy.query() {
-                    state.rows = pq::rows_of(&q.include, &q.exclude);
-                }
-            }
-            PointGroupMsg::Override(k, on) => match k {
-                0 => state.override_raw.0 = on,
-                1 => state.override_elevation.0 = on,
-                2 => state.override_style = on,
-                _ => state.override_label = on,
-            },
-            PointGroupMsg::OverrideText(k, s) => {
-                if k == 0 {
-                    state.override_raw.1 = s;
-                } else {
-                    state.override_elevation.1 = s;
-                }
-            }
+            _ => {}
+        }
+    }
+
+    /// The point list of the window.
+    fn edit_point_group_list(&mut self, message: PointGroupMsg) {
+        let Some(state) = self.point_ui.point_tools.point_group.as_mut() else { return };
+        match message {
             PointGroupMsg::ListFilter(s) => {
                 state.list.filter = s;
                 state.list.list_keys.active = false;
@@ -595,46 +672,8 @@ impl OpenCADStudio {
                 state.list.picked = Some(n);
                 state.list.list_keys.active = true;
             }
-            PointGroupMsg::RowsScrolled(_) | PointGroupMsg::ListScrolled(_) => {}
-            PointGroupMsg::ListShow(n) => {
-                // The row double-clicked, else the row picked, else every
-                // point listed.
-                let numbers: Vec<u32> = match n.or(state.list.picked) {
-                    Some(n) => vec![n],
-                    None => {
-                        let members = state.members();
-                        state.list.rows(&state.points, &members).iter().map(|p| p.number).collect()
-                    }
-                };
-                let i = self.active_tab;
-                let handles: Vec<Handle> = numbers.iter().filter_map(|n| cogo_point_entity(&self.tabs[i].scene.session.document, *n)).collect();
-                let scene = &mut self.tabs[i].scene;
-                scene.session.deselect_all();
-                for h in &handles {
-                    scene.select_entity(*h, false);
-                }
-                // A lone point has no extent to fit; the view stays where it is.
-                if handles.len() > 1 {
-                    scene.zoom_to_entities(&handles);
-                }
-                self.refresh_properties();
-                self.refresh_selected_grips();
-            }
-            PointGroupMsg::DismissError => {}
-            PointGroupMsg::Help => self.command_line.push_info(
-                crate::t!("Defines a point group: the points it takes from other groups, rules and a query, the styles it draws them with and what it overrides in them.").as_ref(),
-            ),
-            PointGroupMsg::Apply => {
-                self.write_point_group();
-            }
-            PointGroupMsg::Ok => {
-                if self.write_point_group() {
-                    self.point_ui.point_tools.point_group = None;
-                    self.close_active_modal();
-                }
-            }
+            _ => {}
         }
-        Task::none()
     }
 
     /// The selection "Selection Set in Drawing >>" stepped aside for: the
@@ -1582,6 +1621,93 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
+            message @ (PointToolMsg::Spatial(_) | PointToolMsg::PickWindow | PointToolMsg::BlockGroup(..)
+            | PointToolMsg::PickGroups | PointToolMsg::PickerMove(_) | PointToolMsg::PickerApply
+            | PointToolMsg::PickerRow(..) | PointToolMsg::PickerOk | PointToolMsg::PickerCancel
+            | PointToolMsg::UseExisting(_) | PointToolMsg::Existing(_) | PointToolMsg::NewName(_)
+            | PointToolMsg::Layer(_)) => self.edit_point_blocks(message),
+            PointToolMsg::BlocksOk => self.point_blocks_ok(),
+            PointToolMsg::BlockSkip | PointToolMsg::BlockOverwrite => {
+                self.active_modal = None;
+                let overwrite = matches!(message, PointToolMsg::BlockOverwrite);
+                if let Some(job) = self.point_ui.point_tools.block_job.as_mut() {
+                    job.answer = Some(overwrite);
+                }
+                if let Some((p, old)) = self.point_ui.point_tools.block_job.as_mut().and_then(|j| j.pending.take()) {
+                    if overwrite {
+                        self.tabs[i].scene.erase_entities(&[old]);
+                        self.insert_point_block(i, &p);
+                    }
+                }
+                self.run_block_job();
+            }
+            message @ (PointToolMsg::Resolution(_) | PointToolMsg::Offset(_) | PointToolMsg::Sequence(_)
+            | PointToolMsg::ApplyAll(_) | PointToolMsg::DuplicateOk) => return self.answer_duplicate_point(message),
+            PointToolMsg::DismissError => {}
+            PointToolMsg::Help(text) => self.command_line.push_info(crate::t!(text).as_ref()),
+        }
+        Task::none()
+    }
+
+    /// What to do with a point whose number is taken.
+    fn answer_duplicate_point(&mut self, message: PointToolMsg) -> Task<Message> {
+        let i = self.active_tab;
+        match message {
+            PointToolMsg::Resolution(label) => {
+                if let Some(w) = self.point_ui.point_tools.duplicate.as_mut() {
+                    w.resolution = Resolution::ALL.into_iter().find(|r| crate::t!(r.label()) == label.as_str()).unwrap_or(w.resolution);
+                }
+            }
+            PointToolMsg::Offset(s) => {
+                if let Some(w) = self.point_ui.point_tools.duplicate.as_mut() {
+                    w.offset = s;
+                }
+            }
+            PointToolMsg::Sequence(s) => {
+                if let Some(w) = self.point_ui.point_tools.duplicate.as_mut() {
+                    w.sequence = s;
+                }
+            }
+            PointToolMsg::ApplyAll(on) => {
+                if let Some(w) = self.point_ui.point_tools.duplicate.as_mut() {
+                    w.apply_all = on;
+                }
+            }
+            PointToolMsg::DuplicateOk => {
+                let Some(w) = self.point_ui.point_tools.duplicate.take() else { return Task::none() };
+                self.active_modal = None;
+                let value = match w.resolution {
+                    // Whole numbers; arithmetic works (`=100+5`).
+                    Resolution::AddOffset => count(&w.offset).unwrap_or(1),
+                    Resolution::SequenceFrom => count(&w.sequence).unwrap_or(100),
+                    _ => 0,
+                };
+                let item = self.point_ui.point_tools.legacy_job.as_mut().and_then(|j| j.queue.pop_front());
+                if let (true, Some(job)) = (w.apply_all, self.point_ui.point_tools.legacy_job.as_mut()) {
+                    job.all = Some((w.resolution, value, value));
+                }
+                if let Some(item) = item {
+                    if !self.settle_legacy(i, &item, w.resolution, value) {
+                        // The offset number is taken too: asked again.
+                        if let Some(job) = self.point_ui.point_tools.legacy_job.as_mut() {
+                            job.queue.push_front(item.clone());
+                            job.all = None;
+                        }
+                        self.ask_duplicate(item.number);
+                        return Task::none();
+                    }
+                }
+                self.run_legacy_job();
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// Points to blocks: the window, its group list and what it writes to.
+    fn edit_point_blocks(&mut self, message: PointToolMsg) {
+        let i = self.active_tab;
+        match message {
             PointToolMsg::Spatial(s) => {
                 if let Some(w) = self.point_ui.point_tools.blocks.as_mut() {
                     w.spatial = s;
@@ -1659,71 +1785,8 @@ impl OpenCADStudio {
                     w.layer = s;
                 }
             }
-            PointToolMsg::BlocksOk => self.point_blocks_ok(),
-            PointToolMsg::BlockSkip | PointToolMsg::BlockOverwrite => {
-                self.active_modal = None;
-                let overwrite = matches!(message, PointToolMsg::BlockOverwrite);
-                if let Some(job) = self.point_ui.point_tools.block_job.as_mut() {
-                    job.answer = Some(overwrite);
-                }
-                if let Some((p, old)) = self.point_ui.point_tools.block_job.as_mut().and_then(|j| j.pending.take()) {
-                    if overwrite {
-                        self.tabs[i].scene.erase_entities(&[old]);
-                        self.insert_point_block(i, &p);
-                    }
-                }
-                self.run_block_job();
-            }
-            PointToolMsg::Resolution(label) => {
-                if let Some(w) = self.point_ui.point_tools.duplicate.as_mut() {
-                    w.resolution = Resolution::ALL.into_iter().find(|r| crate::t!(r.label()) == label.as_str()).unwrap_or(w.resolution);
-                }
-            }
-            PointToolMsg::Offset(s) => {
-                if let Some(w) = self.point_ui.point_tools.duplicate.as_mut() {
-                    w.offset = s;
-                }
-            }
-            PointToolMsg::Sequence(s) => {
-                if let Some(w) = self.point_ui.point_tools.duplicate.as_mut() {
-                    w.sequence = s;
-                }
-            }
-            PointToolMsg::ApplyAll(on) => {
-                if let Some(w) = self.point_ui.point_tools.duplicate.as_mut() {
-                    w.apply_all = on;
-                }
-            }
-            PointToolMsg::DuplicateOk => {
-                let Some(w) = self.point_ui.point_tools.duplicate.take() else { return Task::none() };
-                self.active_modal = None;
-                let value = match w.resolution {
-                    // Whole numbers; arithmetic works (`=100+5`).
-                    Resolution::AddOffset => count(&w.offset).unwrap_or(1),
-                    Resolution::SequenceFrom => count(&w.sequence).unwrap_or(100),
-                    _ => 0,
-                };
-                let item = self.point_ui.point_tools.legacy_job.as_mut().and_then(|j| j.queue.pop_front());
-                if let (true, Some(job)) = (w.apply_all, self.point_ui.point_tools.legacy_job.as_mut()) {
-                    job.all = Some((w.resolution, value, value));
-                }
-                if let Some(item) = item {
-                    if !self.settle_legacy(i, &item, w.resolution, value) {
-                        // The offset number is taken too: asked again.
-                        if let Some(job) = self.point_ui.point_tools.legacy_job.as_mut() {
-                            job.queue.push_front(item.clone());
-                            job.all = None;
-                        }
-                        self.ask_duplicate(item.number);
-                        return Task::none();
-                    }
-                }
-                self.run_legacy_job();
-            }
-            PointToolMsg::DismissError => {}
-            PointToolMsg::Help(text) => self.command_line.push_info(crate::t!(text).as_ref()),
+            _ => {}
         }
-        Task::none()
     }
 }
 

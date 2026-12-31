@@ -346,7 +346,9 @@ fn a_live_row_accent_appears_and_clears_in_both_panel_styles() {
         );
         renderer
             .screenshot(iced::Size::new(320, 200), 1.0, iced::Color::BLACK)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|pixel| pixel[..3] == rgb)
     };
     for (style, theme) in [

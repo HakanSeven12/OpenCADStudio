@@ -3,6 +3,11 @@
 //! from cards, segmented choices and toggle chips; the point cloud Attach
 //! and Color Map dialogs share them.
 
+mod cloud_color_map;
+mod cloud_section;
+mod image_adjust;
+mod view_background;
+
 use std::fmt;
 
 use iced::widget::{
@@ -17,6 +22,11 @@ use crate::modules::insert::pdf_import::{ImportLayers, PdfImportSettings};
 use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button, field_style};
+
+pub use cloud_color_map::*;
+pub use cloud_section::*;
+pub use image_adjust::*;
+pub use view_background::*;
 
 /// One edit in any of the PDF dialogs.
 #[derive(Debug, Clone)]
@@ -359,12 +369,9 @@ impl SharpPreviews {
             }
             return false;
         }
-        match image {
-            Some(_) => {
-                self.pages.insert(page, image);
-            }
-            // Not drawable: kept as asked for, so it is not tried again.
-            None => {}
+        // Not drawable: kept as asked for, so it is not tried again.
+        if image.is_some() {
+            self.pages.insert(page, image);
         }
         true
     }
@@ -951,101 +958,7 @@ pub fn view_attach<'a>(
 
     // Placement: GeoPDF can provide the complete transform. Otherwise the
     // insertion point, scale and rotation each have an "On screen" chip.
-    let geopdf_auto = state.geopdf_available && state.geopdf_auto;
-    let mut automatic = checkbox(geopdf_auto)
-        .label(crate::tr!("insert", "pdfui-place-automatically-geopdf"))
-        .size(14)
-        .text_size(11);
-    if state.geopdf_available {
-        automatic = automatic.on_toggle(|on| msg(PdfDialogMsg::AttachGeoPdfAuto(on)));
-    }
-    let on_screen = t!("On screen").into_owned();
-    let manual_enabled = !geopdf_auto;
-    let insert_enabled = manual_enabled && !state.insert_on_screen;
-    let xyz = row![
-        field(
-            crate::entities::entry::LENGTH,
-            "X".into(),
-            &state.insert[0],
-            insert_enabled,
-            12.0,
-            |v| msg(PdfDialogMsg::AttachInsert(0, v))
-        ),
-        field(
-            crate::entities::entry::LENGTH,
-            "Y".into(),
-            &state.insert[1],
-            insert_enabled,
-            12.0,
-            |v| msg(PdfDialogMsg::AttachInsert(1, v))
-        ),
-        field(
-            crate::entities::entry::LENGTH,
-            "Z".into(),
-            &state.insert[2],
-            insert_enabled,
-            12.0,
-            |v| msg(PdfDialogMsg::AttachInsert(2, v))
-        ),
-    ]
-    .spacing(8);
-    let heading =
-        |label: std::borrow::Cow<'static, str>, on: bool, message: Message, enabled: bool| {
-            let label = text(label).size(11).width(Fill);
-            row![
-                if enabled {
-                    label
-                } else {
-                    label.style(muted_style)
-                },
-                chip_enabled(on_screen.clone(), on, message, enabled)
-            ]
-            .align_y(iced::Center)
-        };
-    let placement = card(
-        t!("Placement").into_owned(),
-        column![
-            automatic,
-            heading(
-                t!("Insertion point"),
-                state.insert_on_screen,
-                msg(PdfDialogMsg::AttachInsertOnScreen(!state.insert_on_screen)),
-                manual_enabled
-            ),
-            xyz,
-            heading(
-                t!("Scale"),
-                state.scale_on_screen,
-                msg(PdfDialogMsg::AttachScaleOnScreen(!state.scale_on_screen)),
-                manual_enabled
-            ),
-            field(
-                crate::entities::entry::EntryKind::Scalar,
-                String::new(),
-                &state.scale,
-                manual_enabled && !state.scale_on_screen,
-                0.0,
-                |v| msg(PdfDialogMsg::AttachScale(v))
-            ),
-            heading(
-                t!("Rotation"),
-                state.rotation_on_screen,
-                msg(PdfDialogMsg::AttachRotationOnScreen(
-                    !state.rotation_on_screen
-                )),
-                manual_enabled
-            ),
-            field(
-                crate::entities::entry::EntryKind::Angle,
-                String::new(),
-                &state.rotation,
-                manual_enabled && !state.rotation_on_screen,
-                0.0,
-                |v| msg(PdfDialogMsg::AttachRotation(v))
-            ),
-        ]
-        .spacing(6),
-    );
+    let placement = pdf_attach_placement(state);
 
     let path = card(
         t!("Path type").into_owned(),
@@ -1112,6 +1025,105 @@ pub fn view_attach<'a>(
     .padding([10, 12])
     .width(sizing.width)
     .into()
+}
+
+/// Insertion point, scale and rotation, or the place a GeoPDF states itself.
+fn pdf_attach_placement(state: &PdfAttachState) -> Element<'_, Message> {
+    let geopdf_auto = state.geopdf_available && state.geopdf_auto;
+    let mut automatic = checkbox(geopdf_auto)
+        .label(crate::tr!("insert", "pdfui-place-automatically-geopdf"))
+        .size(14)
+        .text_size(11);
+    if state.geopdf_available {
+        automatic = automatic.on_toggle(|on| msg(PdfDialogMsg::AttachGeoPdfAuto(on)));
+    }
+    let on_screen = t!("On screen").into_owned();
+    let manual_enabled = !geopdf_auto;
+    let insert_enabled = manual_enabled && !state.insert_on_screen;
+    let xyz = row![
+        field(
+            crate::entities::entry::LENGTH,
+            "X".into(),
+            &state.insert[0],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::AttachInsert(0, v))
+        ),
+        field(
+            crate::entities::entry::LENGTH,
+            "Y".into(),
+            &state.insert[1],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::AttachInsert(1, v))
+        ),
+        field(
+            crate::entities::entry::LENGTH,
+            "Z".into(),
+            &state.insert[2],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::AttachInsert(2, v))
+        ),
+    ]
+    .spacing(8);
+    let heading =
+        |label: std::borrow::Cow<'static, str>, on: bool, message: Message, enabled: bool| {
+            let label = text(label).size(11).width(Fill);
+            row![
+                if enabled {
+                    label
+                } else {
+                    label.style(muted_style)
+                },
+                chip_enabled(on_screen.clone(), on, message, enabled)
+            ]
+            .align_y(iced::Center)
+        };
+    card(
+        t!("Placement").into_owned(),
+        column![
+            automatic,
+            heading(
+                t!("Insertion point"),
+                state.insert_on_screen,
+                msg(PdfDialogMsg::AttachInsertOnScreen(!state.insert_on_screen)),
+                manual_enabled
+            ),
+            xyz,
+            heading(
+                t!("Scale"),
+                state.scale_on_screen,
+                msg(PdfDialogMsg::AttachScaleOnScreen(!state.scale_on_screen)),
+                manual_enabled
+            ),
+            field(
+                crate::entities::entry::EntryKind::Scalar,
+                String::new(),
+                &state.scale,
+                manual_enabled && !state.scale_on_screen,
+                0.0,
+                |v| msg(PdfDialogMsg::AttachScale(v))
+            ),
+            heading(
+                t!("Rotation"),
+                state.rotation_on_screen,
+                msg(PdfDialogMsg::AttachRotationOnScreen(
+                    !state.rotation_on_screen
+                )),
+                manual_enabled
+            ),
+            field(
+                crate::entities::entry::EntryKind::Angle,
+                String::new(),
+                &state.rotation,
+                manual_enabled && !state.rotation_on_screen,
+                0.0,
+                |v| msg(PdfDialogMsg::AttachRotation(v))
+            ),
+        ]
+        .spacing(6),
+    )
 }
 
 // ── Attach Point Cloud ─────────────────────────────────────────────────────
@@ -1259,82 +1271,7 @@ pub fn view_point_cloud_attach<'a>(
         .spacing(4),
     );
 
-    let on_screen = t!("On screen").into_owned();
-    let heading = |label: std::borrow::Cow<'static, str>, on: bool, message: Message| {
-        row![
-            text(label).size(11).width(Fill),
-            chip(on_screen.clone(), on, message)
-        ]
-        .align_y(iced::Center)
-    };
-    let insert_enabled = !state.insert_on_screen;
-    let xyz = row![
-        field(
-            crate::entities::entry::LENGTH,
-            "X".into(),
-            &state.insert[0],
-            insert_enabled,
-            12.0,
-            |v| msg(PdfDialogMsg::CloudInsert(0, v))
-        ),
-        field(
-            crate::entities::entry::LENGTH,
-            "Y".into(),
-            &state.insert[1],
-            insert_enabled,
-            12.0,
-            |v| msg(PdfDialogMsg::CloudInsert(1, v))
-        ),
-        field(
-            crate::entities::entry::LENGTH,
-            "Z".into(),
-            &state.insert[2],
-            insert_enabled,
-            12.0,
-            |v| msg(PdfDialogMsg::CloudInsert(2, v))
-        ),
-    ]
-    .spacing(8);
-    let placement = card(
-        t!("Placement").into_owned(),
-        column![
-            heading(
-                t!("Insertion point"),
-                state.insert_on_screen,
-                msg(PdfDialogMsg::CloudInsertOnScreen(!state.insert_on_screen))
-            ),
-            xyz,
-            heading(
-                t!("Scale"),
-                state.scale_on_screen,
-                msg(PdfDialogMsg::CloudScaleOnScreen(!state.scale_on_screen))
-            ),
-            field(
-                crate::entities::entry::EntryKind::Scalar,
-                String::new(),
-                &state.scale,
-                !state.scale_on_screen,
-                0.0,
-                |v| msg(PdfDialogMsg::CloudScale(v))
-            ),
-            heading(
-                t!("Rotation"),
-                state.rotation_on_screen,
-                msg(PdfDialogMsg::CloudRotationOnScreen(
-                    !state.rotation_on_screen
-                ))
-            ),
-            field(
-                crate::entities::entry::EntryKind::Angle,
-                String::new(),
-                &state.rotation,
-                !state.rotation_on_screen,
-                0.0,
-                |v| msg(PdfDialogMsg::CloudRotation(v))
-            ),
-        ]
-        .spacing(6),
-    );
+    let placement = cloud_placement_card(state);
     let path = card(
         t!("Path type").into_owned(),
         segmented(
@@ -1382,6 +1319,86 @@ pub fn view_point_cloud_attach<'a>(
     .padding([10, 12])
     .width(sizing.width)
     .into()
+}
+
+/// Insertion point, scale and rotation, each typed or picked on screen.
+fn cloud_placement_card(state: &PointCloudAttachState) -> Element<'_, Message> {
+    let on_screen = t!("On screen").into_owned();
+    let heading = |label: std::borrow::Cow<'static, str>, on: bool, message: Message| {
+        row![
+            text(label).size(11).width(Fill),
+            chip(on_screen.clone(), on, message)
+        ]
+        .align_y(iced::Center)
+    };
+    let insert_enabled = !state.insert_on_screen;
+    let xyz = row![
+        field(
+            crate::entities::entry::LENGTH,
+            "X".into(),
+            &state.insert[0],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::CloudInsert(0, v))
+        ),
+        field(
+            crate::entities::entry::LENGTH,
+            "Y".into(),
+            &state.insert[1],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::CloudInsert(1, v))
+        ),
+        field(
+            crate::entities::entry::LENGTH,
+            "Z".into(),
+            &state.insert[2],
+            insert_enabled,
+            12.0,
+            |v| msg(PdfDialogMsg::CloudInsert(2, v))
+        ),
+    ]
+    .spacing(8);
+    card(
+        t!("Placement").into_owned(),
+        column![
+            heading(
+                t!("Insertion point"),
+                state.insert_on_screen,
+                msg(PdfDialogMsg::CloudInsertOnScreen(!state.insert_on_screen))
+            ),
+            xyz,
+            heading(
+                t!("Scale"),
+                state.scale_on_screen,
+                msg(PdfDialogMsg::CloudScaleOnScreen(!state.scale_on_screen))
+            ),
+            field(
+                crate::entities::entry::EntryKind::Scalar,
+                String::new(),
+                &state.scale,
+                !state.scale_on_screen,
+                0.0,
+                |v| msg(PdfDialogMsg::CloudScale(v))
+            ),
+            heading(
+                t!("Rotation"),
+                state.rotation_on_screen,
+                msg(PdfDialogMsg::CloudRotationOnScreen(
+                    !state.rotation_on_screen
+                ))
+            ),
+            field(
+                crate::entities::entry::EntryKind::Angle,
+                String::new(),
+                &state.rotation,
+                !state.rotation_on_screen,
+                0.0,
+                |v| msg(PdfDialogMsg::CloudRotation(v))
+            ),
+        ]
+        .spacing(6),
+    )
 }
 
 // ── Underlay Layers ────────────────────────────────────────────────────────
@@ -2173,7 +2190,38 @@ pub fn view_import_file<'a>(
         .spacing(8),
     );
 
-    let placement = card(
+    let placement = pdf_placement_card(state);
+    let (content, layers, options) = settings_cards(&state.settings);
+    let right = scrollable(column![placement, content, layers, options].spacing(8)).height(Fill);
+    let body = row![
+        container(page).width(Length::FillPortion(1)),
+        container(right).width(Length::FillPortion(1)),
+    ]
+    .spacing(10)
+    .height(Length::Fixed(420.0));
+
+    let more = button(text(t!("Options...")).size(11))
+        .on_press(msg(PdfDialogMsg::Options))
+        .style(button_style(false))
+        .padding([5, 12]);
+    column![
+        file,
+        body,
+        footer(
+            "import",
+            Some(more.into()),
+            t!("Import"),
+            PdfDialogMsg::ImportOk
+        )
+    ]
+    .spacing(10)
+    .padding([10, 12])
+    .width(sizing.width)
+    .into()
+}
+
+fn pdf_placement_card(state: &PdfImportFileState) -> Element<'_, Message> {
+    card(
         t!("Placement").into_owned(),
         column![
             row![
@@ -2211,1783 +2259,8 @@ pub fn view_import_file<'a>(
             .align_y(iced::Center),
         ]
         .spacing(8),
-    );
-    let (content, layers, options) = settings_cards(&state.settings);
-    let right = scrollable(column![placement, content, layers, options].spacing(8)).height(Fill);
-    let body = row![
-        container(page).width(Length::FillPortion(1)),
-        container(right).width(Length::FillPortion(1)),
-    ]
-    .spacing(10)
-    .height(Length::Fixed(420.0));
-
-    let more = button(text(t!("Options...")).size(11))
-        .on_press(msg(PdfDialogMsg::Options))
-        .style(button_style(false))
-        .padding([5, 12]);
-    column![
-        file,
-        body,
-        footer(
-            "import",
-            Some(more.into()),
-            t!("Import"),
-            PdfDialogMsg::ImportOk
-        )
-    ]
-    .spacing(10)
-    .padding([10, 12])
-    .width(sizing.width)
-    .into()
-}
-
-// ── Point Cloud Color Map ──────────────────────────────────────────────────
-
-/// A colour scheme as the dialog edits it: identifier, name and colours
-/// (high end first).
-#[derive(Debug, Clone, PartialEq)]
-pub struct MapRamp {
-    pub id: String,
-    pub name: String,
-    pub colors: Vec<[u8; 3]>,
-}
-
-/// What a scheme does with values outside its range.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OutOfRange(pub i16);
-
-impl OutOfRange {
-    pub const ALL: [OutOfRange; 3] = [OutOfRange(0), OutOfRange(1), OutOfRange(2)];
-}
-
-impl fmt::Display for OutOfRange {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let label = match self.0 {
-            0 => t!("Use min/max colors"),
-            2 => t!("Hide points"),
-            _ => t!("Use RGB scan colors"),
-        };
-        f.write_str(label.as_ref())
-    }
-}
-
-/// One tab's settings: its scheme and range.
-#[derive(Debug, Clone)]
-pub struct MapSlot {
-    pub scheme: String,
-    pub gradient: bool,
-    pub max: String,
-    pub min: String,
-    pub out_of_range: OutOfRange,
-}
-
-/// The Point Cloud Color Map dialog: the drawing's colour schemes and, for
-/// a chosen cloud, its intensity and elevation colouring.
-pub struct PointCloudColorMapState {
-    /// The cloud edited; `None` edits the drawing's default schemes.
-    pub cloud: Option<document::Handle>,
-    /// Elevation tab (else intensity).
-    pub elevation_tab: bool,
-    pub ramps: Vec<MapRamp>,
-    pub intensity: MapSlot,
-    pub elevation: MapSlot,
-    /// Elevation over the cloud's own height (else the fixed range).
-    pub extents: bool,
-    /// The cloud's height range.
-    pub height: (f64, f64),
-    pub make_current: bool,
-    /// The height of one band (elevation), as shown and typed.
-    pub interval: String,
-    /// A name being typed for a new scheme (`true`) or a rename.
-    pub naming: Option<(bool, String)>,
-}
-
-impl PointCloudColorMapState {
-    pub fn slot(&self) -> &MapSlot {
-        if self.elevation_tab {
-            &self.elevation
-        } else {
-            &self.intensity
-        }
-    }
-
-    pub fn slot_mut(&mut self) -> &mut MapSlot {
-        if self.elevation_tab {
-            &mut self.elevation
-        } else {
-            &mut self.intensity
-        }
-    }
-
-    pub fn ramp(&self) -> Option<&MapRamp> {
-        let id = &self.slot().scheme;
-        self.ramps
-            .iter()
-            .find(|r| r.id.eq_ignore_ascii_case(id))
-            .or(self.ramps.first())
-    }
-
-    pub fn ramp_mut(&mut self) -> Option<&mut MapRamp> {
-        let id = self.slot().scheme.clone();
-        let at = self
-            .ramps
-            .iter()
-            .position(|r| r.id.eq_ignore_ascii_case(&id))
-            .unwrap_or(0);
-        self.ramps.get_mut(at)
-    }
-
-    /// The range the ramp spans on the current tab.
-    pub fn range(&self) -> Option<(f64, f64)> {
-        if self.elevation_tab && self.extents {
-            return Some(self.height);
-        }
-        let slot = self.slot();
-        Some((slot.min.trim().parse().ok()?, slot.max.trim().parse().ok()?))
-    }
-}
-
-/// `t` (0 at the high end) along colours, blended; channels are cut to
-/// whole values, as the reference stores resampled schemes.
-pub fn blend(colors: &[[u8; 3]], t: f64) -> [u8; 3] {
-    if colors.len() < 2 {
-        return colors.first().copied().unwrap_or([255; 3]);
-    }
-    let x = t.clamp(0.0, 1.0) * (colors.len() - 1) as f64;
-    let k = (x as usize).min(colors.len() - 2);
-    let f = x - k as f64;
-    let (a, b) = (colors[k], colors[k + 1]);
-    [0, 1, 2].map(|c| (f64::from(a[c]) + (f64::from(b[c]) - f64::from(a[c])) * f) as u8)
-}
-
-/// A number as the dialog labels it: at most two decimals.
-pub fn short(value: f64) -> String {
-    let value = if value.abs() < 0.005 { 0.0 } else { value };
-    let text = format!("{:.2}", value);
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
-fn swatch<'a>(color: [u8; 3], width: f32, height: f32) -> Element<'a, Message> {
-    let color = iced::Color::from_rgb8(color[0], color[1], color[2]);
-    container(Space::new().width(width).height(height))
-        .style(move |_: &Theme| container::Style {
-            background: Some(Background::Color(color)),
-            border: Border {
-                width: 1.0,
-                radius: 3.0.into(),
-                color: iced::Color::from_rgb8(0x77, 0x77, 0x77),
-            },
-            ..Default::default()
-        })
-        .into()
-}
-
-/// The ramp as a bar, high end on top, blended or in bands, with the values
-/// where the bands meet (blended: the ends and the inner band centres).
-fn ramp_bar<'a>(
-    colors: &[[u8; 3]],
-    gradient: bool,
-    range: Option<(f64, f64)>,
-    percent: bool,
-) -> Element<'a, Message> {
-    const HEIGHT: f32 = 360.0;
-    let n = colors.len().max(1);
-    let strips: Vec<Element<'a, Message>> = if gradient {
-        (0..72)
-            .map(|k| {
-                let c = blend(colors, (k as f64 + 0.5) / 72.0);
-                let color = iced::Color::from_rgb8(c[0], c[1], c[2]);
-                container(Space::new().width(Fill).height(Fill))
-                    .height(Length::FillPortion(1))
-                    .style(move |_: &Theme| container::Style {
-                        background: Some(Background::Color(color)),
-                        ..Default::default()
-                    })
-                    .into()
-            })
-            .collect()
-    } else {
-        colors
-            .iter()
-            .map(|c| {
-                let color = iced::Color::from_rgb8(c[0], c[1], c[2]);
-                container(Space::new().width(Fill).height(Fill))
-                    .height(Length::FillPortion(1))
-                    .style(move |_: &Theme| container::Style {
-                        background: Some(Background::Color(color)),
-                        ..Default::default()
-                    })
-                    .into()
-            })
-            .collect()
-    };
-    let bar = container(iced::widget::Column::with_children(strips))
-        .width(Length::Fixed(56.0))
-        .height(Length::Fixed(HEIGHT));
-    // Label positions from the top (0) to the bottom (1).
-    let marks: Vec<f64> = if gradient {
-        let mut marks = vec![0.0];
-        marks.extend((1..n.saturating_sub(1)).map(|k| (k as f64 + 0.5) / n as f64));
-        marks.push(1.0);
-        marks
-    } else {
-        (0..=n).map(|k| k as f64 / n as f64).collect()
-    };
-    let mut labels = column![];
-    if let Some((low, high)) = range {
-        // Each label is centred on its mark, kept inside the bar.
-        let mut used = 0.0;
-        for mark in marks {
-            let value = high - (high - low) * mark;
-            let label = if percent {
-                format!("{}%", value.round())
-            } else {
-                short(value)
-            };
-            let top = (mark * f64::from(HEIGHT) - 7.0).clamp(0.0, f64::from(HEIGHT) - 14.0);
-            labels = labels
-                .push(Space::new().height((top - used).max(0.0) as f32))
-                .push(text(label).size(10).height(14.0));
-            used = top.max(used) + 14.0;
-        }
-    }
-    row![bar, labels.width(Length::Fixed(44.0))]
-        .spacing(4)
-        .into()
-}
-
-pub fn view_point_cloud_color_map<'a>(
-    state: &'a PointCloudColorMapState,
-    sizing: crate::ui::modal::ModalSizing,
-) -> Element<'a, Message> {
-    let tab = |label: std::borrow::Cow<'static, str>,
-               on: bool,
-               message: Option<Message>|
-     -> Element<'a, Message> {
-        let mut b = button(text(label).size(11).width(Fill).align_x(iced::Center))
-            .style(button_style(on))
-            .padding([5, 6])
-            .width(Length::Fixed(118.0));
-        if let Some(message) = message {
-            b = b.on_press(message);
-        }
-        b.into()
-    };
-    let tabs = container(
-        row![
-            tab(
-                t!("Intensity"),
-                !state.elevation_tab,
-                Some(msg(PdfDialogMsg::MapTab(false)))
-            ),
-            tab(
-                t!("Elevation"),
-                state.elevation_tab,
-                Some(msg(PdfDialogMsg::MapTab(true)))
-            ),
-            tab(t!("Classification"), false, None),
-        ]
-        .spacing(2),
     )
-    .padding(2)
-    .style(well_style);
-
-    let slot = state.slot();
-    let ramp = state.ramp();
-    let colors: Vec<[u8; 3]> = ramp.map(|r| r.colors.clone()).unwrap_or_default();
-    let ramp_card = card(
-        t!("Color ramp").into_owned(),
-        ramp_bar(
-            &colors,
-            slot.gradient,
-            state.cloud.and(state.range()),
-            !state.elevation_tab,
-        ),
-    );
-
-    // Listed by name, as the reference lists them.
-    let mut names: Vec<String> = state.ramps.iter().map(|r| r.name.clone()).collect();
-    names.sort_by_key(|n| n.to_lowercase());
-    let scheme = pick_list(ramp.map(|r| r.name.clone()), names, |n: &String| n.clone())
-        .on_select(|n| msg(PdfDialogMsg::MapScheme(n)))
-        .text_size(12)
-        .padding([5, 8])
-        .width(Fill);
-    let small = |label: std::borrow::Cow<'static, str>, message: PdfDialogMsg| {
-        button(text(label).size(11).width(Fill).align_x(iced::Center))
-            .on_press(msg(message))
-            .style(button_style(false))
-            .padding([5, 8])
-            .width(Length::Fixed(118.0))
-    };
-    let counts: Vec<usize> = (2..=25).collect();
-    let count = pick_list(Some(colors.len().max(2)), counts, |n: &usize| n.to_string())
-        .on_select(|n| msg(PdfDialogMsg::MapCount(n)))
-        .text_size(12)
-        .padding([4, 8])
-        .width(Length::Fixed(70.0));
-    // Blend: a strip from the first colour to the last.
-    let ends = [
-        colors.first().copied().unwrap_or([255; 3]),
-        colors.last().copied().unwrap_or([255; 3]),
-    ];
-    let blend_strip = row((0..6).map(|k| swatch(blend(&ends, k as f64 / 5.0), 3.0, 14.0)));
-    let even = button(blend_strip)
-        .on_press(msg(PdfDialogMsg::MapEven))
-        .style(button_style(false))
-        .padding([5, 6]);
-    let reverse = button(crate::ui::icons::tool(crate::ui::icons::SWAP, 16.0))
-        .on_press(msg(PdfDialogMsg::MapReverse))
-        .style(button_style(false))
-        .padding([4, 6]);
-    let mut scheme_rows = column![
-        row![scheme, small(t!("New"), PdfDialogMsg::MapNew)]
-            .spacing(8)
-            .align_y(iced::Center),
-        row![
-            text(t!("Number of colors"))
-                .size(11)
-                .width(Length::Fixed(110.0)),
-            count,
-            even,
-            reverse,
-            Space::new().width(Fill),
-            small(t!("Delete"), PdfDialogMsg::MapDelete)
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-        row![
-            chip(
-                t!("Display as gradient").into_owned(),
-                slot.gradient,
-                msg(PdfDialogMsg::MapGradient(!slot.gradient))
-            ),
-            Space::new().width(Fill),
-            small(t!("Rename"), PdfDialogMsg::MapRename)
-        ]
-        .align_y(iced::Center),
-    ]
-    .spacing(8);
-    if let Some((_, name)) = &state.naming {
-        scheme_rows = scheme_rows.push(
-            row![
-                text(t!("Scheme name"))
-                    .size(11)
-                    .style(muted_style)
-                    .width(Length::Fixed(110.0)),
-                text_input("", name)
-                    .on_input(|v| msg(PdfDialogMsg::MapNameInput(v)))
-                    .on_submit(msg(PdfDialogMsg::MapNameOk))
-                    .size(11)
-                    .padding([4, 8])
-                    .width(Fill)
-                    .style(field_style),
-                dialog_button(
-                    t!("Cancel"),
-                    crate::ui::style::form::on_escape_first(msg(PdfDialogMsg::MapNameCancel)),
-                    false
-                ),
-                dialog_button(
-                    t!("OK"),
-                    crate::ui::style::form::on_enter_first(msg(PdfDialogMsg::MapNameOk)),
-                    true
-                ),
-            ]
-            .spacing(6)
-            .align_y(iced::Center),
-        );
-    }
-    let scheme_card = card(t!("Color scheme").into_owned(), scheme_rows);
-
-    let has_cloud = state.cloud.is_some();
-    let top = colors.first().copied().unwrap_or([255; 3]);
-    let bottom = colors.last().copied().unwrap_or([255; 3]);
-    let editable = has_cloud && !(state.elevation_tab && state.extents);
-    let with_swatch = |field: Element<'a, Message>, color: [u8; 3]| -> Element<'a, Message> {
-        row![field, swatch(color, 22.0, 22.0)]
-            .spacing(8)
-            .align_y(iced::Center)
-            .into()
-    };
-    let out_of_range = {
-        let list = pick_list(
-            Some(slot.out_of_range),
-            OutOfRange::ALL.to_vec(),
-            |o: &OutOfRange| o.to_string(),
-        )
-        .text_size(12)
-        .padding([4, 8])
-        .width(Fill);
-        let list = if editable {
-            list.on_select(|o| msg(PdfDialogMsg::MapOutOfRange(o)))
-        } else {
-            list
-        };
-        row![
-            text(t!("Out of range points"))
-                .size(11)
-                .style(muted_style)
-                .width(Length::Fixed(150.0)),
-            list
-        ]
-        .spacing(6)
-        .align_y(iced::Center)
-    };
-    let range_rows = if state.elevation_tab {
-        let (low, high) = state.height;
-        let interval = state.interval.as_str();
-        column![
-            chip(
-                format!(
-                    "{} ({} ~ {})",
-                    t!("Apply to extents of point cloud"),
-                    short(low),
-                    short(high)
-                ),
-                state.extents,
-                msg(PdfDialogMsg::MapExtents(!state.extents))
-            ),
-            field(
-                crate::entities::entry::LENGTH,
-                t!("Interval height").into_owned(),
-                interval,
-                editable,
-                150.0,
-                |v| msg(PdfDialogMsg::MapInterval(v))
-            ),
-            with_swatch(
-                field(
-                    crate::entities::entry::LENGTH,
-                    t!("Maximum elevation").into_owned(),
-                    &slot.max,
-                    editable,
-                    150.0,
-                    |v| msg(PdfDialogMsg::MapMax(v))
-                ),
-                top
-            ),
-            with_swatch(
-                field(
-                    crate::entities::entry::LENGTH,
-                    t!("Minimum elevation").into_owned(),
-                    &slot.min,
-                    editable,
-                    150.0,
-                    |v| msg(PdfDialogMsg::MapMin(v))
-                ),
-                bottom
-            ),
-            out_of_range,
-        ]
-        .spacing(8)
-    } else {
-        column![
-            with_swatch(
-                field(
-                    crate::entities::entry::EntryKind::Count,
-                    t!("Maximum intensity").into_owned(),
-                    &slot.max,
-                    editable,
-                    150.0,
-                    |v| msg(PdfDialogMsg::MapMax(v))
-                ),
-                top
-            ),
-            with_swatch(
-                field(
-                    crate::entities::entry::EntryKind::Count,
-                    t!("Minimum intensity").into_owned(),
-                    &slot.min,
-                    editable,
-                    150.0,
-                    |v| msg(PdfDialogMsg::MapMin(v))
-                ),
-                bottom
-            ),
-            out_of_range,
-        ]
-        .spacing(8)
-    };
-    let range_card = card(t!("Range of colorized points").into_owned(), range_rows);
-
-    let body = row![
-        container(ramp_card).width(Length::Fixed(150.0)),
-        column![scheme_card, range_card].spacing(8).width(Fill),
-    ]
-    .spacing(10);
-
-    let mut left = row![
-        button(text("?").size(12))
-            .on_press(msg(PdfDialogMsg::Help("pointcloudcolormap")))
-            .style(button_style(false))
-            .padding([5, 11])
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
-    if has_cloud {
-        left = left.push(chip(
-            t!("Make stylization current").into_owned(),
-            state.make_current,
-            msg(PdfDialogMsg::MapCurrent(!state.make_current)),
-        ));
-    }
-    let footer = row![
-        left,
-        Space::new().width(Fill),
-        dialog_button(t!("Cancel"), Message::CloseModal, false),
-        dialog_button(t!("Apply"), msg(PdfDialogMsg::MapApply), false),
-        dialog_button(t!("OK"), msg(PdfDialogMsg::MapOk), true),
-    ]
-    .spacing(6)
-    .align_y(iced::Center);
-    column![tabs, body, footer]
-        .spacing(10)
-        .padding([10, 12])
-        .width(sizing.width)
-        .into()
-}
-
-// ── Extract Section Lines from Point Cloud ─────────────────────────────────
-
-/// A colour the extracted lines can take (ACI; 256 ByLayer, 0 ByBlock).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LineColor(pub i16);
-
-impl LineColor {
-    pub const ALL: [LineColor; 9] = [
-        LineColor(256),
-        LineColor(0),
-        LineColor(1),
-        LineColor(2),
-        LineColor(3),
-        LineColor(4),
-        LineColor(5),
-        LineColor(6),
-        LineColor(7),
-    ];
-}
-
-impl fmt::Display for LineColor {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let label = match self.0 {
-            256 => t!("ByLayer"),
-            0 => t!("ByBlock"),
-            1 => t!("Red"),
-            2 => t!("Yellow"),
-            3 => t!("Green"),
-            4 => t!("Cyan"),
-            5 => t!("Blue"),
-            6 => t!("Magenta"),
-            _ => t!("White"),
-        };
-        f.write_str(label.as_ref())
-    }
-}
-
-/// The dialog's fields; numbers as typed.
-pub struct PcSectionState {
-    pub perimeter: bool,
-    pub max_points: String,
-    /// "Use Current" first, then the drawing's layers.
-    pub layers: Vec<String>,
-    pub layer: String,
-    pub color: LineColor,
-    pub polylines: bool,
-    pub width: String,
-    pub min_length: String,
-    pub connect: String,
-    pub angle: String,
-    pub preview: bool,
-}
-
-pub fn view_pc_section<'a>(
-    state: &'a PcSectionState,
-    sizing: crate::ui::modal::ModalSizing,
-) -> Element<'a, Message> {
-    let extract = card(
-        t!("Extract").into_owned(),
-        segmented(
-            vec![
-                (false, t!("Entire cross section").into_owned()),
-                (true, t!("Perimeter only").into_owned()),
-            ],
-            state.perimeter,
-            PdfDialogMsg::SecPerimeter,
-        ),
-    );
-    let points = state
-        .max_points
-        .trim()
-        .parse::<f32>()
-        .unwrap_or(18_000.0)
-        .clamp(1_000.0, 200_000.0);
-    // ponytail: the time shown scales with the points (18000 ≈ 1 minute, as
-    // the reference shows it); the real rate depends on the machine.
-    let minutes = (points / 18_000.0).ceil().max(1.0) as u32;
-    let max_points = card(
-        t!("Maximum points to process").into_owned(),
-        column![
-            row![
-                iced::widget::slider(1_000.0..=200_000.0, points, |v| msg(
-                    PdfDialogMsg::SecMaxPoints(((v / 1_000.0).round() * 1_000.0).to_string())
-                ))
-                .step(1_000.0)
-                .width(Fill),
-                text_input("", &state.max_points)
-                    .on_input(|v| msg(PdfDialogMsg::SecMaxPoints(v)))
-                    .size(11)
-                    .padding([4, 8])
-                    .width(Length::Fixed(90.0))
-                    .style(field_style),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-            row![
-                text(t!("Faster")).size(10).style(muted_style),
-                Space::new().width(Fill),
-                text(t!("More accurate")).size(10).style(muted_style),
-                Space::new().width(Fill),
-                text(crate::tf!(
-                    "Estimated time: {count} minutes",
-                    count = minutes
-                ))
-                .size(10)
-                .style(muted_style),
-            ],
-        ]
-        .spacing(6),
-    );
-    let layer = pick_list(
-        Some(state.layer.clone()),
-        state.layers.clone(),
-        |n: &String| n.clone(),
-    )
-    .on_select(|n| msg(PdfDialogMsg::SecLayer(n)))
-    .text_size(12)
-    .padding([4, 8])
-    .width(Fill);
-    let color = pick_list(
-        Some(state.color),
-        LineColor::ALL.to_vec(),
-        |c: &LineColor| c.to_string(),
-    )
-    .on_select(|c| msg(PdfDialogMsg::SecColor(c)))
-    .text_size(12)
-    .padding([4, 8])
-    .width(Fill);
-    let labelled = |label: std::borrow::Cow<'static, str>,
-                    control: Element<'a, Message>|
-     -> Element<'a, Message> {
-        row![
-            text(label)
-                .size(11)
-                .style(muted_style)
-                .width(Length::Fixed(70.0)),
-            control
-        ]
-        .spacing(6)
-        .align_y(iced::Center)
-        .into()
-    };
-    let output = card(
-        t!("Output geometry").into_owned(),
-        column![
-            labelled(t!("Layer"), layer.into()),
-            labelled(t!("Color"), color.into()),
-            segmented(
-                vec![
-                    (false, t!("Lines").into_owned()),
-                    (true, t!("2D Polylines").into_owned())
-                ],
-                state.polylines,
-                PdfDialogMsg::SecPolylines,
-            ),
-            field(
-                crate::entities::entry::LENGTH,
-                t!("Polyline width").into_owned(),
-                &state.width,
-                state.polylines,
-                150.0,
-                |v| msg(PdfDialogMsg::SecWidth(v))
-            ),
-        ]
-        .spacing(8),
-    );
-    let pick = |connect: bool| {
-        button(text("⌖").size(12))
-            .on_press(msg(PdfDialogMsg::SecPick(connect)))
-            .style(button_style(false))
-            .padding([4, 8])
-    };
-    let tolerances = card(
-        t!("Extraction tolerances").into_owned(),
-        column![
-            row![
-                field(
-                    crate::entities::entry::LENGTH,
-                    t!("Minimum line length").into_owned(),
-                    &state.min_length,
-                    true,
-                    170.0,
-                    |v| msg(PdfDialogMsg::SecMinLength(v))
-                ),
-                pick(false)
-            ]
-            .spacing(6)
-            .align_y(iced::Center),
-            row![
-                field(
-                    crate::entities::entry::LENGTH,
-                    t!("Connect lines tolerance").into_owned(),
-                    &state.connect,
-                    true,
-                    170.0,
-                    |v| msg(PdfDialogMsg::SecConnect(v))
-                ),
-                pick(true)
-            ]
-            .spacing(6)
-            .align_y(iced::Center),
-            row![
-                field(
-                    crate::entities::entry::EntryKind::Count,
-                    t!("Collinear angle tolerance").into_owned(),
-                    &state.angle,
-                    true,
-                    170.0,
-                    |v| msg(PdfDialogMsg::SecAngle(v))
-                ),
-                text("0–10°").size(10).style(muted_style)
-            ]
-            .spacing(6)
-            .align_y(iced::Center),
-        ]
-        .spacing(8),
-    );
-    let body = column![
-        row![extract, max_points].spacing(10),
-        row![output, tolerances].spacing(10),
-    ]
-    .spacing(10);
-    let footer = row![
-        button(text("?").size(12))
-            .on_press(msg(PdfDialogMsg::Help("pcsection")))
-            .style(button_style(false))
-            .padding([5, 11]),
-        chip(
-            t!("Preview result").into_owned(),
-            state.preview,
-            msg(PdfDialogMsg::SecPreview(!state.preview))
-        ),
-        Space::new().width(Fill),
-        dialog_button(t!("Cancel"), Message::CloseModal, false),
-        dialog_button(t!("Create"), msg(PdfDialogMsg::SecCreate), true),
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
-    column![body, footer]
-        .spacing(10)
-        .padding([10, 12])
-        .width(sizing.width)
-        .into()
-}
-
-// ── View background (-VIEW sEttings Background) ─────────────────────────
-
-/// What a named view shows behind the drawing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BgKind {
-    None,
-    Solid,
-    Gradient,
-    Image,
-}
-
-/// Where an image background sits: centred, stretched over the view, or
-/// repeated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BgPosition {
-    Center,
-    Stretch,
-    Tile,
-}
-
-impl BgPosition {
-    pub const ALL: [BgPosition; 3] = [BgPosition::Center, BgPosition::Stretch, BgPosition::Tile];
-}
-
-impl fmt::Display for BgPosition {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&match self {
-            BgPosition::Center => crate::tr!("view-background", "center"),
-            BgPosition::Stretch => crate::tr!("view-background", "stretch"),
-            BgPosition::Tile => crate::tr!("view-background", "tile"),
-        })
-    }
-}
-
-/// A background image as the preview draws it.
-pub struct BgPreview {
-    pub size: [u32; 2],
-    /// Unmirrored, mirrored in x, in y, in both.
-    pub handles: [image::Handle; 4],
-}
-
-/// Whether the background image is a file that the app may open. The path can
-/// come from the drawing.
-pub fn bg_image_exists(path: &str) -> bool {
-    let path = path.trim();
-    ocs_base::servers::allowed(path) && std::path::Path::new(path).is_file()
-}
-
-/// Loads a background image for the preview, at most 512 pixels a side.
-pub fn bg_preview(path: &str) -> Option<BgPreview> {
-    if !bg_image_exists(path) {
-        return None;
-    }
-    let decoded = ::image::open(path.trim()).ok()?;
-    let size = [decoded.width(), decoded.height()];
-    let small = if size[0].max(size[1]) > 512 {
-        decoded.thumbnail(512, 512)
-    } else {
-        decoded
-    }
-    .to_rgba8();
-    let handle = |pixels: ::image::RgbaImage| {
-        image::Handle::from_rgba(pixels.width(), pixels.height(), pixels.into_raw())
-    };
-    let flip_x = ::image::imageops::flip_horizontal(&small);
-    let flip_y = ::image::imageops::flip_vertical(&small);
-    let flip_xy = ::image::imageops::flip_vertical(&flip_x);
-    Some(BgPreview {
-        size,
-        handles: [
-            handle(small),
-            handle(flip_x),
-            handle(flip_y),
-            handle(flip_xy),
-        ],
-    })
-}
-
-/// Image offsets the reference's Adjust Image sliders reach, in pixels.
-pub const BG_OFFSET_LIMIT: f64 = 2000.0;
-/// Image scales the reference's sliders reach (slider value / 10).
-pub const BG_SCALE_LIMIT: f64 = 10.0;
-
-/// One spinner step on an image background field: a pixel for an offset, a
-/// tenth for a scale, which skips 0 (the reference ignores a zero scale).
-pub fn bg_step(field: u8, value: f64, dir: i8) -> f64 {
-    let dir = f64::from(dir.signum());
-    if field < 2 {
-        return (value.round() + dir).clamp(-BG_OFFSET_LIMIT, BG_OFFSET_LIMIT);
-    }
-    let mut next = ((value * 10.0).round() + dir) / 10.0;
-    if next.abs() < 0.05 {
-        next += dir / 10.0;
-    }
-    next.clamp(-BG_SCALE_LIMIT, BG_SCALE_LIMIT)
-}
-
-/// The Background dialog's fields for one named view.
-pub struct ViewBackgroundState {
-    pub view: String,
-    pub kind: BgKind,
-    pub solid: [u8; 3],
-    pub top: [u8; 3],
-    pub middle: [u8; 3],
-    pub bottom: [u8; 3],
-    pub three: bool,
-    pub rotation: String,
-    pub image: String,
-    pub position: BgPosition,
-    pub aspect: bool,
-    /// The image's offset (pixels) and scale as typed, and the scale the
-    /// view's image had (kept for a zero scale).
-    pub offset: [String; 2],
-    pub scale: [String; 2],
-    pub scale_base: [f64; 2],
-    /// The chosen image for the preview: its size in pixels and a small copy
-    /// as it is and mirrored (x, y, both), for negative scales.
-    pub preview: Option<BgPreview>,
-    /// The drawing viewport's size, which the preview stands for.
-    pub viewport: [f32; 2],
-    /// The drawing area colour, shown for no background.
-    pub canvas: [u8; 3],
-}
-
-pub fn view_background<'a>(
-    state: &'a ViewBackgroundState,
-    sizing: crate::ui::modal::ModalSizing,
-) -> Element<'a, Message> {
-    let kind = segmented(
-        vec![
-            (BgKind::None, crate::tr!("view-background", "none")),
-            (BgKind::Solid, crate::tr!("view-background", "solid")),
-            (BgKind::Gradient, crate::tr!("view-background", "gradient")),
-            (BgKind::Image, crate::tr!("view-background", "image")),
-        ],
-        state.kind,
-        PdfDialogMsg::BgKind,
-    );
-    let rgb = |c: [u8; 3]| iced::Color::from_rgb8(c[0], c[1], c[2]);
-    let fill = |background: Background| {
-        move |_: &Theme| container::Style {
-            background: Some(background),
-            border: Border {
-                width: 1.0,
-                radius: 4.0.into(),
-                color: iced::Color::from_rgb8(0x4a, 0x4a, 0x4a),
-            },
-            ..Default::default()
-        }
-    };
-    let note = |label: String| text(label).size(11).style(muted_style);
-    let preview: Element<'a, Message> = match state.kind {
-        BgKind::None => container(note(crate::tr!("view-background", "canvas")))
-            .center(Fill)
-            .style(fill(Background::Color(rgb(state.canvas))))
-            .into(),
-        BgKind::Solid => container(Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(fill(Background::Color(rgb(state.solid))))
-            .into(),
-        BgKind::Gradient => {
-            // Bottom colour at the start, top at the end, turned
-            // counter-clockwise by the rotation.
-            let angle = state.rotation.trim().parse::<f32>().unwrap_or(0.0);
-            let mut linear = iced::gradient::Linear::new(iced::Radians(-angle.to_radians()))
-                .add_stop(0.0, rgb(state.bottom));
-            if state.three {
-                linear = linear.add_stop(0.5, rgb(state.middle));
-            }
-            linear = linear.add_stop(1.0, rgb(state.top));
-            container(Space::new())
-                .width(Fill)
-                .height(Fill)
-                .style(fill(Background::Gradient(iced::Gradient::Linear(linear))))
-                .into()
-        }
-        BgKind::Image => {
-            if bg_image_exists(&state.image) {
-                let canvas = Background::Color(rgb(state.canvas));
-                if state.position == BgPosition::Stretch {
-                    // Filling the view; keeping the aspect ratio it covers
-                    // the view and the overflow is cut off.
-                    let fit = if state.aspect {
-                        iced::ContentFit::Cover
-                    } else {
-                        iced::ContentFit::Fill
-                    };
-                    let handle = state.preview.as_ref().map_or_else(
-                        || image::Handle::from_path(state.image.trim()),
-                        |preview| preview.handles[0].clone(),
-                    );
-                    container(image(handle).content_fit(fit).width(Fill).height(Fill))
-                        .center(Fill)
-                        .clip(true)
-                        .style(fill(canvas))
-                        .into()
-                } else {
-                    // The image at its size times its scale, moved by its
-                    // offset, in a view of the drawing viewport's shape.
-                    let parse = |v: &String, d: f64| {
-                        v.trim()
-                            .parse::<f64>()
-                            .ok()
-                            .filter(|v| v.is_finite())
-                            .unwrap_or(d)
-                    };
-                    let offset = [parse(&state.offset[0], 0.0), parse(&state.offset[1], 0.0)];
-                    let scale = [0, 1].map(|k| {
-                        let v = parse(&state.scale[k], state.scale_base[k]);
-                        if v.abs() < 1e-9 {
-                            state.scale_base[k]
-                        } else {
-                            v
-                        }
-                    });
-                    let [iw, ih] = state
-                        .preview
-                        .as_ref()
-                        .map_or([1, 1], |preview| preview.size);
-                    // A negative scale mirrors the image.
-                    let mirrored = usize::from(scale[0] < 0.0) | usize::from(scale[1] < 0.0) << 1;
-                    let handle = state.preview.as_ref().map_or_else(
-                        || image::Handle::from_path(state.image.trim()),
-                        |preview| preview.handles[mirrored].clone(),
-                    );
-                    let viewport = state.viewport;
-                    // The image's pixels and offsets are device pixels; the
-                    // viewport is measured in logical ones.
-                    let device = crate::scene::view::device_scale().max(0.1);
-                    let tile = state.position == BgPosition::Tile;
-                    container(iced::widget::responsive(move |size| {
-                        let factor = size.height / viewport[1].max(1.0) / device;
-                        let w = (iw as f32 * scale[0].abs() as f32 * factor).max(1.0);
-                        let h = (ih as f32 * scale[1].abs() as f32 * factor).max(1.0);
-                        let x = size.width / 2.0 + offset[0] as f32 * factor - w / 2.0;
-                        let y = size.height / 2.0 + offset[1] as f32 * factor - h / 2.0;
-                        let (cols, rows) = if tile {
-                            (
-                                (size.width / w).ceil() as i32 + 1,
-                                (size.height / h).ceil() as i32 + 1,
-                            )
-                        } else {
-                            (0, 0)
-                        };
-                        let mut layers = iced::widget::Stack::new()
-                            .width(Fill)
-                            .height(Fill)
-                            .push(container(Space::new()).width(Fill).height(Fill));
-                        let x0 = if tile { x - (x / w).ceil() * w } else { x };
-                        let y0 = if tile { y - (y / h).ceil() * h } else { y };
-                        for row_index in 0..=rows.min(60) {
-                            for col_index in 0..=cols.min(60) {
-                                let at = iced::Point::new(
-                                    x0 + col_index as f32 * w,
-                                    y0 + row_index as f32 * h,
-                                );
-                                layers = layers.push(
-                                    iced::widget::pin(
-                                        image(handle.clone())
-                                            .content_fit(iced::ContentFit::Fill)
-                                            .width(Length::Fixed(w))
-                                            .height(Length::Fixed(h)),
-                                    )
-                                    .position(at),
-                                );
-                            }
-                        }
-                        Element::<Message>::from(layers)
-                    }))
-                    .width(Fill)
-                    .height(Fill)
-                    .clip(true)
-                    .style(fill(canvas))
-                    .into()
-                }
-            } else {
-                container(note(crate::tr!("view-background", "no-image")))
-                    .center(Fill)
-                    .style(fill(Background::Color(iced::Color::from_rgb8(
-                        0x1a, 0x1a, 0x1a,
-                    ))))
-                    .into()
-            }
-        }
-    };
-    let preview = card(
-        crate::tr!("view-background", "preview"),
-        container(preview).width(Fill).height(Length::Fixed(150.0)),
-    );
-    let label = |value: String, enabled: bool| {
-        text(value)
-            .size(11)
-            .style(move |theme: &Theme| {
-                if enabled {
-                    muted_style(theme)
-                } else {
-                    text::Style {
-                        color: Some(theme.palette().background.strong.color),
-                    }
-                }
-            })
-            .width(Length::Fixed(92.0))
-    };
-    let color_row =
-        |name: String, slot: u8, color: [u8; 3], enabled: bool| -> Element<'a, Message> {
-            let mut pick = button(text(crate::tr!("view-background", "select")).size(11))
-                .style(button_style(false))
-                .padding([4, 10]);
-            if enabled {
-                pick = pick.on_press(msg(PdfDialogMsg::BgPickColor(slot)));
-            }
-            row![
-                label(name, enabled),
-                swatch(color, 64.0, 22.0),
-                text(format!("{},{},{}", color[0], color[1], color[2]))
-                    .size(11)
-                    .style(muted_style),
-                Space::new().width(Fill),
-                pick,
-            ]
-            .spacing(8)
-            .align_y(iced::Center)
-            .into()
-        };
-    let options: Element<'a, Message> = match state.kind {
-        BgKind::None => card(
-            crate::tr!("view-background", "info"),
-            note(crate::tr!("view-background", "none-info")),
-        ),
-        BgKind::Solid => card(
-            crate::tr!("view-background", "solid-color"),
-            color_row(crate::tr!("view-background", "color"), 0, state.solid, true),
-        ),
-        BgKind::Gradient => card(
-            crate::tr!("view-background", "gradient"),
-            column![
-                row![
-                    chip(
-                        crate::tr!("view-background", "three-colors"),
-                        state.three,
-                        msg(PdfDialogMsg::BgThree(!state.three))
-                    ),
-                    Space::new().width(Fill),
-                    text(crate::tr!("view-background", "rotation"))
-                        .size(11)
-                        .style(muted_style),
-                    text_input("", &state.rotation)
-                        .on_input(|v| msg(PdfDialogMsg::BgRotation(v)))
-                        .size(11)
-                        .padding([4, 8])
-                        .width(Length::Fixed(64.0))
-                        .style(field_style),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                color_row(crate::tr!("view-background", "top"), 1, state.top, true),
-                color_row(
-                    crate::tr!("view-background", "middle"),
-                    2,
-                    state.middle,
-                    state.three
-                ),
-                color_row(
-                    crate::tr!("view-background", "bottom"),
-                    3,
-                    state.bottom,
-                    true
-                ),
-            ]
-            .spacing(8),
-        ),
-        BgKind::Image => card(
-            crate::tr!("view-background", "image"),
-            column![
-                row![
-                    text_input("", &state.image)
-                        .on_input(|v| msg(PdfDialogMsg::BgImage(v)))
-                        .size(11)
-                        .padding([4, 8])
-                        .width(Fill)
-                        .style(field_style),
-                    button(text(crate::tr!("view-background", "browse")).size(11))
-                        .on_press(msg(PdfDialogMsg::BgBrowse))
-                        .style(button_style(false))
-                        .padding([4, 10]),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                row![
-                    label(crate::tr!("view-background", "position"), true),
-                    pick_list(
-                        Some(state.position),
-                        BgPosition::ALL.to_vec(),
-                        |p: &BgPosition| { p.to_string() }
-                    )
-                    .on_select(|p| msg(PdfDialogMsg::BgPosition(p)))
-                    .text_size(12)
-                    .padding([4, 8])
-                    .width(Fill),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                chip(
-                    crate::tr!("view-background", "aspect"),
-                    state.aspect,
-                    msg(PdfDialogMsg::BgAspect(!state.aspect))
-                ),
-            ]
-            .spacing(8),
-        ),
-    };
-    let adjust = (state.kind == BgKind::Image).then(|| adjust_card(state));
-    let mut body = column![kind, preview, options].spacing(10);
-    if let Some(adjust) = adjust {
-        body = body.push(adjust);
-    }
-    column![
-        body,
-        footer(
-            "background",
-            None,
-            crate::tr!("view-background", "apply").into(),
-            PdfDialogMsg::BgApply
-        ),
-    ]
-    .spacing(10)
-    .padding([10, 12])
-    .width(sizing.width)
-    .into()
-}
-
-/// The image's offset and scale (the reference's Adjust Image): pixel offsets
-/// and scales with spinners and a reset; inactive while the image is
-/// stretched over the view, where the reference ignores them.
-fn adjust_card<'a>(state: &'a ViewBackgroundState) -> Element<'a, Message> {
-    let enabled = state.position != BgPosition::Stretch;
-    let dim = move |theme: &Theme| {
-        if enabled {
-            muted_style(theme)
-        } else {
-            text::Style {
-                color: Some(theme.palette().background.strong.color),
-            }
-        }
-    };
-    let spin = |field: u8| -> Element<'a, Message> {
-        let value = if field < 2 {
-            &state.offset[field as usize]
-        } else {
-            &state.scale[field as usize - 2]
-        };
-        let mut input = text_input("", value)
-            .size(11)
-            .padding([4, 8])
-            .width(Length::Fixed(64.0))
-            .style(move |theme: &Theme, status| {
-                let mut style = field_style(theme, status);
-                if !enabled {
-                    style.value = theme.palette().background.strong.color;
-                }
-                style
-            });
-        if enabled {
-            input = input.on_input(move |v| {
-                if field < 2 {
-                    let mut pair = state.offset.clone();
-                    pair[field as usize] = v;
-                    msg(PdfDialogMsg::BgOffset(pair))
-                } else {
-                    let mut pair = state.scale.clone();
-                    pair[field as usize - 2] = v;
-                    msg(PdfDialogMsg::BgScale(pair))
-                }
-            });
-        }
-        let arrow = |up: bool| {
-            let mut b = button(crate::ui::icons::themed_arrow_toggle(up, 7.0))
-                .style(button_style(false))
-                .padding([1, 4]);
-            if enabled {
-                b = b.on_press(msg(PdfDialogMsg::BgStep(field, if up { 1 } else { -1 })));
-            }
-            b
-        };
-        row![input, column![arrow(true), arrow(false)].spacing(1)]
-            .spacing(2)
-            .align_y(iced::Center)
-            .into()
-    };
-    let axis = |name: &'static str| text(name).size(11).style(dim);
-    let line = |label: String, a: u8, b: u8, unit: bool| -> Element<'a, Message> {
-        let mut r = row![
-            text(label).size(11).style(dim).width(Length::Fixed(72.0)),
-            axis("X"),
-            spin(a),
-            axis("Y"),
-            spin(b),
-        ]
-        .spacing(6)
-        .align_y(iced::Center);
-        if unit {
-            r = r.push(
-                text(crate::tr!("view-background", "pixels"))
-                    .size(11)
-                    .style(dim),
-            );
-        }
-        r.into()
-    };
-    let mut reset = button(text(crate::tr!("view-background", "reset")).size(11))
-        .style(button_style(false))
-        .padding([3, 10]);
-    if enabled {
-        reset = reset.on_press(msg(PdfDialogMsg::BgReset));
-    }
-    container(
-        column![
-            row![
-                text(crate::tr!("view-background", "adjust").to_uppercase())
-                    .size(10)
-                    .style(move |theme: &Theme| {
-                        if enabled {
-                            accent_text(theme)
-                        } else {
-                            dim(theme)
-                        }
-                    }),
-                Space::new().width(Fill),
-                reset,
-            ]
-            .align_y(iced::Center),
-            line(crate::tr!("view-background", "offset"), 0, 1, true),
-            line(crate::tr!("view-background", "scale"), 2, 3, false),
-        ]
-        .spacing(8),
-    )
-    .padding([10, 12])
-    .width(Fill)
-    .style(card_style)
-    .into()
-}
-
-// ── Image Adjust (IMAGEADJUST) ──────────────────────────────────────────
-
-/// The Image Adjust dialog: brightness, contrast and fade (0–100) of the
-/// chosen raster images, with a before / after preview of the first.
-pub struct ImageAdjustState {
-    pub handles: Vec<document::Handle>,
-    /// The first image's file name, shown over the preview.
-    pub name: String,
-    /// Brightness, contrast, fade.
-    pub values: [u8; 3],
-    /// The boxes as shown; a box may be empty while it is typed in.
-    pub texts: [String; 3],
-    /// The first image, at most 512 pixels a side, as RGBA.
-    pub source: Option<(u32, u32, Vec<u8>)>,
-    /// The drawing area colour the image fades into.
-    pub canvas: [u8; 3],
-    /// Left half as it is, right half adjusted, over the drawing area colour.
-    pub preview: Option<image::Handle>,
-}
-
-/// Brightness 50, contrast 50, fade 0.
-pub const IMAGE_ADJUST_DEFAULTS: [u8; 3] = [50, 50, 0];
-
-impl ImageAdjustState {
-    pub fn new(
-        handles: Vec<document::Handle>,
-        path: &str,
-        values: [u8; 3],
-        canvas: [u8; 3],
-    ) -> Self {
-        let name = std::path::Path::new(path.trim()).file_name().map_or_else(
-            || path.trim().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let source = crate::scene::model::image_model::resolve_image(path).and_then(|decoded| {
-            let full = ::image::RgbaImage::from_raw(
-                decoded.width,
-                decoded.height,
-                decoded.pixels.to_vec(),
-            )?;
-            let small = if full.width().max(full.height()) > 512 {
-                ::image::imageops::thumbnail(&full, 512, 512)
-            } else {
-                full
-            };
-            Some((small.width(), small.height(), small.into_raw()))
-        });
-        let mut state = Self {
-            handles,
-            name,
-            values: [0; 3],
-            texts: Default::default(),
-            source,
-            canvas,
-            preview: None,
-        };
-        state.set_all(values);
-        state
-    }
-
-    pub fn set(&mut self, row: usize, value: u8) {
-        let mut values = self.values;
-        values[row] = value.min(100);
-        self.set_all(values);
-    }
-
-    pub fn set_all(&mut self, values: [u8; 3]) {
-        self.values = values.map(|v| v.min(100));
-        self.texts = self.values.map(|v| v.to_string());
-        self.preview = self.source.as_ref().map(|(w, h, pixels)| {
-            // As the drawing shows it: brightness then contrast per channel,
-            // fade as the image's opacity over the drawing area.
-            let lut = crate::scene::model::image_model::brightness_contrast_lut(
-                self.values[0],
-                self.values[1],
-            );
-            let opacity = 1.0 - f32::from(self.values[2]) / 100.0;
-            let mut out = Vec::with_capacity(pixels.len());
-            for (k, px) in pixels.chunks_exact(4).enumerate() {
-                let after = k as u32 % w >= w / 2;
-                let alpha = f32::from(px[3]) / 255.0 * if after { opacity } else { 1.0 };
-                for c in 0..3 {
-                    let value = if after { lut[px[c] as usize] } else { px[c] };
-                    let bg = f32::from(self.canvas[c]);
-                    out.push((bg + (f32::from(value) - bg) * alpha).round() as u8);
-                }
-                out.push(255);
-            }
-            image::Handle::from_rgba(*w, *h, out)
-        });
-    }
-}
-
-pub fn image_adjust<'a>(
-    state: &'a ImageAdjustState,
-    sizing: crate::ui::modal::ModalSizing,
-) -> Element<'a, Message> {
-    let badge = |label: String, accent: bool| {
-        container(text(label).size(10))
-            .padding([2, 8])
-            .style(move |theme: &Theme| container::Style {
-                background: Some(Background::Color(if accent {
-                    theme.palette().primary.base.color.scale_alpha(0.2)
-                } else {
-                    iced::Color::from_rgba8(0x1e, 0x1e, 0x1e, 0.85)
-                })),
-                border: Border {
-                    width: 1.0,
-                    radius: 10.0.into(),
-                    color: if accent {
-                        theme.palette().primary.base.color
-                    } else {
-                        iced::Color::from_rgb8(0x4a, 0x4a, 0x4a)
-                    },
-                },
-                text_color: Some(iced::Color::WHITE),
-                ..Default::default()
-            })
-    };
-    let canvas = iced::Color::from_rgb8(state.canvas[0], state.canvas[1], state.canvas[2]);
-    let picture: Element<'a, Message> = match &state.preview {
-        Some(handle) => image(handle.clone())
-            .content_fit(iced::ContentFit::Cover)
-            .width(Fill)
-            .height(Fill)
-            .into(),
-        None => container(
-            text(crate::tr!("image-adjust", "no-preview"))
-                .size(11)
-                .style(muted_style),
-        )
-        .center(Fill)
-        .into(),
-    };
-    let divider = container(container(Space::new().width(2.0).height(Fill)).style(
-        |theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().primary.base.color)),
-            ..Default::default()
-        },
-    ))
-    .center_x(Fill)
-    .height(Fill);
-    let badges = row![
-        badge(crate::tr!("image-adjust", "before"), false),
-        Space::new().width(Fill),
-        badge(crate::tr!("image-adjust", "after"), true),
-    ]
-    .padding(8);
-    let mut layers = iced::widget::Stack::new()
-        .width(Fill)
-        .height(Fill)
-        .push(picture);
-    if state.preview.is_some() {
-        layers = layers.push(divider).push(badges);
-    }
-    let preview = card(
-        format!("{} · {}", crate::tr!("image-adjust", "preview"), state.name),
-        container(layers)
-            .width(Fill)
-            .height(Length::Fixed(150.0))
-            .clip(true)
-            .style(move |_: &Theme| container::Style {
-                background: Some(Background::Color(canvas)),
-                border: Border {
-                    radius: 5.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }),
-    );
-    let ramp = |row: u8| -> Background {
-        let (from, to) = match row {
-            // Contrast: grey, the flat image its zero gives.
-            1 => (
-                iced::Color::from_rgb8(0x77, 0x77, 0x77),
-                iced::Color::from_rgb8(0x77, 0x77, 0x77),
-            ),
-            _ => (
-                iced::Color::from_rgb8(0x22, 0x22, 0x22),
-                iced::Color::from_rgb8(0xee, 0xee, 0xee),
-            ),
-        };
-        Background::Gradient(iced::Gradient::Linear(
-            iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
-                .add_stop(0.0, from)
-                .add_stop(1.0, to),
-        ))
-    };
-    let line = |row: u8, label: String| -> Element<'a, Message> {
-        let k = row as usize;
-        let bar = container(container(Space::new()).width(Fill).height(8.0).style(
-            move |_: &Theme| container::Style {
-                background: Some(ramp(row)),
-                border: Border {
-                    radius: 4.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        ))
-        .center_y(16.0)
-        .width(Fill);
-        let slide = iced::widget::slider(0..=100u8, state.values[k], move |v| {
-            msg(PdfDialogMsg::IaValue(row, v))
-        })
-        .height(16.0)
-        .style(|theme: &Theme, _| iced::widget::slider::Style {
-            rail: iced::widget::slider::Rail {
-                backgrounds: (
-                    iced::Color::TRANSPARENT.into(),
-                    iced::Color::TRANSPARENT.into(),
-                ),
-                width: 0.0,
-                border: Border::default(),
-            },
-            handle: iced::widget::slider::Handle {
-                shape: iced::widget::slider::HandleShape::Rectangle {
-                    width: 4,
-                    border_radius: 2.0.into(),
-                },
-                background: theme.palette().primary.base.color.into(),
-                border_width: 0.0,
-                border_color: iced::Color::TRANSPARENT,
-            },
-        });
-        let step = |dir: i8| {
-            button(text(if dir < 0 { "\u{2212}" } else { "+" }).size(12))
-                .on_press(msg(PdfDialogMsg::IaStep(row, dir)))
-                .style(button_style(false))
-                .padding([2, 8])
-        };
-        let value = text_input("", &state.texts[k])
-            .on_input(move |v| msg(PdfDialogMsg::IaText(row, v)))
-            .size(11)
-            .padding([3, 4])
-            .width(Length::Fixed(40.0))
-            .align_x(iced::alignment::Horizontal::Right)
-            .style(field_style);
-        row![
-            text(label).size(11).width(Length::Fixed(72.0)),
-            iced::widget::Stack::new().width(Fill).push(bar).push(slide),
-            container(
-                row![step(-1), value, step(1)]
-                    .spacing(2)
-                    .align_y(iced::Center)
-            )
-            .padding(2)
-            .style(well_style),
-        ]
-        .spacing(10)
-        .align_y(iced::Center)
-        .into()
-    };
-    let adjust = card(
-        crate::tr!("image-adjust", "adjust"),
-        column![
-            line(0, crate::tr!("image-adjust", "brightness")),
-            line(1, crate::tr!("image-adjust", "contrast")),
-            line(2, crate::tr!("image-adjust", "fade")),
-            text(crate::tr!("image-adjust", "hint"))
-                .size(10)
-                .style(muted_style),
-        ]
-        .spacing(10),
-    );
-    let reset = button(
-        text(crate::tr!("image-adjust", "reset"))
-            .size(11)
-            .style(accent_text),
-    )
-    .on_press(msg(PdfDialogMsg::IaReset))
-    .style(button::text)
-    .padding([5, 4]);
-    column![
-        preview,
-        adjust,
-        footer(
-            "imageadjust",
-            Some(reset.into()),
-            crate::tr!("image-adjust", "apply").into(),
-            PdfDialogMsg::IaApply
-        ),
-    ]
-    .spacing(10)
-    .padding([10, 12])
-    .width(sizing.width)
-    .into()
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod attach_auto_tests {
-    use super::*;
-
-    fn click_text(state: &PdfAttachState, label: &'static str) -> Vec<Message> {
-        let _lock = crate::ui::headless_ui_lock();
-        let mut ui = iced_test::simulator::Simulator::with_size(
-            iced::Settings::default(),
-            (1100.0, 700.0),
-            view_attach(state, crate::ui::modal::ModalSizing::FILL),
-        );
-        ui.click(label).expect("dialog control is drawn");
-        ui.into_messages().collect()
-    }
-
-    #[test]
-    fn automatic_checkbox_toggles_only_when_geopdf_is_available() {
-        let mut state = PdfAttachState::new(Vec::new());
-        state.geopdf_available = true;
-        state.geopdf_auto = true;
-        let messages = click_text(&state, "Place automatically (GeoPDF)");
-        assert!(messages.iter().any(|message| matches!(
-            message,
-            Message::PdfDialog(PdfDialogMsg::AttachGeoPdfAuto(false))
-        )));
-
-        state.geopdf_auto = false;
-        let messages = click_text(&state, "Place automatically (GeoPDF)");
-        assert!(messages.iter().any(|message| matches!(
-            message,
-            Message::PdfDialog(PdfDialogMsg::AttachGeoPdfAuto(true))
-        )));
-
-        state.geopdf_available = false;
-        let messages = click_text(&state, "Place automatically (GeoPDF)");
-        assert!(!messages.iter().any(|message| matches!(
-            message,
-            Message::PdfDialog(PdfDialogMsg::AttachGeoPdfAuto(_))
-        )));
-    }
-
-    #[test]
-    fn automatic_mode_disables_manual_on_screen_controls() {
-        let mut state = PdfAttachState::new(Vec::new());
-        state.geopdf_available = true;
-        state.geopdf_auto = true;
-        state.insert_on_screen = true;
-        let messages = click_text(&state, "On screen");
-        assert!(!messages.iter().any(|message| matches!(
-            message,
-            Message::PdfDialog(PdfDialogMsg::AttachInsertOnScreen(_))
-        )));
-
-        state.geopdf_auto = false;
-        let messages = click_text(&state, "On screen");
-        assert!(messages.iter().any(|message| matches!(
-            message,
-            Message::PdfDialog(PdfDialogMsg::AttachInsertOnScreen(false))
-        )));
-    }
-    #[test]
-    fn preview_dpi_gives_the_long_side_in_pixels() {
-        // A 10 x 5 inch page at 160 dpi is 1600 px on its long side.
-        assert_eq!(long_side_dpi(PREVIEW_LONG_SIDE_PX, 10.0, 5.0), 160.0);
-        assert_eq!(long_side_dpi(PREVIEW_LONG_SIDE_PX, 5.0, 10.0), 160.0);
-        assert_eq!(long_side_dpi(THUMB_LONG_SIDE_PX, 11.0, 8.5), 20.0);
-        // A page of no size does not divide by zero.
-        assert!(long_side_dpi(PREVIEW_LONG_SIDE_PX, 0.0, 0.0).is_finite());
-    }
-
-    fn pixel() -> image::Handle {
-        image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255])
-    }
-
-    #[test]
-    fn a_page_is_rendered_once_and_a_late_result_is_dropped() {
-        let mut sharp = SharpPreviews::new("a.pdf");
-        assert!(sharp.want(0));
-        assert!(!sharp.want(0), "asked for once");
-        // Ready for the chosen page: kept.
-        assert!(sharp.accept("a.pdf", 0, 0, Some(pixel())));
-        assert!(sharp.get(0).is_some());
-        assert!(!sharp.want(0), "cached, not rendered again");
-
-        // The user moved on before page 1 finished: dropped, and page 1 can
-        // be asked for again.
-        assert!(sharp.want(1));
-        assert!(!sharp.accept("a.pdf", 1, 0, Some(pixel())));
-        assert!(sharp.get(1).is_none());
-        assert!(sharp.want(1));
-
-        // A result of another file is dropped and leaves the cache alone.
-        assert!(!sharp.accept("b.pdf", 0, 0, Some(pixel())));
-        assert!(sharp.get(0).is_some());
-        assert!(!sharp.want(1), "page 1 is being rendered");
-
-        // A page that cannot be drawn is not tried again.
-        assert!(sharp.want(2));
-        assert!(sharp.accept("a.pdf", 2, 2, None));
-        assert!(sharp.get(2).is_none());
-        assert!(!sharp.want(2));
-    }
-
-    fn import_state(selected: usize, sharp: SharpPreviews) -> PdfImportFileState {
-        PdfImportFileState {
-            path: "a.pdf".into(),
-            pages: (0..2)
-                .map(|n| PageThumb {
-                    label: (n + 1).to_string(),
-                    image: Some(pixel()),
-                })
-                .collect(),
-            page_sizes: vec!["100 x 100 mm".into(); 2],
-            selected,
-            sharp,
-            page_text: (selected + 1).to_string(),
-            insert_on_screen: false,
-            scale: "1".into(),
-            rotation: RotationChoice::ALL[0],
-            page_size: String::new(),
-            settings: crate::modules::insert::pdf_import::import_settings(),
-        }
-    }
-
-    /// Whether the drawn window shows the placeholder text.
-    fn shows_placeholder(state: &PdfImportFileState) -> bool {
-        let _lock = crate::ui::headless_ui_lock();
-        let mut ui = iced_test::simulator::Simulator::with_size(
-            iced::Settings::default(),
-            (1100.0, 700.0),
-            view_import_file(state, crate::ui::modal::ModalSizing::FILL),
-        );
-        ui.find("Rendering preview...").is_ok()
-    }
-
-    #[test]
-    fn a_page_without_a_sharp_image_shows_the_placeholder_not_the_thumbnail() {
-        let mut sharp = SharpPreviews::new("a.pdf");
-        assert!(sharp.want(0));
-        // The thumbnail of page 0 exists, but is never the large preview.
-        let state = import_state(0, sharp);
-        assert!(state.pages[0].image.is_some());
-        assert!(preview_image(&state).is_none());
-        assert!(shows_placeholder(&state));
-    }
-
-    #[test]
-    fn a_page_with_its_sharp_image_shows_it() {
-        let mut sharp = SharpPreviews::new("a.pdf");
-        assert!(sharp.want(1));
-        assert!(sharp.accept("a.pdf", 1, 1, Some(pixel())));
-        let state = import_state(1, sharp);
-        assert!(preview_image(&state).is_some());
-        assert!(!shows_placeholder(&state));
-    }
-
-    #[test]
-    fn the_placeholder_follows_the_chosen_page() {
-        // Page 0 is sharp; page 1 is chosen and has no sharp image yet.
-        let mut sharp = SharpPreviews::new("a.pdf");
-        assert!(sharp.want(0));
-        assert!(sharp.accept("a.pdf", 0, 0, Some(pixel())));
-        let state = import_state(1, sharp);
-        assert!(preview_image(&state).is_none());
-        assert!(shows_placeholder(&state));
-    }
-}
+mod attach_auto_tests;

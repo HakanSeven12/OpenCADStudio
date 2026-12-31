@@ -124,7 +124,7 @@ impl LeaderCommand {
         // The MTEXT starts DIMGAP past the real end of the landing, which
         // meets the middle of its first line.
         let gap = self.gap.abs() * self.display_scale;
-        let (mut anchor, attach) = annotation_anchor(&leader_points, gap, Mat4::IDENTITY);
+        let (mut anchor, attach) = annotation_anchor(elbow, landing_end, gap, Mat4::IDENTITY);
         anchor.y += displayed_height * 0.5;
 
         // Store the MTEXT at its native model-space size for the current
@@ -369,13 +369,10 @@ fn build_leader(
     l
 }
 
-/// Text anchor at the end of the landing line, and the attachment point that
+/// Text anchor past the landing line from `prev` to `last`, and the attachment point that
 /// keeps the text reading away from the leader (text to the right of a
 /// left-pointing landing, to the left of a right-pointing one).
-fn annotation_anchor(verts: &[DVec3], landing_length: f64, ucs: Mat4) -> (DVec3, AttachmentPoint) {
-    let last = *verts.last().unwrap();
-    let prev = verts[verts.len() - 2];
-
+fn annotation_anchor(prev: DVec3, last: DVec3, landing_length: f64, ucs: Mat4) -> (DVec3, AttachmentPoint) {
     let ux = ucs
         .transform_vector3(Vec3::X)
         .normalize_or(Vec3::X)

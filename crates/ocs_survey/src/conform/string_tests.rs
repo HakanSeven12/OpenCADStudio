@@ -107,7 +107,8 @@ fn each_shot_against_the_kerb() {
     assert_eq!(checked.road, Side::Left);
     let ids: Vec<&str> = checked.rows.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ids, ["B", "S", "1", "2", "3", "4", "5", "6", "7", "8", "A"], "in order along the string");
-    let want: [(&str, f64, Option<f64>, Option<f64>, &str); 11] = [
+    type Row = (&'static str, f64, Option<f64>, Option<f64>, &'static str);
+    let want: [Row; 11] = [
         ("B", -0.5, None, None, "PAST START"),
         ("S", 0.0, Some(5.0), Some(0.0), "OK"),
         ("1", 10.0, Some(15.0), Some(5.0), "OK"),

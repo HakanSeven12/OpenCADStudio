@@ -315,9 +315,10 @@ impl OpenCADStudio {
         }
         let range = ed.selected_range();
         if self.raw_stack(range, data) {
-            let ed = self.mtext_editor.as_mut().unwrap();
-            ed.fraction = None;
-            ed.menu = None;
+            if let Some(ed) = self.mtext_editor.as_mut() {
+                ed.fraction = None;
+                ed.menu = None;
+            }
         }
     }
 

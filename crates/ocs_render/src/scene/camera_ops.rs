@@ -17,6 +17,10 @@ pub(super) fn rendered_wire_bounds(
 /// array of a thousand copies measures its one prototype once.
 type StubBounds = std::collections::HashMap<usize, Option<(glam::DVec3, glam::DVec3)>>;
 
+/// Bounds of a set of wires, and the base points of the infinite lines among
+/// them.
+type WireBounds = (Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>);
+
 /// Bounds of a block's resident wires, by the entity that drew them
 /// ([`Scene::visible_block_bounds`]).
 #[derive(Default)]
@@ -90,7 +94,7 @@ impl WireExtents {
 
     /// Bounds of everything measured, and the infinite lines' base points.
     /// The `concealed` point clouds are left out.
-    fn total(&self, concealed: &HiddenClouds) -> (Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>) {
+    fn total(&self, concealed: &HiddenClouds) -> WireBounds {
         let mut bounds = self.loose;
         fold_sane_bounds(&mut bounds, self.points.1);
         for (handle, &pair) in &self.per_handle {
@@ -403,7 +407,7 @@ impl Scene {
     /// The camera a named view plots through, whatever the screen shows.
     pub fn camera_of_named_view(&self, view: &document::tables::View) -> view::camera::Camera {
         let center = named_view_center(view);
-        let saved = self.camera_from_view_mode(
+        let saved = Self::camera_from_view_mode(
             view.direction,
             document::types::Vector3::new(center.x, center.y, center.z),
             document::types::Vector2::ZERO,
@@ -1124,7 +1128,7 @@ impl Scene {
         model_space: bool,
     ) -> bool {
         let _ = model_space;
-        let Some(cam) = self.camera_from_view_mode(
+        let Some(cam) = Self::camera_from_view_mode(
             view.direction,
             view.target,
             document::types::Vector2 {
@@ -1219,7 +1223,6 @@ impl Scene {
     ///
     /// Returns `None` for a zero `view_height` (an uninitialised entry).
     pub(super) fn camera_from_view_mode(
-        &self,
         view_direction: document::types::Vector3,
         view_target: document::types::Vector3,
         view_center: document::types::Vector2,
@@ -1307,7 +1310,7 @@ impl Scene {
 
     /// Decode a VPort table entry (model-space tiled view) into a `Camera`.
     fn camera_from_vport(&self, vp: &document::tables::VPort) -> Option<Camera> {
-        self.camera_from_view_mode(
+        Self::camera_from_view_mode(
             vp.view_direction,
             vp.view_target,
             vp.view_center,
@@ -1825,7 +1828,7 @@ impl Scene {
 
         // Paper-space entities carry no world_offset → decode with a zero
         // offset, through the same shared decoder (twist included).
-        let Some(cam) = self.camera_from_view_mode(
+        let Some(cam) = Self::camera_from_view_mode(
             vp.view_direction,
             vp.view_target,
             document::types::Vector2 {
@@ -2168,6 +2171,191 @@ impl Scene {
             .or_else(|| self.visible_block_bounds(model))
     }
 
+    /// Bounds of the authoring graphics of a block definition open in the
+    /// editor: its parameters, actions and base point.
+    fn authoring_bounds(&self, block: Handle) -> Option<(glam::DVec3, glam::DVec3)> {
+        let mut bounds = None;
+        macro_rules! fold {
+            ($pair:expr) => {
+                fold_sane_bounds(&mut bounds, $pair)
+            };
+        }
+        for (_, parameter) in super::block_point_parameter::parameters(&self.session.document, block) {
+            for point in [
+                parameter.parameter.definition_point,
+                parameter.definition_label_point,
+            ] {
+                let point = glam::DVec3::new(point.x, point.y, point.z);
+                fold!(Some((point, point)));
+            }
+        }
+        for parameter in super::block_distance_parameter::parameters(&self.session.document, block) {
+            let graphic = super::block_distance_parameter::graphic(&parameter);
+            for point in graphic.lines.into_iter().flatten().chain([
+                parameter.native.definition_base_point,
+                parameter.native.definition_end_point,
+            ]) {
+                let point = glam::DVec3::new(point.x, point.y, point.z);
+                fold!(Some((point, point)));
+            }
+        }
+        for parameter in super::block_orientation_parameter::parameters(&self.session.document, block) {
+            let graphic = super::block_orientation_parameter::graphic(&parameter);
+            for point in graphic
+                .lines
+                .into_iter()
+                .flatten()
+                .chain(graphic.labels.into_iter().map(|(p, _)| p))
+                .chain([
+                    parameter.native.definition_base_point,
+                    parameter.native.definition_end_point,
+                ])
+            {
+                let point = glam::DVec3::new(point.x, point.y, point.z);
+                fold!(Some((point, point)));
+            }
+        }
+        let locations = super::block_basepoint::parameter(&self.session.document, block)
+            .map(|(_, p)| p.parameter.definition_point)
+            .into_iter()
+            .chain(
+                super::block_lookup::parameters(&self.session.document, block)
+                    .into_iter()
+                    .map(|(_, p)| p.parameter.definition_point),
+            )
+            .chain(
+                super::block_actions::actions(&self.session.document, block)
+                    .into_iter()
+                    .flat_map(|(handle, a, _, _)| {
+                        std::iter::once(a.display_location)
+                            .chain(super::block_actions::frame_outline(&self.session.document, handle))
+                    }),
+            );
+        for point in locations {
+            let point = glam::DVec3::new(point.x, point.y, point.z);
+            fold!(Some((point, point)));
+        }
+        if let Some(parameter) = super::block_visibility::parameter(&self.session.document, block) {
+            let point = parameter.def_point;
+            let point = glam::DVec3::new(point.x, point.y, point.z);
+            fold!(Some((point, point)));
+        }
+        bounds
+    }
+
+    /// Bounds of what `block` draws besides wires: solids, solids inside
+    /// blocks, images and fills.
+    fn nonwire_bounds(
+        &self,
+        block: Handle,
+        scale: Option<Handle>,
+    ) -> Option<(glam::DVec3, glam::DVec3)> {
+        let mut bounds = None;
+        macro_rules! fold {
+            ($pair:expr) => {
+                fold_sane_bounds(&mut bounds, $pair)
+            };
+        }
+        // 3D solids render as meshes, not wires: a drawing of only solids has
+        // no wire to fit.
+        for (&handle, set) in &self.models.meshes {
+            let Some(entity) = self.session.document.get_entity(handle) else {
+                continue;
+            };
+            if !self.mesh_entity_visible(handle)
+                || self.ole_hidden(entity)
+                || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
+            {
+                continue;
+            }
+            let [x0, y0, x1, y1] = set.world_aabb;
+            let [z0, z1] = set.z_aabb;
+            let lo = glam::DVec3::new(x0 as f64, y0 as f64, z0 as f64);
+            let hi = glam::DVec3::new(x1 as f64, y1 as f64, z1 as f64);
+            if lo.is_finite() && hi.is_finite() {
+                fold!(Some((lo.min(hi), lo.max(hi))));
+            }
+        }
+        // Solids inside blocks draw as one mesh instance per insert, placed
+        // where the insert puts them: that is the content the skipped insert
+        // marker stands for.
+        // The block on screen reads the placements from the render's own
+        // mesh list, kept across edits, instead of walking every
+        // reference for them again (60 ms on a large sheet set).
+        let placed = if block == self.content_render_block_handle() {
+            self.meshes_arc()
+        } else {
+            mesh_list(self.instanced_block_meshes(
+                &self.view_spec(block, None, scale, None, None),
+                None,
+                None,
+            ))
+        };
+        for set in placed.iter() {
+            if let Some([x0, y0, z0, x1, y1, z1]) = set.instance_aabb {
+                fold!(Some((
+                    glam::DVec3::new(x0, y0, z0),
+                    glam::DVec3::new(x1, y1, z1)
+                )));
+            }
+        }
+
+        // Raster images, OLE frames and underlays draw as GPU quads; with
+        // their frames hidden they carry no wire outline at all.
+        for (&handle, image) in &self.models.images {
+            let Some(entity) = self.session.document.get_entity(handle) else {
+                continue;
+            };
+            if !self.mesh_entity_visible(handle)
+                || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
+            {
+                continue;
+            }
+            for (corner, low) in image.corners.iter().zip(image.corners_low.iter()) {
+                let point = glam::DVec3::new(
+                    corner[0] as f64 + low[0] as f64,
+                    corner[1] as f64 + low[1] as f64,
+                    corner[2] as f64 + low[2] as f64,
+                );
+                if point.is_finite() {
+                    fold!(Some((point, point)));
+                }
+            }
+        }
+
+        // HATCH tessellates to no wires at all (#131), so a drawing whose
+        // outermost geometry is a fill — or which is nothing but fills — has
+        // to pick its bounds up from the fill models themselves. The paper
+        // sheet already does this; model space did not.
+        // The renderer already holds the fill models for the block it is
+        // drawing, keyed by geometry epoch — reuse that rather than exploding
+        // every INSERT again on each ZOOM EXTENTS. Only a block that is not
+        // the one on screen (model space while a BEDIT is open) has to build
+        // its own set.
+        let hatches = if block == self.content_render_block_handle() {
+            // Selection tint is a separate live overlay, and colour does not
+            // affect extents. Reuse the same stable resident cache as rendering.
+            self.hatch_models_arc_for_view(false)
+        } else {
+            std::sync::Arc::new(self.synced_hatch_models(&self.view_spec(block, None, scale, None, None), false))
+        };
+        // Each fill is measured where it is drawn: at its elevation, or
+        // in its own plane, not on Z = 0. The depth a viewport and ZOOM
+        // EXTENTS size from these extents left out a fill far below the
+        // rest of the model, and it was not drawn.
+        for hatch in hatches.iter() {
+            for [x, y, z] in hatch.world_outline() {
+                // NaN separators between disconnected paths fall out on
+                // the finite test — they must not be treated as vertices.
+                let point = glam::DVec3::new(hatch.world_origin[0] + x, hatch.world_origin[1] + y, z);
+                if point.is_finite() {
+                    fold!(Some((point, point)));
+                }
+            }
+        }
+        bounds
+    }
+
     fn visible_block_bounds_opts(
         &self,
         block: Handle,
@@ -2178,13 +2366,6 @@ impl Scene {
         if block.is_null() {
             return Some(None);
         }
-        let mut bounds: Option<(glam::DVec3, glam::DVec3)> = None;
-        macro_rules! fold {
-            ($pair:expr) => {
-                fold_sane_bounds(&mut bounds, $pair)
-            };
-        }
-
         // Drawing extents must not depend on where the camera happens to be
         // looking: the result is cached per geometry epoch, and a floating
         // viewport's own camera is derived FROM the extents
@@ -2193,67 +2374,15 @@ impl Scene {
         // Authoring graphics belong to the editor view, never INSERT geometry.
         // Include them when framing/reopening an edited definition, even if
         // the block contains parameters only.
-        if self.block_edit.block_edit_block == Some(block) {
-            for (_, parameter) in super::block_point_parameter::parameters(&self.session.document, block) {
-                for point in [
-                    parameter.parameter.definition_point,
-                    parameter.definition_label_point,
-                ] {
-                    let point = glam::DVec3::new(point.x, point.y, point.z);
-                    fold!(Some((point, point)));
-                }
-            }
-            for parameter in super::block_distance_parameter::parameters(&self.session.document, block) {
-                let graphic = super::block_distance_parameter::graphic(&parameter);
-                for point in graphic.lines.into_iter().flatten().chain([
-                    parameter.native.definition_base_point,
-                    parameter.native.definition_end_point,
-                ]) {
-                    let point = glam::DVec3::new(point.x, point.y, point.z);
-                    fold!(Some((point, point)));
-                }
-            }
-            for parameter in super::block_orientation_parameter::parameters(&self.session.document, block) {
-                let graphic = super::block_orientation_parameter::graphic(&parameter);
-                for point in graphic
-                    .lines
-                    .into_iter()
-                    .flatten()
-                    .chain(graphic.labels.into_iter().map(|(p, _)| p))
-                    .chain([
-                        parameter.native.definition_base_point,
-                        parameter.native.definition_end_point,
-                    ])
-                {
-                    let point = glam::DVec3::new(point.x, point.y, point.z);
-                    fold!(Some((point, point)));
-                }
-            }
-            let locations = super::block_basepoint::parameter(&self.session.document, block)
-                .map(|(_, p)| p.parameter.definition_point)
-                .into_iter()
-                .chain(
-                    super::block_lookup::parameters(&self.session.document, block)
-                        .into_iter()
-                        .map(|(_, p)| p.parameter.definition_point),
-                )
-                .chain(
-                    super::block_actions::actions(&self.session.document, block)
-                        .into_iter()
-                        .flat_map(|(handle, a, _, _)| {
-                            std::iter::once(a.display_location)
-                                .chain(super::block_actions::frame_outline(&self.session.document, handle))
-                        }),
-                );
-            for point in locations {
-                let point = glam::DVec3::new(point.x, point.y, point.z);
-                fold!(Some((point, point)));
-            }
-            if let Some(parameter) = super::block_visibility::parameter(&self.session.document, block) {
-                let point = parameter.def_point;
-                let point = glam::DVec3::new(point.x, point.y, point.z);
-                fold!(Some((point, point)));
-            }
+        let mut bounds = if self.block_edit.block_edit_block == Some(block) {
+            self.authoring_bounds(block)
+        } else {
+            None
+        };
+        macro_rules! fold {
+            ($pair:expr) => {
+                fold_sane_bounds(&mut bounds, $pair)
+            };
         }
         let bounds_started = crate::perf::enabled().then(iced::time::Instant::now);
         // The current layout's sheet draws its annotative objects at the scale
@@ -2309,107 +2438,7 @@ impl Scene {
         if let Some(kept) = kept {
             bounds = kept;
         } else {
-            // 3D solids render as meshes, not wires: a drawing of only solids has
-            // no wire to fit.
-            for (&handle, set) in &self.models.meshes {
-                let Some(entity) = self.session.document.get_entity(handle) else {
-                    continue;
-                };
-                if !self.mesh_entity_visible(handle)
-                    || self.ole_hidden(entity)
-                    || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
-                {
-                    continue;
-                }
-                let [x0, y0, x1, y1] = set.world_aabb;
-                let [z0, z1] = set.z_aabb;
-                let lo = glam::DVec3::new(x0 as f64, y0 as f64, z0 as f64);
-                let hi = glam::DVec3::new(x1 as f64, y1 as f64, z1 as f64);
-                if lo.is_finite() && hi.is_finite() {
-                    fold!(Some((lo.min(hi), lo.max(hi))));
-                }
-            }
-            // Solids inside blocks draw as one mesh instance per insert, placed
-            // where the insert puts them: that is the content the skipped insert
-            // marker stands for.
-            // The block on screen reads the placements from the render's own
-            // mesh list, kept across edits, instead of walking every
-            // reference for them again (60 ms on a large sheet set).
-            let placed = if block == self.content_render_block_handle() {
-                self.meshes_arc()
-            } else {
-                mesh_list(self.instanced_block_meshes(
-                    block,
-                    None,
-                    scale,
-                    self.annotation_all_visible(),
-                    None,
-                    None,
-                    None,
-                ))
-            };
-            for set in placed.iter() {
-                if let Some([x0, y0, z0, x1, y1, z1]) = set.instance_aabb {
-                    fold!(Some((
-                        glam::DVec3::new(x0, y0, z0),
-                        glam::DVec3::new(x1, y1, z1)
-                    )));
-                }
-            }
-
-            // Raster images, OLE frames and underlays draw as GPU quads; with
-            // their frames hidden they carry no wire outline at all.
-            for (&handle, image) in &self.models.images {
-                let Some(entity) = self.session.document.get_entity(handle) else {
-                    continue;
-                };
-                if !self.mesh_entity_visible(handle)
-                    || !self.belongs_to_visible_block(handle, entity.common().owner_handle, block)
-                {
-                    continue;
-                }
-                for (corner, low) in image.corners.iter().zip(image.corners_low.iter()) {
-                    let point = glam::DVec3::new(
-                        corner[0] as f64 + low[0] as f64,
-                        corner[1] as f64 + low[1] as f64,
-                        corner[2] as f64 + low[2] as f64,
-                    );
-                    if point.is_finite() {
-                        fold!(Some((point, point)));
-                    }
-                }
-            }
-
-            // HATCH tessellates to no wires at all (#131), so a drawing whose
-            // outermost geometry is a fill — or which is nothing but fills — has
-            // to pick its bounds up from the fill models themselves. The paper
-            // sheet already does this; model space did not.
-            // The renderer already holds the fill models for the block it is
-            // drawing, keyed by geometry epoch — reuse that rather than exploding
-            // every INSERT again on each ZOOM EXTENTS. Only a block that is not
-            // the one on screen (model space while a BEDIT is open) has to build
-            // its own set.
-            let hatches = if block == self.content_render_block_handle() {
-                // Selection tint is a separate live overlay, and colour does not
-                // affect extents. Reuse the same stable resident cache as rendering.
-                self.hatch_models_arc_for_view(false)
-            } else {
-                std::sync::Arc::new(self.synced_hatch_models(&self.view_spec(block, None, scale, None, None), false))
-            };
-            // Each fill is measured where it is drawn: at its elevation, or
-            // in its own plane, not on Z = 0. The depth a viewport and ZOOM
-            // EXTENTS size from these extents left out a fill far below the
-            // rest of the model, and it was not drawn.
-            for hatch in hatches.iter() {
-                for [x, y, z] in hatch.world_outline() {
-                    // NaN separators between disconnected paths fall out on
-                    // the finite test — they must not be treated as vertices.
-                    let point = glam::DVec3::new(hatch.world_origin[0] + x, hatch.world_origin[1] + y, z);
-                    if point.is_finite() {
-                        fold!(Some((point, point)));
-                    }
-                }
-            }
+            bounds = self.nonwire_bounds(block, scale);
             if model_space {
                 *self.caches.model_nonwire_bounds.borrow_mut() =
                     Some((self.epochs.geometry_epoch, bounds));
@@ -2446,7 +2475,7 @@ impl Scene {
         scale: Option<Handle>,
         allow_build: bool,
         concealed: &HiddenClouds,
-    ) -> Option<(Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>)> {
+    ) -> Option<WireBounds> {
         // An edit naming more entities than this refolds the whole set.
         const PATCH_LIMIT: usize = 16_384;
         let epoch = self.epochs.geometry_epoch;
@@ -2902,18 +2931,16 @@ mod far_view_center_tests {
         let center = document::types::Vector2::new(c * d.x - s * d.y, s * d.x + c * d.y);
         assert!(center.x.hypot(center.y) > 4.0e8);
 
-        let scene = crate::scene::Scene::new();
-        let cam = scene
-            .camera_from_view_mode(
-                document::types::Vector3::new(0.0, 0.0, 1.0),
-                target,
-                center,
-                100.0,
-                twist,
-                false,
-                50.0,
-            )
-            .expect("a camera");
+        let cam = crate::scene::Scene::camera_from_view_mode(
+            document::types::Vector3::new(0.0, 0.0, 1.0),
+            target,
+            center,
+            100.0,
+            twist,
+            false,
+            50.0,
+        )
+        .expect("a camera");
         assert!(
             (cam.target.x - want.x).abs() < 1e-3 && (cam.target.y - want.y).abs() < 1e-3,
             "camera at {:?}, view saved at {want:?}",

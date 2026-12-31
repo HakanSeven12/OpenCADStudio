@@ -27,9 +27,9 @@ const REACH: f64 = 8.0;
 /// A link known to `accuracy` in its middle and at its edge.
 fn covariance(accuracy: f64, free: bool) -> Cov6 {
     let mut cov = NO_COV;
-    for i in 0..6 {
+    for (i, row) in cov.iter_mut().enumerate() {
         let turn = accuracy / REACH;
-        cov[i][i] = if i < 3 { accuracy * accuracy } else if free || i == 5 { turn * turn } else { 0.0 };
+        row[i] = if i < 3 { accuracy * accuracy } else if free || i == 5 { turn * turn } else { 0.0 };
     }
     cov
 }

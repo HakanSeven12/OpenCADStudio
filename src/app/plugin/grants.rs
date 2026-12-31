@@ -35,7 +35,7 @@
 //! `entity.describe@1` and `ops.catalog@1` are host metadata. Reading the
 //! catalog never resets a grant. Nothing here writes document data.
 
-use std::collections::HashMap;
+use std::collections::hash_map::{Entry, HashMap};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ocs_plugin_api::ops::{
@@ -52,8 +52,8 @@ pub(crate) struct ReadGrants {
 }
 
 /// One plugin's read budget on one document.
-struct Grant {
-    id: String,
+pub(crate) struct Grant {
+    pub(crate) id: String,
     row_cap: u64,
     byte_cap: u64,
     rows_used: u64,
@@ -123,13 +123,9 @@ fn acquire_item(
         Ok(requested) => requested,
         Err(outcome) => return outcome,
     };
-    let grant_id = ledger.acquire(plugin_id, requested, generation).to_owned();
-    let grant = ledger
-        .by_plugin
-        .get(plugin_id)
-        .expect("the acquire holds a grant");
+    let grant = ledger.acquire(plugin_id, requested, generation);
     applied(serde_json::json!({
-        "grant_id": grant_id,
+        "grant_id": grant.id,
         "row_cap": grant.row_cap,
         "byte_cap": grant.byte_cap,
         "expires_at_ms": grant.expires_at_ms,
@@ -226,7 +222,7 @@ fn applied(summary: Value) -> OpItemOutcome {
 }
 
 impl ReadGrants {
-    /// The id of the grant this caller holds after the acquire: the live
+    /// The grant this caller holds after the acquire: the live
     /// one unchanged, or a fresh one at the requested sizes capped at the
     /// host's maxima.
     pub(crate) fn acquire(
@@ -234,37 +230,40 @@ impl ReadGrants {
         plugin_id: &str,
         requested: (u64, u64, u64),
         generation: u64,
-    ) -> &str {
+    ) -> &Grant {
         let now = Instant::now();
-        let live = self.by_plugin.get(plugin_id).is_some_and(|existing| {
-            existing.generation == generation && existing.expires > now
-        });
-        if !live {
+        let fresh = || {
             let (rows, bytes, window_ms) = requested;
             let window = Duration::from_millis(window_ms.min(READ_GRANT_MAX_WINDOW_MS));
-            self.by_plugin.insert(
-                plugin_id.to_owned(),
-                Grant {
-                    id: format!("OCSGR1-{}", next_grant_id()),
-                    row_cap: rows.min(READ_GRANT_MAX_ROWS),
-                    byte_cap: bytes.min(READ_GRANT_MAX_BYTES),
-                    rows_used: 0,
-                    bytes_used: 0,
-                    expires: now + window,
-                    expires_at_ms: epoch_ms().saturating_add(window.as_millis() as u64),
-                    generation,
-                },
-            );
+            Grant {
+                id: format!("OCSGR1-{}", next_grant_id()),
+                row_cap: rows.min(READ_GRANT_MAX_ROWS),
+                byte_cap: bytes.min(READ_GRANT_MAX_BYTES),
+                rows_used: 0,
+                bytes_used: 0,
+                expires: now + window,
+                expires_at_ms: epoch_ms().saturating_add(window.as_millis() as u64),
+                generation,
+            }
+        };
+        match self.by_plugin.entry(plugin_id.to_owned()) {
+            Entry::Occupied(held) => {
+                let grant = held.into_mut();
+                if grant.generation != generation || grant.expires <= now {
+                    *grant = fresh();
+                }
+                grant
+            }
+            Entry::Vacant(slot) => slot.insert(fresh()),
         }
-        &self.by_plugin[plugin_id].id
     }
 
     /// What the ledger's first grant has spent, for the reads' tests
     /// (this crate's tests only — never part of the production build).
     #[cfg(test)]
-    pub(crate) fn spent_of_first_for_test(&self) -> (u64, u64) {
-        let grant = self.by_plugin.values().next().expect("a held grant");
-        (grant.rows_used, grant.bytes_used)
+    pub(crate) fn spent_of_first_for_test(&self) -> Option<(u64, u64)> {
+        let grant = self.by_plugin.values().next()?;
+        Some((grant.rows_used, grant.bytes_used))
     }
 }
 
@@ -430,7 +429,8 @@ mod tests {
                     (rows, bytes, READ_GRANT_MAX_WINDOW_MS),
                     0,
                 )
-                .to_owned();
+                .id
+                .clone();
             Self {
                 ledger,
                 plugin: "test.grants.plugin",
@@ -447,7 +447,7 @@ mod tests {
         }
 
         fn used(&self) -> (u64, u64) {
-            self.ledger.spent_of_first_for_test()
+            self.ledger.spent_of_first_for_test().expect("a held grant")
         }
     }
 

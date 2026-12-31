@@ -13,7 +13,7 @@ use ocs_cloud_align::watch::Watch;
 
 use super::group::Frame;
 use super::settings::{Own, Settings};
-use crate::modules::civil::cloud_align::run::{thinned, watched, End, Progress, Refusal, Stage, Taken};
+use crate::modules::civil::cloud_align::run::{thinned, watched, written, End, Progress, Refusal, Stage, Taken};
 use crate::modules::civil::cloud_align::settings::Setting as FitSetting;
 use crate::modules::civil::cloud_align::{vec3, Placement};
 
@@ -103,7 +103,7 @@ impl Kept {
 }
 
 fn key(member: &Member, job: &Job) -> String {
-    let modified = std::fs::metadata(&member.taken.view.source).and_then(|m| m.modified()).ok();
+    let modified = written(&member.taken.view.source);
     let (index, spacing) = (job.settings.fit.index(), job.settings.fit.get(FitSetting::Spacing));
     format!("{} {:?} {modified:?} {index:?} {spacing} {}", member.handle.value(), member.taken, job.metres)
 }

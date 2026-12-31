@@ -78,46 +78,33 @@ fn group(open: Option<G>, enabled: bool, name: String, group: G, items: Vec<K::I
         .enabled(enabled)
 }
 
-/// The right-click menu, when open. Its submenus open beside it, as the
-/// app's other menus do (#5070).
-pub(in crate::app::view::overlay) fn context_menu(
-    ed: &MTextEditorState,
-    toolbar: bool,
-) -> Option<(iced::Point, Element<'static, Message>)> {
-    let menu = ed.context_menu.as_ref()?;
-    let p = crate::app::mtext_prefs::prefs();
-    let open = menu.open;
-    let has_selection = ed.sel.is_some_and(|(a, b)| a != b);
-    let lists = p.allow_lists;
-    let mut items = vec![K::Item::Heading(m!("title"))];
-    if menu.word.is_some() {
-        if menu.suggestions.is_empty() {
-            items.push(act(m!("no-suggestions"), "", None));
-        }
-        for word in menu.suggestions.iter().take(3) {
-            items.push(act(word.clone(), "", Some(&format!("_MTED SPELLREPLACE {word}"))));
-        }
-        if menu.suggestions.len() > 3 {
-            let more = menu
-                .suggestions
-                .iter()
-                .skip(3)
-                .take(10)
-                .map(|w| act(w.clone(), "", Some(&format!("_MTED SPELLREPLACE {w}"))))
-                .collect();
-            items.push(group(open, true, m!("more-suggestions"), G::Suggestions, more));
-        }
-        items.extend([
-            separator(),
-            act(m!("add-to-dictionary"), "", Some("_MTED SPELLADD")),
-            act(m!("ignore-all"), "", Some("_MTED SPELLIGNORE")),
-            separator(),
-        ]);
+/// The misspelled word's corrections, then what else to do with it.
+fn push_suggestions(items: &mut Vec<K::Item>, open: Option<G>, suggestions: &[String]) {
+    if suggestions.is_empty() {
+        items.push(act(m!("no-suggestions"), "", None));
     }
-    let kind = ed.list_kind();
-    let list_item = |on: bool, key: String, arg: &str| {
-        toggle(on, key, lists.then(|| format!("_MTED LIST {arg}")).as_deref())
-    };
+    for word in suggestions.iter().take(3) {
+        items.push(act(word.clone(), "", Some(&format!("_MTED SPELLREPLACE {word}"))));
+    }
+    if suggestions.len() > 3 {
+        let more = suggestions
+            .iter()
+            .skip(3)
+            .take(10)
+            .map(|w| act(w.clone(), "", Some(&format!("_MTED SPELLREPLACE {w}"))))
+            .collect();
+        items.push(group(open, true, m!("more-suggestions"), G::Suggestions, more));
+    }
+    items.extend([
+        separator(),
+        act(m!("add-to-dictionary"), "", Some("_MTED SPELLADD")),
+        act(m!("ignore-all"), "", Some("_MTED SPELLIGNORE")),
+        separator(),
+    ]);
+}
+
+/// The Symbol submenu.
+fn symbol_rows() -> Vec<K::Item> {
     let mut symbol_rows: Vec<K::Item> = symbols()
         .into_iter()
         .map(|(symbol, name)| {
@@ -130,6 +117,11 @@ pub(in crate::app::view::overlay) fn context_menu(
         .collect();
     symbol_rows.push(separator());
     symbol_rows.push(act(m!("other-symbol"), "", Some("_MTED CHARMAP")));
+    symbol_rows
+}
+
+/// The Columns submenu.
+fn column_rows() -> Vec<K::Item> {
     let mut column_rows = vec![
         act(m!("no-columns"), "", Some("_MTED COLUMNS NONE")),
         act(m!("dynamic-auto"), "", Some("_MTED COLUMNS DYNAMIC AUTO")),
@@ -147,6 +139,67 @@ pub(in crate::app::view::overlay) fn context_menu(
         act(m!("insert-column-break"), "Alt+Enter", Some("_MTED COLUMNBREAK")),
         act(m!("column-settings"), "", Some("_MTED COLUMNSETTINGS")),
     ]);
+    column_rows
+}
+
+/// The Bullets and Lists submenu; `kind` is the list the text is in.
+fn list_rows(kind: Option<ListKind>) -> Vec<K::Item> {
+    let p = crate::app::mtext_prefs::prefs();
+    let lists = p.allow_lists;
+    let list_item = |on: bool, key: String, arg: &str| {
+        toggle(on, key, lists.then(|| format!("_MTED LIST {arg}")).as_deref())
+    };
+    vec![
+        list_item(kind.is_none(), m!("list-off"), "OFF"),
+        list_item(kind == Some(ListKind::LowerLetter), m!("list-lowercase"), "LOWER"),
+        list_item(kind == Some(ListKind::UpperLetter), m!("list-uppercase"), "UPPER"),
+        list_item(kind == Some(ListKind::Number), m!("list-numbered"), "NUMBER"),
+        list_item(kind == Some(ListKind::Bullet), m!("list-bulleted"), "BULLET"),
+        separator(),
+        list_item(false, m!("list-start"), "START"),
+        list_item(false, m!("list-continue"), "CONTINUE"),
+        separator(),
+        toggle(
+            p.allow_auto_lists,
+            m!("allow-auto-lists"),
+            lists.then_some("_MTED LIST AUTO"),
+        ),
+        toggle(lists, m!("allow-lists"), Some("_MTED LIST ALLOW")),
+    ]
+}
+
+/// The Editor Settings submenu.
+fn settings_rows(ruler: bool, toolbar: bool) -> Vec<K::Item> {
+    let p = crate::app::mtext_prefs::prefs();
+    vec![
+        toggle(p.wysiwyg, m!("wysiwyg"), Some("_MTED WYSIWYG")),
+        toggle(toolbar, m!("show-toolbar"), Some("_MTED TOOLBAR")),
+        // The toolbar's options row always shows with it: checked, greyed.
+        toggle(true, m!("show-options"), None),
+        toggle(ruler, m!("show-ruler"), Some("_MTED RULER")),
+        toggle(p.show_background, m!("show-background"), Some("_MTED BACKGROUND")),
+        separator(),
+        toggle(p.spell_check, m!("check-spelling"), Some("_MTED SPELL")),
+        act(m!("spelling-settings"), "", Some("_MTED SPELLSETTINGS")),
+        act(m!("dictionaries"), "", Some("_MTED DICTIONARIES")),
+        separator(),
+        act(m!("highlight-color"), "", Some("_MTED HIGHLIGHT")),
+    ]
+}
+
+/// The right-click menu, when open. Its submenus open beside it, as the
+/// app's other menus do (#5070).
+pub(in crate::app::view::overlay) fn context_menu(
+    ed: &MTextEditorState,
+    toolbar: bool,
+) -> Option<(iced::Point, Element<'static, Message>)> {
+    let menu = ed.context_menu.as_ref()?;
+    let open = menu.open;
+    let has_selection = ed.sel.is_some_and(|(a, b)| a != b);
+    let mut items = vec![K::Item::Heading(m!("title"))];
+    if menu.word.is_some() {
+        push_suggestions(&mut items, open, &menu.suggestions);
+    }
     items.extend([
         act(m!("select-all"), "Ctrl+A", Some("_MTED SELECTALL")),
         act(m!("cut"), "Ctrl+X", has_selection.then_some("_MTED CUT")),
@@ -165,7 +218,7 @@ pub(in crate::app::view::overlay) fn context_menu(
         ),
         separator(),
         act(m!("insert-field"), "Ctrl+F", Some("_MTED FIELD")),
-        group(open, true, m!("symbol"), G::Symbol, symbol_rows),
+        group(open, true, m!("symbol"), G::Symbol, symbol_rows()),
         act(m!("import-text"), "", Some("_MTED IMPORT")),
         separator(),
         group(
@@ -190,26 +243,10 @@ pub(in crate::app::view::overlay) fn context_menu(
             true,
             m!("bullets-and-lists"),
             G::Lists,
-            vec![
-                list_item(kind.is_none(), m!("list-off"), "OFF"),
-                list_item(kind == Some(ListKind::LowerLetter), m!("list-lowercase"), "LOWER"),
-                list_item(kind == Some(ListKind::UpperLetter), m!("list-uppercase"), "UPPER"),
-                list_item(kind == Some(ListKind::Number), m!("list-numbered"), "NUMBER"),
-                list_item(kind == Some(ListKind::Bullet), m!("list-bulleted"), "BULLET"),
-                separator(),
-                list_item(false, m!("list-start"), "START"),
-                list_item(false, m!("list-continue"), "CONTINUE"),
-                separator(),
-                toggle(
-                    p.allow_auto_lists,
-                    m!("allow-auto-lists"),
-                    lists.then_some("_MTED LIST AUTO"),
-                ),
-                toggle(lists, m!("allow-lists"), Some("_MTED LIST ALLOW")),
-            ],
+            list_rows(ed.list_kind()),
         ),
         separator(),
-        group(open, true, m!("columns"), G::Columns, column_rows),
+        group(open, true, m!("columns"), G::Columns, column_rows()),
         separator(),
         act(m!("find-and-replace"), "Ctrl+R", Some("_MTED FIND")),
         group(
@@ -255,20 +292,7 @@ pub(in crate::app::view::overlay) fn context_menu(
             true,
             m!("editor-settings"),
             G::Settings,
-            vec![
-                toggle(p.wysiwyg, m!("wysiwyg"), Some("_MTED WYSIWYG")),
-                toggle(toolbar, m!("show-toolbar"), Some("_MTED TOOLBAR")),
-                // The toolbar's options row always shows with it: checked, greyed.
-                toggle(true, m!("show-options"), None),
-                toggle(ed.ruler, m!("show-ruler"), Some("_MTED RULER")),
-                toggle(p.show_background, m!("show-background"), Some("_MTED BACKGROUND")),
-                separator(),
-                toggle(p.spell_check, m!("check-spelling"), Some("_MTED SPELL")),
-                act(m!("spelling-settings"), "", Some("_MTED SPELLSETTINGS")),
-                act(m!("dictionaries"), "", Some("_MTED DICTIONARIES")),
-                separator(),
-                act(m!("highlight-color"), "", Some("_MTED HIGHLIGHT")),
-            ],
+            settings_rows(ed.ruler, toolbar),
         ),
         act(m!("help"), "F1", Some("_MTED HELP")),
         separator(),

@@ -2,19 +2,6 @@
 
 use super::*;
 
-#[test]
-fn imported_automatic_text_follows_the_edited_span() {
-    use document::types::Vector3;
-    let mut line = DimensionLinear::new(Vector3::ZERO, Vector3::new(100., 0., 0.));
-    line.definition_point = Vector3::new(100., 20., 0.);
-    line.base.text_middle_point = Vector3::new(50., 20., 0.);
-    line.base.text_user_positioned = false;
-    let mut dim = Dimension::Linear(line);
-    dim.apply_grip(1, GripApply::Translate(DVec3::X * 100.));
-    let text = dim.grips().into_iter().find(|g| g.id == 3).unwrap();
-    assert!((text.world.x - 100.).abs() < 1e-8);
-}
-
 #[derive(Clone, Copy)]
 pub struct DimTextRelativePosition {
     pub along_fraction: f64,
@@ -421,52 +408,7 @@ impl Grippable for Dimension {
         // Text keeps its own grip ID even when arrow-tip grips follow it.
         let text_grip = dimension_text_grip_id(self);
         if grip_id == text_grip {
-            // Automatic text stores no point (zero): a drag moves it from
-            // where it shows, where its grip is, not from the origin.
-            let p = self.base().text_middle_point;
-            if matches!(apply, GripApply::Translate(_))
-                && p.x * p.x + p.y * p.y + p.z * p.z <= 1e-16
-            {
-                let shown = dimension_text_pos_f64(self, None, 2.5, 1.0, None);
-                self.base_mut().text_middle_point = shown;
-            }
-            apply_to_v3(&mut self.base_mut().text_middle_point, &apply);
-
-            // A diametric dimension must remain collinear when its text/leader
-            // grip is moved. Rotate both diameter endpoints around the fixed
-            // center so the leader and diameter share the same radial axis.
-            if let Dimension::Diameter(d) = self {
-                let center = d.center();
-                let radius = d.measurement() * 0.5;
-                let offset = d.base.text_middle_point - center;
-
-                if offset.length_squared() > 1e-24 && radius > 1e-12 {
-                    let radial = offset.normalize() * radius;
-
-                    // Keep the endpoint nearest the text on the text side.
-                    d.angle_vertex = center + radial;
-                    d.definition_point = center - radial;
-                    d.base.definition_point = d.definition_point;
-                    d.base.actual_measurement = d.measurement();
-                }
-            }
-
-            // A radius turns about its centre the same way: the point on the
-            // arc follows the text instead of the line kinking to reach it.
-            if let Dimension::Radius(d) = self {
-                let center = d.angle_vertex;
-                let radius = d.measurement();
-                let offset = d.base.text_middle_point - center;
-                if offset.length_squared() > 1e-24 && radius > 1e-12 {
-                    d.definition_point = center + offset.normalize() * radius;
-                    d.base.definition_point = d.definition_point;
-                    d.base.actual_measurement = d.measurement();
-                }
-            }
-
-            // Dragging the text grip pins it to a user-defined location, so it
-            // no longer follows the style (DIMTAD). See #94.
-            self.base_mut().text_user_positioned = true;
+            move_text_grip(self, &apply);
             return;
         }
 
@@ -748,6 +690,56 @@ impl Grippable for Dimension {
     }
 }
 
+/// Move the text of `dim` by its grip. A radial dimension turns with it.
+fn move_text_grip(dim: &mut Dimension, apply: &GripApply) {
+    // Automatic text stores no point (zero): a drag moves it from
+    // where it shows, where its grip is, not from the origin.
+    let p = dim.base().text_middle_point;
+    if matches!(apply, GripApply::Translate(_))
+        && p.x * p.x + p.y * p.y + p.z * p.z <= 1e-16
+    {
+        let shown = dimension_text_pos_f64(dim, None, 2.5, 1.0, None);
+        dim.base_mut().text_middle_point = shown;
+    }
+    apply_to_v3(&mut dim.base_mut().text_middle_point, apply);
+
+    // A diametric dimension must remain collinear when its text/leader
+    // grip is moved. Rotate both diameter endpoints around the fixed
+    // center so the leader and diameter share the same radial axis.
+    if let Dimension::Diameter(d) = dim {
+        let center = d.center();
+        let radius = d.measurement() * 0.5;
+        let offset = d.base.text_middle_point - center;
+
+        if offset.length_squared() > 1e-24 && radius > 1e-12 {
+            let radial = offset.normalize() * radius;
+
+            // Keep the endpoint nearest the text on the text side.
+            d.angle_vertex = center + radial;
+            d.definition_point = center - radial;
+            d.base.definition_point = d.definition_point;
+            d.base.actual_measurement = d.measurement();
+        }
+    }
+
+    // A radius turns about its centre the same way: the point on the
+    // arc follows the text instead of the line kinking to reach it.
+    if let Dimension::Radius(d) = dim {
+        let center = d.angle_vertex;
+        let radius = d.measurement();
+        let offset = d.base.text_middle_point - center;
+        if offset.length_squared() > 1e-24 && radius > 1e-12 {
+            d.definition_point = center + offset.normalize() * radius;
+            d.base.definition_point = d.definition_point;
+            d.base.actual_measurement = d.measurement();
+        }
+    }
+
+    // Dragging the text grip pins it to a user-defined location, so it
+    // no longer follows the style (DIMTAD). See #94.
+    dim.base_mut().text_user_positioned = true;
+}
+
 // ── Tessellation ─────────────────────────────────────────────────────────
 //
 // Per-entity tessellation entry for `Dimension`. The trait + impl live in
@@ -781,5 +773,23 @@ mod text_grip_tests {
         dim.apply_grip(4, GripApply::Translate(delta));
         let p = dv3(&dim.base().text_middle_point);
         assert!((p - (shown + delta)).length() < 1e-9, "text at {p:?}, expected {:?}", shown + delta);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imported_automatic_text_follows_the_edited_span() {
+        use document::types::Vector3;
+        let mut line = DimensionLinear::new(Vector3::ZERO, Vector3::new(100., 0., 0.));
+        line.definition_point = Vector3::new(100., 20., 0.);
+        line.base.text_middle_point = Vector3::new(50., 20., 0.);
+        line.base.text_user_positioned = false;
+        let mut dim = Dimension::Linear(line);
+        dim.apply_grip(1, GripApply::Translate(DVec3::X * 100.));
+        let text = dim.grips().into_iter().find(|g| g.id == 3).unwrap();
+        assert!((text.world.x - 100.).abs() < 1e-8);
     }
 }

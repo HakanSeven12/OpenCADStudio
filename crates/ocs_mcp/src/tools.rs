@@ -532,8 +532,8 @@ pub(crate) fn call_tool_for(
                 .collect();
             let connected: Vec<String> = clients
                 .keys()
+                .filter(|&id| !session_ids.contains(id))
                 .cloned()
-                .filter(|id| !session_ids.contains(id))
                 .collect();
             session_ids.extend(connected);
             refresh_dynamic_catalog(clients, pump, &session_ids);
@@ -732,8 +732,8 @@ pub(crate) fn call_tool_for(
                         .collect();
                     let connected: Vec<String> = clients
                         .keys()
+                        .filter(|&id| !ids.contains(id))
                         .cloned()
-                        .filter(|id| !ids.contains(id))
                         .collect();
                     ids.extend(connected);
                     refresh_dynamic_catalog(clients, pump, &ids);

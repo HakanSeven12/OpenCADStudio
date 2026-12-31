@@ -253,7 +253,7 @@ fn an_ellipse_takes_back_the_angles_its_rows_show() {
     for (lunits, aunits, auprec) in FORMATS {
         let _formats = formats(lunits, aunits, auprec);
         // Typed into another ellipse, so a value refused shows as well.
-        let mut ellipse = EntityType::Ellipse(Box::new(Ellipse::default()));
+        let mut ellipse = EntityType::Ellipse(Box::default());
         let start = shown(&shown_from, "start_angle");
         let end = shown(&shown_from, "end_angle");
         apply_geom_prop(&mut ellipse, "start_angle", &start);
@@ -286,7 +286,7 @@ fn an_ellipse_takes_back_the_ratio_its_row_shows() {
     for (lunits, aunits, auprec) in FORMATS {
         let _formats = formats(lunits, aunits, auprec);
         let ratio = shown(&shown_from, "ratio");
-        let EntityType::Ellipse(e) = set(EntityType::Ellipse(Box::new(Ellipse::default())), "ratio", &ratio)
+        let EntityType::Ellipse(e) = set(EntityType::Ellipse(Box::default()), "ratio", &ratio)
         else {
             unreachable!()
         };
@@ -374,7 +374,7 @@ fn factor_rows_take_back_the_values_they_show() {
                 width_factor: 0.25,
                 ..Default::default()
             })),
-            EntityType::Text(Box::new(Text::default())),
+            EntityType::Text(Box::default()),
             "width_factor",
             0.25,
         ),

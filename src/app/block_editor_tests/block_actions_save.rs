@@ -565,14 +565,14 @@ fn block_actions_stretch_frame_selection_history_test_and_saved_grip() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
+        .selection_gathering().is_some_and(|cap| cap.is_selection_gathering()));
     feed(&mut app, "0.5,-1");
     feed(&mut app, "0.5,1"); // zero-width error retains first corner
     assert!(!app.tabs[i]
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
+        .selection_gathering().is_some_and(|cap| cap.is_selection_gathering()));
     feed(&mut app, "11,1"); // holds the end of the line and of the parameter
     let targets = members(&app);
     assert!(app.tabs[i].active_cmd.is_none());

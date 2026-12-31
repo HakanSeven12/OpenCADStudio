@@ -32,7 +32,7 @@ const SWITCH_MARGIN_PX: f32 = 3.0;
 pub(super) fn foot_on_line(base: DVec3, a: DVec3, b: DVec3) -> Option<(DVec3, Option<DVec3>)> {
     let along = b - a;
     let len2 = along.length_squared();
-    if !(len2 > 1e-24) {
+    if len2.is_nan() || len2 <= 1e-24 {
         return None;
     }
     let t = (base - a).dot(along) / len2;

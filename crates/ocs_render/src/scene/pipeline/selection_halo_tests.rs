@@ -80,12 +80,15 @@ fn render_halo_over(
     pipeline.upload_selected_wires(
         device,
         queue,
-        &[line],
-        &selected,
-        &rustc_hash::FxHashSet::default(),
-        &[],
-        &crate::scene::slot_table::DrawDepthMap::default(),
-        Some([1.0, 0.5, 0.0, 1.0]),
+        HighlightSource {
+            wires: &[line],
+            selected: &selected,
+            hovered: &rustc_hash::FxHashSet::default(),
+            hover_exclude: &selected,
+            annotation_context_wires: &[],
+            depth_map: &crate::scene::slot_table::DrawDepthMap::default(),
+            selected_tint: Some([1.0, 0.5, 0.0, 1.0]),
+        },
         None,
     );
     pipeline.upload_blit_uv(queue, [0.0, 0.0], [1.0, 1.0]);
@@ -130,13 +133,9 @@ fn render_halo_over(
     pipeline.render(
         &mut encoder,
         &view,
-        bounds,
-        rect,
-        rect,
+        RenderPlace { raster: bounds, surface_dest: rect, surface_clip: rect },
         [0., 0., 0., 1.],
-        false,
-        false,
-        false,
+        SolidStyle::default(),
     );
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {

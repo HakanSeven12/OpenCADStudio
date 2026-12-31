@@ -131,7 +131,7 @@ fn sampled_source(
     let mut edges = Vec::new();
     let mut pieces = vec![Vec::new(); segment_count];
     let mut source_distance = 0.0;
-    for index in 0..segment_count {
+    for (index, pieces) in pieces.iter_mut().enumerate() {
         let start = source.vertices[index].position;
         let end = source.vertices[(index + 1) % count].position;
         let (samples, length) = match source.segment_arc(index) {
@@ -155,7 +155,7 @@ fn sampled_source(
                 ],
                 segment_distances: [local_start, local_end],
             });
-            pieces[index].push(tag);
+            pieces.push(tag);
         }
         source_distance += length;
     }

@@ -20,6 +20,7 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 mod controls;
 mod form_view;
 mod host_pickers;
+mod initial_values;
 mod list_row;
 mod map;
 mod marks;
@@ -47,6 +48,7 @@ pub use host_pickers::{HostPickers, acad_color, cad_color};
 pub(crate) use host_pickers::{
     PickerMessages, current_cad_color, host_color_field, host_name_field,
 };
+use initial_values::InitialValues;
 pub use search_choice::SearchChoices;
 pub(crate) use search_choice::search_field;
 pub use sketch::Sketches;
@@ -121,161 +123,10 @@ impl PluginDialogState {
     }
 
     pub fn new(def: DialogDef) -> Self {
-        let mut text_values = HashMap::new();
-        let mut bool_values = HashMap::new();
-        let mut choice_values = HashMap::new();
-        let mut multi_choice_values = HashMap::new();
-        let mut color_values = HashMap::new();
-        let mut file_values = HashMap::new();
-        let mut table_values = HashMap::new();
-        let mut collapsed_sections = HashSet::new();
-
-        #[allow(clippy::too_many_arguments)]
-        fn init_control(
-            control: &DialogControl,
-            text_values: &mut HashMap<String, String>,
-            bool_values: &mut HashMap<String, bool>,
-            choice_values: &mut HashMap<String, usize>,
-            multi_choice_values: &mut HashMap<String, Vec<usize>>,
-            color_values: &mut HashMap<String, [u8; 3]>,
-            file_values: &mut HashMap<String, String>,
-            table_values: &mut HashMap<String, Vec<Vec<String>>>,
-            collapsed_sections: &mut HashSet<String>,
-        ) {
-            match control {
-                DialogControl::InfoText { .. }
-                | DialogControl::StyledText { .. }
-                | DialogControl::Svg { .. }
-                | DialogControl::ImageButton { .. }
-                | DialogControl::HostPagedTable { .. }
-                | DialogControl::Map { .. }
-                | DialogControl::Sketch { .. } => {}
-                DialogControl::Label { id, text, .. } => {
-                    text_values.insert(id.clone(), text.clone());
-                }
-                DialogControl::Button { .. } | DialogControl::StyledButton { .. } => {}
-                DialogControl::Text { id, default, .. }
-                | DialogControl::Password { id, default, .. }
-                | DialogControl::Date { id, default, .. } => {
-                    text_values.insert(id.clone(), default.clone());
-                }
-                DialogControl::Number { id, default, .. }
-                | DialogControl::Slider { id, default, .. } => {
-                    text_values.insert(id.clone(), default.to_string());
-                }
-                DialogControl::Checkbox { id, default, .. } => {
-                    bool_values.insert(id.clone(), *default);
-                }
-                DialogControl::ListRow { id, mark, .. } => {
-                    if let Some(mark) = mark {
-                        bool_values.insert(id.clone(), mark.is_on());
-                    }
-                }
-                DialogControl::Choice {
-                    id, default_index, ..
-                }
-                | DialogControl::RadioGroup {
-                    id, default_index, ..
-                } => {
-                    choice_values.insert(id.clone(), *default_index);
-                }
-                DialogControl::ListBox {
-                    id,
-                    default_selected,
-                    multi_select,
-                    ..
-                } => {
-                    if *multi_select {
-                        multi_choice_values.insert(id.clone(), default_selected.clone());
-                    } else {
-                        let first = default_selected.first().copied().unwrap_or(0);
-                        choice_values.insert(id.clone(), first);
-                    }
-                }
-                DialogControl::Color { id, default, .. } => {
-                    color_values.insert(id.clone(), *default);
-                }
-                DialogControl::HostPicker { id, default, .. }
-                | DialogControl::TextArea { id, default, .. } => {
-                    text_values.insert(id.clone(), default.clone());
-                }
-                DialogControl::CadColorPicker { id, default, .. } => {
-                    text_values.insert(id.clone(), default.to_string());
-                }
-                DialogControl::FilePicker {
-                    id, default_path, ..
-                }
-                | DialogControl::FolderPicker {
-                    id, default_path, ..
-                } => {
-                    file_values.insert(id.clone(), default_path.clone());
-                }
-                DialogControl::Table { id, rows, .. } | DialogControl::TypedTable { id, rows, .. } => {
-                    table_values.insert(id.clone(), rows.clone());
-                }
-                // A tab strip's selection reads its `default_index` until a
-                // tab is picked, like a choice the user has not touched.
-                DialogControl::Row { controls, .. }
-                | DialogControl::Column { controls, .. }
-                | DialogControl::Sized { controls, .. }
-                | DialogControl::Scroll { controls, .. }
-                | DialogControl::Tabs {
-                    pages: controls, ..
-                }
-                | DialogControl::Popup { controls, .. } => {
-                    for c in controls {
-                        init_control(
-                            c,
-                            text_values,
-                            bool_values,
-                            choice_values,
-                            multi_choice_values,
-                            color_values,
-                            file_values,
-                            table_values,
-                            collapsed_sections,
-                        );
-                    }
-                }
-                DialogControl::Fields {
-                    id,
-                    controls,
-                    collapsed,
-                    ..
-                } => {
-                    if *collapsed {
-                        collapsed_sections.insert(id.clone());
-                    }
-                    for c in controls {
-                        init_control(
-                            c,
-                            text_values,
-                            bool_values,
-                            choice_values,
-                            multi_choice_values,
-                            color_values,
-                            file_values,
-                            table_values,
-                            collapsed_sections,
-                        );
-                    }
-                }
-            }
-        }
-
+        let mut initial = InitialValues::default();
         for row in &def.rows {
             for control in &row.controls {
-                init_control(
-                    control,
-                    &mut text_values,
-                    &mut bool_values,
-                    &mut choice_values,
-                    &mut multi_choice_values,
-                    &mut color_values,
-                    &mut file_values,
-                    &mut table_values,
-                    &mut collapsed_sections,
-                );
+                initial.add(control);
             }
         }
 
@@ -294,7 +145,7 @@ impl PluginDialogState {
             &HashMap::new(),
         );
         let text_areas =
-            TextAreas::build(def.rows.iter().map(|r| r.controls.as_slice()), &text_values);
+            TextAreas::build(def.rows.iter().map(|r| r.controls.as_slice()), &initial.text);
 
         Self {
             def,
@@ -302,14 +153,14 @@ impl PluginDialogState {
             plugin_id: None,
             command_id: None,
             of_command: false,
-            text_values,
-            bool_values,
-            choice_values,
-            multi_choice_values,
-            color_values,
-            file_values,
-            table_values,
-            collapsed_sections,
+            text_values: initial.text,
+            bool_values: initial.bools,
+            choice_values: initial.choices,
+            multi_choice_values: initial.multi_choices,
+            color_values: initial.colors,
+            file_values: initial.files,
+            table_values: initial.tables,
+            collapsed_sections: initial.collapsed,
             disabled_controls,
             row_colors,
             list_trees,
@@ -457,21 +308,7 @@ impl PluginDialogState {
                 min,
                 max,
                 ..
-            } => {
-                let (lo, hi) = if min.is_finite() && max.is_finite() {
-                    (min.min(*max), min.max(*max))
-                } else {
-                    (0.0, 100.0)
-                };
-                let fallback = if default.is_finite() { *default } else { lo };
-                let parsed = self
-                    .text_values
-                    .get(id)
-                    .and_then(|s| s.trim().parse::<f64>().ok())
-                    .filter(|n| n.is_finite())
-                    .unwrap_or(fallback);
-                Some((id.clone(), DialogValue::Number(parsed.clamp(lo, hi))))
-            }
+            } => self.slider_value(id, *default, *min, *max),
             DialogControl::Checkbox { id, default, .. } => {
                 let val = self.bool_values.get(id).copied().unwrap_or(*default);
                 Some((id.clone(), DialogValue::Bool(val)))
@@ -513,29 +350,7 @@ impl PluginDialogState {
                 default_selected,
                 multi_select,
                 ..
-            } => {
-                let effective_options = self.dynamic_choice_options.get(id).unwrap_or(options);
-                if *multi_select {
-                    let indices = self
-                        .multi_choice_values
-                        .get(id)
-                        .cloned()
-                        .unwrap_or_else(|| default_selected.clone());
-                    let texts = indices
-                        .iter()
-                        .filter_map(|&i| effective_options.get(i).cloned())
-                        .collect();
-                    Some((id.clone(), DialogValue::MultiChoice { indices, texts }))
-                } else {
-                    let idx = self
-                        .choice_values
-                        .get(id)
-                        .copied()
-                        .unwrap_or_else(|| default_selected.first().copied().unwrap_or(0));
-                    let text = effective_options.get(idx).cloned().unwrap_or_default();
-                    Some((id.clone(), DialogValue::Choice { index: idx, text }))
-                }
-            }
+            } => self.list_box_value(id, options, default_selected, *multi_select),
             DialogControl::Color { id, default, .. } => {
                 let val = self.color_values.get(id).copied().unwrap_or(*default);
                 Some((id.clone(), DialogValue::Color(val)))
@@ -575,6 +390,60 @@ impl PluginDialogState {
                 self.collect_controls_into(controls, &mut field_map);
                 Some((id.clone(), DialogValue::Fields(field_map)))
             }
+        }
+    }
+
+    /// What a slider answers: its number, kept in its range.
+    fn slider_value(
+        &self,
+        id: &str,
+        default: f64,
+        min: f64,
+        max: f64,
+    ) -> Option<(String, DialogValue)> {
+        let (lo, hi) = if min.is_finite() && max.is_finite() {
+            (min.min(max), min.max(max))
+        } else {
+            (0.0, 100.0)
+        };
+        let fallback = if default.is_finite() { default } else { lo };
+        let parsed = self
+            .text_values
+            .get(id)
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|n| n.is_finite())
+            .unwrap_or(fallback);
+        Some((id.to_string(), DialogValue::Number(parsed.clamp(lo, hi))))
+    }
+
+    /// What a list answers: the row picked, or the rows where several may be.
+    fn list_box_value(
+        &self,
+        id: &str,
+        options: &[String],
+        default_selected: &[usize],
+        multi_select: bool,
+    ) -> Option<(String, DialogValue)> {
+        let effective_options = self.dynamic_choice_options.get(id).map_or(options, Vec::as_slice);
+        if multi_select {
+            let indices = self
+                .multi_choice_values
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| default_selected.to_vec());
+            let texts = indices
+                .iter()
+                .filter_map(|&i| effective_options.get(i).cloned())
+                .collect();
+            Some((id.to_string(), DialogValue::MultiChoice { indices, texts }))
+        } else {
+            let idx = self
+                .choice_values
+                .get(id)
+                .copied()
+                .unwrap_or_else(|| default_selected.first().copied().unwrap_or(0));
+            let text = effective_options.get(idx).cloned().unwrap_or_default();
+            Some((id.to_string(), DialogValue::Choice { index: idx, text }))
         }
     }
 
@@ -822,6 +691,9 @@ impl PluginDialogState {
 }
 
 
+/// What a plugin is told of an edit: the control, the action and the value.
+pub type EditEvent = (String, &'static str, Option<DialogValue>);
+
 /// Plugin dialogs: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum PluginDialogMsg {
@@ -987,10 +859,7 @@ impl PluginDialogState {
     /// Applies a message that only edits the dialog's values. Answers the
     /// event its plugin is sent (control, action, value), if any, or hands
     /// the message back when it needs the application.
-    pub fn edit(
-        &mut self,
-        msg: PluginDialogMsg,
-    ) -> Result<Option<(String, &'static str, Option<DialogValue>)>, PluginDialogMsg> {
+    pub fn edit(&mut self, msg: PluginDialogMsg) -> Result<Option<EditEvent>, Box<PluginDialogMsg>> {
         let event = match msg {
             PluginDialogMsg::FieldSubmit(id) => {
                 // The keys before it went out as `change` one by one.
@@ -1100,7 +969,7 @@ impl PluginDialogState {
                 self.file_values.insert(id.clone(), val.clone());
                 (id, "change", Some(DialogValue::FilePath(val)))
             }
-            other => return Err(other),
+            other => return Err(Box::new(other)),
         };
         Ok(Some(event))
     }

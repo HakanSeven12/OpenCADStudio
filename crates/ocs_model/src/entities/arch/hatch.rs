@@ -133,7 +133,8 @@ impl Family {
         let (first, last) = (low / self.step.y, high / self.step.y);
         let (first, last) = (first.min(last).ceil(), first.max(last).floor());
         // Not a number either, where the lines have no distance.
-        if !(last - first < most as f64) {
+        let count = last - first;
+        if count.is_nan() || count >= most as f64 {
             return None;
         }
         let period: f64 = self.dashes.iter().map(|dash| dash.abs()).sum();
@@ -149,9 +150,9 @@ impl Family {
                 .map(|(a, b)| a.x + (b.x - a.x) * (line.y - a.y) / (b.y - a.y))
                 .collect();
             crossings.sort_by(f64::total_cmp);
-            for span in crossings.chunks_exact(2) {
+            for span in crossings.as_chunks::<2>().0 {
                 let [from, to] = [span[0], span[1]];
-                if !(period > 0.0) {
+                if period.is_nan() || period <= 0.0 {
                     stroke(from, to);
                     continue;
                 }

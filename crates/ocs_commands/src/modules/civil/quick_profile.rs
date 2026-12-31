@@ -318,21 +318,22 @@ pub fn surface_along(doc: &document::Document, alignment: Handle, surface: Handl
         .flat_map(|run| {
             // A part of the alignment that is not drawn has no stations: the
             // run stops before it and starts again after it.
-            let mut chains: Vec<Vec<document::types::Vector2>> = vec![Vec::with_capacity(run.len())];
+            let mut chains: Vec<Vec<document::types::Vector2>> = Vec::new();
+            let mut chain = Vec::with_capacity(run.len());
             for p in run {
                 // The path is the alignment's chords: the station is read
                 // from the curve itself.
                 let Some(station) = stations.at(p.position.x, p.position.y) else {
-                    if chains.last().is_some_and(|c| !c.is_empty()) {
-                        chains.push(Vec::new());
+                    if !chain.is_empty() {
+                        chains.push(std::mem::take(&mut chain));
                     }
                     continue;
                 };
-                let chain = chains.last_mut().expect("a chain");
-                if chain.last().is_none_or(|q| station > q.x + 1e-9) {
+                if chain.last().is_none_or(|q: &document::types::Vector2| station > q.x + 1e-9) {
                     chain.push(document::types::Vector2::new(station, p.position.z));
                 }
             }
+            chains.push(chain);
             chains
         })
         .filter_map(|chain| {

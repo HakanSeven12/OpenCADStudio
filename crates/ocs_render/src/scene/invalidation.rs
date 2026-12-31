@@ -1,5 +1,8 @@
 use super::*;
 
+/// An object of an undo step: its handle, and what it was before and after.
+pub type EntityDelta = (Handle, Option<Arc<EntityType>>, Option<Arc<EntityType>>);
+
 #[derive(Clone, Copy)]
 enum GeometryReplay {
     All,
@@ -40,6 +43,76 @@ fn same_but_reactors(before: &EntityType, after: &EntityType) -> bool {
     let mut before = before.clone();
     before.common_mut().reactors.clone_from(&after.common().reactors);
     before == *after
+}
+
+/// How an edit's refresh treats the constraints around it.
+#[derive(Clone, Copy)]
+struct SolvePolicy<'a> {
+    /// What the edit itself moved: the solve keeps it.
+    driven_refs: &'a [parametric_constraints::ParametricRef],
+    retain_size: bool,
+    retained_originals: &'a [(Handle, EntityType)],
+    /// What this one solve holds in place.
+    fixed_refs: &'a [parametric_constraints::ParametricRef],
+    solve_parametric: bool,
+    /// A restyle: nothing moved, nothing associated is worked out again.
+    appearance_only: bool,
+    sync_native_graph: bool,
+    /// The copies made before the edit, when only what really moved is to be
+    /// reported.
+    report_before: Option<&'a [(Handle, EntityType)]>,
+}
+
+impl Default for SolvePolicy<'_> {
+    fn default() -> Self {
+        Self {
+            driven_refs: &[],
+            retain_size: false,
+            retained_originals: &[],
+            fixed_refs: &[],
+            solve_parametric: false,
+            appearance_only: false,
+            sync_native_graph: true,
+            report_before: None,
+        }
+    }
+}
+
+/// Works out again what follows the changed entities; returns what changed.
+type RefreshFollowers = fn(&mut Scene, &[(Handle, ChangeKind)]) -> Vec<(Handle, ChangeKind)>;
+
+/// What follows geometry, in the order it is refreshed, by its stage name in
+/// the performance log.
+const GEOMETRY_FOLLOWERS: [(&str, RefreshFollowers); 11] = [
+    ("before-dimensions", Scene::refresh_following_lines),
+    ("dimensions", Scene::refresh_associative_dimensions),
+    ("hatches", Scene::refresh_associative_hatches),
+    ("sweeps", Scene::refresh_associative_sweeps),
+    ("surfaces", Scene::refresh_associative_surfaces),
+    ("composite-surfaces", Scene::refresh_composite_surfaces),
+    ("surface-intersections", Scene::refresh_surface_intersections),
+    ("surface-ties", Scene::refresh_surface_ties),
+    ("gradings", Scene::refresh_gradings),
+    ("path-arrays", Scene::refresh_associative_path_arrays),
+    // After every surface: a corridor's slopes stop at them.
+    ("civil-followers", Scene::refresh_civil_followers),
+];
+
+/// Keep `hint` (whether the drawing holds an entity that `is` one) in step
+/// with `changes`: unknown again after a removal, true once one is seen.
+fn note_kind(
+    hint: &std::cell::Cell<Option<bool>>,
+    document: &Document,
+    changes: &[(Handle, ChangeKind)],
+    is: impl Fn(&EntityType) -> bool,
+) {
+    if let Some(true) = hint.get() {
+        if changes.iter().any(|(_, k)| matches!(k, ChangeKind::Removed)) {
+            hint.set(None);
+        }
+    } else if changes.iter().any(|(h, _)| document.get_entity(*h).is_some_and(&is)) {
+        hint.set(Some(true));
+    }
 }
 
 impl Scene {
@@ -472,7 +545,7 @@ impl Scene {
     /// multi-step undo/redo can process each final handle only once.
     pub fn apply_entity_delta(
         &mut self,
-        entities: &[(Handle, Option<Arc<EntityType>>, Option<Arc<EntityType>>)],
+        entities: &[EntityDelta],
         undo: bool,
     ) -> Vec<(Handle, ChangeKind)> {
         self.apply_entity_delta_reading(
@@ -487,7 +560,7 @@ impl Scene {
     /// differs in other extended data only is reported as [`ChangeKind::Record`].
     pub fn apply_entity_delta_reading(
         &mut self,
-        entities: &[(Handle, Option<Arc<EntityType>>, Option<Arc<EntityType>>)],
+        entities: &[EntityDelta],
         undo: bool,
         read: &dyn Fn(&str) -> bool,
     ) -> Vec<(Handle, ChangeKind)> {
@@ -1017,13 +1090,13 @@ impl Scene {
     ) {
         self.bump_entities_with_solve_policy(
             changes,
-            driven_refs,
-            retain_size,
-            retained_originals,
-            &[],
-            true,
-            false,
-            None,
+            SolvePolicy {
+                driven_refs,
+                retain_size,
+                retained_originals,
+                solve_parametric: true,
+                ..SolvePolicy::default()
+            },
         );
     }
 
@@ -1042,13 +1115,13 @@ impl Scene {
     ) {
         self.bump_entities_with_solve_policy(
             changes,
-            driven_refs,
-            retain_size,
-            &[],
-            &[],
-            true,
-            false,
-            Some(pre_move),
+            SolvePolicy {
+                driven_refs,
+                retain_size,
+                solve_parametric: true,
+                report_before: Some(pre_move),
+                ..SolvePolicy::default()
+            },
         );
     }
 
@@ -1057,7 +1130,7 @@ impl Scene {
         &mut self,
         changes: &[(Handle, ChangeKind)],
     ) {
-        self.bump_entities_with_solve_policy(changes, &[], false, &[], &[], false, false, None);
+        self.bump_entities_with_solve_policy(changes, SolvePolicy::default());
     }
 
     /// Mark a set of block definition names dirty so the next `BlockCache`
@@ -1150,32 +1223,28 @@ impl Scene {
             self.touched_block_definition_names(changes, extra_block_handles, extra_block_names);
         if touched_names.is_empty() {
             if !changes.is_empty() {
-                self.bump_entities_with_solve_policy_inner(
+                self.bump_entities_with_solve_policy(
                     changes,
-                    &[],
-                    false,
-                    &[],
-                    &[],
-                    solve_parametric,
-                    appearance_only,
-                    !appearance_only,
-                    None,
+                    SolvePolicy {
+                        solve_parametric,
+                        appearance_only,
+                        sync_native_graph: !appearance_only,
+                        ..SolvePolicy::default()
+                    },
                 );
             }
             return;
         }
         let mut all_changes = changes.to_vec();
         self.include_block_dependents(&mut all_changes, touched_names);
-        self.bump_entities_with_solve_policy_inner(
+        self.bump_entities_with_solve_policy(
             &all_changes,
-            &[],
-            false,
-            &[],
-            &[],
-            solve_parametric,
-            appearance_only,
-            !appearance_only,
-            None,
+            SolvePolicy {
+                solve_parametric,
+                appearance_only,
+                sync_native_graph: !appearance_only,
+                ..SolvePolicy::default()
+            },
         );
     }
 
@@ -1267,7 +1336,13 @@ impl Scene {
     /// Refresh display after a restyle that moved no geometry: nothing
     /// associated to these entities is re-resolved or re-solved.
     pub fn bump_entities_restyled(&mut self, changes: &[(Handle, ChangeKind)]) {
-        self.bump_entities_with_solve_policy(changes, &[], false, &[], &[], false, true, None);
+        self.bump_entities_with_solve_policy(
+            changes,
+            SolvePolicy {
+                appearance_only: true,
+                ..SolvePolicy::default()
+            },
+        );
     }
 
     /// Apply a newly-created ordered relation while temporarily anchoring
@@ -1284,13 +1359,13 @@ impl Scene {
     ) {
         self.bump_entities_with_solve_policy(
             changes,
-            &[],
-            retain_size,
-            &[],
-            fixed_refs,
-            true,
-            false,
-            Some(pre_move),
+            SolvePolicy {
+                fixed_refs,
+                retain_size,
+                solve_parametric: true,
+                report_before: Some(pre_move),
+                ..SolvePolicy::default()
+            },
         );
     }
 
@@ -1303,53 +1378,23 @@ impl Scene {
     ) {
         self.bump_entities_with_solve_policy(
             changes,
-            driven_refs,
-            true,
-            retained_originals,
-            transformed_refs,
-            true,
-            false,
-            None,
+            SolvePolicy {
+                driven_refs,
+                retain_size: true,
+                retained_originals,
+                fixed_refs: transformed_refs,
+                solve_parametric: true,
+                ..SolvePolicy::default()
+            },
         );
     }
 
-    pub fn bump_entities_with_solve_policy(
+    fn bump_entities_with_solve_policy(
         &mut self,
         changes: &[(Handle, ChangeKind)],
-        driven_refs: &[parametric_constraints::ParametricRef],
-        retain_size: bool,
-        retained_originals: &[(Handle, EntityType)],
-        fixed_refs: &[parametric_constraints::ParametricRef],
-        solve_parametric: bool,
-        appearance_only: bool,
-        report_before: Option<&[(Handle, EntityType)]>,
+        policy: SolvePolicy,
     ) {
-        self.bump_entities_with_solve_policy_inner(
-            changes,
-            driven_refs,
-            retain_size,
-            retained_originals,
-            fixed_refs,
-            solve_parametric,
-            appearance_only,
-            true,
-            report_before,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn bump_entities_with_solve_policy_inner(
-        &mut self,
-        changes: &[(Handle, ChangeKind)],
-        driven_refs: &[parametric_constraints::ParametricRef],
-        retain_size: bool,
-        retained_originals: &[(Handle, EntityType)],
-        fixed_refs: &[parametric_constraints::ParametricRef],
-        solve_parametric: bool,
-        appearance_only: bool,
-        sync_native_graph: bool,
-        report_before: Option<&[(Handle, EntityType)]>,
-    ) {
+        let SolvePolicy { appearance_only, report_before, .. } = policy;
         // A solve can name an entity it then leaves untouched — a neighbour
         // that already satisfied the relation, or the datum the solver
         // anchors. When the caller says its list is speculative, keep the
@@ -1357,21 +1402,7 @@ impl Scene {
         // actually moved; every refresh below still sees the full list,
         // because they have to run whether or not the entity ends up
         // modified.
-        let reported_before: Vec<(Handle, EntityType)> = match report_before {
-            Some(pre_move) => changes
-                .iter()
-                .filter(|(_, kind)| matches!(kind, ChangeKind::Modified))
-                .filter_map(|(handle, _)| {
-                    let snapshot = pre_move
-                        .iter()
-                        .find(|(h, _)| h == handle)
-                        .map(|(_, entity)| entity.clone())
-                        .or_else(|| self.session.document.get_entity(*handle).cloned())?;
-                    Some((*handle, snapshot))
-                })
-                .collect(),
-            None => Vec::new(),
-        };
+        let reported_before = self.copies_before_solve(changes, report_before);
         // A cell rewritten over a field (typed text, a copied cell, a removed
         // row or column) no longer shows it; the field objects go with it.
         self.prune_table_fields(changes);
@@ -1446,85 +1477,7 @@ impl Scene {
                         Some(EntityType::Table(t)) if t.block_record_handle.is_none()
                     )
                 {
-                    // Cell edits request this rebuild by dropping the handle.
-                    // The codec then refills the block by name: drop the name
-                    // too when another table still uses that block.
-                    let name = match self.session.document.get_entity(*handle) {
-                        Some(EntityType::Table(t)) => t.block_name.clone(),
-                        _ => String::new(),
-                    };
-                    let from_cells = !name.is_empty();
-                    let named = self
-                        .session.document
-                        .block_records
-                        .get(&name)
-                        .filter(|_| from_cells)
-                        .map(|record| record.handle);
-                    let shared = from_cells
-                        && self.session.document.entities().any(|e| {
-                            e.common().handle != *handle
-                                && matches!(e, EntityType::Table(o)
-                                    if o.block_name.eq_ignore_ascii_case(&name)
-                                        || (named.is_some() && o.block_record_handle == named))
-                        });
-                    if shared {
-                        if let Some(EntityType::Table(t)) = self.session.document.get_entity_mut(*handle) {
-                            t.block_name.clear();
-                        }
-                    }
-                    // A fresh picture adds block records and entities outside
-                    // the table's entity delta; undo needs the full snapshot.
-                    let fresh = name.is_empty() || shared;
-                    if fresh {
-                        self.session.poison_undo_recording();
-                    }
-                    // The document makes and removes the lines and texts of
-                    // the picture itself. The open recording has to know them,
-                    // or undo takes the block away and leaves its members in
-                    // the drawing without an owner.
-                    let members = self
-                        .session
-                        .undo_recording
-                        .as_ref()
-                        .is_some_and(|recording| fresh || recording.structure_kept)
-                        .then(|| self.session.document.begin_entity_change_recording());
-                    rebuilt |= self.session.document.refresh_table_block(*handle);
-                    if let Some(members) = members {
-                        self.session.document.end_entity_change_recording();
-                        for (member, before) in members.take_before_images() {
-                            self.session.record_undo_before(member, before);
-                        }
-                    }
-                    rebuilt |= !crate::entities::field::refresh_table_formulas(
-                        &mut self.session.document,
-                        *handle,
-                    )
-                    .is_empty();
-                    // The fresh picture stores each cell's raw text; a formula
-                    // cell's picture must carry its computed value instead.
-                    rebuilt |= !crate::entities::table::refresh_picture_formulas(
-                        &mut self.session.document,
-                        *handle,
-                    )
-                    .is_empty();
-                    // A reader may rebuild the table from its TABLECONTENT
-                    // copy: keep the copy in step, with its old value on record.
-                    if let Some((content, before)) =
-                        table_content::sync_table_content_object(&mut self.session.document, *handle)
-                    {
-                        self.session.record_undo_object_before(content, Some(before));
-                    }
-                    // A table that had let go of its picture (no handle, the
-                    // name kept) is drawn from its cells. It stays so when the
-                    // picture had to be made anew, as for a copy of such a
-                    // table: the copy then shows its formulas, fields and
-                    // wrapping as its source does. The picture stays, found
-                    // by name, for saving.
-                    if from_cells {
-                        if let Some(EntityType::Table(t)) = self.session.document.get_entity_mut(*handle) {
-                            t.block_record_handle = None;
-                        }
-                    }
+                    rebuilt |= self.redraw_table(*handle);
                 }
             }
             // The block's cached drawing is stale once its texts change.
@@ -1537,151 +1490,279 @@ impl Scene {
         // association that disagrees with its dimension would otherwise
         // re-place the dimension on a layer toggle.
         if !appearance_only {
-            // One membership set shared by every associative family below, so a
-            // re-solved handle is checked once instead of rescanning the
-            // growing change list per returned handle (O(changes x refreshed)
-            // on a bulk edit). Hydrated lazily: an edit that refreshes nothing
-            // — the common case — never builds it. Families still run in the
-            // same order and see the same accumulated list.
-            let mut refreshed_handles: Option<HashSet<Handle>> = None;
-            if self.associative_centers_possible(&changes) {
-                self.note_center_disassociations(&changes);
-                let refreshed = self.refresh_associative_centerlines(&changes);
-                Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-                let refreshed = self.refresh_associative_center_marks(&changes);
-                Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            }
-            // A wall joins its neighbours and is cut at its openings.
-            let handles: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
-            let refreshed = crate::entities::arch::walls_redrawn(&self.session.document, &handles)
-                .into_iter()
-                .map(|handle| (handle, ChangeKind::Modified))
-                .collect();
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            let refreshed = self.refresh_following_lines(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("before-dimensions");
-            let refreshed = self.refresh_associative_dimensions(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("dimensions");
-            let refreshed = self.refresh_associative_hatches(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("hatches");
-            let refreshed = self.refresh_associative_sweeps(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("sweeps");
-            let refreshed = self.refresh_associative_surfaces(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("surfaces");
-            let refreshed = self.refresh_composite_surfaces(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("composite-surfaces");
-            let refreshed = self.refresh_surface_intersections(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("surface-intersections");
-            let refreshed = self.refresh_surface_ties(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("surface-ties");
-            let refreshed = self.refresh_gradings(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("gradings");
-            let refreshed = self.refresh_associative_path_arrays(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("path-arrays");
-            // After every surface: a corridor's slopes stop at them.
-            let refreshed = self.refresh_civil_followers(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("civil-followers");
-            let refreshed = self.refresh_view_marks(&changes);
-            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-            bump_mark("view-marks");
-            if solve_parametric && !self.session.parametric_constraints.is_empty() {
-                let refreshed = self.refresh_parametric_constraints_with_initial_policy(
-                    &changes,
-                    driven_refs,
-                    retain_size,
-                    retained_originals,
-                    fixed_refs,
-                );
-                // The solve records everything it moved, including geometry
-                // the caller named. Only a constraint addition reports the
-                // rest; every other solve swallows the record.
-                let moved = std::mem::take(&mut self.parametrics.solve_moved);
-                if report_before.is_some() {
-                    // The refreshes above may have appended annotation
-                    // handles to `changes`; those are never solved, so
-                    // counting them as named changes nothing.
-                    let named: HashSet<Handle> =
-                        changes.iter().map(|(handle, _)| *handle).collect();
-                    self.parametrics.constraint_network_moves
-                        .extend(moved.into_iter().filter(|handle| !named.contains(handle)));
-                }
-                // The solve moved geometry the refreshes above never saw (a
-                // changed dimensional value resizes the profile), so what is
-                // associated with it follows those moves too.
-                let mut solved = refreshed.clone();
-                Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
-                if !solved.is_empty() {
-                    let mut members = None;
-                    if self.associative_centers_possible(&solved) {
-                        self.note_center_disassociations(&solved);
-                        let followed = self.refresh_associative_centerlines(&solved);
-                        Self::absorb_refreshed(&mut solved, &mut members, followed);
-                        let followed = self.refresh_associative_center_marks(&solved);
-                        Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    }
-                    let followed = self.refresh_following_lines(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_associative_dimensions(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_associative_hatches(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_associative_sweeps(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_associative_surfaces(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_composite_surfaces(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_surface_intersections(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_surface_ties(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_gradings(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_associative_path_arrays(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    let followed = self.refresh_civil_followers(&solved);
-                    Self::absorb_refreshed(&mut solved, &mut members, followed);
-                    Self::absorb_refreshed(&mut changes, &mut refreshed_handles, solved);
-                }
-            }
+            self.refresh_associated(&mut changes, &policy, &bump_mark);
         }
-        if sync_native_graph
+        if policy.sync_native_graph
             && (!self.session.parametric_constraints.is_empty() || !self.session.named_parameters.is_empty())
         {
-            self.refresh_dynamic_dimension_texts();
-            // The stored associative graph rebuilds only when the constraint
-            // model actually changed since the last sync — never for a pure
-            // geometry edit. Nothing in the session reads the graph between
-            // edits: glyph placement and the solver run off the runtime
-            // constraint sets, and every consumer of the stored graph —
-            // save/export, parameter and constraint commands, undo replay —
-            // flushes with `sync_native_parametric_graph` itself. Constraint
-            // commands mutate the runtime sets with no explicit flush of
-            // their own, so hashing the model here is what still syncs an
-            // add/remove/toggle/value edit on this same bump. The refresh
-            // runs first because it can rewrite a reference constraint's
-            // parameter, which is itself graph input.
-            let fingerprint = self.constraint_model_fingerprint();
-            bump_mark("fingerprint");
-            if self.parametrics.native_graph_fingerprint != Some(fingerprint) {
-                self.sync_native_parametric_graph();
-                bump_mark("native-graph-sync");
+            self.sync_changed_constraint_model(&bump_mark);
+        }
+        self.redraw_changed_images(&changes);
+        bump_mark("before-dependency-index");
+        if !changes.is_empty() {
+            self.refresh_dependency_index_for_changes(&changes);
+        }
+        bump_mark("dependency-index");
+        self.follow_changed_lights(&changes);
+        let hints = &self.content_hints;
+        let document = &self.session.document;
+        note_kind(&hints.has_face3d, document, &changes, |e| matches!(e, EntityType::Face3D(_)));
+        note_kind(&hints.has_section_objects, document, &changes, is_section_object);
+        note_kind(&hints.has_tables, document, &changes, |e| matches!(e, EntityType::Table(_)));
+        note_kind(&hints.has_underlays, document, &changes, |e| {
+            matches!(e, EntityType::Underlay(_))
+        });
+        note_kind(&hints.has_ole_frames, document, &changes, |e| {
+            matches!(e, EntityType::Ole2Frame(_))
+        });
+        let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+        self.epochs.geometry_epoch = epoch;
+        self.invalidate_projection_bounds();
+        {
+            let mut tm = self.tessellation.tess_memo.borrow_mut();
+            let mut rm = self.tessellation.resident_tess_memo.borrow_mut();
+            for &(h, k) in &changes {
+                // A changed or removed entity must re-tessellate; a fresh Add has
+                // no memo entry yet, so there is nothing to drop.
+                if matches!(k, ChangeKind::Modified | ChangeKind::Removed) {
+                    tm.remove(&h);
+                    rm.remove(&h);
+                }
             }
         }
+        self.push_geometry_delta(
+            epoch,
+            Self::reported_changes(changes, &reported_before, &self.session.document),
+            false,
+        );
+    }
+
+    /// The entities `changes` modifies as they were before the solve: from
+    /// `pre_move`, else as they are now.
+    fn copies_before_solve(
+        &self,
+        changes: &[(Handle, ChangeKind)],
+        report_before: Option<&[(Handle, EntityType)]>,
+    ) -> Vec<(Handle, EntityType)> {
+        match report_before {
+            Some(pre_move) => changes
+                .iter()
+                .filter(|(_, kind)| matches!(kind, ChangeKind::Modified))
+                .filter_map(|(handle, _)| {
+                    let snapshot = pre_move
+                        .iter()
+                        .find(|(h, _)| h == handle)
+                        .map(|(_, entity)| entity.clone())
+                        .or_else(|| self.session.document.get_entity(*handle).cloned())?;
+                    Some((*handle, snapshot))
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Redraw the picture (the *T block) of the table `handle` from its
+    /// cells; true when the drawing changed.
+    fn redraw_table(&mut self, handle: Handle) -> bool {
+        let mut rebuilt = false;
+        // Cell edits request this rebuild by dropping the handle.
+        // The codec then refills the block by name: drop the name
+        // too when another table still uses that block.
+        let name = match self.session.document.get_entity(handle) {
+            Some(EntityType::Table(t)) => t.block_name.clone(),
+            _ => String::new(),
+        };
+        let from_cells = !name.is_empty();
+        let named = self
+            .session.document
+            .block_records
+            .get(&name)
+            .filter(|_| from_cells)
+            .map(|record| record.handle);
+        let shared = from_cells
+            && self.session.document.entities().any(|e| {
+                e.common().handle != handle
+                    && matches!(e, EntityType::Table(o)
+                        if o.block_name.eq_ignore_ascii_case(&name)
+                            || (named.is_some() && o.block_record_handle == named))
+            });
+        if shared {
+            if let Some(EntityType::Table(t)) = self.session.document.get_entity_mut(handle) {
+                t.block_name.clear();
+            }
+        }
+        // A fresh picture adds block records and entities outside
+        // the table's entity delta; undo needs the full snapshot.
+        let fresh = name.is_empty() || shared;
+        if fresh {
+            self.session.poison_undo_recording();
+        }
+        // The document makes and removes the lines and texts of
+        // the picture itself. The open recording has to know them,
+        // or undo takes the block away and leaves its members in
+        // the drawing without an owner.
+        let members = self
+            .session
+            .undo_recording
+            .as_ref()
+            .is_some_and(|recording| fresh || recording.structure_kept)
+            .then(|| self.session.document.begin_entity_change_recording());
+        rebuilt |= self.session.document.refresh_table_block(handle);
+        if let Some(members) = members {
+            self.session.document.end_entity_change_recording();
+            for (member, before) in members.take_before_images() {
+                self.session.record_undo_before(member, before);
+            }
+        }
+        rebuilt |= !crate::entities::field::refresh_table_formulas(
+            &mut self.session.document,
+            handle,
+        )
+        .is_empty();
+        // The fresh picture stores each cell's raw text; a formula
+        // cell's picture must carry its computed value instead.
+        rebuilt |= !crate::entities::table::refresh_picture_formulas(
+            &mut self.session.document,
+            handle,
+        )
+        .is_empty();
+        // A reader may rebuild the table from its TABLECONTENT
+        // copy: keep the copy in step, with its old value on record.
+        if let Some((content, before)) =
+            table_content::sync_table_content_object(&mut self.session.document, handle)
+        {
+            self.session.record_undo_object_before(content, Some(before));
+        }
+        // A table that had let go of its picture (no handle, the
+        // name kept) is drawn from its cells. It stays so when the
+        // picture had to be made anew, as for a copy of such a
+        // table: the copy then shows its formulas, fields and
+        // wrapping as its source does. The picture stays, found
+        // by name, for saving.
+        if from_cells {
+            if let Some(EntityType::Table(t)) = self.session.document.get_entity_mut(handle) {
+                t.block_record_handle = None;
+            }
+        }
+        rebuilt
+    }
+
+    /// Bring everything associated with `changes` in step, adding what that
+    /// changed to them.
+    fn refresh_associated(
+        &mut self,
+        changes: &mut Vec<(Handle, ChangeKind)>,
+        policy: &SolvePolicy,
+        bump_mark: &dyn Fn(&str),
+    ) {
+        // One membership set shared by every associative family below, so a
+        // re-solved handle is checked once instead of rescanning the
+        // growing change list per returned handle (O(changes x refreshed)
+        // on a bulk edit). Hydrated lazily: an edit that refreshes nothing
+        // — the common case — never builds it. Families still run in the
+        // same order and see the same accumulated list.
+        let mut refreshed_handles: Option<HashSet<Handle>> = None;
+        if self.associative_centers_possible(changes) {
+            self.note_center_disassociations(changes);
+            let refreshed = self.refresh_associative_centerlines(changes);
+            Self::absorb_refreshed(changes, &mut refreshed_handles, refreshed);
+            let refreshed = self.refresh_associative_center_marks(changes);
+            Self::absorb_refreshed(changes, &mut refreshed_handles, refreshed);
+        }
+        // A wall joins its neighbours and is cut at its openings.
+        let handles: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
+        let refreshed = crate::entities::arch::walls_redrawn(&self.session.document, &handles)
+            .into_iter()
+            .map(|handle| (handle, ChangeKind::Modified))
+            .collect();
+        Self::absorb_refreshed(changes, &mut refreshed_handles, refreshed);
+        for (stage, refresh) in GEOMETRY_FOLLOWERS {
+            let refreshed = refresh(self, changes);
+            Self::absorb_refreshed(changes, &mut refreshed_handles, refreshed);
+            bump_mark(stage);
+        }
+        let refreshed = self.refresh_view_marks(changes);
+        Self::absorb_refreshed(changes, &mut refreshed_handles, refreshed);
+        bump_mark("view-marks");
+        if policy.solve_parametric && !self.session.parametric_constraints.is_empty() {
+            let solved = self.solve_for_changes(changes, policy);
+            Self::absorb_refreshed(changes, &mut refreshed_handles, solved);
+        }
+    }
+
+    /// Solve the constraints around `changes`; returns what the solve moved
+    /// and what followed that.
+    fn solve_for_changes(
+        &mut self,
+        changes: &[(Handle, ChangeKind)],
+        policy: &SolvePolicy,
+    ) -> Vec<(Handle, ChangeKind)> {
+        let mut solved = self.refresh_parametric_constraints_with_initial_policy(
+            changes,
+            policy.driven_refs,
+            policy.retain_size,
+            policy.retained_originals,
+            policy.fixed_refs,
+        );
+        // The solve records everything it moved, including geometry
+        // the caller named. Only a constraint addition reports the
+        // rest; every other solve swallows the record.
+        let moved = std::mem::take(&mut self.parametrics.solve_moved);
+        if policy.report_before.is_some() {
+            // The refreshes above may have appended annotation
+            // handles to `changes`; those are never solved, so
+            // counting them as named changes nothing.
+            let named: HashSet<Handle> =
+                changes.iter().map(|(handle, _)| *handle).collect();
+            self.parametrics.constraint_network_moves
+                .extend(moved.into_iter().filter(|handle| !named.contains(handle)));
+        }
+        // The solve moved geometry the refreshes above never saw (a
+        // changed dimensional value resizes the profile), so what is
+        // associated with it follows those moves too.
+        if !solved.is_empty() {
+            let mut members = None;
+            if self.associative_centers_possible(&solved) {
+                self.note_center_disassociations(&solved);
+                let followed = self.refresh_associative_centerlines(&solved);
+                Self::absorb_refreshed(&mut solved, &mut members, followed);
+                let followed = self.refresh_associative_center_marks(&solved);
+                Self::absorb_refreshed(&mut solved, &mut members, followed);
+            }
+            for (_, refresh) in GEOMETRY_FOLLOWERS {
+                let followed = refresh(self, &solved);
+                Self::absorb_refreshed(&mut solved, &mut members, followed);
+            }
+        }
+        solved
+    }
+
+    fn sync_changed_constraint_model(&mut self, bump_mark: &dyn Fn(&str)) {
+        self.refresh_dynamic_dimension_texts();
+        // The stored associative graph rebuilds only when the constraint
+        // model actually changed since the last sync — never for a pure
+        // geometry edit. Nothing in the session reads the graph between
+        // edits: glyph placement and the solver run off the runtime
+        // constraint sets, and every consumer of the stored graph —
+        // save/export, parameter and constraint commands, undo replay —
+        // flushes with `sync_native_parametric_graph` itself. Constraint
+        // commands mutate the runtime sets with no explicit flush of
+        // their own, so hashing the model here is what still syncs an
+        // add/remove/toggle/value edit on this same bump. The refresh
+        // runs first because it can rewrite a reference constraint's
+        // parameter, which is itself graph input.
+        let fingerprint = self.constraint_model_fingerprint();
+        bump_mark("fingerprint");
+        if self.parametrics.native_graph_fingerprint != Some(fingerprint) {
+            self.sync_native_parametric_graph();
+            bump_mark("native-graph-sync");
+        }
+    }
+
+    fn redraw_changed_images(&mut self, changes: &[(Handle, ChangeKind)]) {
         // A modified image-bearing entity redraws its raster: an underlay's
         // display adjustments and clip live on the entity, not the image.
-        for (handle, kind) in &changes {
+        for (handle, kind) in changes {
             // A raster a worker just drew (`apply_reseed`) is not drawn again.
             if !matches!(kind, ChangeKind::Modified) || self.raster_refresh.fresh_images.contains(handle) {
                 continue;
@@ -1705,11 +1786,10 @@ impl Scene {
                 }
             }
         }
-        bump_mark("before-dependency-index");
-        if !changes.is_empty() {
-            self.refresh_dependency_index_for_changes(&changes);
-        }
-        bump_mark("dependency-index");
+    }
+
+    /// Keep the drawn lights in step when `changes` touch one.
+    fn follow_changed_lights(&mut self, changes: &[(Handle, ChangeKind)]) {
         let cached_light_changed = self.caches.lighting_cache.borrow().values().any(|lights| {
             changes
                 .iter()
@@ -1721,7 +1801,7 @@ impl Scene {
                 .is_some_and(|entity| matches!(entity, EntityType::Light(_)))
         });
         if cached_light_changed || live_light_changed {
-            for &(handle, _) in &changes {
+            for &(handle, _) in changes {
                 let exists = self
                     .session.document
                     .get_entity(handle)
@@ -1734,95 +1814,6 @@ impl Scene {
             }
             self.caches.lighting_cache.borrow_mut().clear();
         }
-        if let Some(true) = self.content_hints.has_face3d.get() {
-            if changes
-                .iter()
-                .any(|(_, k)| matches!(k, ChangeKind::Removed))
-            {
-                self.content_hints.has_face3d.set(None);
-            }
-        } else if changes.iter().any(|(h, _)| {
-            self.session.document
-                .get_entity(*h)
-                .is_some_and(|e| matches!(e, EntityType::Face3D(_)))
-        }) {
-            self.content_hints.has_face3d.set(Some(true));
-        }
-        if let Some(true) = self.content_hints.has_section_objects.get() {
-            if changes
-                .iter()
-                .any(|(_, k)| matches!(k, ChangeKind::Removed))
-            {
-                self.content_hints.has_section_objects.set(None);
-            }
-        } else if changes
-            .iter()
-            .any(|(h, _)| self.session.document.get_entity(*h).is_some_and(is_section_object))
-        {
-            self.content_hints.has_section_objects.set(Some(true));
-        }
-        if let Some(true) = self.content_hints.has_tables.get() {
-            if changes
-                .iter()
-                .any(|(_, k)| matches!(k, ChangeKind::Removed))
-            {
-                self.content_hints.has_tables.set(None);
-            }
-        } else if changes.iter().any(|(h, _)| {
-            self.session.document
-                .get_entity(*h)
-                .is_some_and(|e| matches!(e, EntityType::Table(_)))
-        }) {
-            self.content_hints.has_tables.set(Some(true));
-        }
-        if let Some(true) = self.content_hints.has_underlays.get() {
-            if changes
-                .iter()
-                .any(|(_, k)| matches!(k, ChangeKind::Removed))
-            {
-                self.content_hints.has_underlays.set(None);
-            }
-        } else if changes.iter().any(|(h, _)| {
-            self.session.document
-                .get_entity(*h)
-                .is_some_and(|e| matches!(e, EntityType::Underlay(_)))
-        }) {
-            self.content_hints.has_underlays.set(Some(true));
-        }
-        if let Some(true) = self.content_hints.has_ole_frames.get() {
-            if changes
-                .iter()
-                .any(|(_, k)| matches!(k, ChangeKind::Removed))
-            {
-                self.content_hints.has_ole_frames.set(None);
-            }
-        } else if changes.iter().any(|(h, _)| {
-            self.session.document
-                .get_entity(*h)
-                .is_some_and(|e| matches!(e, EntityType::Ole2Frame(_)))
-        }) {
-            self.content_hints.has_ole_frames.set(Some(true));
-        }
-        let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-        self.epochs.geometry_epoch = epoch;
-        self.invalidate_projection_bounds();
-        {
-            let mut tm = self.tessellation.tess_memo.borrow_mut();
-            let mut rm = self.tessellation.resident_tess_memo.borrow_mut();
-            for &(h, k) in &changes {
-                // A changed or removed entity must re-tessellate; a fresh Add has
-                // no memo entry yet, so there is nothing to drop.
-                if matches!(k, ChangeKind::Modified | ChangeKind::Removed) {
-                    tm.remove(&h);
-                    rm.remove(&h);
-                }
-            }
-        }
-        self.push_geometry_delta(
-            epoch,
-            Self::reported_changes(changes, &reported_before, &self.session.document),
-            false,
-        );
     }
 
     /// The delta names what moved. A `Modified` handle whose entity is

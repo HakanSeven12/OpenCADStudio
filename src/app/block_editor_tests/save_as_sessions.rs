@@ -417,7 +417,7 @@ fn save_as_copies_native_authoring_graphs_and_keeps_reference_values_independent
         .find(|(h, _)| *h == lookup_parameter)
         .unwrap()
         .1;
-    let mut table = lookup::empty_table(&parameter_data);
+    let mut table = lookup::empty_table(parameter_data);
     table
         .columns
         .insert(0, lookup::properties(doc, original)[0].column.clone());
@@ -443,19 +443,21 @@ fn save_as_copies_native_authoring_graphs_and_keeps_reference_values_independent
         actions::Kind::Array,
     ] {
         let parameter = actions::parameters(doc, original, kind)[0].handle;
-        actions::create_with_options(
+        actions::create_with_frame_points(
             doc,
             original,
             kind,
             parameter,
             None,
             &targets,
-            glam::DVec3::ZERO,
-            actions::needs_frame(kind).then_some([
-                glam::DVec3::new(0.5, -1., 0.),
-                glam::DVec3::new(1.5, 1., 0.),
-            ]),
-            (kind == actions::Kind::Array).then_some((2., 2.)),
+            actions::ActionPlace {
+                location: glam::DVec3::ZERO,
+                frame: actions::needs_frame(kind)
+                    .then_some([glam::DVec3::new(0.5, -1., 0.), glam::DVec3::new(1.5, 1., 0.)])
+                    .as_ref()
+                    .map(|points| points.as_slice()),
+                array_offsets: (kind == actions::Kind::Array).then_some((2., 2.)),
+            },
         )
         .unwrap();
     }

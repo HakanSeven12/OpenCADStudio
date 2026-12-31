@@ -430,28 +430,24 @@ mod view {
         Message::LayerImport(m)
     }
 
-    pub(in crate::app) fn content<'a>(
-        state: &'a LayerImportState,
-        sizing: crate::ui::modal::ModalSizing,
-    ) -> Element<'a, Message> {
-        let muted = |s: String| {
-            text(s)
-                .size(11)
-                .style(|theme: &Theme| iced::widget::text::Style {
-                    color: Some(crate::ui::style::readable::muted_text(theme)),
-                })
-        };
-        // As in the mockup: Source with Browse…; All · None · Only new and
-        // the search; a table of the source's layers with what the drawing
-        // has of each; what a same-named layer does and what else comes
-        // along; a summary line over Cancel and Import.
-        const W_CHECK: f32 = 28.0;
-        const W_NAME: f32 = 170.0;
-        const W_COLOR: f32 = 100.0;
-        const W_LT: f32 = 110.0;
-        const W_LW: f32 = 80.0;
+    const W_CHECK: f32 = 28.0;
+    const W_NAME: f32 = 170.0;
+    const W_COLOR: f32 = 100.0;
+    const W_LT: f32 = 110.0;
+    const W_LW: f32 = 80.0;
+
+    fn muted(s: String) -> iced::widget::Text<'static> {
+        text(s)
+            .size(11)
+            .style(|theme: &Theme| iced::widget::text::Style {
+                color: Some(crate::ui::style::readable::muted_text(theme)),
+            })
+    }
+
+    /// The source's layers with what the drawing has of each.
+    fn layer_table(state: &LayerImportState) -> Element<'_, Message> {
         let header_cell =
-            |label: std::borrow::Cow<'static, str>, w: Length| -> Element<'a, Message> {
+            |label: std::borrow::Cow<'static, str>, w: Length| -> Element<'_, Message> {
                 muted(label.into_owned()).width(w).into()
             };
         let header = container(
@@ -485,7 +481,7 @@ mod view {
                     ..Default::default()
                 }
             });
-            let state_cell: Element<'a, Message> = if !row.exists {
+            let state_cell: Element<'_, Message> = if !row.exists {
                 text(t!("New")).size(11).into()
             } else if row.differs.is_empty() {
                 muted(t!("Exists, identical").into_owned()).into()
@@ -555,23 +551,26 @@ mod view {
                 },
             ));
         }
-        let ticked = state.rows.iter().filter(|row| row.ticked).count();
-        let new = state
-            .rows
-            .iter()
-            .filter(|row| row.ticked && !row.exists)
-            .count();
-        let skipped = match state.on_conflict {
-            OnConflict::Skip => state
-                .rows
-                .iter()
-                .filter(|row| row.ticked && row.exists)
-                .count(),
-            _ => 0,
-        };
+        container(column![header, scrollable(list).height(Fill)])
+            .width(Fill)
+            .height(Fill)
+            .style(|theme: &Theme| container::Style {
+                background: Some(Background::Color(theme.palette().background.base.color)),
+                border: Border {
+                    color: theme.palette().background.neutral.color,
+                    width: 1.0,
+                    radius: 4.0.into(),
+                },
+                ..Default::default()
+            })
+            .into()
+    }
+
+    /// What a layer of the same name does, and what else comes along.
+    fn options_row(state: &LayerImportState) -> Element<'_, Message> {
         let fieldset = |title: std::borrow::Cow<'static, str>,
-                        content: Element<'a, Message>|
-         -> Element<'a, Message> {
+                        content: Element<'static, Message>|
+         -> Element<'static, Message> {
             container(column![text(title).size(12), content].spacing(6))
                 .padding(10)
                 .width(Fill)
@@ -648,6 +647,36 @@ mod view {
                 ),
         ]
         .spacing(4);
+        row![
+            fieldset(t!("When a name already exists"), conflict.into()),
+            fieldset(t!("Also bring"), bring.into()),
+        ]
+        .spacing(10)
+        .into()
+    }
+
+    pub(in crate::app) fn content<'a>(
+        state: &'a LayerImportState,
+        sizing: crate::ui::modal::ModalSizing,
+    ) -> Element<'a, Message> {
+        // As in the mockup: Source with Browse…; All · None · Only new and
+        // the search; a table of the source's layers with what the drawing
+        // has of each; what a same-named layer does and what else comes
+        // along; a summary line over Cancel and Import.
+        let ticked = state.rows.iter().filter(|row| row.ticked).count();
+        let new = state
+            .rows
+            .iter()
+            .filter(|row| row.ticked && !row.exists)
+            .count();
+        let skipped = match state.on_conflict {
+            OnConflict::Skip => state
+                .rows
+                .iter()
+                .filter(|row| row.ticked && row.exists)
+                .count(),
+            _ => 0,
+        };
         let body = column![
             row![
                 text(t!("Source")).size(12).width(Length::Fixed(50.0)),
@@ -684,23 +713,8 @@ mod view {
             ]
             .spacing(6)
             .align_y(iced::Alignment::Center),
-            container(column![header, scrollable(list).height(Fill)])
-                .width(Fill)
-                .height(Fill)
-                .style(|theme: &Theme| container::Style {
-                    background: Some(Background::Color(theme.palette().background.base.color)),
-                    border: Border {
-                        color: theme.palette().background.neutral.color,
-                        width: 1.0,
-                        radius: 4.0.into(),
-                    },
-                    ..Default::default()
-                }),
-            row![
-                fieldset(t!("When a name already exists"), conflict.into()),
-                fieldset(t!("Also bring"), bring.into()),
-            ]
-            .spacing(10),
+            layer_table(state),
+            options_row(state),
             row![
                 muted(
                     crate::tf!(

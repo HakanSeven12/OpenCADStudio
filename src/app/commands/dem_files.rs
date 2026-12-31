@@ -84,7 +84,7 @@ pub(super) fn read_esri_ascii_grid(text: &str) -> Result<c3d::GridSurface, Strin
     let get = |k: &str| head.get(k).copied();
     let (Some(cols), Some(rows), Some(size)) = (get("ncols"), get("nrows"), get("cellsize")) else { return Err("missing ncols, nrows or cellsize".into()) };
     let (cols, rows) = (cols as usize, rows as usize);
-    if cols == 0 || rows == 0 || !(size > 0.0) {
+    if cols == 0 || rows == 0 || size.is_nan() || size <= 0.0 {
         return Err("empty grid".into());
     }
     let centre = |center: Option<f64>, corner: Option<f64>| center.or(corner.map(|c| c + size / 2.0));
@@ -161,8 +161,8 @@ fn read_geotiff(path: &str, drawing: Option<f64>) -> Result<c3d::GridSurface, St
 /// units, none when it names none.
 fn read_esri_binary_grid(dir: &std::path::Path, drawing: Option<f64>) -> Result<c3d::GridSurface, String> {
     let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
-    let be_i32 = |b: &[u8], at: usize| b.get(at..at + 4).map(|v| i32::from_be_bytes(v.try_into().unwrap()));
-    let be_f64 = |b: &[u8], at: usize| b.get(at..at + 8).map(|v| f64::from_be_bytes(v.try_into().unwrap()));
+    let be_i32 = |b: &[u8], at: usize| b.get(at..)?.first_chunk().map(|v| i32::from_be_bytes(*v));
+    let be_f64 = |b: &[u8], at: usize| b.get(at..)?.first_chunk().map(|v| f64::from_be_bytes(*v));
     let hdr = read("hdr.adf")?;
     if be_i32(&hdr, 16) != Some(2) {
         return Err("integer grids are not read".into());
@@ -179,14 +179,15 @@ fn read_esri_binary_grid(dir: &std::path::Path, drawing: Option<f64>) -> Result<
     let index = read("w001001x.adf")?;
     let data = read("w001001.adf")?;
     let mut values = vec![None; w * h];
-    for (t, entry) in index.get(100..).unwrap_or_default().chunks_exact(8).enumerate() {
-        let offset = u32::from_be_bytes(entry[..4].try_into().unwrap()) as usize * 2 + 2;
-        let size = u32::from_be_bytes(entry[4..].try_into().unwrap()) as usize * 2;
+    let (entries, _) = index.get(100..).unwrap_or_default().as_chunks::<8>();
+    for (t, &[o0, o1, o2, o3, s0, s1, s2, s3]) in entries.iter().enumerate() {
+        let offset = u32::from_be_bytes([o0, o1, o2, o3]) as usize * 2 + 2;
+        let size = u32::from_be_bytes([s0, s1, s2, s3]) as usize * 2;
         let Some(tile) = data.get(offset..offset + size) else { continue };
         let (tr, tc) = (t / per_row, t % per_row);
-        for (k, v) in tile.chunks_exact(4).enumerate() {
+        for (k, v) in tile.as_chunks::<4>().0.iter().enumerate() {
             let (r, c) = (tr * tile_h + k / tile_w, tc * tile_w + k % tile_w);
-            let v = f32::from_be_bytes(v.try_into().unwrap());
+            let v = f32::from_be_bytes(*v);
             if r < h && c < w && v > -f32::MAX && v.is_finite() {
                 values[r * w + c] = Some(f64::from(v));
             }

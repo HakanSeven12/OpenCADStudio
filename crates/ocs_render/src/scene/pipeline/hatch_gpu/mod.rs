@@ -545,6 +545,31 @@ pub(super) fn dot_corner(local: u32, indices: &[u32]) -> u32 {
     }
 }
 
+/// Work out `batch`'s fill states with `state` and upload them: 0 leaves a
+/// fill out, 1 draws its triangles, 2 its dot. The first placement of a
+/// batch with sources of its own draws by its source's state.
+fn refresh_visibility(
+    batch: &mut StorageHatchBatch,
+    queue: &wgpu::Queue,
+    state: &mut impl FnMut([f64; 4], [f64; 4]) -> u32,
+) -> usize {
+    for index in 0..batch.unique_source_count {
+        batch.source_visibility[index] = state(batch.source_aabbs[index], batch.source_sizes[index]);
+    }
+    for index in batch.unique_source_count..batch.source_visibility.len() {
+        batch.source_visibility[index] = 1;
+    }
+    for (index, aabb) in batch.instance_aabbs.iter().copied().enumerate() {
+        batch.placements[index].visible = if index == 0 && batch.unique_source_count > 0 {
+            1
+        } else {
+            state(aabb, batch.instance_sizes[index])
+        };
+    }
+    batch.upload_visibility(queue);
+    batch.instance_aabbs.len() + batch.unique_source_count
+}
+
 #[cfg(test)]
 mod tests {
     use super::{DeviceCapabilities, HatchBackendKind};
@@ -587,7 +612,9 @@ mod tests {
             _ => [-1.0, -1.0],
         };
         indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .filter(|t| {
                 let [a, b, c] = [place(t[0]), place(t[1]), place(t[2])];
                 ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() > 1e-6
@@ -627,18 +654,20 @@ mod tests {
             let mut indices = mesh_of(&outline);
             assert!(indices.len() >= 3);
             let mut before: Vec<[u32; 3]> = indices
-                .chunks_exact(3)
-                .map(|t| {
-                    let mut t = [t[0], t[1], t[2]];
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&(mut t)| {
                     t.sort();
                     t
                 })
                 .collect();
             super::dot_ready_mesh(&mut indices);
             let mut after: Vec<[u32; 3]> = indices
-                .chunks_exact(3)
-                .map(|t| {
-                    let mut t = [t[0], t[1], t[2]];
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&(mut t)| {
                     t.sort();
                     t
                 })
@@ -666,29 +695,4 @@ mod tests {
         assert_eq!(&inner[0..3], &[5, 0, 3], "a corner triangle leads");
         assert_eq!(dot_triangles(&inner), 1);
     }
-}
-
-/// Work out `batch`'s fill states with `state` and upload them: 0 leaves a
-/// fill out, 1 draws its triangles, 2 its dot. The first placement of a
-/// batch with sources of its own draws by its source's state.
-fn refresh_visibility(
-    batch: &mut StorageHatchBatch,
-    queue: &wgpu::Queue,
-    state: &mut impl FnMut([f64; 4], [f64; 4]) -> u32,
-) -> usize {
-    for index in 0..batch.unique_source_count {
-        batch.source_visibility[index] = state(batch.source_aabbs[index], batch.source_sizes[index]);
-    }
-    for index in batch.unique_source_count..batch.source_visibility.len() {
-        batch.source_visibility[index] = 1;
-    }
-    for (index, aabb) in batch.instance_aabbs.iter().copied().enumerate() {
-        batch.placements[index].visible = if index == 0 && batch.unique_source_count > 0 {
-            1
-        } else {
-            state(aabb, batch.instance_sizes[index])
-        };
-    }
-    batch.upload_visibility(queue);
-    batch.instance_aabbs.len() + batch.unique_source_count
 }

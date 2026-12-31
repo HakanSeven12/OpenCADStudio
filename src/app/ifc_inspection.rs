@@ -35,10 +35,7 @@ impl<K: Clone + PartialEq> InspectionQueue<K> {
         if let Some(pending) = self.pending.as_ref().filter(|p| p.key == key) {
             return (pending.clone(), false);
         }
-        self.next_id = self
-            .next_id
-            .checked_add(1)
-            .expect("IFC inspection generation exhausted");
+        self.next_id += 1;
         let ticket = InspectionTicket {
             id: self.next_id,
             key,

@@ -295,33 +295,21 @@ impl Mat3 {
 impl Add for Mat3 {
     type Output = Mat3;
     fn add(self, o: Mat3) -> Mat3 {
-        let mut m = [0.0f64; 9];
-        for i in 0..9 {
-            m[i] = self.m[i] + o.m[i];
-        }
-        Mat3 { m }
+        Mat3 { m: std::array::from_fn(|i| self.m[i] + o.m[i]) }
     }
 }
 
 impl Sub for Mat3 {
     type Output = Mat3;
     fn sub(self, o: Mat3) -> Mat3 {
-        let mut m = [0.0f64; 9];
-        for i in 0..9 {
-            m[i] = self.m[i] - o.m[i];
-        }
-        Mat3 { m }
+        Mat3 { m: std::array::from_fn(|i| self.m[i] - o.m[i]) }
     }
 }
 
 impl Mul<f64> for Mat3 {
     type Output = Mat3;
     fn mul(self, s: f64) -> Mat3 {
-        let mut m = [0.0f64; 9];
-        for i in 0..9 {
-            m[i] = self.m[i] * s;
-        }
-        Mat3 { m }
+        Mat3 { m: std::array::from_fn(|i| self.m[i] * s) }
     }
 }
 
@@ -389,11 +377,11 @@ pub fn jacobi_eigen(input: &[Vec<f64>]) -> (Vec<f64>, Vec<Vec<f64>>) {
                     row[p] = c * akp - s * akq;
                     row[q] = s * akp + c * akq;
                 }
-                for k in 0..n {
-                    let apk = a[p][k];
-                    let aqk = a[q][k];
-                    a[p][k] = c * apk - s * aqk;
-                    a[q][k] = s * apk + c * aqk;
+                let (above, below) = a.split_at_mut(q);
+                for (pk, qk) in above[p].iter_mut().zip(&mut below[0]) {
+                    let (apk, aqk) = (*pk, *qk);
+                    *pk = c * apk - s * aqk;
+                    *qk = s * apk + c * aqk;
                 }
                 for row in v.iter_mut() {
                     let vkp = row[p];
@@ -426,8 +414,8 @@ pub fn cholesky_solve(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
     for i in 0..n {
         for j in 0..=i {
             let mut sum = a[i][j];
-            for k in 0..j {
-                sum -= l[i][k] * l[j][k];
+            for (ik, jk) in l[i].iter().zip(&l[j]).take(j) {
+                sum -= ik * jk;
             }
             if i == j {
                 if sum <= 0.0 {
@@ -465,8 +453,8 @@ pub fn cholesky_inverse(a: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
     for i in 0..n {
         for j in 0..=i {
             let mut sum = a[i][j];
-            for k in 0..j {
-                sum -= l[i][k] * l[j][k];
+            for (ik, jk) in l[i].iter().zip(&l[j]).take(j) {
+                sum -= ik * jk;
             }
             if i == j {
                 if sum <= 0.0 {

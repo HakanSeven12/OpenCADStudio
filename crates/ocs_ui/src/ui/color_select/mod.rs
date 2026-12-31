@@ -157,9 +157,11 @@ pub fn color_selector_with_name<'a>(
         .unwrap_or_else(|| color_display_name(current));
 
     color_selector_with_indicator(
-        swatch(cur_bg),
-        cur_name,
-        Some(current),
+        ColorHead {
+            indicator: swatch(cur_bg),
+            name: cur_name,
+            current: Some(current),
+        },
         open,
         extras,
         on_select,
@@ -193,9 +195,11 @@ pub fn color_selector_varies<'a>(
         .align_y(iced::Center);
 
     color_selector_with_indicator(
-        indicator.into(),
-        t!("Varies").into_owned(),
-        None,
+        ColorHead {
+            indicator: indicator.into(),
+            name: t!("Varies").into_owned(),
+            current: None,
+        },
         open,
         extras,
         on_select,
@@ -204,16 +208,26 @@ pub fn color_selector_varies<'a>(
     )
 }
 
-fn color_selector_with_indicator<'a>(
+/// What a closed colour selector shows, and the colour picked in its list.
+struct ColorHead<'a> {
     indicator: Element<'a, Message>,
     name: String,
     current: Option<AcadColor>,
+}
+
+fn color_selector_with_indicator<'a>(
+    head: ColorHead<'a>,
     open: bool,
     extras: ColorExtras,
     on_select: impl Fn(AcadColor) -> Message + 'a,
     on_toggle: Message,
     on_more: Message,
 ) -> Element<'a, Message> {
+    let ColorHead {
+        indicator,
+        name,
+        current,
+    } = head;
     let on_dismiss = on_toggle.clone();
 
     if extras.ribbon {

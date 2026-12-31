@@ -51,7 +51,14 @@ fn behind_eye_solid_face_does_not_snap() {
     let snap = |app: &OpenCADStudio, cursor: Point| {
         app.tabs[app.active_tab]
             .scene
-            .solid_face_snaps(cursor, view_rot, eye, bounds, 15.0, None, false, true)
+            .solid_mesh_snaps(
+                cursor,
+                crate::scene::PickView { view_rot, eye, bounds },
+                15.0,
+                None,
+                crate::snap::SolidMeshSnapModes { face_perpendicular: false, face_nearest: true, ..Default::default() },
+                None,
+            )
     };
 
     // Control: a box in front of the eye snaps on its face.

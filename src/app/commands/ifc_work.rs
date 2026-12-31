@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
     },
 };
 
@@ -78,7 +78,7 @@ impl OpenCADStudio {
                     Ok((candidate, value, original))
                 }))
                 .unwrap_or_else(|_| Err(crate::tr!("ifc-xref", "job-failed")));
-                *result.lock().unwrap() = Some(value);
+                *result.lock().unwrap_or_else(PoisonError::into_inner) = Some(value);
             },
             move |()| Message::Xref(XrefMsg::IfcWorkReady(id)),
         );
@@ -88,9 +88,9 @@ impl OpenCADStudio {
                 let i = app.active_tab;
                 let value = slot
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(PoisonError::into_inner)
                     .take()
-                    .expect("IFC result delivered before UI message")
+                    .unwrap_or_else(|| Err(crate::tr!("ifc-xref", "job-failed")))
                     .and_then(|(mut candidate, value, original)| {
                         let Some(tab) = app.tabs.get(i) else {
                             return Err(crate::tr!("ifc-xref", "job-stale"));
@@ -132,8 +132,7 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn finish_ifc_work(&mut self, id: u64) -> Task<Message> {
-        if self.ifc_work.as_ref().is_some_and(|job| job.id == id) {
-            let job = self.ifc_work.take().unwrap();
+        if let Some(job) = self.ifc_work.take_if(|job| job.id == id) {
             (job.finish)(self);
         }
         Task::none()
@@ -147,6 +146,25 @@ impl OpenCADStudio {
             .map(|r| r.0)
             .collect();
         self.start_ifc_reload(Some(keys), picked)
+    }
+
+    /// Notes the file time of the loaded references for which `reloaded` holds.
+    fn remember_reference_times(&mut self, i: usize, base: &Path, reloaded: impl Fn(u64) -> bool) {
+        let tab = &mut self.tabs[i];
+        for e in xref::collect_entries_with_prev(
+            &tab.scene.session.document,
+            base,
+            tab.xref_unloaded.as_set(),
+            &tab.xref_stat_cache.0,
+        ) {
+            if reloaded(e.key)
+                && e.status == crate::io::xref_model::RefStatus::Loaded
+            {
+                if let Some(m) = e.modified {
+                    tab.xref_stat_cache.insert(e.key, m);
+                }
+            }
+        }
     }
 
     pub(crate) fn start_ifc_reload(
@@ -278,21 +296,7 @@ impl OpenCADStudio {
                 if snapshot && !changed {
                     app.discard_last_undo_entry(i);
                 }
-                let tab = &mut app.tabs[i];
-                for e in xref::collect_entries_with_prev(
-                    &tab.scene.session.document,
-                    &base,
-                    tab.xref_unloaded.as_set(),
-                    &tab.xref_stat_cache.0,
-                ) {
-                    if (!targeted || keys.contains(&e.key))
-                        && e.status == crate::io::xref_model::RefStatus::Loaded
-                    {
-                        if let Some(m) = e.modified {
-                            tab.xref_stat_cache.insert(e.key, m);
-                        }
-                    }
-                }
+                app.remember_reference_times(i, &base, |key| !targeted || keys.contains(&key));
                 for info in &infos {
                     app.report_xref_status(info);
                 }

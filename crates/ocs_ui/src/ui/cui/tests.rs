@@ -1164,7 +1164,7 @@ mod commands {
                     match (&row_at(&panel.rows, path).unwrap().items[*index], entry) {
                         (PanelItem::Button { tool, .. }, None) => tool.clone(),
                         (PanelItem::Split(split), Some(entry)) => match &split.entries()[*entry] {
-                            SplitEntry::Tool(tool) => tool.clone(),
+                            SplitEntry::Tool(tool) => tool.as_ref().clone(),
                             SplitEntry::Separator => panic!("a separator"),
                         },
                         other => panic!("{other:?}"),

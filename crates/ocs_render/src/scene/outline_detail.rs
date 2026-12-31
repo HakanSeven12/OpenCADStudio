@@ -44,7 +44,8 @@ pub(super) fn tolerance(step: i32) -> f64 {
 /// at least one segment of every line. The points that are kept are points
 /// of `segments`, and segments that lose none come back as they were given.
 pub(super) fn simplified(segments: &[[f64; 3]], tolerance: f64) -> Vec<[f64; 3]> {
-    if !(tolerance > 0.0) || segments.len() < 4 {
+    let coarser = tolerance > 0.0;
+    if !coarser || segments.len() < 4 {
         return segments.to_vec();
     }
     let count = segments.len() / 2;
@@ -211,7 +212,8 @@ fn distance_squared(a: [f64; 3], b: [f64; 3]) -> f64 {
 fn distance_to_segment_squared(point: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
     let along: [f64; 3] = std::array::from_fn(|axis| b[axis] - a[axis]);
     let length: f64 = along.iter().map(|value| value * value).sum();
-    if !(length > 0.0) {
+    let has_length = length > 0.0;
+    if !has_length {
         return distance_squared(point, a);
     }
     let dot: f64 = (0..3)
@@ -245,7 +247,8 @@ mod tests {
     fn farthest(from: &[[f64; 3]], to: &[[f64; 3]]) -> f64 {
         from.iter()
             .map(|point| {
-                to.chunks_exact(2)
+                to.as_chunks::<2>().0
+                    .iter()
                     .map(|pair| distance_to_segment_squared(*point, pair[0], pair[1]))
                     .fold(f64::INFINITY, f64::min)
                     .sqrt()
@@ -317,8 +320,10 @@ mod tests {
         let (top, bottom) = ([1.0, 0.0, 300.0], [1.0, 0.0, 0.0]);
         assert!(
             thinned
-                .chunks_exact(2)
-                .any(|kept| kept == [bottom, top] || kept == [top, bottom]),
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .any(|kept| *kept == [bottom, top] || *kept == [top, bottom]),
             "the seam is one segment from one circle to the other"
         );
         let circles = thinned.len() / 2 - 1;

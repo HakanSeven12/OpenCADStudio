@@ -21,7 +21,7 @@ struct Records {
 
 impl Records {
     fn record(&mut self, function: u16, params: &[u8]) {
-        debug_assert!(params.len() % 2 == 0);
+        debug_assert!(params.len().is_multiple_of(2));
         let words = 3 + (params.len() / 2) as u32;
         self.max_words = self.max_words.max(words);
         self.bytes.extend(words.to_le_bytes());

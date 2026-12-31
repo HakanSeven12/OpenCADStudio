@@ -136,7 +136,10 @@ pub fn parse(text: &str, base: &Path) -> Result<SheetList, String> {
         let (key, value) = (key.trim(), value.trim());
         match section {
             Section::Sheet => {
-                let sheet = sheets.last_mut().expect("a sheet section is open");
+                // The section's header added its sheet.
+                let Some(sheet) = sheets.last_mut() else {
+                    continue;
+                };
                 if key.eq_ignore_ascii_case("DWG") {
                     sheet.drawing = resolve(value, base);
                 } else if key.eq_ignore_ascii_case("Layout") {

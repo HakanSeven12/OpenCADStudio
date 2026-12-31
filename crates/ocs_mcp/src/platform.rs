@@ -2,10 +2,16 @@
 //! descriptor file private to this user. Platform code lives here so the
 //! discovery logic in `bridge.rs` never sees `#[cfg]` beyond calls.
 
+#[cfg(any(windows, target_os = "macos"))]
 use std::collections::HashSet;
 use std::path::Path;
+#[cfg(any(windows, target_os = "macos"))]
 use std::process::Command;
-use std::time::{Duration, Instant};
+#[cfg(any(windows, target_os = "macos", test))]
+use std::time::Duration;
+#[cfg(any(windows, target_os = "macos"))]
+use std::time::Instant;
+
 /// True when `pid` currently exists. Linux checks /proc (no spawn, no new
 /// dependencies); other platforms go through one shared snapshot per
 /// [`descriptors`] pass (see below) instead of per-pid spawns.

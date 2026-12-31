@@ -111,7 +111,9 @@ impl TouchGestures {
                 }
                 self.pending_pointer = None;
                 let mut actions = self.event(event);
-                let span = self.gesture.as_ref().unwrap().spread * 2.0;
+                let Some(span) = self.gesture.as_ref().map(|g| g.spread * 2.0) else {
+                    return actions;
+                };
                 // Keep sub-pixel noise out of pan. Measure against the last
                 // applied span so a slow deliberate pinch still accumulates.
                 let previous = self.zoom_span.unwrap_or(span);

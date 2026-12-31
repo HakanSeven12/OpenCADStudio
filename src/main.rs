@@ -59,80 +59,7 @@ fn main() -> iced::Result {
             }
         }));
 
-        // GPU probe child: exercise one backend offscreen, print one JSON
-        // line on success and exit 0/1. This must run before any logging/GUI
-        // setup; the parent interprets any non-zero exit (including a driver
-        // abort) as "this backend is unusable".
-        #[cfg(not(target_arch = "wasm32"))]
-        OpenCADStudio::sys::startup_times::mark("cli parsed");
-        if let Some(which) = &args.gpu_probe {
-            OpenCADStudio::gpu_backend::run_probe_child(which);
-        }
-
-        // Plugin runner mode: the host spawns itself with this hidden flag to
-        // load a plugin cdylib in an isolated process. Hand off immediately so
-        // the child never touches GUI state.
-        if let Some(runner_args) = &args.ocs_plugin_runner {
-            if runner_args.len() != 2 {
-                eprintln!("--ocs-plugin-runner expects <socket> <cdylib>");
-                std::process::exit(1);
-            }
-            let socket = &runner_args[0];
-            let cdylib = std::path::Path::new(&runner_args[1]);
-            if let Err(e) = ocs_plugin_api::runner::run(socket, cdylib) {
-                eprintln!("[runner] fatal: {e}");
-                std::process::exit(1);
-            }
-            return Ok(());
-        }
-
-        // Thumbnail mode: the OS file-manager thumbnailer invokes us as
-        // `--dwg-thumbnail <in> <out> <size>`. Extract the DWG's embedded
-        // preview to a PNG and exit — never touch the GUI.
-        if let Some(a) = &args.dwg_thumbnail {
-            if a.len() < 2 {
-                eprintln!("--dwg-thumbnail expects <in> <out> [size]");
-                std::process::exit(1);
-            }
-            let size = a
-                .get(2)
-                .and_then(|s| s.parse::<u32>().ok())
-                .unwrap_or(256)
-                .clamp(1, dwg_thumbnailer::MAX_THUMBNAIL_DIM);
-            let ok = io::thumbnail::extract_to_png(
-                std::path::Path::new(&a[0]),
-                std::path::Path::new(&a[1]),
-                size,
-            );
-            std::process::exit(if ok { 0 } else { 1 });
-        }
-
-        if args.sync_mcp_schemas {
-            let synced = mcp::sync_agent_tool_schemas();
-            if synced {
-                println!("Successfully synchronized OpenCADStudio MCP schemas to ~/.gemini/antigravity/mcp/opencadstudio/");
-            } else {
-                eprintln!(
-                    "Antigravity MCP directory ~/.gemini/antigravity/mcp/ not found; skipped sync."
-                );
-            }
-            return Ok(());
-        }
-
-        // MCP is a client-neutral local entry point. It uses only stdin,
-        // stdout and the authenticated GUI bridge, so it must run before any
-        // logging or graphics setup can write to the protocol stream.
-        if args.mcp {
-            if args.headless {
-                mcp::set_headless();
-            }
-            if args.read_only {
-                mcp::set_headless_read_only();
-            }
-            match &args.http {
-                Some(addr) => std::process::exit(mcp_http::run(addr.host.as_deref(), addr.port)),
-                None => mcp::run(),
-            }
+        if run_child_mode(&args) {
             return Ok(());
         }
 
@@ -186,139 +113,247 @@ fn main() -> iced::Result {
         #[cfg(not(target_arch = "wasm32"))]
         OpenCADStudio::sys::startup_times::mark("gpu resolved");
 
-        // Headless modes exit without ever creating a window.
-        if let Some(addr) = &args.http {
-            if addr.host.is_some() {
-                eprintln!(
-                    "--http HOST:PORT is for --mcp; the REST API listens on 127.0.0.1, so give only the port"
-                );
-                std::process::exit(2);
-            }
-            let port = addr.port;
-            if args.files.is_empty() {
-                app::rest_host::serve_rest(port, args.read_only);
-                return Ok(());
-            }
-            // Files + --http: boot the GUI and host the loopback REST channel
-            // on this very process, so a client can open a drawing, let the
-            // person pick sample entities, and read them back with
-            // get_selection (see app::control::http_bridge).
-            app::rest_host::set_gui_http_port(port);
-        }
-        if args.serve {
-            // `app::serve` reads --port itself from the raw args.
-            app::serve(args.read_only);
+        if run_service_mode(&args) {
             return Ok(());
         }
-        if let Some(io) = &args.export {
-            // clap enforces exactly two values for --export.
-            let code = app::export_headless(
-                &io[0],
-                &io[1],
-                args.target_version.as_deref(),
-                args.allow_lossy,
-            );
-            std::process::exit(code);
+
+        if handed_to_open_editor(&args) {
+            return Ok(());
         }
 
-        // Single instance: a double-clicked drawing belongs as a tab in the
-        // editor that is already open, not in a second copy of the app.
-        //
-        // The gate is POSITIONAL, and that is the point: every headless mode
-        // has already returned above — the plugin runner, which is this same
-        // binary re-spawning itself, most of all. A flag list here would rot
-        // the first time a mode is added; a position cannot.
-        if !args.new_instance {
-            if let io::single_instance::Claim::Existing(stream) = io::single_instance::claim() {
-                // Only bare files forward. `--read-only` / `--script` / `--new`
-                // configure the whole editor rather than a tab, so they always
-                // get a process of their own.
-                let plain_open = !args.read_only
-                    && args.script.is_none()
-                    && !args.new
-                    && !args.files.is_empty()
-                    // --http hosts its REST channel in this very process, so
-                    // the drawing must open here too, never in the existing
-                    // editor.
-                    && args.http.is_none();
-                if plain_open && io::single_instance::handoff(stream, &args.files) {
-                    return Ok(());
-                }
-                // Nothing to forward, or the far end never acknowledged: fall
-                // through and boot our own window. We hold no listener, so the
-                // editor that owns the port keeps serving.
-            }
+        run_window(args, gpu)
+    }
+}
+
+/// The hidden modes this binary is started in by itself, a file manager or an
+/// MCP client. True when one ran and the process is done.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_child_mode(args: &cli::Cli) -> bool {
+    // GPU probe child: exercise one backend offscreen, print one JSON
+    // line on success and exit 0/1. This must run before any logging/GUI
+    // setup; the parent interprets any non-zero exit (including a driver
+    // abort) as "this backend is unusable".
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenCADStudio::sys::startup_times::mark("cli parsed");
+    if let Some(which) = &args.gpu_probe {
+        OpenCADStudio::gpu_backend::run_probe_child(which);
+    }
+
+    // Plugin runner mode: the host spawns itself with this hidden flag to
+    // load a plugin cdylib in an isolated process. Hand off immediately so
+    // the child never touches GUI state.
+    if let Some(runner_args) = &args.ocs_plugin_runner {
+        if runner_args.len() != 2 {
+            eprintln!("--ocs-plugin-runner expects <socket> <cdylib>");
+            std::process::exit(1);
         }
+        let socket = &runner_args[0];
+        let cdylib = std::path::Path::new(&runner_args[1]);
+        if let Err(e) = ocs_plugin_api::runner::run(socket, cdylib) {
+            eprintln!("[runner] fatal: {e}");
+            std::process::exit(1);
+        }
+        return true;
+    }
 
-        // GUI: stash the startup config for `app::boot` to pick up.
-        let script_lines = args
-            .script
-            .as_ref()
-            .map(|p| match std::fs::read_to_string(p) {
-                Ok(text) => text
-                    .lines()
-                    .map(str::trim)
-                    // Blank script rows are significant: they submit Enter to
-                    // the active command (for example, accepting a preview).
-                    .filter(|l| !l.starts_with('#') && !l.starts_with(';'))
-                    .map(str::to_string)
-                    .collect(),
-                Err(e) => {
-                    eprintln!("--script: cannot read {}: {e}", p.display());
-                    Vec::new()
-                }
-            })
-            .unwrap_or_default();
-        let gpu_fallback_notice = gpu
-            .reason
-            .map(|reason| OpenCADStudio::gpu_backend::fallback_notice(&reason));
-        // The probe enables the packed renderer automatically on GPUs without
-        // shader storage buffers; an explicit `--compat-renderer` does the
-        // same without the notice.
-        let saved_compat = OpenCADStudio::gpu_backend::load_prefs().compat_renderer;
-        let compat_renderer = args.compat_renderer || saved_compat || gpu.compat_renderer;
-        let gpu_compat_auto = !args.compat_renderer && !saved_compat && gpu.compat_renderer;
-        let _ = cli::GUI_CONFIG.set(cli::GuiConfig {
-            files: if args.new { Vec::new() } else { args.files },
-            new: args.new,
-            read_only: args.read_only,
-            low_memory: args.low_memory,
-            compat_renderer,
-            script_lines,
-            gpu_fallback_notice,
-            gpu_compat_auto,
-        });
+    // Thumbnail mode: the OS file-manager thumbnailer invokes us as
+    // `--dwg-thumbnail <in> <out> <size>`. Extract the DWG's embedded
+    // preview to a PNG and exit — never touch the GUI.
+    if let Some(a) = &args.dwg_thumbnail {
+        if a.len() < 2 {
+            eprintln!("--dwg-thumbnail expects <in> <out> [size]");
+            std::process::exit(1);
+        }
+        let size = a
+            .get(2)
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(256)
+            .clamp(1, dwg_thumbnailer::MAX_THUMBNAIL_DIM);
+        let ok = io::thumbnail::extract_to_png(
+            std::path::Path::new(&a[0]),
+            std::path::Path::new(&a[1]),
+            size,
+        );
+        std::process::exit(if ok { 0 } else { 1 });
+    }
 
-        // Register (or refresh) the freedesktop DWG thumbnailer so file managers
-        // show OCS-embedded previews. Idempotent, best-effort, no consent step —
-        // it only points a `.thumbnailer` at this same binary's `--dwg-thumbnail`
-        // mode. Silently ignored on failure or non-Linux.
-        io::file_association::install_thumbnailer();
-
-        // Crash sentinel: armed while the GPU is live, naming the attempted
-        // backend. A stale file at the next launch means this run aborted, so
-        // the resolver skips those backends instead of crashing again.
-        // Inactive on macOS/wasm, where the resolver leaves the env alone.
-        #[cfg(not(target_arch = "wasm32"))]
-        OpenCADStudio::sys::startup_times::mark("entering app::run");
-        if OpenCADStudio::gpu_backend::gpu_guard_active() {
-            OpenCADStudio::gpu_backend::arm_sentinel(
-                gpu.backend_value.as_deref().unwrap_or("auto"),
-            );
-            // The backend is only a suspect while it is young: a run that
-            // keeps drawing past this mark has proved it works, so a later
-            // end — Task Manager, an OOM kill, a power cut — must not cost
-            // the user that backend at the next launch.
-            std::thread::spawn(|| {
-                std::thread::sleep(OpenCADStudio::gpu_backend::SENTINEL_PROOF_DELAY);
-                OpenCADStudio::gpu_backend::mark_sentinel_survived();
-            });
-            let result = app::run();
-            OpenCADStudio::gpu_backend::disarm_sentinel();
-            result
+    if args.sync_mcp_schemas {
+        let synced = mcp::sync_agent_tool_schemas();
+        if synced {
+            println!("Successfully synchronized OpenCADStudio MCP schemas to ~/.gemini/antigravity/mcp/opencadstudio/");
         } else {
-            app::run()
+            eprintln!(
+                "Antigravity MCP directory ~/.gemini/antigravity/mcp/ not found; skipped sync."
+            );
         }
+        return true;
+    }
+
+    // MCP is a client-neutral local entry point. It uses only stdin,
+    // stdout and the authenticated GUI bridge, so it must run before any
+    // logging or graphics setup can write to the protocol stream.
+    if args.mcp {
+        if args.headless {
+            mcp::set_headless();
+        }
+        if args.read_only {
+            mcp::set_headless_read_only();
+        }
+        match &args.http {
+            Some(addr) => std::process::exit(mcp_http::run(addr.host.as_deref(), addr.port)),
+            None => mcp::run(),
+        }
+        return true;
+    }
+    false
+}
+
+/// `--http`, `--serve` and `--export`. True when one ran without a window and
+/// the process is done.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_service_mode(args: &cli::Cli) -> bool {
+    // Headless modes exit without ever creating a window.
+    if let Some(addr) = &args.http {
+        if addr.host.is_some() {
+            eprintln!(
+                "--http HOST:PORT is for --mcp; the REST API listens on 127.0.0.1, so give only the port"
+            );
+            std::process::exit(2);
+        }
+        let port = addr.port;
+        if args.files.is_empty() {
+            app::rest_host::serve_rest(port, args.read_only);
+            return true;
+        }
+        // Files + --http: boot the GUI and host the loopback REST channel
+        // on this very process, so a client can open a drawing, let the
+        // person pick sample entities, and read them back with
+        // get_selection (see app::control::http_bridge).
+        app::rest_host::set_gui_http_port(port);
+    }
+    if args.serve {
+        // `app::serve` reads --port itself from the raw args.
+        app::serve(args.read_only);
+        return true;
+    }
+    if let Some(io) = &args.export {
+        // clap enforces exactly two values for --export.
+        let code = app::export_headless(
+            &io[0],
+            &io[1],
+            args.target_version.as_deref(),
+            args.allow_lossy,
+        );
+        std::process::exit(code);
+    }
+    false
+}
+
+/// True when an editor that is already open took the drawings over.
+#[cfg(not(target_arch = "wasm32"))]
+fn handed_to_open_editor(args: &cli::Cli) -> bool {
+    // Single instance: a double-clicked drawing belongs as a tab in the
+    // editor that is already open, not in a second copy of the app.
+    //
+    // The gate is POSITIONAL, and that is the point: every headless mode
+    // has already returned above — the plugin runner, which is this same
+    // binary re-spawning itself, most of all. A flag list here would rot
+    // the first time a mode is added; a position cannot.
+    if !args.new_instance {
+        if let io::single_instance::Claim::Existing(stream) = io::single_instance::claim() {
+            // Only bare files forward. `--read-only` / `--script` / `--new`
+            // configure the whole editor rather than a tab, so they always
+            // get a process of their own.
+            let plain_open = !args.read_only
+                && args.script.is_none()
+                && !args.new
+                && !args.files.is_empty()
+                // --http hosts its REST channel in this very process, so
+                // the drawing must open here too, never in the existing
+                // editor.
+                && args.http.is_none();
+            if plain_open && io::single_instance::handoff(stream, &args.files) {
+                return true;
+            }
+            // Nothing to forward, or the far end never acknowledged: fall
+            // through and boot our own window. We hold no listener, so the
+            // editor that owns the port keeps serving.
+        }
+    }
+    false
+}
+
+/// Open the editor window on the chosen GPU backend.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_window(args: cli::Cli, gpu: OpenCADStudio::gpu_backend::GpuResolution) -> iced::Result {
+    // GUI: stash the startup config for `app::boot` to pick up.
+    let script_lines = args
+        .script
+        .as_ref()
+        .map(|p| match std::fs::read_to_string(p) {
+            Ok(text) => text
+                .lines()
+                .map(str::trim)
+                // Blank script rows are significant: they submit Enter to
+                // the active command (for example, accepting a preview).
+                .filter(|l| !l.starts_with('#') && !l.starts_with(';'))
+                .map(str::to_string)
+                .collect(),
+            Err(e) => {
+                eprintln!("--script: cannot read {}: {e}", p.display());
+                Vec::new()
+            }
+        })
+        .unwrap_or_default();
+    let gpu_fallback_notice = gpu
+        .reason
+        .map(|reason| OpenCADStudio::gpu_backend::fallback_notice(&reason));
+    // The probe enables the packed renderer automatically on GPUs without
+    // shader storage buffers; an explicit `--compat-renderer` does the
+    // same without the notice.
+    let saved_compat = OpenCADStudio::gpu_backend::load_prefs().compat_renderer;
+    let compat_renderer = args.compat_renderer || saved_compat || gpu.compat_renderer;
+    let gpu_compat_auto = !args.compat_renderer && !saved_compat && gpu.compat_renderer;
+    let _ = cli::GUI_CONFIG.set(cli::GuiConfig {
+        files: if args.new { Vec::new() } else { args.files },
+        new: args.new,
+        read_only: args.read_only,
+        low_memory: args.low_memory,
+        compat_renderer,
+        script_lines,
+        gpu_fallback_notice,
+        gpu_compat_auto,
+    });
+
+    // Register (or refresh) the freedesktop DWG thumbnailer so file managers
+    // show OCS-embedded previews. Idempotent, best-effort, no consent step —
+    // it only points a `.thumbnailer` at this same binary's `--dwg-thumbnail`
+    // mode. Silently ignored on failure or non-Linux.
+    io::file_association::install_thumbnailer();
+
+    // Crash sentinel: armed while the GPU is live, naming the attempted
+    // backend. A stale file at the next launch means this run aborted, so
+    // the resolver skips those backends instead of crashing again.
+    // Inactive on macOS/wasm, where the resolver leaves the env alone.
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenCADStudio::sys::startup_times::mark("entering app::run");
+    if OpenCADStudio::gpu_backend::gpu_guard_active() {
+        OpenCADStudio::gpu_backend::arm_sentinel(
+            gpu.backend_value.as_deref().unwrap_or("auto"),
+        );
+        // The backend is only a suspect while it is young: a run that
+        // keeps drawing past this mark has proved it works, so a later
+        // end — Task Manager, an OOM kill, a power cut — must not cost
+        // the user that backend at the next launch.
+        std::thread::spawn(|| {
+            std::thread::sleep(OpenCADStudio::gpu_backend::SENTINEL_PROOF_DELAY);
+            OpenCADStudio::gpu_backend::mark_sentinel_survived();
+        });
+        let result = app::run();
+        OpenCADStudio::gpu_backend::disarm_sentinel();
+        result
+    } else {
+        app::run()
     }
 }
 

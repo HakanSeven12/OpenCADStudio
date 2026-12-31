@@ -18,12 +18,14 @@ pub fn angular_two_line_entity(
     text: Option<String>,
 ) -> Option<EntityType> {
     two_line_frame(first_start, first_end, second_start, second_end, arc_point)?;
-    let mut dim = DimensionAngular2Ln::default();
-    dim.first_point = v3(first_start);
-    dim.second_point = v3(first_end);
-    dim.angle_vertex = v3(second_start);
-    dim.definition_point = v3(second_end);
-    dim.dimension_arc = v3(arc_point);
+    let mut dim = DimensionAngular2Ln {
+        first_point: v3(first_start),
+        second_point: v3(first_end),
+        angle_vertex: v3(second_start),
+        definition_point: v3(second_end),
+        dimension_arc: v3(arc_point),
+        ..Default::default()
+    };
     dim.base.definition_point = dim.definition_point;
     // No stored text point: the style places the text (DIMTAD) beside the
     // arc at render time, as the reference draws a dynamic dimension.

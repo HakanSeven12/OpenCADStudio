@@ -127,6 +127,8 @@ fn windows_file_identity(file: &File) -> std::io::Result<(u32, u64)> {
     };
 
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle belongs to `file`, which outlives the call, and
+    // `info` is a live struct of the type the call fills.
     if unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) } == 0 {
         return Err(std::io::Error::last_os_error());
     }

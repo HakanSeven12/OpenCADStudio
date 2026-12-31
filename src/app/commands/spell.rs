@@ -63,16 +63,19 @@ thread_local! {
 fn with_loaded<T>(language: &str, f: impl FnOnce(&mut Speller) -> T) -> T {
     SPELLER.with(|cell| {
         let mut cell = cell.borrow_mut();
-        if cell.as_ref().is_none_or(|speller| speller.asked_for != language) {
-            #[cfg(test)]
-            DICTIONARIES_READ.with(|count| count.set(count.get() + 1));
-            *cell = Some(Speller {
-                asked_for: language.to_string(),
-                system: SystemSpeller::new((!language.is_empty()).then_some(language)),
-                known: HashMap::new(),
+        let speller = cell
+            .take()
+            .filter(|speller| speller.asked_for == language)
+            .unwrap_or_else(|| {
+                #[cfg(test)]
+                DICTIONARIES_READ.with(|count| count.set(count.get() + 1));
+                Speller {
+                    asked_for: language.to_string(),
+                    system: SystemSpeller::new((!language.is_empty()).then_some(language)),
+                    known: HashMap::new(),
+                }
             });
-        }
-        f(cell.as_mut().expect("speller just made"))
+        f(cell.insert(speller))
     })
 }
 
@@ -551,8 +554,13 @@ impl OpenCADStudio {
                 return self.start_count_command(i, Box::new(SpellSelectCommand));
             }
             SpellMsg::Start => {
-                let targets = self.spell_targets(i, self.spell.as_ref().expect("open"));
-                let state = self.spell.as_mut().expect("open");
+                let Some(state) = self.spell.as_ref() else {
+                    return Task::none();
+                };
+                let targets = self.spell_targets(i, state);
+                let Some(state) = self.spell.as_mut() else {
+                    return Task::none();
+                };
                 state.targets = targets;
                 state.cursor = (0, 0);
                 state.ignored.clear();
@@ -570,42 +578,7 @@ impl OpenCADStudio {
                 state.replacement = v;
             }
             SpellMsg::ListScrolled(view) => state.list_keys.view = Some(view),
-            SpellMsg::Change | SpellMsg::ChangeAll => {
-                let Some(found) = state.current.clone() else {
-                    return Task::none();
-                };
-                let replacement = state.replacement.clone();
-                let cursor = (state.cursor.0, found.start);
-                let all = matches!(message, SpellMsg::ChangeAll);
-                let targets = if all {
-                    state.targets.clone()
-                } else {
-                    vec![found.handle]
-                };
-                // Which occurrence of the word in its text this one is.
-                let nth = TextMatcher::new(found.word.clone(), true, true, false)
-                    .find_all_in(&found.text)
-                    .iter()
-                    .position(|&(s, _)| s == found.start);
-                let mut undo = Vec::new();
-                for h in targets {
-                    let nth = if all { None } else { nth };
-                    if let Some(entry) = self.spell_replace_in(i, h, &found.word, &replacement, nth)
-                    {
-                        undo.push(entry);
-                    }
-                }
-                let state = self.spell.as_mut().expect("open");
-                if !undo.is_empty() {
-                    state.undo.push((undo, cursor));
-                }
-                // Go on after the replaced word.
-                state.cursor = (cursor.0, cursor.1 + replacement.len());
-                if all {
-                    state.ignored.push(replacement);
-                }
-                self.spell_advance(i);
-            }
+            SpellMsg::Change | SpellMsg::ChangeAll => self.replace_found_word(matches!(message, SpellMsg::ChangeAll)),
             SpellMsg::Ignore => self.spell_advance(i),
             SpellMsg::IgnoreAll => {
                 if let Some(found) = &state.current {
@@ -646,7 +619,9 @@ impl OpenCADStudio {
                         *e = old;
                     }
                 });
-                let state = self.spell.as_mut().expect("open");
+                let Some(state) = self.spell.as_mut() else {
+                    return Task::none();
+                };
                 state.cursor = cursor;
                 state.running = true;
                 state.status.clear();
@@ -675,6 +650,49 @@ impl OpenCADStudio {
             }
         }
         Task::none()
+    }
+
+    /// Changes the word found, or every occurrence of it with `all`.
+    fn replace_found_word(&mut self, all: bool) {
+        let i = self.active_tab;
+        let Some(state) = self.spell.as_ref() else {
+            return;
+        };
+        let Some(found) = state.current.clone() else {
+            return;
+        };
+        let replacement = state.replacement.clone();
+        let cursor = (state.cursor.0, found.start);
+        let targets = if all {
+            state.targets.clone()
+        } else {
+            vec![found.handle]
+        };
+        // Which occurrence of the word in its text this one is.
+        let nth = TextMatcher::new(found.word.clone(), true, true, false)
+            .find_all_in(&found.text)
+            .iter()
+            .position(|&(s, _)| s == found.start);
+        let mut undo = Vec::new();
+        for h in targets {
+            let nth = if all { None } else { nth };
+            if let Some(entry) = self.spell_replace_in(i, h, &found.word, &replacement, nth)
+            {
+                undo.push(entry);
+            }
+        }
+        let Some(state) = self.spell.as_mut() else {
+            return;
+        };
+        if !undo.is_empty() {
+            state.undo.push((undo, cursor));
+        }
+        // Go on after the replaced word.
+        state.cursor = (cursor.0, cursor.1 + replacement.len());
+        if all {
+            state.ignored.push(replacement);
+        }
+        self.spell_advance(i);
     }
 }
 

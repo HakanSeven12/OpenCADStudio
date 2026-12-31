@@ -190,6 +190,179 @@ pub(crate) fn page_setup_read(
     }))
 }
 
+/// Reads `window` of a page setup, which makes it the plot area.
+fn set_page_window(value: &Value, ps: &mut document::objects::PlotSettings) -> Result<(), Value> {
+    let Some(window) = value.as_array().filter(|window| window.len() == 4) else {
+        return Err(failure(
+            "invalid_window",
+            "window must be four finite numbers [x0,y0,x1,y1]",
+        ));
+    };
+    let mut coordinates = [0.0; 4];
+    for (index, value) in window.iter().enumerate() {
+        let Some(value) = value.as_f64().filter(|value| value.is_finite()) else {
+            return Err(failure(
+                "invalid_window",
+                "window must be four finite numbers [x0,y0,x1,y1]",
+            ));
+        };
+        coordinates[index] = value;
+    }
+    if coordinates[2] <= coordinates[0] || coordinates[3] <= coordinates[1] {
+        return Err(failure(
+            "invalid_window",
+            "window must have positive width and height",
+        ));
+    }
+    ps.set_plot_window(
+        coordinates[0],
+        coordinates[1],
+        coordinates[2],
+        coordinates[3],
+    );
+    ps.plot_type = document::objects::PlotType::Window;
+    Ok(())
+}
+
+/// The paper rectangle of a new viewport.
+fn viewport_rect(req: &Value) -> Result<[f64; 4], Value> {
+    req["rect"]
+        .as_array()
+        .filter(|a| a.len() == 4)
+        .and_then(|a| {
+            Some([
+                a[0].as_f64()?,
+                a[1].as_f64()?,
+                a[2].as_f64()?,
+                a[3].as_f64()?,
+            ])
+        })
+        .ok_or_else(|| {
+            failure(
+                "invalid_rect",
+                "rect must be [min_x, min_y, max_x, max_y] in paper units",
+            )
+        })
+}
+
+/// The model point a new viewport looks at.
+fn viewport_model_center(req: &Value) -> Result<document::types::Vector3, Value> {
+    Ok(if let Some(mc) = req.get("model_center").filter(|v| !v.is_null()) {
+        let arr = mc
+            .as_array()
+            .filter(|a| a.len() >= 2 && a.len() <= 3)
+            .ok_or_else(|| {
+                failure(
+                    "invalid_point",
+                    "model_center must be [x, y] or [x, y, z]",
+                )
+            })?;
+        let x = arr[0]
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| failure("invalid_point", "model_center x must be finite"))?;
+        let y = arr[1]
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| failure("invalid_point", "model_center y must be finite"))?;
+        let z = arr.get(2).and_then(Value::as_f64).unwrap_or(0.0);
+        document::types::Vector3::new(x, y, z)
+    } else {
+        document::types::Vector3::ZERO
+    })
+}
+
+/// The scale of a new viewport: a number or a ratio.
+fn viewport_scale(req: &Value) -> Result<f64, Value> {
+    Ok(if let Some(s) = req.get("scale").filter(|v| !v.is_null()) {
+        if let Some(n) = s.as_f64() {
+            if !n.is_finite() || n <= 0.0 {
+                return Err(failure(
+                    "invalid_scale",
+                    "scale must be a positive number or ratio like '1:100'",
+                ));
+            }
+            n
+        } else if let Some(text) = s.as_str() {
+            let trimmed = text.trim();
+            let sep = if trimmed.contains(':') { ':' } else { '/' };
+            let parts: Vec<&str> = trimmed.split(sep).collect();
+            if parts.len() == 2 {
+                let num = parts[0].trim().parse::<f64>().unwrap_or(0.0);
+                let den = parts[1].trim().parse::<f64>().unwrap_or(0.0);
+                if !num.is_finite() || !den.is_finite() || num <= 0.0 || den <= 0.0 {
+                    return Err(failure(
+                        "invalid_scale",
+                        format!("Invalid scale ratio '{text}'; use e.g. '1:100'"),
+                    ));
+                }
+                num / den
+            } else {
+                let parsed = trimmed.parse::<f64>().unwrap_or(0.0);
+                if !parsed.is_finite() || parsed <= 0.0 {
+                    return Err(failure(
+                        "invalid_scale",
+                        format!("Invalid scale '{text}'; use a positive number or '1:100'"),
+                    ));
+                }
+                parsed
+            }
+        } else {
+            return Err(failure(
+                "invalid_scale",
+                "scale must be a positive number or ratio string like '1:100'",
+            ));
+        }
+    } else {
+        1.0
+    })
+}
+
+/// The layers a new viewport freezes, given by name or handle.
+fn viewport_frozen_layers(
+    doc: &document::Document,
+    req: &Value,
+) -> Result<Vec<document::Handle>, Value> {
+    let mut frozen_handles = Vec::new();
+    if let Some(list) = req
+        .get("freeze_layers")
+        .or_else(|| req.get("frozen_layers"))
+        .filter(|v| !v.is_null())
+    {
+        let arr = list.as_array().ok_or_else(|| {
+            failure("invalid_request", "freeze_layers must be an array")
+        })?;
+        for item in arr {
+            if let Some(n) = item.as_u64() {
+                frozen_handles.push(document::Handle::new(n));
+            } else if let Some(s) = item.as_str() {
+                let trimmed = s.trim();
+                if let Some(layer) = doc.layers.get(trimmed).or_else(|| {
+                    doc.layers
+                        .iter()
+                        .find(|l| l.name.eq_ignore_ascii_case(trimmed))
+                }) {
+                    frozen_handles.push(layer.handle);
+                } else if let Ok(hex) = u64::from_str_radix(trimmed.trim_start_matches("0x"), 16)
+                {
+                    frozen_handles.push(document::Handle::new(hex));
+                } else {
+                    return Err(failure(
+                        "layer_missing",
+                        format!("Unknown layer name or hex handle '{trimmed}' in freeze_layers"),
+                    ));
+                }
+            } else {
+                return Err(failure(
+                    "invalid_request",
+                    "freeze_layers entries must be layer names, hex strings, or integer handles",
+                ));
+            }
+        }
+    }
+    Ok(frozen_handles)
+}
+
 impl OpenCADStudio {
     /// `close` — close a document tab. A dirty
     /// document is refused unless `"discard":true`; discarding clears the
@@ -261,9 +434,9 @@ impl OpenCADStudio {
                     continue;
                 }
                 if name.eq_ignore_ascii_case("clayer") {
-                    let layer = value
-                        .as_str()
-                        .expect("validate_sysvar checked CLAYER as a string");
+                    let layer = value.as_str().ok_or_else(|| {
+                        failure("invalid_sysvar_value", "CLAYER must be a layer name")
+                    })?;
                     self.set_current_layer_name(i, layer).map_err(|error| {
                         failure(
                             "invalid_sysvar_value",
@@ -495,42 +668,7 @@ impl OpenCADStudio {
             ps.paper_height = height;
         }
         if let Some(roll_w) = req["roll_width"].as_f64() {
-            if !roll_w.is_finite() || roll_w <= 10.0 {
-                return Err(failure(
-                    "invalid_roll_width",
-                    "roll_width must be a finite width in mm greater than 10",
-                ));
-            }
-            let margin = req["roll_margin"]
-                .as_f64()
-                .filter(|m| m.is_finite() && *m >= 0.0)
-                .unwrap_or(20.0);
-            let block_handle = self.tabs[i].scene.layout_block_handle(&layout);
-            // Measured as that layout shows it: the annotative objects on its
-            // sheet follow its own ANNOALLVISIBLE and its sheet's scale, not
-            // the current layout's.
-            let content_len = self.tabs[i]
-                .scene
-                .with_transient_layout(&layout, |scene| scene.visible_block_bounds(block_handle))
-                .map(|(min, max)| {
-                    let dx = (max.x - min.x).abs();
-                    let dy = (max.y - min.y).abs();
-                    // Choose the span along the roll length (longer axis when landscape).
-                    dx.max(dy)
-                })
-                .unwrap_or(roll_w);
-            let raw_len = (content_len + 2.0 * margin).max(roll_w.min(210.0));
-            let roll_len = (raw_len / 10.0).ceil() * 10.0;
-            let (short_mm, long_mm) = if roll_w <= roll_len {
-                (roll_w, roll_len)
-            } else {
-                (roll_len, roll_w)
-            };
-            ps.paper_width = short_mm;
-            ps.paper_height = long_mm;
-            ps.paper_size = format!("UserDefinedMetric_({short_mm:.2}_x_{long_mm:.2}_MM)");
-            ps.margins = document::objects::PaperMargin::new(margin, margin, margin, margin);
-            set_page_orientation(&mut ps, roll_len > roll_w);
+            self.fit_page_to_roll(i, &layout, roll_w, req, &mut ps)?;
         }
         if let Some(orientation) = req["orientation"].as_str() {
             if orientation.eq_ignore_ascii_case("portrait") {
@@ -621,35 +759,7 @@ impl OpenCADStudio {
             ));
         }
         if let Some(value) = req.get("window") {
-            let Some(window) = value.as_array().filter(|window| window.len() == 4) else {
-                return Err(failure(
-                    "invalid_window",
-                    "window must be four finite numbers [x0,y0,x1,y1]",
-                ));
-            };
-            let mut coordinates = [0.0; 4];
-            for (index, value) in window.iter().enumerate() {
-                let Some(value) = value.as_f64().filter(|value| value.is_finite()) else {
-                    return Err(failure(
-                        "invalid_window",
-                        "window must be four finite numbers [x0,y0,x1,y1]",
-                    ));
-                };
-                coordinates[index] = value;
-            }
-            if coordinates[2] <= coordinates[0] || coordinates[3] <= coordinates[1] {
-                return Err(failure(
-                    "invalid_window",
-                    "window must have positive width and height",
-                ));
-            }
-            ps.set_plot_window(
-                coordinates[0],
-                coordinates[1],
-                coordinates[2],
-                coordinates[3],
-            );
-            ps.plot_type = document::objects::PlotType::Window;
+            set_page_window(value, &mut ps)?;
         }
         self.push_undo_snapshot(i, "PAGESETUP");
         if !self.tabs[i].scene.set_layout_plot_settings(&layout, &ps) {
@@ -680,6 +790,54 @@ impl OpenCADStudio {
         Ok(Task::none())
     }
 
+    /// Makes the page as wide as the roll and as long as the drawing on it.
+    fn fit_page_to_roll(
+        &mut self,
+        i: usize,
+        layout: &str,
+        roll_w: f64,
+        req: &Value,
+        ps: &mut document::objects::PlotSettings,
+    ) -> Result<(), Value> {
+        if !roll_w.is_finite() || roll_w <= 10.0 {
+            return Err(failure(
+                "invalid_roll_width",
+                "roll_width must be a finite width in mm greater than 10",
+            ));
+        }
+        let margin = req["roll_margin"]
+            .as_f64()
+            .filter(|m| m.is_finite() && *m >= 0.0)
+            .unwrap_or(20.0);
+        let block_handle = self.tabs[i].scene.layout_block_handle(layout);
+        // Measured as that layout shows it: the annotative objects on its
+        // sheet follow its own ANNOALLVISIBLE and its sheet's scale, not
+        // the current layout's.
+        let content_len = self.tabs[i]
+            .scene
+            .with_transient_layout(layout, |scene| scene.visible_block_bounds(block_handle))
+            .map(|(min, max)| {
+                let dx = (max.x - min.x).abs();
+                let dy = (max.y - min.y).abs();
+                // Choose the span along the roll length (longer axis when landscape).
+                dx.max(dy)
+            })
+            .unwrap_or(roll_w);
+        let raw_len = (content_len + 2.0 * margin).max(roll_w.min(210.0));
+        let roll_len = (raw_len / 10.0).ceil() * 10.0;
+        let (short_mm, long_mm) = if roll_w <= roll_len {
+            (roll_w, roll_len)
+        } else {
+            (roll_len, roll_w)
+        };
+        ps.paper_width = short_mm;
+        ps.paper_height = long_mm;
+        ps.paper_size = format!("UserDefinedMetric_({short_mm:.2}_x_{long_mm:.2}_MM)");
+        ps.margins = document::objects::PaperMargin::new(margin, margin, margin, margin);
+        set_page_orientation(ps, roll_len > roll_w);
+        Ok(())
+    }
+
     /// `viewport_create` — declaratively create a Paper Space viewport on a
     /// target layout (without switching the active tab) with paper rectangle,
     /// model center, scale (`"1:100"` or numeric), lock flag, and frozen layers.
@@ -700,23 +858,7 @@ impl OpenCADStudio {
             ));
         }
 
-        let rect = req["rect"]
-            .as_array()
-            .filter(|a| a.len() == 4)
-            .and_then(|a| {
-                Some([
-                    a[0].as_f64()?,
-                    a[1].as_f64()?,
-                    a[2].as_f64()?,
-                    a[3].as_f64()?,
-                ])
-            })
-            .ok_or_else(|| {
-                failure(
-                    "invalid_rect",
-                    "rect must be [min_x, min_y, max_x, max_y] in paper units",
-                )
-            })?;
+        let rect = viewport_rect(req)?;
         let width = (rect[2] - rect[0]).abs();
         let height = (rect[3] - rect[1]).abs();
         if !width.is_finite() || !height.is_finite() || width <= 1e-6 || height <= 1e-6 {
@@ -731,114 +873,13 @@ impl OpenCADStudio {
             0.0,
         );
 
-        let model_center = if let Some(mc) = req.get("model_center").filter(|v| !v.is_null()) {
-            let arr = mc
-                .as_array()
-                .filter(|a| a.len() >= 2 && a.len() <= 3)
-                .ok_or_else(|| {
-                    failure(
-                        "invalid_point",
-                        "model_center must be [x, y] or [x, y, z]",
-                    )
-                })?;
-            let x = arr[0]
-                .as_f64()
-                .filter(|v| v.is_finite())
-                .ok_or_else(|| failure("invalid_point", "model_center x must be finite"))?;
-            let y = arr[1]
-                .as_f64()
-                .filter(|v| v.is_finite())
-                .ok_or_else(|| failure("invalid_point", "model_center y must be finite"))?;
-            let z = arr.get(2).and_then(Value::as_f64).unwrap_or(0.0);
-            document::types::Vector3::new(x, y, z)
-        } else {
-            document::types::Vector3::ZERO
-        };
-
-        let scale: f64 = if let Some(s) = req.get("scale").filter(|v| !v.is_null()) {
-            if let Some(n) = s.as_f64() {
-                if !n.is_finite() || n <= 0.0 {
-                    return Err(failure(
-                        "invalid_scale",
-                        "scale must be a positive number or ratio like '1:100'",
-                    ));
-                }
-                n
-            } else if let Some(text) = s.as_str() {
-                let trimmed = text.trim();
-                let sep = if trimmed.contains(':') { ':' } else { '/' };
-                let parts: Vec<&str> = trimmed.split(sep).collect();
-                if parts.len() == 2 {
-                    let num = parts[0].trim().parse::<f64>().unwrap_or(0.0);
-                    let den = parts[1].trim().parse::<f64>().unwrap_or(0.0);
-                    if !num.is_finite() || !den.is_finite() || num <= 0.0 || den <= 0.0 {
-                        return Err(failure(
-                            "invalid_scale",
-                            format!("Invalid scale ratio '{text}'; use e.g. '1:100'"),
-                        ));
-                    }
-                    num / den
-                } else {
-                    let parsed = trimmed.parse::<f64>().unwrap_or(0.0);
-                    if !parsed.is_finite() || parsed <= 0.0 {
-                        return Err(failure(
-                            "invalid_scale",
-                            format!("Invalid scale '{text}'; use a positive number or '1:100'"),
-                        ));
-                    }
-                    parsed
-                }
-            } else {
-                return Err(failure(
-                    "invalid_scale",
-                    "scale must be a positive number or ratio string like '1:100'",
-                ));
-            }
-        } else {
-            1.0
-        };
+        let model_center = viewport_model_center(req)?;
+        let scale = viewport_scale(req)?;
 
         let locked = req["locked"].as_bool().unwrap_or(false);
         let layer_name = req["layer"].as_str().filter(|l| !l.is_empty());
 
-        let mut frozen_handles = Vec::new();
-        if let Some(list) = req
-            .get("freeze_layers")
-            .or_else(|| req.get("frozen_layers"))
-            .filter(|v| !v.is_null())
-        {
-            let arr = list.as_array().ok_or_else(|| {
-                failure("invalid_request", "freeze_layers must be an array")
-            })?;
-            let doc = &self.tabs[i].scene.session.document;
-            for item in arr {
-                if let Some(n) = item.as_u64() {
-                    frozen_handles.push(document::Handle::new(n));
-                } else if let Some(s) = item.as_str() {
-                    let trimmed = s.trim();
-                    if let Some(layer) = doc.layers.get(trimmed).or_else(|| {
-                        doc.layers
-                            .iter()
-                            .find(|l| l.name.eq_ignore_ascii_case(trimmed))
-                    }) {
-                        frozen_handles.push(layer.handle);
-                    } else if let Ok(hex) = u64::from_str_radix(trimmed.trim_start_matches("0x"), 16)
-                    {
-                        frozen_handles.push(document::Handle::new(hex));
-                    } else {
-                        return Err(failure(
-                            "layer_missing",
-                            format!("Unknown layer name or hex handle '{trimmed}' in freeze_layers"),
-                        ));
-                    }
-                } else {
-                    return Err(failure(
-                        "invalid_request",
-                        "freeze_layers entries must be layer names, hex strings, or integer handles",
-                    ));
-                }
-            }
-        }
+        let frozen_handles = viewport_frozen_layers(&self.tabs[i].scene.session.document, req)?;
 
         self.push_undo_snapshot(i, "VIEWPORTCREATE");
         let mut added_layer = false;

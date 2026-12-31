@@ -121,13 +121,9 @@ impl Frame {
         pipeline.render(
             &mut encoder,
             &view,
-            bounds,
-            rect,
-            rect,
+            RenderPlace { raster: bounds, surface_dest: rect, surface_clip: rect },
             [0., 0., 0., 1.],
-            false,
-            false,
-            false,
+            SolidStyle::default(),
         );
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {

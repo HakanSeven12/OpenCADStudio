@@ -20,9 +20,10 @@ use super::params::{
     NeighbourCount, NoiseDrop,
     NoiseHighMargin, NoiseLowMargin, NoiseRounds, Radius, SigmaMultiple,
 };
-use super::pipeline::PipelineSettings;
+use super::pipeline::{run_watched, PipelineResult, PipelineSettings};
 use super::points::{Class, Point};
 use super::surface::GroundSurface;
+use super::watch::Watch;
 
 /// The easting the test clouds start at, so that the numbers are of real size.
 pub const EASTING: f64 = 500_000.0;
@@ -447,4 +448,11 @@ pub fn measure(
         ambiguous_ground,
         max_height_error,
     }
+}
+
+/// The whole chain on a cloud of points, watched by nobody.
+pub fn run(points: Vec<Point>, settings: &PipelineSettings) -> PipelineResult {
+    // A watch that is never stopped always comes back with a result.
+    run_watched(points, settings, &Watch::never())
+        .expect("a run that nobody can stop always ends with a result")
 }

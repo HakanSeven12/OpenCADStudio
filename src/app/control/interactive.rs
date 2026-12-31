@@ -202,12 +202,9 @@ impl OpenCADStudio {
                             ),
                         );
                         if session.detail != "summary" {
-                            json.as_object_mut().expect("entity JSON object").insert(
-                                "constraints".into(),
-                                crate::app::automation::constraint_records_json(
-                                    &self.tabs[i].scene,
-                                    entity.common().handle,
-                                ),
+                            json["constraints"] = crate::app::automation::constraint_records_json(
+                                &self.tabs[i].scene,
+                                entity.common().handle,
                             );
                         }
                         json

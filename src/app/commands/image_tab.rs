@@ -45,9 +45,7 @@ impl OpenCADStudio {
     /// editor of its own holds the ribbon), with the first image's values.
     pub(in crate::app) fn sync_image_tab(&mut self, blocked: bool) {
         let i = self.active_tab;
-        let first = if blocked || self.tabs.get(i).is_none_or(|tab| tab.is_start) {
-            None
-        } else if !self.only_images_selected(i) {
+        let first = if blocked || self.tabs.get(i).is_none_or(|tab| tab.is_start) || !self.only_images_selected(i) {
             None
         } else {
             let scene = &self.tabs[i].scene;

@@ -63,9 +63,11 @@ fn synthetic_document() -> Document {
                 doc.add_entity(EntityType::Line(line)).unwrap();
             }
             1 => {
-                let mut circle = Circle::default();
-                circle.center = Vector3::new(x, y, 0.0);
-                circle.radius = 4.0;
+                let circle = Circle {
+                    center: Vector3::new(x, y, 0.0),
+                    radius: 4.0,
+                    ..Circle::default()
+                };
                 doc.add_entity(EntityType::Circle(circle)).unwrap();
             }
             _ => {

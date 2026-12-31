@@ -305,7 +305,7 @@ fn civil_of(app: &OpenCADStudio, dxf: &str) -> Vec<Handle> {
 }
 
 /// The arch entity data of `handle`.
-fn arch_data<'a>(app: &'a OpenCADStudio, handle: Handle) -> &'a document::classes::ToolsetEntity {
+fn arch_data(app: &OpenCADStudio, handle: Handle) -> &document::classes::ToolsetEntity {
     match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Extended(x)) => match &x.data {
             document::entities::ExtendedEntityData::Civil(a) => a,

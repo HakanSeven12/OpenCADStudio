@@ -451,6 +451,24 @@ impl DrawingFacts {
     }
 }
 
+impl DrawingFacts {
+    /// A length at the linear precision.
+    fn linear(&self, v: f64) -> String {
+        format!("{v:.prec$}", prec = self.linear_precision)
+    }
+
+    /// An angle in degrees at the angular precision; a full turn reads as zero.
+    fn angle(&self, radians: f64) -> String {
+        let step = 10f64.powi(self.angular_precision as i32);
+        let degrees = (radians.to_degrees().rem_euclid(360.0) * step).round() / step;
+        format!(
+            "{:.prec$}",
+            if degrees >= 360.0 { 0.0 } else { degrees },
+            prec = self.angular_precision
+        )
+    }
+}
+
 /// A file time as the operating system's short date and long time.
 fn local_date_time(time: std::time::SystemTime) -> String {
     let seconds = time
@@ -496,17 +514,6 @@ fn lineweight_text(weight: &document::types::LineWeight) -> String {
 
 /// The value of property `key` for an object, as the extraction shows it.
 pub fn value(entity: &EntityType, key: &str, facts: &DrawingFacts, doc: &Document) -> String {
-    let lin = |v: f64| format!("{v:.prec$}", prec = facts.linear_precision);
-    let ang = |radians: f64| {
-        // Degrees at the angular precision; a full turn reads as zero.
-        let step = 10f64.powi(facts.angular_precision as i32);
-        let degrees = (radians.to_degrees().rem_euclid(360.0) * step).round() / step;
-        format!(
-            "{:.prec$}",
-            if degrees >= 360.0 { 0.0 } else { degrees },
-            prec = facts.angular_precision
-        )
-    };
     let common = entity.common();
     if let Some(wanted) = key.strip_prefix(PROPERTY_SET_PREFIX) {
         let sets = property_sets::attached(doc, common.handle);
@@ -517,48 +524,8 @@ pub fn value(entity: &EntityType, key: &str, facts: &DrawingFacts, doc: &Documen
         });
         return found.unwrap_or_default();
     }
-    match key {
-        "Color" => return color_text(&common.color),
-        "Layer" => return common.layer.clone(),
-        "Linetype" => {
-            return if common.linetype.is_empty() {
-                "ByLayer".into()
-            } else {
-                common.linetype.clone()
-            }
-        }
-        "LinetypeScale" => return lin(common.linetype_scale),
-        "LineWeight" => return lineweight_text(&common.line_weight),
-        "PlotStyleName" | "Material" => return "ByLayer".into(),
-        "EdgeStyleId" | "FaceStyleId" | "VisualStyleId" => return "(0)".into(),
-        "AcDxEntityHyperlink" => {
-            return common
-                .extended_data
-                .get_record("PE_URL")
-                .and_then(|record| {
-                    record.values.iter().find_map(|value| match value {
-                        document::xdata::XDataValue::String(text) => Some(text.clone()),
-                        _ => None,
-                    })
-                })
-                .unwrap_or_default()
-        }
-        "AcDxDwgSummaryDwgAuthor" => return facts.author.clone(),
-        "AcDxDwgSummaryDwgComments" => return facts.comments.clone(),
-        "AcDxDwgSummaryDwgRevisionNumber" => return facts.revision.clone(),
-        "AcDxDwgSummaryDwgAccessed" => return facts.accessed.clone(),
-        "AcDxDwgSummaryDwgCreated" => return facts.created.clone(),
-        "AcDxDwgSummaryDwgLastSavedBy" => return facts.last_saved_by.clone(),
-        "AcDxDwgSummaryDwgLocation" => return facts.location.clone(),
-        "AcDxDwgSummaryDwgModified" => return facts.modified.clone(),
-        "AcDxDwgSummaryDwgName" => return facts.file_name.clone(),
-        "AcDxDwgSummaryDwgSize" => return facts.size.clone(),
-        "AcDxDwgSummaryDwgHyperLinkBase" => return facts.hyperlink_base.clone(),
-        "AcDxDwgSummaryDwgKeywords" => return facts.keywords.clone(),
-        "AcDxDwgSummaryDwgSubject" => return facts.subject.clone(),
-        "AcDxDwgSummaryDwgTitle" => return facts.title.clone(),
-        "AcDxDwgSummaryDwgTotalEditingTime" => return facts.editing_time.clone(),
-        _ => {}
+    if let Some(general) = general_value(common, key, facts) {
+        return general;
     }
     if let Some(tag) = key.strip_prefix(ATTRIBUTE_PREFIX) {
         return match entity {
@@ -578,6 +545,61 @@ pub fn value(entity: &EntityType, key: &str, facts: &DrawingFacts, doc: &Documen
             _ => String::new(),
         };
     }
+    geometry_value(entity, key, facts)
+}
+
+/// The value of a property that every object has, or that the drawing file
+/// has; `None` for any other property.
+fn general_value(common: &document::entities::EntityCommon, key: &str, facts: &DrawingFacts) -> Option<String> {
+    Some(match key {
+        "Color" => color_text(&common.color),
+        "Layer" => common.layer.clone(),
+        "Linetype" => {
+            if common.linetype.is_empty() {
+                "ByLayer".into()
+            } else {
+                common.linetype.clone()
+            }
+        }
+        "LinetypeScale" => facts.linear(common.linetype_scale),
+        "LineWeight" => lineweight_text(&common.line_weight),
+        "PlotStyleName" | "Material" => "ByLayer".into(),
+        "EdgeStyleId" | "FaceStyleId" | "VisualStyleId" => "(0)".into(),
+        "AcDxEntityHyperlink" => {
+            common
+                .extended_data
+                .get_record("PE_URL")
+                .and_then(|record| {
+                    record.values.iter().find_map(|value| match value {
+                        document::xdata::XDataValue::String(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                })
+                .unwrap_or_default()
+        }
+        "AcDxDwgSummaryDwgAuthor" => facts.author.clone(),
+        "AcDxDwgSummaryDwgComments" => facts.comments.clone(),
+        "AcDxDwgSummaryDwgRevisionNumber" => facts.revision.clone(),
+        "AcDxDwgSummaryDwgAccessed" => facts.accessed.clone(),
+        "AcDxDwgSummaryDwgCreated" => facts.created.clone(),
+        "AcDxDwgSummaryDwgLastSavedBy" => facts.last_saved_by.clone(),
+        "AcDxDwgSummaryDwgLocation" => facts.location.clone(),
+        "AcDxDwgSummaryDwgModified" => facts.modified.clone(),
+        "AcDxDwgSummaryDwgName" => facts.file_name.clone(),
+        "AcDxDwgSummaryDwgSize" => facts.size.clone(),
+        "AcDxDwgSummaryDwgHyperLinkBase" => facts.hyperlink_base.clone(),
+        "AcDxDwgSummaryDwgKeywords" => facts.keywords.clone(),
+        "AcDxDwgSummaryDwgSubject" => facts.subject.clone(),
+        "AcDxDwgSummaryDwgTitle" => facts.title.clone(),
+        "AcDxDwgSummaryDwgTotalEditingTime" => facts.editing_time.clone(),
+        _ => return None,
+    })
+}
+
+/// The value of a property of the object's own shape or text.
+fn geometry_value(entity: &EntityType, key: &str, facts: &DrawingFacts) -> String {
+    let lin = |v: f64| facts.linear(v);
+    let ang = |radians: f64| facts.angle(radians);
     match entity {
         EntityType::Line(line) => {
             let d = [

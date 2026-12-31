@@ -263,7 +263,7 @@ mod tests {
         assert!(!cmd.selection_options().is_some_and(|c| c.selection_hover_preview_enabled()));
         assert!(cmd.selection_options().and_then(|c| c.selection_hover_preview(&scene, Some(right))).is_none());
         // Hover during the source pick only highlights the hovered object.
-        assert!(cmd.entity_pick_options().map_or(vec![], |c| c.entity_pick_acquire_previews(&scene, right)).len() > 0);
+        assert!(!cmd.entity_pick_options().map_or(vec![], |c| c.entity_pick_acquire_previews(&scene, right)).is_empty());
         let _ = left;
     }
 

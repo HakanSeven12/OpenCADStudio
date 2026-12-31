@@ -20,15 +20,20 @@ pub(in crate::app) enum OwnCopy {
 
 /// How often the system clipboard changed, where the system counts it.
 fn count() -> Option<u64> {
-    #[cfg(all(target_os = "windows", not(any(test, feature = "test-isolation"))))]
+    // Tests never look at the user's own clipboard.
+    if crate::sys::TEST_ISOLATION {
+        return None;
+    }
+    #[cfg(target_os = "windows")]
     {
-        // SAFETY: asks for a number and opens nothing.
         let count =
+            // SAFETY: takes no arguments and only reads a counter of the
+            // session; it opens nothing and has no preconditions.
             unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() };
         // 0: no access to the clipboard of this session.
         return (count != 0).then_some(u64::from(count));
     }
-    #[cfg(all(target_os = "macos", not(any(test, feature = "test-isolation"))))]
+    #[cfg(target_os = "macos")]
     {
         use objc2_app_kit::NSPasteboard;
         // SAFETY: called from the update loop, which runs on the main thread.
@@ -73,7 +78,7 @@ impl OpenCADStudio {
         #[cfg(target_os = "linux")]
         if self.copied.own_copy == OwnCopy::Unknown
             && !self.lifecycle.headless
-            && !cfg!(any(test, feature = "test-isolation"))
+            && !crate::sys::TEST_ISOLATION
         {
             return iced::clipboard::read_text().map(|text| {
                 let text = text.ok().filter(|text| !text.is_empty());

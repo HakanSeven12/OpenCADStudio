@@ -419,7 +419,7 @@ fn plane_normal(points: &[P3]) -> Option<P3> {
         .iter()
         .map(|p| norm(sub(*p, points[0])))
         .fold(0.0, f64::max);
-    if !(len > 1e-12 * span * span) {
+    if !len.partial_cmp(&(1e-12 * span * span)).is_some_and(|order| order.is_gt()) {
         return flat(points).then_some([0.0, 0.0, 1.0]);
     }
     let mut n = [n[0] / len, n[1] / len, n[2] / len];
@@ -1056,9 +1056,7 @@ fn dimension_entity(
     offset: f64,
     axes: &[[f64; 2]; 2],
     style: &str,
-    text: String,
-    overrides: &[(i16, document::xdata::XDataValue)],
-    layout: &DimTextLayout,
+    (text, overrides, layout): DimSettings,
 ) -> Option<EntityType> {
     use document::entities::{Dimension, DimensionDiameter, DimensionLinear, DimensionRadius};
     let at = |k: usize| points.get(k).copied();
@@ -1075,7 +1073,7 @@ fn dimension_entity(
                 x
             };
             let length = x[0].hypot(x[1]);
-            if !(length > 1e-12) {
+            if !length.partial_cmp(&1e-12).is_some_and(|order| order.is_gt()) {
                 return None;
             }
             let x = [x[0] / length, x[1] / length];
@@ -1162,7 +1160,7 @@ fn dimension_entity(
         d.base_mut().style_name = style.to_string();
         crate::entities::dimension::set_dimension_text_override(d.base_mut(), Some(text));
     }
-    for (code, value) in overrides {
+    for (code, value) in &overrides {
         crate::entities::dim_override::set_on_entity(&mut entity, *code, Some(value.clone()));
     }
     Some(entity)
@@ -1179,6 +1177,13 @@ struct DimTextLayout {
     angle_places: usize,
 }
 
+/// An imported dimension's text, variable overrides and text layout.
+type DimSettings = (
+    String,
+    Vec<(i16, document::xdata::XDataValue)>,
+    DimTextLayout,
+);
+
 /// The text, the variable overrides and the text layout an imported
 /// dimension takes: its text carries its colour and, when its font is not
 /// its style's text font, that font; it draws no centre mark, fits text
@@ -1193,11 +1198,7 @@ fn dimension_settings(
     look: &DgnDimLook,
     style: Option<&DgnDimStyle>,
     color: u16,
-) -> (
-    String,
-    Vec<(i16, document::xdata::XDataValue)>,
-    DimTextLayout,
-) {
+) -> DimSettings {
     use crate::entities::dim_override as ov;
     use document::xdata::XDataValue::{Integer16, Real};
     let own = dgn_font(import, look.font);
@@ -1345,6 +1346,44 @@ fn insert_entity(block: String, m: [f64; 4], origin: P3, z_scale: f64) -> Entity
     EntityType::Insert(Box::new(insert))
 }
 
+/// A curve through points as a spline; `None` where it has no length.
+fn curve_entity(pts: &[[f64; 3]]) -> Option<EntityType> {
+    let fit = curve_fit_points(pts);
+    if fit.len() < 2 {
+        return None;
+    }
+    let mut s = Spline::new();
+    s.degree = 3;
+    s.fit_points = fit.iter().map(|p| v3(*p)).collect();
+    // A curve through points in one plane is planar about that
+    // plane's normal; a 3D curve off any plane is not.
+    match plane_normal(&fit) {
+        Some(n) => {
+            s.flags.planar = true;
+            s.normal = v3(n);
+        }
+        None => s.flags.planar = false,
+    }
+    Some(EntityType::Spline(Box::new(s)))
+}
+
+/// A flat circular arc drawn clockwise.
+fn clockwise_arc(center: [f64; 3], u: [f64; 3], v: [f64; 3], start: f64, sweep: f64) -> EntityType {
+    // A V7 circular arc drawn clockwise comes in as a two-point
+    // polyline from its start to its end with a negative bulge.
+    let at = |t: f64| {
+        [
+            center[0] + u[0] * t.cos() + v[0] * t.sin(),
+            center[1] + u[1] * t.cos() + v[1] * t.sin(),
+            center[2],
+        ]
+    };
+    polyline(
+        &[at(start), at(start + sweep)],
+        &[(sweep / 4.0).tan()],
+    )
+}
+
 /// How a run of elements converts: a V7 cell copy turns every weight (and
 /// a cell of one colour its colour) over to the inserting block.
 #[derive(Clone, Copy, Default)]
@@ -1352,6 +1391,9 @@ struct CellCopy {
     active: bool,
     color_by_block: bool,
 }
+
+/// A cell's parts moved to its origin, and the block they defined.
+type SharedCell = (Vec<DgnElement>, String);
 
 /// Conversion state: the output, the V7 cell copies made so far and the
 /// definitions they copy.
@@ -1374,7 +1416,7 @@ struct Converter<'a> {
     /// origin-normalized parts and the block they defined. A GIS export
     /// can place the same symbol cell thousands of times as separate
     /// headers; those become one block and many inserts.
-    shares: HashMap<(String, bool, bool), Vec<(Vec<DgnElement>, String)>>,
+    shares: HashMap<(String, bool, bool), Vec<SharedCell>>,
     /// The construction layer of each level, once one is made.
     construction: HashMap<u32, String>,
 }
@@ -1499,6 +1541,43 @@ impl<'a> Converter<'a> {
         !self.import.v7 || self.import.three_d
     }
 
+    /// A cell of its own as a block and its insert; a repeat of the same
+    /// content shares the block.
+    fn cell_group(
+        &mut self,
+        name: &str,
+        origin: [f64; 3],
+        parts: &[DgnElement],
+        copy: CellCopy,
+        depth: usize,
+    ) -> Vec<EntityType> {
+        let base = if name.is_empty() { "AnonymousCell" } else { name };
+        // The definition's objects are relative to the cell's own
+        // origin, which makes repeats of one symbol comparable and
+        // placeable through the insert alone.
+        let normalized = crate::scene::model::underlay_vector::scaled_elements(
+            parts,
+            1.0,
+            origin.map(|c| -c),
+        );
+        let key = (base.to_ascii_uppercase(), copy.active, copy.color_by_block);
+        if let Some((_, shared)) = self
+            .shares
+            .get(&key)
+            .and_then(|shares| shares.iter().find(|(seen, _)| *seen == normalized).cloned())
+        {
+            return vec![insert_entity(shared, [1.0, 0.0, 0.0, 1.0], origin, 1.0)];
+        }
+        let block = self.unique(&block_name(base));
+        let entities = self.elements(&normalized, false, copy, depth + 1);
+        self.out.blocks.push((block.clone(), entities));
+        self.shares
+            .entry(key)
+            .or_default()
+            .push((normalized, block.clone()));
+        vec![insert_entity(block, [1.0, 0.0, 0.0, 1.0], origin, 1.0)]
+    }
+
     /// The object(s) one element converts to.
     fn geom(
         &mut self,
@@ -1517,25 +1596,7 @@ impl<'a> Converter<'a> {
                 outline(pts, &[], element.filled, self.by_winding())
             }
             DgnGeom::Points(_) => Vec::new(),
-            DgnGeom::Curve(pts) => {
-                let fit = curve_fit_points(pts);
-                if fit.len() < 2 {
-                    return Vec::new();
-                }
-                let mut s = Spline::new();
-                s.degree = 3;
-                s.fit_points = fit.iter().map(|p| v3(*p)).collect();
-                // A curve through points in one plane is planar about that
-                // plane's normal; a 3D curve off any plane is not.
-                match plane_normal(&fit) {
-                    Some(n) => {
-                        s.flags.planar = true;
-                        s.normal = v3(n);
-                    }
-                    None => s.flags.planar = false,
-                }
-                vec![EntityType::Spline(Box::new(s))]
-            }
+            DgnGeom::Curve(pts) => curve_entity(pts).into_iter().collect(),
             DgnGeom::Dimension {
                 kind,
                 points,
@@ -1545,14 +1606,11 @@ impl<'a> Converter<'a> {
                 look,
             } => {
                 let record = self.import.dim_styles.iter().find(|s| s.id == *style);
-                let (text, overrides, layout) =
-                    dimension_settings(self.import, *kind, look, record, color_code(element.color));
+                let settings = dimension_settings(self.import, *kind, look, record, color_code(element.color));
                 let style = dim_style_name(self.import, *style);
-                dimension_entity(
-                    *kind, points, *offset, axes, &style, text, &overrides, &layout,
-                )
-                .into_iter()
-                .collect()
+                dimension_entity(*kind, points, *offset, axes, &style, settings)
+                    .into_iter()
+                    .collect()
             }
             DgnGeom::Mesh { points, loops } => polyfaces(points, loops),
             DgnGeom::Leader { points, style } => {
@@ -1573,22 +1631,7 @@ impl<'a> Converter<'a> {
                 && circular(*u, *v)
                 && u[2].abs() < 1e-12
                 && v[2].abs() < 1e-12
-                && cross(*u, *v)[2] > 0.0 =>
-            {
-                // A V7 circular arc drawn clockwise comes in as a two-point
-                // polyline from its start to its end with a negative bulge.
-                let at = |t: f64| {
-                    [
-                        center[0] + u[0] * t.cos() + v[0] * t.sin(),
-                        center[1] + u[1] * t.cos() + v[1] * t.sin(),
-                        center[2],
-                    ]
-                };
-                vec![polyline(
-                    &[at(*start), at(*start + *sweep)],
-                    &[(*sweep / 4.0).tan()],
-                )]
-            }
+                && cross(*u, *v)[2] > 0.0 => vec![clockwise_arc(*center, *u, *v, *start, *sweep)],
             DgnGeom::Arc {
                 center,
                 u,
@@ -1662,37 +1705,7 @@ impl<'a> Converter<'a> {
                 name,
                 origin,
                 parts,
-            } => {
-                let base = if name.is_empty() {
-                    "AnonymousCell"
-                } else {
-                    name.as_str()
-                };
-                // The definition's objects are relative to the cell's own
-                // origin, which makes repeats of one symbol comparable and
-                // placeable through the insert alone.
-                let normalized = crate::scene::model::underlay_vector::scaled_elements(
-                    parts,
-                    1.0,
-                    origin.map(|c| -c),
-                );
-                let key = (base.to_ascii_uppercase(), copy.active, copy.color_by_block);
-                if let Some((_, shared)) = self
-                    .shares
-                    .get(&key)
-                    .and_then(|shares| shares.iter().find(|(seen, _)| *seen == normalized).cloned())
-                {
-                    return vec![insert_entity(shared, [1.0, 0.0, 0.0, 1.0], *origin, 1.0)];
-                }
-                let block = self.unique(&block_name(base));
-                let entities = self.elements(&normalized, false, copy, depth + 1);
-                self.out.blocks.push((block.clone(), entities));
-                self.shares
-                    .entry(key)
-                    .or_default()
-                    .push((normalized, block.clone()));
-                vec![insert_entity(block, [1.0, 0.0, 0.0, 1.0], *origin, 1.0)]
-            }
+            } => self.cell_group(name, *origin, parts, copy, depth),
             DgnGeom::Cell {
                 name,
                 m,

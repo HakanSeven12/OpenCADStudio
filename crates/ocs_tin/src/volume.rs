@@ -146,7 +146,7 @@ impl Located {
             let l1 = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / d;
             let l2 = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / d;
             let l3 = 1.0 - l1 - l2;
-            (l1 >= -EPS && l2 >= -EPS && l3 >= -EPS).then(|| l1 * a.z + l2 * b.z + l3 * c.z)
+            (l1 >= -EPS && l2 >= -EPS && l3 >= -EPS).then_some(l1 * a.z + l2 * b.z + l3 * c.z)
         })
     }
 }

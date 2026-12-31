@@ -197,7 +197,7 @@ impl Work {
     /// What the cloud is compared with; none while nothing is chosen.
     pub fn design(&self) -> Option<Kept> {
         if self.by_objects {
-            Some(Kept::Objects(self.chosen())).filter(|_| self.picks.values().any(|p| !p.is_empty()))
+            self.picks.values().any(|p| !p.is_empty()).then(|| Kept::Objects(self.chosen()))
         } else {
             self.surface.as_ref().map(|s| Kept::Surface(s.0))
         }

@@ -473,10 +473,7 @@ pub(crate) fn poll_grip_event(
 ) -> Option<(u64, CustomGripResponse)> {
     let process = live_endpoint(plugin_id)?;
     let mut host = crate::app::plugin_host::HostSession::new(app, tab);
-    match process.custom_grip_poll(&mut host, wait) {
-        Ok(landed) => landed,
-        Err(_) => None,
-    }
+    process.custom_grip_poll(&mut host, wait).unwrap_or_default()
 }
 
 /// Whether a grip delivery is still unanswered on the plugin's connection.
@@ -714,7 +711,7 @@ pub(crate) fn dispatch_grip_event(
 }
 
 // ── In-process sinks (test-only) ──────────────────────────────────────────
-#[cfg(test)]
+/// The plugin's answer to a grip event, called in this process.
 type GripEventSink = std::rc::Rc<
     dyn for<'a> Fn(
         &mut crate::app::plugin_host::HostSession<'a>,
@@ -731,14 +728,7 @@ thread_local! {
 #[cfg(test)]
 fn take_in_process_sink(
     plugin_id: &str,
-) -> Option<
-    std::rc::Rc<
-        dyn for<'a> Fn(
-            &mut crate::app::plugin_host::HostSession<'a>,
-            CustomGripEvent,
-        ) -> CustomGripResponse,
-    >,
-> {
+) -> Option<GripEventSink> {
     IN_PROCESS_SINKS.with(|s| s.borrow().get(plugin_id).cloned())
 }
 
@@ -767,14 +757,7 @@ pub(crate) fn remove_in_process_sink(plugin_id: &str) {
 #[cfg(not(test))]
 fn take_in_process_sink(
     _plugin_id: &str,
-) -> Option<
-    std::rc::Rc<
-        dyn for<'a> Fn(
-            &mut crate::app::plugin_host::HostSession<'a>,
-            CustomGripEvent,
-        ) -> CustomGripResponse,
-    >,
-> {
+) -> Option<GripEventSink> {
     None
 }
 
@@ -920,7 +903,7 @@ mod tests {
         );
         // The answer lands and maps back to its phase.
         assert_eq!(channel.resolve(7), Some(CustomGripPhase::Move));
-        assert!(channel.is_move_in_flight() == false);
+        assert!(!channel.is_move_in_flight());
         let second = channel
             .take_sendable_move()
             .expect("drains the newest next");

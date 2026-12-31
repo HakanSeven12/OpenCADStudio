@@ -290,8 +290,6 @@ fn tessellate_polyline2d(pl: &Polyline2D, fill_mode: bool) -> RenderEntity {
     let normal = (pl.normal.x, pl.normal.y, pl.normal.z);
     let count = verts.len();
     let seg_count = if pl.is_closed() { count } else { count - 1 };
-    let mut tangents: Vec<TangentGeom> = Vec::new();
-    let mut key_verts: Vec<[f64; 3]> = Vec::new();
 
     let to_wcs = |x: f64, y: f64| -> (f64, f64, f64) {
         crate::entities::transform::ocs_point_to_wcs((x, y, elev), normal)
@@ -344,125 +342,10 @@ fn tessellate_polyline2d(pl: &Polyline2D, fill_mode: bool) -> RenderEntity {
     }
 
     if pl.thickness.abs() > 1e-10 {
-        let (nx, ny, nz) = normal;
-        let t = pl.thickness;
-        let off = |p: [f64; 3]| -> [f64; 3] { [p[0] + t * nx, p[1] + t * ny, p[2] + t * nz] };
-        let to_f32 = |p: [f64; 3]| -> [f32; 3] { [p[0] as f32, p[1] as f32, p[2] as f32] };
-        let mut path: Vec<[f64; 3]> = Vec::new();
-        let mut kv: Vec<[f64; 3]> = Vec::new();
-        let mut tgs: Vec<TangentGeom> = Vec::new();
-        let (w0x, w0y, w0z) = to_wcs(verts[0].location.x, verts[0].location.y);
-        path.push([w0x, w0y, w0z]);
-        kv.push([w0x, w0y, w0z]);
-        for i in 0..seg_count {
-            let va = &verts[i];
-            let vb = &verts[(i + 1) % count];
-            let (ox0, oy0) = (va.location.x, va.location.y);
-            let (ox1, oy1) = (vb.location.x, vb.location.y);
-            let bulge = va.bulge;
-            if bulge.abs() < 1e-9 {
-                let (wx, wy, wz) = to_wcs(ox1, oy1);
-                path.push([wx, wy, wz]);
-                let p1_pt = path[path.len() - 2];
-                let p2_pt = *path.last().unwrap();
-                tgs.push(TangentGeom::Line {
-                    p1: to_f32(p1_pt),
-                    p2: to_f32(p2_pt),
-                });
-            } else if let Some(arc) =
-                crate::entities::common::BulgeArc::from_bulge([ox0, oy0], [ox1, oy1], bulge)
-            {
-                tgs.push(crate::entities::common::bulge_arc_to_tangent(
-                    &arc, &to_wcs, normal,
-                ));
-                for s in arc
-                    .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
-                    .into_iter()
-                    .skip(1)
-                {
-                    let (wx, wy, wz) = to_wcs(s[0], s[1]);
-                    path.push([wx, wy, wz]);
-                }
-            }
-            let (wbx, wby, wbz) = to_wcs(ox1, oy1);
-            kv.push([wbx, wby, wbz]);
-        }
-        // A wide Polyline2D extrudes its whole band into a solid tube (walls +
-        // caps), same as a thickened LwPolyline; a zero-width one falls through
-        // to the centre-line extrusion below.
-        let is_wide = pl.start_width > 1e-9
-            || pl.end_width > 1e-9
-            || pl
-                .vertices
-                .iter()
-                .any(|v| v.start_width > 1e-9 || v.end_width > 1e-9);
-        if is_wide {
-            let (origin, fills) = wide_fills(pl);
-            let (fill_tris, lines) =
-                crate::entities::common::thick_band_tube(origin, &fills, t, normal, &to_wcs);
-            return RenderEntity {
-                pick_tris: fill_tris.clone(),
-                object: RenderObject::Lines(lines),
-                snap_pts: vec![],
-                tangent_geoms: tgs,
-                key_vertices: kv,
-                fill_tris,
-            };
-        }
-        let mut pts: Vec<[f64; 3]> = Vec::with_capacity(path.len() * 2 + kv.len() * 3 + 4);
-        pts.extend_from_slice(&path);
-        pts.push([f64::NAN; 3]);
-        for &p in &path {
-            pts.push(off(p));
-        }
-        if !kv.is_empty() {
-            pts.push([f64::NAN; 3]);
-            for (i, &pb) in kv.iter().enumerate() {
-                pts.push(pb);
-                pts.push(off(pb));
-                if i + 1 < kv.len() {
-                    pts.push([f64::NAN; 3]);
-                }
-            }
-        }
-        return RenderEntity {
-            pick_tris: extrusion_wall_tris(&path, [t * nx, t * ny, t * nz]),
-            object: RenderObject::Lines(pts),
-            snap_pts: vec![],
-            tangent_geoms: tgs,
-            key_vertices: kv,
-            fill_tris: vec![],
-        };
+        return thick_polyline2d(pl, verts, &to_wcs, normal);
     }
 
-    for i in 0..seg_count {
-        let v0 = &verts[i];
-        let v1 = &verts[(i + 1) % count];
-        let p0 = to_pt(v0);
-        let p1 = to_pt(v1);
-        let bulge = v0.bulge;
-
-        if bulge.abs() < 1e-9 {
-            tangents.push(TangentGeom::Line {
-                p1: [p0[0] as f32, p0[1] as f32, p0[2] as f32],
-                p2: [p1[0] as f32, p1[1] as f32, p1[2] as f32],
-            });
-        } else if let Some(arc) = crate::entities::common::BulgeArc::from_bulge(
-            [v0.location.x, v0.location.y],
-            [v1.location.x, v1.location.y],
-            bulge,
-        ) {
-            tangents.push(crate::entities::common::bulge_arc_to_tangent(
-                &arc, &to_wcs, normal,
-            ));
-        }
-
-        if i == 0 {
-            key_verts.push([p0[0], p0[1], p0[2]]);
-        }
-        key_verts.push([p1[0], p1[1], p1[2]]);
-    }
-
+    let (tangents, key_verts) = centerline_metadata_2d(verts, pl.is_closed(), &to_wcs, normal);
     let band_verts = band_verts_2d(pl);
     let (fill_origin, fills) = wide_fills(pl);
     // A wide Polyline2D whose per-vertex widths VARY renders a smooth taper; a
@@ -522,8 +405,108 @@ fn tessellate_polyline2d(pl: &Polyline2D, fill_mode: bool) -> RenderEntity {
     }
 }
 
+/// A polyline with a thickness: its band, or its centre line, drawn as walls.
+fn thick_polyline2d(
+    pl: &Polyline2D,
+    verts: &[document::entities::Vertex2D],
+    to_wcs: &dyn Fn(f64, f64) -> (f64, f64, f64),
+    normal: (f64, f64, f64),
+) -> RenderEntity {
+    let count = verts.len();
+    let seg_count = if pl.is_closed() { count } else { count - 1 };
+    let (nx, ny, nz) = normal;
+    let t = pl.thickness;
+    let off = |p: [f64; 3]| -> [f64; 3] { [p[0] + t * nx, p[1] + t * ny, p[2] + t * nz] };
+    let to_f32 = |p: [f64; 3]| -> [f32; 3] { [p[0] as f32, p[1] as f32, p[2] as f32] };
+    let mut path: Vec<[f64; 3]> = Vec::new();
+    let mut kv: Vec<[f64; 3]> = Vec::new();
+    let mut tgs: Vec<TangentGeom> = Vec::new();
+    let (w0x, w0y, w0z) = to_wcs(verts[0].location.x, verts[0].location.y);
+    path.push([w0x, w0y, w0z]);
+    kv.push([w0x, w0y, w0z]);
+    for i in 0..seg_count {
+        let va = &verts[i];
+        let vb = &verts[(i + 1) % count];
+        let (ox0, oy0) = (va.location.x, va.location.y);
+        let (ox1, oy1) = (vb.location.x, vb.location.y);
+        let bulge = va.bulge;
+        if bulge.abs() < 1e-9 {
+            let (wx, wy, wz) = to_wcs(ox1, oy1);
+            let p1_pt = path[path.len() - 1];
+            let p2_pt = [wx, wy, wz];
+            path.push(p2_pt);
+            tgs.push(TangentGeom::Line {
+                p1: to_f32(p1_pt),
+                p2: to_f32(p2_pt),
+            });
+        } else if let Some(arc) =
+            crate::entities::common::BulgeArc::from_bulge([ox0, oy0], [ox1, oy1], bulge)
+        {
+            tgs.push(crate::entities::common::bulge_arc_to_tangent(
+                &arc, to_wcs, normal,
+            ));
+            for s in arc
+                .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
+                .into_iter()
+                .skip(1)
+            {
+                let (wx, wy, wz) = to_wcs(s[0], s[1]);
+                path.push([wx, wy, wz]);
+            }
+        }
+        let (wbx, wby, wbz) = to_wcs(ox1, oy1);
+        kv.push([wbx, wby, wbz]);
+    }
+    // A wide Polyline2D extrudes its whole band into a solid tube (walls +
+    // caps), same as a thickened LwPolyline; a zero-width one falls through
+    // to the centre-line extrusion below.
+    let is_wide = pl.start_width > 1e-9
+        || pl.end_width > 1e-9
+        || pl
+            .vertices
+            .iter()
+            .any(|v| v.start_width > 1e-9 || v.end_width > 1e-9);
+    if is_wide {
+        let (origin, fills) = wide_fills(pl);
+        let (fill_tris, lines) =
+            crate::entities::common::thick_band_tube(origin, &fills, t, normal, to_wcs);
+        return RenderEntity {
+            pick_tris: fill_tris.clone(),
+            object: RenderObject::Lines(lines),
+            snap_pts: vec![],
+            tangent_geoms: tgs,
+            key_vertices: kv,
+            fill_tris,
+        };
+    }
+    let mut pts: Vec<[f64; 3]> = Vec::with_capacity(path.len() * 2 + kv.len() * 3 + 4);
+    pts.extend_from_slice(&path);
+    pts.push([f64::NAN; 3]);
+    for &p in &path {
+        pts.push(off(p));
+    }
+    if !kv.is_empty() {
+        pts.push([f64::NAN; 3]);
+        for (i, &pb) in kv.iter().enumerate() {
+            pts.push(pb);
+            pts.push(off(pb));
+            if i + 1 < kv.len() {
+                pts.push([f64::NAN; 3]);
+            }
+        }
+    }
+    RenderEntity {
+        pick_tris: extrusion_wall_tris(&path, [t * nx, t * ny, t * nz]),
+        object: RenderObject::Lines(pts),
+        snap_pts: vec![],
+        tangent_geoms: tgs,
+        key_vertices: kv,
+        fill_tris: vec![],
+    }
+}
+
 /// Effective segment widths for a Polyline2D band.
-fn band_verts_2d(pl: &document::entities::Polyline2D) -> Vec<([f64; 2], f64, f64, f64)> {
+fn band_verts_2d(pl: &document::entities::Polyline2D) -> Vec<crate::entities::common::BandVertex> {
     let default_start = pl.start_width;
     let default_end = pl.end_width;
     let filtered = drawn_vertices2d(pl);
@@ -775,9 +758,9 @@ pub fn polyline2d_global_width(pline: &Polyline2D) -> Option<f64> {
         return None;
     }
     let w0 = w0_start;
-    for i in 1..seg_count {
+    for vertex in verts.iter().take(seg_count).skip(1) {
         let (sw, ew) =
-            polyline2d_vertex_segment_widths(&verts[i], pline.start_width, pline.end_width);
+            polyline2d_vertex_segment_widths(vertex, pline.start_width, pline.end_width);
         if (sw - ew).abs() > 1e-6 || (sw - w0).abs() > 1e-6 {
             return None;
         }
@@ -1933,9 +1916,11 @@ mod tests {
     use document::Vector3;
 
     fn make_test_polyline2d(count: usize, start_w: f64, end_w: f64) -> Polyline2D {
-        let mut pl = Polyline2D::default();
-        pl.start_width = start_w;
-        pl.end_width = end_w;
+        let mut pl = Polyline2D {
+            start_width: start_w,
+            end_width: end_w,
+            ..Default::default()
+        };
         for i in 0..count {
             pl.vertices
                 .push(Vertex2D::new(Vector3::new(i as f64 * 10.0, 0.0, 0.0)));

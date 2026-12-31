@@ -65,7 +65,7 @@ pub(crate) fn graphics_set(
             .collect();
         context.session.redraw_attached(&changed);
         return Ok(answer(request, checked.into_iter().map(|item| {
-            let (owner, _) = item.map_err(|(code, message)| (code, message))?;
+            let (owner, _) = item?;
             Ok(serde_json::json!({
                 "owner": format!("{:X}", owner.value()),
                 "changed": changed.contains(&owner),
@@ -247,9 +247,12 @@ fn part_list(parts: &[Value]) -> Result<Vec<(EntityType, PartLook)>, Refusal> {
         .collect()
 }
 
+/// An annotation scale, and the parts drawn in the views of it.
+type ScaledParts = (f64, Vec<(EntityType, PartLook)>);
+
 /// `[{"scale": 50, "parts": [...]}, ...]`: the parts for views of some
 /// annotation scales.
-fn scaled_parts(list: &Value) -> Result<Vec<(f64, Vec<(EntityType, PartLook)>)>, Refusal> {
+fn scaled_parts(list: &Value) -> Result<Vec<ScaledParts>, Refusal> {
     let list = list.as_array().ok_or_else(|| invalid("\"scales\" is a list"))?;
     if list.len() > ops::MAX_GRAPHICS_SCALES {
         return Err((
@@ -257,7 +260,7 @@ fn scaled_parts(list: &Value) -> Result<Vec<(f64, Vec<(EntityType, PartLook)>)>,
             format!("{} scales for one object; the cap is {}", list.len(), ops::MAX_GRAPHICS_SCALES),
         ));
     }
-    let mut scaled: Vec<(f64, Vec<(EntityType, PartLook)>)> = Vec::new();
+    let mut scaled: Vec<ScaledParts> = Vec::new();
     for value in list {
         let entry = value.as_object().filter(|entry| entry.len() == 2);
         let scale = entry
@@ -314,6 +317,36 @@ fn coordinates(value: &Value) -> Option<Vector3> {
     Some(Vector3::new(at(0)?, at(1)?, at(2)?))
 }
 
+type PartArgs = serde_json::Map<String, Value>;
+
+fn point_arg(map: &PartArgs, key: &str) -> Result<Vector3, String> {
+    map.get(key).and_then(coordinates).ok_or_else(|| format!("{key:?} is a point [x, y, z]"))
+}
+
+fn number_arg(map: &PartArgs, key: &str, default: Option<f64>) -> Result<f64, String> {
+    match map.get(key) {
+        None => default.ok_or_else(|| format!("{key:?} is missing")),
+        Some(value) => {
+            value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| format!("{key:?} is a number"))
+        }
+    }
+}
+
+fn positive_arg(map: &PartArgs, key: &str, default: Option<f64>) -> Result<f64, String> {
+    number_arg(map, key, default)
+        .and_then(|v| if v > 0.0 { Ok(v) } else { Err(format!("{key:?} is above zero")) })
+}
+
+fn points_arg(map: &PartArgs) -> Result<Vec<Vector3>, String> {
+    let list = map.get("points").and_then(Value::as_array).ok_or("\"points\" is a list")?;
+    if list.len() > ops::MAX_GRAPHICS_POINTS {
+        return Err(format!("more than {} points", ops::MAX_GRAPHICS_POINTS));
+    }
+    list.iter()
+        .map(|p| coordinates(p).ok_or_else(|| "a point is [x, y, z]".to_owned()))
+        .collect()
+}
+
 /// One part as the entity that draws it.
 fn part(value: &Value) -> Result<(EntityType, PartLook), String> {
     let map = value.as_object().ok_or("not a JSON object")?;
@@ -360,120 +393,104 @@ fn part(value: &Value) -> Result<(EntityType, PartLook), String> {
         ),
     };
     let look = PartLook { color, line_weight };
-    let at = |key: &str| {
-        map.get(key).and_then(coordinates).ok_or_else(|| format!("{key:?} is a point [x, y, z]"))
-    };
-    let number = |key: &str, default: Option<f64>| match map.get(key) {
-        None => default.ok_or_else(|| format!("{key:?} is missing")),
-        Some(value) => {
-            value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| format!("{key:?} is a number"))
-        }
-    };
-    let positive = |key: &str, default: Option<f64>| {
-        number(key, default)
-            .and_then(|v| if v > 0.0 { Ok(v) } else { Err(format!("{key:?} is above zero")) })
-    };
-    let points = || -> Result<Vec<Vector3>, String> {
-        let list = map.get("points").and_then(Value::as_array).ok_or("\"points\" is a list")?;
-        if list.len() > ops::MAX_GRAPHICS_POINTS {
-            return Err(format!("more than {} points", ops::MAX_GRAPHICS_POINTS));
-        }
-        list.iter()
-            .map(|p| coordinates(p).ok_or_else(|| "a point is [x, y, z]".to_owned()))
-            .collect()
-    };
     let entity = match kind {
-        "line" => EntityType::Line(Line::from_points(at("a")?, at("b")?)),
-        "polyline" => {
-            let points = points()?;
-            if points.len() < 2 {
-                return Err("a polyline has two points or more".to_owned());
-            }
-            let closed = match map.get("closed") {
-                None => false,
-                Some(value) => value.as_bool().ok_or("\"closed\" is true or false")?,
-            };
-            if points.iter().all(|p| p.z == points[0].z) {
-                let mut line = LwPolyline::new();
-                line.elevation = points[0].z;
-                line.is_closed = closed;
-                line.vertices =
-                    points.iter().map(|p| LwVertex::new(Vector2::new(p.x, p.y))).collect();
-                EntityType::LwPolyline(line)
-            } else {
-                let mut line = Polyline3D::from_points(points);
-                line.flags.closed = closed;
-                EntityType::Polyline3D(Box::new(line))
-            }
-        }
+        "line" => EntityType::Line(Line::from_points(point_arg(map, "a")?, point_arg(map, "b")?)),
+        "polyline" => polyline_part(map)?,
         "circle" => {
             let mut circle = Circle::new();
-            circle.center = at("center")?;
-            circle.radius = positive("radius", None)?;
+            circle.center = point_arg(map, "center")?;
+            circle.radius = positive_arg(map, "radius", None)?;
             EntityType::Circle(circle)
         }
         "arc" => {
             let mut arc = Arc::new();
-            arc.center = at("center")?;
-            arc.radius = positive("radius", None)?;
-            arc.start_angle = number("start_deg", None)?.to_radians();
-            arc.end_angle = number("end_deg", None)?.to_radians();
+            arc.center = point_arg(map, "center")?;
+            arc.radius = positive_arg(map, "radius", None)?;
+            arc.start_angle = number_arg(map, "start_deg", None)?.to_radians();
+            arc.end_angle = number_arg(map, "end_deg", None)?.to_radians();
             EntityType::Arc(arc)
         }
-        "fill" => match points()?.as_slice() {
+        "fill" => match points_arg(map)?.as_slice() {
             [a, b, c] => EntityType::Solid(Box::new(Solid::triangle(*a, *b, *c))),
             // Corners given round the edge; the entity stores them crosswise.
             [a, b, c, d] => EntityType::Solid(Box::new(Solid::new(*a, *b, *d, *c))),
             _ => return Err("a fill has three or four points".to_owned()),
         },
-        "wipeout" => {
-            let points = points()?;
-            if points.len() > ops::MAX_GRAPHICS_MASK_POINTS {
-                return Err(format!("more than {} points", ops::MAX_GRAPHICS_MASK_POINTS));
-            }
-            let level = points.first().map_or(0.0, |p| p.z);
-            if points.iter().any(|p| p.z != level) {
-                return Err("the points of a wipeout share one z".to_owned());
-            }
-            let outline: Vec<[f64; 2]> = points.iter().map(|p| [p.x, p.y]).collect();
-            let plane = crate::entities::curve::ocs_plane(Vector3::UNIT_Z, level);
-            crate::modules::draw::draw::wipeout::make_poly_wipeout(&outline, plane)
-                .ok_or("a wipeout is a polygon that does not cross itself")?
-        }
-        _ => {
-            let value = map.get("value").and_then(Value::as_str).ok_or("\"value\" is text")?;
-            if value.chars().count() > ops::MAX_GRAPHICS_TEXT_CHARS {
-                return Err(format!("more than {} characters", ops::MAX_GRAPHICS_TEXT_CHARS));
-            }
-            let mut text = Text::with_value(value, at("at")?);
-            text.height = positive("height", None)?;
-            text.width_factor = positive("width_factor", Some(1.0))?;
-            text.rotation = number("rotation_deg", Some(0.0))?.to_radians();
-            if let Some(style) = map.get("style") {
-                text.style = style.as_str().ok_or("\"style\" is a text style's name")?.to_owned();
-            }
-            let anchor = map.get("anchor").map_or(Some("baseline_left"), Value::as_str);
-            let (vertical, horizontal) = anchor
-                .and_then(|name| name.split_once('_'))
-                .ok_or("\"anchor\" is like \"middle_center\"")?;
-            text.vertical_alignment = match vertical {
-                "baseline" => TextVerticalAlignment::Baseline,
-                "bottom" => TextVerticalAlignment::Bottom,
-                "middle" => TextVerticalAlignment::Middle,
-                "top" => TextVerticalAlignment::Top,
-                other => return Err(format!("unknown anchor row {other:?}")),
-            };
-            text.horizontal_alignment = match horizontal {
-                "left" => TextHorizontalAlignment::Left,
-                "center" => TextHorizontalAlignment::Center,
-                "right" => TextHorizontalAlignment::Right,
-                other => return Err(format!("unknown anchor column {other:?}")),
-            };
-            text.alignment_point = Some(text.insertion_point);
-            EntityType::Text(Box::new(text))
-        }
+        "wipeout" => wipeout_part(map)?,
+        _ => text_part(map)?,
     };
     Ok((entity, look))
+}
+
+fn polyline_part(map: &PartArgs) -> Result<EntityType, String> {
+    let points = points_arg(map)?;
+    if points.len() < 2 {
+        return Err("a polyline has two points or more".to_owned());
+    }
+    let closed = match map.get("closed") {
+        None => false,
+        Some(value) => value.as_bool().ok_or("\"closed\" is true or false")?,
+    };
+    if points.iter().all(|p| p.z == points[0].z) {
+        let mut line = LwPolyline::new();
+        line.elevation = points[0].z;
+        line.is_closed = closed;
+        line.vertices =
+            points.iter().map(|p| LwVertex::new(Vector2::new(p.x, p.y))).collect();
+        Ok(EntityType::LwPolyline(line))
+    } else {
+        let mut line = Polyline3D::from_points(points);
+        line.flags.closed = closed;
+        Ok(EntityType::Polyline3D(Box::new(line)))
+    }
+}
+
+fn wipeout_part(map: &PartArgs) -> Result<EntityType, String> {
+    let points = points_arg(map)?;
+    if points.len() > ops::MAX_GRAPHICS_MASK_POINTS {
+        return Err(format!("more than {} points", ops::MAX_GRAPHICS_MASK_POINTS));
+    }
+    let level = points.first().map_or(0.0, |p| p.z);
+    if points.iter().any(|p| p.z != level) {
+        return Err("the points of a wipeout share one z".to_owned());
+    }
+    let outline: Vec<[f64; 2]> = points.iter().map(|p| [p.x, p.y]).collect();
+    let plane = crate::entities::curve::ocs_plane(Vector3::UNIT_Z, level);
+    crate::modules::draw::draw::wipeout::make_poly_wipeout(&outline, plane)
+        .ok_or_else(|| "a wipeout is a polygon that does not cross itself".to_owned())
+}
+
+fn text_part(map: &PartArgs) -> Result<EntityType, String> {
+    let value = map.get("value").and_then(Value::as_str).ok_or("\"value\" is text")?;
+    if value.chars().count() > ops::MAX_GRAPHICS_TEXT_CHARS {
+        return Err(format!("more than {} characters", ops::MAX_GRAPHICS_TEXT_CHARS));
+    }
+    let mut text = Text::with_value(value, point_arg(map, "at")?);
+    text.height = positive_arg(map, "height", None)?;
+    text.width_factor = positive_arg(map, "width_factor", Some(1.0))?;
+    text.rotation = number_arg(map, "rotation_deg", Some(0.0))?.to_radians();
+    if let Some(style) = map.get("style") {
+        text.style = style.as_str().ok_or("\"style\" is a text style's name")?.to_owned();
+    }
+    let anchor = map.get("anchor").map_or(Some("baseline_left"), Value::as_str);
+    let (vertical, horizontal) = anchor
+        .and_then(|name| name.split_once('_'))
+        .ok_or("\"anchor\" is like \"middle_center\"")?;
+    text.vertical_alignment = match vertical {
+        "baseline" => TextVerticalAlignment::Baseline,
+        "bottom" => TextVerticalAlignment::Bottom,
+        "middle" => TextVerticalAlignment::Middle,
+        "top" => TextVerticalAlignment::Top,
+        other => return Err(format!("unknown anchor row {other:?}")),
+    };
+    text.horizontal_alignment = match horizontal {
+        "left" => TextHorizontalAlignment::Left,
+        "center" => TextHorizontalAlignment::Center,
+        "right" => TextHorizontalAlignment::Right,
+        other => return Err(format!("unknown anchor column {other:?}")),
+    };
+    text.alignment_point = Some(text.insertion_point);
+    Ok(EntityType::Text(Box::new(text)))
 }
 
 #[cfg(test)]

@@ -22,8 +22,11 @@ fn add_live(size: usize) {
     let live = LIVE.fetch_add(size, Ordering::Relaxed) + size;
     PEAK.fetch_max(live, Ordering::Relaxed);
 }
+// SAFETY: every call goes on to the system allocator with the same
+// arguments; the counters do not touch the memory.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller keeps GlobalAlloc's contract; the arguments are its own.
         let p = unsafe { System.alloc(layout) };
         if !p.is_null() {
             CALLS.fetch_add(1, Ordering::Relaxed);
@@ -33,6 +36,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
         p
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller keeps GlobalAlloc's contract; the arguments are its own.
         let p = unsafe { System.alloc_zeroed(layout) };
         if !p.is_null() {
             CALLS.fetch_add(1, Ordering::Relaxed);
@@ -43,9 +47,11 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
     unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
         LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+        // SAFETY: the caller keeps GlobalAlloc's contract; the arguments are its own.
         unsafe { System.dealloc(p, layout) };
     }
     unsafe fn realloc(&self, p: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        // SAFETY: the caller keeps GlobalAlloc's contract; the arguments are its own.
         let result = unsafe { System.realloc(p, layout, size) };
         if !result.is_null() {
             REALLOCS.fetch_add(1, Ordering::Relaxed);

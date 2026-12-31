@@ -13,7 +13,8 @@ use crate::plugin_catalog::{
 use crate::t;
 use crate::ui::style::common::muted_style;
 use iced::widget::{
-    Space, button, canvas, column, container, markdown, row, rule, scrollable, text, text_input,
+    Column, Row, Space, button, canvas, column, container, markdown, row, rule, scrollable, text,
+    text_input,
 };
 use iced::{Background, Border, Element, Fill, Length, Theme};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -337,32 +338,41 @@ pub fn newest_release(
         .map(|(_, tag)| tag)
 }
 
-fn external_card<'a>(
-    p: &ExternalPlugin,
+/// What the card of an installed plugin shows beside the plugin itself.
+struct CardState<'p, 'a> {
     repository: Option<String>,
     update_tag: Option<String>,
     loaded: bool,
-    load_error: Option<&str>,
+    load_error: Option<&'p str>,
     disabled: bool,
     selected: bool,
     progress: Option<Element<'a, Message>>,
-    ai_tools: Option<&[String]>,
-    pending_approval: Option<&PendingPluginApproval>,
-    lockfile_error: Option<&str>,
-) -> Element<'a, Message> {
-    let failed_old_api = load_error.is_some() && !p.api_compatible();
-    let mut installed = InstalledStatus::of(p, loaded, disabled, load_error);
-    if installed == InstalledStatus::RestartToLoad && !p.bundled {
-        if let Some(approval) = pending_approval {
-            installed = if approval.previous_sha256.is_some() {
-                InstalledStatus::HashMismatch
-            } else {
-                InstalledStatus::AwaitingApproval
-            };
-        } else if lockfile_error.is_some() {
-            installed = InstalledStatus::LockfileError;
-        }
-    }
+    ai_tools: Option<&'p [String]>,
+    pending_approval: Option<&'p PendingPluginApproval>,
+    lockfile_error: Option<&'p str>,
+}
+
+fn external_card<'a>(p: &ExternalPlugin, state: CardState<'_, 'a>) -> Element<'a, Message> {
+    let CardState {
+        repository,
+        update_tag,
+        loaded,
+        load_error,
+        disabled,
+        selected,
+        progress,
+        ai_tools,
+        pending_approval,
+        lockfile_error,
+    } = state;
+    let installed = install_status(
+        p,
+        loaded,
+        load_error,
+        disabled,
+        pending_approval,
+        lockfile_error,
+    );
     let (status, kind) = (installed.label(), installed.kind());
     let header = row![
         text(p.name.clone()).size(15),
@@ -397,6 +407,102 @@ fn external_card<'a>(
                 .style(muted_style),
         );
     }
+    info_body = push_problem(
+        info_body,
+        p,
+        installed,
+        load_error,
+        pending_approval,
+        lockfile_error,
+    );
+
+    let info: Element<'a, Message> = if let Some(repo) = repository.clone() {
+        button(info_body.width(Fill))
+            .width(Fill)
+            .padding(0)
+            .style(button::text)
+            .on_press(Message::Plugin(PluginMsg::ReadmeSelect(repo)))
+            .into()
+    } else {
+        info_body.width(Fill).into()
+    };
+
+    let mut actions = row![Space::new().width(Fill)].align_y(iced::Center);
+    if !loaded {
+        actions = push_approval_action(actions, p, installed, progress.is_some(), pending_approval);
+    }
+    if let Some(progress) = progress {
+        actions = actions.push(progress);
+        actions = actions.push(Space::new().width(6));
+    } else if let (Some(repo), Some(tag)) = (repository, update_tag) {
+        actions = actions.push(pill_button(
+            t!("Update to  %{tag}", tag = tag),
+            Message::Plugin(PluginMsg::Update(repo, tag)),
+            button::primary,
+        ));
+        actions = actions.push(Space::new().width(6));
+    }
+    // A loaded plugin can be turned off (drops its ribbon tab + dispatch).
+    if loaded {
+        actions = actions.push(toggle_button(&p.id, disabled));
+        actions = actions.push(Space::new().width(6));
+    }
+    if p.bundled {
+        actions = actions.push(
+            text(t!("Bundled with Open CAD Studio"))
+                .size(11)
+                .style(muted_style),
+        );
+    } else {
+        actions = actions.push(pill_button(
+            t!("Uninstall"),
+            Message::Plugin(PluginMsg::Uninstall(p.id.clone())),
+            button::danger,
+        ));
+    }
+
+    container(column![info, actions].spacing(8).padding([10, 12]))
+        .width(Fill)
+        .style(move |theme: &Theme| card_style(theme, selected))
+        .into()
+}
+
+/// What the card says of the plugin's state; one that waits for a restart may
+/// wait for the user's approval, or for a lockfile that can be read.
+fn install_status(
+    p: &ExternalPlugin,
+    loaded: bool,
+    load_error: Option<&str>,
+    disabled: bool,
+    pending_approval: Option<&PendingPluginApproval>,
+    lockfile_error: Option<&str>,
+) -> InstalledStatus {
+    let mut installed = InstalledStatus::of(p, loaded, disabled, load_error);
+    if installed == InstalledStatus::RestartToLoad && !p.bundled {
+        if let Some(approval) = pending_approval {
+            installed = if approval.previous_sha256.is_some() {
+                InstalledStatus::HashMismatch
+            } else {
+                InstalledStatus::AwaitingApproval
+            };
+        } else if lockfile_error.is_some() {
+            installed = InstalledStatus::LockfileError;
+        }
+    }
+    installed
+}
+
+/// Adds what keeps the plugin from loading: its approval, the lockfile or the
+/// load's own error.
+fn push_problem<'a>(
+    mut info_body: Column<'a, Message>,
+    p: &ExternalPlugin,
+    installed: InstalledStatus,
+    load_error: Option<&str>,
+    pending_approval: Option<&PendingPluginApproval>,
+    lockfile_error: Option<&str>,
+) -> Column<'a, Message> {
+    let failed_old_api = load_error.is_some() && !p.api_compatible();
     if let Some(approval) = pending_approval {
         let notice = if let Some(prev) = &approval.previous_sha256 {
             t!(
@@ -451,86 +557,50 @@ fn external_card<'a>(
             }
         }));
     }
+    info_body
+}
 
-    let info: Element<'a, Message> = if let Some(repo) = repository.clone() {
-        button(info_body.width(Fill))
-            .width(Fill)
-            .padding(0)
-            .style(button::text)
-            .on_press(Message::Plugin(PluginMsg::ReadmeSelect(repo)))
-            .into()
-    } else {
-        info_body.width(Fill).into()
-    };
-
-    let mut actions = row![Space::new().width(Fill)].align_y(iced::Center);
-    if !loaded {
-        if let Some(approval) = pending_approval {
-            let label = if approval.previous_sha256.is_some() {
-                t!("Re-approve")
-            } else {
-                t!("Approve")
-            };
-            actions = actions.push(pill_button(
-                label,
-                Message::Plugin(PluginMsg::Approve {
-                    id: p.id.clone(),
-                    expected_sha256: approval.sha256.clone(),
-                }),
-                button::primary,
-            ));
-            actions = actions.push(Space::new().width(6));
-        } else if installed == InstalledStatus::LockfileError {
-            actions = actions.push(pill_button(
-                t!("Reset Lockfile"),
-                Message::Plugin(PluginMsg::LockfileReset),
-                button::secondary,
-            ));
-            actions = actions.push(Space::new().width(6));
-        } else if installed == InstalledStatus::RestartToLoad && progress.is_none() {
-            // A marketplace install's progress row brings its own Restart.
-            actions = actions.push(pill_button(
-                t!("Restart"),
-                Message::Plugin(PluginMsg::Restart),
-                button::primary,
-            ));
-            actions = actions.push(Space::new().width(6));
-        }
-    }
-    if let Some(progress) = progress {
-        actions = actions.push(progress);
-        actions = actions.push(Space::new().width(6));
-    } else if let (Some(repo), Some(tag)) = (repository, update_tag) {
+/// Adds the step a plugin that is not loaded waits for: Approve, Reset
+/// Lockfile or Restart.
+fn push_approval_action<'a>(
+    mut actions: Row<'a, Message>,
+    p: &ExternalPlugin,
+    installed: InstalledStatus,
+    in_progress: bool,
+    pending_approval: Option<&PendingPluginApproval>,
+) -> Row<'a, Message> {
+    if let Some(approval) = pending_approval {
+        let label = if approval.previous_sha256.is_some() {
+            t!("Re-approve")
+        } else {
+            t!("Approve")
+        };
         actions = actions.push(pill_button(
-            t!("Update to  %{tag}", tag = tag),
-            Message::Plugin(PluginMsg::Update(repo, tag)),
+            label,
+            Message::Plugin(PluginMsg::Approve {
+                id: p.id.clone(),
+                expected_sha256: approval.sha256.clone(),
+            }),
+            button::primary,
+        ));
+        actions = actions.push(Space::new().width(6));
+    } else if installed == InstalledStatus::LockfileError {
+        actions = actions.push(pill_button(
+            t!("Reset Lockfile"),
+            Message::Plugin(PluginMsg::LockfileReset),
+            button::secondary,
+        ));
+        actions = actions.push(Space::new().width(6));
+    } else if installed == InstalledStatus::RestartToLoad && !in_progress {
+        // A marketplace install's progress row brings its own Restart.
+        actions = actions.push(pill_button(
+            t!("Restart"),
+            Message::Plugin(PluginMsg::Restart),
             button::primary,
         ));
         actions = actions.push(Space::new().width(6));
     }
-    // A loaded plugin can be turned off (drops its ribbon tab + dispatch).
-    if loaded {
-        actions = actions.push(toggle_button(&p.id, disabled));
-        actions = actions.push(Space::new().width(6));
-    }
-    if p.bundled {
-        actions = actions.push(
-            text(t!("Bundled with Open CAD Studio"))
-                .size(11)
-                .style(muted_style),
-        );
-    } else {
-        actions = actions.push(pill_button(
-            t!("Uninstall"),
-            Message::Plugin(PluginMsg::Uninstall(p.id.clone())),
-            button::danger,
-        ));
-    }
-
-    container(column![info, actions].spacing(8).padding([10, 12]))
-        .width(Fill)
-        .style(move |theme: &Theme| card_style(theme, selected))
-        .into()
+    actions
 }
 
 fn pill_button<'a>(
@@ -1266,16 +1336,18 @@ pub fn view_window<'a>(
             let pending_approval = market.pending_approvals.iter().find(|a| a.id == p.id);
             let card = external_card(
                 p,
-                repository,
-                update_tag,
-                loaded.contains(&p.id),
-                load_error,
-                disabled.contains(&p.id),
-                selected,
-                progress,
-                market.ai_tools.get(&p.id).map(Vec::as_slice),
-                pending_approval,
-                market.lockfile_error,
+                CardState {
+                    repository,
+                    update_tag,
+                    loaded: loaded.contains(&p.id),
+                    load_error,
+                    disabled: disabled.contains(&p.id),
+                    selected,
+                    progress,
+                    ai_tools: market.ai_tools.get(&p.id).map(Vec::as_slice),
+                    pending_approval,
+                    lockfile_error: market.lockfile_error,
+                },
             );
             let card = match &entry.repository {
                 Some(repo) => with_card_id(card, repo),

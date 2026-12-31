@@ -77,7 +77,8 @@ impl Follow {
             return None;
         }
         let path = steps
-            .chunks_exact(2)
+            .as_chunks::<2>().0
+            .iter()
             .map(|step| {
                 let [XDataValue::String(source), XDataValue::Handle(object)] = step else {
                     return None;

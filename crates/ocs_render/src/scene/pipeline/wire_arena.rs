@@ -45,6 +45,11 @@ use document::Handle;
 use iced::wgpu;
 use rustc_hash::FxHashMap;
 
+mod cull;
+mod packed;
+pub use cull::*;
+use packed::*;
+
 /// Spare capacity multiplier when (re)allocating, so a run of adds appends
 /// without reallocating each time.
 const HEADROOM_NUM: u64 = 3;
@@ -86,21 +91,38 @@ struct PreparedPatchRun {
     order_sensitive: bool,
 }
 
-fn can_resize_terminal_slab(
-    slab: &Slab,
+/// What a patch holds back until every run has its place.
+#[derive(Default)]
+struct PatchWrites {
+    /// A move of many objects rewrites their instances in one go.
+    insts: WriteBatch,
+    /// Const edits are mirrored on the CPU and uploaded once at the end in
+    /// merged spans: a layer toggle touches ~10^5 slabs, and a write per
+    /// slab cost more than the change itself.
+    consts: Vec<(u32, u32)>,
+}
+
+/// How far an arena's two buffers are filled, and how far they reach.
+#[derive(Clone, Copy)]
+struct ArenaRoom {
     inst_tail: u32,
     const_tail: u32,
     inst_cap: u32,
     const_cap: u32,
+}
+
+fn can_resize_terminal_slab(
+    slab: &Slab,
+    room: ArenaRoom,
     new_inst_len: u32,
     new_const_len: u32,
     change_count: usize,
 ) -> bool {
     change_count == 1
-        && slab.inst_off + slab.inst_len == inst_tail
-        && slab.const_off + slab.const_len == const_tail
-        && slab.inst_off + new_inst_len <= inst_cap
-        && slab.const_off + new_const_len <= const_cap
+        && slab.inst_off + slab.inst_len == room.inst_tail
+        && slab.const_off + slab.const_len == room.const_tail
+        && slab.inst_off + new_inst_len <= room.inst_cap
+        && slab.const_off + new_const_len <= room.const_cap
 }
 
 pub struct WireArena {
@@ -215,7 +237,7 @@ impl ContributorSet {
     }
 
     /// Entries across the runs; a handle seen in two runs counts twice.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.parts.iter().map(|part| part.len()).sum()
     }
 }
@@ -511,6 +533,23 @@ struct RunBounds {
     z: [f32; 2],
 }
 
+impl RunBounds {
+    /// Kept in every view.
+    const UNBOUNDED: Self = Self { aabb: WireModel::UNBOUNDED_AABB, z: [0.0, 0.0] };
+}
+
+/// The handles that changed, and what the arena now draws of them.
+#[derive(Clone, Copy)]
+pub struct ArenaPatch<'a> {
+    pub changes: &'a [(Handle, ChangeKind)],
+    pub runs: &'a FxHashMap<Handle, Vec<&'a WireModel>>,
+    /// Handles the arena does not know yet come after every one it holds.
+    pub new_handles_are_suffix: bool,
+    /// Keep the room of hidden runs instead of asking for a rebuild.
+    pub preserve_hidden: bool,
+    pub depth_map: &'a crate::scene::slot_table::DrawDepthMap,
+}
+
 /// The projection used for both full scans and visibility checks on edited slabs.
 #[derive(Clone, Copy, PartialEq)]
 pub struct WireCullView {
@@ -780,13 +819,14 @@ pub(super) fn slab_geometry<'a>(
 
 /// Ordered, independent of GPU offsets and of the number of worker threads.
 /// Include segment counts because some wires contain breaks or no segments.
-fn slab_content(mut parts: impl ExactSizeIterator<Item = (usize, u64)>) -> u64 {
+fn slab_content(parts: impl ExactSizeIterator<Item = (usize, u64)>) -> u64 {
     use std::hash::Hasher;
-    if parts.len() == 1 {
-        return parts.next().unwrap().1;
-    }
+    let single = parts.len() == 1;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for (count, content) in parts {
+        if single {
+            return content;
+        }
         hasher.write_usize(count);
         hasher.write_u64(content);
     }
@@ -855,7 +895,213 @@ fn blank_instance() -> WireInstance {
     }
 }
 
+/// The wires one [`PackedChunk`] is emitted from, and its place in the consts.
+struct BuildPlan {
+    handle: Handle,
+    start: usize,
+    end: usize,
+    full_run_end: Option<usize>,
+    const_off: u32,
+    base_depth: f32,
+}
+
+/// The emitted records of one chunk of an entity's wires.
+struct PackedChunk {
+    handle: Handle,
+    const_off: u32,
+    base_depth: f32,
+    /// Of the entire handle, in its first chunk only.
+    bounds: Option<RunBounds>,
+    content: u64,
+    geometry: u64,
+    instances: Vec<WireInstance>,
+    consts: Vec<WireConst>,
+}
+
+/// Assign global const slots serially so parallel workers can emit final
+/// wire_id values directly.
+fn plan_chunks(
+    ranges: Vec<(Handle, usize, usize)>,
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
+    mesh_edge: bool,
+) -> Vec<BuildPlan> {
+    let mut next_const = 1u32;
+    let mut plans = Vec::with_capacity(ranges.len());
+    for (handle, start, end) in ranges {
+        let base_depth = if mesh_edge {
+            0.0
+        } else {
+            depth_map.get(&handle.value()).map_or(0.0, |d| d[0])
+        };
+        for first in (start..end).step_by(WIRES_PER_CHUNK) {
+            let last = (first + WIRES_PER_CHUNK).min(end);
+            plans.push(BuildPlan {
+                handle,
+                start: first,
+                end: last,
+                // Bounds (including width padding) apply to the entire handle.
+                full_run_end: (first == start).then_some(end),
+                const_off: next_const,
+                base_depth,
+            });
+            next_const += (last - first) as u32;
+        }
+    }
+    plans
+}
+
+/// Emit every planned chunk. Indexed parallel collect preserves handle and
+/// wire submission order.
+fn pack_chunks(
+    plans: &[BuildPlan],
+    wires: &[&WireModel],
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
+    mesh_edge: bool,
+) -> Vec<PackedChunk> {
+    use crate::par::prelude::*;
+    plans
+        .par_iter()
+        .map(|plan| {
+            let run = &wires[plan.start..plan.end];
+            let capacity: usize = run.iter().map(|w| w.points.len().saturating_sub(1)).sum();
+            let mut instances: Vec<WireInstance> = Vec::with_capacity(capacity);
+            let mut consts: Vec<WireConst> = Vec::with_capacity(run.len());
+            let (_, content) = append_chunk(
+                run,
+                depth_map,
+                mesh_edge,
+                plan.const_off,
+                &mut instances,
+                &mut consts,
+            );
+            PackedChunk {
+                handle: plan.handle,
+                const_off: plan.const_off,
+                base_depth: plan.base_depth,
+                bounds: plan
+                    .full_run_end
+                    .map(|end| run_bounds(&wires[plan.start..end])),
+                content,
+                geometry: if plan.full_run_end == Some(plan.end) && super::wire_lod::enabled() {
+                    slab_geometry(&instances, plan.const_off)
+                } else {
+                    0
+                },
+                instances,
+                consts,
+            }
+        })
+        .collect()
+}
+
+/// The slab that the chunks of one handle fill from `inst_off` on.
+fn slab_of_chunks(parts: &[PackedChunk], inst_off: u32) -> Slab {
+    let first = &parts[0];
+    let last = &parts[parts.len() - 1];
+    Slab {
+        inst_off,
+        inst_len: parts.iter().map(|p| p.instances.len() as u32).sum(),
+        const_off: first.const_off,
+        const_len: last.const_off + last.consts.len() as u32 - first.const_off,
+        // The first chunk has the handle bounds.
+        bounds: first.bounds.unwrap_or(RunBounds::UNBOUNDED),
+        base_depth: first.base_depth,
+        content: slab_content(parts.iter().map(|p| (p.instances.len(), p.content))),
+        // The detail worker fingerprints one contiguous run. Compute
+        // the same geometry ID across chunk boundaries, including
+        // chunks where a wire emitted no instances.
+        geometry: if parts.len() == 1 {
+            first.geometry
+        } else if super::wire_lod::enabled() {
+            slab_geometry(parts.iter().flat_map(|p| &p.instances), first.const_off)
+        } else {
+            0
+        },
+    }
+}
+
+/// Copy each packed chunk straight to staging, avoiding another complete
+/// copy of the CPU instance array before the queue can consume it. `None`
+/// when the queue has no staging memory for them.
+fn upload_chunks(queue: &wgpu::Queue, inst_buf: &wgpu::Buffer, packed: &[PackedChunk]) -> Option<()> {
+    let inst_size = std::mem::size_of::<WireInstance>();
+    let inst_count: usize = packed.iter().map(|chunk| chunk.instances.len()).sum();
+    let Some(size) = wgpu::BufferSize::new(inst_count as u64 * inst_size as u64) else {
+        return Some(());
+    };
+    let mut staging = queue.write_buffer_with(inst_buf, 0, size)?;
+    // Chunks land back to back: split the staging view at each one and copy
+    // them in parallel (~70 MB on a large drawing, ~40 ms on one core).
+    let mut view = staging.slice(..);
+    let len = view.len();
+    // The address as an integer: `WriteOnly<[u8]>` is not `Send`.
+    let base = view.as_raw_element_ptr().as_ptr() as usize;
+    let mut jobs: Vec<(usize, &[WireInstance])> = Vec::with_capacity(packed.len());
+    let mut offset = 0usize;
+    for chunk in packed {
+        jobs.push((offset, &chunk.instances));
+        offset += chunk.instances.len() * inst_size;
+    }
+    assert!(offset <= len);
+    use crate::par::prelude::*;
+    jobs.into_par_iter().for_each(|(offset, src)| {
+        let bytes: &[u8] = bytemuck::cast_slice(src);
+        // SAFETY: every job writes its own range of the mapping,
+        // `offset..offset + bytes.len()`, and the ranges are back to
+        // back inside `len` (asserted above); `staging` is not touched
+        // until all of them have finished.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                bytes.as_ptr(),
+                (base + offset) as *mut u8,
+                bytes.len(),
+            );
+        }
+    });
+    Some(())
+}
+
 impl WireArena {
+    /// This arena with its bounds refreshed when it holds exactly the records
+    /// of `packed`, in the same places; `None` when anything differs.
+    fn refreshed_with(mut self, packed: &[PackedChunk]) -> Option<Self> {
+        let const_count = 1 + packed.iter().map(|chunk| chunk.consts.len()).sum::<usize>();
+        let mut offset = 0;
+        let same = self.tombstoned == 0
+            && self.vacant.is_empty()
+            && self.consts_cpu.len() == const_count
+            && packed.chunk_by(|a, b| a.handle == b.handle).all(|parts| {
+                let Some(prev) = self.slabs.get_mut(&parts[0].handle) else {
+                    return false;
+                };
+                let next = slab_of_chunks(parts, offset);
+                // The content ID is slab-local. Verify the absolute ranges too.
+                if prev.inst_off != next.inst_off
+                    || prev.inst_len != next.inst_len
+                    || prev.const_off != next.const_off
+                    || prev.const_len != next.const_len
+                    || prev.content != next.content
+                    || prev.geometry != next.geometry
+                {
+                    return false;
+                }
+                // Refresh bounds even if GPU data matches. On a later
+                // mismatch the entire candidate is dropped.
+                offset += next.inst_len;
+                *prev = next;
+                true
+            })
+            && packed.iter().all(|part| {
+                // In-place patches deliberately omit visibility from the
+                // content ID. Compare the actual constants including hidden.
+                let start = part.const_off as usize;
+                let current = &self.consts_cpu[start..start + part.consts.len()];
+                bytemuck::cast_slice::<_, u8>(current)
+                    == bytemuck::cast_slice::<_, u8>(&part.consts)
+            });
+        same.then_some(self)
+    }
+
     /// Build a fresh arena from the full resident set, or `None` if it isn't a
     /// single scissor-free batch (caller keeps the batched path). Wires with
     /// no entity handle get fixed slabs of their own (`handle_ranges`).
@@ -894,87 +1140,11 @@ impl WireArena {
             return None;
         }
 
-        struct BuildPlan {
-            handle: Handle,
-            start: usize,
-            end: usize,
-            full_run_end: Option<usize>,
-            const_off: u32,
-            base_depth: f32,
-        }
-        struct PackedChunk {
-            handle: Handle,
-            const_off: u32,
-            base_depth: f32,
-            bounds: Option<RunBounds>,
-            content: u64,
-            geometry: u64,
-            instances: Vec<WireInstance>,
-            consts: Vec<WireConst>,
-        }
-
-        // Assign global const slots serially so parallel workers can emit final
-        // wire_id values directly. Indexed parallel collect preserves handle and
-        // wire submission order.
-        let mut next_const = 1u32;
         let slab_count = ranges.len();
-        let mut plans = Vec::with_capacity(slab_count);
-        for (handle, start, end) in ranges {
-            let base_depth = if mesh_edge {
-                0.0
-            } else {
-                depth_map.get(&handle.value()).map_or(0.0, |d| d[0])
-            };
-            for first in (start..end).step_by(WIRES_PER_CHUNK) {
-                let last = (first + WIRES_PER_CHUNK).min(end);
-                plans.push(BuildPlan {
-                    handle,
-                    start: first,
-                    end: last,
-                    // Bounds (including width padding) apply to the entire handle.
-                    full_run_end: (first == start).then_some(end),
-                    const_off: next_const,
-                    base_depth,
-                });
-                next_const += (last - first) as u32;
-            }
-        }
+        let plans = plan_chunks(ranges, depth_map, mesh_edge);
 
         let pack_started = iced::time::Instant::now();
-        use crate::par::prelude::*;
-        let packed: Vec<PackedChunk> = plans
-            .par_iter()
-            .map(|plan| {
-                let run = &wires[plan.start..plan.end];
-                let capacity: usize = run.iter().map(|w| w.points.len().saturating_sub(1)).sum();
-                let mut instances: Vec<WireInstance> = Vec::with_capacity(capacity);
-                let mut consts: Vec<WireConst> = Vec::with_capacity(run.len());
-                let (_, content) = append_chunk(
-                    run,
-                    depth_map,
-                    mesh_edge,
-                    plan.const_off,
-                    &mut instances,
-                    &mut consts,
-                );
-                PackedChunk {
-                    handle: plan.handle,
-                    const_off: plan.const_off,
-                    base_depth: plan.base_depth,
-                    bounds: plan
-                        .full_run_end
-                        .map(|end| run_bounds(&wires[plan.start..end])),
-                    content,
-                    geometry: if plan.full_run_end == Some(plan.end) && super::wire_lod::enabled() {
-                        slab_geometry(&instances, plan.const_off)
-                    } else {
-                        0
-                    },
-                    instances,
-                    consts,
-                }
-            })
-            .collect();
+        let packed = pack_chunks(&plans, wires, depth_map, mesh_edge);
         let pack_ms = pack_started.elapsed().as_secs_f64() * 1000.0;
 
         let inst_count: usize = packed.iter().map(|slab| slab.instances.len()).sum();
@@ -993,85 +1163,28 @@ impl WireArena {
             .max(MIN_CONST_CAP)
             .min(constant_limit)) as u32;
         let upload_started = iced::time::Instant::now();
-        let slab_for = |parts: &[PackedChunk], inst_off| {
-            let first = &parts[0];
-            let last = &parts[parts.len() - 1];
-            Slab {
-                inst_off,
-                inst_len: parts.iter().map(|p| p.instances.len() as u32).sum(),
-                const_off: first.const_off,
-                const_len: last.const_off + last.consts.len() as u32 - first.const_off,
-                bounds: first.bounds.expect("first chunk has the handle bounds"),
-                base_depth: first.base_depth,
-                content: slab_content(parts.iter().map(|p| (p.instances.len(), p.content))),
-                // The detail worker fingerprints one contiguous run. Compute
-                // the same geometry ID across chunk boundaries, including
-                // chunks where a wire emitted no instances.
-                geometry: if parts.len() == 1 {
-                    first.geometry
-                } else if super::wire_lod::enabled() {
-                    slab_geometry(parts.iter().flat_map(|p| &p.instances), first.const_off)
-                } else {
-                    0
-                },
-            }
-        };
-
         // A regional Model rebuild can remove point markers or block instances
         // without changing any of the regular segments. Compare each buffer
         // independently, using the existing CPU mirror and packed chunks.
-        if let Some(mut old) = previous {
-            let mut offset = 0;
-            if old.mesh_edge == mesh_edge
+        let reused = previous.filter(|old| {
+            old.mesh_edge == mesh_edge
                 && old.inst_tail == inst_tail
                 && old.const_tail == const_tail
                 && old.inst_cap == inst_cap
                 && old.const_cap == const_cap
-                && old.tombstoned == 0
-                && old.vacant.is_empty()
                 && old.slabs.len() == slab_count
-                && old.consts_cpu.len() == const_count
-                && packed.chunk_by(|a, b| a.handle == b.handle).all(|parts| {
-                    let Some(prev) = old.slabs.get_mut(&parts[0].handle) else {
-                        return false;
-                    };
-                    let next = slab_for(parts, offset);
-                    // The content ID is slab-local. Verify the absolute ranges too.
-                    if prev.inst_off != next.inst_off
-                        || prev.inst_len != next.inst_len
-                        || prev.const_off != next.const_off
-                        || prev.const_len != next.const_len
-                        || prev.content != next.content
-                        || prev.geometry != next.geometry
-                    {
-                        return false;
-                    }
-                    // Refresh bounds even if GPU data matches. On a later
-                    // mismatch the entire candidate is dropped.
-                    offset += next.inst_len;
-                    *prev = next;
-                    true
-                })
-                && packed.iter().all(|part| {
-                    // In-place patches deliberately omit visibility from the
-                    // content ID. Compare the actual constants including hidden.
-                    let start = part.const_off as usize;
-                    let current = &old.consts_cpu[start..start + part.consts.len()];
-                    bytemuck::cast_slice::<_, u8>(current)
-                        == bytemuck::cast_slice::<_, u8>(&part.consts)
-                })
-            {
-                if perf {
-                    crate::perf_record!(
-                        "[perf] arena-build-detail total={:.1}ms pack={:.1} mapped-upload=0.0 handles={} wires={} instances={} instance-bytes={} consts={} reused=true",
-                        total_started.elapsed().as_secs_f64() * 1000.0, pack_ms,
-                        old.slabs.len(), wires.len(), inst_tail, inst_tail as usize * inst_size as usize, const_tail,
-                    );
-                }
-                old.cull_index = std::sync::OnceLock::new();
-                old.order_sensitive = order_sensitive(wires, depth_map);
-                return Some(old);
+        });
+        if let Some(mut old) = reused.and_then(|old| old.refreshed_with(&packed)) {
+            if perf {
+                crate::perf_record!(
+                    "[perf] arena-build-detail total={:.1}ms pack={:.1} mapped-upload=0.0 handles={} wires={} instances={} instance-bytes={} consts={} reused=true",
+                    total_started.elapsed().as_secs_f64() * 1000.0, pack_ms,
+                    old.slabs.len(), wires.len(), inst_tail, inst_tail as usize * inst_size as usize, const_tail,
+                );
             }
+            old.cull_index = std::sync::OnceLock::new();
+            old.order_sensitive = order_sensitive(wires, depth_map);
+            return Some(old);
         }
 
         let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1082,42 +1195,7 @@ impl WireArena {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        // Copy each packed chunk straight to staging, avoiding another complete
-        // copy of the CPU instance array before the queue can consume it.
-        let mut staging = match wgpu::BufferSize::new(u64::from(inst_tail) * inst_size) {
-            Some(size) => Some(queue.write_buffer_with(&inst_buf, 0, size)?),
-            None => None,
-        };
-        // Chunks land back to back: split the staging view at each one and copy
-        // them in parallel (~70 MB on a large drawing, ~40 ms on one core).
-        if let Some(staging) = staging.as_mut() {
-            let mut view = staging.slice(..);
-            let len = view.len();
-            // The address as an integer: `WriteOnly<[u8]>` is not `Send`.
-            let base = view.as_raw_element_ptr().as_ptr() as usize;
-            let mut jobs: Vec<(usize, &[WireInstance])> = Vec::with_capacity(packed.len());
-            let mut offset = 0usize;
-            for chunk in &packed {
-                jobs.push((offset, &chunk.instances));
-                offset += chunk.instances.len() * inst_size as usize;
-            }
-            assert!(offset <= len);
-            jobs.into_par_iter().for_each(|(offset, src)| {
-                let bytes: &[u8] = bytemuck::cast_slice(src);
-                // SAFETY: every job writes its own range of the mapping,
-                // `offset..offset + bytes.len()`, and the ranges are back to
-                // back inside `len` (asserted above); `view` stays borrowed
-                // until all of them have finished.
-                unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        bytes.as_ptr(),
-                        (base + offset) as *mut u8,
-                        bytes.len(),
-                    );
-                }
-            });
-            drop(view);
-        }
+        upload_chunks(queue, &inst_buf, &packed)?;
 
         // const slot 0 = blank tombstone target.
         let mut consts_cpu: Vec<WireConst> = Vec::with_capacity(const_count);
@@ -1126,7 +1204,7 @@ impl WireArena {
             FxHashMap::with_capacity_and_hasher(slab_count, Default::default());
         let mut inst_off = 0u32;
         for parts in packed.chunk_by(|a, b| a.handle == b.handle) {
-            let slab = slab_for(parts, inst_off);
+            let slab = slab_of_chunks(parts, inst_off);
             for part in parts {
                 debug_assert_eq!(part.const_off as usize, consts_cpu.len());
                 consts_cpu.extend_from_slice(&part.consts);
@@ -1136,7 +1214,6 @@ impl WireArena {
         }
         debug_assert_eq!(inst_off, inst_tail);
         drop(packed);
-        drop(staging);
         let const_buf = alloc_const_initialized(device, queue, const_cap as u64, &consts_cpu);
         let upload_ms = upload_started.elapsed().as_secs_f64() * 1000.0;
         let const_bind_group = make_const_bg(device, const_bgl, &const_buf);
@@ -1189,13 +1266,11 @@ impl WireArena {
     pub fn patch(
         &mut self,
         queue: &wgpu::Queue,
-        changes: &[(Handle, ChangeKind)],
-        runs: &FxHashMap<Handle, Vec<&WireModel>>,
-        new_handles_are_suffix: bool,
-        preserve_hidden: bool,
-        depth_map: &crate::scene::slot_table::DrawDepthMap,
+        patch: ArenaPatch<'_>,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
+        let ArenaPatch { changes, runs, new_handles_are_suffix, preserve_hidden, depth_map } =
+            patch;
         // Any slab may move, appear or go: the cull regroups them next time,
         // and each level finds again which slabs it still stands for.
         self.cull_index = std::sync::OnceLock::new();
@@ -1210,6 +1285,65 @@ impl WireArena {
         // grow/shrink without relocation (the common live-polyline case);
         // other shape changes take the clean full-arena fallback while the
         // scene itself still re-tessellates only the named entity.
+        let mut prepared = self.prepare_runs(changes, runs, depth_map);
+        if !self.moved_runs_fit(&prepared, changes.len(), new_handles_are_suffix) {
+            return false;
+        }
+
+        let mut writes = PatchWrites::default();
+        for &(h, kind) in changes {
+            // Removed / now-hidden ⇒ tombstone the slab by flagging its consts
+            // hidden; the instances stay put for an unchanged re-show. A handle
+            // not in THIS arena's subset (it belongs to the other batch) simply
+            // isn't in its slabs, so this is a no-op for it.
+            if matches!(kind, ChangeKind::Removed) || runs.get(&h).is_none_or(Vec::is_empty) {
+                self.hide_run(h, kind, &mut writes, reuse_cull);
+                continue;
+            }
+            let Some(mut run) = prepared.remove(&h) else {
+                // Named twice in the change list: its run is written already.
+                continue;
+            };
+            if self.write_in_place(h, &mut run, &mut writes, reuse_cull) {
+                continue;
+            }
+            *reuse_cull = None;
+            if self.resize_tail(h, &mut run, changes.len(), &mut writes) {
+                continue;
+            }
+            if !self.append_run(h, run, new_handles_are_suffix, &mut writes) {
+                return false;
+            }
+        }
+
+        let inst_writes = writes.insts.writes();
+        if rebuild_is_cheaper(inst_writes.len(), self.inst_tail as u64) {
+            return false;
+        }
+        write_all(queue, &self.inst_buf, &inst_writes);
+        for (start, end) in merge_const_ranges(writes.consts) {
+            let size = std::mem::size_of::<WireConst>() as u64;
+            queue.write_buffer(
+                &self.const_buf,
+                start as u64 * size,
+                bytemuck::cast_slice(&self.consts_cpu[start as usize..end as usize]),
+            );
+        }
+        if !preserve_hidden && self.tombstoned > self.inst_tail / 2 {
+            return false;
+        }
+        self.blank_stale_levels(queue, changes);
+        self.patch_gen += 1;
+        true
+    }
+
+    /// What every changed handle that still draws is written with.
+    fn prepare_runs(
+        &self,
+        changes: &[(Handle, ChangeKind)],
+        runs: &FxHashMap<Handle, Vec<&WireModel>>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
+    ) -> FxHashMap<Handle, PreparedPatchRun> {
         let mut prepared: FxHashMap<Handle, PreparedPatchRun> = FxHashMap::default();
         for &(h, kind) in changes {
             let run = runs.get(&h).map(Vec::as_slice).unwrap_or(&[]);
@@ -1251,260 +1385,230 @@ impl WireArena {
                 },
             );
         }
+        prepared
+    }
 
-        // Every run that cannot be written where it is goes to the tail: a new
-        // object, or one whose segment count changed (a reshaped polyline, a
-        // block drawn with members left out). Both are checked here, before
-        // either buffer changes, so the loop below cannot stop half way: a
-        // run is moved only where nothing resolves overlap by submission
-        // order, and only while the tail holds them all. Refusing every
-        // reshaped run rebuilt the whole arena (~150 ms on a large drawing).
-        {
-            let sensitive = self.mesh_edge
-                || self.order_sensitive
-                || prepared.values().any(|run| run.order_sensitive);
-            let (mut inst_need, mut const_need) = (0u32, 0u32);
-            for (h, run) in &prepared {
-                let (inst_len, const_len) = (run.insts.len() as u32, run.csts.len() as u32);
-                let same = |slab: &Slab| slab.inst_len == inst_len && slab.const_len == const_len;
-                let in_place = self.slabs.get(h).is_some_and(same);
-                let revived = !self.slabs.contains_key(h) && self.vacant.get(h).is_some_and(same);
-                let resized = self.slabs.get(h).is_some_and(|slab| {
-                    can_resize_terminal_slab(
-                        slab,
-                        self.inst_tail,
-                        self.const_tail,
-                        self.inst_cap,
-                        self.const_cap,
-                        inst_len,
-                        const_len,
-                        changes.len(),
-                    )
-                });
-                if in_place || revived || resized {
-                    continue;
-                }
-                let is_new = !self.slabs.contains_key(h);
-                if sensitive && !(is_new && new_handles_are_suffix) {
-                    return false;
-                }
-                inst_need = inst_need.saturating_add(inst_len);
-                const_need = const_need.saturating_add(const_len);
-            }
-            if self.inst_tail.saturating_add(inst_need) > self.inst_cap
-                || self.const_tail.saturating_add(const_need) > self.const_cap
-            {
-                return false;
-            }
-        }
-
-        // Const edits are mirrored on the CPU and uploaded once at the end in
-        // merged spans: a layer toggle touches ~10^5 slabs, and a write per
-        // slab cost more than the change itself.
-        let mut dirty_consts: Vec<(u32, u32)> = Vec::new();
-        // So are the instances, which a move of that many objects rewrites.
-        let mut inst_writes = WriteBatch::default();
-        for &(h, kind) in changes {
-            let run = runs.get(&h).map(Vec::as_slice).unwrap_or(&[]);
-
-            // Removed / now-hidden ⇒ tombstone the slab by flagging its consts
-            // hidden; the instances stay put for an unchanged re-show. A handle
-            // not in THIS arena's subset (it belongs to the other batch) simply
-            // isn't in its slabs, so this is a no-op for it.
-            if matches!(kind, ChangeKind::Removed) || run.is_empty() {
-                if let Some(slab) = self.slabs.remove(&h) {
-                    *reuse_cull = None;
-                    let start = slab.const_off as usize;
-                    let end = start + slab.const_len as usize;
-                    for cst in &mut self.consts_cpu[start..end] {
-                        cst.hidden = 1.0;
-                    }
-                    dirty_consts.push((slab.const_off, slab.const_off + slab.const_len));
-                    self.tombstoned += slab.inst_len;
-                    if matches!(kind, ChangeKind::Modified) {
-                        self.vacant.insert(h, slab);
-                    }
-                }
-                if matches!(kind, ChangeKind::Removed) {
-                    self.vacant.remove(&h);
-                }
+    /// Whether the runs that cannot be written where they are may go to the
+    /// tail: a new object, or one whose segment count changed (a reshaped
+    /// polyline, a block drawn with members left out). Checked before either
+    /// buffer changes, so the patch cannot stop half way: a run is moved only
+    /// where nothing resolves overlap by submission order, and only while the
+    /// tail holds them all. Refusing every reshaped run rebuilt the whole
+    /// arena (~150 ms on a large drawing).
+    fn moved_runs_fit(
+        &self,
+        prepared: &FxHashMap<Handle, PreparedPatchRun>,
+        change_count: usize,
+        new_handles_are_suffix: bool,
+    ) -> bool {
+        let sensitive = self.mesh_edge
+            || self.order_sensitive
+            || prepared.values().any(|run| run.order_sensitive);
+        let (mut inst_need, mut const_need) = (0u32, 0u32);
+        let room = self.room();
+        for (h, run) in prepared {
+            let (inst_len, const_len) = (run.insts.len() as u32, run.csts.len() as u32);
+            let same = |slab: &Slab| slab.inst_len == inst_len && slab.const_len == const_len;
+            let in_place = self.slabs.get(h).is_some_and(same);
+            let revived = !self.slabs.contains_key(h) && self.vacant.get(h).is_some_and(same);
+            let resized = self.slabs.get(h).is_some_and(|slab| {
+                can_resize_terminal_slab(slab, room, inst_len, const_len, change_count)
+            });
+            if in_place || revived || resized {
                 continue;
             }
+            let is_new = !self.slabs.contains_key(h);
+            if sensitive && !(is_new && new_handles_are_suffix) {
+                return false;
+            }
+            inst_need = inst_need.saturating_add(inst_len);
+            const_need = const_need.saturating_add(const_len);
+        }
+        self.inst_tail.saturating_add(inst_need) <= self.inst_cap
+            && self.const_tail.saturating_add(const_need) <= self.const_cap
+    }
 
-            let PreparedPatchRun {
-                mut insts,
-                csts,
-                content,
-                geometry,
-                base_depth,
-                bounds,
-                order_sensitive: run_order_sensitive,
-            } = prepared
-                .remove(&h)
-                .expect("visible wire patch run was prepared");
-            let inst_len = insts.len() as u32;
-            let const_len = csts.len() as u32;
+    /// Flag the consts of a removed or hidden entity's slab hidden.
+    fn hide_run(
+        &mut self,
+        h: Handle,
+        kind: ChangeKind,
+        writes: &mut PatchWrites,
+        reuse_cull: &mut Option<WireCullView>,
+    ) {
+        if let Some(slab) = self.slabs.remove(&h) {
+            *reuse_cull = None;
+            let start = slab.const_off as usize;
+            let end = start + slab.const_len as usize;
+            for cst in &mut self.consts_cpu[start..end] {
+                cst.hidden = 1.0;
+            }
+            writes.consts.push((slab.const_off, slab.const_off + slab.const_len));
+            self.tombstoned += slab.inst_len;
+            if matches!(kind, ChangeKind::Modified) {
+                self.vacant.insert(h, slab);
+            }
+        }
+        if matches!(kind, ChangeKind::Removed) {
+            self.vacant.remove(&h);
+        }
+    }
 
-            if !self.slabs.contains_key(&h)
-                && self
-                    .vacant
-                    .get(&h)
-                    .is_some_and(|s| s.inst_len == inst_len && s.const_len == const_len)
-            {
+    /// Overwrite the slab of a run that kept its size, taking back the one it
+    /// had before it was hidden. False when there is no such slab.
+    fn write_in_place(
+        &mut self,
+        h: Handle,
+        run: &mut PreparedPatchRun,
+        writes: &mut PatchWrites,
+        reuse_cull: &mut Option<WireCullView>,
+    ) -> bool {
+        let inst_len = run.insts.len() as u32;
+        let const_len = run.csts.len() as u32;
+        let same = |slab: &Slab| slab.inst_len == inst_len && slab.const_len == const_len;
+
+        if !self.slabs.contains_key(&h) && self.vacant.get(&h).is_some_and(same) {
+            if let Some(slab) = self.vacant.remove(&h) {
                 *reuse_cull = None;
-                let slab = self.vacant.remove(&h).unwrap();
                 self.tombstoned = self.tombstoned.saturating_sub(slab.inst_len);
                 self.slabs.insert(h, slab);
             }
-            let in_place = self
-                .slabs
-                .get(&h)
-                .map(|s| s.inst_len == inst_len && s.const_len == const_len)
-                .unwrap_or(false);
-
-            if in_place {
-                let (inst_off, const_off, same_content) = {
-                    let s = self.slabs.get(&h).unwrap();
-                    (s.inst_off, s.const_off, s.content == content)
-                };
-                if !same_content {
-                    for w in insts.iter_mut() {
-                        w.wire_id += const_off;
-                    }
-                    Self::write_insts(&mut inst_writes, inst_off, &insts);
-                }
-                for (k, c) in csts.iter().enumerate() {
-                    self.consts_cpu[const_off as usize + k] = *c;
-                }
-                // The consts reach the GPU in the merged upload below — an
-                // in-place edit is NOT structural, so without it a colour change
-                // or a re-show would never reach the shader.
-                dirty_consts.push((const_off, const_off + const_len));
-                let slab = self.slabs.get_mut(&h).unwrap();
-                WireCullView::check_patch(reuse_cull, slab, bounds);
-                slab.base_depth = base_depth;
-                slab.bounds = bounds;
-                slab.content = content;
-                slab.geometry = geometry;
-                // A run made see-through in place resolves overlaps by
-                // submission order from now on.
-                self.order_sensitive |= run_order_sensitive;
-                continue;
-            }
-
-            // A live entity is normally the newest handle and therefore owns
-            // the terminal slab. Resize that slab at the same offsets instead
-            // of tombstoning it and rebuilding the whole arena as its segment
-            // count grows on every click.
-            *reuse_cull = None;
-            let can_resize_tail = self.slabs.get(&h).is_some_and(|slab| {
-                can_resize_terminal_slab(
-                    slab,
-                    self.inst_tail,
-                    self.const_tail,
-                    self.inst_cap,
-                    self.const_cap,
-                    inst_len,
-                    const_len,
-                    changes.len(),
-                )
-            });
-            if can_resize_tail {
-                let (inst_off, const_off) = {
-                    let slab = self.slabs.get(&h).unwrap();
-                    (slab.inst_off, slab.const_off)
-                };
-                for instance in &mut insts {
-                    instance.wire_id += const_off;
-                }
-                Self::write_insts(&mut inst_writes, inst_off, &insts);
-                self.consts_cpu.truncate(const_off as usize);
-                self.consts_cpu.extend(csts.iter().copied());
-                dirty_consts.push((const_off, const_off + const_len));
-                self.inst_tail = inst_off + inst_len;
-                self.const_tail = const_off + const_len;
-                let slab = self.slabs.get_mut(&h).unwrap();
-                slab.inst_len = inst_len;
-                slab.const_len = const_len;
-                slab.base_depth = base_depth;
-                slab.bounds = bounds;
-                slab.content = content;
-                slab.geometry = geometry;
-                self.order_sensitive |= run_order_sensitive;
-                continue;
-            }
-
-            // Layout changed ⇒ append at the tail. Unsafe to relocate when the set
-            // resolves overlap by submission order: transparency, a wire with no
-            // draw-order depth, or the mesh-edge arena (all its wires are forced
-            // to depth 0, so coincident edges resolve by submission order). Fall
-            // back to a full rebuild instead.
-            let is_new = !self.slabs.contains_key(&h);
-            let preserves_submission_order = is_new && new_handles_are_suffix;
-            if (self.order_sensitive || run_order_sensitive || self.mesh_edge)
-                && !preserves_submission_order
-            {
-                return false;
-            }
-            if self.inst_tail + inst_len > self.inst_cap
-                || self.const_tail + const_len > self.const_cap
-            {
-                return false;
-            }
-            self.vacant.remove(&h);
-            if let Some(s) = self.slabs.remove(&h) {
-                let blanks = vec![blank_instance(); s.inst_len as usize];
-                Self::write_insts(&mut inst_writes, s.inst_off, &blanks);
-                self.tombstoned += s.inst_len;
-            }
-            let inst_off = self.inst_tail;
-            let const_off = self.const_tail;
-            for w in insts.iter_mut() {
+        }
+        let Some(slab) = self.slabs.get_mut(&h).filter(|slab| same(slab)) else {
+            return false;
+        };
+        let const_off = slab.const_off;
+        if slab.content != run.content {
+            for w in run.insts.iter_mut() {
                 w.wire_id += const_off;
             }
-            Self::write_insts(&mut inst_writes, inst_off, &insts);
-            for c in &csts {
-                self.consts_cpu.push(*c);
-            }
-            // Appended instances immediately reference these constant slots.
-            // Keep the GPU buffer in sync without relying on a full-scene upload.
-            dirty_consts.push((const_off, const_off + const_len));
-            self.inst_tail += inst_len;
-            self.const_tail += const_len;
-            self.slabs.insert(
-                h,
-                Slab {
-                    inst_off,
-                    inst_len,
-                    const_off,
-                    const_len,
-                    bounds,
-                    base_depth,
-                    content,
-                    geometry,
-                },
-            );
-            self.order_sensitive |= run_order_sensitive;
+            Self::write_insts(&mut writes.insts, slab.inst_off, &run.insts);
         }
+        for (k, c) in run.csts.iter().enumerate() {
+            self.consts_cpu[const_off as usize + k] = *c;
+        }
+        // The consts reach the GPU in the merged upload at the end of the
+        // patch — an in-place edit is NOT structural, so without it a colour
+        // change or a re-show would never reach the shader.
+        writes.consts.push((const_off, const_off + const_len));
+        WireCullView::check_patch(reuse_cull, slab, run.bounds);
+        slab.base_depth = run.base_depth;
+        slab.bounds = run.bounds;
+        slab.content = run.content;
+        slab.geometry = run.geometry;
+        // A run made see-through in place resolves overlaps by
+        // submission order from now on.
+        self.order_sensitive |= run.order_sensitive;
+        true
+    }
 
-        let inst_writes = inst_writes.writes();
-        if rebuild_is_cheaper(inst_writes.len(), self.inst_tail as u64) {
+    /// A live entity is normally the newest handle and therefore owns
+    /// the terminal slab. Resize that slab at the same offsets instead
+    /// of tombstoning it and rebuilding the whole arena as its segment
+    /// count grows on every click. False when `h` does not own it.
+    fn resize_tail(
+        &mut self,
+        h: Handle,
+        run: &mut PreparedPatchRun,
+        change_count: usize,
+        writes: &mut PatchWrites,
+    ) -> bool {
+        let inst_len = run.insts.len() as u32;
+        let const_len = run.csts.len() as u32;
+        let room = self.room();
+        let Some(slab) = self.slabs.get_mut(&h).filter(|slab| {
+            can_resize_terminal_slab(slab, room, inst_len, const_len, change_count)
+        }) else {
+            return false;
+        };
+        let (inst_off, const_off) = (slab.inst_off, slab.const_off);
+        for instance in &mut run.insts {
+            instance.wire_id += const_off;
+        }
+        Self::write_insts(&mut writes.insts, inst_off, &run.insts);
+        self.consts_cpu.truncate(const_off as usize);
+        self.consts_cpu.extend(run.csts.iter().copied());
+        writes.consts.push((const_off, const_off + const_len));
+        self.inst_tail = inst_off + inst_len;
+        self.const_tail = const_off + const_len;
+        slab.inst_len = inst_len;
+        slab.const_len = const_len;
+        slab.base_depth = run.base_depth;
+        slab.bounds = run.bounds;
+        slab.content = run.content;
+        slab.geometry = run.geometry;
+        self.order_sensitive |= run.order_sensitive;
+        true
+    }
+
+    /// Layout changed ⇒ append at the tail. Unsafe to relocate when the set
+    /// resolves overlap by submission order: transparency, a wire with no
+    /// draw-order depth, or the mesh-edge arena (all its wires are forced
+    /// to depth 0, so coincident edges resolve by submission order). False
+    /// then, and when the tail has no room: fall back to a full rebuild.
+    fn append_run(
+        &mut self,
+        h: Handle,
+        run: PreparedPatchRun,
+        new_handles_are_suffix: bool,
+        writes: &mut PatchWrites,
+    ) -> bool {
+        let PreparedPatchRun {
+            mut insts,
+            csts,
+            content,
+            geometry,
+            base_depth,
+            bounds,
+            order_sensitive: run_order_sensitive,
+        } = run;
+        let inst_len = insts.len() as u32;
+        let const_len = csts.len() as u32;
+        let is_new = !self.slabs.contains_key(&h);
+        let preserves_submission_order = is_new && new_handles_are_suffix;
+        if (self.order_sensitive || run_order_sensitive || self.mesh_edge)
+            && !preserves_submission_order
+        {
             return false;
         }
-        write_all(queue, &self.inst_buf, &inst_writes);
-        for (start, end) in merge_const_ranges(dirty_consts) {
-            let size = std::mem::size_of::<WireConst>() as u64;
-            queue.write_buffer(
-                &self.const_buf,
-                start as u64 * size,
-                bytemuck::cast_slice(&self.consts_cpu[start as usize..end as usize]),
-            );
-        }
-        if !preserve_hidden && self.tombstoned > self.inst_tail / 2 {
+        if self.inst_tail + inst_len > self.inst_cap || self.const_tail + const_len > self.const_cap
+        {
             return false;
         }
-        self.blank_stale_levels(queue, changes);
-        self.patch_gen += 1;
+        self.vacant.remove(&h);
+        if let Some(s) = self.slabs.remove(&h) {
+            let blanks = vec![blank_instance(); s.inst_len as usize];
+            Self::write_insts(&mut writes.insts, s.inst_off, &blanks);
+            self.tombstoned += s.inst_len;
+        }
+        let inst_off = self.inst_tail;
+        let const_off = self.const_tail;
+        for w in insts.iter_mut() {
+            w.wire_id += const_off;
+        }
+        Self::write_insts(&mut writes.insts, inst_off, &insts);
+        for c in &csts {
+            self.consts_cpu.push(*c);
+        }
+        // Appended instances immediately reference these constant slots.
+        // Keep the GPU buffer in sync without relying on a full-scene upload.
+        writes.consts.push((const_off, const_off + const_len));
+        self.inst_tail += inst_len;
+        self.const_tail += const_len;
+        self.slabs.insert(
+            h,
+            Slab {
+                inst_off,
+                inst_len,
+                const_off,
+                const_len,
+                bounds,
+                base_depth,
+                content,
+                geometry,
+            },
+        );
+        self.order_sensitive |= run_order_sensitive;
         true
     }
 
@@ -1609,7 +1713,7 @@ pub enum Installed {
     /// Every level the arena keeps is in use: asked for again later.
     NoRoom,
     /// Not this arena's.
-    NotHere(super::wire_lod::WireLevel),
+    NotHere(Box<super::wire_lod::WireLevel>),
 }
 
 /// The runs of `wires` by object (`handle_ranges`), for a level built from
@@ -1627,6 +1731,15 @@ pub(super) fn runs_by_handle(
 }
 
 impl WireArena {
+    fn room(&self) -> ArenaRoom {
+        ArenaRoom {
+            inst_tail: self.inst_tail,
+            const_tail: self.const_tail,
+            inst_cap: self.inst_cap,
+            const_cap: self.const_cap,
+        }
+    }
+
     /// Instances of the slabs drawn now: the tail less the blanked ones.
     fn live_instances(&self) -> u64 {
         u64::from(self.inst_tail.saturating_sub(self.tombstoned))
@@ -1919,618 +2032,6 @@ impl WireArena {
 
 // ── Packed arena adapter ───────────────────────────────────────────────────
 
-/// Persistent arena for devices without vertex-stage storage buffers. Shared
-/// wire constants stay duplicated in each packed instance, but residency,
-/// entity-local patches, tombstones, headroom, and visibility ranges match the
-/// indexed-storage arena above.
-struct PackedWireArena {
-    inst_buf: wgpu::Buffer,
-    inst_cap: u32,
-    inst_tail: u32,
-    slabs: FxHashMap<Handle, Slab>,
-    cull_index: std::sync::OnceLock<WireCullIndex>,
-    vacant: FxHashMap<Handle, Slab>,
-    tombstoned: u32,
-    mesh_edge: bool,
-    order_sensitive: bool,
-}
-
-struct PreparedPackedPatchRun {
-    insts: Vec<PackedWireInstance>,
-    base_depth: f32,
-    bounds: RunBounds,
-    order_sensitive: bool,
-}
-
-fn blank_packed_instance() -> PackedWireInstance {
-    let mut blank = <PackedWireInstance as bytemuck::Zeroable>::zeroed();
-    blank.pattern_length = -1.0;
-    blank
-}
-
-fn can_resize_packed_terminal_slab(
-    slab: &Slab,
-    inst_tail: u32,
-    inst_cap: u32,
-    new_inst_len: u32,
-    change_count: usize,
-) -> bool {
-    change_count == 1
-        && slab.inst_off + slab.inst_len == inst_tail
-        && slab.inst_off + new_inst_len <= inst_cap
-}
-
-fn alloc_packed_initialized(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    cap: u64,
-    data: &[PackedWireInstance],
-) -> wgpu::Buffer {
-    super::gpu_upload::alloc_with_prefix(
-        device,
-        queue,
-        "wire_arena.packed.ibuf",
-        cap * std::mem::size_of::<PackedWireInstance>() as u64,
-        data,
-        wgpu::BufferUsages::VERTEX,
-    )
-}
-
-/// One entity slab as the camera cull sees it: its instance range and the
-/// world bounds of the wires it holds.
-#[doc(hidden)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WireCullSlab {
-    pub inst_off: u32,
-    pub inst_len: u32,
-    pub aabb: [f32; 4],
-    pub z: [f32; 2],
-}
-
-fn cull_slab(slab: &Slab) -> WireCullSlab {
-    WireCullSlab {
-        inst_off: slab.inst_off,
-        inst_len: slab.inst_len,
-        aabb: slab.bounds.aabb,
-        z: slab.bounds.z,
-    }
-}
-
-/// Slabs per cull chunk: on 600k POINT a few thousand bounds tests per camera
-/// move instead of 600k, while a chunk on the view's edge tests few slabs.
-const WIRE_CULL_CHUNK: usize = 256;
-
-/// The camera cull's view of an arena: its slabs in submission order, grouped
-/// into chunks of consecutive slabs with the bounds of all of them.
-///
-/// A chunk wholly off screen is skipped and one wholly on screen keeps every
-/// slab without testing them; only a chunk across the view's edge tests its
-/// slabs one by one. The slabs inside a chunk's bounds answer as the chunk
-/// does, so the ranges match a per-slab cull exactly, at a cost that follows
-/// the chunks rather than the entities (#4429). The instance buffer keeps its
-/// order: draw order is untouched.
-#[doc(hidden)]
-#[derive(Debug)]
-pub struct WireCullIndex {
-    slabs: Vec<WireCullSlab>,
-    /// Each chunk's slabs joined where they touch.
-    runs: Vec<(u32, u32)>,
-    chunks: Vec<WireCullChunk>,
-}
-
-#[derive(Debug)]
-struct WireCullChunk {
-    slabs: std::ops::Range<usize>,
-    runs: std::ops::Range<usize>,
-    bounds: RunBounds,
-}
-
-impl WireCullIndex {
-    pub fn new(slabs: impl Iterator<Item = WireCullSlab>) -> Self {
-        let mut slabs: Vec<WireCullSlab> = slabs.filter(|slab| slab.inst_len > 0).collect();
-        slabs.sort_unstable_by_key(|slab| slab.inst_off);
-        let mut runs: Vec<(u32, u32)> = Vec::new();
-        let mut chunks = Vec::with_capacity(slabs.len().div_ceil(WIRE_CULL_CHUNK));
-        for (index, group) in slabs.chunks(WIRE_CULL_CHUNK).enumerate() {
-            let first_run = runs.len();
-            let mut aabb = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
-            let mut z = [f32::INFINITY, f32::NEG_INFINITY];
-            let mut bounded = true;
-            for slab in group {
-                let range = (slab.inst_off, slab.inst_off + slab.inst_len);
-                let joins = runs.len() > first_run && runs.last().is_some_and(|last| last.1 == range.0);
-                match runs.last_mut() {
-                    Some(last) if joins => last.1 = range.1,
-                    _ => runs.push(range),
-                }
-                bounded &= slab.aabb.iter().chain(&slab.z).all(|value| value.is_finite());
-                aabb = [
-                    aabb[0].min(slab.aabb[0]),
-                    aabb[1].min(slab.aabb[1]),
-                    aabb[2].max(slab.aabb[2]),
-                    aabb[3].max(slab.aabb[3]),
-                ];
-                z = [z[0].min(slab.z[0]), z[1].max(slab.z[1])];
-            }
-            if !bounded {
-                // A slab with no finite bounds is kept by every view; so is
-                // its chunk, whose slabs are then tested one by one.
-                aabb = [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY];
-                z = [0.0, 0.0];
-            }
-            let start = index * WIRE_CULL_CHUNK;
-            chunks.push(WireCullChunk {
-                slabs: start..start + group.len(),
-                runs: first_run..runs.len(),
-                bounds: RunBounds { aabb, z },
-            });
-        }
-        Self { slabs, runs, chunks }
-    }
-
-    /// [`visible_wire_ranges`] over the indexed slabs.
-    pub fn visible(
-        &self,
-        view_rot: glam::Mat4,
-        eye: glam::DVec3,
-        clip_w: u32,
-        clip_h: u32,
-    ) -> Vec<(u32, u32)> {
-        use crate::par::prelude::*;
-        let view = WireCullView::new(view_rot, eye, clip_w, clip_h);
-        let parts: Vec<Vec<(u32, u32)>> = self
-            .chunks
-            .par_iter()
-            .map(|chunk| {
-                if view.offscreen(chunk.bounds) {
-                    Vec::new()
-                } else if view.onscreen(chunk.bounds) {
-                    self.runs[chunk.runs.clone()].to_vec()
-                } else {
-                    self.slabs[chunk.slabs.clone()]
-                        .iter()
-                        .filter(|slab| {
-                            !view.offscreen(RunBounds {
-                                aabb: slab.aabb,
-                                z: slab.z,
-                            })
-                        })
-                        .map(|slab| (slab.inst_off, slab.inst_off + slab.inst_len))
-                        .collect()
-                }
-            })
-            .collect();
-        // Chunks follow the buffer, so the parts come out sorted by offset.
-        merge_wire_ranges(parts.into_iter().flatten().collect(), &[])
-    }
-}
-
-/// Ranges of the instance buffer that can reach the viewport, merged and capped
-/// so the draw stays a handful of calls. Slabs are visited in map order and the
-/// survivors sorted by offset, so the returned ranges keep submission order.
-#[doc(hidden)]
-pub fn visible_wire_ranges(
-    slabs: impl Iterator<Item = WireCullSlab>,
-    view_rot: glam::Mat4,
-    eye: glam::DVec3,
-    clip_w: u32,
-    clip_h: u32,
-) -> Vec<(u32, u32)> {
-    visible_wire_ranges_around(slabs, &[], view_rot, eye, clip_w, clip_h)
-}
-
-/// [`visible_wire_ranges`] that never closes a gap over one of `barriers`
-/// (sorted instance ranges a view hides: its frozen layers' slabs).
-pub fn visible_wire_ranges_around(
-    slabs: impl Iterator<Item = WireCullSlab>,
-    barriers: &[(u32, u32)],
-    view_rot: glam::Mat4,
-    eye: glam::DVec3,
-    clip_w: u32,
-    clip_h: u32,
-) -> Vec<(u32, u32)> {
-    use crate::par::prelude::*;
-    let view = WireCullView::new(view_rot, eye, clip_w, clip_h);
-    // One test per entity; a million-instance drawing has ~100k of them, so
-    // they are tested side by side (each viewport culls on every view change).
-    let slabs: Vec<WireCullSlab> = slabs.filter(|slab| slab.inst_len > 0).collect();
-    let mut ranges: Vec<(u32, u32)> = slabs
-        .par_iter()
-        .filter(|slab| {
-            !view.offscreen(RunBounds {
-                aabb: slab.aabb,
-                z: slab.z,
-            })
-        })
-        .map(|slab| (slab.inst_off, slab.inst_off + slab.inst_len))
-        .collect();
-    ranges.sort_unstable_by_key(|range| range.0);
-    merge_wire_ranges(ranges, barriers)
-}
-
-/// Visible instance ranges, sorted by offset, joined where they touch and
-/// capped so the draw stays a handful of calls; a gap over one of `barriers`
-/// is never closed.
-fn merge_wire_ranges(ranges: Vec<(u32, u32)>, barriers: &[(u32, u32)]) -> Vec<(u32, u32)> {
-    let mut merged: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
-    for (start, end) in ranges {
-        if let Some((_, previous_end)) = merged.last_mut() {
-            if *previous_end == start {
-                *previous_end = end;
-                continue;
-            }
-        }
-        merged.push((start, end));
-    }
-
-    // Cap CPU draw-call overhead on pathologically interleaved draw order by
-    // closing the smallest gaps first. Merging fixed-size chunks end to end
-    // drew most of the invisible drawing back in once the visible entities
-    // were scattered through the buffer (zoomed out, or a viewport showing a
-    // corner of a big sheet).
-    const MAX_RANGES: usize = 256;
-    if merged.len() > MAX_RANGES {
-        let blocked = |start: u32, end: u32| {
-            let at = barriers.partition_point(|barrier| barrier.1 <= start);
-            barriers.get(at).is_some_and(|barrier| barrier.0 < end)
-        };
-        let mut gaps: Vec<(u32, usize)> = merged
-            .windows(2)
-            .enumerate()
-            .map(|(index, pair)| {
-                let gap = pair[1].0 - pair[0].1;
-                (if blocked(pair[0].1, pair[1].0) { u32::MAX } else { gap }, index)
-            })
-            .collect();
-        let close = merged.len() - MAX_RANGES;
-        gaps.select_nth_unstable(close - 1);
-        let mut joined = vec![false; merged.len()];
-        for &(gap, index) in &gaps[..close] {
-            joined[index] = gap != u32::MAX;
-        }
-        let mut capped: Vec<(u32, u32)> = Vec::with_capacity(MAX_RANGES);
-        let mut open = merged[0];
-        for (index, &range) in merged.iter().enumerate().skip(1) {
-            if joined[index - 1] {
-                open.1 = range.1;
-            } else {
-                capped.push(open);
-                open = range;
-            }
-        }
-        capped.push(open);
-        merged = capped;
-    }
-    merged
-}
-
-impl PackedWireArena {
-    fn build(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        wires: &[&WireModel],
-        depth_map: &crate::scene::slot_table::DrawDepthMap,
-        mesh_edge: bool,
-    ) -> Option<Self> {
-        let packed_limit =
-            super::gpu_budget::max_arena_elements::<PackedWireInstance>(device) as u64;
-        let ranges = handle_ranges(wires)?;
-        let max_instances: usize = wires
-            .iter()
-            .map(|wire| wire.points.len().saturating_sub(1))
-            .sum();
-        if max_instances as u64 > packed_limit {
-            return None;
-        }
-
-        struct PackedSlab {
-            handle: Handle,
-            base_depth: f32,
-            bounds: RunBounds,
-            instances: Vec<PackedWireInstance>,
-        }
-
-        use crate::par::prelude::*;
-        let packed: Vec<PackedSlab> = ranges
-            .par_iter()
-            .map(|&(handle, start, end)| {
-                let run = &wires[start..end];
-                let base_depth = if mesh_edge {
-                    0.0
-                } else {
-                    depth_map.get(&handle.value()).map_or(0.0, |depth| depth[0])
-                };
-                let mut instances = Vec::with_capacity(
-                    run.iter()
-                        .map(|wire| wire.points.len().saturating_sub(1))
-                        .sum(),
-                );
-                for &wire in run {
-                    let draw_depth = if mesh_edge {
-                        0.0
-                    } else {
-                        wire_draw_depth(wire, depth_map)
-                    };
-                    instances.extend(emit_wire_packed(wire, wire.color, draw_depth));
-                }
-                PackedSlab {
-                    handle,
-                    base_depth,
-                    bounds: run_bounds(run),
-                    instances,
-                }
-            })
-            .collect();
-
-        let inst_count: usize = packed.iter().map(|slab| slab.instances.len()).sum();
-        if inst_count as u64 > packed_limit {
-            return None;
-        }
-        let mut instances = Vec::with_capacity(inst_count);
-        let mut slabs = FxHashMap::with_capacity_and_hasher(packed.len(), Default::default());
-        for mut packed_slab in packed {
-            let inst_off = instances.len() as u32;
-            let inst_len = packed_slab.instances.len() as u32;
-            instances.append(&mut packed_slab.instances);
-            slabs.insert(
-                packed_slab.handle,
-                Slab {
-                    inst_off,
-                    inst_len,
-                    const_off: 0,
-                    const_len: 0,
-                    bounds: packed_slab.bounds,
-                    base_depth: packed_slab.base_depth,
-                    content: 0,
-                    geometry: 0,
-                },
-            );
-        }
-
-        let inst_tail = instances.len() as u32;
-        let inst_cap = ((inst_tail as u64 * HEADROOM_NUM / HEADROOM_DEN)
-            .max(MIN_INST_CAP)
-            .min(packed_limit)) as u32;
-        let inst_buf = alloc_packed_initialized(device, queue, inst_cap as u64, &instances);
-
-        Some(Self {
-            inst_buf,
-            inst_cap,
-            inst_tail,
-            slabs,
-            cull_index: std::sync::OnceLock::new(),
-            vacant: FxHashMap::default(),
-            tombstoned: 0,
-            mesh_edge,
-            order_sensitive: order_sensitive(wires, depth_map),
-        })
-    }
-
-    /// Hold back the instances written at `off`, as [`WireArena::write_insts`].
-    fn write_insts(writes: &mut WriteBatch, off: u32, data: &[PackedWireInstance]) {
-        let size = std::mem::size_of::<PackedWireInstance>() as u64;
-        writes.push(off as u64 * size, bytemuck::cast_slice(data));
-    }
-
-    fn patch(
-        &mut self,
-        queue: &wgpu::Queue,
-        changes: &[(Handle, ChangeKind)],
-        runs: &FxHashMap<Handle, Vec<&WireModel>>,
-        new_handles_are_suffix: bool,
-        preserve_hidden: bool,
-        depth_map: &crate::scene::slot_table::DrawDepthMap,
-        reuse_cull: &mut Option<WireCullView>,
-    ) -> bool {
-        // Any slab may move, appear or go: the cull regroups them next time.
-        self.cull_index = std::sync::OnceLock::new();
-        let mut prepared: FxHashMap<Handle, PreparedPackedPatchRun> = FxHashMap::default();
-        for &(handle, kind) in changes {
-            let run = runs.get(&handle).map(Vec::as_slice).unwrap_or(&[]);
-            if matches!(kind, ChangeKind::Removed) || run.is_empty() {
-                continue;
-            }
-            let mut insts = Vec::new();
-            for &wire in run {
-                let draw_depth = if self.mesh_edge {
-                    0.0
-                } else {
-                    wire_draw_depth(wire, depth_map)
-                };
-                insts.extend(emit_wire_packed(wire, wire.color, draw_depth));
-            }
-            let inst_len = insts.len() as u32;
-            if matches!(kind, ChangeKind::Modified) {
-                let known = self.slabs.get(&handle).or_else(|| self.vacant.get(&handle));
-                let shape_changed = known.is_some_and(|slab| slab.inst_len != inst_len);
-                let can_resize_tail = self.slabs.get(&handle).is_some_and(|slab| {
-                    can_resize_packed_terminal_slab(
-                        slab,
-                        self.inst_tail,
-                        self.inst_cap,
-                        inst_len,
-                        changes.len(),
-                    )
-                });
-                if shape_changed && !can_resize_tail {
-                    return false;
-                }
-            }
-            prepared.insert(
-                handle,
-                PreparedPackedPatchRun {
-                    insts,
-                    base_depth: if self.mesh_edge {
-                        0.0
-                    } else {
-                        depth_map.get(&handle.value()).map_or(0.0, |depth| depth[0])
-                    },
-                    bounds: run_bounds(run),
-                    order_sensitive: order_sensitive(run, depth_map),
-                },
-            );
-        }
-
-        let mut inst_writes = WriteBatch::default();
-        for &(handle, kind) in changes {
-            let run = runs.get(&handle).map(Vec::as_slice).unwrap_or(&[]);
-            if matches!(kind, ChangeKind::Removed) || run.is_empty() {
-                if let Some(slab) = self.slabs.remove(&handle) {
-                    *reuse_cull = None;
-                    let blanks = vec![blank_packed_instance(); slab.inst_len as usize];
-                    Self::write_insts(&mut inst_writes, slab.inst_off, &blanks);
-                    self.tombstoned += slab.inst_len;
-                    if matches!(kind, ChangeKind::Modified) {
-                        self.vacant.insert(handle, slab);
-                    }
-                }
-                if matches!(kind, ChangeKind::Removed) {
-                    self.vacant.remove(&handle);
-                }
-                continue;
-            }
-
-            let PreparedPackedPatchRun {
-                insts,
-                base_depth,
-                bounds,
-                order_sensitive: run_order_sensitive,
-            } = prepared
-                .remove(&handle)
-                .expect("visible packed wire patch run was prepared");
-            let inst_len = insts.len() as u32;
-
-            if !self.slabs.contains_key(&handle)
-                && self
-                    .vacant
-                    .get(&handle)
-                    .is_some_and(|slab| slab.inst_len == inst_len)
-            {
-                *reuse_cull = None;
-                let slab = self.vacant.remove(&handle).unwrap();
-                self.tombstoned = self.tombstoned.saturating_sub(slab.inst_len);
-                self.slabs.insert(handle, slab);
-            }
-
-            if self
-                .slabs
-                .get(&handle)
-                .is_some_and(|slab| slab.inst_len == inst_len)
-            {
-                let inst_off = self.slabs[&handle].inst_off;
-                Self::write_insts(&mut inst_writes, inst_off, &insts);
-                let slab = self.slabs.get_mut(&handle).unwrap();
-                WireCullView::check_patch(reuse_cull, slab, bounds);
-                slab.base_depth = base_depth;
-                slab.bounds = bounds;
-                continue;
-            }
-
-            *reuse_cull = None;
-            let can_resize_tail = self.slabs.get(&handle).is_some_and(|slab| {
-                can_resize_packed_terminal_slab(
-                    slab,
-                    self.inst_tail,
-                    self.inst_cap,
-                    inst_len,
-                    changes.len(),
-                )
-            });
-            if can_resize_tail {
-                let inst_off = self.slabs[&handle].inst_off;
-                Self::write_insts(&mut inst_writes, inst_off, &insts);
-                self.inst_tail = inst_off + inst_len;
-                let slab = self.slabs.get_mut(&handle).unwrap();
-                slab.inst_len = inst_len;
-                slab.base_depth = base_depth;
-                slab.bounds = bounds;
-                self.order_sensitive |= run_order_sensitive;
-                continue;
-            }
-
-            let is_new = !self.slabs.contains_key(&handle);
-            let preserves_submission_order = is_new && new_handles_are_suffix;
-            if (self.order_sensitive || run_order_sensitive || self.mesh_edge)
-                && !preserves_submission_order
-            {
-                return false;
-            }
-            if self.inst_tail + inst_len > self.inst_cap {
-                return false;
-            }
-            self.vacant.remove(&handle);
-            if let Some(slab) = self.slabs.remove(&handle) {
-                let blanks = vec![blank_packed_instance(); slab.inst_len as usize];
-                Self::write_insts(&mut inst_writes, slab.inst_off, &blanks);
-                self.tombstoned += slab.inst_len;
-            }
-            let inst_off = self.inst_tail;
-            Self::write_insts(&mut inst_writes, inst_off, &insts);
-            self.inst_tail += inst_len;
-            self.slabs.insert(
-                handle,
-                Slab {
-                    inst_off,
-                    inst_len,
-                    const_off: 0,
-                    const_len: 0,
-                    bounds,
-                    base_depth,
-                    content: 0,
-                    geometry: 0,
-                },
-            );
-            self.order_sensitive |= run_order_sensitive;
-        }
-
-        let inst_writes = inst_writes.writes();
-        if rebuild_is_cheaper(inst_writes.len(), self.inst_tail as u64) {
-            return false;
-        }
-        write_all(queue, &self.inst_buf, &inst_writes);
-        preserve_hidden || self.tombstoned <= self.inst_tail / 2
-    }
-
-    fn wire_gpus(&self) -> Vec<WireGpu> {
-        if self.inst_tail == 0 {
-            return Vec::new();
-        }
-        vec![WireGpu {
-            instance_buffer: self.inst_buf.clone(),
-            first_instance: 0,
-            instance_count: self.inst_tail,
-            is_3d_mesh_edge: self.mesh_edge,
-            const_bind_group: None,
-            const_buffer: None,
-        }]
-    }
-
-    fn wire_gpus_visible(
-        &self,
-        view_rot: glam::Mat4,
-        eye: glam::DVec3,
-        clip_w: u32,
-        clip_h: u32,
-    ) -> Vec<WireGpu> {
-        if self.inst_tail == 0 {
-            return Vec::new();
-        }
-        self.cull_index
-            .get_or_init(|| WireCullIndex::new(self.slabs.values().map(cull_slab)))
-            .visible(view_rot, eye, clip_w, clip_h)
-            .into_iter()
-        .map(|(start, end)| WireGpu {
-            instance_buffer: self.inst_buf.clone(),
-            first_instance: start,
-            instance_count: end - start,
-            is_3d_mesh_edge: self.mesh_edge,
-            const_bind_group: None,
-            const_buffer: None,
-        })
-        .collect()
-    }
-}
-
 enum PersistentWireArenaKind {
     Indexed(Vec<WireArena>),
     Packed(PackedWireArena),
@@ -2564,6 +2065,80 @@ pub struct DenseHighlightConst {
     pub(super) bind_group: std::sync::Arc<wgpu::BindGroup>,
     /// Const ranges (`start, end` indices) currently tinted in `buffer`.
     pub(super) written: Vec<(u32, u32)>,
+}
+
+/// Sort `ranges` and join the ones that touch.
+fn join_touching(mut ranges: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+    ranges.sort_unstable_by_key(|range| range.0);
+    let mut joined: Vec<(u32, u32)> = Vec::new();
+    for (start, end) in ranges {
+        if let Some((_, previous_end)) = joined.last_mut() {
+            if *previous_end == start {
+                *previous_end = end;
+                continue;
+            }
+        }
+        joined.push((start, end));
+    }
+    joined
+}
+
+/// The overlay const buffer of `arena` (at `arena_index`) in one tint, made
+/// from the arena's consts when there is none that fits it. It ends up last in
+/// `overlay_consts`, which is in order of use.
+fn dense_highlight_entry<'a>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    const_bgl: &wgpu::BindGroupLayout,
+    arena: &WireArena,
+    (arena_index, color): (usize, [f32; 4]),
+    overlay_consts: &'a mut Vec<DenseHighlightConst>,
+) -> Option<&'a mut DenseHighlightConst> {
+    let consts_len = arena.consts_cpu.len();
+    let inst_buf_size = arena.inst_buf.size();
+    let entry_pos = overlay_consts.iter().position(|entry| {
+        entry.color == color
+            && entry.arena_index == arena_index
+            && entry.consts_len == consts_len
+            && entry.inst_buf_size == inst_buf_size
+    });
+    let entry = match entry_pos {
+        // LRU touch: move the used entry to the back.
+        Some(pos) => overlay_consts.remove(pos),
+        None => {
+            // A stale entry for this arena slot (rebuilt arena) is
+            // replaced; per-tint entries for other arenas stay.
+            overlay_consts
+                .retain(|entry| !(entry.color == color && entry.arena_index == arena_index));
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("wire.dense_highlight.const"),
+                size: (consts_len.max(1) as u64) * std::mem::size_of::<WireConst>() as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&arena.consts_cpu));
+            let bind_group =
+                std::sync::Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("wire.dense_highlight.bg"),
+                    layout: const_bgl,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                }));
+            DenseHighlightConst {
+                color,
+                arena_index,
+                consts_len,
+                inst_buf_size,
+                buffer,
+                bind_group,
+                written: Vec::new(),
+            }
+        }
+    };
+    overlay_consts.push(entry);
+    overlay_consts.last_mut()
 }
 
 impl PersistentWireArena {
@@ -2662,25 +2237,14 @@ impl PersistentWireArena {
     pub fn patch(
         &mut self,
         queue: &wgpu::Queue,
-        changes: &[(Handle, ChangeKind)],
-        runs: &FxHashMap<Handle, Vec<&WireModel>>,
-        new_handles_are_suffix: bool,
-        preserve_hidden: bool,
-        depth_map: &crate::scene::slot_table::DrawDepthMap,
+        patch: ArenaPatch<'_>,
         reuse_cull: &mut Option<WireCullView>,
     ) -> bool {
+        let ArenaPatch { changes, runs, new_handles_are_suffix, .. } = patch;
         match &mut self.inner {
             PersistentWireArenaKind::Indexed(arenas) => {
                 if let [arena] = arenas.as_mut_slice() {
-                    return arena.patch(
-                        queue,
-                        changes,
-                        runs,
-                        new_handles_are_suffix,
-                        preserve_hidden,
-                        depth_map,
-                        reuse_cull,
-                    );
+                    return arena.patch(queue, patch, reuse_cull);
                 }
                 let last = arenas.len() - 1;
                 let mut by_arena = vec![Vec::new(); arenas.len()];
@@ -2705,19 +2269,13 @@ impl PersistentWireArena {
                     changes.is_empty()
                         || arena.patch(
                             queue,
-                            &changes,
-                            runs,
-                            new_handles_are_suffix,
-                            preserve_hidden,
-                            depth_map,
+                            ArenaPatch { changes: &changes, ..patch },
                             reuse_cull,
                         )
                 })
             }
             PersistentWireArenaKind::Packed(arena) => {
-                arena.patch(
-                    queue, changes, runs, new_handles_are_suffix, preserve_hidden, depth_map, reuse_cull,
-                )
+                arena.patch(queue, patch, reuse_cull)
             }
         }
     }
@@ -2776,80 +2334,17 @@ impl PersistentWireArena {
                 reused.insert(handle);
             }
             if ranges.is_empty() { continue; }
-            ranges.sort_unstable_by_key(|range| range.0);
-            let mut merged: Vec<(u32, u32)> = Vec::new();
-            for (start, end) in ranges {
-                if let Some((_, previous_end)) = merged.last_mut() {
-                    if *previous_end == start {
-                        *previous_end = end;
-                        continue;
-                    }
-                }
-                merged.push((start, end));
-            }
-            const_ranges.sort_unstable_by_key(|range| range.0);
-            let mut desired: Vec<(u32, u32)> = Vec::new();
-            for (start, end) in const_ranges {
-                if let Some((_, previous_end)) = desired.last_mut() {
-                    if *previous_end == start {
-                        *previous_end = end;
-                        continue;
-                    }
-                }
-                desired.push((start, end));
-            }
-            let consts_len = arena.consts_cpu.len();
-            let inst_buf_size = arena.inst_buf.size();
-            let entry_pos = overlay_consts.iter().position(|entry| {
-                entry.color == color
-                    && entry.arena_index == arena_index
-                    && entry.consts_len == consts_len
-                    && entry.inst_buf_size == inst_buf_size
-            });
-            let entry = match entry_pos {
-                // LRU touch: move the used entry to the back.
-                Some(pos) => {
-                    let entry = overlay_consts.remove(pos);
-                    overlay_consts.push(entry);
-                    let last = overlay_consts.len() - 1;
-                    &mut overlay_consts[last]
-                }
-                None => {
-                    // A stale entry for this arena slot (rebuilt arena) is
-                    // replaced; per-tint entries for other arenas stay.
-                    overlay_consts.retain(|entry| {
-                        !(entry.color == color && entry.arena_index == arena_index)
-                    });
-                    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("wire.dense_highlight.const"),
-                        size: (consts_len.max(1) as u64)
-                            * std::mem::size_of::<WireConst>() as u64,
-                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    });
-                    queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&arena.consts_cpu));
-                    let bind_group = std::sync::Arc::new(device.create_bind_group(
-                        &wgpu::BindGroupDescriptor {
-                            label: Some("wire.dense_highlight.bg"),
-                            layout: const_bgl,
-                            entries: &[wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: buffer.as_entire_binding(),
-                            }],
-                        },
-                    ));
-                    overlay_consts.push(DenseHighlightConst {
-                        color,
-                        arena_index,
-                        consts_len,
-                        inst_buf_size,
-                        buffer,
-                        bind_group,
-                        written: Vec::new(),
-                    });
-                    let last = overlay_consts.len() - 1;
-                    &mut overlay_consts[last]
-                }
+            let merged = join_touching(ranges);
+            let desired = join_touching(const_ranges);
+            let Some(entry) = dense_highlight_entry(
+                device,
+                queue,
+                const_bgl,
+                arena,
+                (arena_index, color),
+                overlay_consts,
+            ) else {
+                continue;
             };
             // Ranges that left the highlight set go back to their resident
             // colors; ranges in the set are (re)tinted — always rewritten, so
@@ -2986,7 +2481,7 @@ impl PersistentWireArena {
         now: super::wire_lod::Now,
     ) -> Installed {
         let PersistentWireArenaKind::Indexed(arenas) = &mut self.inner else {
-            return Installed::NotHere(level);
+            return Installed::NotHere(Box::new(level));
         };
         match arenas.iter_mut().find(|part| part.lod_id == arena) {
             Some(part) => {
@@ -2996,7 +2491,7 @@ impl PersistentWireArena {
                     Installed::NoRoom
                 }
             }
-            None => Installed::NotHere(level),
+            None => Installed::NotHere(Box::new(level)),
         }
     }
 
@@ -3145,619 +2640,4 @@ impl PersistentWireArena {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::scene::view::camera::{Camera, Projection};
-
-    fn named(name: &str) -> WireModel {
-        WireModel::solid_f64(
-            name.to_string(),
-            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
-            [1.0; 4],
-            false,
-        )
-    }
-
-    fn ranges_of(names: &[&str]) -> Option<Vec<(Handle, usize, usize)>> {
-        let wires: Vec<WireModel> = names.iter().map(|name| named(name)).collect();
-        let refs: Vec<&WireModel> = wires.iter().collect();
-        handle_ranges(&refs)
-    }
-
-    #[test]
-    fn chunked_slab_matches_rebased_patch_and_detects_a_changed_last_wire() {
-        let line = named("42");
-        let gap = WireModel::solid(
-            "42".to_string(),
-            vec![[0.0; 3], [f32::NAN; 3], [1.0; 3]],
-            [1.0; 4],
-            false,
-        );
-        let mut wires = vec![&line; WIRES_PER_CHUNK * 2 + 1];
-        wires[WIRES_PER_CHUNK..2 * WIRES_PER_CHUNK].fill(&gap);
-        let depth = crate::scene::slot_table::DrawDepthMap::from_iter([(42, [0.25, 0.125])]);
-        let content = |offset, wires: &[&WireModel]| {
-            let mut instances = Vec::new();
-            let mut consts = Vec::new();
-            let id = slab_content(wires.chunks(WIRES_PER_CHUNK).map(|part| {
-                let start = offset + consts.len() as u32;
-                append_chunk(part, &depth, false, start, &mut instances, &mut consts)
-            }));
-            assert_eq!(instances.len(), WIRES_PER_CHUNK + 1);
-            assert_eq!(
-                instances.last().unwrap().wire_id,
-                offset + 2 * WIRES_PER_CHUNK as u32
-            );
-            assert_eq!(consts.len(), wires.len());
-            id
-        };
-        let original = content(17, &wires);
-        assert_eq!(original, content(0, &wires));
-        let mut changed = named("42");
-        changed.color[3] = 0.25;
-        *wires.last_mut().unwrap() = &changed;
-        assert_ne!(original, content(0, &wires));
-    }
-
-    /// A drawing with a geographic location has one marker wire with no
-    /// entity handle in its name. It must not stop the ranges of the others.
-    #[test]
-    fn a_marker_wire_gets_a_range_of_its_own() {
-        let ranges = ranges_of(&["10", "10", "11", "geomarker-77"]).expect("ranges");
-        assert_eq!(ranges.len(), 3);
-        assert_eq!(ranges[0], (Handle::new(10), 0, 2));
-        assert_eq!(ranges[1], (Handle::new(11), 2, 3));
-        let (key, start, end) = ranges[2];
-        assert_eq!((start, end), (3, 4));
-        assert!(is_fixed_run_key(key), "the marker's key is not a handle");
-        assert!(!is_fixed_run_key(Handle::new(10)));
-        assert!(!is_fixed_run_key(Handle::new(77)));
-    }
-
-    /// Wires with no handle that follow each other are one run; runs that
-    /// an entity separates have different keys, so no slab replaces another.
-    #[test]
-    fn marker_runs_have_different_keys() {
-        let ranges =
-            ranges_of(&["geomarker-5", "camera-6", "camera-6", "20", "camera-7"]).expect("ranges");
-        assert_eq!(ranges.len(), 3);
-        assert_eq!((ranges[0].1, ranges[0].2), (0, 3));
-        assert_eq!(ranges[1], (Handle::new(20), 3, 4));
-        assert_eq!((ranges[2].1, ranges[2].2), (4, 5));
-        assert_eq!(ranges[0].0, Handle::new(u64::MAX));
-        assert_eq!(ranges[2].0, Handle::new(u64::MAX - 1));
-    }
-
-    /// The fixed-run keys are the top `FIXED_RUN_KEYS` values and no others.
-    #[test]
-    fn the_fixed_run_keys_are_only_the_top_of_the_range() {
-        assert!(is_fixed_run_key(Handle::new(u64::MAX)));
-        assert!(is_fixed_run_key(Handle::new(u64::MAX - FIXED_RUN_KEYS + 1)));
-        assert!(!is_fixed_run_key(Handle::new(u64::MAX - FIXED_RUN_KEYS)));
-        assert!(!is_fixed_run_key(Handle::new(1 << 40)));
-        assert!(!is_fixed_run_key(Handle::new(0)));
-    }
-
-    #[test]
-    fn a_set_of_markers_only_and_an_empty_set_have_ranges() {
-        assert_eq!(ranges_of(&[]).expect("ranges").len(), 0);
-        let ranges = ranges_of(&["geomarker-1"]).expect("ranges");
-        assert_eq!(ranges.len(), 1);
-        assert_eq!((ranges[0].1, ranges[0].2), (0, 1));
-    }
-
-    /// The ranges of a set with no marker wire are as before.
-    #[test]
-    fn entity_wires_keep_their_handles_as_keys() {
-        let ranges = ranges_of(&["3", "3", "4", "5", "5", "5"]).expect("ranges");
-        assert_eq!(
-            ranges,
-            vec![
-                (Handle::new(3), 0, 2),
-                (Handle::new(4), 2, 3),
-                (Handle::new(5), 3, 6)
-            ]
-        );
-    }
-
-    /// A handle in the range of the fixed-run keys could take a marker's
-    /// slab; such a set keeps the batched path, as an unnamed wire did before.
-    #[test]
-    fn a_handle_in_the_range_of_the_fixed_keys_gives_no_ranges() {
-        let high = u64::MAX.to_string();
-        assert!(ranges_of(&["10", "geomarker-1", &high]).is_none());
-        assert!(ranges_of(&["10", &high]).is_some());
-    }
-
-    #[test]
-    fn wire_partition_excludes_blocks_and_preserves_mixed_run_edges() {
-        let line = WireModel {
-            name: "line".into(),
-            geom: std::sync::Arc::new(crate::scene::WireGeom {
-                points: vec![[0.0; 3], [1.0, 0.0, 0.0]].into(),
-                ..crate::scene::WireGeom::default()
-            }),
-            ..Default::default()
-        };
-        let mesh = WireModel {
-            name: "mesh".into(),
-            fill_is_3d: true,
-            ..line.clone()
-        };
-        let block = WireModel {
-            render_instance: Some(Box::new(crate::scene::model::instance_model::RenderInstance {
-                source_id: 1,
-                translation: [0.0; 3],
-            })),
-            ..line.clone()
-        };
-        let block_mesh = WireModel {
-            fill_is_3d: true,
-            ..block.clone()
-        };
-        let hidden = WireModel {
-            display_visible: false,
-            ..line.clone()
-        };
-        let wires = [block, line, block_mesh, mesh, hidden, WireModel::default()];
-        let (regular, edges) = split_wires(&wires);
-        assert_eq!(
-            regular.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(),
-            ["line"]
-        );
-        assert_eq!(
-            edges.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(),
-            ["mesh"]
-        );
-    }
-
-    fn slab() -> Slab {
-        Slab {
-            inst_off: 100,
-            inst_len: 10,
-            const_off: 20,
-            const_len: 2,
-            bounds: RunBounds {
-                aabb: [0.0; 4],
-                z: [0.0; 2],
-            },
-            base_depth: 0.0,
-            content: 0,
-            geometry: 0,
-        }
-    }
-
-    #[test]
-    fn terminal_slab_can_grow_without_relocating_the_arena() {
-        assert!(can_resize_terminal_slab(
-            &slab(),
-            110,
-            22,
-            1000,
-            100,
-            18,
-            3,
-            1,
-        ));
-    }
-
-    #[test]
-    fn non_terminal_or_batched_resize_uses_clean_fallback() {
-        assert!(!can_resize_terminal_slab(
-            &slab(),
-            111,
-            22,
-            1000,
-            100,
-            18,
-            3,
-            1,
-        ));
-        assert!(!can_resize_terminal_slab(
-            &slab(),
-            110,
-            22,
-            1000,
-            100,
-            18,
-            3,
-            2,
-        ));
-    }
-
-    #[test]
-    fn packed_terminal_resize_obeys_order_and_capacity() {
-        assert!(can_resize_packed_terminal_slab(&slab(), 110, 1000, 18, 1,));
-        assert!(!can_resize_packed_terminal_slab(&slab(), 111, 1000, 18, 1,));
-        assert!(!can_resize_packed_terminal_slab(&slab(), 110, 117, 18, 1,));
-        assert!(!can_resize_packed_terminal_slab(&slab(), 110, 1000, 18, 2,));
-    }
-
-    #[test]
-    fn tombstones_use_the_shader_discard_sentinel() {
-        assert!(blank_const().pattern_length < 0.0);
-        assert!(blank_packed_instance().pattern_length < 0.0);
-    }
-
-    #[test]
-    fn partition_wires_partitions_preview_analytical_curves() {
-        use crate::scene::model::wire_model::TangentGeom;
-        let mut circle_preview = WireModel::default();
-        circle_preview
-            .tangent_geoms
-            .push(TangentGeom::PlanarCircle {
-                center: [1.0, 2.0, 3.0],
-                axis_x: [1.0, 0.0, 0.0],
-                axis_y: [0.0, 1.0, 0.0],
-                radius: 10.0,
-            });
-
-        let mut arc_preview = WireModel::default();
-        arc_preview.tangent_geoms.push(TangentGeom::Arc {
-            center: [4.0, 5.0, 6.0],
-            axis_x: [1.0, 0.0, 0.0],
-            axis_y: [0.0, 1.0, 0.0],
-            radius: 8.0,
-            start_angle: 0.1,
-            end_angle: 2.0,
-        });
-
-        let mut ellipse_preview = WireModel::default();
-        ellipse_preview
-            .tangent_geoms
-            .push(TangentGeom::PlanarEllipse {
-                center: [7.0, 8.0, 9.0],
-                major_axis: [5.0, 0.0, 0.0],
-                normal: [0.0, 0.0, 1.0],
-                minor_axis_ratio: 0.6,
-                start_param: 0.0,
-                end_param: std::f64::consts::TAU,
-            });
-
-        let mut regular_line = WireModel::default();
-        regular_line.points.push([0.0, 0.0, 0.0]);
-        regular_line.points.push([1.0, 1.0, 1.0]);
-
-        let wires = vec![circle_preview, arc_preview, ellipse_preview, regular_line];
-        let depth_map = crate::scene::slot_table::DrawDepthMap::default();
-        let partitioned = partition_wires(&wires, &depth_map);
-
-        assert_eq!(partitioned.circle_instances.len(), 2);
-        assert_eq!(partitioned.ellipse_instances.len(), 1);
-        assert_eq!(partitioned.regular.len(), 1);
-    }
-
-    #[test]
-    fn stubbed_analytical_curve_keeps_its_draw_pipeline_and_owner() {
-        use crate::display::instance_model::stub_wire;
-        use crate::scene::model::wire_model::TangentGeom;
-
-        let mut wire = WireModel::default();
-        wire.set_depth_override(Some(0.25));
-        wire.tangent_geoms.push(TangentGeom::PlanarCircle {
-            center: [1_000_000.125, 2.0, 3.0],
-            axis_x: [1.0, 0.0, 0.0],
-            axis_y: [0.0, 1.0, 0.0],
-            radius: 10.0,
-        });
-        let mut stub = stub_wire(
-            std::sync::Arc::new(vec![wire]),
-            [0.0, 0.0, 1.0, 1.0],
-            [10.01, -20.0, -3.0],
-            0.125,
-        );
-        stub.name = "42".to_owned().into();
-        let depth_map = [(42, [0.5, 0.25])].into_iter().collect();
-        let wires = [stub];
-        let partitioned = partition_wires(&wires, &depth_map);
-        assert!(partitioned.regular.is_empty());
-        assert!(partitioned.instanced.is_empty());
-        assert_eq!(partitioned.circle_owners, [Handle::new(42)]);
-        let [circle] = partitioned.circle_instances.as_slice() else {
-            panic!("expected one analytical circle");
-        };
-        let x = f64::from(circle.center_high[0]) + f64::from(circle.center_low[0]);
-        assert!((x - 1_000_010.135).abs() < 1e-8);
-        assert_eq!(circle.center_high[1..], [-18.0, 0.0]);
-        assert_eq!(circle.params[2], 0.59375);
-    }
-
-    #[test]
-    fn patterned_circle_and_arc_stay_in_regular_wire_pipeline() {
-        use crate::scene::model::wire_model::TangentGeom;
-
-        let mut circle = WireModel::default();
-        circle.points = vec![[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [-10.0, 0.0, 0.0]].into();
-        circle.tangent_geoms.push(TangentGeom::PlanarCircle {
-            center: [0.0, 0.0, 0.0],
-            axis_x: [1.0, 0.0, 0.0],
-            axis_y: [0.0, 1.0, 0.0],
-            radius: 10.0,
-        });
-        circle.set_dash_pattern(1.0, [0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-
-        let mut arc = WireModel::default();
-        arc.points = vec![[10.0, 0.0, 0.0], [7.0, 7.0, 0.0], [0.0, 10.0, 0.0]].into();
-        arc.tangent_geoms.push(TangentGeom::Arc {
-            center: [0.0, 0.0, 0.0],
-            axis_x: [1.0, 0.0, 0.0],
-            axis_y: [0.0, 1.0, 0.0],
-            radius: 10.0,
-            start_angle: 0.0,
-            end_angle: std::f64::consts::FRAC_PI_2,
-        });
-        arc.set_dash_pattern(1.0, [0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-
-        let wires = vec![circle, arc];
-        let depth_map = crate::scene::slot_table::DrawDepthMap::default();
-        let partitioned = partition_wires(&wires, &depth_map);
-
-        assert_eq!(
-            partitioned.circle_instances.len(),
-            0,
-            "patterned circular curves must not use the analytical circle path"
-        );
-        assert_eq!(
-            partitioned.regular.len(),
-            2,
-            "patterned circle and arc must fall back to the regular dashed-wire path"
-        );
-    }
-
-    #[test]
-    fn partition_wires_partitions_thick_and_tapered_arcs() {
-        use crate::scene::model::wire_model::TangentGeom;
-
-        // Wide arc with pick triangles
-        let mut wide_arc = WireModel::default();
-        wide_arc.tangent_geoms.push(TangentGeom::Arc {
-            center: [10.0, 20.0, 0.0],
-            axis_x: [1.0, 0.0, 0.0],
-            axis_y: [0.0, 1.0, 0.0],
-            radius: 25.0,
-            start_angle: 0.0,
-            end_angle: std::f64::consts::PI,
-        });
-        wide_arc.world_width = 8.0;
-        wide_arc.pick_tris = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        wide_arc.pick_tris_low = vec![[0.0; 3]; 3];
-
-        // Tapered arc
-        let mut tapered_arc = WireModel::default();
-        tapered_arc.tangent_geoms.push(TangentGeom::Arc {
-            center: [50.0, 60.0, 0.0],
-            axis_x: [1.0, 0.0, 0.0],
-            axis_y: [0.0, 1.0, 0.0],
-            radius: 15.0,
-            start_angle: 0.5,
-            end_angle: 2.5,
-        });
-        tapered_arc.world_width = 10.0;
-        tapered_arc.taper_widths = vec![2.0, 10.0];
-
-        let wires = vec![wide_arc, tapered_arc];
-        let depth_map = crate::scene::slot_table::DrawDepthMap::default();
-        let partitioned = partition_wires(&wires, &depth_map);
-
-        assert_eq!(partitioned.circle_instances.len(), 2);
-        assert_eq!(partitioned.regular.len(), 0);
-        assert_eq!(partitioned.circle_instances[0].start_width, 8.0);
-        assert_eq!(partitioned.circle_instances[0].params[3], 8.0);
-        assert_eq!(partitioned.circle_instances[1].start_width, 2.0);
-        assert_eq!(partitioned.circle_instances[1].params[3], 10.0);
-    }
-
-    fn plan_camera(target: glam::DVec3, half_height: f64) -> (glam::Mat4, glam::DVec3) {
-        let mut cam = Camera::default();
-        cam.target = target;
-        cam.distance = (half_height / (cam.fov_y * 0.5).tan() as f64) as f32;
-        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 600.0));
-        (cam.view_proj_rte(bounds), cam.eye())
-    }
-
-    fn tilted_camera(target: glam::DVec3, half_height: f64) -> (glam::Mat4, glam::DVec3) {
-        let mut cam = Camera::default();
-        cam.target = target;
-        cam.distance = (half_height / (cam.fov_y * 0.5).tan() as f64) as f32;
-        cam.rotation = glam::Quat::from_euler(glam::EulerRot::XYZ, -0.9, 0.0, 0.5);
-        cam.projection = Projection::Perspective;
-        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 600.0));
-        (cam.view_proj_rte(bounds), cam.eye())
-    }
-
-    /// The chunked cull keeps exactly the ranges a per-slab cull keeps, in
-    /// plan, tilted, perspective and front views, near and far, with slabs in
-    /// drawing order along a path, scattered ones, empty ones, gaps in the
-    /// buffer and slabs with no finite bounds.
-    #[test]
-    fn the_chunked_cull_keeps_what_a_per_slab_cull_keeps() {
-        let mut seed = 0x2545_F491_4F6C_DD1Du64;
-        let mut next = move || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            (seed >> 11) as f64 / (1u64 << 53) as f64
-        };
-        let mut slabs = Vec::new();
-        let mut offset = 0u32;
-        for index in 0..5_000u32 {
-            let len = (next() * 6.0) as u32;
-            // Drawn along a path, as survey points and polylines are, with
-            // every twentieth slab thrown somewhere else.
-            let (x, y) = if index % 20 == 7 {
-                (next() * 20_000.0 - 10_000.0, next() * 20_000.0 - 10_000.0)
-            } else {
-                (index as f64 * 3.0 - 7_500.0, (index as f64 * 0.01).sin() * 400.0)
-            };
-            let size = next() * 8.0;
-            let aabb = if index % 997 == 3 {
-                [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY]
-            } else {
-                [x as f32, y as f32, (x + size) as f32, (y + size) as f32]
-            };
-            let z = if index % 3 == 0 {
-                [0.0, 0.0]
-            } else {
-                [-(next() * 5.0) as f32, (next() * 5.0) as f32]
-            };
-            slabs.push(cull_entry(offset, len, aabb, z));
-            // Tombstones and hidden runs leave gaps between live slabs.
-            offset += len + u32::from(index % 11 == 0) * 4;
-        }
-        // The arena hands its slabs over in map order.
-        let mut shuffled = slabs.clone();
-        shuffled.reverse();
-        let index = WireCullIndex::new(shuffled.iter().copied());
-
-        let views = [
-            plan_camera(glam::DVec3::ZERO, 20_000.0),
-            plan_camera(glam::DVec3::ZERO, 2_000.0),
-            plan_camera(glam::DVec3::new(-6_000.0, 100.0, 0.0), 300.0),
-            plan_camera(glam::DVec3::new(4_000.0, -300.0, 0.0), 40.0),
-            plan_camera(glam::DVec3::new(90_000.0, 0.0, 0.0), 10.0),
-            tilted_camera(glam::DVec3::ZERO, 3_000.0),
-            tilted_camera(glam::DVec3::new(2_000.0, 0.0, 0.0), 200.0),
-            perspective_camera(5_000.0),
-            perspective_camera(50.0),
-            front_camera(glam::DVec3::ZERO, 1_000.0),
-        ];
-        let mut kept_some = 0;
-        for (number, (view, eye)) in views.into_iter().enumerate() {
-            let chunked = index.visible(view, eye, 800, 600);
-            kept_some += usize::from(!chunked.is_empty());
-            assert_eq!(
-                chunked,
-                visible_wire_ranges(slabs.iter().copied(), view, eye, 800, 600),
-                "view {number}",
-            );
-        }
-        assert!(kept_some >= 8, "most views must keep something to compare");
-    }
-
-    fn cull_entry(inst_off: u32, inst_len: u32, aabb: [f32; 4], z: [f32; 2]) -> WireCullSlab {
-        WireCullSlab {
-            inst_off,
-            inst_len,
-            aabb,
-            z,
-        }
-    }
-
-    fn front_camera(target: glam::DVec3, half_height: f64) -> (glam::Mat4, glam::DVec3) {
-        let mut cam = Camera::default();
-        cam.target = target;
-        cam.distance = (half_height / (cam.fov_y * 0.5).tan() as f64) as f32;
-        cam.rotation = glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-        cam.projection = Projection::Orthographic;
-        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 600.0));
-        (cam.view_proj_rte(bounds), cam.eye())
-    }
-
-    /// A perspective view from `(0, 0, eye_z)` looking down at the XY plane.
-    fn perspective_camera(eye_z: f64) -> (glam::Mat4, glam::DVec3) {
-        let mut cam = Camera::default();
-        cam.target = glam::DVec3::ZERO;
-        cam.rotation = glam::Quat::IDENTITY;
-        cam.distance = eye_z as f32;
-        cam.projection = Projection::Perspective;
-        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 600.0));
-        (cam.view_proj_rte(bounds), cam.eye())
-    }
-
-    #[test]
-    fn visible_wire_ranges_culls_plan_view_slabs_outside_the_viewport() {
-        let (view, eye) = plan_camera(glam::DVec3::ZERO, 100.0);
-        let slabs = [
-            cull_entry(0, 10, [-10.0, -10.0, 10.0, 10.0], [0.0, 0.0]),
-            cull_entry(10, 10, [5_000.0, 5_000.0, 5_010.0, 5_010.0], [0.0, 0.0]),
-        ];
-        assert_eq!(
-            visible_wire_ranges(slabs.into_iter(), view, eye, 800, 600),
-            vec![(0, 10)]
-        );
-    }
-
-    #[test]
-    fn visible_wire_ranges_merges_slabs_that_touch_in_submission_order() {
-        let (view, eye) = plan_camera(glam::DVec3::ZERO, 100_000.0);
-        let slabs = [
-            cull_entry(40, 10, [-90.0, 0.0, -80.0, 10.0], [0.0, 0.0]),
-            cull_entry(0, 10, [0.0, 0.0, 10.0, 10.0], [0.0, 0.0]),
-            cull_entry(20, 20, [20.0, 0.0, 30.0, 10.0], [0.0, 0.0]),
-        ];
-        assert_eq!(
-            visible_wire_ranges(slabs.into_iter(), view, eye, 800, 600),
-            vec![(0, 10), (20, 50)]
-        );
-    }
-
-    #[test]
-    fn non_plan_views_cull_slabs_outside_the_frustum() {
-        let (view, eye) = tilted_camera(glam::DVec3::ZERO, 500.0);
-        let slabs = [
-            cull_entry(0, 10, [-10.0, -10.0, 10.0, 10.0], [-1.0, 1.0]),
-            cull_entry(
-                10,
-                10,
-                [500_000.0, 500_000.0, 500_010.0, 500_010.0],
-                [0.0, 0.0],
-            ),
-        ];
-        assert_eq!(
-            visible_wire_ranges(slabs.into_iter(), view, eye, 800, 600),
-            vec![(0, 10)]
-        );
-    }
-
-    #[test]
-    fn elevated_wires_stay_drawn_in_a_front_view() {
-        let (view, eye) = front_camera(glam::DVec3::new(0.0, 0.0, 50.0), 10.0);
-        let slabs = [
-            // The footprint alone sits far below this view; the wires span
-            // z 40..60, which is what the camera sees.
-            cull_entry(0, 10, [-5.0, -5.0, 5.0, 5.0], [40.0, 60.0]),
-            cull_entry(10, 10, [5_000.0, -5.0, 5_010.0, 5.0], [40.0, 60.0]),
-        ];
-        assert_eq!(
-            visible_wire_ranges(slabs.into_iter(), view, eye, 800, 600),
-            vec![(0, 10)]
-        );
-    }
-
-    #[test]
-    fn front_view_tests_the_whole_depth_extent() {
-        let (view, eye) = front_camera(glam::DVec3::new(0.0, 0.0, 50.0), 10.0);
-        let slabs = [
-            // Its near face is 50 units below the view; the far face is the
-            // only part on screen.
-            cull_entry(0, 10, [-5.0, -5.0, 5.0, 5.0], [0.0, 60.0]),
-            // Entirely above the view.
-            cull_entry(10, 10, [-5.0, -5.0, 5.0, 5.0], [100.0, 120.0]),
-        ];
-        assert_eq!(
-            visible_wire_ranges(slabs.into_iter(), view, eye, 800, 600),
-            vec![(0, 10)]
-        );
-    }
-
-    #[test]
-    fn perspective_view_keeps_boxes_that_cross_the_eye_plane() {
-        let (view, eye) = perspective_camera(100.0);
-        let slabs = [
-            // Crosses the eye plane: the far corners mirror on screen, so the
-            // box cannot be bounded and must stay drawn (#64).
-            cull_entry(0, 10, [-5.0, -5.0, 5.0, 5.0], [30.0, 200.0]),
-            // Entirely behind the eye.
-            cull_entry(10, 10, [-5.0, -5.0, 5.0, 5.0], [200.0, 210.0]),
-            // In front of it, filling the view.
-            cull_entry(20, 10, [-5.0, -5.0, 5.0, 5.0], [-5.0, 5.0]),
-            // Straddles it too, but its footprint is far off screen: still
-            // kept, because no bound can say where the mirrored part lands.
-            cull_entry(50, 10, [5_000.0, 5_000.0, 5_010.0, 5_010.0], [30.0, 200.0]),
-        ];
-        assert_eq!(
-            visible_wire_ranges(slabs.into_iter(), view, eye, 800, 600),
-            vec![(0, 10), (20, 30), (50, 60)]
-        );
-    }
-}
+mod tests;

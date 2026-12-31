@@ -30,4 +30,6 @@ pub mod trace;
 pub mod wipeout;
 
 #[cfg(test)]
+mod hatch_command_tests;
+#[cfg(test)]
 pub(crate) mod typed_units_tests;

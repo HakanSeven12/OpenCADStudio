@@ -87,6 +87,13 @@ impl Kind {
             Self::XY => ("BLOCKXYPARAMETER", "AcDbBlockXYParameter"),
         }
     }
+    fn grip_class(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Linear => ("BLOCKLINEARGRIP", "AcDbBlockLinearGrip"),
+            Self::Polar => ("BLOCKPOLARGRIP", "AcDbBlockPolarGrip"),
+            Self::XY => ("BLOCKXYGRIP", "AcDbBlockXYGrip"),
+        }
+    }
 }
 
 pub struct Parameter<'a> {
@@ -111,10 +118,14 @@ pub fn label_names(document: &Document, definition: Handle) -> Vec<String> {
 }
 
 pub fn unique_label(names: &[String], prefix: &str) -> String {
-    (1..)
-        .map(|n| format!("{prefix}{n}"))
-        .find(|name| names.iter().all(|old| !old.eq_ignore_ascii_case(name)))
-        .unwrap()
+    let mut number = 1;
+    loop {
+        let name = format!("{prefix}{number}");
+        if names.iter().all(|old| !old.eq_ignore_ascii_case(&name)) {
+            return name;
+        }
+        number += 1;
+    }
 }
 
 /// The next free distance label name, the default a Linear parameter's label
@@ -269,7 +280,7 @@ pub fn create(
     end: Vector3,
     label: Vector3,
 ) -> Result<Handle, &'static str> {
-    create_with(document, definition, kind, base, end, label, None, None)
+    create_with(document, definition, kind, ParameterPoints { base, end, label }, None, None)
 }
 
 /// Writes the value sets a Polar placement collected: the distance set and the
@@ -345,17 +356,65 @@ pub fn set_base_location(
     Ok(true)
 }
 
+/// The connections of property `i` of a parameter that an end grip drives, the
+/// grip being evaluation node `grip`: X and Y displacement come last.
+pub(super) fn displacement_connections(i: usize, grip: i32) -> Vec<BlockConnection> {
+    if i < 2 {
+        vec![]
+    } else {
+        vec![BlockConnection {
+            code: grip,
+            name: if i == 2 {
+                "DisplacementX"
+            } else {
+                "DisplacementY"
+            }
+            .into(),
+        }]
+    }
+}
+
+/// The object that gives one coordinate, or the state, of a parameter's grip.
+/// `node` is its own evaluation node and `parameter` the parameter's.
+pub(super) fn grip_component(
+    handle: Handle,
+    graph: Handle,
+    (node, parameter): (i32, i32),
+    output: &str,
+    code: i16,
+    value: BlockEvalValue,
+) -> ObjectType {
+    ObjectType::DynamicBlock(dynamic(
+        handle,
+        graph,
+        "BLOCKGRIPLOCATIONCOMPONENT",
+        "AcDbBlockGripExpr",
+        DynamicBlockData::GripLocationComponent(BlockGripExpression {
+            eval: expression(node, code, value),
+            grip_type: parameter,
+            expression: output.into(),
+        }),
+    ))
+}
+
+/// Where a two-point parameter stands: its ends and its label.
+#[derive(Clone, Copy)]
+pub struct ParameterPoints {
+    pub base: Vector3,
+    pub end: Vector3,
+    pub label: Vector3,
+}
+
 /// Creates a parameter with the placement answers a Linear command collected.
 pub fn create_with(
     document: &mut Document,
     definition: Handle,
     kind: Kind,
-    base: Vector3,
-    end: Vector3,
-    label: Vector3,
+    points: ParameterPoints,
     base_location: Option<BaseLocation>,
     value_set: Option<&ValueSet>,
 ) -> Result<Handle, &'static str> {
+    let ParameterPoints { base, end, label } = points;
     if let Some(error) = points_error(kind, base, end, label) {
         return Err(error);
     }
@@ -373,11 +432,7 @@ pub fn create_with(
         super::block_authoring::metadata::next_parameter_name(document, definition, kind.name())?;
     let (graph, slots) = authoring::prepare(document, definition)?;
     let (class, cpp) = kind.class();
-    let (grip_class, grip_cpp) = match kind {
-        Kind::Linear => ("BLOCKLINEARGRIP", "AcDbBlockLinearGrip"),
-        Kind::Polar => ("BLOCKPOLARGRIP", "AcDbBlockPolarGrip"),
-        Kind::XY => ("BLOCKXYGRIP", "AcDbBlockXYGrip"),
-    };
+    let (grip_class, grip_cpp) = kind.grip_class();
     register_classes(
         document,
         &[
@@ -403,19 +458,7 @@ pub fn create_with(
         definition_base_point: base,
         definition_end_point: end,
         properties: std::array::from_fn(|i| BlockParameterProperty {
-            connections: if i < 2 {
-                vec![]
-            } else {
-                vec![BlockConnection {
-                    code: slots.eval + 1,
-                    name: if i == 2 {
-                        "DisplacementX"
-                    } else {
-                        "DisplacementY"
-                    }
-                    .into(),
-                }]
-            },
+            connections: displacement_connections(i, slots.eval + 1),
         }),
         property_states: [0, slots.eval + 1, 0, 0],
         parameter_base_location: if base_location == Some(BaseLocation::Midpoint) {
@@ -494,20 +537,17 @@ pub fn create_with(
     for (handle, offset, axis) in [(x, 2, "UpdatedEndX"), (y, 3, "UpdatedEndY")] {
         document.objects.insert(
             handle,
-            ObjectType::DynamicBlock(dynamic(
+            grip_component(
                 handle,
                 graph,
-                "BLOCKGRIPLOCATIONCOMPONENT",
-                "AcDbBlockGripExpr",
-                DynamicBlockData::GripLocationComponent(BlockGripExpression {
-                    eval: expression(slots.eval + offset, 40, BlockEvalValue::Real(0.0)),
-                    grip_type: slots.eval,
-                    expression: axis.into(),
-                }),
-            )),
+                (slots.eval + offset, slots.eval),
+                axis,
+                40,
+                BlockEvalValue::Real(0.0),
+            ),
         );
     }
-    authoring::append(document, graph, slots, [parameter, grip, x, y]);
+    authoring::append(document, graph, slots, [parameter, grip, x, y])?;
     Ok(parameter)
 }
 
@@ -999,9 +1039,11 @@ mod tests {
                 &mut scene.session.document,
                 definition,
                 Kind::Linear,
-                Vector3::ZERO,
-                Vector3::new(10.0, 0.0, 0.0),
-                Vector3::new(5.0, 2.0, 0.0),
+                ParameterPoints {
+                    base: Vector3::ZERO,
+                    end: Vector3::new(10.0, 0.0, 0.0),
+                    label: Vector3::new(5.0, 2.0, 0.0),
+                },
                 base_location,
                 value_set,
             )

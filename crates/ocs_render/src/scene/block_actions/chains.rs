@@ -158,11 +158,12 @@ impl<'a> Graph<'a> {
             let DynamicBlockData::MoveAction(action) = &object.data else {
                 unreachable!()
             };
-            for p in std::iter::once(source).chain(
-                targets
-                    .keys()
-                    .map(|target| parameters.iter().find(|p| p.handle == *target).unwrap()),
-            ) {
+            let mut linked = vec![source];
+            for target in targets.keys() {
+                let parameter = parameters.iter().find(|p| p.handle == *target);
+                linked.push(parameter.ok_or("An action has an unsupported parameter binding.")?);
+            }
+            for p in linked {
                 let chained = match &doc.objects[&p.handle] {
                     ObjectType::DynamicBlock(object) => {
                         matches!(&object.data,
@@ -181,7 +182,11 @@ impl<'a> Graph<'a> {
             for (target, part) in targets {
                 edges.insert((source.handle, target));
                 let rotation = graph.nodes[&target].parameter.rotation;
-                let links = &mut graph.nodes.get_mut(&source.handle).unwrap().links;
+                let links = &mut graph
+                    .nodes
+                    .get_mut(&source.handle)
+                    .ok_or("An action has an unsupported parameter binding.")?
+                    .links;
                 // Separate selections for alternate labels may share one
                 // rotation grip. An identical binding carries that frame once.
                 if rotation && links.iter().any(|link| {
@@ -201,7 +206,7 @@ impl<'a> Graph<'a> {
             .collect::<BTreeMap<_, _>>();
         let mut adjacent: BTreeMap<Handle, Vec<Handle>> = BTreeMap::new();
         for (source, target) in edges {
-            *indegree.get_mut(&target).unwrap() += 1;
+            *indegree.entry(target).or_default() += 1;
             adjacent.entry(source).or_default().push(target);
         }
         let mut ready = indegree
@@ -211,7 +216,9 @@ impl<'a> Graph<'a> {
         while let Some(handle) = ready.pop_first() {
             graph.order.push(handle);
             for target in adjacent.get(&handle).into_iter().flatten() {
-                let count = indegree.get_mut(target).unwrap();
+                let Some(count) = indegree.get_mut(target) else {
+                    continue;
+                };
                 *count -= 1;
                 if *count == 0 {
                     ready.insert(*target);

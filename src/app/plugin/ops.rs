@@ -358,7 +358,7 @@ mod tests {
             panic!("the catalog read applies its item");
         };
         for op in catalog() {
-            assert!(summary_json.contains(&op.op_id), "{} is listed", op.op_id);
+            assert!(summary_json.contains(op.op_id), "{} is listed", op.op_id);
         }
     }
 

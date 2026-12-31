@@ -411,7 +411,7 @@ fn timing() {
             0 => v((dice.next() * 20.0).floor() * 3.0 + 0.2 + 0.01 * dice.next(), dice.between(0.0, 60.0), (dice.next() * high / 3.0).floor() * 3.0 + dice.between(0.3, 3.0)),
             1 => v(dice.between(0.0, 60.0), dice.between(0.0, 60.0), (dice.next() * high / 3.0).floor() * 3.0 - 0.01 * dice.next()),
             _ => {
-                let turn = dice.between(0.0, 6.28);
+                let turn = dice.between(0.0, std::f64::consts::TAU);
                 v((dice.next() * 20.0).floor() * 3.0 + 1.6 + 0.255 * turn.cos(), (dice.next() * 20.0).floor() * 3.0 + 1.5 + 0.255 * turn.sin(), (dice.next() * high / 3.0).floor() * 3.0 + dice.between(0.3, 3.0))
             }
         })

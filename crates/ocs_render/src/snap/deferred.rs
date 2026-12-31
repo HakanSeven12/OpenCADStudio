@@ -315,7 +315,7 @@ pub fn tangent_candidates(curve: &DeferredCurve, p: DVec3) -> Vec<DVec3> {
 
     params
         .into_iter()
-        .map(|t| {
+        .filter_map(|t| {
             let q = if matches!(
                 curve,
                 DeferredCurve::Circle { .. } | DeferredCurve::Arc { .. }
@@ -327,7 +327,6 @@ pub fn tangent_candidates(curve: &DeferredCurve, p: DVec3) -> Vec<DVec3> {
             let world = plane.lift(q);
             on_curve(curve, plane, q, world).then_some(world)
         })
-        .flatten()
         .collect()
 }
 
@@ -399,7 +398,7 @@ pub fn perpendicular_candidates(curve: &DeferredCurve, p: DVec3, hint: DVec3) ->
 
     params
         .into_iter()
-        .map(|t| {
+        .filter_map(|t| {
             let q = if matches!(
                 curve,
                 DeferredCurve::Circle { .. } | DeferredCurve::Arc { .. }
@@ -411,7 +410,6 @@ pub fn perpendicular_candidates(curve: &DeferredCurve, p: DVec3, hint: DVec3) ->
             let world = plane.lift(q);
             on_curve(curve, plane, q, world).then_some(world)
         })
-        .flatten()
         .collect()
 }
 
@@ -531,7 +529,7 @@ pub fn point_in_direction(
     };
     let candidates: Vec<DVec3> = params
         .into_iter()
-        .map(|t| {
+        .filter_map(|t| {
             let q = if is_circle {
                 [c[0] + a * t.cos(), c[1] + a * t.sin()]
             } else {
@@ -540,7 +538,6 @@ pub fn point_in_direction(
             let world = plane.lift(q);
             on_curve(curve, plane, q, world).then_some(world)
         })
-        .flatten()
         .collect();
     nearest_to_hint(candidates, hint)
 }

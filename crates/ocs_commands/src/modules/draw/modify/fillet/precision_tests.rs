@@ -1,7 +1,7 @@
 use super::*;
 use crate::command::HoverEntity;
 
-const ORIGIN: DVec3 = DVec3::new(6_517_637.1566, 6_568_363.3497, 0.0);
+const ORIGIN: DVec3 = DVec3::new(6_517_637.156_6, 6_568_363.349_7, 0.0);
 const EPS: f64 = 1e-7;
 
 fn point(x: f64, y: f64) -> Vector3 {

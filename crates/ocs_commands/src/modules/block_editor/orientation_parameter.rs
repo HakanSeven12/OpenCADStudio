@@ -103,8 +103,7 @@ impl OrientationParameterCommand {
         self.label_default = label;
         self
     }
-    fn accept(&mut self, text: Option<&str>) -> CmdResult {
-        let asking = self.asking.expect("an option question is open");
+    fn accept(&mut self, asking: Asking, text: Option<&str>) -> CmdResult {
         if matches!(asking, Asking::Name | Asking::Label) {
             let value = text.unwrap_or("").trim();
             match asking {
@@ -199,9 +198,14 @@ impl OrientationParameterCommand {
                     self.asking = Some(Asking::ValueSetMaximum);
                 }
                 Asking::ValueSetMaximum => {
+                    let (Some(increment), Some(minimum)) = (self.increment, self.minimum) else {
+                        // An earlier answer is missing: ask from the first again.
+                        self.asking = Some(Asking::ValueSetIncrement);
+                        return CmdResult::NeedPoint;
+                    };
                     self.options.value_set = Some(ValueSet::Increment {
-                        increment: self.increment.expect("the increment was answered"),
-                        minimum: self.minimum.expect("the minimum was answered"),
+                        increment,
+                        minimum,
                         maximum: number,
                     });
                     self.asking = None;
@@ -248,7 +252,10 @@ impl OrientationParameterCommand {
         self.place(end, reference, None)
     }
     fn place(&self, end: DVec3, reference: DVec3, label_offset: Option<f64>) -> CmdResult {
-        let base = self.base.unwrap();
+        // The base point is still to be picked: ask for it.
+        let Some(base) = self.base else {
+            return CmdResult::NeedPoint;
+        };
         let vector = |p: DVec3| Vector3::new(p.x, p.y, p.z);
         if let Some(error) = block_orientation_parameter::points_error(
             self.kind,
@@ -271,14 +278,14 @@ impl OrientationParameterCommand {
             options: self.options.clone(),
         })
     }
-    fn rotation_geometry(&self, angle: f64) -> (DVec3, DVec3) {
-        let base = self.base.unwrap();
-        let radius = (self.second.unwrap() - base).length();
+    fn rotation_geometry(&self, angle: f64) -> Option<(DVec3, DVec3)> {
+        let base = self.base?;
+        let radius = (self.second? - base).length();
         let direction = |angle: f64| DVec3::new(angle.cos(), angle.sin(), 0.0) * radius;
-        (
+        Some((
             base + direction(self.base_angle + angle),
             base + direction(self.base_angle),
-        )
+        ))
     }
     fn rotation_at(&mut self, angle: f64) -> CmdResult {
         self.rotation = Some(angle);
@@ -286,11 +293,15 @@ impl OrientationParameterCommand {
     }
     fn finish_rotation(&self) -> CmdResult {
         let angle = self.rotation.unwrap_or(0.0);
-        let (end, reference) = self.rotation_geometry(angle);
-        let label = self.label.unwrap();
+        // A point is still to be picked: ask for it.
+        let (Some(base), Some((end, reference)), Some(label)) =
+            (self.base, self.rotation_geometry(angle), self.label)
+        else {
+            return CmdResult::NeedPoint;
+        };
         let vector = |p: DVec3| Vector3::new(p.x, p.y, p.z);
         let offset = block_orientation_parameter::rotation_label_offset(
-            vector(self.base.unwrap()),
+            vector(base),
             vector(end),
             vector(reference),
             vector(label),
@@ -430,8 +441,8 @@ impl CadCommand for OrientationParameterCommand {
                 crate::t!("Specify points in the same block XY plane.").into_owned(),
             );
         }
-        if self.kind == Kind::Flip && self.second.is_some() {
-            return self.finish(self.second.unwrap(), point);
+        if let (Kind::Flip, Some(second)) = (self.kind, self.second) {
+            return self.finish(second, point);
         }
         if self.asking_grips() {
             return CmdResult::ReportError(
@@ -496,8 +507,8 @@ impl CadCommand for OrientationParameterCommand {
                 return Some(CmdResult::NeedPoint);
             }
         }
-        if self.asking.is_some() {
-            return Some(self.accept(Some(text)));
+        if let Some(asking) = self.asking {
+            return Some(self.accept(asking, Some(text)));
         }
         if matches!(self.kind, Kind::Rotation | Kind::Flip) && self.base.is_none() {
             let asking = match text.trim().to_ascii_uppercase().as_str() {
@@ -532,9 +543,7 @@ impl CadCommand for OrientationParameterCommand {
             self.asking = Some(asking);
             return Some(CmdResult::NeedPoint);
         }
-        if self.kind != Kind::Rotation || self.base.is_none() {
-            return None;
-        }
+        let base = self.base.filter(|_| self.kind == Kind::Rotation)?;
         let text = text.trim();
         if self.asking_base_angle() {
             // A direction, from ANGBASE in the ANGDIR sense. A typed point
@@ -590,7 +599,7 @@ impl CadCommand for OrientationParameterCommand {
         Some(if self.second.is_some() {
             self.rotation_at(value.rem_euclid(std::f64::consts::TAU))
         } else if value > 1e-10 {
-            self.on_point(self.base.unwrap() + DVec3::X * value)
+            self.on_point(base + DVec3::X * value)
         } else {
             CmdResult::ReportError(crate::t!("Specify a positive parameter radius.").into_owned())
         })
@@ -668,8 +677,8 @@ impl CadCommand for OrientationParameterCommand {
             .collect()
     }
     fn on_enter(&mut self) -> CmdResult {
-        if self.asking.is_some() {
-            return self.accept(None);
+        if let Some(asking) = self.asking {
+            return self.accept(asking, None);
         }
         if self.choosing_type {
             self.choosing_type = false;
@@ -1135,8 +1144,7 @@ mod typed_unit_tests {
     fn a_rotation_parameter_reads_its_values() {
         in_units(4, || {
             let mut command = OrientationParameterCommand::new(0, Handle::new(1), Kind::Rotation);
-            command.asking = Some(Asking::ValueSetList);
-            let _ = command.accept(Some("90, 100g"));
+            let _ = command.accept(Asking::ValueSetList, Some("90, 100g"));
             let Some(ValueSet::List(angles)) = command.options.value_set.clone() else {
                 panic!("expected an angle list");
             };

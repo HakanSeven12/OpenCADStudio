@@ -1308,7 +1308,7 @@ pub fn loft_path_geometry(entity: &EmbeddedEntity) -> Result<Vec<sc::Curve>, Str
 pub fn rebuild_loft_with_options(value: &SolidHistoryLoft) -> Result<Brep, String> {
     let settings = value.parameters.clone().unwrap_or_else(|| document::objects::SolidHistoryLoftParameters { normals: 0, ..Default::default() });
     let counts = if settings.section_counts.is_empty() { vec![1; value.cross_sections.len()] } else { settings.section_counts.clone() };
-    if counts.iter().any(|count| *count == 0) || counts.iter().try_fold(0usize, |sum, count| sum.checked_add(*count)) != Some(value.cross_sections.len()) {
+    if counts.contains(&0) || counts.iter().try_fold(0usize, |sum, count| sum.checked_add(*count)) != Some(value.cross_sections.len()) {
         return Err("Invalid loft section grouping.".into());
     }
     let mut offset = 0;

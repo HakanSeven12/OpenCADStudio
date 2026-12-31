@@ -278,12 +278,18 @@ impl<'a> HostSession<'a> {
             }
         }
         let own_scope = self.ensure_xrecord_undo_scope("Create XRecord");
-        // The pre-check ruled out every failure mode; the walk now only creates
+        // The pre-check ruled out the known failures; the walk now only creates
         // the dictionary fragments that were missing.
         let root = root.unwrap_or_else(|| self.make_xrecord_root(owner));
-        let dictionary = self
-            .xrecord_dictionary_at_or_create(owner, root, dictionary_path)
-            .expect("validated dictionary path");
+        let dictionary = match self.xrecord_dictionary_at_or_create(owner, root, dictionary_path) {
+            Ok(dictionary) => dictionary,
+            Err(error) => {
+                if own_scope {
+                    self.app.finish_pending_history(self.tab);
+                }
+                return Err(error);
+            }
+        };
         let handle = self.document_mut().allocate_handle();
         let mut record = XRecord::named(name.clone());
         record.handle = handle;

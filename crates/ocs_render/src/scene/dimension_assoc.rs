@@ -23,6 +23,8 @@ pub use crate::entities::dimension::radial_source::{
 };
 pub use crate::entities::dimension::source_points::{ocs_point, source_points};
 
+mod refresh;
+
 pub const POLYLINE_ARC_CENTER_MARKER: i32 = -4;
 const POLYLINE_ARC_POINT_MARKER_BASE: i32 = -5;
 pub const ARC_DIMENSION_POINT_MARKER: i32 = -1;
@@ -917,6 +919,71 @@ pub fn constraint_from_associative_dimension(
     }
 }
 
+/// Moves a dimension's inference points to `moves`, or sets a radius or
+/// diameter dimension on the `radial` circle (centre, radius). False when the
+/// dimension has no such point.
+fn apply_reassociation(
+    dimension: &mut Dimension,
+    moves: Vec<(usize, Vector3)>,
+    radial: Option<(Vector3, f64)>,
+) -> bool {
+    let along = |from: Vector3, to: Vector3| {
+        let (dx, dy, dz) = (to.x - from.x, to.y - from.y, to.z - from.z);
+        let length = (dx * dx + dy * dy + dz * dz).sqrt();
+        if length > 1e-12 {
+            (dx / length, dy / length, dz / length)
+        } else {
+            (1.0, 0.0, 0.0)
+        }
+    };
+    let offset = |center: Vector3, direction: (f64, f64, f64), distance: f64| {
+        Vector3::new(
+            center.x + direction.0 * distance,
+            center.y + direction.1 * distance,
+            center.z + direction.2 * distance,
+        )
+    };
+    match dimension {
+        Dimension::Radius(radius) => {
+            let Some((center, size)) = radial else {
+                return false;
+            };
+            let direction = along(radius.angle_vertex, radius.definition_point);
+            radius.angle_vertex = center;
+            radius.definition_point = offset(center, direction, size);
+        }
+        Dimension::Diameter(diameter) => {
+            let Some((center, size)) = radial else {
+                return false;
+            };
+            let direction = along(diameter.definition_point, diameter.angle_vertex);
+            diameter.angle_vertex = offset(center, direction, size);
+            diameter.definition_point = offset(center, direction, -size);
+        }
+        other => {
+            for (index, at) in moves {
+                let slot = match (&mut *other, index) {
+                    (Dimension::Linear(d), 0) => &mut d.first_point,
+                    (Dimension::Linear(d), 1) => &mut d.second_point,
+                    (Dimension::Aligned(d), 0) => &mut d.first_point,
+                    (Dimension::Aligned(d), 1) => &mut d.second_point,
+                    (Dimension::Angular3Pt(d), 0) => &mut d.angle_vertex,
+                    (Dimension::Angular3Pt(d), 1) => &mut d.first_point,
+                    (Dimension::Angular3Pt(d), 2) => &mut d.second_point,
+                    (Dimension::Angular2Ln(d), 0) => &mut d.first_point,
+                    (Dimension::Angular2Ln(d), 1) => &mut d.second_point,
+                    (Dimension::Angular2Ln(d), 2) => &mut d.angle_vertex,
+                    (Dimension::Angular2Ln(d), 3) => &mut d.definition_point,
+                    (Dimension::Ordinate(d), 0) => &mut d.feature_location,
+                    _ => return false,
+                };
+                *slot = at;
+            }
+        }
+    }
+    true
+}
+
 impl Scene {
     pub fn attach_dimension_association(
         &mut self,
@@ -1001,7 +1068,7 @@ impl Scene {
         if source_data.is_empty() {
             return;
         }
-        let resolved: Vec<Option<(Handle, i32, i32, f64, u8)>> = source_data
+        let resolved: Vec<Option<_>> = source_data
             .iter()
             .take(4)
             .enumerate()
@@ -1398,10 +1465,13 @@ impl Scene {
         dimension: Handle,
         snaps: &[Option<AcceptedSnap>],
     ) {
-        let Some(snap) = snaps.iter().flatten().find(|snap| snap.source.is_some()) else {
+        let sourced = snaps
+            .iter()
+            .flatten()
+            .find_map(|snap| Some((snap, snap.source.as_ref()?)));
+        let Some((snap, source)) = sourced else {
             return;
         };
-        let source = snap.source.as_ref().expect("filtered above");
         let entity_handle = source.source.handle;
         let Some(entity) = self.session.document.get_entity(entity_handle) else {
             return;
@@ -1902,59 +1972,8 @@ impl Scene {
         else {
             return false;
         };
-        let along = |from: Vector3, to: Vector3| {
-            let (dx, dy, dz) = (to.x - from.x, to.y - from.y, to.z - from.z);
-            let length = (dx * dx + dy * dy + dz * dz).sqrt();
-            if length > 1e-12 {
-                (dx / length, dy / length, dz / length)
-            } else {
-                (1.0, 0.0, 0.0)
-            }
-        };
-        let offset = |center: Vector3, direction: (f64, f64, f64), distance: f64| {
-            Vector3::new(
-                center.x + direction.0 * distance,
-                center.y + direction.1 * distance,
-                center.z + direction.2 * distance,
-            )
-        };
-        match &mut **entity {
-            Dimension::Radius(radius) => {
-                let Some((center, size)) = radial else {
-                    return false;
-                };
-                let direction = along(radius.angle_vertex, radius.definition_point);
-                radius.angle_vertex = center;
-                radius.definition_point = offset(center, direction, size);
-            }
-            Dimension::Diameter(diameter) => {
-                let Some((center, size)) = radial else {
-                    return false;
-                };
-                let direction = along(diameter.definition_point, diameter.angle_vertex);
-                diameter.angle_vertex = offset(center, direction, size);
-                diameter.definition_point = offset(center, direction, -size);
-            }
-            other => {
-                for (index, at) in moves {
-                    let slot = match (&mut *other, index) {
-                        (Dimension::Linear(d), 0) => &mut d.first_point,
-                        (Dimension::Linear(d), 1) => &mut d.second_point,
-                        (Dimension::Aligned(d), 0) => &mut d.first_point,
-                        (Dimension::Aligned(d), 1) => &mut d.second_point,
-                        (Dimension::Angular3Pt(d), 0) => &mut d.angle_vertex,
-                        (Dimension::Angular3Pt(d), 1) => &mut d.first_point,
-                        (Dimension::Angular3Pt(d), 2) => &mut d.second_point,
-                        (Dimension::Angular2Ln(d), 0) => &mut d.first_point,
-                        (Dimension::Angular2Ln(d), 1) => &mut d.second_point,
-                        (Dimension::Angular2Ln(d), 2) => &mut d.angle_vertex,
-                        (Dimension::Angular2Ln(d), 3) => &mut d.definition_point,
-                        (Dimension::Ordinate(d), 0) => &mut d.feature_location,
-                        _ => return false,
-                    };
-                    *slot = at;
-                }
-            }
+        if !apply_reassociation(entity, moves, radial) {
+            return false;
         }
         self.invalidate_dim_block_recorded(dimension);
         let sources: Vec<Option<Handle>> = self
@@ -2119,659 +2138,6 @@ impl Scene {
         self.content_hints.has_dimension_associations.set(Some(any));
         any
     }
-
-    /// Where the polyline corner of a reference is now. The edge number is
-    /// right when it named the measured point before the open edit; the inner
-    /// `None` is an edge number that did not. `None` when that cannot be told.
-    fn followed_corner(
-        &self,
-        association: &AssocDimensionAssociation,
-        index: usize,
-    ) -> Option<Option<Vector3>> {
-        let reference = association.references[index].first()?;
-        let recording = self.session.undo_recording.as_ref()?;
-        let document = &self.session.document;
-        let earlier = |handle: Handle| match recording.before.get(&handle) {
-            Some(before) => before.as_deref(),
-            None => document.get_entity(handle),
-        };
-        let walked = chain::walk_chain(document, &reference.xrefs).ok()?;
-        let (now, edges) = chain::later_edge_end(document.get_entity(walked.entity)?, reference)?;
-        let before = chain::walk_chain_in(document, &reference.xrefs, earlier).ok()?;
-        let (was, edges_before) = chain::later_edge_end(earlier(walked.entity)?, reference)?;
-        if edges != edges_before {
-            return None;
-        }
-        let was = before.transform.apply(was);
-        let measured = match earlier(association.dimension)? {
-            EntityType::Dimension(dimension) if walked.viewport.is_none() => {
-                dimension_reference_points(dimension).get(index).copied()
-            }
-            _ => None,
-        };
-        let near = |point: Vector3| point_distance_squared(point, was) < 1e-10;
-        if near(reference.osnap_point) || measured.is_some_and(near) {
-            return Some(Some(walked.transform.apply(now)));
-        }
-        measured.map(|_| None)
-    }
-
-    /// Store where the polyline corners of a dimension are now, so that its
-    /// references still name them after a save or a later edit.
-    fn store_followed_corners(&mut self, association: Handle, points: [Option<Vector3>; 4]) {
-        let outdated = matches!(
-            self.session.document.objects.get(&association),
-            Some(ObjectType::Associative(object)) if matches!(
-                &object.data,
-                AssociativeData::DimensionAssociation(data)
-                    if data.references.iter().zip(points).any(|(slot, point)| {
-                        slot.first().zip(point).is_some_and(|(reference, point)| reference.osnap_point != point)
-                    })
-            )
-        );
-        if !outdated {
-            return;
-        }
-        if self.session.is_recording_undo() {
-            let before = self.session.document.objects.get(&association).cloned();
-            self.session.record_undo_object_before(association, before);
-        }
-        if let Some(ObjectType::Associative(object)) = self.session.document.objects.get_mut(&association) {
-            if let AssociativeData::DimensionAssociation(data) = &mut object.data {
-                for (slot, point) in data.references.iter_mut().zip(points) {
-                    if let (Some(reference), Some(point)) = (slot.first_mut(), point) {
-                        reference.osnap_point = point;
-                    }
-                }
-            }
-        }
-    }
-
-    /// `doc(hidden)` public only so `benches/dimension_association_refresh.rs`
-    /// can time the real per-edit production entry point.
-    #[doc(hidden)]
-    pub fn refresh_associative_dimensions(
-        &mut self,
-        changes: &[(Handle, ChangeKind)],
-    ) -> Vec<(Handle, ChangeKind)> {
-        if changes.is_empty() || !self.dimension_associations_possible() {
-            return Vec::new();
-        }
-        let changed: rustc_hash::FxHashSet<_> = changes.iter().map(|(handle, _)| *handle).collect();
-        let associations: Vec<_> = self
-            .session
-            .document
-            .objects
-            .iter()
-            .filter_map(|(handle, object)| {
-                let ObjectType::Associative(object) = object else {
-                    return None;
-                };
-                let AssociativeData::DimensionAssociation(association) = &object.data else {
-                    return None;
-                };
-                // Any link in a chain counts: the source entity, an INSERT on
-                // the block path, or the viewport the reference looks through
-                // (that last one is how a pan / zoom / twist of a layout
-                // viewport reaches the dimensions drawn through it).
-                association
-                    .references
-                    .iter()
-                    .flatten()
-                    .any(|reference| {
-                        reference
-                            .xrefs
-                            .iter()
-                            .chain(reference.intersection_objects.iter())
-                            .any(|handle| changed.contains(handle))
-                    })
-                    .then(|| (*handle, association.clone()))
-            })
-            .collect();
-
-        let mut refreshed = Vec::new();
-        for (object, mut association) in associations {
-            for index in 0..association.references.len() {
-                match self.followed_corner(&association, index) {
-                    Some(Some(point)) => association.references[index][0].osnap_point = point,
-                    Some(None) => association.references[index].clear(),
-                    None => {}
-                }
-            }
-            let Ok(frame) = self.association_measurement_frame(&association) else {
-                continue;
-            };
-            // Dependent snaps need a resolved independent definition point.
-            // Two such features require a coupled solve; old points are not
-            // evidence of a solution after the geometry changes.
-            if association
-                .references
-                .iter()
-                .flatten()
-                .filter(|r| chain::needs_from_point(r.osnap_type))
-                .count()
-                > 1
-            {
-                continue;
-            }
-            // Resolve independent references first, then perpendicular/tangent.
-            let mut resolved: [Option<ResolvedReference>; 4] = std::array::from_fn(|index| {
-                let reference = association.references[index].first()?;
-                if chain::needs_from_point(reference.osnap_type) {
-                    return None;
-                }
-                resolve_reference_chain(self, reference, None).ok()
-            });
-            let previous = self
-                .session
-                .document
-                .get_entity(association.dimension)
-                .and_then(|entity| match entity {
-                    EntityType::Dimension(dimension) => Some(dimension_reference_points(dimension)),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            for index in 0..resolved.len() {
-                let Some(reference) = association.references[index].first() else {
-                    continue;
-                };
-                if !chain::needs_from_point(reference.osnap_type) {
-                    continue;
-                }
-                // The other point: freshly resolved where possible, else the
-                // one the dimension is currently drawn with.
-                let from = (0..resolved.len())
-                    .filter(|other| *other != index)
-                    .find_map(|other| {
-                        resolved[other]
-                            .map(|value| value.space)
-                            .or_else(|| previous.get(other).copied())
-                    });
-                resolved[index] = resolve_reference_chain(self, reference, from).ok();
-            }
-            if association
-                .references
-                .iter()
-                .enumerate()
-                .any(|(index, slot)| !slot.is_empty() && resolved[index].is_none())
-            {
-                continue;
-            }
-            // Every point is already in paper space: direct sheet references
-            // stay there, and model references are projected individually.
-            // Only the measurement factor is shared by the whole dimension.
-            let map = frame
-                .map(|frame| ChainMap {
-                    transform: Transform::identity(),
-                    frame: Some(frame),
-                })
-                .unwrap_or_else(ChainMap::identity);
-            let model_points: [Option<Vector3>; 4] = std::array::from_fn(|index| {
-                resolved[index]
-                    .filter(|value| value.viewport.is_some())
-                    .map(|value| value.model)
-            });
-            let corners: [Option<Vector3>; 4] = std::array::from_fn(|index| {
-                let reference = association.references[index].first()?;
-                let walked = chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
-                chain::later_edge_end(self.session.document.get_entity(walked.entity)?, reference)?;
-                resolved[index].map(|value| value.model)
-            });
-            let resolved: [Option<Vector3>; 4] =
-                std::array::from_fn(|index| resolved[index].map(|value| value.space));
-
-            let radial_source = association.references[0].first().and_then(|reference| {
-                let walked = chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
-                let entity = self.session.document.get_entity(walked.entity)?;
-                let radial = radial_source_for_marker(entity, reference.main_gs_marker)?;
-                // Mapped once, here: everything the match arms below build out
-                // of it then lands in the dimension's own space.
-                Some((
-                    chain_map(self, &walked).map_radial(radial)?,
-                    reference.osnap_distance,
-                ))
-            });
-            let arc_source = association.references[0].first().and_then(|reference| {
-                let walked = chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
-                let entity = self.session.document.get_entity(walked.entity)?;
-                let segment = match reference.main_gs_marker {
-                    -3 => 0,
-                    POLYLINE_ARC_CENTER_MARKER => reference.osnap_distance.round().max(0.0) as i32,
-                    _ => return None,
-                };
-                let radial = radial_source_for_marker(entity, segment)?;
-                chain_map(self, &walked).map_radial(radial)
-            });
-            if radial_source.is_none() && resolved.iter().all(Option::is_none) {
-                continue;
-            }
-            let Some(before) = self
-                .session
-                .document
-                .get_entity(association.dimension)
-                .cloned()
-            else {
-                continue;
-            };
-            let angular = matches!(
-                crate::entities::dimension::as_dimension(&before),
-                Some(Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_))
-            );
-            let measurement_scale = if let Some(frame) = map.frame.filter(|_| !angular) {
-                let Some(mut scale) = persisted_measurement_scale(&self.session.document, &before)
-                else {
-                    continue;
-                };
-                scale.viewport_compensation = frame.paper_to_model_length_factor();
-                Some(scale)
-            } else {
-                None
-            };
-            if self.session.is_recording_undo() {
-                let before = self.session.document.get_entity_arc(association.dimension);
-                self.record_undo_before(association.dimension, before);
-            }
-            if measurement_scale.is_some() {
-                self.session.ensure_app_id(MeasurementScale::APP_ID);
-            }
-            let Some(EntityType::Dimension(dimension)) =
-                self.session.document.get_entity_mut(association.dimension)
-            else {
-                continue;
-            };
-            match &mut **dimension {
-                Dimension::Linear(linear) => {
-                    // The sheet annotation the user placed — the dimension
-                    // line's standoff and, when they dragged it, the text — is
-                    // held relative to the measured points. Carry it by the
-                    // centroid shift so an edit to the source keeps the
-                    // drafting the user did instead of collapsing it.
-                    let carry = centroid_shift(
-                        [Some(linear.first_point), Some(linear.second_point)],
-                        [resolved[0], resolved[1]],
-                    );
-                    if let Some(point) = resolved[0] {
-                        linear.first_point = point;
-                    }
-                    if let Some(point) = resolved[1] {
-                        linear.second_point = point;
-                    }
-                    linear.definition_point = linear.definition_point + carry;
-                    linear.base.definition_point = linear.definition_point;
-                    if linear.base.text_user_positioned {
-                        linear.base.text_middle_point = linear.base.text_middle_point + carry;
-                        linear.base.insertion_point = linear.base.insertion_point + carry;
-                    }
-                }
-                Dimension::Aligned(aligned) => {
-                    let carry = centroid_shift(
-                        [Some(aligned.first_point), Some(aligned.second_point)],
-                        [resolved[0], resolved[1]],
-                    );
-                    if let Some(point) = resolved[0] {
-                        aligned.first_point = point;
-                    }
-                    if let Some(point) = resolved[1] {
-                        aligned.second_point = point;
-                    }
-                    aligned.definition_point = aligned.definition_point + carry;
-                    aligned.base.definition_point = aligned.definition_point;
-                    if aligned.base.text_user_positioned {
-                        aligned.base.text_middle_point = aligned.base.text_middle_point + carry;
-                        aligned.base.insertion_point = aligned.base.insertion_point + carry;
-                    }
-                }
-                Dimension::Angular3Pt(angular) => {
-                    // An angle is measured in the dimension's plane: a source
-                    // out of it (a 3D line) is projected, as DIMANGULAR picks it.
-                    let flat =
-                        |point| onto_plane(point, angular.definition_point, angular.base.normal);
-                    if let Some(point) = resolved[0] {
-                        angular.angle_vertex = flat(point);
-                    }
-                    if let Some(point) = resolved[1] {
-                        angular.first_point = flat(point);
-                    }
-                    if let Some(point) = resolved[2] {
-                        angular.second_point = flat(point);
-                    }
-                    angular.base.definition_point = angular.definition_point;
-                    angular.base.actual_measurement = angular.measurement_radians();
-                }
-                Dimension::Angular2Ln(angular) => {
-                    let flat =
-                        |point| onto_plane(point, angular.dimension_arc, angular.base.normal);
-                    if let Some(point) = resolved[0] {
-                        angular.first_point = flat(point);
-                    }
-                    if let Some(point) = resolved[1] {
-                        angular.second_point = flat(point);
-                    }
-                    if let Some(point) = resolved[2] {
-                        angular.angle_vertex = flat(point);
-                    }
-                    if let Some(point) = resolved[3] {
-                        angular.definition_point = flat(point);
-                    }
-                    angular.base.definition_point = angular.dimension_arc;
-                    angular.base.actual_measurement = angular.measurement_radians();
-                }
-                Dimension::Radius(radius) => {
-                    let Some((radial, angle)) = radial_source else {
-                        continue;
-                    };
-                    let old_chord = radius.definition_point;
-                    let new_center = radial.center_world();
-                    let new_chord = radial.point_at_angle(angle);
-                    let delta = Vector3::new(
-                        new_chord.x - old_chord.x,
-                        new_chord.y - old_chord.y,
-                        new_chord.z - old_chord.z,
-                    );
-                    radius.angle_vertex = new_center;
-                    radius.definition_point = new_chord;
-                    radius.base.definition_point = new_chord;
-                    if radius.base.text_user_positioned {
-                        radius.base.text_middle_point = radius.base.text_middle_point + delta;
-                        radius.base.insertion_point = radius.base.insertion_point + delta;
-                    }
-                    radius.base.actual_measurement = radius.measurement();
-                }
-                Dimension::Diameter(diameter) => {
-                    let Some((radial, angle)) = radial_source else {
-                        continue;
-                    };
-                    let old_chord = diameter.angle_vertex;
-                    let new_chord = radial.point_at_angle(angle);
-                    let new_far_chord = radial.point_at_angle(angle + std::f64::consts::PI);
-                    let delta = Vector3::new(
-                        new_chord.x - old_chord.x,
-                        new_chord.y - old_chord.y,
-                        new_chord.z - old_chord.z,
-                    );
-                    diameter.angle_vertex = new_chord;
-                    diameter.definition_point = new_far_chord;
-                    diameter.base.definition_point = new_far_chord;
-                    if diameter.base.text_user_positioned {
-                        diameter.base.text_middle_point = diameter.base.text_middle_point + delta;
-                        diameter.base.insertion_point = diameter.base.insertion_point + delta;
-                    }
-                    diameter.base.actual_measurement = diameter.measurement();
-                }
-                Dimension::LargeRadial(radial) => {
-                    let Some((source, angle)) = radial_source else {
-                        continue;
-                    };
-                    let old_center = radial.definition_point;
-                    let new_center = source.center_world();
-                    let new_chord = source.point_at_angle(angle);
-                    let center_delta = Vector3::new(
-                        new_center.x - old_center.x,
-                        new_center.y - old_center.y,
-                        new_center.z - old_center.z,
-                    );
-                    radial.definition_point = new_center;
-                    radial.base.definition_point = new_center;
-                    radial.chord_point = new_chord;
-                    if point_distance_squared(center_delta, Vector3::default()) > 1e-18 {
-                        radial.override_center = radial.override_center + center_delta;
-                        radial.jog_point = radial.jog_point + center_delta;
-                        if radial.base.text_user_positioned {
-                            radial.base.text_middle_point =
-                                radial.base.text_middle_point + center_delta;
-                            radial.base.insertion_point =
-                                radial.base.insertion_point + center_delta;
-                        }
-                    }
-                    radial.base.actual_measurement = radial.measurement();
-                }
-                Dimension::Ordinate(ordinate) => {
-                    if let Some(feature) = resolved[0] {
-                        ordinate.feature_location = feature;
-                    }
-                    ordinate.refresh_measurement();
-                }
-                Dimension::Arc(arc) => {
-                    let Some(radial) = arc_source else {
-                        continue;
-                    };
-                    let center = resolved[0].unwrap_or_else(|| radial.center_world());
-                    let Some(first) = resolved[1] else {
-                        continue;
-                    };
-                    let Some(second) = resolved[2] else {
-                        continue;
-                    };
-
-                    // A dimension read from the other side of the arc's plane
-                    // runs from the arc's end to its start.
-                    let radial = radial.running_from(dpoint(first), dpoint(second));
-
-                    let old_center = arc.center_point;
-                    let old_definition = arc.definition_point;
-                    let old_plane = plane_from_normal(old_center, arc.base.normal);
-                    let old_source_radius = old_center.distance(&arc.first_extension_point);
-                    let old_dim_radius = old_center.distance(&old_definition);
-                    let radial_offset = old_dim_radius - old_source_radius;
-                    let old_mid = arc.arc_start_parameter
-                        + positive_sweep(arc.arc_start_parameter, arc.arc_end_parameter) * 0.5;
-                    let old_definition_angle =
-                        angle_about_plane(old_plane, old_center, old_definition);
-                    let definition_angle_offset =
-                        signed_angle_delta(old_definition_angle - old_mid);
-
-                    let start = radial.angle_at(dpoint(first));
-                    let end_at = radial.angle_at(dpoint(second));
-                    let sweep = positive_sweep(start, end_at);
-                    let end = start + sweep;
-                    let new_radius = center.distance(&first);
-                    if !new_radius.is_finite() || new_radius <= 1.0e-12 {
-                        continue;
-                    }
-                    let dim_radius = (new_radius + radial_offset).max(1.0e-9);
-                    let middle = start + sweep * 0.5;
-                    let definition = point_on_radial_circle(
-                        radial,
-                        dim_radius,
-                        middle + definition_angle_offset,
-                    );
-                    let text_middle = remap_plane_offset(
-                        old_plane,
-                        radial.plane,
-                        old_definition,
-                        arc.base.text_middle_point,
-                        definition,
-                    );
-                    let insertion = remap_plane_offset(
-                        old_plane,
-                        radial.plane,
-                        old_definition,
-                        arc.base.insertion_point,
-                        definition,
-                    );
-                    let second_leader = remap_plane_offset(
-                        old_plane,
-                        radial.plane,
-                        old_definition,
-                        arc.second_leader_point,
-                        definition,
-                    );
-
-                    arc.center_point = center;
-                    arc.first_extension_point = first;
-                    arc.second_extension_point = second;
-                    arc.arc_start_parameter = start;
-                    arc.arc_end_parameter = end;
-                    arc.definition_point = definition;
-                    arc.base.definition_point = definition;
-                    if let Some(normal) = radial.plane.normal() {
-                        arc.base.normal = vector3(normal);
-                    }
-                    if arc.base.text_user_positioned {
-                        arc.base.text_middle_point = text_middle;
-                        arc.base.insertion_point = insertion;
-                    } else {
-                        arc.base.text_middle_point = definition;
-                        arc.base.insertion_point = definition;
-                    }
-                    if arc.has_leader {
-                        arc.first_leader_point = point_on_radial_circle(radial, dim_radius, middle);
-                        arc.second_leader_point = second_leader;
-                    }
-                    arc.base.actual_measurement = arc.measurement();
-                }
-            }
-            let measurement = match &**dimension {
-                Dimension::Linear(linear) => linear_measurement(linear),
-                _ => dimension.stored_measurement(),
-            };
-            // Store the raw sheet measurement; the formatter applies DIMLFAC once.
-            debug_assert!(
-                map.frame.is_none()
-                    || model_points
-                        .iter()
-                        .zip(resolved.iter())
-                        .all(|(model, space)| match (model, space, map.frame.as_ref()) {
-                            (Some(model), Some(space), Some(frame)) => {
-                                let projected = frame
-                                    .model_to_paper(glam::DVec3::new(model.x, model.y, model.z));
-                                (projected.x - space.x).abs() < 1e-6
-                                    && (projected.y - space.y).abs() < 1e-6
-                            }
-                            _ => true,
-                        }),
-                "resolved paper points must be the model points through the frame",
-            );
-            dimension.base_mut().actual_measurement = measurement;
-            if map.frame.is_some() {
-                if let EntityType::Dimension(old) = &before {
-                    if old.base().text_user_positioned {
-                        dimension.base_mut().text_middle_point = old.base().text_middle_point;
-                        dimension.base_mut().insertion_point = old.base().insertion_point;
-                    }
-                }
-            }
-            let entity = self
-                .session
-                .document
-                .get_entity_mut(association.dimension)
-                .expect("dimension exists");
-            if let Some(scale) = measurement_scale {
-                scale.write_to_entity(entity);
-            }
-            if *entity == before {
-                continue;
-            }
-            // Saved anonymous blocks bypass generated dimension rendering.
-            // Invalidate only after a completely resolved, committed update;
-            // the undo snapshot above retains the previous picture and data.
-            if let EntityType::Dimension(dimension) = entity {
-                // A saved automatic text point describes the old geometry.
-                // Re-layout it only after an actual, fully resolved update;
-                // manually placed text retains the carry/frame policy above.
-                crate::entities::dimension::reset_automatic_text_position(dimension.base_mut());
-                dimension.base_mut().block_name.clear();
-            }
-            self.store_followed_corners(object, corners);
-            refreshed.push((association.dimension, ChangeKind::Modified));
-        }
-        refreshed
-    }
-    pub fn sync_diameter_association_angle(&mut self, dimension: Handle) {
-        let chord = match self
-            .session
-            .document
-            .get_entity(dimension)
-            .and_then(crate::entities::dimension::as_dimension)
-        {
-            Some(Dimension::Diameter(diameter)) => diameter.angle_vertex,
-            _ => return,
-        };
-
-        let association_handle =
-            self.session
-                .document
-                .objects
-                .iter()
-                .find_map(|(handle, object)| {
-                    let ObjectType::Associative(object) = object else {
-                        return None;
-                    };
-
-                    let AssociativeData::DimensionAssociation(association) = &object.data else {
-                        return None;
-                    };
-
-                    (association.dimension == dimension).then_some(*handle)
-                });
-
-        let Some(association_handle) = association_handle else {
-            return;
-        };
-
-        // Resolve the radial source while the association is borrowed immutably.
-        let angle = {
-            let Some(ObjectType::Associative(object)) =
-                self.session.document.objects.get(&association_handle)
-            else {
-                return;
-            };
-
-            let AssociativeData::DimensionAssociation(association) = &object.data else {
-                return;
-            };
-
-            let Some(reference) = association.references[0].first() else {
-                return;
-            };
-
-            let Ok(walked) = chain::walk_chain(&self.session.document, &reference.xrefs) else {
-                return;
-            };
-
-            let Some(entity) = self.session.document.get_entity(walked.entity) else {
-                return;
-            };
-
-            let Some(radial) = radial_source_for_marker(entity, reference.main_gs_marker) else {
-                return;
-            };
-
-            let Some(radial) = chain_map(self, &walked).map_radial(radial) else {
-                return;
-            };
-
-            radial.angle_at(dpoint(chord))
-        };
-
-        if self.session.is_recording_undo() {
-            let before = self
-                .session
-                .document
-                .objects
-                .get(&association_handle)
-                .cloned();
-            self.session
-                .record_undo_object_before(association_handle, before);
-        }
-
-        let Some(ObjectType::Associative(object)) =
-            self.session.document.objects.get_mut(&association_handle)
-        else {
-            return;
-        };
-
-        let AssociativeData::DimensionAssociation(association) = &mut object.data else {
-            return;
-        };
-
-        let Some(reference) = association.references[0].first_mut() else {
-            return;
-        };
-
-        reference.osnap_distance = angle;
-        reference.osnap_point = chord;
-    }
 }
 
 /// What DIMREASSOCIATE moves a dimension's definition points onto.
@@ -2790,252 +2156,7 @@ pub enum ReassociateTarget {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use document::entities::{Circle, DimensionDiameter};
-
-    #[test]
-    fn indexed_origins_keep_document_order_z_and_degenerate_sources_after_edits() {
-        use document::entities::{DimensionAligned, Line};
-
-        let mut scene = Scene::new();
-        let a = Vector3::ZERO;
-        let b = Vector3::new(10.0, 0.0, 0.0);
-        let line = |p, q| EntityType::Line(Line::from_points(p, q));
-        scene.add_entity(line(
-            Vector3::new(0.0, 0.0, 1.0),
-            Vector3::new(10.0, 0.0, 1.0),
-        ));
-        let first = scene.add_entity(line(a, Vector3::new(2.0, 0.0, 0.0)));
-        let second = scene.add_entity(line(a, Vector3::new(-2.0, 0.0, 0.0)));
-        let point = scene.add_entity(line(b, b));
-        let dim = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Aligned(
-            DimensionAligned::new(a, b),
-        ))));
-        let expected = vec![Some(first), Some(point)];
-        assert_eq!(scene.infer_dimension_sources(dim), expected);
-        assert!(scene.caches.entity_index_cache.borrow().is_none());
-        drop(scene.entity_index());
-        assert_eq!(scene.infer_dimension_sources(dim), expected);
-
-        let mut moved = scene.session.document.get_entity(first).unwrap().clone();
-        let EntityType::Line(ref mut l) = moved else {
-            unreachable!()
-        };
-        l.start.x = 1.0;
-        assert!(scene.update_entity(moved));
-        assert_eq!(
-            scene.infer_dimension_sources(dim),
-            vec![Some(second), Some(point)]
-        );
-    }
-
-    #[test]
-    fn indexed_linear_keeps_a_solid_feature_outside_its_bounds() {
-        use document::entities::{DimensionLinear, Line};
-        let mut scene = Scene::new();
-        let body = ocs_solid::model::make_box([100., 0., 0.], [1., 1., 1.]).unwrap();
-        let solid = scene.add_entity(
-            crate::entities::acis_import::painted_body_entity(&body, None, &[], false).unwrap(),
-        );
-        // Just beyond the box but within the feature's relative tolerance.
-        let a = Vector3::new(100. - 1e-5, 0., 0.);
-        let b = Vector3::new(104., 0., 0.);
-        let line = scene.add_entity(EntityType::Line(Line::from_points(a, b)));
-        let dim = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(
-            DimensionLinear::new(a, b),
-        ))));
-        let expected = vec![Some(solid), Some(line)];
-        assert_eq!(scene.infer_dimension_sources(dim), expected);
-        drop(scene.entity_index());
-        assert_eq!(scene.infer_dimension_sources(dim), expected);
-    }
-
-    #[test]
-    fn indexed_origins_keep_trimmed_axes_and_skip_block_members() {
-        use document::entities::{DimensionLinear, Ellipse, Line};
-
-        let mut scene = Scene::new();
-        let a = Vector3::new(-4., 0., 0.);
-        let b = Vector3::new(8., 0., 0.);
-        let line = || EntityType::Line(Line::from_points(a, b));
-        scene.define_block_raw("Other", Vector3::ZERO, vec![line()]);
-        drop(scene.entity_index());
-
-        // The negative major axis is an association point beyond this arc.
-        let mut arc = Ellipse::new();
-        arc.major_axis = Vector3::new(4., 0., 0.);
-        arc.minor_axis_ratio = 0.5;
-        arc.start_parameter = 0.;
-        arc.end_parameter = std::f64::consts::FRAC_PI_2;
-        let axis = scene.add_entity(EntityType::Ellipse(Box::new(arc)));
-        let segment = scene.add_entity(line());
-        let dim = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(
-            DimensionLinear::new(a, b),
-        ))));
-        assert_eq!(
-            scene.infer_dimension_sources(dim),
-            vec![Some(axis), Some(segment)]
-        );
-        scene.erase_entities(&[axis]);
-        assert_eq!(scene.infer_dimension_sources(dim), vec![Some(segment); 2]);
-        scene.bump_geometry();
-        assert_eq!(scene.infer_dimension_sources(dim), vec![Some(segment); 2]);
-        assert!(scene.cached_entity_index().is_none());
-    }
-
-    #[test]
-    fn diameter_angle_sync_records_the_association_for_undo() {
-        let mut scene = Scene::new();
-        let circle = scene.add_entity(EntityType::Circle(Circle::from_center_radius(
-            Vector3::ZERO,
-            5.0,
-        )));
-        let dimension = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Diameter(
-            DimensionDiameter::new(Vector3::new(5.0, 0.0, 0.0), Vector3::new(-5.0, 0.0, 0.0)),
-        ))));
-        scene.attach_dimension_association(dimension, vec![Some(circle)]);
-        let association = scene
-            .session
-            .document
-            .objects
-            .iter()
-            .find_map(|(handle, object)| match object {
-                ObjectType::Associative(object)
-                    if matches!(
-                        object.data,
-                        AssociativeData::DimensionAssociation(ref association)
-                            if association.dimension == dimension
-                    ) =>
-                {
-                    Some(*handle)
-                }
-                _ => None,
-            })
-            .expect("diameter association");
-
-        scene.begin_undo_recording();
-        let Some(Dimension::Diameter(diameter)) = scene
-            .session
-            .document
-            .get_entity_mut(dimension)
-            .and_then(crate::entities::dimension::as_dimension_mut)
-        else {
-            panic!("diameter dimension");
-        };
-        diameter.angle_vertex = Vector3::new(0.0, 5.0, 0.0);
-        scene.sync_diameter_association_angle(dimension);
-
-        let recording = scene.session.take_undo_recording().expect("undo recording");
-        let (_, objects, _, _, _) = recording.into_recorded_images();
-        assert!(objects
-            .iter()
-            .any(|(handle, before)| *handle == association && before.is_some()));
-    }
-
-    /// A reference a file kept by the handle of an xref's object ends on the
-    /// INSERT that places the xref. While the xref is not loaded it has
-    /// nothing to measure from: the insertion point is not it.
-    #[test]
-    fn a_reference_to_an_object_of_an_xref_that_is_not_loaded_is_unresolved() {
-        let mut scene = Scene::new();
-        let mut walls = document::tables::BlockRecord::new("WALLS");
-        walls.flags.is_xref = true;
-        walls.handle = scene.session.document.allocate_handle();
-        scene.session.document.block_records.add(walls).unwrap();
-        let insert = scene.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
-            "WALLS",
-            Vector3::new(40.0, 10.0, 0.0),
-        ))));
-        let on_the_insert = AssocDimensionReference {
-            osnap_type: chain::osnap::INS,
-            xrefs: vec![insert],
-            ..Default::default()
-        };
-        let resolved = resolve_reference_chain(&scene, &on_the_insert, None)
-            .expect("the insertion point of a block reference");
-        assert!((resolved.model.x - 40.0).abs() < 1e-9 && (resolved.model.y - 10.0).abs() < 1e-9);
-        let in_the_xref = AssocDimensionReference {
-            xref_paths: vec!["2F".to_owned()],
-            ..on_the_insert
-        };
-        assert_eq!(
-            resolve_reference_chain(&scene, &in_the_xref, None).err(),
-            Some(ReferenceStatus::Unresolved)
-        );
-    }
-
-    #[test]
-    fn dimension_association_gate_tracks_creation_and_reset() {
-        let mut scene = Scene::new();
-        assert!(
-            !scene.dimension_associations_possible(),
-            "a fresh drawing holds no DIMASSOC association"
-        );
-
-        let circle = scene.add_entity(EntityType::Circle(Circle::from_center_radius(
-            Vector3::ZERO,
-            5.0,
-        )));
-        let dimension = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Diameter(
-            DimensionDiameter::new(Vector3::new(5.0, 0.0, 0.0), Vector3::new(-5.0, 0.0, 0.0)),
-        ))));
-        scene.attach_dimension_association(dimension, vec![Some(circle)]);
-        assert!(
-            scene.dimension_associations_possible(),
-            "creating an association must open the refresh path in this session"
-        );
-
-        // A coarse structural bump re-opens the question; the association is
-        // still there, so the answer stays true.
-        scene.bump_geometry();
-        assert!(scene.dimension_associations_possible());
-
-        // Detaching the association settles the answer back to false.
-        assert!(scene.detach_dimension_association(dimension));
-        assert!(!scene.dimension_associations_possible());
-    }
-
-    /// The DIMASSOC sits in its dimension's extension dictionary, owned by
-    /// it, and goes when the dimension is erased (#3124: one left behind,
-    /// unowned, crashed an older reader).
-    #[test]
-    fn a_dimension_association_lives_in_the_dimensions_dictionary_and_goes_with_it() {
-        let mut scene = Scene::new();
-        let circle = scene.add_entity(EntityType::Circle(Circle::from_center_radius(
-            Vector3::ZERO,
-            5.0,
-        )));
-        let dimension = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Diameter(
-            DimensionDiameter::new(Vector3::new(5.0, 0.0, 0.0), Vector3::new(-5.0, 0.0, 0.0)),
-        ))));
-        scene.attach_dimension_association(dimension, vec![Some(circle)]);
-        let dictionary = scene
-            .session
-            .document
-            .extension_dictionary_handle(dimension)
-            .expect("the dimension gets an extension dictionary");
-        let Some(ObjectType::Dictionary(entries)) = scene.session.document.objects.get(&dictionary)
-        else {
-            panic!("expected the extension dictionary");
-        };
-        let association = entries.get("ACAD_DIMASSOC").expect("ACAD_DIMASSOC entry");
-        let Some(ObjectType::Associative(object)) =
-            scene.session.document.objects.get(&association)
-        else {
-            panic!("expected the DIMASSOC object");
-        };
-        assert_eq!(object.owner, dictionary);
-
-        scene.erase_entities(&[dimension]);
-        assert!(scene.session.document.objects.get(&association).is_none());
-        assert!(scene
-            .session
-            .document
-            .get_entity(circle)
-            .is_some_and(|c| !c.common().reactors.contains(&association)));
-    }
-}
+mod tests;
 
 /// Average displacement of the dimension's resolved definition points.
 /// `point` moved along `normal` onto the plane through `origin`.

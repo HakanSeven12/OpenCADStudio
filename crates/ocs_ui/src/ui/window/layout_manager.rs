@@ -49,59 +49,7 @@ pub fn view_window<'a>(
     let is_model = selected == "Model";
 
     // ── Toolbar ───────────────────────────────────────────────────────────
-    let toolbar = container(
-        row![
-            button(text(t!("New Layout")).size(11))
-                .on_press(Message::LayoutManager(LayoutManagerMsg::New))
-                .style(btn_s(false))
-                .padding([4, 10]),
-            button(text(t!("Delete")).size(11))
-                .on_press(Message::LayoutManager(LayoutManagerMsg::Delete))
-                .style(move |theme: &Theme, status| {
-                    if is_model {
-                        button::secondary(theme, status)
-                    } else {
-                        button::danger(theme, status)
-                    }
-                })
-                .padding([4, 10]),
-            Space::new().width(sizing.width),
-            button(
-                row![
-                    crate::ui::icons::themed_arrow_left(9.0),
-                    text(t!("Move Left")).size(11),
-                ]
-                .spacing(4)
-                .align_y(iced::Center),
-            )
-            .on_press(Message::LayoutManager(LayoutManagerMsg::MoveLeft))
-            .style(btn_s(false))
-            .padding([4, 8]),
-            button(
-                row![
-                    text(t!("Move Right")).size(11),
-                    crate::ui::icons::themed_arrow_right(9.0),
-                ]
-                .spacing(4)
-                .align_y(iced::Center),
-            )
-            .on_press(Message::LayoutManager(LayoutManagerMsg::MoveRight))
-            .style(btn_s(false))
-            .padding([4, 8]),
-            button(text(t!("Set Current")).size(11))
-                .on_press(Message::LayoutManager(LayoutManagerMsg::SetCurrent))
-                .style(btn_s(true))
-                .padding([4, 10]),
-        ]
-        .spacing(4)
-        .align_y(iced::Center),
-    )
-    .style(|theme: &Theme| container::Style {
-        background: Some(Background::Color(theme.palette().background.weakest.color)),
-        ..Default::default()
-    })
-    .width(sizing.width)
-    .padding([5, 8]);
+    let toolbar = toolbar(sizing, is_model);
 
     // ── Left: Layout list ─────────────────────────────────────────────────
     let list_items: Vec<Element<'_, Message>> = layouts
@@ -218,6 +166,63 @@ pub fn view_window<'a>(
         })
         .width(sizing.width)
         .height(sizing.height)
+        .into()
+}
+
+fn toolbar<'a>(sizing: crate::ui::modal::ModalSizing, is_model: bool) -> Element<'a, Message> {
+    container(
+        row![
+            button(text(t!("New Layout")).size(11))
+                .on_press(Message::LayoutManager(LayoutManagerMsg::New))
+                .style(btn_s(false))
+                .padding([4, 10]),
+            button(text(t!("Delete")).size(11))
+                .on_press(Message::LayoutManager(LayoutManagerMsg::Delete))
+                .style(move |theme: &Theme, status| {
+                    if is_model {
+                        button::secondary(theme, status)
+                    } else {
+                        button::danger(theme, status)
+                    }
+                })
+                .padding([4, 10]),
+            Space::new().width(sizing.width),
+            button(
+                row![
+                    crate::ui::icons::themed_arrow_left(9.0),
+                    text(t!("Move Left")).size(11),
+                ]
+                .spacing(4)
+                .align_y(iced::Center),
+            )
+            .on_press(Message::LayoutManager(LayoutManagerMsg::MoveLeft))
+            .style(btn_s(false))
+            .padding([4, 8]),
+            button(
+                row![
+                    text(t!("Move Right")).size(11),
+                    crate::ui::icons::themed_arrow_right(9.0),
+                ]
+                .spacing(4)
+                .align_y(iced::Center),
+            )
+            .on_press(Message::LayoutManager(LayoutManagerMsg::MoveRight))
+            .style(btn_s(false))
+            .padding([4, 8]),
+            button(text(t!("Set Current")).size(11))
+                .on_press(Message::LayoutManager(LayoutManagerMsg::SetCurrent))
+                .style(btn_s(true))
+                .padding([4, 10]),
+        ]
+        .spacing(4)
+        .align_y(iced::Center),
+    )
+    .style(|theme: &Theme| container::Style {
+        background: Some(Background::Color(theme.palette().background.weakest.color)),
+        ..Default::default()
+    })
+    .width(sizing.width)
+    .padding([5, 8])
         .into()
 }
 

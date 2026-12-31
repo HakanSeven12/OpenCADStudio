@@ -22,32 +22,19 @@ impl OpenCADStudio {
             .collect()
     }
 
-    fn dispatch_bscale(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let (verb, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
-        match verb.trim_start_matches('.').to_ascii_uppercase().as_str() {
-            "BSCALE" | "_BSCALESEL" => {
-                let handles = self.selected_inserts(i);
-                if !handles.is_empty() {
-                    return Some(self.start_count_command(i, Box::new(BScaleCommand::new(handles))));
-                }
-                // Nothing selected after the selection step ends quietly.
-                if verb.eq_ignore_ascii_case("_BSCALESEL") {
-                    return Some(Task::none());
-                }
-                let command = SelectObjectsCommand::filtered(
-                    "BSCALE",
-                    "_BSCALESEL",
-                    "Select objects:",
-                    is_insert,
-                );
-                Some(self.start_count_command(i, Box::new(command)))
-            }
-            "_BSCALEAPPLY" => {
-                self.apply_bscale(i, rest.trim());
-                Some(Task::none())
-            }
-            _ => None,
+    /// BSCALE; `selected` when it comes back from its selection step.
+    fn start_bscale(&mut self, i: usize, selected: bool) -> Task<Message> {
+        let handles = self.selected_inserts(i);
+        if !handles.is_empty() {
+            return self.start_count_command(i, Box::new(BScaleCommand::new(handles)));
         }
+        // Nothing selected after the selection step ends quietly.
+        if selected {
+            return Task::none();
+        }
+        let command =
+            SelectObjectsCommand::filtered("BSCALE", "_BSCALESEL", "Select objects:", is_insert);
+        self.start_count_command(i, Box::new(command))
     }
 
     /// `_BSCALEAPPLY <A|R> <x> <y> <z> <handles>`.
@@ -97,7 +84,19 @@ impl OpenCADStudio {
     }
 }
 
-inventory::submit!(crate::app::commands::AppCommandFamily {
-    order: 331,
-    dispatch: |app, cmd, i| app.dispatch_bscale(cmd, i),
+inventory::submit!(super::AppCommandStart::new(&["BSCALE"], |app, _, i| {
+    Some(app.start_bscale(i, false))
+}));
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_BSCALESEL"]),
+    start: |app, _, i| {
+        Some(app.start_bscale(i, true))
+    },
+});
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_BSCALEAPPLY ",
+    start: |app, cmd, i| {
+        app.apply_bscale(i, super::words_after_verb(cmd));
+        Some(Task::none())
+    },
 });

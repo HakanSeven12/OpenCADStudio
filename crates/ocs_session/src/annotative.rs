@@ -1758,6 +1758,15 @@ fn take_mleader_style(
             entity.context.has_block_contents = false;
         }
     }
+    take_style_on_leader_lines(entity);
+}
+
+/// Carry what the style set on `entity` to its leaders and their lines, except
+/// where a leader line has a value of its own.
+fn take_style_on_leader_lines(entity: &mut document::entities::MultiLeader) {
+    use document::entities::MultiLeaderPropertyOverrideFlags as F;
+
+    let flags = entity.property_override_flags;
     for root in &mut entity.context.leader_roots {
         if !flags.contains(F::LANDING_DISTANCE) {
             root.landing_distance = entity.dogleg_length;
@@ -1786,6 +1795,7 @@ fn take_mleader_style(
         }
     }
 }
+
 fn apply_mleader_style_at_display_scale(
     entity: &mut document::entities::MultiLeader,
     style: &document::objects::MultiLeaderStyle,
@@ -1896,7 +1906,7 @@ pub fn update_entity_from_annotation_style(
     enum StyleUpdate {
         Text { annotative: bool, height: f64 },
         Dimension { annotative: bool },
-        MultiLeader(document::objects::MultiLeaderStyle),
+        MultiLeader(Box<document::objects::MultiLeaderStyle>),
         ContextOnly,
     }
 
@@ -1959,7 +1969,7 @@ pub fn update_entity_from_annotation_style(
                 .style_handle
                 .and_then(|style_handle| match doc.objects.get(&style_handle) {
                     Some(ObjectType::MultiLeaderStyle(style)) => {
-                        Some(StyleUpdate::MultiLeader(*(style.clone())))
+                        Some(StyleUpdate::MultiLeader(style.clone()))
                     }
                     _ => None,
                 })

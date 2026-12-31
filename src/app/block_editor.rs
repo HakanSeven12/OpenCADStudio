@@ -88,6 +88,47 @@ pub(super) fn normalize_allocation(document: &mut Document, next: u64) {
     document.header.handle_seed = next;
 }
 
+/// Point the constraints of a definition at the entities of its copy.
+fn remap_copied_constraints(
+    set: &mut crate::scene::parametric_constraints::ParametricConstraintSet,
+    handles: &rustc_hash::FxHashMap<document::Handle, document::Handle>,
+) -> Result<(), &'static str> {
+    for group in &mut set.retained_standard_groups {
+        let Some(new) = handles.get(group) else {
+            return Err("A retained block constraint group is missing.");
+        };
+        *group = *new;
+    }
+    if let crate::scene::parametric_constraints::ParametricScope::Block(old) = &mut set.scope {
+        if let Some(new) = handles.get(old) {
+            *old = *new;
+        }
+    }
+    for constraint in &mut set.constraints {
+        if let Some(origin) = &mut constraint.native_origin {
+            let Some(new) = handles.get(&origin.group) else {
+                return Err("A retained block constraint group is missing.");
+            };
+            origin.group = *new;
+        }
+        for reference in constraint.refs.iter_mut().chain(constraint.rigid_points.iter_mut().map(|(r, _)| r)) {
+            let Some(new) = handles.get(&reference.entity) else {
+                return Err("A block constraint refers to geometry outside the definition.");
+            };
+            reference.entity = *new;
+        }
+    }
+    for handle in set.dimensions.values_mut() {
+        let Some(new) = handles.get(handle) else {
+            return Err("A block constraint dimension is missing.");
+        };
+        *handle = *new;
+    }
+    set.dof = None;
+    set.conflicts.clear();
+    Ok(())
+}
+
 impl OpenCADStudio {
     pub(super) fn reconcile_block_edit_membership(&mut self, i: usize) {
         let Some(session) = self.tabs[i].active_block_edit_session() else {
@@ -105,11 +146,9 @@ impl OpenCADStudio {
             .filter(|handle| document.get_entity(*handle).is_some())
             .collect();
         if members != record.entity_handles {
-            document
-                .block_records
-                .get_mut(&name)
-                .unwrap()
-                .entity_handles = members;
+            if let Some(record) = document.block_records.get_mut(&name) {
+                record.entity_handles = members;
+            }
         }
     }
 
@@ -167,74 +206,8 @@ impl OpenCADStudio {
         } else {
             (&checkpoint.document, checkpoint.structure.clone())
         };
-        let mut candidate_handles: FxHashSet<document::Handle> = FxHashSet::default();
-        if let Some(record) = before_doc.block_records.get(&session.block_name) {
-            candidate_handles.extend(record.entity_handles.iter().copied());
-            if !record.block_entity_handle.is_null() {
-                candidate_handles.insert(record.block_entity_handle);
-            }
-            if !record.block_end_handle.is_null() {
-                candidate_handles.insert(record.block_end_handle);
-            }
-        }
-        if let Some(record) = tab.scene.session.document.block_records.get(&session.block_name) {
-            candidate_handles.extend(record.entity_handles.iter().copied());
-            if !record.block_entity_handle.is_null() {
-                candidate_handles.insert(record.block_entity_handle);
-            }
-            if !record.block_end_handle.is_null() {
-                candidate_handles.insert(record.block_end_handle);
-            }
-        }
-        if for_save {
-            // Save As can add both a definition and previously unsaved nested
-            // representations. The structure snapshot carries their records;
-            // the entity delta must carry their bodies and markers.
-            let prior: FxHashSet<_> = before_doc.block_records.iter().map(|b| b.handle).collect();
-            for record in tab
-                .scene
-                .session.document
-                .block_records
-                .iter()
-                .filter(|b| !prior.contains(&b.handle))
-            {
-                candidate_handles.extend(record.entity_handles.iter().copied());
-                candidate_handles.insert(record.block_entity_handle);
-                candidate_handles.insert(record.block_end_handle);
-            }
-        }
-        // Action-set edits can rebuild external references to this definition,
-        // and nested property edits can rebuild a child representation.
-        for document in [before_doc, &tab.scene.session.document] {
-            for entity in document.entities() {
-                if let EntityType::Insert(insert) = entity {
-                    let definition = document.dynamic_definition_for_insert(insert.common.handle);
-                    let record = document.block_records.get(&insert.block_name);
-                    let nested_representation = insert.common.owner_handle == session.br_handle
-                        && record.is_some_and(|record| {
-                            definition.is_some_and(|def| def != record.handle)
-                        });
-                    if definition == Some(session.br_handle) || nested_representation {
-                        candidate_handles.insert(insert.common.handle);
-                        if let Some(record) = record {
-                            candidate_handles.extend(record.entity_handles.iter().copied());
-                            candidate_handles.insert(record.block_entity_handle);
-                            candidate_handles.insert(record.block_end_handle);
-                        }
-                    }
-                }
-            }
-        }
-        let mut sub_handles = Vec::new();
-        for &h in &candidate_handles {
-            for document in [before_doc, &tab.scene.session.document] {
-                if let Some(EntityType::Insert(insert)) = document.get_entity(h) {
-                    sub_handles.extend(insert.attributes.iter().map(|a| a.common.handle));
-                    sub_handles.extend(insert.seqend_handle);
-                }
-            }
-        }
-        candidate_handles.extend(sub_handles);
+        let candidate_handles =
+            edited_handles(before_doc, &tab.scene.session.document, session, for_save);
 
         let mut entities: Vec<_> = candidate_handles
             .into_iter()
@@ -450,7 +423,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn apply_bedit_dialog(&mut self) -> Task<Message> {
-        let Some(state) = self.block_dialogs.block_edit_picker.as_ref() else {
+        let Some(state) = self.block_dialogs.block_edit_picker.as_mut() else {
             return Task::none();
         };
         let id = state.document_id;
@@ -460,7 +433,6 @@ impl OpenCADStudio {
             if name.is_empty() {
                 // `OK` is reachable with an empty field, and silence is not an
                 // answer: say what the field is short of.
-                let state = self.block_dialogs.block_edit_picker.as_mut().unwrap();
                 state.error =
                     Some(crate::t!("The name must be at least one character long.").into_owned());
             }
@@ -573,40 +545,10 @@ impl OpenCADStudio {
         for mut set in self.tabs[i].scene.session.parametric_constraints.iter().filter(|set| {
             matches!(set.scope, crate::scene::parametric_constraints::ParametricScope::Block(handle) if copied.handles.contains_key(&handle))
         }).cloned() {
-            for group in &mut set.retained_standard_groups {
-                let Some(new) = copied.handles.get(group) else {
-                    self.command_line.push_error(crate::t!("A retained block constraint group is missing.").as_ref());
-                    return false;
-                };
-                *group = *new;
+            if let Err(error) = remap_copied_constraints(&mut set, &copied.handles) {
+                self.command_line.push_error(crate::t!(error).as_ref());
+                return false;
             }
-            let crate::scene::parametric_constraints::ParametricScope::Block(old) = set.scope else { unreachable!() };
-            set.scope = crate::scene::parametric_constraints::ParametricScope::Block(copied.handles[&old]);
-            for constraint in &mut set.constraints {
-                if let Some(origin) = &mut constraint.native_origin {
-                    let Some(new) = copied.handles.get(&origin.group) else {
-                        self.command_line.push_error(crate::t!("A retained block constraint group is missing.").as_ref());
-                        return false;
-                    };
-                    origin.group = *new;
-                }
-                for reference in constraint.refs.iter_mut().chain(constraint.rigid_points.iter_mut().map(|(r, _)| r)) {
-                    let Some(new) = copied.handles.get(&reference.entity) else {
-                        self.command_line.push_error(crate::t!("A block constraint refers to geometry outside the definition.").as_ref());
-                        return false;
-                    };
-                    reference.entity = *new;
-                }
-            }
-            for handle in set.dimensions.values_mut() {
-                let Some(new) = copied.handles.get(handle) else {
-                    self.command_line.push_error(crate::t!("A block constraint dimension is missing.").as_ref());
-                    return false;
-                };
-                *handle = *new;
-            }
-            set.dof = None;
-            set.conflicts.clear();
             constraints.push(set);
         }
         for entity in copied.document.entities_in_block(&name) {
@@ -637,9 +579,10 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.parametric_constraints = constraints;
         self.tabs[i].scene.session.named_parameters = parameters;
         self.tabs[i].active_layer = active_layer;
-        let mut delta = self
-            .block_edit_delta(i, true)
-            .expect("a new definition changes the document");
+        // A new definition always changes the document.
+        let Some(mut delta) = self.block_edit_delta(i, true) else {
+            return false;
+        };
         delta.label = super::tab_document::HistoryLabel::formatted(
             format!("Save block as {name}"),
             "save-block",
@@ -657,17 +600,20 @@ impl OpenCADStudio {
                 (*handle, kind)
             })
             .collect();
-        let mut history = self.tabs[i].block_edit_history.take().unwrap();
+        let Some(mut history) = self.tabs[i].block_edit_history.take() else {
+            return false;
+        };
         std::mem::swap(&mut self.tabs[i].history, &mut history.main);
         self.push_undo_entry(i, HistorySnapshot::Delta(Box::new(delta)));
         std::mem::swap(&mut self.tabs[i].history, &mut history.main);
         self.tabs[i].history = HistoryState::default();
         self.tabs[i].dirty = true;
-        let session = self.tabs[i].active_block_edit_session_mut().unwrap();
-        debug_assert_eq!(session.br_handle, source_handle);
-        session.br_handle = copied.record;
-        session.block_name = name.clone();
-        session.unpersisted_pre_document = None;
+        if let Some(session) = self.tabs[i].active_block_edit_session_mut() {
+            debug_assert_eq!(session.br_handle, source_handle);
+            session.br_handle = copied.record;
+            session.block_name = name.clone();
+            session.unpersisted_pre_document = None;
+        }
         self.tabs[i].scene.block_edit.block_edit_block = Some(copied.record);
         self.reset_block_constraint_display(i);
         self.tabs[i].scene.session.deselect_all();
@@ -810,14 +756,13 @@ impl OpenCADStudio {
             let mut staged = before_sync.clone();
             crate::scene::block_visibility::finish_editing(&mut staged, definition);
             crate::scene::block_actions::prune_erased_targets(&mut staged, definition);
-            let before = &self.tabs[i]
-                .block_edit_history
-                .as_ref()
-                .unwrap()
-                .checkpoint
-                .document;
+            let Some(history) = self.tabs[i].block_edit_history.as_ref() else {
+                return false;
+            };
             match crate::scene::block_actions::instance::refresh_after_edit(
-                &staged, before, definition,
+                &staged,
+                &history.checkpoint.document,
+                definition,
             ) {
                 Ok(document) => {
                     let (action_changes, action_blocks) =
@@ -845,7 +790,9 @@ impl OpenCADStudio {
             return false;
         }
         if let Some(delta) = self.block_edit_delta(i, true) {
-            let mut history = self.tabs[i].block_edit_history.take().unwrap();
+            let Some(mut history) = self.tabs[i].block_edit_history.take() else {
+                return false;
+            };
             std::mem::swap(&mut self.tabs[i].history, &mut history.main);
             self.push_undo_entry(i, HistorySnapshot::Delta(Box::new(delta)));
             std::mem::swap(&mut self.tabs[i].history, &mut history.main);
@@ -932,7 +879,9 @@ impl OpenCADStudio {
             }
             self.close_block_edit(i, true);
         }
-        let i = self.tabs.iter().position(|tab| tab.id == id).unwrap();
+        let Some(i) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return Task::none();
+        };
         self.continue_after_block_edit(continuation, i)
     }
 
@@ -986,7 +935,9 @@ impl OpenCADStudio {
         self.pending.pending_block_close = None;
         self.active_modal = None;
         self.close_block_edit(i, !save);
-        let i = self.tabs.iter().position(|tab| tab.id == id).unwrap();
+        let Some(i) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return Task::none();
+        };
         self.continue_after_block_edit(continuation, i)
     }
 
@@ -1034,4 +985,81 @@ impl OpenCADStudio {
             self.exit_app()
         }
     }
+}
+
+/// The entities an edit of the block of `session` can have changed between
+/// `before_doc` and `document`.
+fn edited_handles(
+    before_doc: &Document,
+    document: &Document,
+    session: &crate::modules::draw::modify::block_edit::BlockEditSession,
+    for_save: bool,
+) -> FxHashSet<document::Handle> {
+    let mut candidate_handles: FxHashSet<document::Handle> = FxHashSet::default();
+    if let Some(record) = before_doc.block_records.get(&session.block_name) {
+        candidate_handles.extend(record.entity_handles.iter().copied());
+        if !record.block_entity_handle.is_null() {
+            candidate_handles.insert(record.block_entity_handle);
+        }
+        if !record.block_end_handle.is_null() {
+            candidate_handles.insert(record.block_end_handle);
+        }
+    }
+    if let Some(record) = document.block_records.get(&session.block_name) {
+        candidate_handles.extend(record.entity_handles.iter().copied());
+        if !record.block_entity_handle.is_null() {
+            candidate_handles.insert(record.block_entity_handle);
+        }
+        if !record.block_end_handle.is_null() {
+            candidate_handles.insert(record.block_end_handle);
+        }
+    }
+    if for_save {
+        // Save As can add both a definition and previously unsaved nested
+        // representations. The structure snapshot carries their records;
+        // the entity delta must carry their bodies and markers.
+        let prior: FxHashSet<_> = before_doc.block_records.iter().map(|b| b.handle).collect();
+        for record in document
+            .block_records
+            .iter()
+            .filter(|b| !prior.contains(&b.handle))
+        {
+            candidate_handles.extend(record.entity_handles.iter().copied());
+            candidate_handles.insert(record.block_entity_handle);
+            candidate_handles.insert(record.block_end_handle);
+        }
+    }
+    // Action-set edits can rebuild external references to this definition,
+    // and nested property edits can rebuild a child representation.
+    for document in [before_doc, document] {
+        for entity in document.entities() {
+            if let EntityType::Insert(insert) = entity {
+                let definition = document.dynamic_definition_for_insert(insert.common.handle);
+                let record = document.block_records.get(&insert.block_name);
+                let nested_representation = insert.common.owner_handle == session.br_handle
+                    && record.is_some_and(|record| {
+                        definition.is_some_and(|def| def != record.handle)
+                    });
+                if definition == Some(session.br_handle) || nested_representation {
+                    candidate_handles.insert(insert.common.handle);
+                    if let Some(record) = record {
+                        candidate_handles.extend(record.entity_handles.iter().copied());
+                        candidate_handles.insert(record.block_entity_handle);
+                        candidate_handles.insert(record.block_end_handle);
+                    }
+                }
+            }
+        }
+    }
+    let mut sub_handles = Vec::new();
+    for &h in &candidate_handles {
+        for document in [before_doc, document] {
+            if let Some(EntityType::Insert(insert)) = document.get_entity(h) {
+                sub_handles.extend(insert.attributes.iter().map(|a| a.common.handle));
+                sub_handles.extend(insert.seqend_handle);
+            }
+        }
+    }
+    candidate_handles.extend(sub_handles);
+    candidate_handles
 }

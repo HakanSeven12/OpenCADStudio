@@ -178,7 +178,7 @@ fn the_users_title_block_gets_its_attributes_by_tag() {
         assert!(!texts_on(&app, name).iter().any(|t| t.starts_with("SHEET ")));
     }
     assert!(app.section_sheets_start(i, &match parse(&format!("{LINE} BLOCK \"Missing\"")).unwrap() {
-        Command::Make(r) => r,
+        Command::Make(r) => *r,
         _ => unreachable!(),
     })
     .err()
@@ -558,7 +558,7 @@ fn with_bodies() -> (OpenCADStudio, tempfile::TempDir) {
 fn bodies_request() -> Request {
     let line = LINE.replace("INTERVAL 20", "INTERVAL 20 EXTRA 5,12.5").replace("SURFACE \"Design\" COLOUR 1", "SURFACE \"Design\" COLOUR 1 PIPES NO BODIES YES");
     match parse(&line).unwrap() {
-        Command::Make(r) => r,
+        Command::Make(r) => *r,
         _ => unreachable!(),
     }
 }

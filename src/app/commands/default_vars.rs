@@ -7,108 +7,171 @@ use crate::entities::prompt_values::{decimal, length};
 use crate::modules::draw::defaults;
 use crate::modules::draw::modify::offset;
 
-pub(crate) const NAMES: [&str; 10] = [
-    "FILLETRAD",
-    "CHAMFERA",
-    "CHAMFERB",
-    "CHAMFERC",
-    "CHAMFERD",
-    "CHAMMODE",
-    "TRIMMODE",
-    "OFFSETDIST",
-    "POLYSIDES",
-    "CIRCLERAD",
-];
-
-/// The value of `name` as `getvar` reads it: CHAMFERD is in radians, a
-/// negative OFFSETDIST means Through.
-pub(crate) fn read(name: &str) -> Option<f64> {
-    Some(match name {
-        "FILLETRAD" => defaults::get_fillet_radius(),
-        "CHAMFERA" => defaults::get_chamfer_dist1(),
-        "CHAMFERB" => defaults::get_chamfer_dist2(),
-        "CHAMFERC" => defaults::get_chamfer_length(),
-        "CHAMFERD" => defaults::get_chamfer_angle(),
-        "CHAMMODE" => f64::from(u8::from(defaults::get_chamfer_by_angle())),
-        "TRIMMODE" => f64::from(u8::from(defaults::get_fillet_trim())),
-        "OFFSETDIST" if offset::through_mode() => -1.0,
-        "OFFSETDIST" => defaults::get_offset_dist(),
-        "POLYSIDES" => defaults::get_polygon_sides(),
-        "CIRCLERAD" => defaults::get_circle_radius(),
-        _ => return None,
-    })
+/// One of these variables: how `getvar` reads it, how a typed number sets it
+/// (or what it takes instead), and how SETVAR shows the value read.
+struct DefaultVar {
+    name: &'static str,
+    read: fn() -> f64,
+    write: fn(f64) -> Result<(), &'static str>,
+    show: fn(f64) -> String,
 }
 
-/// Sets `name` from a typed number (CHAMFERD in degrees), or says what it
-/// takes.
-fn write(name: &str, value: f64) -> Result<(), &'static str> {
-    let not_negative = |set: fn(f64)| {
-        if value >= 0.0 {
-            set(value);
-            Ok(())
-        } else {
-            Err("a number that is zero or larger")
-        }
-    };
-    let on_off = |set: fn(bool)| {
-        if value == 0.0 || value == 1.0 {
-            set(value == 1.0);
-            Ok(())
-        } else {
-            Err("0 or 1")
-        }
-    };
-    match name {
-        "FILLETRAD" => not_negative(defaults::set_fillet_radius),
-        "CHAMFERA" => not_negative(defaults::set_chamfer_dist1),
-        "CHAMFERB" => not_negative(defaults::set_chamfer_dist2),
-        "CHAMFERC" => not_negative(defaults::set_chamfer_length),
-        "CHAMFERD" if (0.0..180.0).contains(&value) => {
+const VARS: [DefaultVar; 10] = [
+    DefaultVar {
+        name: "FILLETRAD",
+        read: defaults::get_fillet_radius,
+        write: |value| not_negative(value, defaults::set_fillet_radius),
+        show: length,
+    },
+    DefaultVar {
+        name: "CHAMFERA",
+        read: defaults::get_chamfer_dist1,
+        write: |value| not_negative(value, defaults::set_chamfer_dist1),
+        show: length,
+    },
+    DefaultVar {
+        name: "CHAMFERB",
+        read: defaults::get_chamfer_dist2,
+        write: |value| not_negative(value, defaults::set_chamfer_dist2),
+        show: length,
+    },
+    DefaultVar {
+        name: "CHAMFERC",
+        read: defaults::get_chamfer_length,
+        write: |value| not_negative(value, defaults::set_chamfer_length),
+        show: length,
+    },
+    // Read in radians, typed and shown in degrees.
+    DefaultVar {
+        name: "CHAMFERD",
+        read: defaults::get_chamfer_angle,
+        write: |value| {
+            if !(0.0..180.0).contains(&value) {
+                return Err("an angle from 0 up to 180 degrees");
+            }
             defaults::set_chamfer_angle(value.to_radians());
             Ok(())
-        }
-        "CHAMFERD" => Err("an angle from 0 up to 180 degrees"),
-        "CHAMMODE" => on_off(defaults::set_chamfer_by_angle),
-        "TRIMMODE" => on_off(defaults::set_fillet_trim),
-        "OFFSETDIST" if value == 0.0 => {
-            Err("a distance larger than zero, or a negative number for Through")
-        }
-        "OFFSETDIST" => {
+        },
+        show: |value| decimal(value.to_degrees()),
+    },
+    DefaultVar {
+        name: "CHAMMODE",
+        read: || f64::from(u8::from(defaults::get_chamfer_by_angle())),
+        write: |value| on_off(value, defaults::set_chamfer_by_angle),
+        show: whole,
+    },
+    DefaultVar {
+        name: "TRIMMODE",
+        read: || f64::from(u8::from(defaults::get_fillet_trim())),
+        write: |value| on_off(value, defaults::set_fillet_trim),
+        show: whole,
+    },
+    // A negative value means Through.
+    DefaultVar {
+        name: "OFFSETDIST",
+        read: || {
+            if offset::through_mode() {
+                -1.0
+            } else {
+                defaults::get_offset_dist()
+            }
+        },
+        write: |value| {
+            if value == 0.0 {
+                return Err("a distance larger than zero, or a negative number for Through");
+            }
             offset::set_through_mode(value < 0.0);
             if value > 0.0 {
                 defaults::set_offset_dist(value);
             }
             Ok(())
-        }
-        "POLYSIDES" if (3.0..=1024.0).contains(&value) && value.fract() == 0.0 => {
+        },
+        show: |value| {
+            if value < 0.0 {
+                "-1".to_string()
+            } else {
+                length(value)
+            }
+        },
+    },
+    DefaultVar {
+        name: "POLYSIDES",
+        read: defaults::get_polygon_sides,
+        write: |value| {
+            if !(3.0..=1024.0).contains(&value) || value.fract() != 0.0 {
+                return Err("a whole number from 3 to 1024");
+            }
             defaults::set_polygon_sides(value);
             Ok(())
-        }
-        "POLYSIDES" => Err("a whole number from 3 to 1024"),
-        "CIRCLERAD" if value > 0.0 => {
-            defaults::set_circle_radius(value);
-            Ok(())
-        }
-        _ => Err("a number larger than zero"),
+        },
+        show: whole,
+    },
+    DefaultVar {
+        name: "CIRCLERAD",
+        read: defaults::get_circle_radius,
+        write: |value| {
+            if value > 0.0 {
+                defaults::set_circle_radius(value);
+                Ok(())
+            } else {
+                Err("a number larger than zero")
+            }
+        },
+        show: length,
+    },
+];
+
+pub(crate) const NAMES: [&str; VARS.len()] = {
+    let mut names = [""; VARS.len()];
+    let mut k = 0;
+    while k < names.len() {
+        names[k] = VARS[k].name;
+        k += 1;
+    }
+    names
+};
+
+fn not_negative(value: f64, set: fn(f64)) -> Result<(), &'static str> {
+    if value >= 0.0 {
+        set(value);
+        Ok(())
+    } else {
+        Err("a number that is zero or larger")
     }
 }
 
-/// The value of `name` as SETVAR shows it.
-fn shown(name: &str) -> String {
-    let value = read(name).unwrap_or_default();
-    match name {
-        "CHAMFERD" => decimal(value.to_degrees()),
-        "CHAMMODE" | "TRIMMODE" | "POLYSIDES" => format!("{value:.0}"),
-        "OFFSETDIST" if value < 0.0 => "-1".to_string(),
-        _ => length(value),
+fn on_off(value: f64, set: fn(bool)) -> Result<(), &'static str> {
+    if value == 0.0 || value == 1.0 {
+        set(value == 1.0);
+        Ok(())
+    } else {
+        Err("0 or 1")
     }
+}
+
+fn whole(value: f64) -> String {
+    format!("{value:.0}")
+}
+
+fn variable(name: &str) -> Option<DefaultVar> {
+    VARS.into_iter().find(|variable| variable.name == name)
+}
+
+/// The value of `name` as `getvar` reads it: CHAMFERD is in radians, a
+/// negative OFFSETDIST means Through.
+pub(crate) fn read(name: &str) -> Option<f64> {
+    variable(name).map(|variable| (variable.read)())
 }
 
 impl OpenCADStudio {
     /// SETVAR of one of [`NAMES`].
     pub(crate) fn command_default_setvar(&mut self, name: &str, value: Option<&str>) {
+        let Some(variable) = variable(name) else {
+            return;
+        };
+        let shown = || (variable.show)((variable.read)());
         let Some(value) = value else {
-            let current = shown(name);
+            let current = shown();
             self.command_line
                 .push_output(crate::tf!("Enter new value for {name} <{current}>:").as_ref());
             self.pending.pending_setvar = Some(name.to_string());
@@ -121,13 +184,13 @@ impl OpenCADStudio {
             .ok()
             .filter(|number| number.is_finite());
         let result = match number {
-            Some(number) => write(name, number),
+            Some(number) => (variable.write)(number),
             None => Err("a number"),
         };
         match result {
             Ok(()) => self
                 .command_line
-                .push_output(&format!("{name} = {}", shown(name))),
+                .push_output(&format!("{name} = {}", shown())),
             Err(needs) => self
                 .command_line
                 .push_rejection(&format!("SETVAR: {name} needs {needs}.")),

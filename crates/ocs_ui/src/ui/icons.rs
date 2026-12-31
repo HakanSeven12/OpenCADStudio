@@ -129,9 +129,12 @@ static RENAMED: &[(&str, &str)] = &[
     ("ui/move", "ui/drag_move"),
 ];
 
+/// Draws an icon and gives its bytes.
+type DrawnIcon = fn() -> &'static [u8];
+
 /// The icons drawn in code rather than kept as files, by the name a
 /// customization file gives them.
-const IN_CODE: [(&str, fn() -> &'static [u8]); 1] = [("osnap_from", crate::icon_assets::from_icon)];
+const IN_CODE: [(&str, DrawnIcon); 1] = [("osnap_from", crate::icon_assets::from_icon)];
 
 /// The value for `key` in a table sorted by key.
 fn lookup<T: Copy>(table: &[(&str, T)], key: &str) -> Option<T> {
@@ -449,11 +452,10 @@ pub fn themed_handle(bytes: &'static [u8]) -> svg::Handle {
                 return Some(handle.clone());
             }
         }
-        if let Some((k, _)) = c.mru[1] {
-            if k == key {
-                c.mru.swap(0, 1);
-                return Some(c.mru[0].as_ref().unwrap().1.clone());
-            }
+        if let Some(second) = c.mru[1].take_if(|(k, _)| *k == key) {
+            let handle = second.1.clone();
+            c.mru[1] = c.mru[0].replace(second);
+            return Some(handle);
         }
         if let Some(handle) = c.map.get(&key) {
             let handle = handle.clone();
@@ -610,7 +612,7 @@ impl<M> Widget<M, Theme, Renderer> for SemanticIcon<'_> {
 fn logo_letters() -> &'static [u8] {
     static LETTERS: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     LETTERS.get_or_init(|| {
-        let source = std::str::from_utf8(LOGO).expect("logo.svg is UTF-8");
+        let source = String::from_utf8_lossy(LOGO);
         let paths: String = source
             .split("<path")
             .skip(1)

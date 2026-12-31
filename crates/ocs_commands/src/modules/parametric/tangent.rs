@@ -216,18 +216,18 @@ mod tests {
         let first = Handle::new(11);
         let second = Handle::new(13);
         let mut command = TangentConstraintCommand::new();
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(4.0, 0.0, 0.0),
-        ))));
+        ))); }
         assert!(matches!(
             command.on_entity_pick(first, DVec3::ZERO),
             CmdResult::NeedPoint
         ));
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Circle(Circle::from_center_radius(
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(EntityType::Circle(Circle::from_center_radius(
             Vector3::new(2.0, 3.0, 0.0),
             1.0,
-        ))));
+        ))); }
         let CmdResult::Edit(DocumentEdit::AddTangentConstraint {
             first: first_ref,
             second: second_ref,

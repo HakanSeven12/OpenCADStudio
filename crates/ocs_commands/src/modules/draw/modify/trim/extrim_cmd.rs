@@ -13,7 +13,6 @@ use crate::command::result::DocumentEdit;
 
 /// Extend `Geo::Line` boundary edges so a line boundary cuts across the whole
 /// drawing (EXTRIM treats a line boundary as infinite).
-
 pub fn extend_line_geos(geos: &mut [Geo]) {
     for g in geos.iter_mut() {
         if let Geo::Line { handle, p1, p2 } = g {
@@ -251,7 +250,6 @@ fn lwpoly_spans_kept(
 ///
 /// Unbounded curves come back empty — a ray has no finite point list, and
 /// how far to run it is the caller's decision. [`fence_sample_xy`] makes it.
-
 pub fn sample_entity_xy(e: &EntityType) -> Vec<[f64; 2]> {
     // A polyline is sampled through its exploded segments so that a caller
     // walking the result sees the same seams the rest of TRIM does.
@@ -294,7 +292,6 @@ pub fn sample_entity_xy(e: &EntityType) -> Vec<[f64; 2]> {
 
 /// Dense XY sampling of any entity for the removal preview (lines are
 /// subdivided and circles closed so the preview cut follows the boundary).
-
 pub fn preview_sample_xy(e: &EntityType) -> Vec<[f64; 2]> {
     match e {
         EntityType::Line(l) => {
@@ -352,7 +349,6 @@ pub fn preview_sample_xy(e: &EntityType) -> Vec<[f64; 2]> {
 /// Project a planar polyline into the XY working plane and sample its curve.
 /// This covers imported OCS polylines whose extrusion normal prevents the
 /// older entity-explosion path from producing world-XY line/arc pieces.
-
 pub fn projected_polyline_points_xy(e: &EntityType) -> Vec<[f64; 2]> {
     entity_curve_xy(e)
         .filter(|curve| curve.extent() == KernelExtent::Bounded)
@@ -362,7 +358,6 @@ pub fn projected_polyline_points_xy(e: &EntityType) -> Vec<[f64; 2]> {
 
 /// Append the sub-runs of `pts` for which `take` holds to `out` as one wire's
 /// point list, separated from earlier content by a NaN pen-up.
-
 pub fn collect_runs(
     pts: &[[f64; 2]],
     take: &dyn Fn([f64; 2]) -> bool,
@@ -389,7 +384,6 @@ pub fn collect_runs(
 }
 
 /// Build a preview wire from a NaN-break point list.
-
 pub fn preview_wire(points: Vec<[f32; 3]>, color: [f32; 4], name: &str) -> WireModel {
     WireModel {
         bg_adapt: None,
@@ -424,7 +418,6 @@ pub fn preview_wire(points: Vec<[f32; 3]>, color: [f32; 4], name: &str) -> WireM
 /// polyline samples only its vertices, so without this a straight segment
 /// crossing the boundary was cut at the wrong place — or not at all when
 /// both endpoints were on the kept side (#340).
-
 pub fn insert_boundary_crossings(pts: &[[f64; 2]], geos: &[Geo]) -> Vec<[f64; 2]> {
     let Some(last) = pts.last() else {
         return Vec::new();
@@ -449,7 +442,6 @@ pub fn insert_boundary_crossings(pts: &[[f64; 2]], geos: &[Geo]) -> Vec<[f64; 2]
 /// LwPolylines with the properties of the original.
 /// Classification is per SEGMENT midpoint (samples + exact crossings), so a
 /// vertex sitting exactly on the boundary can't flip the parity test.
-
 pub fn extrim_sampled(
     e: &EntityType,
     geos: &[Geo],

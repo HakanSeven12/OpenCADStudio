@@ -1510,7 +1510,8 @@ mod tests {
             let v = |x: f64, y: f64, z: f64| Vector3::new(ox + x, oy + y, z);
             let support = vec![v(-200.0, -100.0, 0.0), v(200.0, -100.0, 0.0), v(200.0, 100.0, 2.0), v(-200.0, 100.0, 2.0)];
             // (lines, stations kept, stations dropped)
-            let cases: [(Vec<Vec<Vector3>>, Vec<(f64, f64)>, Vec<(f64, f64)>); 3] = [
+            type Stations = Vec<(f64, f64)>;
+            let cases: [(Vec<Vec<Vector3>>, Stations, Stations); 3] = [
                 (vec![vec![v(-150.0, -50.0, 0.0), v(0.0, 0.0, 1.0), v(6e-5, 0.0, 1.0), v(1.2e-4, 0.0, 1.0), v(150.0, 50.0, 0.0)]], vec![(0.0, 0.0), (1.2e-4, 0.0)], vec![(6e-5, 0.0)]),
                 (vec![vec![v(-150.0, -50.0, 0.0), v(0.0, 0.0, 1.0), v(1.05e-4, 0.0, 1.0), v(150.0, 50.0, 0.0)]], vec![(0.0, 0.0), (1.05e-4, 0.0)], vec![]),
                 (vec![vec![v(-150.0, -60.0, 0.0), v(0.0, 10.0, 1.0), v(150.0, -60.0, 0.0)], vec![v(-150.0, 80.0, 0.0), v(5e-5, 10.0, 1.0), v(150.0, 80.0, 0.0)]], vec![(0.0, 10.0)], vec![(5e-5, 10.0)]),
@@ -1672,7 +1673,7 @@ mod tests {
                 let area = orient(a, b, c);
                 let (wa, wb) = (orient(b, c, q) / area, orient(c, a, q) / area);
                 let wc = 1.0 - wa - wb;
-                (wa >= -1e-12 && wb >= -1e-12 && wc >= -1e-12).then(|| wa * a.z + wb * b.z + wc * c.z)
+                (wa >= -1e-12 && wb >= -1e-12 && wc >= -1e-12).then_some(wa * a.z + wb * b.z + wc * c.z)
             }).unwrap()
         };
         let cases = [
@@ -1714,7 +1715,7 @@ mod tests {
                 let area = orient(a, b, c);
                 let (wa, wb) = (orient(b, c, q) / area, orient(c, a, q) / area);
                 let wc = 1.0 - wa - wb;
-                (wa >= -1e-12 && wb >= -1e-12 && wc >= -1e-12).then(|| wa * a.z + wb * b.z + wc * c.z)
+                (wa >= -1e-12 && wb >= -1e-12 && wc >= -1e-12).then_some(wa * a.z + wb * b.z + wc * c.z)
             }).unwrap()
         };
         assert!(z_at(0.0, 0.0).abs() < 1e-9, "{}", z_at(0.0, 0.0));

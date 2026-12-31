@@ -16,10 +16,10 @@ use ocs_session::view_templates as templates;
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::layout::plan_sheets::{
-    layout_name, Drawing, Margins, Paper, PlanSheetsCommand, Request, Settings, TitleBlock,
+    layout_name, Drawing, Grid, Margins, Paper, PlanSheetsCommand, Request, Settings, TitleBlock,
     ViewTemplate, LABEL_HEIGHT, NAME,
 };
-use crate::scene::plan_sheets::{SheetMatchLine, SheetView};
+use crate::scene::plan_sheets::{KeyPlan, SheetMatchLine, SheetView};
 use crate::scene::Scene;
 
 /// The XDATA application that marks the viewports of a set, and the match
@@ -242,6 +242,119 @@ fn sheets_of(doc: &Document, set: &str) -> BTreeMap<usize, (Handle, Handle)> {
     found
 }
 
+/// Every sheet's layout: the one it has, or the name of a new one.
+fn sheet_names(
+    set: &str,
+    last: usize,
+    before: &BTreeMap<usize, (Handle, Handle)>,
+    present: &BTreeMap<Handle, String>,
+) -> Result<Vec<String>, String> {
+    let mut names = Vec::with_capacity(last);
+    for number in 1..=last {
+        if let Some(name) = before
+            .get(&number)
+            .and_then(|(_, block)| present.get(block))
+        {
+            names.push(name.clone());
+            continue;
+        }
+        let name = layout_name(set, number, last);
+        if present
+            .values()
+            .any(|there| there.eq_ignore_ascii_case(&name))
+        {
+            return Err(crate::tf!(
+                "PLANSHEETS: layout \"{}\" is in the drawing already. Rename it, or use another name for the set.",
+                name
+            )
+            .into_owned());
+        }
+        names.push(name);
+    }
+    Ok(names)
+}
+
+/// The sheets the set no longer takes: a layout with nothing else on it
+/// goes, one with objects of the user's stays without our viewport. Returns
+/// the names of those that stay.
+fn drop_sheets(
+    scene: &mut Scene,
+    gone: &BTreeMap<usize, (Handle, Handle)>,
+    present: &BTreeMap<Handle, String>,
+) -> Vec<String> {
+    let ours: Vec<Handle> = gone.values().map(|(viewport, _)| *viewport).collect();
+    scene.erase_entities(&ours);
+    let filled: HashSet<String> = scene.layouts_with_content();
+    let mut kept = Vec::new();
+    for (_, block) in gone.values() {
+        let Some(name) = present.get(block) else {
+            continue;
+        };
+        if filled.contains(name) {
+            kept.push(name.clone());
+        } else {
+            scene.delete_layout(name);
+        }
+    }
+    kept
+}
+
+/// Draws the match lines of every sheet, each with the sheet beyond it.
+fn draw_match_lines(scene: &mut Scene, request: &Request, grid: &Grid, names: &[String]) {
+    let label = crate::tf!("Continued on {}", r"%<\_FldIdx 0>%");
+    for (index, name) in names.iter().enumerate() {
+        for line in request.settings.match_lines(grid, index) {
+            let other = &names[line.other];
+            let line = SheetMatchLine {
+                ends: line.ends,
+                label: line.label,
+                label_height: LABEL_HEIGHT,
+                upright: line.upright,
+            };
+            for handle in scene.draw_match_line(name, &line, &label, other) {
+                crate::entities::dispatch::set_entity_xdata(
+                    &mut scene.session.document,
+                    handle,
+                    APP,
+                    Some(vec![XDataValue::String(request.set.clone())]),
+                );
+            }
+        }
+    }
+}
+
+/// Places the key plan of each sheet; `present` are the ones the sheets have,
+/// with whether the user moved them.
+fn place_key_plans(
+    scene: &mut Scene,
+    set: &str,
+    key: &KeyPlan,
+    names: &[String],
+    present: &[Option<(Handle, bool)>],
+) {
+    let blocks = scene.define_key_plan(key, names);
+    for ((name, block), present) in names.iter().zip(&blocks).zip(present) {
+        let Some((handle, placed)) = scene.place_key_plan(
+            name,
+            block,
+            key.corner,
+            present.map(|(handle, _)| handle),
+            present.is_some_and(|(_, moved)| moved),
+        ) else {
+            continue;
+        };
+        let document = &mut scene.session.document;
+        let Some(EntityType::Insert(insert)) = document.get_entity(handle) else {
+            continue;
+        };
+        // One the user moved keeps its mark, so it stays moved.
+        if placed {
+            let marks = key_marks(set, insert);
+            crate::entities::dispatch::set_entity_xdata(document, handle, APP, Some(marks));
+        }
+    }
+}
+
 impl OpenCADStudio {
     /// Makes the sheets of `request` in drawing `i`.
     pub(in crate::app) fn plan_sheets_make(&mut self, i: usize, request: &Request) {
@@ -326,29 +439,7 @@ impl OpenCADStudio {
         let blocks: HashSet<Handle> = before.values().map(|(_, block)| *block).collect();
         let mut old = drawn_for(doc, &request.set, &blocks);
         let gone = before.split_off(&(last + 1));
-        // Every sheet's layout: the one it has, or the name of a new one.
-        let mut names = Vec::with_capacity(last);
-        for number in 1..=last {
-            if let Some(name) = before
-                .get(&number)
-                .and_then(|(_, block)| present.get(block))
-            {
-                names.push(name.clone());
-                continue;
-            }
-            let name = layout_name(&request.set, number, last);
-            if present
-                .values()
-                .any(|there| there.eq_ignore_ascii_case(&name))
-            {
-                return Err(crate::tf!(
-                    "PLANSHEETS: layout \"{}\" is in the drawing already. Rename it, or use another name for the set.",
-                    name
-                )
-                .into_owned());
-            }
-            names.push(name);
-        }
+        let names = sheet_names(&request.set, last, &before, &present)?;
         let key = settings.key_plan(&grid, &names);
         // The key plan of each sheet by its block, with whether the user moved
         // it. The first one is ours: a copy on the same sheet goes.
@@ -434,69 +525,15 @@ impl OpenCADStudio {
         if last > 1 {
             scene.ensure_match_line_layers();
         }
-        let label = crate::tf!("Continued on {}", r"%<\_FldIdx 0>%");
-        for (index, name) in names.iter().enumerate() {
-            for line in settings.match_lines(&grid, index) {
-                let other = &names[line.other];
-                let line = SheetMatchLine {
-                    ends: line.ends,
-                    label: line.label,
-                    label_height: LABEL_HEIGHT,
-                    upright: line.upright,
-                };
-                for handle in scene.draw_match_line(name, &line, &label, other) {
-                    crate::entities::dispatch::set_entity_xdata(
-                        &mut scene.session.document,
-                        handle,
-                        APP,
-                        Some(vec![XDataValue::String(request.set.clone())]),
-                    );
-                }
-            }
-        }
+        draw_match_lines(scene, request, &grid, &names);
         if let Some(key) = &key {
-            let blocks = scene.define_key_plan(key, &names);
-            for (index, (name, block)) in names.iter().zip(&blocks).enumerate() {
-                let present = before
-                    .get(&(index + 1))
-                    .and_then(|(_, sheet)| keys.get(sheet));
-                let Some((handle, placed)) = scene.place_key_plan(
-                    name,
-                    block,
-                    key.corner,
-                    present.map(|(handle, _)| *handle),
-                    present.is_some_and(|(_, moved)| *moved),
-                ) else {
-                    continue;
-                };
-                let document = &mut scene.session.document;
-                let Some(EntityType::Insert(insert)) = document.get_entity(handle) else {
-                    continue;
-                };
-                // One the user moved keeps its mark, so it stays moved.
-                if placed {
-                    let marks = key_marks(&request.set, insert);
-                    crate::entities::dispatch::set_entity_xdata(document, handle, APP, Some(marks));
-                }
-            }
+            let present: Vec<Option<(Handle, bool)>> = (1..=last)
+                .map(|number| before.get(&number).and_then(|(_, sheet)| keys.get(sheet)).copied())
+                .collect();
+            place_key_plans(scene, &request.set, key, &names, &present);
         }
         scene.drop_key_plan_blocks(&old_blocks);
-        // The sheets it no longer takes: a layout with nothing else on it
-        // goes, one with objects of the user's stays without our viewport.
-        let ours: Vec<Handle> = gone.values().map(|(viewport, _)| *viewport).collect();
-        scene.erase_entities(&ours);
-        let filled: HashSet<String> = scene.layouts_with_content();
-        let mut kept = Vec::new();
-        for (_, block) in gone.values() {
-            let Some(name) = present.get(block) else {
-                continue;
-            };
-            if filled.contains(name) {
-                kept.push(name.clone());
-            } else {
-                scene.delete_layout(name);
-            }
-        }
+        let kept = drop_sheets(scene, &gone, &present);
         scene.epochs.camera_generation += 1;
         scene.bump_geometry();
         self.sync_layer_panel(i);

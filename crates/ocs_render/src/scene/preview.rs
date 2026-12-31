@@ -83,9 +83,7 @@ impl Scene {
         crate::scene::pick::hit_test::click_hit_hatch(
             cursor,
             &stand_ins,
-            view_rot,
-            eye,
-            bounds,
+            crate::scene::pick::hit_test::PaneView { bounds, view_rot, eye },
             aperture_px,
             &self.draw_depth_map(),
             None,

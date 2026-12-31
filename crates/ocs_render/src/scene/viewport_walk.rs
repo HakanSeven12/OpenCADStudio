@@ -105,6 +105,11 @@ fn make_walks(
     cancelled: Arc<AtomicBool>,
 ) {
     struct Hand(Option<Runs>, Arc<OnceLock<(Runs, iced::time::Instant)>>);
+    impl Hand {
+        fn take(&mut self, runs: Runs) {
+            self.0 = Some(runs);
+        }
+    }
     impl Drop for Hand {
         fn drop(&mut self) {
             let _ = self.1.set((self.0.take().unwrap_or_default(), iced::time::Instant::now()));
@@ -123,7 +128,7 @@ fn make_walks(
             wires.iter_mut().for_each(WireModel::compact_resident_geometry);
             runs.insert(handle, wires);
         }
-        hand.0 = Some(runs);
+        hand.take(runs);
     };
     // A thread that does not start drops `work`, and `hand` with it.
     let _ = std::thread::Builder::new().name("linetype-walks".into()).spawn(work);

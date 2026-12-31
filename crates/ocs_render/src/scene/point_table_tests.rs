@@ -228,7 +228,14 @@ fn clicked(scene: &Scene) -> Vec<Vec<String>> {
                 .hit_test_wires()
                 .near(world, 6.0, view_rot, eye, BOUNDS);
             let front = |wires: &InteractionCandidates| {
-                hit_test::click_hit(at, wires, view_rot, eye, BOUNDS, false, 3.0, &depths)
+                hit_test::click_hit(
+                    at,
+                    wires,
+                    hit_test::PaneView { bounds: BOUNDS, view_rot, eye },
+                    false,
+                    3.0,
+                    &depths,
+                )
                     .map(str::to_string)
             };
             assert_eq!(front(&picked), front(&unindexed));
@@ -276,12 +283,14 @@ fn snapped(scene: &Scene) -> Vec<Option<(SnapType, [i64; 3])>> {
                 snapper.osnap_radius_px,
             );
             let hit = snapper.snap(
-                world,
-                at,
+                crate::snap::SnapView {
+                    cursor_world: world,
+                    cursor_screen: at,
+                    view_rot,
+                    eye,
+                    bounds: BOUNDS,
+                },
                 &wires,
-                view_rot,
-                eye,
-                BOUNDS,
                 glam::Vec3::ZERO,
                 (glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z),
                 None,
@@ -382,7 +391,7 @@ fn a_hover_that_waits_for_the_index_has_the_points_already() {
     let scene = field(Kind::Row, 3, 2.5);
     let WireSet { wires, points } = scene.whole_hit_test_wires();
     let waiting = InteractionCandidates::pending(wires);
-    assert!(waiting.is_pending() && waiting.len() == 0);
+    assert!(waiting.is_pending() && waiting.is_empty());
     let waiting = waiting.with_points(points.wires());
     assert!(waiting.is_pending());
     assert_eq!(waiting.len(), 49);
@@ -394,7 +403,7 @@ fn a_point_a_row_cannot_describe_stays_a_wire() {
     add_fence_linetype(&mut scene);
     scene.session.document.header.point_display_mode = 3;
     let mut stays = Vec::new();
-    let mut add = |scene: &mut Scene, change: &dyn Fn(&mut Point)| {
+    let add = |scene: &mut Scene, change: &dyn Fn(&mut Point)| {
         let mut point = point(Kind::Row, 1.0, 2.0, 0.0);
         change(&mut point);
         scene.add_entity(EntityType::Point(point))

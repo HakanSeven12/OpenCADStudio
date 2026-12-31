@@ -113,7 +113,10 @@ impl CadCommand for AlignCommand {
                 CmdResult::NeedPoint
             }
             AlignState::Src2 => {
-                let pair = [self.src1.unwrap().to_array(), pt.to_array()];
+                let Some(src1) = self.src1 else {
+                    return CmdResult::NeedPoint;
+                };
+                let pair = [src1.to_array(), pt.to_array()];
                 if ocs_geom::space::align_point_pairs(&pair, &pair, false).is_none() {
                     return CmdResult::NeedPoint;
                 }
@@ -122,7 +125,10 @@ impl CadCommand for AlignCommand {
                 CmdResult::NeedPoint
             }
             AlignState::Dst2 => {
-                let pair = [self.dst1.unwrap().to_array(), pt.to_array()];
+                let Some(dst1) = self.dst1 else {
+                    return CmdResult::NeedPoint;
+                };
+                let pair = [dst1.to_array(), pt.to_array()];
                 if ocs_geom::space::align_point_pairs(&pair, &pair, false).is_none() {
                     return CmdResult::NeedPoint;
                 }
@@ -131,11 +137,10 @@ impl CadCommand for AlignCommand {
                 CmdResult::NeedPoint
             }
             AlignState::Src3 => {
-                let frame = [
-                    self.src1.unwrap().to_array(),
-                    self.src2.unwrap().to_array(),
-                    pt.to_array(),
-                ];
+                let (Some(src1), Some(src2)) = (self.src1, self.src2) else {
+                    return CmdResult::NeedPoint;
+                };
+                let frame = [src1.to_array(), src2.to_array(), pt.to_array()];
                 if ocs_geom::space::align_point_pairs(&frame, &frame, false).is_none() {
                     return CmdResult::NeedPoint;
                 }

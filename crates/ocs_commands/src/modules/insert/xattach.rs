@@ -157,7 +157,9 @@ pub fn is_reference_document(path: &std::path::Path) -> bool {
                     || ["pdf", "dwf", "dwfx", "dgn", "ifc"].contains(&ext.as_str())
             })
     };
-    known(path) && std::fs::canonicalize(path).is_ok_and(|target| known(&target))
+    known(path)
+        && crate::servers::allowed(&path.to_string_lossy())
+        && std::fs::canonicalize(path).is_ok_and(|target| known(&target))
 }
 
 impl XAttachCommand {

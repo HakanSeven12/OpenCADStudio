@@ -667,6 +667,37 @@ fn move_points(points: &mut [&mut Vector3], indexes: &[i32], delta: DVec3) {
     }
 }
 
+fn translate(e: &mut EntityType, delta: DVec3) {
+    crate::entities::dispatch::apply_transform(
+        e,
+        &crate::entities::transform::EntityTransform::Translate(delta),
+    );
+}
+
+/// The boundary vertices of an unbound hatch the action's frame holds; none
+/// when it holds none or all of them and the hatch moves as a whole.
+fn hatch_binding_in_frame(
+    e: &EntityType,
+    a: &BlockStretchAction,
+) -> Result<Option<BlockStretchHandle>, &'static str> {
+    let points = control_points(e)?;
+    let plane = points.first().map_or(0.0, |p| p.z);
+    let polygon = outline(&a.points, plane);
+    let indexes: Vec<i32> = points
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| outline_holds(&polygon, **p))
+        .map(|(i, _)| i as i32)
+        .collect();
+    if indexes.is_empty() || indexes.len() == points.len() {
+        return Ok(None);
+    }
+    Ok(Some(BlockStretchHandle {
+        handle: e.common().handle,
+        indexes,
+    }))
+}
+
 pub fn apply(
     e: &mut EntityType,
     a: &BlockStretchAction,
@@ -688,40 +719,19 @@ pub fn apply(
             // membership is then decided by the frame at evaluation time.
             // Every other unbound target moves as a whole, as authored.
             if !matches!(e, EntityType::Hatch(_)) {
-                crate::entities::dispatch::apply_transform(
-                    e,
-                    &crate::entities::transform::EntityTransform::Translate(delta),
-                );
+                translate(e, delta);
                 return Ok(());
             }
-            let points = control_points(e)?;
-            let plane = points.first().map_or(0.0, |p| p.z);
-            let polygon = outline(&a.points, plane);
-            let indexes: Vec<i32> = points
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| outline_holds(&polygon, **p))
-                .map(|(i, _)| i as i32)
-                .collect();
-            if indexes.is_empty() || indexes.len() == points.len() {
-                crate::entities::dispatch::apply_transform(
-                    e,
-                    &crate::entities::transform::EntityTransform::Translate(delta),
-                );
+            let Some(split) = hatch_binding_in_frame(e, a)? else {
+                translate(e, delta);
                 return Ok(());
-            }
-            synthetic = BlockStretchHandle {
-                handle: e.common().handle,
-                indexes,
             };
+            synthetic = split;
             &synthetic
         }
     };
     if matches!(e, EntityType::Hatch(hatch) if hatch_moves_whole(hatch, a)) {
-        crate::entities::dispatch::apply_transform(
-            e,
-            &crate::entities::transform::EntityTransform::Translate(delta),
-        );
+        translate(e, delta);
         return Ok(());
     }
     match e {
@@ -750,12 +760,7 @@ pub fn apply(
         | EntityType::Ole2Frame(_)
         | EntityType::Ray(_)
         | EntityType::XLine(_)
-        | EntityType::Insert(_) => {
-            crate::entities::dispatch::apply_transform(
-                e,
-                &crate::entities::transform::EntityTransform::Translate(delta),
-            );
-        }
+        | EntityType::Insert(_) => translate(e, delta),
         EntityType::Leader(l) => {
             for &index in &binding.indexes {
                 let point = l.vertices.get_mut(index as usize).ok_or("Invalid leader vertex.")?;
@@ -786,43 +791,7 @@ pub fn apply(
                 }
             }
         }
-        EntityType::MultiLeader(m) => {
-            let moves = |i| binding.indexes.contains(&i);
-            let mut offset = 0;
-            let mut move_content = false;
-            for root in &mut m.context.leader_roots {
-                let middle = moves(offset);
-                let elbow = middle || moves(offset + 1);
-                let end = middle || moves(offset + 2);
-                let axis = v(root.direction).normalize_or_zero();
-                let shift = delta.dot(axis);
-                if elbow && end {
-                    root.connection_point = root.connection_point + native(delta);
-                } else if elbow && root.landing_distance > shift {
-                    root.connection_point = root.connection_point + native(axis * shift);
-                    root.landing_distance -= shift;
-                } else if end && root.landing_distance + shift > 0. {
-                    root.landing_distance += shift;
-                }
-                move_content |= end;
-                offset += 3;
-                for point in root.lines.iter_mut().flat_map(|line| &mut line.points) {
-                    if moves(offset) {
-                        *point = *point + native(delta);
-                    }
-                    offset += 1;
-                }
-            }
-            if move_content {
-                let c = &mut m.context;
-                c.content_base_point = c.content_base_point + native(delta);
-                if m.content_type == document::entities::LeaderContentType::MText {
-                    c.text_location = c.text_location + native(delta);
-                } else {
-                    c.block_content_location = c.block_content_location + native(delta);
-                }
-            }
-        }
+        EntityType::MultiLeader(m) => stretch_multileader(m, &binding.indexes, delta)?,
         EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_) => {
             use crate::entities::{object::GripApply, traits::Grippable};
             let mesh: &mut dyn Grippable = match e {
@@ -835,58 +804,8 @@ pub fn apply(
                 mesh.apply_grip(index as usize, GripApply::Translate(delta));
             }
         }
-        EntityType::RasterImage(image) => {
-            // Native image grips run clockwise from the lower left. The last
-            // bound corner sizes the image about the opposite, fixed corner.
-            let [bl, br, tr, tl] = image.corners().map(v);
-            let corners = [bl, tl, tr, br];
-            let i = *binding.indexes.last().ok_or("Missing image corner.")? as usize;
-            let anchor = corners[(i + 2) % 4];
-            let target = *corners.get(i).ok_or("Invalid image corner.")? + delta - anchor;
-            let u = br - bl;
-            let w = tl - bl;
-            let normal = u.cross(w);
-            let area = normal.length_squared();
-            if !area.is_finite() || area <= 0. {
-                return Err("The image has a degenerate frame.");
-            }
-            let scale = (target.cross(w).dot(normal).abs()
-                .max(u.cross(target).dot(normal).abs())) / area;
-            if !scale.is_finite() || scale <= 0. {
-                return Err("The Stretch displacement collapses the image.");
-            }
-            image.insertion_point = native(anchor + (bl - anchor) * scale);
-            image.u_vector = image.u_vector * scale;
-            image.v_vector = image.v_vector * scale;
-        }
-        EntityType::Helix(h) => {
-            use crate::entities::{object::GripApply, traits::Grippable};
-            // Change the base radius first. The top grip acts on the resulting taper.
-            let axis = v(h.axis_vector).try_normalize().ok_or("Invalid helix axis.")?;
-            let radial = delta - axis * delta.dot(axis);
-            let grips = h.grips();
-            let [_, _, top, end] = grips.as_slice() else {
-                return Err("Invalid helix grips.");
-            };
-            let top_radius = end.world.distance(top.world);
-            let height_delta = axis * delta.dot(axis);
-            if binding.indexes.contains(&2) && height_delta != DVec3::ZERO {
-                h.apply_grip(2, GripApply::Absolute(top.world + height_delta));
-            }
-            h.radius = top_radius;
-            if binding.indexes.contains(&0) {
-                let old_radius = v(h.start_point).distance(v(h.axis_base_point));
-                let start = v(h.start_point) + radial;
-                let change = start.distance(v(h.axis_base_point)) - old_radius;
-                h.start_point = native(start);
-                h.radius += change;
-            }
-            if binding.indexes.contains(&1) {
-                h.radius += (end.world + radial).distance(top.world) - top_radius;
-            }
-            crate::entities::helix::normalize_scripted_helix(None, h)
-                .map_err(|_| "The Stretch displacement collapses the helix.")?;
-        }
+        EntityType::RasterImage(image) => stretch_image(image, &binding.indexes, delta)?,
+        EntityType::Helix(h) => stretch_helix(h, &binding.indexes, delta)?,
         EntityType::Line(l) => {
             for index in &binding.indexes {
                 let at = match index {
@@ -897,286 +816,422 @@ pub fn apply(
                 *at = *at + native(delta);
             }
         }
-        EntityType::LwPolyline(p) => {
-            let mut world = crate::entities::curve::lwpolyline_world_xy(p)
-                .ok_or("Stretch requires a planar XY lightweight polyline.")?;
-            let before = world
-                .vertices
-                .iter()
-                .map(|v| [v.location.x, v.location.y])
-                .collect::<Vec<_>>();
-            for index in &binding.indexes {
-                let v = world
-                    .vertices
-                    .get_mut(*index as usize)
-                    .ok_or("Invalid Stretch polyline vertex.")?;
-                v.location.x += delta.x;
-                v.location.y += delta.y;
-            }
-            let after = world
-                .vertices
-                .iter()
-                .map(|v| [v.location.x, v.location.y])
-                .collect::<Vec<_>>();
-            for (i, v) in world.vertices.iter_mut().enumerate() {
-                v.bulge = crate::entities::curve::held_bulge(
-                    v.bulge,
-                    &before,
-                    &after,
-                    i,
-                    world.is_closed,
-                );
-            }
-            *p = world;
-        }
-        EntityType::Polyline2D(p) => {
-            let before = p
-                .vertices
-                .iter()
-                .map(|v| [v.location.x, v.location.y])
-                .collect::<Vec<_>>();
-            for &index in &binding.indexes {
-                let vertex = p
-                    .vertices
-                    .get_mut(index as usize)
-                    .ok_or("Invalid Stretch polyline vertex.")?;
-                vertex.location.x += delta.x;
-                vertex.location.y += delta.y;
-            }
-            let after = p
-                .vertices
-                .iter()
-                .map(|v| [v.location.x, v.location.y])
-                .collect::<Vec<_>>();
-            let closed = p.is_closed();
-            for (index, vertex) in p.vertices.iter_mut().enumerate() {
-                vertex.bulge = crate::entities::curve::held_bulge(
-                    vertex.bulge,
-                    &before,
-                    &after,
-                    index,
-                    closed,
-                );
-            }
-        }
-        EntityType::Hatch(hatch) => {
-            let delta = hatch_stretch_axes(hatch)?.transpose() * native(delta);
-            let delta = Vector2::new(delta.x, delta.y);
-            let mut offset = 0i32;
-            for path in &mut hatch.paths {
-                if let [BoundaryEdge::Polyline(poly)] = path.edges.as_mut_slice() {
-                    for (i, vertex) in poly.vertices.iter_mut().enumerate() {
-                        if binding.indexes.contains(&(offset + i as i32)) {
-                            vertex.x += delta.x;
-                            vertex.y += delta.y;
-                        }
-                    }
-                    offset += poly.vertices.len() as i32;
-                    continue;
-                }
-                // A full circle or ellipse contributes its center as one grip.
-                let center = match path.edges.as_mut_slice() {
-                    [BoundaryEdge::CircularArc(arc)] => Some(&mut arc.center),
-                    [BoundaryEdge::EllipticArc(arc)] => Some(&mut arc.center),
-                    _ => None,
-                };
-                if let Some(center) = center {
-                    if binding.indexes.contains(&offset) {
-                        *center = *center + delta;
-                    }
-                    offset += 1;
-                    continue;
-                }
-                let count = path.edges.len() as i32;
-                for (index, edge) in path.edges.iter_mut().enumerate() {
-                    let BoundaryEdge::Line(line) = edge else {
-                        unreachable!("validated hatch boundaries");
-                    };
-                    if binding.indexes.contains(&(offset + index as i32)) {
-                        line.start = line.start + delta;
-                    }
-                    if binding.indexes.contains(&(offset + ((index + 1) % count as usize) as i32))
-                    {
-                        line.end = line.end + delta;
-                    }
-                }
-                offset += count;
-            }
-        }
-        EntityType::Solid(s) => {
-            let triangle = s.is_triangle();
-            let last_corner_moves = binding.indexes.contains(&2) || binding.indexes.contains(&3);
-            for (index, corner) in [
-                &mut s.first_corner,
-                &mut s.second_corner,
-                &mut s.third_corner,
-                &mut s.fourth_corner,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if binding.indexes.contains(&(index as i32))
-                    || (triangle && index >= 2 && last_corner_moves)
-                {
-                    *corner = *corner + native(delta);
-                }
-            }
-        }
-        EntityType::Dimension(d) => {
-            let moves = |i: i32| binding.indexes.contains(&i);
-            let (p1, p2, def, rotation) = match &mut **d {
-                document::entities::Dimension::Linear(d) => (
-                    &mut d.first_point,
-                    &mut d.second_point,
-                    &mut d.definition_point,
-                    Some(d.rotation),
-                ),
-                document::entities::Dimension::Aligned(d) => {
-                    (&mut d.first_point, &mut d.second_point, &mut d.definition_point, None)
-                }
-                Dimension::Arc(arc) => {
-                    move_points(&mut [
-                        &mut arc.first_extension_point, &mut arc.second_extension_point,
-                        &mut arc.definition_point, &mut arc.base.text_middle_point,
-                    ], &binding.indexes, delta);
-                    arc.base.definition_point = arc.definition_point;
-                    arc.base.actual_measurement = arc.measurement();
-                    return Ok(());
-                }
-                Dimension::Radius(r) => {
-                    let center = v(r.angle_vertex);
-                    let rim = v(r.definition_point);
-                    let next = if moves(0) { center + delta } else { center };
-                    let tip = if moves(1) { rim + delta } else { rim };
-                    let direction = (tip - next).try_normalize()
-                        .ok_or("The Stretch displacement collapses the radial dimension.")?;
-                    r.angle_vertex = native(next);
-                    r.definition_point = native(next + direction * center.distance(rim));
-                    r.base.definition_point = r.definition_point;
-                    if moves(2) || (moves(0) && moves(1)) {
-                        r.base.text_middle_point = r.base.text_middle_point + native(delta);
-                    }
-                    r.base.actual_measurement = r.measurement();
-                    return Ok(());
-                }
-                Dimension::Diameter(r) => {
-                    if moves(0) && moves(1) {
-                        r.angle_vertex = r.angle_vertex + native(delta);
-                        r.definition_point = r.definition_point + native(delta);
-                    } else if moves(0) || moves(1) {
-                        let center = v(r.center());
-                        let radial = v(r.angle_vertex) - center;
-                        let target = if moves(0) { radial + delta } else { radial - delta };
-                        let axis = target.try_normalize()
-                            .ok_or("The Stretch displacement collapses the diameter dimension.")?;
-                        r.angle_vertex = native(center + axis * radial.length());
-                        r.definition_point = native(center - axis * radial.length());
-                    }
-                    r.base.definition_point = r.definition_point;
-                    if moves(2) || (moves(0) && moves(1)) {
-                        r.base.text_middle_point = r.base.text_middle_point + native(delta);
-                    }
-                    r.base.actual_measurement = r.measurement();
-                    return Ok(());
-                }
-                Dimension::Angular3Pt(d) => {
-                    move_points(&mut [
-                        &mut d.first_point, &mut d.second_point, &mut d.angle_vertex,
-                        &mut d.definition_point, &mut d.base.text_middle_point,
-                    ], &binding.indexes, delta);
-                    d.base.definition_point = d.definition_point;
-                    d.base.actual_measurement = d.measurement_radians();
-                    return Ok(());
-                }
-                Dimension::Angular2Ln(d) => {
-                    move_points(&mut [
-                        &mut d.first_point, &mut d.second_point, &mut d.angle_vertex,
-                        &mut d.definition_point, &mut d.dimension_arc, &mut d.base.text_middle_point,
-                    ], &binding.indexes, delta);
-                    d.base.definition_point = d.definition_point;
-                    d.base.actual_measurement = d.measurement_radians();
-                    return Ok(());
-                }
-                Dimension::Ordinate(d) => {
-                    move_points(&mut [
-                        &mut d.feature_location, &mut d.leader_endpoint, &mut d.definition_point,
-                        &mut d.base.text_middle_point,
-                    ], &binding.indexes, delta);
-                    d.base.definition_point = d.definition_point;
-                    d.base.actual_measurement = d.measurement();
-                    return Ok(());
-                }
-                Dimension::LargeRadial(r) => {
-                    if moves(0) && moves(2) && moves(3) {
-                        r.definition_point = r.definition_point + native(delta);
-                        r.chord_point = r.chord_point + native(delta);
-                        r.override_center = r.override_center + native(delta);
-                        r.jog_point = r.jog_point + native(delta);
-                        r.base.text_middle_point = r.base.text_middle_point + native(delta);
-                    } else {
-                        if moves(1) {
-                            r.override_center = r.override_center + native(delta);
-                        }
-                        if moves(2) {
-                            r.jog_point = r.jog_point + native(delta);
-                        }
-                        if moves(0) {
-                            let axis = (v(r.override_center) - v(r.definition_point)).normalize_or_zero();
-                            r.chord_point = native(v(r.definition_point) + axis * r.measurement());
-                        }
-                    }
-                    r.base.definition_point = r.definition_point;
-                    r.base.actual_measurement = r.measurement();
-                    return Ok(());
-                }
-            };
-            for (point, moved) in [(&mut *p1, moves(0)), (&mut *p2, moves(1))] {
-                if moved {
-                    *point = *point + native(delta);
-                }
-            }
-            let u = match rotation {
-                Some(r) => DVec3::new(r.cos(), r.sin(), 0.0),
-                None => (v(*p2) - v(*p1)).normalize_or_zero(),
-            };
-            // A moved end shifts the dimension line across itself; the
-            // definition point stays where the line meets extension line 2.
-            let across = if moves(2) || moves(3) {
-                delta - u * delta.dot(u)
-            } else {
-                DVec3::ZERO
-            };
-            let line = v(*def) + across;
-            *def = native(line + u * (v(*p2) - line).dot(u));
-            if moves(4) {
-                let base = d.base_mut();
-                base.text_middle_point = base.text_middle_point + native(delta);
-            }
-            d.base_mut().actual_measurement = d.stored_measurement();
-        }
+        EntityType::LwPolyline(p) => stretch_lwpolyline(p, &binding.indexes, delta)?,
+        EntityType::Polyline2D(p) => stretch_polyline2d(p, &binding.indexes, delta)?,
+        EntityType::Hatch(hatch) => stretch_hatch(hatch, &binding.indexes, delta)?,
+        EntityType::Solid(s) => stretch_solid(s, &binding.indexes, delta)?,
+        EntityType::Dimension(d) => stretch_dimension(d, &binding.indexes, delta)?,
         EntityType::Spline(s) => {
             use crate::entities::{object::GripApply, traits::Grippable};
             for &index in &binding.indexes {
                 s.apply_grip(index as usize, GripApply::Translate(delta));
             }
         }
-        EntityType::Wipeout(_) => {
-            let points = control_points(e)?;
-            let bound = binding
-                .indexes
-                .iter()
-                .filter_map(|i| points.get(*i as usize).copied())
-                .collect::<Vec<_>>();
-            let in_win = |x: f64, y: f64| {
-                bound
-                    .iter()
-                    .any(|p| (p.x - x).abs() <= 1e-9 && (p.y - y).abs() <= 1e-9)
+        EntityType::Wipeout(_) => stretch_wipeout(e, &binding.indexes, delta)?,
+        _ => return Err("Unsupported Stretch target."),
+    }
+    Ok(())
+}
+
+fn stretch_multileader(
+    m: &mut document::entities::MultiLeader,
+    indexes: &[i32],
+    delta: DVec3,
+) -> Result<(), &'static str> {
+    let moves = |i| indexes.contains(&i);
+    let mut offset = 0;
+    let mut move_content = false;
+    for root in &mut m.context.leader_roots {
+        let middle = moves(offset);
+        let elbow = middle || moves(offset + 1);
+        let end = middle || moves(offset + 2);
+        let axis = v(root.direction).normalize_or_zero();
+        let shift = delta.dot(axis);
+        if elbow && end {
+            root.connection_point = root.connection_point + native(delta);
+        } else if elbow && root.landing_distance > shift {
+            root.connection_point = root.connection_point + native(axis * shift);
+            root.landing_distance -= shift;
+        } else if end && root.landing_distance + shift > 0. {
+            root.landing_distance += shift;
+        }
+        move_content |= end;
+        offset += 3;
+        for point in root.lines.iter_mut().flat_map(|line| &mut line.points) {
+            if moves(offset) {
+                *point = *point + native(delta);
+            }
+            offset += 1;
+        }
+    }
+    if move_content {
+        let c = &mut m.context;
+        c.content_base_point = c.content_base_point + native(delta);
+        if m.content_type == document::entities::LeaderContentType::MText {
+            c.text_location = c.text_location + native(delta);
+        } else {
+            c.block_content_location = c.block_content_location + native(delta);
+        }
+    }
+    Ok(())
+}
+
+fn stretch_image(
+    image: &mut document::entities::RasterImage,
+    indexes: &[i32],
+    delta: DVec3,
+) -> Result<(), &'static str> {
+    // Native image grips run clockwise from the lower left. The last
+    // bound corner sizes the image about the opposite, fixed corner.
+    let [bl, br, tr, tl] = image.corners().map(v);
+    let corners = [bl, tl, tr, br];
+    let i = *indexes.last().ok_or("Missing image corner.")? as usize;
+    let anchor = corners[(i + 2) % 4];
+    let target = *corners.get(i).ok_or("Invalid image corner.")? + delta - anchor;
+    let u = br - bl;
+    let w = tl - bl;
+    let normal = u.cross(w);
+    let area = normal.length_squared();
+    if !area.is_finite() || area <= 0. {
+        return Err("The image has a degenerate frame.");
+    }
+    let scale = (target.cross(w).dot(normal).abs()
+        .max(u.cross(target).dot(normal).abs())) / area;
+    if !scale.is_finite() || scale <= 0. {
+        return Err("The Stretch displacement collapses the image.");
+    }
+    image.insertion_point = native(anchor + (bl - anchor) * scale);
+    image.u_vector = image.u_vector * scale;
+    image.v_vector = image.v_vector * scale;
+    Ok(())
+}
+
+fn stretch_helix(
+    h: &mut document::entities::Helix,
+    indexes: &[i32],
+    delta: DVec3,
+) -> Result<(), &'static str> {
+    use crate::entities::{object::GripApply, traits::Grippable};
+    // Change the base radius first. The top grip acts on the resulting taper.
+    let axis = v(h.axis_vector).try_normalize().ok_or("Invalid helix axis.")?;
+    let radial = delta - axis * delta.dot(axis);
+    let grips = h.grips();
+    let [_, _, top, end] = grips.as_slice() else {
+        return Err("Invalid helix grips.");
+    };
+    let top_radius = end.world.distance(top.world);
+    let height_delta = axis * delta.dot(axis);
+    if indexes.contains(&2) && height_delta != DVec3::ZERO {
+        h.apply_grip(2, GripApply::Absolute(top.world + height_delta));
+    }
+    h.radius = top_radius;
+    if indexes.contains(&0) {
+        let old_radius = v(h.start_point).distance(v(h.axis_base_point));
+        let start = v(h.start_point) + radial;
+        let change = start.distance(v(h.axis_base_point)) - old_radius;
+        h.start_point = native(start);
+        h.radius += change;
+    }
+    if indexes.contains(&1) {
+        h.radius += (end.world + radial).distance(top.world) - top_radius;
+    }
+    crate::entities::helix::normalize_scripted_helix(None, h)
+        .map_err(|_| "The Stretch displacement collapses the helix.")?;
+    Ok(())
+}
+
+fn stretch_lwpolyline(
+    p: &mut document::entities::LwPolyline,
+    indexes: &[i32],
+    delta: DVec3,
+) -> Result<(), &'static str> {
+    let mut world = crate::entities::curve::lwpolyline_world_xy(p)
+        .ok_or("Stretch requires a planar XY lightweight polyline.")?;
+    let before = world
+        .vertices
+        .iter()
+        .map(|v| [v.location.x, v.location.y])
+        .collect::<Vec<_>>();
+    for index in indexes {
+        let v = world
+            .vertices
+            .get_mut(*index as usize)
+            .ok_or("Invalid Stretch polyline vertex.")?;
+        v.location.x += delta.x;
+        v.location.y += delta.y;
+    }
+    let after = world
+        .vertices
+        .iter()
+        .map(|v| [v.location.x, v.location.y])
+        .collect::<Vec<_>>();
+    for (i, v) in world.vertices.iter_mut().enumerate() {
+        v.bulge = crate::entities::curve::held_bulge(
+            v.bulge,
+            &before,
+            &after,
+            i,
+            world.is_closed,
+        );
+    }
+    *p = world;
+    Ok(())
+}
+
+fn stretch_polyline2d(
+    p: &mut document::entities::Polyline2D,
+    indexes: &[i32],
+    delta: DVec3,
+) -> Result<(), &'static str> {
+    let before = p
+        .vertices
+        .iter()
+        .map(|v| [v.location.x, v.location.y])
+        .collect::<Vec<_>>();
+    for &index in indexes {
+        let vertex = p
+            .vertices
+            .get_mut(index as usize)
+            .ok_or("Invalid Stretch polyline vertex.")?;
+        vertex.location.x += delta.x;
+        vertex.location.y += delta.y;
+    }
+    let after = p
+        .vertices
+        .iter()
+        .map(|v| [v.location.x, v.location.y])
+        .collect::<Vec<_>>();
+    let closed = p.is_closed();
+    for (index, vertex) in p.vertices.iter_mut().enumerate() {
+        vertex.bulge = crate::entities::curve::held_bulge(
+            vertex.bulge,
+            &before,
+            &after,
+            index,
+            closed,
+        );
+    }
+    Ok(())
+}
+
+fn stretch_hatch(hatch: &mut Hatch, indexes: &[i32], delta: DVec3) -> Result<(), &'static str> {
+    let delta = hatch_stretch_axes(hatch)?.transpose() * native(delta);
+    let delta = Vector2::new(delta.x, delta.y);
+    let mut offset = 0i32;
+    for path in &mut hatch.paths {
+        if let [BoundaryEdge::Polyline(poly)] = path.edges.as_mut_slice() {
+            for (i, vertex) in poly.vertices.iter_mut().enumerate() {
+                if indexes.contains(&(offset + i as i32)) {
+                    vertex.x += delta.x;
+                    vertex.y += delta.y;
+                }
+            }
+            offset += poly.vertices.len() as i32;
+            continue;
+        }
+        // A full circle or ellipse contributes its center as one grip.
+        let center = match path.edges.as_mut_slice() {
+            [BoundaryEdge::CircularArc(arc)] => Some(&mut arc.center),
+            [BoundaryEdge::EllipticArc(arc)] => Some(&mut arc.center),
+            _ => None,
+        };
+        if let Some(center) = center {
+            if indexes.contains(&offset) {
+                *center = *center + delta;
+            }
+            offset += 1;
+            continue;
+        }
+        let count = path.edges.len() as i32;
+        for (index, edge) in path.edges.iter_mut().enumerate() {
+            let BoundaryEdge::Line(line) = edge else {
+                unreachable!("validated hatch boundaries");
             };
-            if let EntityType::Wipeout(w) = e {
-                crate::entities::raster_image::stretch_wipeout(w, &in_win, delta);
+            if indexes.contains(&(offset + index as i32)) {
+                line.start = line.start + delta;
+            }
+            if indexes.contains(&(offset + ((index + 1) % count as usize) as i32))
+            {
+                line.end = line.end + delta;
             }
         }
-        _ => return Err("Unsupported Stretch target."),
+        offset += count;
+    }
+    Ok(())
+}
+
+fn stretch_solid(
+    s: &mut document::entities::Solid,
+    indexes: &[i32],
+    delta: DVec3,
+) -> Result<(), &'static str> {
+    let triangle = s.is_triangle();
+    let last_corner_moves = indexes.contains(&2) || indexes.contains(&3);
+    for (index, corner) in [
+        &mut s.first_corner,
+        &mut s.second_corner,
+        &mut s.third_corner,
+        &mut s.fourth_corner,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if indexes.contains(&(index as i32))
+            || (triangle && index >= 2 && last_corner_moves)
+        {
+            *corner = *corner + native(delta);
+        }
+    }
+    Ok(())
+}
+
+fn stretch_dimension(d: &mut Dimension, indexes: &[i32], delta: DVec3) -> Result<(), &'static str> {
+    let moves = |i: i32| indexes.contains(&i);
+    let (p1, p2, def, rotation) = match &mut *d {
+        document::entities::Dimension::Linear(d) => (
+            &mut d.first_point,
+            &mut d.second_point,
+            &mut d.definition_point,
+            Some(d.rotation),
+        ),
+        document::entities::Dimension::Aligned(d) => {
+            (&mut d.first_point, &mut d.second_point, &mut d.definition_point, None)
+        }
+        Dimension::Arc(arc) => {
+            move_points(&mut [
+                &mut arc.first_extension_point, &mut arc.second_extension_point,
+                &mut arc.definition_point, &mut arc.base.text_middle_point,
+            ], indexes, delta);
+            arc.base.definition_point = arc.definition_point;
+            arc.base.actual_measurement = arc.measurement();
+            return Ok(());
+        }
+        Dimension::Radius(r) => {
+            let center = v(r.angle_vertex);
+            let rim = v(r.definition_point);
+            let next = if moves(0) { center + delta } else { center };
+            let tip = if moves(1) { rim + delta } else { rim };
+            let direction = (tip - next).try_normalize()
+                .ok_or("The Stretch displacement collapses the radial dimension.")?;
+            r.angle_vertex = native(next);
+            r.definition_point = native(next + direction * center.distance(rim));
+            r.base.definition_point = r.definition_point;
+            if moves(2) || (moves(0) && moves(1)) {
+                r.base.text_middle_point = r.base.text_middle_point + native(delta);
+            }
+            r.base.actual_measurement = r.measurement();
+            return Ok(());
+        }
+        Dimension::Diameter(r) => {
+            if moves(0) && moves(1) {
+                r.angle_vertex = r.angle_vertex + native(delta);
+                r.definition_point = r.definition_point + native(delta);
+            } else if moves(0) || moves(1) {
+                let center = v(r.center());
+                let radial = v(r.angle_vertex) - center;
+                let target = if moves(0) { radial + delta } else { radial - delta };
+                let axis = target.try_normalize()
+                    .ok_or("The Stretch displacement collapses the diameter dimension.")?;
+                r.angle_vertex = native(center + axis * radial.length());
+                r.definition_point = native(center - axis * radial.length());
+            }
+            r.base.definition_point = r.definition_point;
+            if moves(2) || (moves(0) && moves(1)) {
+                r.base.text_middle_point = r.base.text_middle_point + native(delta);
+            }
+            r.base.actual_measurement = r.measurement();
+            return Ok(());
+        }
+        Dimension::Angular3Pt(d) => {
+            move_points(&mut [
+                &mut d.first_point, &mut d.second_point, &mut d.angle_vertex,
+                &mut d.definition_point, &mut d.base.text_middle_point,
+            ], indexes, delta);
+            d.base.definition_point = d.definition_point;
+            d.base.actual_measurement = d.measurement_radians();
+            return Ok(());
+        }
+        Dimension::Angular2Ln(d) => {
+            move_points(&mut [
+                &mut d.first_point, &mut d.second_point, &mut d.angle_vertex,
+                &mut d.definition_point, &mut d.dimension_arc, &mut d.base.text_middle_point,
+            ], indexes, delta);
+            d.base.definition_point = d.definition_point;
+            d.base.actual_measurement = d.measurement_radians();
+            return Ok(());
+        }
+        Dimension::Ordinate(d) => {
+            move_points(&mut [
+                &mut d.feature_location, &mut d.leader_endpoint, &mut d.definition_point,
+                &mut d.base.text_middle_point,
+            ], indexes, delta);
+            d.base.definition_point = d.definition_point;
+            d.base.actual_measurement = d.measurement();
+            return Ok(());
+        }
+        Dimension::LargeRadial(r) => {
+            if moves(0) && moves(2) && moves(3) {
+                r.definition_point = r.definition_point + native(delta);
+                r.chord_point = r.chord_point + native(delta);
+                r.override_center = r.override_center + native(delta);
+                r.jog_point = r.jog_point + native(delta);
+                r.base.text_middle_point = r.base.text_middle_point + native(delta);
+            } else {
+                if moves(1) {
+                    r.override_center = r.override_center + native(delta);
+                }
+                if moves(2) {
+                    r.jog_point = r.jog_point + native(delta);
+                }
+                if moves(0) {
+                    let axis = (v(r.override_center) - v(r.definition_point)).normalize_or_zero();
+                    r.chord_point = native(v(r.definition_point) + axis * r.measurement());
+                }
+            }
+            r.base.definition_point = r.definition_point;
+            r.base.actual_measurement = r.measurement();
+            return Ok(());
+        }
+    };
+    for (point, moved) in [(&mut *p1, moves(0)), (&mut *p2, moves(1))] {
+        if moved {
+            *point = *point + native(delta);
+        }
+    }
+    let u = match rotation {
+        Some(r) => DVec3::new(r.cos(), r.sin(), 0.0),
+        None => (v(*p2) - v(*p1)).normalize_or_zero(),
+    };
+    // A moved end shifts the dimension line across itself; the
+    // definition point stays where the line meets extension line 2.
+    let across = if moves(2) || moves(3) {
+        delta - u * delta.dot(u)
+    } else {
+        DVec3::ZERO
+    };
+    let line = v(*def) + across;
+    *def = native(line + u * (v(*p2) - line).dot(u));
+    if moves(4) {
+        let base = d.base_mut();
+        base.text_middle_point = base.text_middle_point + native(delta);
+    }
+    d.base_mut().actual_measurement = d.stored_measurement();
+    Ok(())
+}
+
+fn stretch_wipeout(e: &mut EntityType, indexes: &[i32], delta: DVec3) -> Result<(), &'static str> {
+    let points = control_points(e)?;
+    let bound = indexes
+        .iter()
+        .filter_map(|i| points.get(*i as usize).copied())
+        .collect::<Vec<_>>();
+    let in_win = |x: f64, y: f64| {
+        bound
+            .iter()
+            .any(|p| (p.x - x).abs() <= 1e-9 && (p.y - y).abs() <= 1e-9)
+    };
+    if let EntityType::Wipeout(w) = e {
+        crate::entities::raster_image::stretch_wipeout(w, &in_win, delta);
     }
     Ok(())
 }

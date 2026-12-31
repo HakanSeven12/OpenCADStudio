@@ -395,19 +395,21 @@ impl PointTable {
         }
         // Even chunks, whatever the runs the rows arrive in.
         let mut packed: Vec<Vec<PointRow>> = Vec::with_capacity(count.div_ceil(CHUNK_ROWS));
+        let mut chunk = Vec::with_capacity(count.min(CHUNK_ROWS));
         for run in rows {
             let mut run = run.as_slice();
             while !run.is_empty() {
-                if packed.last().is_none_or(|chunk| chunk.len() == CHUNK_ROWS) {
+                if chunk.len() == CHUNK_ROWS {
+                    packed.push(std::mem::take(&mut chunk));
                     let left = count - packed.len() * CHUNK_ROWS;
-                    packed.push(Vec::with_capacity(left.min(CHUNK_ROWS)));
+                    chunk.reserve_exact(left.min(CHUNK_ROWS));
                 }
-                let chunk = packed.last_mut().expect("a chunk was just pushed");
                 let (head, tail) = run.split_at(run.len().min(CHUNK_ROWS - chunk.len()));
                 chunk.extend_from_slice(head);
                 run = tail;
             }
         }
+        packed.push(chunk);
         let mut styles = styles.styles;
         let mut slots = SlotTable::with_capacity(count);
         for (chunk, rows) in packed.iter().enumerate() {

@@ -14,8 +14,10 @@ use crate::modules::civil::traverse::{self as trv, AngleFormat, CurveMode, Metho
 use crate::modules::civil::traverse_pick::{DirectionPick, PointPick, PolylinePick, RenumberPrompt, DIRECTION_PICKED, POINT_PICKED, POLYLINE_PICKED, RENUMBER_PICKED};
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
-use crate::ui::traverse_editor::{DrawMode, Drawn, EditorSettings, Pending, RowAction, SettingsMsg, SettingsWindow, TraverseMsg, UnsavedAnswer, ZoomMode};
+use crate::ui::traverse_editor::{DrawMode, Drawn, EditorSettings, Pending, RowAction, SettingsMsg, SettingsWindow, TraverseEditor, TraverseMsg, UnsavedAnswer, ZoomMode};
 use crate::ui::window::traverse_adjust::{AdjustMsg, AdjustSettings, AdjustSettingsMsg, AdjustSettingsWindow, AdjustWindow, PointField};
+
+mod labels;
 
 const LABEL: &str = "TRAVERSEEDITOR";
 
@@ -319,102 +321,13 @@ impl OpenCADStudio {
             TraverseMsg::LoadFromEntity => return self.traverse_guarded(Pending::LoadFromEntity),
             TraverseMsg::Save => return self.traverse_save(false),
             TraverseMsg::SaveAs => return self.traverse_save(true),
-            TraverseMsg::Balance => {
-                // Measured: fewer than three sides stops here; a traverse
-                // not saved from the editor since it was opened (or changed
-                // since) is offered a save to a new file first, and a
-                // cancelled save uses the traverse's own file.
-                // The count is of solved rows, the Point row too (measured:
-                // Point + 1 Line stops, Point + 2 Lines goes on).
-                let sides = t.solved.iter().filter(|s| matches!(s, Some(Ok(_)))).count();
-                if sides < 3 {
-                    self.traverse_notice("Invoke balance tool failed", "Current traverse has less than 3 sides. No adjustment is needed. ", 1);
-                } else if t.saved && !t.dirty {
-                    return self.on_traverse(TraverseMsg::BalancePath(None));
-                } else {
-                    return pick(true, crate::t!("Save As").into_owned(), None, vec![(crate::t!("Traverse2 files").into_owned() + " (*.trv2)", vec!["trv2"])], |p| Message::Traverse(TraverseMsg::BalancePath(p)));
-                }
-            }
-            TraverseMsg::BalancePath(p) => {
-                if let Some(p) = p {
-                    self.traverse_write(&p);
-                }
-                match self.palettes.traverse.path.clone() {
-                    Some(p) => {
-                        // The tool replaces the editor (measured): it closes
-                        // and its labels go.
-                        self.traverse_erase();
-                        let task = self.traverse_closed();
-                        self.open_traverse_adjustment(Some(p.display().to_string()));
-                        return task;
-                    }
-                    // Measured: this one has no icon.
-                    None => self.traverse_notice("Invoke balance tool failed", "No traverse file exists and cannot load traverse adjustment tool", 0),
-                }
-            }
+            TraverseMsg::Balance => return self.traverse_balance(),
+            TraverseMsg::BalancePath(p) => return self.traverse_balance_path(p),
             TraverseMsg::Settings => {
                 self.palettes.traverse_settings = Some(SettingsWindow { settings: self.palettes.traverse.settings, conflict_open: false });
                 self.active_modal = Some(crate::app::ModalKind::TraverseSettings);
             }
-            TraverseMsg::Dock(bottom) => {
-                let (ww, wh) = self.dock_workspace_size();
-                let h = self.dock_ui.dock.float_rect(PanelId::TraverseEditor).map_or(280.0, |f| f.h).min(wh * 0.5);
-                // Floated again where it last floated, else in a corner.
-                let now = self.dock_ui.dock.float_rect(PanelId::TraverseEditor);
-                let docked = self.dock_bottom_inset() > 0.0;
-                let rect = if bottom {
-                    if let (Some(f), false) = (now, docked) {
-                        self.palettes.traverse_float_at = Some((f.x, f.y, f.w, f.h));
-                    }
-                    (0.0, (wh - h).max(0.0), ww, h)
-                } else if let Some(at) = self.palettes.traverse_float_at {
-                    at
-                } else {
-                    // As wide as all its grid's columns (over a dock beside the
-                    // drawing if need be, narrower only where the window is),
-                    // six rows tall, in the corner of the
-                    // drawing that covers least of the traverse.
-                    let tab = &self.tabs[self.active_tab];
-                    let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
-                    // The frame adds its title bar and contour to the pallet.
-                    let chrome = crate::ui::dock::DOCK_FLOAT_BAR_W + 2.0 * crate::ui::style::kit_metrics::line();
-                    let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(ww - 16.0 - chrome);
-                    let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
-                    let inset = tab.dock_inset.map_or(0.0, |d| d.2);
-                    let top = wh - vh - inset;
-                    // The drawing's corners, between the docks on either side.
-                    let left = self.dock_edge_insets().0;
-                    let inside = |x: f32| x.min(ww - w - chrome - 8.0).max(8.0);
-                    let xs = [inside(left + 8.0), inside(left + vw - w - chrome - 8.0)];
-                    let ys = [top + 8.0, (wh - h - self.command_line_band() - 8.0).max(0.0)];
-                    // Where the traverse will be once floated: the drawing
-                    // then takes the docked editor's room (the command bar
-                    // stays), keeping its centre and showing as much height,
-                    // so everything grows about the centre by the new height
-                    // over the old.
-                    let grown = vh + (inset - self.command_line_band()).max(0.0);
-                    let k = if vh > 1.0 { grown / vh } else { 1.0 };
-                    let traverse = self.traverse_screen_box().map(|(x0, y0, x1, y1)| {
-                        let x = |v: f32| left + vw / 2.0 + (v - vw / 2.0) * k;
-                        let y = |v: f32| top + grown / 2.0 + (v - vh / 2.0) * k;
-                        (x(x0), y(y0), x(x1), y(y1))
-                    });
-                    let cover = |x: f32, y: f32| {
-                        traverse.map_or(0.0, |(x0, y0, x1, y1)| ((x + w + chrome).min(x1) - x.max(x0)).max(0.0) * ((y + h).min(y1) - y.max(y0)).max(0.0))
-                    };
-                    let mut best = (xs[1], ys[1]);
-                    for y in ys.into_iter().rev() {
-                        for x in xs.into_iter().rev() {
-                            if cover(x, y) < cover(best.0, best.1) {
-                                best = (x, y);
-                            }
-                        }
-                    }
-                    (best.0, best.1, w, h)
-                };
-                self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(PanelId::TraverseEditor, rect.0, rect.1, rect.2, rect.3));
-                self.dock_ui.dock.raise_float(PanelId::TraverseEditor);
-            }
+            TraverseMsg::Dock(bottom) => self.dock_traverse_editor(bottom),
             TraverseMsg::Help => self.command_line.push_info(crate::t!("Traverse Editor: type a row per side; Point rows start the traverse at a coordinate or a COGO point, Lines and arcs turn clockwise from the back sight, a bearing (N45E) gives the direction itself.").as_ref()),
             TraverseMsg::ToggleMenu(menu) => t.menu = Some(menu),
             TraverseMsg::CloseMenu => {}
@@ -452,36 +365,7 @@ impl OpenCADStudio {
                 let id = crate::ui::traverse_editor::cell_id(k, c);
                 return Task::batch([task, iced::widget::operation::focus(id.clone()), iced::widget::operation::select_all(id)]);
             }
-            TraverseMsg::Edit(k, c, v) => {
-                let previous = t.editing;
-                let snapshot = t.rows.get(k).cloned();
-                if let Some(r) = t.rows.get_mut(k) {
-                    r.set(c, v);
-                    // Measured: a new length on a Chord Arc with a kept chord
-                    // works out the radius again.
-                    if c == trv::Cell::Length && r.side == trv::Side::ChordArc && r.distance.trim().is_empty() && r.chord.is_some() {
-                        r.radius.clear();
-                    }
-                    // Measured: once a Chord Arc with its chord and radius is
-                    // edited, a length kept from its file is worked out from
-                    // them again (shown in italics).
-                    if r.side == trv::Side::ChordArc && !matches!(c, trv::Cell::Length | trv::Cell::Delta) && !r.distance.trim().is_empty() && !r.radius.trim().is_empty() {
-                        r.length.clear();
-                        r.delta.clear();
-                    }
-                    t.dirty = true;
-                }
-                t.editing = Some((k, c));
-                t.selected = k;
-                t.list_keys.active = false;
-                if previous.is_some_and(|p| p.0 != k) {
-                    self.traverse_redraw();
-                }
-                let t = &mut self.palettes.traverse;
-                if t.before.as_ref().is_none_or(|b| b.0 != k) {
-                    t.before = snapshot.map(|s| (k, s));
-                }
-            }
+            TraverseMsg::Edit(k, c, v) => self.edit_traverse_cell(k, c, v),
             TraverseMsg::Commit => {
                 t.editing = None;
                 t.ensure_new_row();
@@ -516,23 +400,7 @@ impl OpenCADStudio {
                         self.traverse_start_pick(Box::new(RenumberPrompt { row: k, default: n }));
                     }
                 }
-                RowAction::Delete => {
-                    // The row's point and side shot line go with it (measured).
-                    let gone: Vec<Handle> = t.drawn.get(k).map(|d| [d.point, d.line].into_iter().flatten().map(Handle::new).collect()).unwrap_or_default();
-                    t.row_action(k, a);
-                    let i = self.active_tab;
-                    let gone: Vec<Handle> = gone.into_iter().filter(|h| self.tabs[i].scene.session.document.get_entity(*h).is_some()).collect();
-                    if !gone.is_empty() {
-                        self.push_undo_snapshot(i, LABEL);
-                        for h in &gone {
-                            let _ = c3d::remove_cogo_point(&mut self.tabs[i].scene.session.document, *h);
-                        }
-                        self.tabs[i].scene.erase_entities(&gone);
-                        self.tabs[i].dirty = true;
-                        self.finish_pending_history(i);
-                    }
-                    self.traverse_redraw();
-                }
+                RowAction::Delete => self.traverse_delete_row(k),
                 _ => {
                     t.row_action(k, a);
                     self.traverse_redraw();
@@ -545,6 +413,161 @@ impl OpenCADStudio {
             TraverseMsg::OpenPath(p) => self.traverse_open_path(&p),
             TraverseMsg::SavePath(p) => self.traverse_write(&p),
             TraverseMsg::Picked(_) => {}
+        }
+        Task::none()
+    }
+
+    /// `v` typed in the cell `c` of row `k`.
+    fn edit_traverse_cell(&mut self, k: usize, c: trv::Cell, v: String) {
+        let t = &mut self.palettes.traverse;
+        let previous = t.editing;
+        let snapshot = t.rows.get(k).cloned();
+        if let Some(r) = t.rows.get_mut(k) {
+            r.set(c, v);
+            // Measured: a new length on a Chord Arc with a kept chord
+            // works out the radius again.
+            if c == trv::Cell::Length && r.side == trv::Side::ChordArc && r.distance.trim().is_empty() && r.chord.is_some() {
+                r.radius.clear();
+            }
+            // Measured: once a Chord Arc with its chord and radius is
+            // edited, a length kept from its file is worked out from
+            // them again (shown in italics).
+            if r.side == trv::Side::ChordArc && !matches!(c, trv::Cell::Length | trv::Cell::Delta) && !r.distance.trim().is_empty() && !r.radius.trim().is_empty() {
+                r.length.clear();
+                r.delta.clear();
+            }
+            t.dirty = true;
+        }
+        t.editing = Some((k, c));
+        t.selected = k;
+        t.list_keys.active = false;
+        if previous.is_some_and(|p| p.0 != k) {
+            self.traverse_redraw();
+        }
+        let t = &mut self.palettes.traverse;
+        if t.before.as_ref().is_none_or(|b| b.0 != k) {
+            t.before = snapshot.map(|s| (k, s));
+        }
+    }
+
+    /// Deletes row `k` of the editor.
+    fn traverse_delete_row(&mut self, k: usize) {
+        let t = &mut self.palettes.traverse;
+        // The row's point and side shot line go with it (measured).
+        let gone: Vec<Handle> = t.drawn.get(k).map(|d| [d.point, d.line].into_iter().flatten().map(Handle::new).collect()).unwrap_or_default();
+        t.row_action(k, RowAction::Delete);
+        let i = self.active_tab;
+        let gone: Vec<Handle> = gone.into_iter().filter(|h| self.tabs[i].scene.session.document.get_entity(*h).is_some()).collect();
+        if !gone.is_empty() {
+            self.push_undo_snapshot(i, LABEL);
+            for h in &gone {
+                let _ = c3d::remove_cogo_point(&mut self.tabs[i].scene.session.document, *h);
+            }
+            self.tabs[i].scene.erase_entities(&gone);
+            self.tabs[i].dirty = true;
+            self.finish_pending_history(i);
+        }
+        self.traverse_redraw();
+    }
+
+    /// Docks the editor along the bottom or floats it.
+    fn dock_traverse_editor(&mut self, bottom: bool) {
+        let (ww, wh) = self.dock_workspace_size();
+        let h = self.dock_ui.dock.float_rect(PanelId::TraverseEditor).map_or(280.0, |f| f.h).min(wh * 0.5);
+        // Floated again where it last floated, else in a corner.
+        let now = self.dock_ui.dock.float_rect(PanelId::TraverseEditor);
+        let docked = self.dock_bottom_inset() > 0.0;
+        let rect = if bottom {
+            if let (Some(f), false) = (now, docked) {
+                self.palettes.traverse_float_at = Some((f.x, f.y, f.w, f.h));
+            }
+            (0.0, (wh - h).max(0.0), ww, h)
+        } else if let Some(at) = self.palettes.traverse_float_at {
+            at
+        } else {
+            // As wide as all its grid's columns (over a dock beside the
+            // drawing if need be, narrower only where the window is),
+            // six rows tall, in the corner of the
+            // drawing that covers least of the traverse.
+            let tab = &self.tabs[self.active_tab];
+            let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
+            // The frame adds its title bar and contour to the pallet.
+            let chrome = crate::ui::dock::DOCK_FLOAT_BAR_W + 2.0 * crate::ui::style::kit_metrics::line();
+            let w = crate::ui::traverse_editor::content_width(self.palettes.traverse.arcs).min(ww - 16.0 - chrome);
+            let h = crate::ui::traverse_editor::FLOAT_HEIGHT.min(wh * 0.5);
+            let inset = tab.dock_inset.map_or(0.0, |d| d.2);
+            let top = wh - vh - inset;
+            // The drawing's corners, between the docks on either side.
+            let left = self.dock_edge_insets().0;
+            let inside = |x: f32| x.min(ww - w - chrome - 8.0).max(8.0);
+            let xs = [inside(left + 8.0), inside(left + vw - w - chrome - 8.0)];
+            let ys = [top + 8.0, (wh - h - self.command_line_band() - 8.0).max(0.0)];
+            // Where the traverse will be once floated: the drawing
+            // then takes the docked editor's room (the command bar
+            // stays), keeping its centre and showing as much height,
+            // so everything grows about the centre by the new height
+            // over the old.
+            let grown = vh + (inset - self.command_line_band()).max(0.0);
+            let k = if vh > 1.0 { grown / vh } else { 1.0 };
+            let traverse = self.traverse_screen_box().map(|(x0, y0, x1, y1)| {
+                let x = |v: f32| left + vw / 2.0 + (v - vw / 2.0) * k;
+                let y = |v: f32| top + grown / 2.0 + (v - vh / 2.0) * k;
+                (x(x0), y(y0), x(x1), y(y1))
+            });
+            let cover = |x: f32, y: f32| {
+                traverse.map_or(0.0, |(x0, y0, x1, y1)| ((x + w + chrome).min(x1) - x.max(x0)).max(0.0) * ((y + h).min(y1) - y.max(y0)).max(0.0))
+            };
+            let mut best = (xs[1], ys[1]);
+            for y in ys.into_iter().rev() {
+                for x in xs.into_iter().rev() {
+                    if cover(x, y) < cover(best.0, best.1) {
+                        best = (x, y);
+                    }
+                }
+            }
+            (best.0, best.1, w, h)
+        };
+        self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(PanelId::TraverseEditor, rect.0, rect.1, rect.2, rect.3));
+        self.dock_ui.dock.raise_float(PanelId::TraverseEditor);
+    }
+
+    /// Opens the adjustment tool on the traverse saved to `p`, else on its own
+    /// file.
+    fn traverse_balance_path(&mut self, p: Option<std::path::PathBuf>) -> Task<Message> {
+        if let Some(p) = p {
+            self.traverse_write(&p);
+        }
+        match self.palettes.traverse.path.clone() {
+            Some(p) => {
+                // The tool replaces the editor (measured): it closes
+                // and its labels go.
+                self.traverse_erase();
+                let task = self.traverse_closed();
+                self.open_traverse_adjustment(Some(p.display().to_string()));
+                return task;
+            }
+            // Measured: this one has no icon.
+            None => self.traverse_notice("Invoke balance tool failed", "No traverse file exists and cannot load traverse adjustment tool", 0),
+        }
+        Task::none()
+    }
+
+    /// Hands the traverse to the adjustment tool, saved first when it changed.
+    fn traverse_balance(&mut self) -> Task<Message> {
+        let t = & self.palettes.traverse;
+        // Measured: fewer than three sides stops here; a traverse
+        // not saved from the editor since it was opened (or changed
+        // since) is offered a save to a new file first, and a
+        // cancelled save uses the traverse's own file.
+        // The count is of solved rows, the Point row too (measured:
+        // Point + 1 Line stops, Point + 2 Lines goes on).
+        let sides = t.solved.iter().filter(|s| matches!(s, Some(Ok(_)))).count();
+        if sides < 3 {
+            self.traverse_notice("Invoke balance tool failed", "Current traverse has less than 3 sides. No adjustment is needed. ", 1);
+        } else if t.saved && !t.dirty {
+            return self.on_traverse(TraverseMsg::BalancePath(None));
+        } else {
+            return pick(true, crate::t!("Save As").into_owned(), None, vec![(crate::t!("Traverse2 files").into_owned() + " (*.trv2)", vec!["trv2"])], |p| Message::Traverse(TraverseMsg::BalancePath(p)));
         }
         Task::none()
     }
@@ -782,6 +805,42 @@ impl OpenCADStudio {
                 }
             }
         }
+        let polylines = self.traverse_draw_polylines(i, &t, &mut changes, &mut new_lines);
+        // Measured: the points' markers and labels draw over the
+        // traverse's polylines (red over white at a station); a side shot
+        // line draws over its points' markers (pink where they cross).
+        let points: Vec<Handle> = drawn.iter().filter_map(|d| d.point.map(Handle::new)).collect();
+        if !new_lines.is_empty() && !points.is_empty() {
+            self.apply_draw_order(i, &new_lines, None, Some((false, &points)));
+        }
+        if !changes.is_empty() {
+            self.tabs[i].scene.bump_entities(&changes);
+        }
+        if self.tabs[i].history.pending.is_some() {
+            self.tabs[i].dirty = true;
+            self.finish_pending_history(i);
+        }
+        let t = &mut self.palettes.traverse;
+        t.drawn = drawn;
+        t.polylines = polylines;
+        for (k, n) in names {
+            if let Some(r) = t.rows.get_mut(k) {
+                r.name = n;
+            }
+        }
+        self.traverse_zoom();
+        self.traverse_labels();
+    }
+
+    /// One polyline per run of the traverse, those drawn before brought in line;
+    /// returns their handles.
+    fn traverse_draw_polylines(
+        &mut self,
+        i: usize,
+        t: &TraverseEditor,
+        changes: &mut Vec<(Handle, ChangeKind)>,
+        new_lines: &mut Vec<Handle>,
+    ) -> Vec<u64> {
         let mut polylines = t.polylines.clone();
         if t.draw.lines() {
             // "Lines" only hides the Arc columns: arcs still draw (measured).
@@ -830,30 +889,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        // Measured: the points' markers and labels draw over the
-        // traverse's polylines (red over white at a station); a side shot
-        // line draws over its points' markers (pink where they cross).
-        let points: Vec<Handle> = drawn.iter().filter_map(|d| d.point.map(Handle::new)).collect();
-        if !new_lines.is_empty() && !points.is_empty() {
-            self.apply_draw_order(i, &new_lines, None, Some((false, &points)));
-        }
-        if !changes.is_empty() {
-            self.tabs[i].scene.bump_entities(&changes);
-        }
-        if self.tabs[i].history.pending.is_some() {
-            self.tabs[i].dirty = true;
-            self.finish_pending_history(i);
-        }
-        let t = &mut self.palettes.traverse;
-        t.drawn = drawn;
-        t.polylines = polylines;
-        for (k, n) in names {
-            if let Some(r) = t.rows.get_mut(k) {
-                r.name = n;
-            }
-        }
-        self.traverse_zoom();
-        self.traverse_labels();
+        polylines
     }
 
     /// Writes a COGO point for a row named `name` (a number, a name or
@@ -972,455 +1008,6 @@ impl OpenCADStudio {
             t.dirty = true;
         }
         self.finish_pending_history(i);
-    }
-
-    /// The temporary labels: each side's bearing and length along it, and
-    /// the initial back sight.
-    fn traverse_labels(&mut self) {
-        let i = self.active_tab;
-        self.palettes.traverse_labels_target = None;
-        let t = &self.palettes.traverse;
-        let mut legs: Vec<(trv::Solved, Side)> = Vec::new();
-        let mut backsight: Option<([f64; 2], f64)> = None;
-        for (row, r) in t.rows.iter().zip(&t.solved) {
-            let Some(Ok(s)) = r else { continue };
-            if row.side == Side::Point {
-                // Measured: only a Point row with a backsight angle typed
-                // has the "Initial Backsight" label.
-                if backsight.is_none() && legs.is_empty() && !row.angle.trim().is_empty() {
-                    backsight = Some((s.end, s.direction));
-                }
-            } else {
-                legs.push((s.clone(), row.side));
-            }
-        }
-        if legs.is_empty() && backsight.is_none() {
-            let ents = self.traverse_adjust_preview_entities();
-            let wires = self.tabs[i].scene.wires_for_entities(&ents);
-            self.tabs[i].scene.set_temp_graphics(wires);
-            return;
-        }
-        let current = (t.zoom == ZoomMode::CurrentRow).then(|| t.solved.get(t.selected).and_then(|r| r.as_ref()).and_then(|r| r.as_ref().ok()).cloned()).flatten();
-        let lengths: Vec<f64> = legs.iter().map(|(s, _)| ((s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1])).max(1e-9)).collect();
-        let mean = lengths.iter().sum::<f64>() / lengths.len().max(1) as f64;
-        let mut ents = Vec::new();
-        // Measured: the side labels are in Arial and the turned angles in
-        // simplex whatever the drawing's Standard is (stroke-font Standard:
-        // labels still Arial).
-        let (label_style, angle_style) = {
-            let doc = &mut self.tabs[i].scene.session.document;
-            (
-                font_text_style(doc, "arial.ttf", "Arial").map_or_else(|| "Standard".to_string(), |f| f.0),
-                font_text_style(doc, "simplex.shx", "Simplex").map_or_else(|| "Standard".to_string(), |f| f.0),
-            )
-        };
-        let text = |value: String, at: [f64; 2], dir: f64, h: f64, above: bool| {
-            // Readable: never upside down.
-            let mut a = dir;
-            if a.cos() < -1e-9 || (a.cos().abs() <= 1e-9 && a.sin() < 0.0) {
-                a += std::f64::consts::PI;
-            }
-            // Measured: a label's middle 0.855 of its height above the
-            // side, 0.83 below (about a third of a capital's gap).
-            let off = if above { 0.855 * h } else { -0.83 * h };
-            let p = [at[0] - off * a.sin(), at[1] + off * a.cos()];
-            let mut t = document::entities::Text::new();
-            t.value = value;
-            t.style = label_style.clone();
-            t.height = h;
-            t.rotation = a;
-            t.horizontal_alignment = document::entities::TextHorizontalAlignment::Center;
-            t.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
-            t.insertion_point = Vector3::new(p[0], p[1], 0.0);
-            t.alignment_point = Some(Vector3::new(p[0], p[1], 0.0));
-            EntityType::Text(Box::new(t))
-        };
-        // A label pair is as tall as makes its longer text a quarter of the
-        // side long (measured: "100.030", "N 00°00'10\" E", "40.000",
-        // "30.000" and "N 45°00'00\" E" each span 25% of their side),
-        // in the labels' own font.
-        let (font, angle_font) = {
-            let doc = &self.tabs[i].scene.session.document;
-            (
-                crate::entities::text_support::resolve_text_style(&label_style, doc).font_name,
-                crate::entities::text_support::resolve_text_style(&angle_style, doc).font_name,
-            )
-        };
-        let height = |len: f64, texts: &[&str]| {
-            let wide = texts
-                .iter()
-                .filter_map(|t| crate::entities::text_support::text_local_bounds(&font, t, 1.0, 1.0, 0.0))
-                .map(|b| f64::from(b.ink_max[0] - b.ink_min[0].min(0.0)))
-                .fold(0.0_f64, f64::max);
-            if wide > 1e-9 { 0.25 * len / wide } else { 0.05 * len }
-        };
-        for ((s, side), len) in legs.iter().zip(&lengths) {
-            // Measured: a Radial Arc is labelled along its radius (the
-            // radial direction and the radius), the others along the
-            // side or chord.
-            let (a, b, len) = match (side, s.center) {
-                (Side::RadialArc, Some(c)) => (s.start, c, s.radius.abs()),
-                _ => (s.start, s.end, *len),
-            };
-            let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-            let d = (b[1] - a[1]).atan2(b[0] - a[0]);
-            let bearing = trv::bearing_label(d);
-            let distance = format!("{len:.3}");
-            let h = height(if t.settings.label_auto_scale { len } else { mean }, &[&bearing, &distance]);
-            ents.push(text(bearing, mid, d, h, true));
-            ents.push(text(distance, mid, d, h, false));
-        }
-        if let Some((p, dir)) = backsight {
-            // Measured: halfway along a line as long as the first side, on
-            // the distance's side, as tall as a bearing label of that side.
-            let first = lengths.first().copied().unwrap_or(mean).max(1e-6);
-            let h = height(first, &["N 00°00'00\" E"]);
-            let at = [p[0] + 0.5 * first * dir.cos(), p[1] + 0.5 * first * dir.sin()];
-            ents.push(text(crate::t!("Initial Backsight").into_owned(), at, dir, h, false));
-        }
-        // The angle turned at each station (measured): a grey (204) arc
-        // about the station from the back sight clockwise to the side (a
-        // Radial Arc's radial direction), broken for its text in simplex,
-        // an eighth of the arc's radius, level at the arc's middle
-        // ("89°59'50\""), with a filled arrowhead onto each line.
-        {
-            let grey = document::types::Color::Rgb { r: 204, g: 204, b: 204 };
-            let paper = f64::from(self.tabs[i].scene.display_settings.annotation_scale);
-            let norm = |a: f64| a.rem_euclid(std::f64::consts::TAU);
-            let mut back: Option<f64> = None;
-            // World units per screen (physical) pixel: the sizes measured
-            // in pixels are the screen's own.
-            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
-            for (k, (row, r)) in t.rows.iter().zip(&t.solved).enumerate() {
-                let Some(Ok(s)) = r else { continue };
-                let chord = (s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1]);
-                if row.side == Side::Point {
-                    back = (!row.angle.trim().is_empty()).then_some(s.direction);
-                    continue;
-                }
-                let forward = match (row.side, s.center) {
-                    (Side::RadialArc, Some(c)) => (c[1] - s.start[1]).atan2(c[0] - s.start[0]),
-                    _ => s.direction,
-                };
-                if let Some(b) = back {
-                    let turned = norm(b - forward);
-                    // Measured: half a paper unit at the annotation scale
-                    // (0.25 / 0.5 / 2.5 m at 1:500 / 1:1000 / 1:5000, the
-                    // same at any zoom), at most a quarter of the side
-                    // turned onto, a Radial Arc's radius (24.8 for a 100
-                    // side, 2.5 for a 10 side at 1:100000; feet at
-                    // 1" = 40': 20, 10 after a 40 side, 7.5 for a radius 30).
-                    let onto = match (row.side, s.center) {
-                        (Side::RadialArc, Some(_)) => s.radius.abs(),
-                        _ => chord,
-                    };
-                    // Measured: a side shot's arc is a fifth of that (0.5 m
-                    // at 1:5000, 1.0 for a 20 side at 1:100000).
-                    let shot = row.side == Side::SideShot;
-                    let r = if shot { (0.1 * paper).min(0.05 * onto) } else { (0.5 * paper).min(0.25 * onto) };
-                    if turned > 1e-9 && r > 1e-9 {
-                        let th = r / 8.0;
-                        let total = (turned.to_degrees() * 3600.0).round() as i64;
-                        let label = format!("{}°{}'{}\"", total / 3600, total / 60 % 60, total % 60);
-                        let at = |a: f64| [s.start[0] + r * a.cos(), s.start[1] + r * a.sin()];
-                        let mid = b - turned / 2.0;
-                        let e = b - turned;
-                        let wide = crate::entities::text_support::text_local_bounds(&angle_font, &label, 1.0, 1.0, 0.0)
-                            .map_or(0.6 * label.chars().count() as f64, |bb| f64::from(bb.ink_max[0] - bb.ink_min[0].min(0.0)))
-                            * th;
-                        let arc = |from: f64, to: f64| -> Vec<[f64; 2]> {
-                            let n = (((to - from).abs() / 0.05).ceil() as usize).max(2);
-                            (0..=n).map(|k| at(from + (to - from) * k as f64 / n as f64)).collect()
-                        };
-                        let poly = |pts: &[[f64; 2]], color: document::types::Color, width: f64| {
-                            let mut p = document::entities::LwPolyline::new();
-                            p.vertices = pts.iter().map(|q| document::entities::LwVertex::new(Vector2::new(q[0], q[1]))).collect();
-                            // A world-wide band draws one pixel wider than its
-                            // width (half a pixel of edge each side); a line
-                            // is a band one pixel wide (a plain line draws a
-                            // logical pixel, wider than one on screen).
-                            p.constant_width = (width - wpp).max(1e-3 * wpp);
-                            p.common.color = color;
-                            EntityType::LwPolyline(p)
-                        };
-                        // A filled arrowhead from its base to its tip.
-                        let arrow = |tip: [f64; 2], base: [f64; 2], half: f64, color: document::types::Color| {
-                            let mut p = document::entities::LwPolyline::new();
-                            let mut v = document::entities::LwVertex::new(Vector2::new(base[0], base[1]));
-                            v.start_width = 2.0 * half;
-                            v.end_width = 0.0;
-                            p.vertices = vec![v, document::entities::LwVertex::new(Vector2::new(tip[0], tip[1]))];
-                            p.common.color = color;
-                            EntityType::LwPolyline(p)
-                        };
-                        let text_at = |value: String, q: [f64; 2], left: bool, color: document::types::Color| {
-                            let mut tx = document::entities::Text::new();
-                            tx.value = value;
-                            tx.style = angle_style.clone();
-                            tx.common.color = color;
-                            tx.height = th;
-                            tx.horizontal_alignment = if left {
-                                document::entities::TextHorizontalAlignment::Left
-                            } else {
-                                document::entities::TextHorizontalAlignment::Center
-                            };
-                            tx.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
-                            tx.insertion_point = Vector3::new(q[0], q[1], 0.0);
-                            tx.alignment_point = Some(Vector3::new(q[0], q[1], 0.0));
-                            EntityType::Text(Box::new(tx))
-                        };
-                        if !shot {
-                            let gap = ((wide / 2.0 + 0.3 * th) / r).min(turned / 2.0);
-                            // Measured: the arrowheads (0.175 and 0.065 of the
-                            // radius) end the arc; a tiny one still shows as a
-                            // small block of about 3 x 2 pixels.
-                            let len = (1.4 * th).max(3.0 * wpp);
-                            let half = (0.26 * th).max(wpp);
-                            ents.push(poly(&arc(b - len / r, mid + gap), grey, 0.0));
-                            ents.push(poly(&arc(mid - gap, e + len / r), grey, 0.0));
-                            for (a, sign) in [(b, 1.0), (e, -1.0)] {
-                                ents.push(arrow(at(a), at(a - sign * len / r), half, grey));
-                            }
-                            ents.push(text_at(label, at(mid), false, grey));
-                        } else {
-                            // A side shot's angle (measured, a 0.5 m radius at
-                            // 1:5000): a grey core in a blue glow three pixels
-                            // wide, dark blue arrowheads 0.40 x 0.14 of the
-                            // radius. Arrows go outside an arc shorter than two
-                            // of them; the text goes outside, on a level hook
-                            // 0.47 r long beyond an arc extension 0.47 r long,
-                            // unless it fits with its arrows and that extension
-                            // (then inside on the arc, the arrows outside when
-                            // they do not fit as well, with no arc between).
-                            // Thresholds fitted to 10..270 degrees at one size.
-                            let core = if k == t.selected {
-                                document::types::Color::Rgb { r: 127, g: 255, b: 127 }
-                            } else {
-                                grey
-                            };
-                            let fill = document::types::Color::Rgb { r: 40, g: 74, b: 140 };
-                            let (a, half, ext, hook) = (0.40 * r, 0.05 * r, 0.47 * r, 0.47 * r);
-                            let l = turned * r;
-                            let both = l >= wide + 2.0 * a + 2.0 * ext;
-                            let text_in = l >= wide + 2.0 * a + ext;
-                            let arrows_in = both || (!text_in && l >= 2.0 * a);
-                            let mut paths: Vec<Vec<[f64; 2]>> = Vec::new();
-                            let mut heads = Vec::new();
-                            if arrows_in {
-                                if both {
-                                    let gap = ((wide / 2.0 + 0.3 * th) / r).min(turned / 2.0);
-                                    paths.push(arc(b - a / r, mid + gap));
-                                    paths.push(arc(mid - gap, e + a / r));
-                                } else {
-                                    paths.push(arc(b - a / r, e + a / r));
-                                }
-                                heads.push((at(b), at(b - a / r)));
-                                heads.push((at(e), at(e + a / r)));
-                            } else {
-                                paths.push(arc(b + (a + ext) / r, b + a / r));
-                                heads.push((at(b), at(b + a / r)));
-                                heads.push((at(e), at(e - a / r)));
-                            }
-                            let mut texts = Vec::new();
-                            if both || text_in {
-                                if !arrows_in {
-                                    paths.push(arc(e - a / r, e - (a + ext) / r));
-                                }
-                                texts.push((at(mid), false));
-                            } else {
-                                let from = if arrows_in { e } else { e - a / r };
-                                let to = from - ext / r;
-                                let mut p = arc(from, to);
-                                let q = at(to);
-                                p.push([q[0] + hook, q[1]]);
-                                paths.push(p);
-                                texts.push(([q[0] + hook + 0.2 * r, q[1]], true));
-                            }
-                            // Measured: the arc's glow is brighter next to the
-                            // line (44, 96, 198) than the hook's (41, 78, 150).
-                            let hooked = !(both || text_in);
-                            if wpp > 0.0 {
-                                for (n, p) in paths.iter().enumerate() {
-                                    let inner = if hooked && n + 1 == paths.len() { [41, 78, 150] } else { [44, 96, 198] };
-                                    for (px, c) in [(7.0, [35, 50, 73]), (5.0, [39, 69, 124]), (3.0, inner)] {
-                                        ents.push(poly(p, document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] }, px * wpp));
-                                    }
-                                }
-                            }
-                            for p in &paths {
-                                ents.push(poly(p, core, 0.0));
-                            }
-                            // Measured: the line runs on through the second
-                            // arrowhead to its tip, with its bright glow.
-                            for (n, (tip, base)) in heads.into_iter().enumerate() {
-                                ents.push(arrow(tip, base, half, fill));
-                                if n == 1 {
-                                    if wpp > 0.0 {
-                                        ents.push(poly(&[base, tip], document::types::Color::Rgb { r: 44, g: 96, b: 198 }, 3.0 * wpp));
-                                    }
-                                    ents.push(poly(&[base, tip], core, 0.0));
-                                }
-                            }
-                            for (q, left) in texts {
-                                if wpp > 0.0 {
-                                    for (px, c) in [(2.0, [38, 64, 112]), (1.0, [46, 106, 223])] {
-                                        let c = document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] };
-                                        for d in 0..8 {
-                                            let an = f64::from(d) * std::f64::consts::FRAC_PI_4;
-                                            let o = [q[0] + px * wpp * an.cos(), q[1] + px * wpp * an.sin()];
-                                            ents.push(text_at(label.clone(), o, left, c));
-                                        }
-                                    }
-                                }
-                                ents.push(text_at(label.clone(), q, left, core));
-                            }
-                        }
-                    }
-                }
-                if row.side == Side::SideShot {
-                    continue;
-                }
-                back = Some(match (row.side, s.center) {
-                    (Side::RadialArc, Some(c)) => (c[1] - s.end[1]).atan2(c[0] - s.end[0]),
-                    (Side::ChordArc, _) if trv::number(&row.radius).is_some_and(|v| v < 0.0) => s.direction,
-                    _ => norm(s.direction + std::f64::consts::PI),
-                });
-            }
-        }
-        // Zoom Current Row marks the row (measured): its side in blue and a
-        // yellow instrument stand on its occupied point, 6 paper units tall.
-        if let Some(s) = current {
-            let rgb = |c: [u8; 3]| document::types::Color::Rgb { r: c[0], g: c[1], b: c[2] };
-            let line = |a: [f64; 2], b: [f64; 2]| {
-                let mut l = document::entities::Line::from_points(Vector3::new(a[0], a[1], 0.0), Vector3::new(b[0], b[1], 0.0));
-                l.common.color = rgb([229, 229, 6]);
-                EntityType::Line(l)
-            };
-            // The side: a white line in a blue glow (measured: about three
-            // pixels each side, fading out).
-            let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
-            // Measured: the line marked is the one labelled: a Radial Arc's
-            // radius (start to centre), a Chord Arc's chord, a side.
-            // A Radial Arc marks both its radii (measured: start to centre
-            // and centre to end).
-            let kind = t.rows.get(t.selected).map(|r| r.side);
-            let path: Vec<[f64; 2]> = match (kind, s.center) {
-                (Some(Side::RadialArc), Some(c)) => vec![s.start, c, s.end],
-                _ => vec![s.start, s.end],
-            };
-            // Measured: a level or upright glow has its white core on one
-            // whole screen pixel; it is moved by less than half a pixel onto
-            // the nearest pixel centre (drawn again when the view pans).
-            let align = {
-                let scene = &self.tabs[i].scene;
-                let view = scene.selection.borrow().view.clone();
-                let target = scene.view_state.camera.borrow().target;
-                let k = f64::from(crate::scene::view::device_scale());
-                let (ox, oy) = crate::scene::view::canvas_origin_px();
-                move |path: &[[f64; 2]]| -> [f64; 2] {
-                    let ([a, b], true) = ([path[0], path[path.len() - 1]], path.len() == 2 && wpp > 0.0) else { return [0.0; 2] };
-                    let x = f64::from(ox) + f64::from(view.vp_size.0) / 2.0 * k + (a[0] - target.x) / wpp;
-                    let y = f64::from(oy) + f64::from(view.vp_size.1) / 2.0 * k - (a[1] - target.y) / wpp;
-                    let to_centre = |v: f64| v.floor() + 0.5 - v;
-                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                    if dy.abs() <= 1e-6 * dx.abs() {
-                        [0.0, -to_centre(y) * wpp]
-                    } else if dx.abs() <= 1e-6 * dy.abs() {
-                        [to_centre(x) * wpp, 0.0]
-                    } else {
-                        [0.0; 2]
-                    }
-                }
-            };
-            self.palettes.traverse_labels_target = Some([self.tabs[i].scene.view_state.camera.borrow().target.x, self.tabs[i].scene.view_state.camera.borrow().target.y]);
-            // A white line in the glow, along `path` (vertices as given).
-            let mut glow = |path: &[[f64; 2]], bulge: f64| {
-                let shift = if bulge == 0.0 { align(path) } else { [0.0; 2] };
-                let layers: &[(f64, [u8; 3])] = if wpp > 0.0 {
-                    &[(7.0, [35, 50, 74]), (5.0, [39, 69, 124]), (3.0, [61, 95, 160]), (1.0, [255, 255, 255])]
-                } else {
-                    &[(0.0, [255, 255, 255])]
-                };
-                for (width_px, c) in layers {
-                    let mut p = document::entities::LwPolyline::new();
-                    p.vertices = path
-                        .iter()
-                        .map(|q| {
-                            let mut v = document::entities::LwVertex::new(Vector2::new(q[0] + shift[0], q[1] + shift[1]));
-                            v.bulge = bulge;
-                            v
-                        })
-                        .collect();
-                    // A world-wide band draws one pixel wider than its width
-                    // (the core is a band one pixel wide).
-                    p.constant_width = ((width_px - 1.0) * wpp).max(1e-3 * wpp);
-                    p.common.color = rgb(*c);
-                    ents.push(EntityType::LwPolyline(p));
-                }
-            };
-            if matches!(kind, Some(Side::RadialArc | Side::ChordArc)) {
-                // Measured: the labelled chord (a Radial Arc's first radius)
-                // glows like a side but has a gap each side of its label
-                // pair: the line runs on under the labels (as wide as the
-                // wider label, a quarter of the base length) and stops from
-                // half that width to the full width out from the middle.
-                let (a, b) = (path[0], path[1]);
-                let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-                let w = 0.25 * if t.settings.label_auto_scale { len } else { mean };
-                let at = |u: f64| [a[0] + (b[0] - a[0]) * u / len.max(1e-12), a[1] + (b[1] - a[1]) * u / len.max(1e-12)];
-                let m = len / 2.0;
-                for (u, v) in [(0.0, m - w), (m - w / 2.0, m + w / 2.0), (m + w, len)] {
-                    let (u, v) = (u.max(0.0), v.min(len));
-                    if v - u > 1e-9 {
-                        glow(&[at(u), at(v)], 0.0);
-                    }
-                }
-                if path.len() > 2 {
-                    glow(&path[1..], 0.0);
-                }
-            } else {
-                glow(&path, s.bulge);
-            }
-            let h = 6.0 * f64::from(self.tabs[i].scene.display_settings.annotation_scale);
-            let [x, y] = s.start;
-            ents.push(line([x - 0.29 * h, y], [x, y + h]));
-            ents.push(line([x + 0.29 * h, y], [x, y + h]));
-            ents.push(line([x - 0.435 * h, y + h], [x + 0.435 * h, y + h]));
-        }
-        // Measured: a label or angle text under 3.05 pixels high
-        // shows as a filled bar as long and as tall as its text (2 and 3
-        // pixels: solid rows; 3.1 and up: strokes with gaps); it is drawn
-        // again at each zoom.
-        let wpp = self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) / f64::from(crate::ui::icons::pixel_scale());
-        self.palettes.traverse_labels_wpp = wpp;
-        if wpp > 0.0 {
-            for e in ents.iter_mut() {
-                let EntityType::Text(tx) = e else { continue };
-                if tx.height / wpp >= 3.05 {
-                    continue;
-                }
-                let f = if tx.style == angle_style { &angle_font } else { &font };
-                let w = crate::entities::text_support::text_local_bounds(f, &tx.value, 1.0, 1.0, 0.0)
-                    .map_or(0.6 * tx.value.chars().count() as f64, |bb| f64::from(bb.ink_max[0] - bb.ink_min[0].min(0.0)))
-                    * tx.height;
-                let c = tx.alignment_point.unwrap_or(tx.insertion_point);
-                let (dx, dy) = (0.5 * w * tx.rotation.cos(), 0.5 * w * tx.rotation.sin());
-                let mut p = document::entities::LwPolyline::new();
-                p.vertices = vec![
-                    document::entities::LwVertex::new(Vector2::new(c.x - dx, c.y - dy)),
-                    document::entities::LwVertex::new(Vector2::new(c.x + dx, c.y + dy)),
-                ];
-                // At least two pixels (measured: a text 1.5 or 2 pixels high
-                // fills two rows); the band draws one pixel wider than its
-                // width.
-                p.constant_width = tx.height.max(2.0 * wpp) - wpp;
-                p.common.color = tx.common.color;
-                *e = EntityType::LwPolyline(p);
-            }
-        }
-        ents.extend(self.traverse_adjust_preview_entities());
-        let wires = self.tabs[i].scene.wires_for_entities(&ents);
-        self.tabs[i].scene.set_temp_graphics(wires);
     }
 
     /// The editor's labels are drawn for a scale (bars for tiny text, a
@@ -1838,7 +1425,7 @@ impl OpenCADStudio {
         match trv::adjust(&t, &req, &w.settings.methods()) {
             Ok(a) => {
                 w.result = Some(a);
-                w.points = t.points.into();
+                w.points = t.points;
                 w.descriptions = t.descriptions;
                 w.error = None;
             }
@@ -1903,9 +1490,7 @@ impl OpenCADStudio {
         };
         let value = [&w.start, &w.end, &w.closure][k].trim().to_string();
         let known = t.points.iter().any(|p| p.1.eq_ignore_ascii_case(&value)) || t.legs.iter().any(|l| l.name.eq_ignore_ascii_case(&value));
-        let ok = match f {
-            _ => known || trv::parse_xy(&value).is_some(),
-        };
+        let ok = known || trv::parse_xy(&value).is_some();
         if !ok {
             let message = match f {
                 PointField::Start => "Start point is invalid Point Number",

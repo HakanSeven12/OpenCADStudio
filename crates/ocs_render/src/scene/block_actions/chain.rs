@@ -82,24 +82,24 @@ pub(super) fn append_retained_cycles(
         }
     }
     let mut left: Vec<_> = members.iter().map(Vec::len).collect();
+    // Each action waits with the component it belongs to.
     let mut ready: std::collections::VecDeque<_> = component_of
         .iter()
         .enumerate()
         .filter_map(|(node, group)| {
             group
                 .filter(|&group| incoming_groups[group] == 0)
-                .map(|_| node)
+                .map(|group| (node, group))
         })
         .collect();
-    while let Some(node) = ready.pop_front() {
+    while let Some((node, component)) = ready.pop_front() {
         order.push(node);
-        let component = component_of[node].expect("scheduled action belongs to a component");
         left[component] -= 1;
         if left[component] == 0 {
             for &next in &exits[component] {
                 incoming_groups[next] -= 1;
                 if incoming_groups[next] == 0 {
-                    ready.extend(members[next].iter().copied());
+                    ready.extend(members[next].iter().map(|&node| (node, next)));
                 }
             }
         }

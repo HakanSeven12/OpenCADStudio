@@ -450,8 +450,9 @@ impl CadCommand for RevCloudCommand {
                     {
                         state.path.push(end.point);
                         state.end = Some(end);
-                        let state = self.take_state().expect("modify state");
-                        self.stage = Stage::ModifyErase(state);
+                        if let Some(state) = self.take_state() {
+                            self.stage = Stage::ModifyErase(state);
+                        }
                         return CmdResult::NeedPoint;
                     }
                 }

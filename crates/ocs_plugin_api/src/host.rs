@@ -2627,11 +2627,16 @@ macro_rules! export_plugin {
         /// The whole runner, run by this plugin's own build so no Rust type
         /// crosses the library boundary (API v14 and later). `socket` is the
         /// host's socket name; returns the process exit code.
+        ///
+        /// # Safety
+        ///
+        /// `socket` is null or points to a string ending in a zero byte.
         #[no_mangle]
-        pub extern "C" fn ocs_plugin_run(socket: *const ::std::os::raw::c_char) -> i32 {
+        pub unsafe extern "C" fn ocs_plugin_run(socket: *const ::std::os::raw::c_char) -> i32 {
             if socket.is_null() {
                 return 2;
             }
+            // SAFETY: not null, and the caller hands over a C string.
             let socket = unsafe { ::std::ffi::CStr::from_ptr(socket) }
                 .to_string_lossy()
                 .into_owned();
@@ -4064,6 +4069,7 @@ pub trait HostApi {
     /// Returns `Ok(Some((min, max)))` when the entity has finite extents,
     /// `Ok(None)` when the entity has no extents (e.g. empty text, ray,
     /// xline), and `Err(_)` when the host does not support this query.
+    #[allow(clippy::type_complexity)] // reason: public plugin interface
     fn entity_bounds(&self, _entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
         Err("entity_bounds is not supported by this host".to_owned())
     }
@@ -5168,6 +5174,10 @@ mod tests {
         assert!(matches!(step, CommandStep::Cancel));
     }
 }
+
+#[cfg(all(test, feature = "host"))]
+#[path = "host_tests.rs"]
+mod host_tests;
 
 #[cfg(test)]
 mod notification_tab_tests {

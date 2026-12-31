@@ -608,8 +608,10 @@ fn hatch_bounds(hatch: &document::entities::Hatch) -> Option<([f64; 3], [f64; 3]
                     .collect()
             }
             BoundaryEdge::EllipticArc(arc) => {
-                let mut ellipse = document::entities::Ellipse::default();
-                ellipse.center = document::types::Vector3::new(arc.center.x, arc.center.y, 0.0);
+                let mut ellipse = document::entities::Ellipse {
+                    center: document::types::Vector3::new(arc.center.x, arc.center.y, 0.0),
+                    ..Default::default()
+                };
                 let major = arc.major_axis_endpoint;
                 ellipse.major_axis = document::types::Vector3::new(major.x, major.y, 0.0);
                 ellipse.minor_axis_ratio = arc.minor_axis_ratio;
@@ -691,7 +693,7 @@ pub fn ellipse_bounds(el: &document::entities::Ellipse) -> Option<([f64; 3], [f6
     let r = el.minor_axis_ratio;
     // A stored normal need not be unit length; the minor axis must be.
     let len = (n.x * n.x + n.y * n.y + n.z * n.z).sqrt();
-    if !(len > 0.0) {
+    if len.is_nan() || len <= 0.0 {
         return None;
     }
     let n = document::types::Vector3::new(n.x / len, n.y / len, n.z / len);
@@ -844,7 +846,7 @@ fn drawn_object_bounds(
         },
         _ => None,
     };
-    if let Some(tin) = civil.and_then(|data| crate::entities::civil::surface_tin(data)) {
+    if let Some(tin) = civil.and_then(crate::entities::civil::surface_tin) {
         tin.visible_triangles().flatten().for_each(|p| add([p.x, p.y, p.z]));
     } else {
         let cache = e.common().graphic_data.as_deref();
@@ -1222,10 +1224,12 @@ mod tests {
         assert!(m_max[0] > m_min[0] && (m_max[1] - m_min[1]) > 6.0, "{m_min:?}..{m_max:?}");
 
         // AttributeEntity and AttributeDefinition produce tight glyph bounds.
-        let mut attrib = AttributeEntity::default();
-        attrib.value = "VAL".into();
-        attrib.height = 4.0;
-        attrib.insertion_point = Vector3::new(5.0, 5.0, 0.0);
+        let attrib = AttributeEntity {
+            value: "VAL".into(),
+            height: 4.0,
+            insertion_point: Vector3::new(5.0, 5.0, 0.0),
+            ..AttributeEntity::default()
+        };
         let (a_min, a_max) = text_entity_bounds(
             &doc,
             &document::EntityType::AttributeEntity(Box::new(attrib)),
@@ -1233,10 +1237,12 @@ mod tests {
         .expect("attrib bounds");
         assert!(a_max[0] > a_min[0] && a_max[1] > a_min[1], "{a_min:?}..{a_max:?}");
 
-        let mut attdef = AttributeDefinition::default();
-        attdef.tag = "TAG".into();
-        attdef.height = 4.0;
-        attdef.insertion_point = Vector3::new(5.0, 5.0, 0.0);
+        let attdef = AttributeDefinition {
+            tag: "TAG".into(),
+            height: 4.0,
+            insertion_point: Vector3::new(5.0, 5.0, 0.0),
+            ..AttributeDefinition::default()
+        };
         let (d_min, d_max) = text_entity_bounds(
             &doc,
             &document::EntityType::AttributeDefinition(Box::new(attdef)),

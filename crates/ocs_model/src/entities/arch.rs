@@ -135,7 +135,7 @@ impl Frame {
     }
 }
 
-fn arch_object<'a>(document: &'a Document, handle: Handle) -> Option<&'a document::classes::ToolsetObject> {
+fn arch_object(document: &Document, handle: Handle) -> Option<&document::classes::ToolsetObject> {
     match document.objects.get(&handle)? {
         ObjectType::Arch(object) | ObjectType::Aec(object) => Some(object),
         _ => None,

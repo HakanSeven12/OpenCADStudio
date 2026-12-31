@@ -70,9 +70,12 @@ fn layer(app: &OpenCADStudio, name: &str) -> Layer {
     app.tabs[app.active_tab].scene.session.document.layers.get(name).unwrap().clone()
 }
 
+/// Whether a command changed the layer.
+type LayerCheck = fn(&Layer) -> bool;
+
 #[test]
 fn gathering_layer_commands_act_on_the_layer_that_shows_the_clicked_part() {
-    let checks: [(&str, fn(&Layer) -> bool); 3] =
+    let checks: [(&str, LayerCheck); 3] =
         [("LAYFRZ", |l| l.flags.frozen), ("LAYLCK", |l| l.flags.locked), ("LAYOFF", |l| l.flags.off)];
     for (command, changed) in checks {
         for (y, wanted, other) in [(50.0, "DOOR", "HOLDER"), (30.0, "HOLDER", "DOOR")] {

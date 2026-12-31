@@ -242,9 +242,9 @@ fn wall_size(value: &AecRecord, wall_width: f64) -> Option<f64> {
 pub(super) fn wall_shift(body: &AecRecord) -> Option<f64> {
     let width = body.real("width")?;
     match body.real("baseline")? {
-        v if v == -1.0 => Some(0.0),
-        v if v == 0.0 => Some(-width / 2.0),
-        v if v == 1.0 => Some(width / 2.0),
+        -1.0 => Some(0.0),
+        0.0 => Some(-width / 2.0),
+        1.0 => Some(width / 2.0),
         _ => None,
     }
 }
@@ -919,12 +919,15 @@ fn wall_cut(data: &ToolsetEntity, document: &Document) -> Option<(Handle, Span)>
     Some((wall, Span(ends, total, shape.map(|shape| shape.outline))))
 }
 
+/// A plan under its document and its block or space.
+type KeptPlan = ((usize, Handle), Arc<Plan>);
+
 /// The plans drawn last, by document and by block or space. A wall is drawn
 /// from its record, its neighbours and the openings in it, and finding those
 /// takes a walk over the whole space.
-static PLANS: Mutex<Vec<((usize, Handle), Arc<Plan>)>> = Mutex::new(Vec::new());
+static PLANS: Mutex<Vec<KeptPlan>> = Mutex::new(Vec::new());
 
-fn plans() -> std::sync::MutexGuard<'static, Vec<((usize, Handle), Arc<Plan>)>> {
+fn plans() -> std::sync::MutexGuard<'static, Vec<KeptPlan>> {
     PLANS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -983,12 +986,15 @@ pub(super) fn wall_lines(data: &ToolsetEntity, handle: Handle, document: &Docume
     from_drawn(data, handle, document, |drawn| drawn.outline.lines.clone())
 }
 
+/// Lines and how each looks.
+pub(super) type StyledLines = Vec<(ProxyStyle, Line)>;
+
 /// The hatches of a wall in plan and the outlines over them, as they look.
 pub(super) fn wall_plan(
     data: &ToolsetEntity,
     handle: Handle,
     document: &Document,
-) -> Option<(Vec<Fill>, Vec<(ProxyStyle, Line)>)> {
+) -> Option<(Vec<Fill>, StyledLines)> {
     from_drawn(data, handle, document, |drawn| {
         let outline = drawn.outline.lines.iter().zip(&drawn.outline.layers);
         let lines = outline.filter_map(|(line, layer)| Some((drawn.styles[*layer]?, line.clone())));

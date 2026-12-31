@@ -311,11 +311,12 @@ mod tests {
                 .get_transform();
             let inverse = inverse_placement(&map).unwrap();
             for end in [0.005, 4.0, std::f64::consts::TAU] {
-                let mut arc = DimensionArc::default();
-                arc.center_point = Vector3::ZERO;
-                arc.first_extension_point = Vector3::new(2800000.0, 0.0, 0.0);
-                arc.second_extension_point =
-                    Vector3::new(2800000.0 * end.cos(), 2800000.0 * end.sin(), 0.0);
+                let mut arc = DimensionArc {
+                    center_point: Vector3::ZERO,
+                    first_extension_point: Vector3::new(2800000.0, 0.0, 0.0),
+                    second_extension_point: Vector3::new(2800000.0 * end.cos(), 2800000.0 * end.sin(), 0.0),
+                    ..Default::default()
+                };
                 if end == std::f64::consts::TAU {
                     arc.arc_end_parameter = end;
                 }

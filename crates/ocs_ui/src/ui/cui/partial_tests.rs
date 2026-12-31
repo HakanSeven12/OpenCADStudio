@@ -234,9 +234,9 @@ fn a_partial_right_click_menu_stays_beside_the_shipped_one() {
         |menus: Vec<&Menu>| -> Vec<String> { menus.into_iter().map(|m| m.alias.clone()).collect() };
     let (own, more) = cui.resolved().shortcut_menus_in(DEFAULT, None);
     assert_eq!(names(own), [DEFAULT]);
-    assert_eq!(names(more), [theirs.clone()]);
+    assert_eq!(names(more), std::slice::from_ref(&theirs));
     let (own, more) = cui.resolved().shortcut_menus_in(DEFAULT, Some(&group));
-    assert_eq!(names(own), [theirs.clone()]);
+    assert_eq!(names(own), std::slice::from_ref(&theirs));
     assert!(more.is_empty());
     // It has no Edit menu: OCS's.
     let (own, _) = cui.resolved().shortcut_menus_in(EDIT, Some(&group));

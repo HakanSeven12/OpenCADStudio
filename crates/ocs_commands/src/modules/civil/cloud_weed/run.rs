@@ -101,7 +101,7 @@ fn attempt(job: &Job, progress: &Progress, watch: &Watch<'_>) -> Result<Answer, 
     if let Some(found) = &found {
         let (order, step) = source.order()?;
         if step > 1 {
-            for (_, not_used) in not_used.iter_mut().enumerate().filter(|(i, _)| *i as u64 % step != 0) {
+            for (_, not_used) in not_used.iter_mut().enumerate().filter(|(i, _)| !(*i as u64).is_multiple_of(step)) {
                 unseen += usize::from(!*not_used);
                 *not_used = true;
             }

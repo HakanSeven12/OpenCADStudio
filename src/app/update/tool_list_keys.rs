@@ -58,7 +58,7 @@ impl OpenCADStudio {
                     .keys_selected
                     .and_then(|picked| rows.iter().position(|row| *row == picked));
                 let to = step(at, rows.len(), 1, direction)?;
-                let press = Message::Cui(crate::ui::cui::Msg::Editor(Msg::SelectKey(rows[to])));
+                let press = Message::Cui(crate::ui::cui::Msg::Editor(Box::new(Msg::SelectKey(rows[to]))));
                 (
                     press,
                     reveal_picked(crate::ui::window::shortcuts::PAGE_LIST_ID),

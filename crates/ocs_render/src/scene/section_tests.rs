@@ -17,14 +17,14 @@ fn section(state: i32, depth: f64) -> SectionObjectData {
         bottom_height: 2.0,
         indicator_alpha: 70,
         indicator_color: Color::from_index(9),
-        back_line_vertices: (depth > 0.0)
-            .then(|| {
-                vertices
-                    .iter()
-                    .map(|point| *point + Vector3::new(-depth, 0.0, 0.0))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        back_line_vertices: if depth > 0.0 {
+            vertices
+                .iter()
+                .map(|point| *point + Vector3::new(-depth, 0.0, 0.0))
+                .collect()
+        } else {
+            Vec::new()
+        },
         vertices,
         settings_handle: Handle::NULL,
     }

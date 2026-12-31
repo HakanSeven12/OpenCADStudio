@@ -40,10 +40,7 @@ pub fn ensure_application(document: &mut Document, app: &str) {
     if !document.app_ids.contains(app) {
         let mut entry = document::tables::AppId::new(app);
         entry.handle = document.allocate_handle();
-        document
-            .app_ids
-            .add(entry)
-            .expect("new metadata application");
+        document.app_ids.add_or_replace(entry);
     }
 }
 

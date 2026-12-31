@@ -1053,8 +1053,9 @@ mod native {
             return Some(path);
         }
         let folder = crate::io::plot_style::plot_styles_dir().ok()?;
+        // On Windows, a network path replaces the folder it is joined to.
         let direct = folder.join(name);
-        if direct.is_file() {
+        if crate::servers::allowed(name) && direct.is_file() {
             return Some(direct);
         }
         std::fs::read_dir(folder)

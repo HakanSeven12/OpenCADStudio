@@ -78,6 +78,9 @@ fn assert_geometry(wires: &[WireModel], expected: &[[f64; 3]]) {
     }
 }
 
+/// An edit command, the point it is previewed at, and the points it must draw.
+type PreviewCase = (Box<dyn CadCommand>, DVec3, Vec<[f64; 3]>);
+
 #[test]
 fn repeated_block_edit_previews_follow_every_command_after_cache_warmup() {
     for nested in [false, true] {
@@ -99,7 +102,7 @@ fn repeated_block_edit_previews_follow_every_command_after_cache_warmup() {
                         .collect::<Vec<_>>()
                 };
                 let wires = scene.wire_models_for(selection);
-                let mut commands: Vec<(Box<dyn CadCommand>, DVec3, Vec<[f64; 3]>)> = vec![
+                let mut commands: Vec<PreviewCase> = vec![
                     (
                         Box::new(MoveCommand::new(selection.to_vec(), wires.clone())),
                         DVec3::new(30.0, 20.0, 0.0),
@@ -296,7 +299,7 @@ fn paste_as_block_and_xref_previews_follow_cursor_after_cache_warmup() {
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn repeated_block_previews_render_at_the_transformed_positions() {
-    use crate::scene::pipeline::{Pipeline, Uniforms};
+    use crate::scene::pipeline::{Pipeline, RenderPlace, SolidStyle, Uniforms};
     use iced::futures::executor::block_on;
     use iced::{wgpu, Rectangle, Size};
 
@@ -399,13 +402,9 @@ fn repeated_block_previews_render_at_the_transformed_positions() {
                 pipeline.render(
                     &mut encoder,
                     &view,
-                    bounds,
-                    rect,
-                    rect,
+                    RenderPlace { raster: bounds, surface_dest: rect, surface_clip: rect },
                     bg,
-                    false,
-                    false,
-                    false,
+                    SolidStyle::default(),
                 );
                 encoder.copy_texture_to_buffer(
                     wgpu::TexelCopyTextureInfo {

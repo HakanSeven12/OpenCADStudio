@@ -378,26 +378,6 @@ fn list<'a, T: Clone + PartialEq + 'a>(
 }
 
 pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
-    let units = state.units;
-    let distance = |value: &'a str, send: fn(String) -> PlanSheetsMsg| -> Element<'a, Message> {
-        row![
-            pl::number_checked(
-                text_input("", value)
-                    .on_input(move |value| msg(send(value)))
-                    .size(12)
-                    .padding([3, 6])
-                    .width(Length::Fixed(90.0)),
-                value,
-                units.entry_kind(),
-                pl::input_style,
-            ),
-            text(units.short_label()).size(11).style(muted),
-        ]
-        .spacing(6)
-        .align_y(iced::Center)
-        .into()
-    };
-
     let mut set = column![].spacing(6);
     if !state.drawing.sets.is_empty() {
         let mut options = vec![(None, t!("New set").into_owned())];
@@ -441,105 +421,9 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
         .into(),
     ));
 
-    let papers: Vec<(String, String)> = paper_catalog::catalog()
-        .iter()
-        .map(|paper| (paper.display(), paper.display()))
-        .collect();
-    let paper = state.paper().and_then(|paper| {
-        let (short, long) = (paper.min_element(), paper.max_element());
-        paper_catalog::match_dimensions_mm(short, long).map(|paper| paper.display())
-    });
-    let [left, right, top, bottom] = &state.margins;
-    let mut sheet = column![
-        field(t!("Paper size"), list(papers, paper, PlanSheetsMsg::Paper)),
-        field(
-            t!("Width"),
-            row![
-                distance(&state.width, PlanSheetsMsg::Width),
-                Space::new().width(Fill),
-                pl::secondary_button(t!("Turn"), Some(msg(PlanSheetsMsg::Turn))),
-            ]
-            .align_y(iced::Center)
-            .into(),
-        ),
-        field(t!("Height"), distance(&state.height, PlanSheetsMsg::Height)),
-    ]
-    .spacing(6);
-    if let Some(options) = state.title_blocks.options() {
-        let chosen = Some(state.title_blocks.chosen());
-        sheet = sheet.push(field(
-            t!("Title block"),
-            list(options, chosen, PlanSheetsMsg::TitleBlock),
-        ));
-    }
-    if let Some(notice) = state.title_blocks.notice() {
-        sheet = sheet.push(text(notice).size(11).style(muted));
-    }
-    let margins = column![
-        field(
-            t!("Left margin"),
-            distance(left, |value| PlanSheetsMsg::Margin(0, value))
-        ),
-        field(
-            t!("Right margin"),
-            distance(right, |value| PlanSheetsMsg::Margin(1, value))
-        ),
-        field(
-            t!("Top margin"),
-            distance(top, |value| PlanSheetsMsg::Margin(2, value))
-        ),
-        field(
-            t!("Bottom margin"),
-            distance(bottom, |value| PlanSheetsMsg::Margin(3, value))
-        ),
-        field(
-            t!("Overlap of the views"),
-            distance(&state.overlap, PlanSheetsMsg::Overlap)
-        ),
-    ]
-    .spacing(6);
-    let sheet = sheet.push(margins);
+    let sheet = paper_fields(state);
 
-    let scales: Vec<(String, String)> = state
-        .drawing
-        .scales
-        .iter()
-        .map(|(name, _)| (name.clone(), name.clone()))
-        .collect();
-    let mut view = column![field(
-        t!("Scale"),
-        row![
-            text_input("1:75", &state.scale)
-                .on_input(|scale| msg(PlanSheetsMsg::Scale(scale)))
-                .size(12)
-                .padding([3, 6])
-                .style(pl::input_style)
-                .width(Length::Fixed(90.0)),
-            list(scales, Some(state.scale.clone()), PlanSheetsMsg::Scale),
-        ]
-        .spacing(8)
-        .align_y(iced::Center)
-        .into(),
-    )]
-    .spacing(6);
-    if !state.drawing.view_templates.is_empty() {
-        let mut options = vec![(None, t!("None").into_owned())];
-        options.extend(
-            state
-                .drawing
-                .view_templates
-                .iter()
-                .map(|template| (Some(template.id), template.name.clone())),
-        );
-        view = view.push(field(
-            t!("View template"),
-            list(
-                options,
-                Some(state.settings.view_template),
-                PlanSheetsMsg::ViewTemplate,
-            ),
-        ));
-    }
+    let view = viewport_fields(state);
 
     let request = state.request();
     let ready = request.is_ok();
@@ -594,6 +478,136 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
     .height(sizing.height)
     .style(pl::window)
     .into()
+}
+
+fn distance(
+    units: PaperUnits,
+    value: &str,
+    send: fn(String) -> PlanSheetsMsg,
+) -> Element<'_, Message> {
+    row![
+        pl::number_checked(
+            text_input("", value)
+                .on_input(move |value| msg(send(value)))
+                .size(12)
+                .padding([3, 6])
+                .width(Length::Fixed(90.0)),
+            value,
+            units.entry_kind(),
+            pl::input_style,
+        ),
+        text(units.short_label()).size(11).style(muted),
+    ]
+    .spacing(6)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// The sheet's size, title block and margins.
+fn paper_fields(state: &State) -> iced::widget::Column<'_, Message> {
+    let units = state.units;
+    let papers: Vec<(String, String)> = paper_catalog::catalog()
+        .iter()
+        .map(|paper| (paper.display(), paper.display()))
+        .collect();
+    let paper = state.paper().and_then(|paper| {
+        let (short, long) = (paper.min_element(), paper.max_element());
+        paper_catalog::match_dimensions_mm(short, long).map(|paper| paper.display())
+    });
+    let [left, right, top, bottom] = &state.margins;
+    let mut sheet = column![
+        field(t!("Paper size"), list(papers, paper, PlanSheetsMsg::Paper)),
+        field(
+            t!("Width"),
+            row![
+                distance(units, &state.width, PlanSheetsMsg::Width),
+                Space::new().width(Fill),
+                pl::secondary_button(t!("Turn"), Some(msg(PlanSheetsMsg::Turn))),
+            ]
+            .align_y(iced::Center)
+            .into(),
+        ),
+        field(t!("Height"), distance(units, &state.height, PlanSheetsMsg::Height)),
+    ]
+    .spacing(6);
+    if let Some(options) = state.title_blocks.options() {
+        let chosen = Some(state.title_blocks.chosen());
+        sheet = sheet.push(field(
+            t!("Title block"),
+            list(options, chosen, PlanSheetsMsg::TitleBlock),
+        ));
+    }
+    if let Some(notice) = state.title_blocks.notice() {
+        sheet = sheet.push(text(notice).size(11).style(muted));
+    }
+    let margins = column![
+        field(
+            t!("Left margin"),
+            distance(units, left, |value| PlanSheetsMsg::Margin(0, value))
+        ),
+        field(
+            t!("Right margin"),
+            distance(units, right, |value| PlanSheetsMsg::Margin(1, value))
+        ),
+        field(
+            t!("Top margin"),
+            distance(units, top, |value| PlanSheetsMsg::Margin(2, value))
+        ),
+        field(
+            t!("Bottom margin"),
+            distance(units, bottom, |value| PlanSheetsMsg::Margin(3, value))
+        ),
+        field(
+            t!("Overlap of the views"),
+            distance(units, &state.overlap, PlanSheetsMsg::Overlap)
+        ),
+    ]
+    .spacing(6);
+    sheet.push(margins)
+}
+
+fn viewport_fields(state: &State) -> iced::widget::Column<'_, Message> {
+    let scales: Vec<(String, String)> = state
+        .drawing
+        .scales
+        .iter()
+        .map(|(name, _)| (name.clone(), name.clone()))
+        .collect();
+    let mut view = column![field(
+        t!("Scale"),
+        row![
+            text_input("1:75", &state.scale)
+                .on_input(|scale| msg(PlanSheetsMsg::Scale(scale)))
+                .size(12)
+                .padding([3, 6])
+                .style(pl::input_style)
+                .width(Length::Fixed(90.0)),
+            list(scales, Some(state.scale.clone()), PlanSheetsMsg::Scale),
+        ]
+        .spacing(8)
+        .align_y(iced::Center)
+        .into(),
+    )]
+    .spacing(6);
+    if !state.drawing.view_templates.is_empty() {
+        let mut options = vec![(None, t!("None").into_owned())];
+        options.extend(
+            state
+                .drawing
+                .view_templates
+                .iter()
+                .map(|template| (Some(template.id), template.name.clone())),
+        );
+        view = view.push(field(
+            t!("View template"),
+            list(
+                options,
+                Some(state.settings.view_template),
+                PlanSheetsMsg::ViewTemplate,
+            ),
+        ));
+    }
+    view
 }
 
 #[cfg(test)]

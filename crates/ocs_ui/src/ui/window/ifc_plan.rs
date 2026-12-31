@@ -418,7 +418,10 @@ impl IfcPlanDialog {
                 }
             } else {
                 self.height = "0".into();
-                self.depth = format!("{:.2}", d.min(10.).max(0.1));
+                // Not `clamp`: it would keep a NaN, which gives 10 here.
+                #[allow(clippy::manual_clamp)]
+                let depth = d.min(10.).max(0.1);
+                self.depth = format!("{depth:.2}");
             }
         } else if let Some((height, depth, output)) = self.saved_plan.take() {
             self.height = height;
@@ -481,14 +484,149 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     use iced::Length;
     let editable = !state.pending && state.model.is_some();
     let o = &state.options;
-    let caption = |s: String| text(s).size(12);
-    let input = |value: &str, change: fn(String) -> IfcPlanMsg| {
-        text_input("", value)
-            .size(12)
-            .padding([4, 7])
-            .style(field_style)
-            .on_input_maybe(editable.then_some(move |s| msg(change(s))))
+    let storeys = storey_card(state, editable);
+    let unit = symbol(state.coordinate_unit());
+    let peil = state
+        .elevations()
+        .map(|(z, d)| format!("{} {z:+.3} m\n{} {:+.3} m",
+            crate::tr!("ifc2plan", "cut-at"), crate::tr!("ifc2plan", "down-to"), z - d))
+        .unwrap_or_default();
+    let field = |label:String, value:&str, change:fn(String)->IfcPlanMsg| {
+        row![container(caption(format!("{label} (m)"))).width(Fill),
+            container(input(editable,value,change)).width(68)]
+            .spacing(4).align_y(iced::Center)
     };
+    let controls=column![field(crate::tr!("ifc2plan","cut-label"),&state.height,IfcPlanMsg::Height)].spacing(3);
+    let controls=controls.push(preview::slider(state,true));
+    let controls=controls.push(field(crate::tr!("ifc2plan","depth-label"),&state.depth,IfcPlanMsg::Depth));
+    let controls=controls.push(preview::slider(state,false));
+    let plan=card(crate::tr!("ifc2plan","plan-label"),controls.push(caption(peil)));
+    let placement = placement_rows(state, editable);
+    let rotation = o.rotation_degrees();
+    let as_view = o.output == Output::View;
+    let layers = layer_rows(state, editable);
+    let modes = output_rows(state, editable);
+    let left = if let Some(v) = state.vertical {
+        let opt = preview::orientation(state, v);
+        let mut settings = column![].spacing(4);
+        if !v.elevation {
+            settings = settings
+                .push(field(
+                    crate::tr!("ifc2plan", "offset-label"),
+                    &state.height,
+                    IfcPlanMsg::Height,
+                ))
+                .push(preview::slider(state, true));
+        }
+        settings = settings
+            .push(field(
+                crate::tr!("ifc2plan", "depth-label"),
+                &state.depth,
+                IfcPlanMsg::Depth,
+            ))
+            .push(preview::slider(state, false));
+        if !as_view {
+            settings = settings.push(text(crate::tr!("ifc2plan", "vertical-origin")).size(11));
+        }
+        column![
+            opt,
+            preview::locator(state),
+            card(preview::label(v), settings)
+        ]
+    } else {
+        column![storeys, preview::side(state), plan]
+    }
+    .spacing(6)
+    .width(Length::FillPortion(26));
+    let right = column![
+        card(crate::tr!("insert", "pdfui-placement"), placement),
+        card(crate::tr!("common", "layers"), layers),
+        card(crate::tr!("insert", "pdfui-import-options"), modes)
+    ]
+    .spacing(6)
+    .width(Length::FillPortion(36));
+    let body = row![left, container(preview::plan(state)).width(Length::FillPortion(38)), right];
+    let ready = editable && state.elevations().is_some() && state.position().is_some()
+        && (rotation.is_some() || as_view);
+    let status = status_text(state, ready, rotation.is_some() || as_view);
+    let ready = ready && state.model.as_ref().zip(state.elevations())
+        .is_some_and(|(m, v)| state.preview.can_insert(m, v));
+    let status = if !state.pending && (state.error.is_some() || !status.is_empty() || !ready) {
+        text(status).size(12).style(|t: &iced::Theme| text::Style {
+            color: Some(crate::ui::style::chrome::warning(t)),
+        })
+    } else {
+        text(status).size(12)
+    };
+    container(
+        column![
+            row![
+                text(state.filename.clone()).size(13).width(Fill),
+                preview::tabs(state),
+                dialog_button_styled_opt(
+                    crate::tr!("ifc2plan", "choose-file"),
+                    (!state.pending).then(|| msg(IfcPlanMsg::Browse)),
+                    button::secondary
+                )
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            scrollable(body.spacing(10)).height(if sizing.height == Fill {
+                Fill
+            } else {
+                Length::Fixed(492.0)
+            }),
+            container(scrollable(status)).height(42).width(Fill),
+            row![
+                text(format!(
+                    "{} · {}",
+                    state.drawing,
+                    if o.host_units == 0 {
+                        format!("{} (1 = 1 mm)", symbol(0))
+                    } else {
+                        unit.to_owned()
+                    }
+                ))
+                .size(12)
+                .width(Fill),
+                dialog_button(crate::t!("Cancel"), Message::CloseModal, false),
+                dialog_button_styled_opt(
+                    if o.output == Output::Xref {
+                        crate::t!("Attach").into_owned()
+                    } else {
+                        crate::tr!("common", "import")
+                    },
+                    crate::ui::style::form::on_enter_maybe(ready.then(|| msg(IfcPlanMsg::Import))),
+                    button::primary
+                )
+            ]
+            .spacing(8)
+            .align_y(iced::Center)
+        ]
+        .spacing(8),
+    )
+    .padding(16)
+    .width(sizing.width)
+    .into()
+}
+
+fn caption<'a>(s: String) -> iced::widget::Text<'a> {
+    text(s).size(12)
+}
+
+fn input<'a>(
+    editable: bool,
+    value: &str,
+    change: fn(String) -> IfcPlanMsg,
+) -> iced::widget::TextInput<'a, Message> {
+    text_input("", value)
+        .size(12)
+        .padding([4, 7])
+        .style(field_style)
+        .on_input_maybe(editable.then_some(move |s| msg(change(s))))
+}
+
+fn storey_card(state: &IfcPlanDialog, editable: bool) -> Element<'_, Message> {
     let mut floors = column![].spacing(2);
     for choice in state.choices.iter().rev() {
         floors = floors.push(
@@ -501,29 +639,20 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
                 .on_press_maybe(editable.then(|| msg(IfcPlanMsg::Storey(choice.clone())))),
         );
     }
-    let storeys = card(
+    card(
         crate::tr!("ifc2plan", "storey"),
         container(scrollable(floors).height(81))
             .padding(3)
             .style(well_style)
             .width(Fill),
-    );
+    )
+}
+
+/// Where the plan goes: the insertion point, and the rotation or the scale of
+/// a view.
+fn placement_rows(state: &IfcPlanDialog, editable: bool) -> iced::widget::Column<'_, Message> {
+    let o = &state.options;
     let unit = symbol(state.coordinate_unit());
-    let peil = state
-        .elevations()
-        .map(|(z, d)| format!("{} {z:+.3} m\n{} {:+.3} m",
-            crate::tr!("ifc2plan", "cut-at"), crate::tr!("ifc2plan", "down-to"), z - d))
-        .unwrap_or_default();
-    let field = |label:String, value:&str, change:fn(String)->IfcPlanMsg| {
-        row![container(caption(format!("{label} (m)"))).width(Fill),
-            container(input(value,change)).width(68)]
-            .spacing(4).align_y(iced::Center)
-    };
-    let controls=column![field(crate::tr!("ifc2plan","cut-label"),&state.height,IfcPlanMsg::Height)].spacing(3);
-    let controls=controls.push(preview::slider(state,true));
-    let controls=controls.push(field(crate::tr!("ifc2plan","depth-label"),&state.depth,IfcPlanMsg::Depth));
-    let controls=controls.push(preview::slider(state,false));
-    let plan=card(crate::tr!("ifc2plan","plan-label"),controls.push(caption(peil)));
     let mut placement = column![
         caption(crate::tr!("insert", "xref-attach-insertion-point")),
         segmented(
@@ -541,9 +670,9 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     placement = placement.push(match o.location {
         Location::Coordinates => row![
             text(format!("X ({unit})")).size(12),
-            input(&o.x, |s| IfcPlanMsg::Setting(Setting::X(s))),
+            input(editable, &o.x, |s| IfcPlanMsg::Setting(Setting::X(s))),
             text(format!("Y ({unit})")).size(12),
-            input(&o.y, |s| IfcPlanMsg::Setting(Setting::Y(s)))
+            input(editable, &o.y, |s| IfcPlanMsg::Setting(Setting::Y(s)))
         ]
         .spacing(6)
         .align_y(iced::Center)
@@ -592,7 +721,7 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
                     Setting::Preset,
                     editable
                 ),
-                container(input(&o.rotation, |s| IfcPlanMsg::Setting(Setting::Rotation(s))))
+                container(input(editable, &o.rotation, |s| IfcPlanMsg::Setting(Setting::Rotation(s))))
                     .width(78),
                 text("°").size(12)
             ]
@@ -601,6 +730,13 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         )
         .push(text(crate::tr!("ifc2plan", "rotation-hint")).size(11));
     }
+    placement
+}
+
+/// The layer scheme and, when asked for, the names it gives.
+fn layer_rows(state: &IfcPlanDialog, editable: bool) -> iced::widget::Column<'_, Message> {
+    use iced::Length;
+    let o = &state.options;
     let mut layers = column![
         segmented(
             vec![
@@ -669,6 +805,12 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
                 .style(well_style),
         );
     }
+    layers
+}
+
+/// What the plan is drawn as, and the hatch in the cut.
+fn output_rows(state: &IfcPlanDialog, editable: bool) -> iced::widget::Column<'_, Message> {
+    let o = &state.options;
     let mut outputs = vec![
         (Output::Lines, crate::tr!("ifc2plan", "loose")),
         (Output::Block, crate::tr!("ifc2plan", "block-label")),
@@ -698,48 +840,12 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
             .align_y(iced::Center),
         );
     }
-    let left = if let Some(v) = state.vertical {
-        let opt = preview::orientation(state, v);
-        let mut settings = column![].spacing(4);
-        if !v.elevation {
-            settings = settings
-                .push(field(
-                    crate::tr!("ifc2plan", "offset-label"),
-                    &state.height,
-                    IfcPlanMsg::Height,
-                ))
-                .push(preview::slider(state, true));
-        }
-        settings = settings
-            .push(field(
-                crate::tr!("ifc2plan", "depth-label"),
-                &state.depth,
-                IfcPlanMsg::Depth,
-            ))
-            .push(preview::slider(state, false));
-        if !as_view {
-            settings = settings.push(text(crate::tr!("ifc2plan", "vertical-origin")).size(11));
-        }
-        column![
-            opt,
-            preview::locator(state),
-            card(preview::label(v), settings)
-        ]
-    } else {
-        column![storeys, preview::side(state), plan]
-    }
-    .spacing(6)
-    .width(Length::FillPortion(26));
-    let right = column![
-        card(crate::tr!("insert", "pdfui-placement"), placement),
-        card(crate::tr!("common", "layers"), layers),
-        card(crate::tr!("insert", "pdfui-import-options"), modes)
-    ]
-    .spacing(6)
-    .width(Length::FillPortion(36));
-    let body = row![left, container(preview::plan(state)).width(Length::FillPortion(38)), right];
-    let ready = editable && state.elevations().is_some() && state.position().is_some()
-        && (rotation.is_some() || as_view);
+    modes
+}
+
+/// What the dialog is doing, or what keeps it from importing.
+fn status_text(state: &IfcPlanDialog, ready: bool, rotated: bool) -> String {
+    let o = &state.options;
     let status = if state.pending {
         if state.model.is_none() {
             crate::tr!("ifc2plan", "reading")
@@ -752,79 +858,20 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         err.clone()
     } else if state.vertical.is_none() && state.selected.is_none() {
         crate::tr!("ifc2plan", "choose-storey")
-    } else if rotation.is_none() && !as_view {
+    } else if !rotated {
         crate::tr!("ifc2plan", "invalid-rotation")
     } else if !ready {
         crate::tr!("ifc2plan", "check-values")
     } else {
         state.warning.clone().unwrap_or_default()
     };
-    let status = if !state.pending && state.error.is_none() {
+    if !state.pending && state.error.is_none() {
         if let Some(error) = &state.preview.failure {
             error.clone()
         } else if state.preview.full.as_ref().is_some_and(|p| !p.warnings().is_empty()) {
             crate::tr!("ifc2plan", "geometry-warning")
         } else { status }
-    } else { status };
-    let ready = ready && state.model.as_ref().zip(state.elevations())
-        .is_some_and(|(m, v)| state.preview.can_insert(m, v));
-    let status = if !state.pending && (state.error.is_some() || !status.is_empty() || !ready) {
-        text(status).size(12).style(|t: &iced::Theme| text::Style {
-            color: Some(crate::ui::style::chrome::warning(t)),
-        })
-    } else {
-        text(status).size(12)
-    };
-    container(
-        column![
-            row![
-                text(state.filename.clone()).size(13).width(Fill),
-                preview::tabs(state),
-                dialog_button_styled_opt(
-                    crate::tr!("ifc2plan", "choose-file"),
-                    (!state.pending).then(|| msg(IfcPlanMsg::Browse)),
-                    button::secondary
-                )
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-            scrollable(body.spacing(10)).height(if sizing.height == Fill {
-                Fill
-            } else {
-                Length::Fixed(492.0)
-            }),
-            container(scrollable(status)).height(42).width(Fill),
-            row![
-                text(format!(
-                    "{} · {}",
-                    state.drawing,
-                    if o.host_units == 0 {
-                        format!("{} (1 = 1 mm)", symbol(0))
-                    } else {
-                        unit.to_owned()
-                    }
-                ))
-                .size(12)
-                .width(Fill),
-                dialog_button(crate::t!("Cancel"), Message::CloseModal, false),
-                dialog_button_styled_opt(
-                    if o.output == Output::Xref {
-                        crate::t!("Attach").into_owned()
-                    } else {
-                        crate::tr!("common", "import")
-                    },
-                    crate::ui::style::form::on_enter_maybe(ready.then(|| msg(IfcPlanMsg::Import))),
-                    button::primary
-                )
-            ]
-            .spacing(8)
-            .align_y(iced::Center)
-        ]
-        .spacing(8),
-    )
-    .padding(16)
-    .width(sizing.width)
-    .into()
+    } else { status }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

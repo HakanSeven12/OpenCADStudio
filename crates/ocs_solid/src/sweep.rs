@@ -583,7 +583,7 @@ pub fn reversed_path_curves(curves: &[Curve]) -> Option<Vec<Curve>> {
         .map(|(curve, forward)| {
             let mut rational = RationalCurve2::from_curve(curve)?;
             let (&low, &high) = (rational.knots.first()?, rational.knots.last()?);
-            if !low.is_finite() || !high.is_finite() || !(high > low) {
+            if !low.is_finite() || !high.is_finite() || high <= low {
                 return None;
             }
             rational.knots = rational.knots.iter().map(|k| (k - low) / (high - low)).collect();

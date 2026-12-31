@@ -60,6 +60,26 @@ fn new_row(state: &FilterDialogState) -> Condition {
     }
 }
 
+/// Remove a condition, and with its last one its group.
+fn remove_row(state: &mut FilterDialogState, row: FilterRow) {
+    match row {
+        FilterRow::Root(i) if i < state.filter.items.len() => {
+            state.filter.items.remove(i);
+        }
+        FilterRow::Group(g, i) => {
+            if let Some(Item::Group(group)) = state.filter.items.get_mut(g) {
+                if i < group.conditions.len() {
+                    group.conditions.remove(i);
+                }
+                if group.conditions.is_empty() {
+                    state.filter.items.remove(g);
+                }
+            }
+        }
+        FilterRow::Root(_) => {}
+    }
+}
+
 /// Live result lines shown per kind.
 const RESULT_LINES: usize = 6;
 
@@ -326,28 +346,28 @@ impl crate::command::EntityPickOptions for FilterSampleCommand {
 impl OpenCADStudio {
     pub(super) fn on_filter_message(&mut self, msg: FilterMsg) -> Task<Message> {
         match msg {
-            FilterMsg::PickObject => return self.filter_pick_object(),
-            FilterMsg::Window => return self.scope_window_pick(false),
-            FilterMsg::Export => return pick_filters_file(true),
-            FilterMsg::Import => return pick_filters_file(false),
+            FilterMsg::PickObject => self.filter_pick_object(),
+            FilterMsg::Window => self.scope_window_pick(false),
+            FilterMsg::Export => pick_filters_file(true),
+            FilterMsg::Import => pick_filters_file(false),
             #[cfg(not(target_arch = "wasm32"))]
             FilterMsg::ExportTo(path) => {
                 self.export_saved_filters(&path);
-                return Task::none();
+                Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
             FilterMsg::ImportFrom(path) => {
-                return self.import_saved_filters(&path);
+                self.import_saved_filters(&path)
             }
             #[cfg(not(target_arch = "wasm32"))]
             FilterMsg::ImportRead(tab_id, generation, filters) => {
                 self.finish_saved_filters_import(tab_id, generation, filters);
-                return Task::none();
+                Task::none()
             }
             FilterMsg::FromLayer(name) => {
                 self.filter_sample_layer(&name);
                 self.filter_apply_sample();
-                return Task::none();
+                Task::none()
             }
             FilterMsg::ObjectsOnLayers => {
                 let names: Vec<String> = self
@@ -357,7 +377,7 @@ impl OpenCADStudio {
                     .unwrap_or_default();
                 self.dialogs.filter_dialog = None;
                 self.filter_open_for_layers(names.join(","));
-                return Task::none();
+                Task::none()
             }
             FilterMsg::SampleToggle(index) => {
                 let Some(state) = self.dialogs.filter_dialog.as_mut() else {
@@ -381,18 +401,18 @@ impl OpenCADStudio {
                         row.1 = !row.1;
                     }
                 }
-                return Task::none();
+                Task::none()
             }
             FilterMsg::SampleDone => {
                 if let Some(state) = self.dialogs.filter_dialog.as_mut() {
                     state.sample = None;
                     state.sample_base = None;
                 }
-                return Task::none();
+                Task::none()
             }
             FilterMsg::Open(seed) => {
                 self.filter_open(seed.map(|seed| *seed));
-                return Task::none();
+                Task::none()
             }
             FilterMsg::Close => {
                 let layers = self
@@ -408,12 +428,12 @@ impl OpenCADStudio {
                     return self.finish_transparent_select(None);
                 }
                 self.return_to_block_dialog(false);
-                return Task::none();
+                Task::none()
             }
-            FilterMsg::Apply => return self.filter_apply(),
+            FilterMsg::Apply => self.filter_apply(),
             FilterMsg::SaveLayerFilter => {
                 self.save_layer_filter();
-                return Task::none();
+                Task::none()
             }
             FilterMsg::ShowLayers => {
                 self.filter_show_layers();
@@ -423,8 +443,24 @@ impl OpenCADStudio {
                     return self.finish_transparent_select(None);
                 }
                 self.return_to_block_dialog(false);
-                return Task::none();
+                Task::none()
             }
+            FilterMsg::Saved(_)
+            | FilterMsg::NewFilter
+            | FilterMsg::SaveCopy
+            | FilterMsg::Save
+            | FilterMsg::SaveAsCommit
+            | FilterMsg::DeleteSaved => {
+                self.on_saved_filter_message(msg);
+                Task::none()
+            }
+            msg => self.edit_open_filter(msg),
+        }
+    }
+
+    /// The messages of the saved filters: load, name, save and delete.
+    fn on_saved_filter_message(&mut self, msg: FilterMsg) {
+        match msg {
             FilterMsg::Saved(name) => {
                 let i = self.active_tab;
                 if let Some((saved, filter)) =
@@ -441,7 +477,6 @@ impl OpenCADStudio {
                 }
                 self.filter_refresh_scope();
                 self.filter_refresh_live();
-                return Task::none();
             }
             FilterMsg::NewFilter => {
                 if let Some(state) = self.dialogs.filter_dialog.as_mut() {
@@ -449,11 +484,10 @@ impl OpenCADStudio {
                     state.saved_snapshot = None;
                     state.save_as = None;
                 }
-                return Task::none();
             }
             FilterMsg::SaveCopy => {
                 let Some(state) = self.dialogs.filter_dialog.as_ref() else {
-                    return Task::none();
+                    return;
                 };
                 let typed = state
                     .save_as
@@ -467,10 +501,9 @@ impl OpenCADStudio {
                         .map(|n| format!("{loaded} {n}"))
                         .find(|name| !state.saved.contains(name))
                         .unwrap_or_default(),
-                    _ => return Task::none(),
+                    _ => return,
                 };
                 self.filter_save(name);
-                return Task::none();
             }
             FilterMsg::Save => {
                 let target = self.dialogs.filter_dialog.as_ref().and_then(|state| {
@@ -490,7 +523,6 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                return Task::none();
             }
             FilterMsg::SaveAsCommit => {
                 let name = self
@@ -503,7 +535,6 @@ impl OpenCADStudio {
                 if let Some(name) = name {
                     self.filter_save(name);
                 }
-                return Task::none();
             }
             FilterMsg::DeleteSaved => {
                 let i = self.active_tab;
@@ -512,7 +543,7 @@ impl OpenCADStudio {
                     .as_ref()
                     .and_then(|state| state.saved_name.clone())
                 else {
-                    return Task::none();
+                    return;
                 };
                 self.edit_saved_filters(i, "FILTER DELETE", |document| {
                     super::saved_filters::delete_saved_filter(document, &name);
@@ -523,10 +554,13 @@ impl OpenCADStudio {
                     state.saved_name = None;
                     state.saved_snapshot = None;
                 }
-                return Task::none();
             }
             _ => {}
         }
+    }
+
+    /// A change to the filter in the open dialog, or to how it is used.
+    fn edit_open_filter(&mut self, msg: FilterMsg) -> Task<Message> {
         let Some(state) = self.dialogs.filter_dialog.as_mut() else {
             return Task::none();
         };
@@ -582,22 +616,7 @@ impl OpenCADStudio {
                     conditions: vec![row],
                 }))
             }
-            FilterMsg::Edit(row, FilterRowEdit::Remove) => match row {
-                FilterRow::Root(i) if i < state.filter.items.len() => {
-                    state.filter.items.remove(i);
-                }
-                FilterRow::Group(g, i) => {
-                    if let Some(Item::Group(group)) = state.filter.items.get_mut(g) {
-                        if i < group.conditions.len() {
-                            group.conditions.remove(i);
-                        }
-                        if group.conditions.is_empty() {
-                            state.filter.items.remove(g);
-                        }
-                    }
-                }
-                FilterRow::Root(_) => {}
-            },
+            FilterMsg::Edit(row, FilterRowEdit::Remove) => remove_row(state, row),
             FilterMsg::Edit(row, edit) => {
                 let Some(condition) = state.condition_mut(row) else {
                     return Task::none();
@@ -812,14 +831,12 @@ impl OpenCADStudio {
 
     /// From object: the dialog steps aside while an object is picked.
     fn filter_pick_object(&mut self) -> Task<Message> {
-        if self
+        let Some(state) = self
             .dialogs.filter_dialog
-            .as_ref()
-            .is_none_or(|state| state.layer_filter.is_some())
-        {
+            .take_if(|state| state.layer_filter.is_none())
+        else {
             return Task::none();
-        }
-        let state = self.dialogs.filter_dialog.take().expect("checked open dialog");
+        };
         let i = self.active_tab;
         self.tabs[i].scene.set_filter_preview_highlights(&[]);
         let command = FilterSampleCommand {
@@ -1181,7 +1198,7 @@ impl OpenCADStudio {
             list.iter_mut().find_map(|f| take(&mut f.children, name))
         }
         fn under<'a>(
-            list: &'a mut Vec<super::layer_filters::LayerFilter>,
+            list: &'a mut [super::layer_filters::LayerFilter],
             name: &str,
         ) -> Option<&'a mut Vec<super::layer_filters::LayerFilter>> {
             for f in list.iter_mut() {
@@ -1445,28 +1462,24 @@ impl OpenCADStudio {
     }
 
     fn filter_apply(&mut self) -> Task<Message> {
-        if self
+        let Some(state) = self
             .dialogs.filter_dialog
             .as_ref()
-            .is_none_or(|state| state.problem().is_some())
-        {
+            .filter(|state| state.problem().is_none())
+        else {
             return Task::none();
-        }
+        };
         let i = self.active_tab;
-        let to_set = self.dialogs.filter_dialog.as_ref().is_some_and(|state| {
-            state.target == QSelectTarget::Set
-                && state.layer_filter.is_none()
-                && self.selection_ui.transparent_select.is_none()
-                && !self.block_dialog_waits()
-        });
-        if to_set {
-            let state = self.dialogs.filter_dialog.as_ref().expect("checked above");
-            if self
+        let to_set = state.target == QSelectTarget::Set
+            && state.layer_filter.is_none()
+            && self.selection_ui.transparent_select.is_none()
+            && !self.block_dialog_waits();
+        if to_set
+            && self
                 .set_target_problem_in(i, state.target, state.result, &state.set_name)
                 .is_some()
-            {
-                return Task::none();
-            }
+        {
+            return Task::none();
         }
         let Some(state) = self.dialogs.filter_dialog.take() else {
             return Task::none();
@@ -1550,7 +1563,7 @@ impl OpenCADStudio {
         let asking = self.tabs[i]
             .active_cmd
             .as_ref()
-            .filter(|running| running.selection_gathering().map_or(false, |cap| cap.is_selection_gathering()))
+            .filter(|running| running.selection_gathering().is_some_and(|cap| cap.is_selection_gathering()))
             .map(|running| {
                 // The name the user knows is the one its prompt starts with
                 // ("ERASE  Select objects:"); a shared picker's own name is
@@ -1629,1750 +1642,11 @@ impl OpenCADStudio {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::app::QSelectMode;
-    use document::entities::{Circle, Line};
-    use document::types::Vector3;
-
-    fn app_with_objects() -> (OpenCADStudio, Vec<Handle>) {
-        let mut app = OpenCADStudio::new_for_test();
-        let _ = app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-        for name in ["FAL-KULSO", "AJTO"] {
-            let _ = app.tabs[i]
-                .scene
-                .session.document
-                .layers
-                .add(document::tables::Layer::new(name));
-        }
-        let mut handles = Vec::new();
-        for (layer, circle) in [("FAL-KULSO", false), ("FAL-KULSO", true), ("AJTO", false)] {
-            let mut entity = if circle {
-                document::EntityType::Circle(Circle::new())
-            } else {
-                document::EntityType::Line(Line::from_points(
-                    Vector3::ZERO,
-                    Vector3::new(1.0, 0.0, 0.0),
-                ))
-            };
-            entity.common_mut().layer = layer.into();
-            handles.push(app.tabs[i].scene.add_entity(entity));
-        }
-        (app, handles)
-    }
-
-    fn filter(app: &mut OpenCADStudio, msg: FilterMsg) {
-        let _ = app.update(Message::FilterDialog(msg));
-    }
-
-    /// #2611: rows, a group, NOT, the live result and Select.
-    #[test]
-    fn filter_dialog_builds_a_filter_and_selects() {
-        let (mut app, handles) = app_with_objects();
-        let i = app.active_tab;
-        filter(&mut app, FilterMsg::Open(None));
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_eq!(state.live_count, 3, "an empty row matches everything");
-        let row = FilterRow::Root(0);
-        filter(
-            &mut app,
-            FilterMsg::Edit(row, FilterRowEdit::Property(Some("layer".into()))),
-        );
-        filter(
-            &mut app,
-            FilterMsg::Edit(row, FilterRowEdit::Value("FAL*".into())),
-        );
-        assert_eq!(app.dialogs.filter_dialog.as_ref().unwrap().live_count, 2);
-        // ... and (Circle) negated: the line on FAL-KULSO only.
-        filter(&mut app, FilterMsg::AddGroup);
-        let in_group = FilterRow::Group(1, 0);
-        filter(
-            &mut app,
-            FilterMsg::Edit(in_group, FilterRowEdit::Type(Some("Circle".into()))),
-        );
-        filter(
-            &mut app,
-            FilterMsg::Edit(in_group, FilterRowEdit::Not(true)),
-        );
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_eq!(state.live_count, 1);
-        assert_eq!(state.by_type, [("Line".to_string(), 1)]);
-        assert!(state.problem().is_none());
-        filter(&mut app, FilterMsg::Show(true));
-        assert_eq!(app.tabs[i].scene.hover_highlight_handles().len(), 1);
-        filter(&mut app, FilterMsg::Apply);
-        assert!(app.dialogs.filter_dialog.is_none());
-        assert!(app.tabs[i].scene.hover_highlight_handles().is_empty());
-        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
-        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&handles[0]));
-    }
-
-    /// The From object tick list fills the editor's width up to the Live
-    /// result panel, and no row shows outside its scroll area.
-    #[test]
-    fn from_object_tick_list_fills_the_editor_width() {
-        let (mut app, handles) = app_with_objects();
-        let i = app.active_tab;
-        filter(&mut app, FilterMsg::Open(None));
-        filter(&mut app, FilterMsg::PickObject);
-        let result = app.tabs[i]
-            .active_cmd
-            .as_mut()
-            .expect("picking")
-            .on_entity_pick(handles[0], glam::DVec3::ZERO);
-        let _ = app.apply_cmd_result(result);
-        let labels: Vec<String> = {
-            let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
-            sample
-                .rows
-                .iter()
-                .filter_map(|(c, _)| {
-                    c.property
-                        .as_ref()
-                        .map(|p| format!("{} = {}", p.label, c.value))
-                })
-                .collect()
-        };
-        assert!(!labels.is_empty());
-        let mut ui = iced_test::Simulator::with_size(
-            iced::Settings::default(),
-            iced::Size::new(1600.0, 900.0),
-            // FILTER floats in a tool window of its own: its content is
-            // what that window shows.
-            app.filter_tool_content(
-                app.dialogs.filter_dialog.as_ref().unwrap(),
-                iced::Vector::ZERO,
-            ),
-        );
-        let list = ui
-            .find(iced::widget::Id::new(view::SAMPLE_LIST_ID))
-            .expect("the tick list")
-            .bounds();
-        let live = ui.find("Live result").expect("the Live result panel").bounds();
-        let gap = live.x - (list.x + list.width);
-        assert!(
-            gap < 40.0,
-            "the tick list ends {gap} px before the Live result panel ({list:?}, {live:?})"
-        );
-        for label in &labels {
-            if let Ok(target) = ui.find(label.as_str()) {
-                if let Some(seen) = target.visible_bounds() {
-                    assert!(
-                        seen.y >= list.y - 0.5 && seen.y + seen.height <= list.y + list.height + 0.5,
-                        "{label} shows outside the list ({seen:?} vs {list:?})"
-                    );
-                }
-            }
-        }
-    }
-
-    /// #2611: From object hides the dialog for a pick; the object's ticked
-    /// properties become rows, and a second type goes into its own group.
-    #[test]
-    fn from_object_rows_and_a_second_type_as_a_group() {
-        let (mut app, handles) = app_with_objects();
-        let i = app.active_tab;
-        filter(&mut app, FilterMsg::Open(None));
-        let pick = |app: &mut OpenCADStudio, handle| {
-            filter(app, FilterMsg::PickObject);
-            assert!(app.dialogs.filter_dialog.is_none(), "the dialog steps aside");
-            let result = app.tabs[i]
-                .active_cmd
-                .as_mut()
-                .expect("picking")
-                .on_entity_pick(handle, glam::DVec3::ZERO);
-            let _ = app.apply_cmd_result(result);
-            assert!(app.tabs[i].active_cmd.is_none());
-        };
-        // The line on FAL-KULSO: type, layer, colour, linetype ticked.
-        pick(&mut app, handles[0]);
-        let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
-        assert_eq!(sample.type_name, "Line");
-        let ticked = sample.rows.iter().filter(|(_, t)| *t).count();
-        assert_eq!(ticked, 1 + crate::app::SAMPLE_TICKED_FIELDS.len());
-        // The ticked rows are in the filter at once.
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_eq!(state.filter.items.len(), ticked);
-        filter(&mut app, FilterMsg::SampleDone);
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert!(state.sample.is_none());
-        assert_eq!(state.filter.root, Match::All);
-        assert_eq!(state.filter.items.len(), ticked);
-        assert_eq!(state.live_count, 1, "the line on FAL-KULSO");
-        // The circle: its own group, the filter now any of the two.
-        pick(&mut app, handles[1]);
-        filter(&mut app, FilterMsg::SampleDone);
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_eq!(state.filter.root, Match::Any);
-        assert_eq!(state.filter.items.len(), 2);
-        assert!(state
-            .filter
-            .items
-            .iter()
-            .all(|item| matches!(item, Item::Group(_))));
-        assert_eq!(state.live_count, 2);
-        // Esc during a pick brings the dialog back as it was.
-        filter(&mut app, FilterMsg::PickObject);
-        let result = app.tabs[i].active_cmd.as_mut().unwrap().on_escape();
-        let _ = app.apply_cmd_result(result);
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert!(state.sample.is_none());
-        assert_eq!(state.live_count, 2);
-    }
-
-    /// Ticking a picked property adds its condition at once, unticking
-    /// takes it out; there is no "Add ticked conditions" step.
-    #[test]
-    fn ticking_a_picked_property_adds_and_removes_its_condition_live() {
-        let (mut app, handles) = app_with_objects();
-        let i = app.active_tab;
-        filter(&mut app, FilterMsg::Open(None));
-        filter(&mut app, FilterMsg::PickObject);
-        let result = app.tabs[i]
-            .active_cmd
-            .as_mut()
-            .expect("picking")
-            .on_entity_pick(handles[0], glam::DVec3::ZERO);
-        let _ = app.apply_cmd_result(result);
-        let count = |app: &OpenCADStudio| {
-            app.dialogs.filter_dialog.as_ref().unwrap().filter.items.len()
-        };
-        let ticked_rows = |app: &OpenCADStudio| {
-            let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
-            sample.rows.iter().filter(|(_, t)| *t).count()
-        };
-        assert_eq!(count(&app), ticked_rows(&app));
-        let before = count(&app);
-        let index = {
-            let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
-            sample.rows.iter().position(|(_, t)| !*t).expect("an unticked row")
-        };
-        filter(&mut app, FilterMsg::SampleToggle(index));
-        assert_eq!(count(&app), before + 1, "ticking adds the row");
-        filter(&mut app, FilterMsg::SampleToggle(index));
-        assert_eq!(count(&app), before, "unticking removes it");
-    }
-
-    /// The tick list adds to the filter as it is now: a match mode set or a
-    /// saved filter loaded while it is open is not undone by the next tick.
-    #[test]
-    fn a_tick_keeps_the_match_mode_and_the_loaded_filter() {
-        let (mut app, handles) = app_with_objects();
-        let i = app.active_tab;
-        filter(&mut app, FilterMsg::Open(None));
-        let pick = |app: &mut OpenCADStudio, handle| {
-            filter(app, FilterMsg::PickObject);
-            let result = app.tabs[i]
-                .active_cmd
-                .as_mut()
-                .expect("picking")
-                .on_entity_pick(handle, glam::DVec3::ZERO);
-            let _ = app.apply_cmd_result(result);
-        };
-        let state = |app: &OpenCADStudio| app.dialogs.filter_dialog.as_ref().unwrap().filter.clone();
-        pick(&mut app, handles[0]);
-        filter(&mut app, FilterMsg::Root(Match::Any));
-        filter(&mut app, FilterMsg::SampleToggle(1));
-        assert_eq!(state(&app).root, Match::Any, "over an empty filter");
-        filter(&mut app, FilterMsg::SampleDone);
-
-        // Another type cannot join "all of" with groups; it can after "any of".
-        filter(&mut app, FilterMsg::AddGroup);
-        filter(&mut app, FilterMsg::Root(Match::All));
-        let groups = state(&app).items.len();
-        pick(&mut app, handles[1]);
-        assert_eq!(state(&app).items.len(), groups);
-        filter(&mut app, FilterMsg::Root(Match::Any));
-        assert_eq!(state(&app).root, Match::Any);
-        assert_eq!(state(&app).items.len(), groups + 1, "the ticked rows join");
-        filter(&mut app, FilterMsg::SaveAs(Some("two".into())));
-        filter(&mut app, FilterMsg::Save);
-        filter(&mut app, FilterMsg::SampleDone);
-
-        // Loading a saved filter closes the list.
-        filter(&mut app, FilterMsg::AddCondition(None));
-        pick(&mut app, handles[0]);
-        filter(&mut app, FilterMsg::Saved("two".into()));
-        let loaded = state(&app);
-        assert!(app.dialogs.filter_dialog.as_ref().unwrap().sample.is_none());
-        filter(&mut app, FilterMsg::SampleToggle(1));
-        assert!(state(&app) == loaded);
-    }
-
-    /// The dialog keeps its size while conditions and groups are
-    /// added and while the Live result changes (NOT -> "No match").
-    #[test]
-    fn the_dialog_keeps_its_size_as_the_filter_changes() {
-        let (mut app, _handles) = app_with_objects();
-        filter(&mut app, FilterMsg::Open(None));
-        // From the top of the Live result panel to the footer buttons: the
-        // dialog's height, whatever the screen position it is centred at.
-        let height = |app: &OpenCADStudio| {
-            let mut ui = iced_test::Simulator::with_size(
-                iced::Settings::default(),
-                iced::Size::new(1600.0, 900.0),
-                // FILTER floats in a tool window of its own: its content is
-                // what that window shows.
-                app.filter_tool_content(app.dialogs.filter_dialog.as_ref().unwrap(), iced::Vector::ZERO),
-            );
-            let top = ui.find("Live result").expect("the Live result panel").bounds();
-            let foot = ui.find("Cancel").expect("the footer").bounds();
-            foot.y - top.y
-        };
-        let first = height(&app);
-        for _ in 0..4 {
-            filter(&mut app, FilterMsg::AddCondition(None));
-        }
-        filter(&mut app, FilterMsg::AddGroup);
-        let many = height(&app);
-        assert!(
-            (many - first).abs() < 0.5,
-            "adding rows moved the footer: {first} -> {many}"
-        );
-        filter(
-            &mut app,
-            FilterMsg::Edit(FilterRow::Root(0), FilterRowEdit::Not(true)),
-        );
-        assert_eq!(app.dialogs.filter_dialog.as_ref().unwrap().live_count, 0);
-        let none = height(&app);
-        assert!(
-            (none - first).abs() < 0.5,
-            "NOT (no match) moved the footer: {first} -> {none}"
-        );
-    }
-
-    /// Narrowing the floating FILTER window must not clip the Search in
-    /// buttons (Current space / Selection / Window); they wrap to a second row.
-    #[test]
-    fn the_search_in_buttons_stay_inside_a_narrow_window() {
-        let (mut app, _handles) = app_with_objects();
-        filter(&mut app, FilterMsg::Open(None));
-        let _one = crate::headless_ui_lock();
-        let labels = ["Selection", "Window…"];
-        let sizes = |width: f32| {
-            let mut ui = iced_test::Simulator::with_size(
-                iced::Settings::default(),
-                iced::Size::new(width, 900.0),
-                app.filter_tool_content(app.dialogs.filter_dialog.as_ref().unwrap(), iced::Vector::ZERO),
-            );
-            labels.map(|label| {
-                ui.find(label).unwrap_or_else(|_| panic!("{label} is shown")).bounds()
-            })
-        };
-        let wide = sizes(1600.0);
-        let width = 420.0_f32;
-        for (label, (b, w)) in labels.iter().zip(sizes(width).iter().zip(wide.iter())) {
-            assert!(
-                b.x + b.width <= width + 0.5,
-                "{label} is clipped by the narrow window: {b:?} in {width} px"
-            );
-            assert!(
-                (b.width - w.width).abs() < 0.5 && (b.height - w.height).abs() < 0.5,
-                "{label} is squeezed by the narrow window: {b:?} instead of {w:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_sample_of_the_same_type_adds_rows_without_repeats() {
-        let row = |field: &str, value: &str| Condition {
-            type_filter: Some("Line".into()),
-            property: Some(field.into()),
-            value: value.into(),
-            ..Default::default()
-        };
-        let mut filter = Filter {
-            root: Match::All,
-            items: vec![Item::Condition(row("layer", "A"))],
-        };
-        add_sample(&mut filter, vec![row("layer", "A"), row("color", "1")]);
-        assert_eq!(filter.root, Match::All);
-        assert_eq!(filter.items.len(), 2);
-        // An untyped row of the user's stays beside a typed sample.
-        let mut filter = Filter {
-            root: Match::All,
-            items: vec![Item::Condition(Condition {
-                property: Some("layer".into()),
-                value: "A*".into(),
-                ..Default::default()
-            })],
-        };
-        add_sample(&mut filter, vec![row("color", "1")]);
-        assert_eq!(filter.items.len(), 2);
-        assert_eq!(filter.root, Match::All);
-    }
-
-    /// #2610 (F2): the layer filter editor works on layer properties only:
-    /// rows start on the name, the linetype list has no ByLayer, From layer
-    /// ticks the name and the colour, each layer found says why, and its
-    /// layers open in FILTER for their objects.
-    #[test]
-    fn layer_filter_editor_as_in_the_mockup() {
-        let (mut app, _) = app_with_objects();
-        app.filter_open_layers(
-            String::new(),
-            Filter {
-                root: Match::All,
-                items: vec![Item::Condition(Condition::default())],
-            },
-        );
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        let first = state.condition(FilterRow::Root(0)).unwrap();
-        assert_eq!(
-            first.property.as_deref(),
-            Some("name"),
-            "no type row over layers"
-        );
-        let linetypes = state
-            .properties_for(None)
-            .iter()
-            .find_map(|p| match &p.editor {
-                crate::app::QSelectValueEditor::Choice(o) if p.field == "linetype" => {
-                    Some(o.clone())
-                }
-                _ => None,
-            })
-            .unwrap();
-        assert!(!linetypes.iter().any(|l| l.eq_ignore_ascii_case("ByLayer")));
-        filter(&mut app, FilterMsg::AddCondition(None));
-        let added = app
-            .dialogs.filter_dialog
-            .as_ref()
-            .unwrap()
-            .condition(FilterRow::Root(1))
-            .cloned();
-        assert_eq!(added.unwrap().property.as_deref(), Some("name"));
-        filter(
-            &mut app,
-            FilterMsg::Edit(FilterRow::Root(1), FilterRowEdit::Remove),
-        );
-        // From layer: name and colour ticked.
-        filter(&mut app, FilterMsg::FromLayer("FAL-KULSO".into()));
-        let sample = app.dialogs.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
-        let ticked: Vec<&str> = sample
-            .rows
-            .iter()
-            .filter(|(_, t)| *t)
-            .filter_map(|(c, _)| c.property.as_ref().map(|p| p.field.as_str()))
-            .collect();
-        assert_eq!(ticked, ["name", "color"]);
-        // The ticked rows are in the filter at once; untick them again so the
-        // plot condition below stands alone.
-        let on: Vec<usize> = sample
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, t))| *t)
-            .map(|(n, _)| n)
-            .collect();
-        for n in on {
-            filter(&mut app, FilterMsg::SampleToggle(n));
-        }
-        filter(&mut app, FilterMsg::SampleDone);
-        // Plot = Yes: each layer found says so.
-        filter(
-            &mut app,
-            FilterMsg::Edit(
-                FilterRow::Root(0),
-                FilterRowEdit::Property(Some("plot".into())),
-            ),
-        );
-        filter(
-            &mut app,
-            FilterMsg::Edit(FilterRow::Root(0), FilterRowEdit::Value("1".into())),
-        );
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert!(state.live_count >= 2);
-        assert!(state.layer_reasons.iter().all(|r| r.contains(':')));
-        // Their objects in FILTER.
-        filter(&mut app, FilterMsg::ObjectsOnLayers);
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert!(state.layer_filter.is_none());
-        assert_eq!(state.live_count, 3, "every object sits on a plotted layer");
-    }
-
-    #[test]
-    fn counts_keep_their_thousands_apart() {
-        use crate::ui::live_result::fmt_count;
-        assert_eq!(fmt_count(312), "312");
-        assert_eq!(fmt_count(3997), "3\u{2009}997");
-        assert_eq!(fmt_count(1234567), "1\u{2009}234\u{2009}567");
-    }
-
-    /// #2611 (J5): Window… steps aside for a pick; the objects picked become
-    /// the selection searched; Esc brings the dialog back as it was.
-    #[test]
-    fn window_scope_in_quick_select_and_filter() {
-        let (mut app, handles) = app_with_objects();
-        let i = app.active_tab;
-        let pick = |app: &mut OpenCADStudio, picked: &[Handle]| {
-            for h in picked {
-                app.tabs[i].scene.select_entity(*h, false);
-            }
-            let command = app.tabs[i].active_cmd.as_mut().expect("picking");
-            // Picks add up until Enter.
-            let more = command.selection_gathering_mut().map_or(crate::command::CmdResult::Cancel, |cap| cap.on_selection_complete(picked.to_vec()));
-            assert!(matches!(more, crate::command::CmdResult::NeedPoint));
-            let result = command.on_enter();
-            let _ = app.apply_cmd_result(result);
-        };
-        let _ = app.update(Message::QSelect(QSelectMsg::Open));
-        let _ = app.update(Message::QSelect(QSelectMsg::Window));
-        assert!(app.dialogs.qselect.is_none(), "Quick Select steps aside");
-        pick(&mut app, &handles[..2]);
-        let state = app.dialogs.qselect.as_ref().expect("back");
-        assert_eq!(state.scope, QSelectScope::CurrentSelection);
-        let _ = app.update(Message::QSelect(QSelectMsg::Close));
-        // FILTER: Esc leaves the scope alone.
-        app.tabs[i].scene.session.deselect_all();
-        filter(&mut app, FilterMsg::Open(None));
-        filter(&mut app, FilterMsg::Window);
-        assert!(app.dialogs.filter_dialog.is_none());
-        let result = app.tabs[i].active_cmd.as_mut().unwrap().on_escape();
-        let _ = app.apply_cmd_result(result);
-        assert_eq!(
-            app.dialogs.filter_dialog.as_ref().unwrap().scope,
-            QSelectScope::CurrentSpace
-        );
-        filter(&mut app, FilterMsg::Window);
-        pick(&mut app, &handles[2..]);
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_eq!(state.scope, QSelectScope::CurrentSelection);
-        assert_eq!(state.candidate_count, 1);
-    }
-
-    /// #2611 (J5): saved filters go to a file and come back into a drawing.
-    #[test]
-    fn saved_filters_export_and_import() {
-        let (mut app, _) = app_with_objects();
-        let i = app.active_tab;
-        filter(&mut app, FilterMsg::Open(None));
-        filter(
-            &mut app,
-            FilterMsg::Edit(
-                FilterRow::Root(0),
-                FilterRowEdit::Type(Some("Circle".into())),
-            ),
-        );
-        filter(&mut app, FilterMsg::SaveAs(Some("Circles".into())));
-        filter(&mut app, FilterMsg::SaveAsCommit);
-        let path =
-            std::env::temp_dir().join(format!("ocs-filters-{}.ocsfilter", std::process::id()));
-        filter(&mut app, FilterMsg::ExportTo(path.clone()));
-        filter(&mut app, FilterMsg::DeleteSaved);
-        assert!(app.saved_filter_names(i).is_empty());
-        let task = app.update(Message::FilterDialog(FilterMsg::ImportFrom(path.clone())));
-        app.drive_headless_task(task).expect("the read task");
-        assert_eq!(app.saved_filter_names(i), ["Circles"]);
-        let _ = std::fs::remove_file(path);
-    }
-
-    /// Import reads the file on a worker: nothing is stored during the
-    /// read; a result for a replaced drawing is dropped; a reader that
-    /// panics gives an error.
-    #[test]
-    fn saved_filters_import_reads_on_a_worker() {
-        let (mut app, _) = app_with_objects();
-        let i = app.active_tab;
-        filter(&mut app, FilterMsg::Open(None));
-        filter(
-            &mut app,
-            FilterMsg::Edit(
-                FilterRow::Root(0),
-                FilterRowEdit::Type(Some("Circle".into())),
-            ),
-        );
-        filter(&mut app, FilterMsg::SaveAs(Some("Circles".into())));
-        filter(&mut app, FilterMsg::SaveAsCommit);
-        let path = std::env::temp_dir().join(format!(
-            "ocs-filters-worker-{}.ocsfilter",
-            std::process::id()
-        ));
-        filter(&mut app, FilterMsg::ExportTo(path.clone()));
-        filter(&mut app, FilterMsg::DeleteSaved);
-
-        let task = app.update(Message::FilterDialog(FilterMsg::ImportFrom(path.clone())));
-        assert!(
-            app.saved_filter_names(i).is_empty(),
-            "nothing during the read"
-        );
-        app.tabs[i].document_generation += 1;
-        app.drive_headless_task(task).expect("the read task");
-        assert!(
-            app.saved_filter_names(i).is_empty(),
-            "dropped for a replaced drawing"
-        );
-        assert!(app
-            .command_line
-            .history_plain_text()
-            .contains("was replaced or cleared"));
-
-        let task = app.import_saved_filters_with(&path, |_| panic!("a reader bug"));
-        app.drive_headless_task(task).expect("the read task");
-        assert_eq!(
-            app.command_line.last_error.as_deref(),
-            Some("FILTER failed: a reader bug")
-        );
-        assert!(app.saved_filter_names(i).is_empty());
-        let _ = std::fs::remove_file(path);
-    }
-
-    /// Quick Select's "Advanced…" carries its conditions over: two types
-    /// become two groups under "any", and the count is the same.
-    #[test]
-    fn advanced_carries_quick_select_over() {
-        let (mut app, _) = app_with_objects();
-        let _ = app.update(Message::QSelect(QSelectMsg::Open));
-        let _ = app.update(Message::QSelect(QSelectMsg::SetScope(QSelectScope::CurrentSpace)));
-        let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Line".into()))));
-        let _ = app.update(Message::QSelect(QSelectMsg::AddCondition));
-        let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Circle".into()))));
-        let _ = app.update(Message::QSelect(QSelectMsg::AddCondition));
-        let _ = app.update(Message::QSelect(QSelectMsg::SetMode(QSelectMode::Include)));
-        let quick = app.dialogs.qselect.as_ref().unwrap().live_count;
-        // Quick Select's live line counts each type (#2611 mockup).
-        let by_type = &app.dialogs.qselect.as_ref().unwrap().live_by_type;
-        assert_eq!(by_type.len(), 2);
-        assert_eq!(by_type.iter().map(|(_, n)| n).sum::<usize>(), quick);
-        let _ = app.update(Message::QSelect(QSelectMsg::Advanced));
-        assert!(app.dialogs.qselect.is_none());
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_eq!(state.filter.root, Match::Any);
-        assert_eq!(state.filter.items.len(), 2);
-        assert_eq!(state.live_count, quick);
-        assert_eq!(state.live_count, 3);
-    }
-
-    /// #2611: a filter saved from the dialog lives in the drawing, loads
-    /// back, runs as `FILTER <name>` and shows in the right-click menu.
-    #[test]
-    fn saved_filters_from_the_dialog() {
-        let (mut app, _) = app_with_objects();
-        let i = app.active_tab;
-        filter(&mut app, FilterMsg::Open(None));
-        let row = FilterRow::Root(0);
-        filter(
-            &mut app,
-            FilterMsg::Edit(row, FilterRowEdit::Type(Some("Circle".into()))),
-        );
-        // Save with nothing loaded asks for a name first.
-        filter(&mut app, FilterMsg::Save);
-        assert_eq!(
-            app.dialogs.filter_dialog.as_ref().unwrap().save_as.as_deref(),
-            Some("")
-        );
-        filter(&mut app, FilterMsg::SaveAs(Some("Circles".into())));
-        filter(&mut app, FilterMsg::SaveAsCommit);
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_eq!(state.saved, ["Circles"]);
-        assert_eq!(state.saved_name.as_deref(), Some("Circles"));
-        filter(&mut app, FilterMsg::Close);
-
-        // Back in a fresh dialog it loads; from the command line it applies.
-        filter(&mut app, FilterMsg::Open(None));
-        filter(&mut app, FilterMsg::Saved("circles".into()));
-        assert_eq!(app.dialogs.filter_dialog.as_ref().unwrap().live_count, 1);
-        filter(&mut app, FilterMsg::Close);
-        let _ = app.update(Message::Command("FILTER Circles".into()));
-        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
-        let menu = app.context_menu_context();
-        let crate::ui::popup::context_menu::MenuContext::Idle { saved_filters, .. } = menu else {
-            panic!("an idle right-click menu");
-        };
-        assert_eq!(saved_filters, ["Circles"]);
-
-        filter(&mut app, FilterMsg::Open(None));
-        filter(&mut app, FilterMsg::Saved("Circles".into()));
-        filter(&mut app, FilterMsg::DeleteSaved);
-        assert!(app.saved_filter_names(i).is_empty());
-    }
-
-    /// A typed new name plus Save creates a filter, editing a
-    /// loaded one marks it and Save overwrites, Save as copy duplicates, and
-    /// "(new filter)" is the start state.
-    #[test]
-    fn the_saved_name_is_edited_in_place() {
-        let (mut app, _) = app_with_objects();
-        let i = app.active_tab;
-        filter(&mut app, FilterMsg::Open(None));
-        filter(
-            &mut app,
-            FilterMsg::Edit(FilterRow::Root(0), FilterRowEdit::Type(Some("Circle".into()))),
-        );
-        // A new name typed, then Save: a filter is created.
-        filter(&mut app, FilterMsg::SaveAs(Some("Circles".into())));
-        filter(&mut app, FilterMsg::Save);
-        assert_eq!(app.saved_filter_names(i), ["Circles"]);
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_eq!(state.saved_name.as_deref(), Some("Circles"));
-        assert_eq!(state.saved_snapshot.as_ref(), Some(&state.filter), "clean after Save");
-        // An edit marks it ("name *"); Save overwrites without a new entry.
-        filter(&mut app, FilterMsg::AddCondition(None));
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_ne!(state.saved_snapshot.as_ref(), Some(&state.filter), "edited");
-        filter(&mut app, FilterMsg::Save);
-        assert_eq!(app.saved_filter_names(i), ["Circles"]);
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert_eq!(state.saved_snapshot.as_ref(), Some(&state.filter));
-        // Save as copy duplicates under a new name.
-        filter(&mut app, FilterMsg::SaveCopy);
-        assert_eq!(app.saved_filter_names(i).len(), 2);
-        // The start state forgets the name.
-        filter(&mut app, FilterMsg::NewFilter);
-        let state = app.dialogs.filter_dialog.as_ref().unwrap();
-        assert!(state.saved_name.is_none() && state.saved_snapshot.is_none());
-    }
-
-    /// #2611: 'FILTER inside ERASE's "Select objects:" works for ERASE, hands
-    /// it what it finds, and Cancel leaves ERASE as it was.
-    #[test]
-    fn transparent_filter_works_for_the_running_command() {
-        let (mut app, handles) = app_with_objects();
-        let i = app.active_tab;
-        app.command_line.last_error = None;
-        let _ = app.run_command_line("'FILTER");
-        assert!(app.dialogs.filter_dialog.is_none());
-        assert!(
-            app.command_line.last_error.is_some(),
-            "no command asks for objects"
-        );
-
-        let _ = app.run_command_line("ERASE");
-        assert!(app.tabs[i]
-            .active_cmd
-            .as_ref()
-            .is_some_and(|cmd| cmd.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())));
-        let _ = app.run_command_line("'FILTER");
-        let state = app.dialogs.filter_dialog.as_ref().expect("FILTER opens for ERASE");
-        assert_eq!(state.for_command.as_deref(), Some("ERASE"));
-        assert!(app.tabs[i].active_cmd.is_none(), "ERASE waits");
-        // Cancel: ERASE goes on with nothing picked.
-        filter(&mut app, FilterMsg::Close);
-        assert!(app.tabs[i].active_cmd.is_some());
-        assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
-
-        let _ = app.run_command_line("'FILTER");
-        let row = FilterRow::Root(0);
-        filter(
-            &mut app,
-            FilterMsg::Edit(row, FilterRowEdit::Type(Some("Circle".into()))),
-        );
-        filter(&mut app, FilterMsg::Apply);
-        assert!(app.dialogs.filter_dialog.is_none());
-        assert!(app.tabs[i].active_cmd.is_some(), "ERASE is back");
-        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize));
-        let doc = &app.tabs[i].scene.session.document;
-        assert!(doc.get_entity(handles[1]).is_none(), "the circle is erased");
-        assert!(doc.get_entity(handles[0]).is_some() && doc.get_entity(handles[2]).is_some());
-    }
-
-    #[test]
-    fn a_number_property_needs_a_number() {
-        let (mut app, _) = app_with_objects();
-        filter(&mut app, FilterMsg::Open(None));
-        let row = FilterRow::Root(0);
-        filter(
-            &mut app,
-            FilterMsg::Edit(row, FilterRowEdit::Type(Some("Circle".into()))),
-        );
-        filter(
-            &mut app,
-            FilterMsg::Edit(row, FilterRowEdit::Property(Some("radius".into()))),
-        );
-        filter(
-            &mut app,
-            FilterMsg::Edit(row, FilterRowEdit::Value("big".into())),
-        );
-        assert!(app.dialogs.filter_dialog.as_ref().unwrap().problem().is_some());
-        filter(
-            &mut app,
-            FilterMsg::Edit(row, FilterRowEdit::Value("1".into())),
-        );
-        assert!(app.dialogs.filter_dialog.as_ref().unwrap().problem().is_none());
-    }
-}
+mod tests;
 
 // ── View ─────────────────────────────────────────────────────────────────────
 
-mod view {
-    use super::*;
-    use crate::t;
-    use crate::ui::style::form::{button_style, dialog_button, dialog_button_styled_opt};
-    use iced::widget::{
-        button, checkbox, column, container, row, scrollable, text, text_input, Space,
-    };
-    use iced::{Background, Border, Element, Fill, Length, Theme};
-    use std::borrow::Cow;
-
-    /// Width of the scroll bar lane and the gap between it and the rows.
-    pub(super) const LANE_BAR_W: f32 = 8.0;
-    pub(super) const LANE_GAP: f32 = 6.0;
-
-    /// A list scrolled with an embedded bar: the bar takes its own lane
-    /// beside the rows instead of floating over the end of each row.
-    pub(super) fn lane_scrollable<'a, M: 'a>(
-        content: impl Into<Element<'a, M>>,
-    ) -> iced::widget::Scrollable<'a, M> {
-        scrollable(content).direction(lane_direction())
-    }
-
-    pub(super) fn lane_direction() -> iced::widget::scrollable::Direction {
-        iced::widget::scrollable::Direction::Vertical(
-            iced::widget::scrollable::Scrollbar::new()
-                .width(LANE_BAR_W)
-                .scroller_width(LANE_BAR_W)
-                .spacing(LANE_GAP),
-        )
-    }
-
-    const ANY_TYPE: &str = "(Any type)";
-    const TYPE_ONLY: &str = "(type only)";
-
-    fn type_label(name: &str) -> String {
-        if name == "Insert" {
-            t!("Block Reference").into_owned()
-        } else {
-            t!(name).into_owned()
-        }
-    }
-
-    fn muted<'a>(s: impl Into<Cow<'static, str>>) -> iced::widget::Text<'a> {
-        text(s.into())
-            .size(11)
-            .style(|theme: &Theme| iced::widget::text::Style {
-                color: Some(crate::ui::style::readable::muted_text(theme)),
-            })
-    }
-
-    fn panel_style(theme: &Theme) -> container::Style {
-        let palette = theme.palette();
-        container::Style {
-            background: Some(Background::Color(palette.background.base.color)),
-            border: Border {
-                color: palette.background.neutral.color,
-                width: 1.0,
-                radius: 4.0.into(),
-            },
-            ..Default::default()
-        }
-    }
-
-    /// A group's frame: a border, the dialog's own background (mockup).
-    fn frame_style(theme: &Theme) -> container::Style {
-        container::Style {
-            border: Border {
-                color: theme.palette().background.neutral.color,
-                width: 1.0,
-                radius: 4.0.into(),
-            },
-            ..Default::default()
-        }
-    }
-
-    /// The NOT toggle's width, shared with the column header.
-    const NOT_W: f32 = 48.0;
-    /// The conditions list and the Live result panel keep these heights in
-    /// the measuring copy, so the dialog does not resize as the filter changes.
-    const ROWS_H: f32 = 280.0;
-    const LIVE_H: f32 = 380.0;
-
-    /// NOT: on, an accent border and text; off, a quiet button (mockup).
-    fn not_style(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-        move |theme: &Theme, status| {
-            let palette = theme.palette();
-            button::Style {
-                background: Some(Background::Color(
-                    if matches!(status, button::Status::Hovered) {
-                        palette.background.strong.color
-                    } else {
-                        palette.background.weak.color
-                    },
-                )),
-                text_color: if on {
-                    palette.primary.base.color
-                } else {
-                    crate::ui::style::readable::muted_text(theme)
-                },
-                border: Border {
-                    color: if on {
-                        palette.primary.base.color
-                    } else {
-                        palette.background.neutral.color
-                    },
-                    width: 1.0,
-                    radius: 3.0.into(),
-                },
-                ..Default::default()
-            }
-        }
-    }
-
-    fn msg(m: FilterMsg) -> Message {
-        Message::FilterDialog(m)
-    }
-
-    /// "all of these" / "any of these".
-    fn match_picker<'a>(mode: Match, on: impl Fn(Match) -> Message + 'a) -> Element<'a, Message> {
-        let label = |m: &Match| match m {
-            Match::All => t!("all of these").into_owned(),
-            Match::Any => t!("any of these").into_owned(),
-        };
-        crate::ui::dropdown_list::pick_list(Some(mode), vec![Match::All, Match::Any], label)
-            .on_select(on)
-            .text_size(12)
-            .width(Length::Fixed(130.0))
-            .into()
-    }
-
-    fn op_label(op: &Op) -> String {
-        use super::super::QSelectOp;
-        let qs = match op {
-            Op::Any => QSelectOp::Any,
-            Op::Eq => QSelectOp::Eq,
-            Op::Ne => QSelectOp::Neq,
-            Op::Gt => QSelectOp::Gt,
-            Op::Ge => QSelectOp::Ge,
-            Op::Lt => QSelectOp::Lt,
-            Op::Le => QSelectOp::Le,
-        };
-        qs.to_string()
-    }
-
-    fn add_button<'a>(caption: Cow<'static, str>, message: Message) -> Element<'a, Message> {
-        button(
-            row![
-                crate::ui::icons::themed(crate::ui::icons::PLUS, 11.0),
-                text(caption).size(12)
-            ]
-            .spacing(4)
-            .align_y(iced::Alignment::Center),
-        )
-        .on_press(message)
-        .style(button::secondary)
-        .padding([4, 10])
-        .into()
-    }
-
-    fn condition_row<'a>(
-        state: &'a FilterDialogState,
-        row_id: FilterRow,
-        condition: &'a Condition,
-    ) -> Element<'a, Message> {
-        let edit = move |e: FilterRowEdit| msg(FilterMsg::Edit(row_id, e));
-        let not = button(text(t!("Not")).size(11).align_x(iced::Center))
-            .on_press(edit(FilterRowEdit::Not(!condition.negate)))
-            .style(not_style(condition.negate))
-            .padding([4, 6])
-            .width(Length::Fixed(NOT_W));
-
-        let mut type_options = vec![ANY_TYPE.to_string()];
-        type_options.extend(state.types.iter().map(|(t, _)| t.clone()));
-        if let Some(t) = &condition.type_filter {
-            if !type_options.contains(t) {
-                type_options.push(t.clone());
-            }
-        }
-        let counts: std::collections::HashMap<String, usize> =
-            state.types.iter().cloned().collect();
-        let type_picker = crate::ui::dropdown_list::pick_list(
-            Some(
-                condition
-                    .type_filter
-                    .clone()
-                    .unwrap_or_else(|| ANY_TYPE.to_string()),
-            ),
-            type_options,
-            move |name: &String| match counts.get(name) {
-                Some(n) => format!("{}  ({n})", type_label(name)),
-                None if name == ANY_TYPE => t!(ANY_TYPE).into_owned(),
-                None => type_label(name),
-            },
-        )
-        .on_select(move |picked: String| {
-            edit(FilterRowEdit::Type((picked != ANY_TYPE).then_some(picked)))
-        })
-        .text_size(12)
-        .width(Length::Fixed(150.0));
-
-        let properties = state.properties_for(condition.type_filter.as_deref());
-        let mut property_options = if state.layer_filter.is_some() {
-            Vec::new()
-        } else {
-            vec![(String::new(), t!(TYPE_ONLY).into_owned())]
-        };
-        property_options.extend(
-            properties
-                .iter()
-                .map(|p| (p.field.clone(), p.label.clone())),
-        );
-        let ids: Vec<String> = property_options.iter().map(|(id, _)| id.clone()).collect();
-        let labels: std::collections::HashMap<String, String> =
-            property_options.into_iter().collect();
-        let property_picker = crate::ui::dropdown_list::pick_list(
-            Some(condition.property.clone().unwrap_or_default()),
-            ids,
-            move |id: &String| labels.get(id).cloned().unwrap_or_else(|| id.clone()),
-        )
-        .on_select(move |id: String| edit(FilterRowEdit::Property((!id.is_empty()).then_some(id))))
-        .text_size(12)
-        .width(Length::Fixed(150.0));
-
-        let number = condition.property.as_deref().is_some_and(|id| {
-            properties.iter().any(|p| {
-                p.field == id && matches!(p.editor, super::super::QSelectValueEditor::Number)
-            })
-        });
-        let mut ops = vec![Op::Eq, Op::Ne];
-        if number {
-            ops.extend([Op::Gt, Op::Ge, Op::Lt, Op::Le]);
-        }
-        ops.push(Op::Any);
-        let has_property = condition.property.is_some();
-        let op_cell: Element<'a, Message> = if has_property {
-            crate::ui::dropdown_list::pick_list(Some(condition.op), ops, op_label)
-                .on_select(move |op| edit(FilterRowEdit::Op(op)))
-                .text_size(12)
-                .width(Length::Fixed(140.0))
-                .into()
-        } else {
-            Space::new().width(Length::Fixed(140.0)).into()
-        };
-        let choices = condition.property.as_deref().and_then(|id| {
-            properties.iter().find_map(|p| match &p.editor {
-                super::super::QSelectValueEditor::Choice(options) if p.field == id => {
-                    Some(options.clone())
-                }
-                _ => None,
-            })
-        });
-        let value_cell: Element<'a, Message> = if !has_property || condition.op == Op::Any {
-            Space::new().width(Fill).into()
-        } else if let Some(options) = choices {
-            let selected = (!condition.value.is_empty()).then(|| condition.value.clone());
-            crate::ui::dropdown_list::pick_list(selected, options, |value: &String| {
-                match value.as_str() {
-                    "1" => t!("Yes").into_owned(),
-                    "0" => t!("No").into_owned(),
-                    other => other.to_string(),
-                }
-            })
-            .on_select(move |v| edit(FilterRowEdit::Value(v)))
-            .text_size(12)
-            .width(Fill)
-            .into()
-        } else if has_property {
-            text_input("", &condition.value)
-                .on_input(move |v| edit(FilterRowEdit::Value(v)))
-                .size(12)
-                .width(Fill)
-                .into()
-        } else {
-            Space::new().width(Fill).into()
-        };
-        let remove = button(crate::ui::icons::themed(crate::ui::icons::CLOSE, 12.0))
-            .on_press(edit(FilterRowEdit::Remove))
-            .style(button::text)
-            .padding([4, 6]);
-        let mut cells = row![not].spacing(6).align_y(iced::Alignment::Center);
-        if state.layer_filter.is_none() {
-            cells = cells.push(type_picker);
-        }
-        cells
-            .push(property_picker)
-            .push(op_cell)
-            .push(value_cell)
-            .push(remove)
-            .into()
-    }
-
-    /// The From object tick list, found by id in the layout test.
-    pub(in crate::app) const SAMPLE_LIST_ID: &str = "FILTER_SAMPLE_LIST";
-
-    pub(in crate::app) fn content<'a>(
-        state: &'a FilterDialogState,
-        set_target: Option<&crate::app::commands::SetTargetRow>,
-        sizing: crate::ui::modal::ModalSizing,
-    ) -> Element<'a, Message> {
-        // ── Search in ─────────────────────────────────────────────────────
-        let mut scope_row = row![text(t!("Search in")).size(12)]
-            .spacing(4)
-            .align_y(iced::Alignment::Center);
-        for scope in [QSelectScope::CurrentSpace, QSelectScope::CurrentSelection] {
-            let caption = match scope {
-                QSelectScope::CurrentSelection => t!("Selection"),
-                _ => Cow::Owned(scope.to_string()),
-            };
-            scope_row = scope_row.push(
-                button(text(caption).size(12))
-                    .on_press(msg(FilterMsg::Scope(scope)))
-                    .style(button_style(state.scope == scope))
-                    .padding([4, 10]),
-            );
-        }
-        // Window…: pick the objects to search in (#2611 mockup).
-        let scope_row = scope_row.push(
-            button(text(t!("Window…")).size(12))
-                .on_press(msg(FilterMsg::Window))
-                .style(button_style(false))
-                .padding([4, 10]),
-        );
-
-        // ── Saved filters (kept in the drawing) ────────────────────────────
-        let icon_button = |icon: &'static [u8], tip: Cow<'static, str>, on: Option<Message>| {
-            iced::widget::tooltip(
-                button(crate::ui::icons::themed(icon, 13.0))
-                    .on_press_maybe(on)
-                    .style(button::secondary)
-                    .padding([5, 8]),
-                container(text(tip).size(11))
-                    .padding([3, 7])
-                    .style(panel_style),
-                iced::widget::tooltip::Position::Bottom,
-            )
-        };
-        let mut saved_row = row![text(t!("Saved")).size(12)]
-            .spacing(6)
-            .align_y(iced::Alignment::Center);
-        // The first entry is the start state; the name beside it is
-        // typed in place: a new name makes a filter, a loaded one
-        // edited shows "name *".
-        let new_label = t!("(new filter)").into_owned();
-        let mut entries = vec![new_label.clone()];
-        entries.extend(state.saved.iter().cloned());
-        saved_row = saved_row.push(
-            crate::ui::dropdown_list::pick_list(
-                Some(state.saved_name.clone().unwrap_or_else(|| new_label.clone())),
-                entries,
-                |name: &String| name.clone(),
-            )
-            .on_select(move |name| {
-                if name == new_label {
-                    msg(FilterMsg::NewFilter)
-                } else {
-                    msg(FilterMsg::Saved(name))
-                }
-            })
-            .text_size(12)
-            .width(Length::Fixed(200.0)),
-        );
-        let typed = state
-            .save_as
-            .clone()
-            .unwrap_or_else(|| state.saved_name.clone().unwrap_or_default());
-        saved_row = saved_row.push(
-            text_input(&t!("Name"), &typed)
-                .on_input(|v| msg(FilterMsg::SaveAs(Some(v))))
-                .on_submit(msg(FilterMsg::Save))
-                .size(12)
-                .width(Length::Fixed(150.0)),
-        );
-        if state.saved_snapshot.as_ref().is_some_and(|s| *s != state.filter) {
-            saved_row = saved_row.push(text("*").size(12));
-        }
-        saved_row = saved_row
-            .push(icon_button(
-                crate::ui::icons::SAVE,
-                t!("Save"),
-                Some(msg(FilterMsg::Save)),
-            ))
-            .push(icon_button(
-                crate::ui::icons::COPY,
-                t!("Save As"),
-                Some(msg(FilterMsg::SaveCopy)),
-            ))
-            .push(icon_button(
-                crate::ui::icons::TRASH,
-                t!("Delete"),
-                state
-                    .saved_name
-                    .is_some()
-                    .then_some(msg(FilterMsg::DeleteSaved)),
-            ));
-        // Saved filters to and from a file, for another drawing (#2611).
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            saved_row = saved_row
-                .push(Space::new().width(6))
-                .push(icon_button(
-                    crate::ui::icons::IMPORT,
-                    t!("Import"),
-                    Some(msg(FilterMsg::Import)),
-                ))
-                .push(icon_button(
-                    crate::ui::icons::FILE_EXPORT,
-                    t!("Export"),
-                    (!state.saved.is_empty()).then_some(msg(FilterMsg::Export)),
-                ));
-        }
-        // Where they are kept, said quietly (#2611: no popup); Search in on
-        // the same bar, as in the mockup.
-        // In a narrow window Search in wraps to a second row instead of
-        // being squeezed out of sight.
-        let saved_row: Element<'a, Message> = row![
-            saved_row.push(muted(t!("Saved in this drawing"))),
-            scope_row
-        ]
-        .spacing(16)
-        .wrap()
-        .vertical_spacing(4)
-        .into();
-
-        // ── Rows ──────────────────────────────────────────────────────────
-        let layers_mode = state.layer_filter.is_some();
-        let intro = if layers_mode {
-            t!("Show layers that match")
-        } else {
-            t!("Select objects that match")
-        };
-        let head = |label: Cow<'static, str>, w: Length| -> Element<'a, Message> {
-            muted(label).width(w).into()
-        };
-        let mut header = row![head(t!("NOT"), Length::Fixed(NOT_W))]
-            .spacing(6)
-            .align_y(iced::Alignment::Center);
-        if !layers_mode {
-            header = header.push(head(t!("Type"), Length::Fixed(150.0)));
-        }
-        let header = header
-            .push(head(
-                if layers_mode {
-                    t!("Layer property")
-                } else {
-                    t!("Property")
-                },
-                Length::Fixed(150.0),
-            ))
-            .push(head(t!("Op"), Length::Fixed(140.0)))
-            .push(
-                row![muted(t!("Value")), crate::ui::live_result::pattern_help()]
-                    .spacing(2)
-                    .align_y(iced::Alignment::Center)
-                    .width(Fill),
-            );
-        let mut rows = column![
-            row![
-                text(intro).size(12),
-                match_picker(state.filter.root, |m| msg(FilterMsg::Root(m))),
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center),
-            header,
-        ]
-        .spacing(6);
-        for (index, item) in state.filter.items.iter().enumerate() {
-            match item {
-                Item::Condition(condition) => {
-                    rows = rows.push(condition_row(state, FilterRow::Root(index), condition));
-                }
-                Item::Group(group) => {
-                    let mut inner = column![row![
-                        text(t!("Group: match")).size(12),
-                        match_picker(group.mode, move |m| msg(FilterMsg::GroupMode(index, m))),
-                        Space::new().width(Fill),
-                        button(crate::ui::icons::themed(crate::ui::icons::TRASH, 12.0))
-                            .on_press(msg(FilterMsg::GroupRemove(index)))
-                            .style(button::text)
-                            .padding([4, 6]),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Alignment::Center)]
-                    .spacing(6);
-                    for (i, condition) in group.conditions.iter().enumerate() {
-                        inner =
-                            inner.push(condition_row(state, FilterRow::Group(index, i), condition));
-                    }
-                    inner = inner.push(add_button(
-                        t!("Condition"),
-                        msg(FilterMsg::AddCondition(Some(index))),
-                    ));
-                    // A frame, no colour of its own (#2611).
-                    rows = rows.push(container(inner).padding(8).width(Fill).style(frame_style));
-                }
-            }
-        }
-        let mut add_buttons = row![
-            add_button(t!("Condition"), msg(FilterMsg::AddCondition(None))),
-            add_button(t!("Group"), msg(FilterMsg::AddGroup)),
-        ]
-        .spacing(6);
-        if layers_mode {
-            // Rows from a layer's properties (#2610 mockup: From layer).
-            let names: Vec<String> = state.all_layers.clone();
-            add_buttons = add_buttons.push(
-                crate::ui::dropdown_list::pick_list(None::<String>, names, |n: &String| n.clone())
-                    .on_select(|n| msg(FilterMsg::FromLayer(n)))
-                    .placeholder(t!("From layer").into_owned())
-                    .text_size(12)
-                    .width(Length::Fixed(170.0)),
-            );
-        }
-        if !layers_mode {
-            // Rows from a picked object's properties (#2611).
-            add_buttons = add_buttons.push(
-                button(
-                    row![
-                        crate::ui::icons::themed(crate::ui::icons::EYEDROPPER, 12.0),
-                        text(t!("From object")).size(12)
-                    ]
-                    .spacing(5)
-                    .align_y(iced::Alignment::Center),
-                )
-                .on_press(msg(FilterMsg::PickObject))
-                .style(button_style(false))
-                .padding([4, 10]),
-            );
-        }
-
-        // ── Read back ─────────────────────────────────────────────────────
-        let property_label = |id: &str| -> String {
-            state
-                .properties
-                .iter()
-                .flat_map(|(_, list)| list.iter())
-                .find(|p| p.field == id)
-                .map(|p| p.label.clone())
-                .unwrap_or_else(|| id.to_string())
-        };
-        let type_label_fn = |t: &str| type_label(t);
-        let sentence = crate::filter::describe::describe(
-            &state.filter,
-            &crate::filter::describe::Labels {
-                type_label: &type_label_fn,
-                property_label: &property_label,
-            },
-        );
-        let reads = container(
-            row![
-                muted(t!("Reads:")),
-                crate::ui::live_result::reads(
-                    sentence,
-                    &[
-                        t!("and").into_owned(),
-                        t!("or").into_owned(),
-                        t!("not").into_owned(),
-                    ],
-                ),
-            ]
-            .spacing(6)
-            .align_y(iced::Alignment::Start),
-        )
-        .padding([6, 8])
-        .width(Fill)
-        .style(panel_style);
-
-        // After From object: the picked object's properties to tick, in
-        // place of the rows until they are added or dropped.
-        let rows_area: Element<'a, Message> = match &state.sample {
-            Some(sample) => {
-                let mut ticks = column![].spacing(4);
-                for (index, (condition, ticked)) in sample.rows.iter().enumerate() {
-                    let label = match &condition.property {
-                        None => type_label(&sample.type_name),
-                        Some(property) => format!("{} = {}", property.label, condition.value),
-                    };
-                    ticks = ticks.push(
-                        checkbox(*ticked)
-                            .label(label)
-                            .text_size(12)
-                            .size(14)
-                            .on_toggle(move |_| msg(FilterMsg::SampleToggle(index))),
-                    );
-                }
-                column![
-                    text(crate::tf!(
-                        "Properties of the picked {}",
-                        type_label(&sample.type_name)
-                    ))
-                    .size(12),
-                    // The list fills the editor's width, the scroll bar at
-                    // its right edge with room kept for it (it sat in a
-                    // narrow column beside empty space).
-                    lane_scrollable(ticks.width(Fill))
-                    .id(iced::widget::Id::new(SAMPLE_LIST_ID))
-                    .width(Fill)
-                    .height(if sizing.height == Length::Fill {
-                        Length::Fill
-                    } else {
-                        Length::Fixed(240.0)
-                    }),
-                    row![dialog_button(
-                        t!("Done"),
-                        // Done is the only way out of the sample list:
-                        // Escape presses it too.
-                        crate::ui::style::form::on_escape_first(
-                            crate::ui::style::form::on_enter_first(msg(FilterMsg::SampleDone)),
-                        ),
-                        true
-                    )]
-                    .spacing(6),
-                ]
-                .spacing(8)
-                .width(Fill)
-                .into()
-            }
-            // As tall as the rows (B3: the dialog fits its content), up to a
-            // limit; a dialog the user made taller gives them the room.
-            None => {
-                let list = lane_scrollable(rows);
-                if sizing.height == Length::Fill {
-                    list.height(Fill).into()
-                } else {
-                    // A fixed height in the measuring copy: the
-                    // dialog keeps its size while conditions come and go;
-                    // the rows scroll inside it.
-                    list.height(Length::Fixed(ROWS_H)).into()
-                }
-            }
-        };
-        let editor = column![rows_area, add_buttons, reads,]
-            .spacing(8)
-            .width(Fill);
-
-        // ── Live result ───────────────────────────────────────────────────
-        // A line per type or layer: a click shows only those, again shows
-        // all of them.
-        let bucket_line =
-            |label: String, count: usize, bucket: FilterBucket| -> Element<'a, Message> {
-                let on = state.focus.as_ref() == Some(&bucket);
-                let next = (!on).then_some(bucket);
-                crate::ui::live_result::bucket(
-                    label,
-                    count,
-                    state.live_count,
-                    on,
-                    msg(FilterMsg::Focus(next)),
-                )
-            };
-        let mut live = column![
-            row![
-                text(t!("Live result")).size(12).width(Fill),
-                crate::ui::kit::tooltip(
-                    crate::ui::live_result::show_toggle(
-                        state.show,
-                        t!("Show").into_owned(),
-                        msg(FilterMsg::Show(!state.show)),
-                    ),
-                    t!("Highlights the matching objects in the drawing").into_owned(),
-                    crate::ui::kit::TipPosition::Bottom,
-                ),
-            ]
-            .align_y(iced::Alignment::Center),
-            crate::ui::live_result::big_count(
-                state.live_count,
-                if layers_mode {
-                    crate::tf!(
-                        "of {} layers",
-                        crate::ui::live_result::fmt_count(state.candidate_count)
-                    )
-                } else {
-                    crate::tf!(
-                        "of {}",
-                        crate::ui::live_result::fmt_count(state.candidate_count)
-                    )
-                },
-            ),
-            crate::ui::live_result::track(state.live_count, state.candidate_count, true),
-        ]
-        .push(if state.live_count == 0 {
-            Element::from(muted(t!("No match")))
-        } else {
-            Element::from(Space::new().height(0))
-        })
-        .spacing(6)
-        .width(Length::Fixed(240.0))
-        .height(if sizing.height == Length::Fill && layers_mode {
-            Length::Fill
-        } else {
-            Length::Shrink
-        });
-        if !layers_mode {
-            live = live.push(muted(t!("By type")));
-        }
-        for (t, n) in &state.by_type {
-            live = live.push(bucket_line(
-                type_label(t),
-                *n,
-                FilterBucket::Type(t.clone()),
-            ));
-        }
-        if layers_mode {
-            // The layers themselves, each with why it is in (mockup).
-            live = live.push(muted(t!("Matching layers")));
-            let mut names = column![].spacing(2);
-            for (at, (l, _)) in state.by_layer.iter().enumerate() {
-                let reason = state.layer_reasons.get(at).cloned().unwrap_or_default();
-                names = names.push(
-                    row![
-                        text(crate::ui::text_util::elide(l, 18))
-                            .size(11)
-                            .width(Fill)
-                            .wrapping(iced::widget::text::Wrapping::None),
-                        muted(reason)
-                    ]
-                    .spacing(6),
-                );
-            }
-            // A long list scrolls: at its natural size the dialog keeps a
-            // modest height, and a dialog made taller gives the list the room
-            // (it filled the screen and could not be made smaller).
-            // The bar has its own lane: it covered the end of each row.
-            let names = names.width(Fill);
-            live = live.push(lane_scrollable(names).height(if sizing.height == Length::Fill {
-                Length::Fill
-            } else {
-                Length::Fixed(190.0)
-            }));
-            live = live.push(
-                text(t!(
-                    "The filter stays live: a new layer that matches shows up in it on its own."
-                ))
-                .size(11)
-                .style(|theme: &Theme| iced::widget::text::Style {
-                    color: Some(crate::ui::style::readable::hint_text(theme)),
-                }),
-            );
-        } else {
-            live = live.push(muted(t!("By layer")));
-            for (l, n) in &state.by_layer {
-                live = live.push(bucket_line(l.clone(), *n, FilterBucket::Layer(l.clone())));
-            }
-            // The result's layers in the Layer manager (#2610).
-            live = live.push(
-                button(text(t!("Open in Layer manager")).size(11))
-                    .on_press_maybe((state.live_count > 0).then_some(msg(FilterMsg::ShowLayers)))
-                    .style(button::secondary)
-                    .padding([3, 8]),
-            );
-            live = live.push(
-                text(t!(
-                    "Click a row to show only that type or layer in the drawing."
-                ))
-                .size(11)
-                .style(|theme: &Theme| iced::widget::text::Style {
-                    color: Some(crate::ui::style::readable::hint_text(theme)),
-                }),
-            );
-        }
-        // Fixed height in the measuring copy: the Live result
-        // changing ("No match", more types) never resizes the dialog; a long
-        // list scrolls inside the panel.
-        let live: Element<'_, Message> = if layers_mode {
-            live.into()
-        } else {
-            // The bar takes its own lane: floating, it covered the counts and
-            // the Show button.
-            lane_scrollable(live).height(Fill).into()
-        };
-        let live = container(live)
-            .padding(10)
-            .height(if sizing.height == Length::Fill {
-                Fill
-            } else {
-                Length::Fixed(LIVE_H)
-            })
-            .style(panel_style);
-
-        // ── Footer ────────────────────────────────────────────────────────
-        let mut result_row = row![].spacing(2);
-        for (value, caption) in [
-            (QSelectResult::New, t!("New selection")),
-            (QSelectResult::Add, t!("Add")),
-            (QSelectResult::Remove, t!("Remove")),
-        ] {
-            result_row = result_row.push(
-                button(text(caption).size(12))
-                    .on_press(msg(FilterMsg::Result(value)))
-                    .style(button_style(state.result == value))
-                    .padding([4, 10]),
-            );
-        }
-        let problem = state.problem();
-        // With the Set target the button names the set, or says why it cannot.
-        let to_set = set_target.filter(|_| state.target == QSelectTarget::Set);
-        let set_blocked = to_set.is_some_and(|row_info| row_info.problem.is_some());
-        let select = dialog_button_styled_opt(
-            match (&state.for_command, to_set) {
-                (_, Some(row_info)) => Cow::Owned(row_info.problem.clone().unwrap_or_else(|| {
-                    crate::app::commands::set_target_caption(
-                        state.result,
-                        state.live_count,
-                        &state.set_name,
-                    )
-                })),
-                (Some(command), None) => crate::tf!("Use {} in {}", state.live_count, command),
-                (None, None) => crate::tf!("Select {}", state.live_count),
-            },
-            crate::ui::style::form::on_enter_maybe(
-                (problem.is_none() && !set_blocked && state.live_count > 0)
-                    .then_some(msg(FilterMsg::Apply)),
-            ),
-            button::primary,
-        );
-        // ── Target: the selection or a saved set ─────────────────────────
-        let target_row: Element<'a, Message> = match set_target {
-            None => Space::new().height(0).into(),
-            Some(row_info) => {
-                let mut target_row = row![text(t!("Target")).size(12)]
-                    .spacing(4)
-                    .align_y(iced::Alignment::Center);
-                for (value, caption) in [
-                    (QSelectTarget::Selection, t!("Selection")),
-                    (QSelectTarget::Set, t!("Selection set")),
-                ] {
-                    target_row = target_row.push(
-                        button(text(caption).size(12))
-                            .on_press(msg(FilterMsg::Target(value)))
-                            .style(button_style(state.target == value))
-                            .padding([4, 10]),
-                    );
-                }
-                if state.target == QSelectTarget::Set {
-                    target_row = target_row.push(
-                        text_input(t!("Name of the set").as_ref(), &state.set_name)
-                            .on_input(|name| msg(FilterMsg::SetName(name)))
-                            .size(12)
-                            .width(200),
-                    );
-                    for name in &row_info.suggestions {
-                        target_row = target_row.push(
-                            button(text(name.clone()).size(11))
-                                .on_press(msg(FilterMsg::SetName(name.clone())))
-                                .style(button_style(false))
-                                .padding([2, 8]),
-                        );
-                    }
-                }
-                target_row.into()
-            }
-        };
-        let footer = row![
-            result_row,
-            checkbox(state.invert)
-                .label(t!("Select the objects that do not match"))
-                .text_size(12)
-                .size(14)
-                .on_toggle(|on| msg(FilterMsg::Invert(on))),
-            Space::new().width(Fill),
-            dialog_button(t!("Cancel"), msg(FilterMsg::Close), false),
-            select,
-        ]
-        .spacing(10)
-        .align_y(iced::Alignment::Center);
-
-        // Layer mode: the filter's name and Save filter instead.
-        let footer: Element<'a, Message> = match &state.layer_filter {
-            Some(name) => row![
-                button(text(t!("Filter objects on these layers…")).size(12))
-                    .on_press_maybe(
-                        (state.live_count > 0).then_some(msg(FilterMsg::ObjectsOnLayers))
-                    )
-                    .style(button::secondary)
-                    .padding([4, 10]),
-                Space::new().width(Fill),
-                dialog_button(t!("Cancel"), msg(FilterMsg::Close), false),
-                dialog_button_styled_opt(
-                    t!("Save filter"),
-                    crate::ui::style::form::on_enter_maybe(
-                        (!name.trim().is_empty() && problem.is_none())
-                            .then_some(msg(FilterMsg::SaveLayerFilter)),
-                    ),
-                    button::primary,
-                ),
-            ]
-            .spacing(10)
-            .align_y(iced::Alignment::Center)
-            .into(),
-            None => footer.into(),
-        };
-        let mut body = column![].spacing(10);
-        if !layers_mode {
-            body = body.push(saved_row);
-            if state.scope == QSelectScope::CurrentSelection {
-                body = body.push(crate::ui::live_result::selection_note(
-                    state.candidate_count,
-                    msg(FilterMsg::Scope(QSelectScope::CurrentSpace)),
-                ));
-            }
-        }
-        if let Some(name) = &state.layer_filter {
-            // The name on top, as in the mockup; without one it can't be
-            // saved, and says so.
-            let mut name_row = row![
-                text(t!("Name")).size(12),
-                text_input("", name)
-                    .on_input(|v| msg(FilterMsg::LayerName(v)))
-                    .on_submit(msg(FilterMsg::SaveLayerFilter))
-                    .size(12)
-                    .width(Length::Fixed(260.0)),
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center);
-            if name.trim().is_empty() {
-                name_row = name_row.push(muted(t!("A name is needed to save the filter.")));
-            }
-            // Under: at the top, or under another filter (#2610).
-            let mut options = vec![String::new()];
-            options.extend(state.layer_filter_parents.iter().cloned());
-            name_row = name_row
-                .push(Space::new().width(Fill))
-                .push(text(t!("Under")).size(12))
-                .push(
-                    crate::ui::dropdown_list::pick_list(
-                        Some(state.layer_filter_parent.clone().unwrap_or_default()),
-                        options,
-                        |o: &String| {
-                            if o.is_empty() {
-                                t!("Property filters").into_owned()
-                            } else {
-                                o.clone()
-                            }
-                        },
-                    )
-                    .on_select(|o| msg(FilterMsg::LayerParent(o)))
-                    .text_size(12)
-                    .width(Length::Fixed(200.0)),
-                );
-            body = body.push(name_row);
-        }
-        let body = body
-            .extend([
-                row![editor, live].spacing(12).into(),
-                match problem {
-                    Some(problem) => {
-                        text(problem)
-                            .size(11)
-                            .style(|theme: &Theme| iced::widget::text::Style {
-                                color: Some(theme.palette().danger.base.color),
-                            })
-                    }
-                    None => text("").size(11),
-                }
-                .into(),
-                target_row,
-                footer,
-            ])
-            .width(sizing.width)
-            .height(sizing.height);
-        container(body)
-            .padding(16)
-            .width(sizing.width)
-            .height(sizing.height)
-            .style(|theme: &Theme| {
-                let palette = theme.palette();
-                container::Style {
-                    background: Some(Background::Color(palette.background.weak.color)),
-                    border: Border {
-                        color: palette.background.neutral.color,
-                        width: 1.0,
-                        radius: 6.0.into(),
-                    },
-                    ..Default::default()
-                }
-            })
-            .into()
-    }
-}
+mod view;
 
 impl OpenCADStudio {
     /// The FILTER dialog's content in its tool window (it floats: the

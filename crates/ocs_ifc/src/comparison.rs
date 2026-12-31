@@ -252,43 +252,9 @@ fn build_view(
         model.prepared.objects(),
         model.geometry_quality(),
     );
-    // A degraded surface can hide neighboring strokes. Limit this uncertainty
-    // to its available projected bounds in the active depth range.
-    let local_cut = cut - model.anchor[2];
-    let depth = view.generation.view.depth_metres;
-    let mut unknown_occluder = false;
-    let mut occluder_bounds = Vec::new();
-    for step in &model.geometry_quality().affected_step_ids {
-        let bounds = model
-            .prepared
-            .objects()
-            .iter()
-            .find(|o| o.step_id == *step)
-            .and_then(|o| o.bounds_local_metres.as_ref());
-        match bounds {
-            Some(b)
-                if b.min_metres[2] <= local_cut + 0.0001
-                    && b.max_metres[2] >= local_cut - depth - 0.0001 =>
-            {
-                occluder_bounds.push(b)
-            }
-            Some(_) => {}
-            None => unknown_occluder = true,
-        }
-    }
-    let mut uncertain_objects = HashSet::new();
-    let mut uncertain_all = false;
-    for d in &evidence.diagnostics {
-        if d.severity == Severity::Info || d.code == "identity.snapshot_local" {
-            continue;
-        }
-        match &d.target {
-            DiagnosticTarget::Object(k) => {
-                uncertain_objects.insert(k.identity.clone());
-            }
-            _ => uncertain_all = true,
-        }
-    }
+    let (occluder_bounds, unknown_occluder) =
+        uncertain_occluders(model, cut, view.generation.view.depth_metres);
+    let (uncertain_objects, uncertain_all) = uncertain_targets(&evidence.diagnostics);
     let mut lines = vec![];
     for (entity, segments) in cad.entities.iter().zip(evidence.segments) {
         let document::EntityType::Line(line) = entity else {
@@ -378,6 +344,57 @@ fn build_view(
             recipe:stamp("ocs-ifc-generation",&format!("OCS-baseline=eb97af198;IFClite=30.0.0;prepared-f32;projection={}:{} /{};CAD-XDATA-v1",g.generator.semantics.identity.scheme,g.generator.semantics.identity.value,g.generator.semantics.revision)),projection_configuration,generation:g.generator,scene_revision:g.scene_revision,preparation_revision:g.preparation.revision},
         sources:vec![SourceSnapshot{identity:source,revision:view.sources[0].revision.clone()}],objects,lines,completion:view.completion,
         preparation:if unknown_occluder { PreparationQualification::UnlocalizedFailure } else { model.comparison_preparation }})
+}
+
+/// A degraded surface can hide neighboring strokes. Limit this uncertainty to
+/// its available projected bounds in the active depth range: those bounds, and
+/// whether some surface has none.
+fn uncertain_occluders(
+    model: &PlanModel,
+    cut: f64,
+    depth: f64,
+) -> (Vec<&bim_drawing_ifc::Bounds3>, bool) {
+    let local_cut = cut - model.anchor[2];
+    let mut unknown_occluder = false;
+    let mut occluder_bounds = Vec::new();
+    for step in &model.geometry_quality().affected_step_ids {
+        let bounds = model
+            .prepared
+            .objects()
+            .iter()
+            .find(|o| o.step_id == *step)
+            .and_then(|o| o.bounds_local_metres.as_ref());
+        match bounds {
+            Some(b)
+                if b.min_metres[2] <= local_cut + 0.0001
+                    && b.max_metres[2] >= local_cut - depth - 0.0001 =>
+            {
+                occluder_bounds.push(b)
+            }
+            Some(_) => {}
+            None => unknown_occluder = true,
+        }
+    }
+    (occluder_bounds, unknown_occluder)
+}
+
+/// The objects a diagnostic puts in doubt, and whether one doubts the whole
+/// view.
+fn uncertain_targets(diagnostics: &[Diagnostic]) -> (HashSet<Identity>, bool) {
+    let mut uncertain_objects = HashSet::new();
+    let mut uncertain_all = false;
+    for d in diagnostics {
+        if d.severity == Severity::Info || d.code == "identity.snapshot_local" {
+            continue;
+        }
+        match &d.target {
+            DiagnosticTarget::Object(k) => {
+                uncertain_objects.insert(k.identity.clone());
+            }
+            _ => uncertain_all = true,
+        }
+    }
+    (uncertain_objects, uncertain_all)
 }
 
 pub(super) fn apply_preparation_scope(

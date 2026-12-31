@@ -34,10 +34,14 @@ impl ActionBarCommand {
         }
     }
     fn finish(&self, parameters: Vec<Handle>) -> CmdResult {
+        // Show, Hide or Reset is still to be chosen: ask for it.
+        let Some(mode) = self.mode else {
+            return CmdResult::NeedPoint;
+        };
         CmdResult::Request(HostRequest::SetBlockActionBars {
             document: self.document,
             definition: self.definition,
-            mode: self.mode.unwrap(),
+            mode,
             parameters,
         })
     }

@@ -241,13 +241,16 @@ fn synthetic_dimcontainer2_dynamic_block_fixture() -> DimContainerFixture {
     // 6. DictionaryWithDefault, ProxyObject, RegisteredClassObject, and SortEntitiesTable references.
     let placeholder_handle = doc.allocate_handle();
     let dict_default_handle = doc.allocate_handle();
-    let mut placeholder = PlaceHolder::default();
-    placeholder.handle = placeholder_handle;
-    placeholder.owner = dict_default_handle;
-    let mut dict_default = DictionaryWithDefault::default();
-    dict_default.handle = dict_default_handle;
-    dict_default.owner = root_dict;
-    dict_default.default_handle = dim_handles[0];
+    let placeholder = PlaceHolder {
+        handle: placeholder_handle,
+        owner: dict_default_handle,
+    };
+    let mut dict_default = DictionaryWithDefault {
+        handle: dict_default_handle,
+        owner: root_dict,
+        default_handle: dim_handles[0],
+        ..Default::default()
+    };
     dict_default
         .entries
         .push(("OMITTED_STYLE".into(), dim_handles[0]));

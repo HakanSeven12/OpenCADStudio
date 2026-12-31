@@ -237,49 +237,21 @@ pub fn view<'a>(
         column![first, second, show_hidden].spacing(km::TOOL_GAP)
     )];
     if let Some(name) = &palette.save_name {
-        body = body.push(kit::band(
-            row![
-                text_input(crate::t!("Name of the new set").as_ref(), name)
-                    .on_input(|text| msg(NamedSelectionsMsg::SaveName(text)))
-                    .on_submit(msg(NamedSelectionsMsg::SaveSubmit))
-                    .size(11)
-                    .width(Fill),
-                kit::text_button(
-                    crate::t!("Save").into_owned(),
-                    Some(msg(NamedSelectionsMsg::SaveSubmit)),
-                    true,
-                ),
-                kit::text_button(
-                    crate::t!("Cancel").into_owned(),
-                    Some(msg(NamedSelectionsMsg::SaveCancel)),
-                    false,
-                ),
-            ]
-            .spacing(km::TOOL_GAP)
-            .align_y(iced::Center),
+        body = body.push(name_row(
+            &crate::t!("Name of the new set"),
+            name,
+            NamedSelectionsMsg::SaveName,
+            (crate::t!("Save").into_owned(), NamedSelectionsMsg::SaveSubmit),
+            NamedSelectionsMsg::SaveCancel,
         ));
     }
     if let (Some(new), true) = (&palette.rename, palette.picked.is_some()) {
-        body = body.push(kit::band(
-            row![
-                text_input(crate::t!("New name").as_ref(), new)
-                    .on_input(|text| msg(NamedSelectionsMsg::RenameName(text)))
-                    .on_submit(msg(NamedSelectionsMsg::RenameSubmit))
-                    .size(11)
-                    .width(Fill),
-                kit::text_button(
-                    crate::t!("Rename").into_owned(),
-                    Some(msg(NamedSelectionsMsg::RenameSubmit)),
-                    true,
-                ),
-                kit::text_button(
-                    crate::t!("Cancel").into_owned(),
-                    Some(msg(NamedSelectionsMsg::RenameCancel)),
-                    false,
-                ),
-            ]
-            .spacing(km::TOOL_GAP)
-            .align_y(iced::Center),
+        body = body.push(name_row(
+            &crate::t!("New name"),
+            new,
+            NamedSelectionsMsg::RenameName,
+            (crate::t!("Rename").into_owned(), NamedSelectionsMsg::RenameSubmit),
+            NamedSelectionsMsg::RenameCancel,
         ));
     }
     if palette.rows.is_empty() {
@@ -318,6 +290,29 @@ pub fn view<'a>(
         )));
     }
     kit::palette(title_bar, body, width)
+}
+
+/// A name being typed for a set, with the button that takes it and Cancel.
+fn name_row<'a>(
+    hint: &str,
+    name: &str,
+    on_input: fn(String) -> NamedSelectionsMsg,
+    (caption, submit): (String, NamedSelectionsMsg),
+    cancel: NamedSelectionsMsg,
+) -> Element<'a, Message> {
+    kit::band(
+        row![
+            text_input(hint, name)
+                .on_input(move |text| msg(on_input(text)))
+                .on_submit(msg(submit.clone()))
+                .size(11)
+                .width(Fill),
+            kit::text_button(caption, Some(msg(submit)), true),
+            kit::text_button(crate::t!("Cancel").into_owned(), Some(msg(cancel)), false),
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center),
+    )
 }
 
 /// The rows in view, with spacers for the rows above and below them, so

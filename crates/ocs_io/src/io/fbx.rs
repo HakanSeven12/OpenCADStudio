@@ -137,31 +137,16 @@ pub struct FbxMesh<'a> {
     pub layer: String,
 }
 
-/// Geometry and model of one mesh, with the connections that place them under
-/// `parent_id` and give them `material_id`. `None` for a mesh without triangles.
-fn mesh_nodes(
-    mesh: &MeshModel,
-    index: usize,
-    name: &str,
-    parent_id: i64,
-    material_id: i64,
-) -> Option<([Node; 2], [Node; 3])> {
-    let points: Vec<[f64; 3]> = mesh
-        .verts
-        .iter()
-        .enumerate()
-        .map(|(k, high)| {
-            let low = mesh.verts_low.get(k).copied().unwrap_or([0.0; 3]);
-            std::array::from_fn(|axis| high[axis] as f64 + low[axis] as f64)
-        })
-        .collect();
+/// The corner indices of a mesh's triangles as polygons, and the flat normal of
+/// each corner. Triangles without an area are left out.
+fn polygons_and_normals(mesh: &MeshModel, points: &[[f64; 3]]) -> (Vec<i32>, Vec<f64>) {
     let mut polygon_indices = Vec::with_capacity(mesh.indices.len());
     let mut normals = Vec::with_capacity(mesh.indices.len() * 3);
-    for triangle in mesh.indices.chunks_exact(3) {
+    for triangle in mesh.indices.as_chunks::<3>().0 {
         if triangle.iter().any(|&k| k as usize >= points.len()) {
             continue;
         }
-        let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(|k| points[k as usize]);
+        let [a, b, c] = triangle.map(|k| points[k as usize]);
         let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         let n = [
@@ -183,6 +168,28 @@ fn mesh_nodes(
             normals.extend(n.map(|value| value / length));
         }
     }
+    (polygon_indices, normals)
+}
+
+/// Geometry and model of one mesh, with the connections that place them under
+/// `parent_id` and give them `material_id`. `None` for a mesh without triangles.
+fn mesh_nodes(
+    mesh: &MeshModel,
+    index: usize,
+    name: &str,
+    parent_id: i64,
+    material_id: i64,
+) -> Option<([Node; 2], [Node; 3])> {
+    let points: Vec<[f64; 3]> = mesh
+        .verts
+        .iter()
+        .enumerate()
+        .map(|(k, high)| {
+            let low = mesh.verts_low.get(k).copied().unwrap_or([0.0; 3]);
+            std::array::from_fn(|axis| high[axis] as f64 + low[axis] as f64)
+        })
+        .collect();
+    let (polygon_indices, normals) = polygons_and_normals(mesh, &points);
     if polygon_indices.is_empty() {
         return None;
     }

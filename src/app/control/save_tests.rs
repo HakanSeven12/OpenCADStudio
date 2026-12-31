@@ -219,12 +219,14 @@ fn control_save_after_native_save_as_cannot_replace_the_previous_path() {
     app.prepare_native_save(i);
     let task = app.queue_native_save(
         i,
-        destination.clone(),
-        app.tabs[i].scene.session.document.version,
-        SavePurpose::SaveAs,
-        SaveContinuation::None,
-        true,
-        true,
+        crate::app::NativeSave {
+            path: destination.clone(),
+            version: app.tabs[i].scene.session.document.version,
+            purpose: SavePurpose::SaveAs,
+            continuation: SaveContinuation::None,
+            set_current_path: true,
+            check_external_change: true,
+        },
     );
     app.drive_headless_task(task).unwrap();
     assert_eq!(app.tabs[i].current_path.as_ref(), Some(&destination));

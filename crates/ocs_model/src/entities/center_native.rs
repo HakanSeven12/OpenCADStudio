@@ -276,109 +276,11 @@ pub fn import_one(document: &mut Document, stored: Stored) {
     let y_axis = y.normalize_or(DVec3::Y);
 
     let mut carrier = if stored.mark {
-        let radius = param_real(values, "CachedCircleRadius").unwrap_or(0.0) * scale;
-        let (source_handle, segment) = sources.first().copied().unwrap_or((Handle::NULL, -1));
-        let source_entity = document.get_entity(source_handle);
-        let kind = mark_source_kind(source_entity).unwrap_or(CenterMarkSourceKind::Circle);
-        let pick = origin + x_axis * radius;
-        let diameter = radius * 2.0;
-        let (cross_size, size_relative) = parse_measure(
-            param_text(values, "CrossHairLengthExpression"),
-            diameter,
-            0.1,
-        );
-        let (cross_gap, gap_relative) =
-            parse_measure(param_text(values, "CrossHairGapExpression"), diameter, 0.05);
-        let overshoot = |name: &str| param_real(values, name).unwrap_or(0.0) * scale;
-        let extension_length = overshoot("HorizontalEndOvershoot");
-        let mut overshoots = [0.0; 4];
-        let mut length_adjustments = [0.0; 4];
-        for (slot, (extension, over)) in [
-            ("HorizontalEndExtension", "HorizontalEndOvershoot"),
-            ("HorizontalStartExtension", "HorizontalStartOvershoot"),
-            ("VerticalEndExtension", "VerticalEndOvershoot"),
-            ("VerticalStartExtension", "VerticalStartOvershoot"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            overshoots[slot] = overshoot(over) - extension_length;
-            if let Some(length) = param_real(values, extension).filter(|value| *value < UNSET * 0.5)
-            {
-                length_adjustments[slot] = length * scale - radius;
-            }
-        }
-        let show_extensions = lines.len() < 6 || lines[2..].iter().any(|(_, invisible)| !invisible);
-        let association = CenterMarkAssociation {
-            source: CenterMarkSource {
-                handle: source_handle,
-                kind,
-                segment_index: segment,
-                pick_point: vector(pick),
-            },
-            plane_origin: vector(origin),
-            plane_x: vector(x_axis),
-            plane_y: vector(y_axis),
-            center: vector(origin),
-            radius,
-            cross_size,
-            cross_gap,
-            cross_size_relative: size_relative,
-            cross_gap_relative: gap_relative,
-            extension_length,
-            length_adjustments,
-            overshoots,
-            show_extensions,
-            associated,
-        };
-        let mut line = Line::from_points(vector(origin), vector(origin));
-        crate::entities::centermark::update_carrier(&mut line, &association);
-        line
+        mark_carrier(document, values, &sources, &lines, BlockFrame { origin, x_axis, y_axis, scale }, associated)
     } else {
-        let Some(([start, end], _)) = lines.first().copied() else {
+        let Some(line) = centerline_carrier(document, values, &sources, &lines, scale, associated) else {
             return;
         };
-        let middle = (start + end) * 0.5;
-        let make_source = |(handle, segment): (Handle, i32)| {
-            let kind = line_source_kind(document.get_entity(handle))?;
-            let mut source = CenterLineSource {
-                handle,
-                kind,
-                segment_index: segment,
-                pick_point: vector(middle),
-            };
-            // A point on the half of the source the centre line runs along,
-            // so the same sector is bisected again.
-            if let Some((a, b)) = crate::entities::centerline::source_segment(document, &source) {
-                let direction = b - a;
-                let t = ((middle - a).dot(direction) / direction.length_squared().max(1.0e-24))
-                    .clamp(0.0, 1.0);
-                source.pick_point = vector(a + direction * t);
-            }
-            Some(source)
-        };
-        let first = sources.first().copied().and_then(make_source);
-        let second = sources.get(1).copied().and_then(make_source);
-        let fallback = |handle: Handle| CenterLineSource {
-            handle,
-            kind: CenterLineSourceKind::Line,
-            segment_index: -1,
-            pick_point: vector(middle),
-        };
-        let association = CenterLineAssociation {
-            first: first.unwrap_or_else(|| fallback(Handle::NULL)),
-            second: second.unwrap_or_else(|| fallback(Handle::NULL)),
-            plane_origin: Vector3::ZERO,
-            plane_x: Vector3::new(1.0, 0.0, 0.0),
-            plane_y: Vector3::new(0.0, 1.0, 0.0),
-            start_extension: param_real(values, "StartOvershoot").unwrap_or(0.0) * scale,
-            end_extension: param_real(values, "EndOvershoot").unwrap_or(0.0) * scale,
-            start_length_adjustment: 0.0,
-            end_length_adjustment: 0.0,
-            associated: associated && sources.len() == 2,
-        };
-        let mut line = Line::from_points(vector(start), vector(end));
-        association.write(&mut line.common.extended_data);
         line
     };
 
@@ -411,9 +313,20 @@ pub fn import_one(document: &mut Document, stored: Stored) {
         }
     }
 
-    // The stored form goes: the action's objects, the source reactors, the
-    // network's entry and the picture block.
-    for (source, _) in &sources {
+    remove_stored_form(document, &action, stored.action, &sources, &action_dependencies, &insert.block_name);
+}
+
+/// Take the stored form away: the action's objects, the source reactors, the
+/// network's entry and the picture block.
+fn remove_stored_form(
+    document: &mut Document,
+    action: &AssocAction,
+    stored: Handle,
+    sources: &[(Handle, i32)],
+    action_dependencies: &[Handle],
+    block_name: &str,
+) {
+    for (source, _) in sources {
         if let Some(entity) = document.get_entity_mut(*source) {
             entity
                 .common_mut()
@@ -426,7 +339,7 @@ pub fn import_one(document: &mut Document, stored: Stored) {
         .iter()
         .map(|link| link.dependency)
         .chain(action.owned_parameters.iter().copied())
-        .chain([action.action_body, stored.action])
+        .chain([action.action_body, stored])
     {
         document.objects.remove(&handle);
     }
@@ -435,12 +348,12 @@ pub fn import_one(document: &mut Document, stored: Stored) {
         if let AssociativeData::Network(network) = &mut network.data {
             network
                 .actions
-                .retain(|link| link.dependency != stored.action);
+                .retain(|link| link.dependency != stored);
         }
     }
-    if let Some(record) = document.block_records.get(&insert.block_name).cloned() {
+    if let Some(record) = document.block_records.get(block_name).cloned() {
         let still_used = document.entities().any(|entity| {
-            matches!(entity, EntityType::Insert(other) if other.block_name == insert.block_name)
+            matches!(entity, EntityType::Insert(other) if other.block_name == block_name)
         });
         if !still_used {
             for handle in record
@@ -451,7 +364,141 @@ pub fn import_one(document: &mut Document, stored: Stored) {
             {
                 document.remove_entity(handle);
             }
-            document.block_records.remove(&insert.block_name);
+            document.block_records.remove(block_name);
         }
     }
+}
+
+/// The line that carries a centre line, from the parameters its action stores;
+/// `None` when its block holds no line.
+fn centerline_carrier(
+    document: &Document,
+    values: &[AssocValueParam],
+    sources: &[(Handle, i32)],
+    lines: &[([DVec3; 2], bool)],
+    scale: f64,
+    associated: bool,
+) -> Option<Line> {
+    let ([start, end], _) = lines.first().copied()?;
+    let middle = (start + end) * 0.5;
+    let make_source = |(handle, segment): (Handle, i32)| {
+        let kind = line_source_kind(document.get_entity(handle))?;
+        let mut source = CenterLineSource {
+            handle,
+            kind,
+            segment_index: segment,
+            pick_point: vector(middle),
+        };
+        // A point on the half of the source the centre line runs along,
+        // so the same sector is bisected again.
+        if let Some((a, b)) = crate::entities::centerline::source_segment(document, &source) {
+            let direction = b - a;
+            let t = ((middle - a).dot(direction) / direction.length_squared().max(1.0e-24))
+                .clamp(0.0, 1.0);
+            source.pick_point = vector(a + direction * t);
+        }
+        Some(source)
+    };
+    let first = sources.first().copied().and_then(make_source);
+    let second = sources.get(1).copied().and_then(make_source);
+    let fallback = |handle: Handle| CenterLineSource {
+        handle,
+        kind: CenterLineSourceKind::Line,
+        segment_index: -1,
+        pick_point: vector(middle),
+    };
+    let association = CenterLineAssociation {
+        first: first.unwrap_or_else(|| fallback(Handle::NULL)),
+        second: second.unwrap_or_else(|| fallback(Handle::NULL)),
+        plane_origin: Vector3::ZERO,
+        plane_x: Vector3::new(1.0, 0.0, 0.0),
+        plane_y: Vector3::new(0.0, 1.0, 0.0),
+        start_extension: param_real(values, "StartOvershoot").unwrap_or(0.0) * scale,
+        end_extension: param_real(values, "EndOvershoot").unwrap_or(0.0) * scale,
+        start_length_adjustment: 0.0,
+        end_length_adjustment: 0.0,
+        associated: associated && sources.len() == 2,
+    };
+    let mut line = Line::from_points(vector(start), vector(end));
+    association.write(&mut line.common.extended_data);
+    Some(line)
+}
+
+/// Where the block of a centre mark stands: its origin, the directions of its
+/// axes and their length.
+struct BlockFrame {
+    origin: DVec3,
+    x_axis: DVec3,
+    y_axis: DVec3,
+    scale: f64,
+}
+
+/// The line that carries a centre mark, from the parameters its action stores.
+fn mark_carrier(
+    document: &Document,
+    values: &[AssocValueParam],
+    sources: &[(Handle, i32)],
+    lines: &[([DVec3; 2], bool)],
+    frame: BlockFrame,
+    associated: bool,
+) -> Line {
+    let BlockFrame { origin, x_axis, y_axis, scale } = frame;
+    let radius = param_real(values, "CachedCircleRadius").unwrap_or(0.0) * scale;
+    let (source_handle, segment) = sources.first().copied().unwrap_or((Handle::NULL, -1));
+    let source_entity = document.get_entity(source_handle);
+    let kind = mark_source_kind(source_entity).unwrap_or(CenterMarkSourceKind::Circle);
+    let pick = origin + x_axis * radius;
+    let diameter = radius * 2.0;
+    let (cross_size, size_relative) = parse_measure(
+        param_text(values, "CrossHairLengthExpression"),
+        diameter,
+        0.1,
+    );
+    let (cross_gap, gap_relative) =
+        parse_measure(param_text(values, "CrossHairGapExpression"), diameter, 0.05);
+    let overshoot = |name: &str| param_real(values, name).unwrap_or(0.0) * scale;
+    let extension_length = overshoot("HorizontalEndOvershoot");
+    let mut overshoots = [0.0; 4];
+    let mut length_adjustments = [0.0; 4];
+    for (slot, (extension, over)) in [
+        ("HorizontalEndExtension", "HorizontalEndOvershoot"),
+        ("HorizontalStartExtension", "HorizontalStartOvershoot"),
+        ("VerticalEndExtension", "VerticalEndOvershoot"),
+        ("VerticalStartExtension", "VerticalStartOvershoot"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        overshoots[slot] = overshoot(over) - extension_length;
+        if let Some(length) = param_real(values, extension).filter(|value| *value < UNSET * 0.5)
+        {
+            length_adjustments[slot] = length * scale - radius;
+        }
+    }
+    let show_extensions = lines.len() < 6 || lines[2..].iter().any(|(_, invisible)| !invisible);
+    let association = CenterMarkAssociation {
+        source: CenterMarkSource {
+            handle: source_handle,
+            kind,
+            segment_index: segment,
+            pick_point: vector(pick),
+        },
+        plane_origin: vector(origin),
+        plane_x: vector(x_axis),
+        plane_y: vector(y_axis),
+        center: vector(origin),
+        radius,
+        cross_size,
+        cross_gap,
+        cross_size_relative: size_relative,
+        cross_gap_relative: gap_relative,
+        extension_length,
+        length_adjustments,
+        overshoots,
+        show_extensions,
+        associated,
+    };
+    let mut line = Line::from_points(vector(origin), vector(origin));
+    crate::entities::centermark::update_carrier(&mut line, &association);
+    line
 }

@@ -39,7 +39,7 @@ fn picked_plot_style_rebinds_same_basename_across_ifccad_save_and_open() {
         let _task = app.update(Message::Plot(PlotMsg::StyleLoaded(
             id,
             layout.clone(),
-            Ok(Some(picked.clone())),
+            Ok(Some(Box::new(picked.clone()))),
         )));
         assert!(app.tabs[i].dirty);
         let tab = &app.tabs[i];

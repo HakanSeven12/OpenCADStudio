@@ -175,7 +175,7 @@ pub fn tools_bar<'a>(tools: Vec<Tool>, height: f32) -> Element<'a, Message> {
                 .style(move |theme: &Theme| text::Style { color: (!enabled).then(|| chrome::muted(theme)) });
             column![icon, name].spacing(3).align_x(iced::Center).into()
         } else {
-            icon.into()
+            icon
         };
         let b = button(container(face).center_x(Length::Fill).height(Length::Fill).align_y(if named { iced::alignment::Vertical::Top } else { iced::alignment::Vertical::Center }))
             .clip(true)

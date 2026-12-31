@@ -295,7 +295,7 @@ fn rules_view<'a>(state: &'a PointGroupWindow, exclude: bool) -> Element<'a, Mes
         }
         col = col.push(Space::new().height(8)).push(all);
     }
-    card(if exclude { t!("Exclude points") } else { t!("Include points") }.into_owned(), col).into()
+    card(if exclude { t!("Exclude points") } else { t!("Include points") }.into_owned(), col)
 }
 
 fn style_pick<'a>(label: String, styles: &'a [(String, u64)], current: usize, on: fn(String) -> PointGroupMsg) -> Element<'a, Message> {
@@ -388,7 +388,7 @@ fn query_builder<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
         container(small(statement)).padding(8).width(Fill).height(Length::Fixed(200.0)).style(well_style).into()
     };
     head = head.push(body);
-    card(t!("Query Builder").into_owned(), head).into()
+    card(t!("Query Builder").into_owned(), head)
 }
 
 fn overrides<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
@@ -414,7 +414,6 @@ fn overrides<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
         ]
         .spacing(8),
     )
-    .into()
 }
 
 /// A column of the Point List.
@@ -741,7 +740,7 @@ fn point_list<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
         .height(Fill);
     let table = container(wide).height(Fill).width(Fill).style(well_style);
     let note = small(t!("Click a title to sort; double-click a row to select its point in the drawing.")).style(muted_style);
-    card(t!("Point List").into_owned(), body.push(table).push(note)).into()
+    card(t!("Point List").into_owned(), body.push(table).push(note))
 }
 
 fn summary<'a>(state: &'a PointGroupWindow) -> Element<'a, Message> {
@@ -807,7 +806,7 @@ pub fn view<'a>(state: &'a PointGroupWindow, sizing: crate::ui::modal::ModalSizi
                 }
                 list = list.push(row![c, small(g.description.clone()).style(muted_style)].spacing(8));
             }
-            card(t!("Point Groups").into_owned(), scrollable(list).height(Length::Fixed(310.0))).into()
+            card(t!("Point Groups").into_owned(), scrollable(list).height(Length::Fixed(310.0)))
         }
         PgTab::RawDesc => {
             // A ticked code joins the Include raw description rule.
@@ -829,7 +828,6 @@ pub fn view<'a>(state: &'a PointGroupWindow, sizing: crate::ui::modal::ModalSizi
                 t!("Raw Desc Matching").into_owned(),
                 column![row![small(t!("Code")).style(muted_style).width(Length::Fixed(260.0)), small(t!("Format")).style(muted_style)].spacing(8), body].spacing(6),
             )
-            .into()
         }
         PgTab::Include => rules_view(state, false),
         PgTab::Exclude => rules_view(state, true),

@@ -110,86 +110,15 @@ pub fn stretch_entity_with_predicate(
         };
         contains(pt) && !is_excluded(excluded, handle, pt)
     };
-    let in_win = |x: f64, y: f64| in_area(DVec3::new(x, y, 0.0));
-    let (dx, dy, dz) = (delta.x, delta.y, delta.z);
+    let (dx, dy) = (delta.x, delta.y);
     let mut stretched = false;
     match entity {
         document::EntityType::Line(l) => {
-            let s_in = in_area(DVec3::new(l.start.x, l.start.y, l.start.z));
-            let e_in = in_area(DVec3::new(l.end.x, l.end.y, l.end.z));
-            if s_in {
-                l.start.x += dx;
-                l.start.y += dy;
-                l.start.z += dz;
-                stretched = true;
-            }
-            if e_in {
-                l.end.x += dx;
-                l.end.y += dy;
-                l.end.z += dz;
-                stretched = true;
-            }
+            stretched |= shift_in_area(&mut l.start, &in_area, delta);
+            stretched |= shift_in_area(&mut l.end, &in_area, delta);
         }
-        document::EntityType::LwPolyline(p) => {
-            // On a side plane the vertices stay in its coordinates, see `plane`.
-            let mut world =
-                crate::entities::curve::lwpolyline_world_xy(p).unwrap_or_else(|| p.clone());
-            let elev = world.elevation;
-            let before: Vec<[f64; 2]> = world
-                .vertices
-                .iter()
-                .map(|v| [v.location.x, v.location.y])
-                .collect();
-            for v in &mut world.vertices {
-                if in_area(DVec3::new(v.location.x, v.location.y, elev)) {
-                    v.location.x += dx;
-                    v.location.y += dy;
-                    stretched = true;
-                }
-            }
-            if stretched {
-                let after: Vec<[f64; 2]> = world
-                    .vertices
-                    .iter()
-                    .map(|v| [v.location.x, v.location.y])
-                    .collect();
-                let closed = world.is_closed;
-                for (k, v) in world.vertices.iter_mut().enumerate() {
-                    v.bulge = held_bulge(v.bulge, &before, &after, k, closed);
-                }
-                *p = world;
-            }
-        }
-        document::EntityType::Polyline2D(p) => {
-            let before: Vec<[f64; 2]> = p
-                .vertices
-                .iter()
-                .map(|v| [v.location.x, v.location.y])
-                .collect();
-            let height = p.elevation;
-            for v in &mut p.vertices {
-                // The samples of a spline fit follow its frame, below.
-                if !is_spline_sample2d(v)
-                    && in_area(DVec3::new(v.location.x, v.location.y, height))
-                {
-                    v.location.x += dx;
-                    v.location.y += dy;
-                    stretched = true;
-                }
-            }
-            if stretched {
-                let after: Vec<[f64; 2]> = p
-                    .vertices
-                    .iter()
-                    .map(|v| [v.location.x, v.location.y])
-                    .collect();
-                let closed = p.is_closed();
-                for (k, v) in p.vertices.iter_mut().enumerate() {
-                    v.bulge = held_bulge(v.bulge, &before, &after, k, closed);
-                }
-                refit_spline_polyline2d(p);
-            }
-        }
+        document::EntityType::LwPolyline(p) => stretched = stretch_lwpolyline(p, &in_area, delta),
+        document::EntityType::Polyline2D(p) => stretched = stretch_polyline2d(p, &in_area, delta),
         document::EntityType::Polyline(p) => {
             for v in &mut p.vertices {
                 if in_area(DVec3::new(v.location.x, v.location.y, v.location.z)) {
@@ -201,190 +130,26 @@ pub fn stretch_entity_with_predicate(
         }
         document::EntityType::Arc(a) => stretched = stretch_arc(a, &in_area, delta),
         document::EntityType::Circle(c) => {
-            if in_area(DVec3::new(c.center.x, c.center.y, c.center.z)) {
-                c.center.x += dx;
-                c.center.y += dy;
-                c.center.z += dz;
-                stretched = true;
-            }
+            stretched = shift_in_area(&mut c.center, &in_area, delta);
         }
         document::EntityType::Ellipse(e) => {
-            if in_area(DVec3::new(e.center.x, e.center.y, e.center.z)) {
-                e.center.x += dx;
-                e.center.y += dy;
-                e.center.z += dz;
-                stretched = true;
-            }
+            stretched = shift_in_area(&mut e.center, &in_area, delta);
         }
         document::EntityType::Insert(ins) => {
-            let p = ins.insert_point;
-            if in_area(DVec3::new(p.x, p.y, p.z)) {
-                ins.insert_point.x += dx;
-                ins.insert_point.y += dy;
-                ins.insert_point.z += dz;
-                stretched = true;
-            }
+            stretched = shift_in_area(&mut ins.insert_point, &in_area, delta);
         }
-        document::EntityType::Text(t) => {
-            use document::entities::{TextHorizontalAlignment as HA, TextVerticalAlignment as VA};
-            let shift = |p: &mut document::types::Vector3| {
-                p.x += dx;
-                p.y += dy;
-                p.z += dz;
-            };
-            let justified = !matches!(
-                (t.horizontal_alignment, t.vertical_alignment),
-                (HA::Left, VA::Baseline)
-            );
-            match t.alignment_point.as_mut() {
-                // Aligned and Fit text runs between its two points: each
-                // stretches on its own.
-                Some(a) if matches!(t.horizontal_alignment, HA::Aligned | HA::Fit) => {
-                    if in_area(DVec3::new(
-                        t.insertion_point.x,
-                        t.insertion_point.y,
-                        t.insertion_point.z,
-                    )) {
-                        shift(&mut t.insertion_point);
-                        stretched = true;
-                    }
-                    if in_area(DVec3::new(a.x, a.y, a.z)) {
-                        shift(a);
-                        stretched = true;
-                    }
-                }
-                // Other justified text is placed by its alignment point; the
-                // first point moves with it.
-                Some(a) if justified => {
-                    if in_area(DVec3::new(a.x, a.y, a.z)) {
-                        shift(a);
-                        shift(&mut t.insertion_point);
-                        stretched = true;
-                    }
-                }
-                _ => {
-                    if in_area(DVec3::new(
-                        t.insertion_point.x,
-                        t.insertion_point.y,
-                        t.insertion_point.z,
-                    )) {
-                        shift(&mut t.insertion_point);
-                        stretched = true;
-                    }
-                }
-            }
-        }
+        document::EntityType::Text(t) => stretched = stretch_text(t, &in_area, delta),
         document::EntityType::MText(t) => {
-            if in_area(DVec3::new(
-                t.insertion_point.x,
-                t.insertion_point.y,
-                t.insertion_point.z,
-            )) {
-                t.insertion_point.x += dx;
-                t.insertion_point.y += dy;
-                t.insertion_point.z += dz;
-                stretched = true;
-            }
+            stretched = shift_in_area(&mut t.insertion_point, &in_area, delta);
         }
         document::EntityType::Viewport(vp) => {
             stretched = crate::entities::viewport::stretch_with(vp, &in_area, delta);
         }
-        document::EntityType::Dimension(dim) => {
-            use document::entities::Dimension;
-            // Move every definition point that falls inside the
-            // area — the same points the grips expose — then
-            // refresh the stored measurement so the value tracks
-            // the stretched geometry.
-            let mv = |p: &mut document::types::Vector3| {
-                if in_area(DVec3::new(p.x, p.y, p.z)) {
-                    p.x += dx;
-                    p.y += dy;
-                    p.z += dz;
-                    true
-                } else {
-                    false
-                }
-            };
-            match &mut **dim {
-                Dimension::Linear(d) => {
-                    stretched |= mv(&mut d.first_point);
-                    stretched |= mv(&mut d.second_point);
-                    stretched |= mv(&mut d.definition_point);
-                }
-                Dimension::Aligned(d) => {
-                    stretched |= mv(&mut d.first_point);
-                    stretched |= mv(&mut d.second_point);
-                    stretched |= mv(&mut d.definition_point);
-                }
-                Dimension::Radius(d) => {
-                    stretched |= mv(&mut d.angle_vertex);
-                    stretched |= mv(&mut d.definition_point);
-                }
-                Dimension::Diameter(d) => {
-                    stretched |= mv(&mut d.angle_vertex);
-                    stretched |= mv(&mut d.definition_point);
-                }
-                Dimension::Angular2Ln(d) => {
-                    stretched |= mv(&mut d.angle_vertex);
-                    stretched |= mv(&mut d.first_point);
-                    stretched |= mv(&mut d.second_point);
-                    stretched |= mv(&mut d.definition_point);
-                }
-                Dimension::Angular3Pt(d) => {
-                    stretched |= mv(&mut d.angle_vertex);
-                    stretched |= mv(&mut d.first_point);
-                    stretched |= mv(&mut d.second_point);
-                    stretched |= mv(&mut d.definition_point);
-                }
-                Dimension::Ordinate(d) => {
-                    stretched |= mv(&mut d.feature_location);
-                    stretched |= mv(&mut d.leader_endpoint);
-                }
-                Dimension::Arc(d) => {
-                    stretched |= mv(&mut d.definition_point);
-                    stretched |= mv(&mut d.first_extension_point);
-                    stretched |= mv(&mut d.second_extension_point);
-                    stretched |= mv(&mut d.center_point);
-                    if d.has_leader {
-                        stretched |= mv(&mut d.first_leader_point);
-                        stretched |= mv(&mut d.second_leader_point);
-                    }
-                }
-                Dimension::LargeRadial(d) => {
-                    stretched |= mv(&mut d.definition_point);
-                    stretched |= mv(&mut d.chord_point);
-                    stretched |= mv(&mut d.override_center);
-                    stretched |= mv(&mut d.jog_point);
-                }
-            }
-            // Pinned text follows too; the zero sentinel means
-            // "auto placement" and must not be captured by an
-            // area that happens to cover the origin.
-            let t = dim.base().text_middle_point;
-            if t.x * t.x + t.y * t.y + t.z * t.z > 1e-16 {
-                let mut t = t;
-                if mv(&mut t) {
-                    dim.base_mut().text_middle_point = t;
-                    stretched = true;
-                }
-            }
-            if stretched {
-                // The common part keeps its own copy of the point; continued
-                // and baseline dimensions start from that one.
-                dim.base_mut().definition_point =
-                    crate::entities::dimension::dimension_definition_point(dim);
-                dim.base_mut().actual_measurement = dim.stored_measurement();
-            }
-        }
+        document::EntityType::Dimension(dim) => stretched = stretch_dimension(dim, &in_area, delta),
         document::EntityType::Polyline3D(p) => {
             for v in &mut p.vertices {
-                if !is_spline_sample3d(v)
-                    && in_area(DVec3::new(v.position.x, v.position.y, v.position.z))
-                {
-                    v.position.x += dx;
-                    v.position.y += dy;
-                    v.position.z += dz;
-                    stretched = true;
+                if !is_spline_sample3d(v) {
+                    stretched |= shift_in_area(&mut v.position, &in_area, delta);
                 }
             }
             if stretched {
@@ -394,27 +159,16 @@ pub fn stretch_entity_with_predicate(
         // The control and fit points in the area move; the rest stay.
         document::EntityType::Spline(s) => {
             for p in s.control_points.iter_mut().chain(s.fit_points.iter_mut()) {
-                if in_area(DVec3::new(p.x, p.y, p.z)) {
-                    p.x += dx;
-                    p.y += dy;
-                    p.z += dz;
-                    stretched = true;
-                }
+                stretched |= shift_in_area(p, &in_area, delta);
             }
         }
         document::EntityType::Wipeout(w) => {
             let z = w.insertion_point.z;
             let in_wipeout = |x: f64, y: f64| in_area(DVec3::new(x, y, z));
-            let _ = in_win;
             stretched = crate::entities::raster_image::stretch_wipeout(w, &in_wipeout, delta);
         }
         document::EntityType::Point(p) => {
-            if in_area(DVec3::new(p.location.x, p.location.y, p.location.z)) {
-                p.location.x += dx;
-                p.location.y += dy;
-                p.location.z += dz;
-                stretched = true;
-            }
+            stretched = shift_in_area(&mut p.location, &in_area, delta);
         }
         // Non-associative hatches expose their boundary vertices as grips;
         // stretch exactly those. Associative hatches follow their source
@@ -429,18 +183,250 @@ pub fn stretch_entity_with_predicate(
         }
         document::EntityType::Leader(leader) => {
             for v in &mut leader.vertices {
-                if in_area(DVec3::new(v.x, v.y, v.z)) {
-                    v.x += dx;
-                    v.y += dy;
-                    v.z += dz;
-                    stretched = true;
-                }
+                stretched |= shift_in_area(v, &in_area, delta);
             }
             if stretched {
                 leader.common.graphic_data = None;
             }
         }
         _ => stretched = stretch_by_grips(entity, &in_area, delta),
+    }
+    stretched
+}
+
+/// Move `point` by `delta` when it is in the area; whether it was.
+fn shift_in_area(
+    point: &mut document::types::Vector3,
+    in_area: &dyn Fn(DVec3) -> bool,
+    delta: DVec3,
+) -> bool {
+    if !in_area(DVec3::new(point.x, point.y, point.z)) {
+        return false;
+    }
+    point.x += delta.x;
+    point.y += delta.y;
+    point.z += delta.z;
+    true
+}
+
+/// Stretch the vertices in the area, holding the arcs between the others.
+fn stretch_lwpolyline(
+    p: &mut document::entities::LwPolyline,
+    in_area: &dyn Fn(DVec3) -> bool,
+    delta: DVec3,
+) -> bool {
+    let (dx, dy) = (delta.x, delta.y);
+    let mut stretched = false;
+    // On a side plane the vertices stay in its coordinates, see `stored_plane`.
+    let mut world =
+        crate::entities::curve::lwpolyline_world_xy(p).unwrap_or_else(|| p.clone());
+    let elev = world.elevation;
+    let before: Vec<[f64; 2]> = world
+        .vertices
+        .iter()
+        .map(|v| [v.location.x, v.location.y])
+        .collect();
+    for v in &mut world.vertices {
+        if in_area(DVec3::new(v.location.x, v.location.y, elev)) {
+            v.location.x += dx;
+            v.location.y += dy;
+            stretched = true;
+        }
+    }
+    if stretched {
+        let after: Vec<[f64; 2]> = world
+            .vertices
+            .iter()
+            .map(|v| [v.location.x, v.location.y])
+            .collect();
+        let closed = world.is_closed;
+        for (k, v) in world.vertices.iter_mut().enumerate() {
+            v.bulge = held_bulge(v.bulge, &before, &after, k, closed);
+        }
+        *p = world;
+    }
+    stretched
+}
+
+/// [`stretch_lwpolyline`] for a heavy 2D polyline.
+fn stretch_polyline2d(
+    p: &mut document::entities::Polyline2D,
+    in_area: &dyn Fn(DVec3) -> bool,
+    delta: DVec3,
+) -> bool {
+    let (dx, dy) = (delta.x, delta.y);
+    let mut stretched = false;
+    let before: Vec<[f64; 2]> = p
+        .vertices
+        .iter()
+        .map(|v| [v.location.x, v.location.y])
+        .collect();
+    let height = p.elevation;
+    for v in &mut p.vertices {
+        // The samples of a spline fit follow its frame, below.
+        if !is_spline_sample2d(v)
+            && in_area(DVec3::new(v.location.x, v.location.y, height))
+        {
+            v.location.x += dx;
+            v.location.y += dy;
+            stretched = true;
+        }
+    }
+    if stretched {
+        let after: Vec<[f64; 2]> = p
+            .vertices
+            .iter()
+            .map(|v| [v.location.x, v.location.y])
+            .collect();
+        let closed = p.is_closed();
+        for (k, v) in p.vertices.iter_mut().enumerate() {
+            v.bulge = held_bulge(v.bulge, &before, &after, k, closed);
+        }
+        refit_spline_polyline2d(p);
+    }
+    stretched
+}
+
+/// Stretch text by its alignment and insertion points.
+fn stretch_text(
+    t: &mut document::entities::Text,
+    in_area: &dyn Fn(DVec3) -> bool,
+    delta: DVec3,
+) -> bool {
+    use document::entities::{TextHorizontalAlignment as HA, TextVerticalAlignment as VA};
+    let (dx, dy, dz) = (delta.x, delta.y, delta.z);
+    let mut stretched = false;
+    let shift = |p: &mut document::types::Vector3| {
+        p.x += dx;
+        p.y += dy;
+        p.z += dz;
+    };
+    let justified = !matches!(
+        (t.horizontal_alignment, t.vertical_alignment),
+        (HA::Left, VA::Baseline)
+    );
+    match t.alignment_point.as_mut() {
+        // Aligned and Fit text runs between its two points: each
+        // stretches on its own.
+        Some(a) if matches!(t.horizontal_alignment, HA::Aligned | HA::Fit) => {
+            if in_area(DVec3::new(
+                t.insertion_point.x,
+                t.insertion_point.y,
+                t.insertion_point.z,
+            )) {
+                shift(&mut t.insertion_point);
+                stretched = true;
+            }
+            if in_area(DVec3::new(a.x, a.y, a.z)) {
+                shift(a);
+                stretched = true;
+            }
+        }
+        // Other justified text is placed by its alignment point; the
+        // first point moves with it.
+        Some(a) if justified => {
+            if in_area(DVec3::new(a.x, a.y, a.z)) {
+                shift(a);
+                shift(&mut t.insertion_point);
+                stretched = true;
+            }
+        }
+        _ => {
+            if in_area(DVec3::new(
+                t.insertion_point.x,
+                t.insertion_point.y,
+                t.insertion_point.z,
+            )) {
+                shift(&mut t.insertion_point);
+                stretched = true;
+            }
+        }
+    }
+    stretched
+}
+
+/// Stretch a dimension by its definition points and its pinned text.
+fn stretch_dimension(
+    dim: &mut document::entities::Dimension,
+    in_area: &dyn Fn(DVec3) -> bool,
+    delta: DVec3,
+) -> bool {
+    use document::entities::Dimension;
+    let mut stretched = false;
+    // Move every definition point that falls inside the
+    // area — the same points the grips expose — then
+    // refresh the stored measurement so the value tracks
+    // the stretched geometry.
+    let mv = |p: &mut document::types::Vector3| shift_in_area(p, in_area, delta);
+    match dim {
+        Dimension::Linear(d) => {
+            stretched |= mv(&mut d.first_point);
+            stretched |= mv(&mut d.second_point);
+            stretched |= mv(&mut d.definition_point);
+        }
+        Dimension::Aligned(d) => {
+            stretched |= mv(&mut d.first_point);
+            stretched |= mv(&mut d.second_point);
+            stretched |= mv(&mut d.definition_point);
+        }
+        Dimension::Radius(d) => {
+            stretched |= mv(&mut d.angle_vertex);
+            stretched |= mv(&mut d.definition_point);
+        }
+        Dimension::Diameter(d) => {
+            stretched |= mv(&mut d.angle_vertex);
+            stretched |= mv(&mut d.definition_point);
+        }
+        Dimension::Angular2Ln(d) => {
+            stretched |= mv(&mut d.angle_vertex);
+            stretched |= mv(&mut d.first_point);
+            stretched |= mv(&mut d.second_point);
+            stretched |= mv(&mut d.definition_point);
+        }
+        Dimension::Angular3Pt(d) => {
+            stretched |= mv(&mut d.angle_vertex);
+            stretched |= mv(&mut d.first_point);
+            stretched |= mv(&mut d.second_point);
+            stretched |= mv(&mut d.definition_point);
+        }
+        Dimension::Ordinate(d) => {
+            stretched |= mv(&mut d.feature_location);
+            stretched |= mv(&mut d.leader_endpoint);
+        }
+        Dimension::Arc(d) => {
+            stretched |= mv(&mut d.definition_point);
+            stretched |= mv(&mut d.first_extension_point);
+            stretched |= mv(&mut d.second_extension_point);
+            stretched |= mv(&mut d.center_point);
+            if d.has_leader {
+                stretched |= mv(&mut d.first_leader_point);
+                stretched |= mv(&mut d.second_leader_point);
+            }
+        }
+        Dimension::LargeRadial(d) => {
+            stretched |= mv(&mut d.definition_point);
+            stretched |= mv(&mut d.chord_point);
+            stretched |= mv(&mut d.override_center);
+            stretched |= mv(&mut d.jog_point);
+        }
+    }
+    // Pinned text follows too; the zero sentinel means
+    // "auto placement" and must not be captured by an
+    // area that happens to cover the origin.
+    let t = dim.base().text_middle_point;
+    if t.x * t.x + t.y * t.y + t.z * t.z > 1e-16 {
+        let mut t = t;
+        if mv(&mut t) {
+            dim.base_mut().text_middle_point = t;
+            stretched = true;
+        }
+    }
+    if stretched {
+        // The common part keeps its own copy of the point; continued
+        // and baseline dimensions start from that one.
+        dim.base_mut().definition_point =
+            crate::entities::dimension::dimension_definition_point(dim);
+        dim.base_mut().actual_measurement = dim.stored_measurement();
     }
     stretched
 }
@@ -1757,13 +1743,17 @@ mod shift_stretch_tests {
         };
         let mut leader = Leader::new();
         leader.vertices = vec![at(0.0, 0.0), at(5.0, 5.0), at(10.0, 5.0)];
-        let mut table = Table::default();
-        table.insertion_point = at(10.0, 0.0);
+        let table = Table {
+            insertion_point: at(10.0, 0.0),
+            ..Default::default()
+        };
         let mut image = RasterImage::new("p.png", Vector3::ZERO, 10.0, 10.0);
         image.insertion_point = at(10.0, 0.0);
-        let mut shape = Shape::default();
-        shape.normal = Vector3::new(0.0, 0.0, -1.0);
-        shape.insertion_point = at(-10.0, 0.0);
+        let shape = Shape {
+            normal: Vector3::new(0.0, 0.0, -1.0),
+            insertion_point: at(-10.0, 0.0),
+            ..Default::default()
+        };
         let mut definition = AttributeDefinition::new("A".into(), "A".into(), "1".into());
         definition.insertion_point = at(10.0, 0.0);
         let tag = MultiLeader::with_text("T", at(10.0, 5.0), vec![at(0.0, 0.0), at(5.0, 5.0)]);
@@ -1910,11 +1900,13 @@ mod shift_stretch_tests {
     #[test]
     fn shift_removed_viewport_corners_stay_in_place() {
         let handle = Handle::new(7);
-        let mut viewport = document::entities::Viewport::default();
-        viewport.center = Vector3::new(10.0, 10.0, 0.0);
-        viewport.width = 20.0;
-        viewport.height = 20.0;
-        viewport.view_height = 20.0;
+        let viewport = document::entities::Viewport {
+            center: Vector3::new(10.0, 10.0, 0.0),
+            width: 20.0,
+            height: 20.0,
+            view_height: 20.0,
+            ..Default::default()
+        };
         let window = (DVec3::new(15.0, -1.0, -1.0), DVec3::new(25.0, 25.0, 1.0));
 
         // Both right corners excluded: nothing is left to stretch.

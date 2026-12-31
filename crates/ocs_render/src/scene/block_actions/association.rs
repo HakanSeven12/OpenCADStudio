@@ -170,16 +170,21 @@ mod tests {
             let mut doc = scene.session.document;
             let original = parameter(&mut doc, definition, kind);
             let replacement = parameter(&mut doc, definition, kind);
-            let action = create_with_options(
+            let action = create_with_frame_points(
                 &mut doc,
                 definition,
                 kind,
                 original,
                 None,
                 &[target],
-                DVec3::new(4.0, 4.0, 0.0),
-                needs_frame(kind).then_some([DVec3::ZERO, DVec3::new(5.0, 5.0, 0.0)]),
-                (kind == Kind::Array).then_some((2.0, 0.0)),
+                ActionPlace {
+                    location: DVec3::new(4.0, 4.0, 0.0),
+                    frame: needs_frame(kind)
+                        .then_some([DVec3::ZERO, DVec3::new(5.0, 5.0, 0.0)])
+                        .as_ref()
+                        .map(|points| points.as_slice()),
+                    array_offsets: (kind == Kind::Array).then_some((2.0, 0.0)),
+                },
             )
             .unwrap();
             let Some(ObjectType::DynamicBlock(object)) = doc.objects.get_mut(&action) else {

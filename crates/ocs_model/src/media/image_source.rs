@@ -2,7 +2,7 @@
 //! embedded or fetched file), their decode under memory budgets, and the
 //! decoded-image caches the image display and the exporters share.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::pdf_source::BudgetedRasterCache;
@@ -311,7 +311,7 @@ pub fn adjusted_image_pixels(
     }
     let lut = brightness_contrast_lut(brightness, contrast);
     let mut out = pixels.as_ref().clone();
-    for px in out.chunks_exact_mut(4) {
+    for px in out.as_chunks_mut::<4>().0 {
         for c in &mut px[..3] {
             *c = lut[*c as usize];
         }

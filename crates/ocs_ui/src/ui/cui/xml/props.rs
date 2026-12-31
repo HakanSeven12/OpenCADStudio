@@ -38,10 +38,10 @@ impl<'a, 'input> Reader<'a, 'input> {
                 props::say_group(lists, name, &said(child));
             } else if child.has_tag_name("Entity") && !name.is_empty() {
                 props::say(lists, props::kind_from_file(name), &said(child));
-            } else if child.has_tag_name("PropertyGroup") {
-                if !self.property_group(child, name, lists, kept) {
-                    kept.push(self.raw(child));
-                }
+            } else if child.has_tag_name("PropertyGroup")
+                && !self.property_group(child, name, lists, kept)
+            {
+                kept.push(self.raw(child));
             }
         }
         props::say_group(lists, name, &said(node));

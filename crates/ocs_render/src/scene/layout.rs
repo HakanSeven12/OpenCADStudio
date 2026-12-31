@@ -63,7 +63,7 @@ impl Scene {
         let source_sheet = Self::layout_sheet_viewport_handle(&self.session.document, &from);
         let target_sheet = Self::layout_sheet_viewport_handle(&self.session.document, &to);
         if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&to.handle) {
-            *layout = Box::new(document::objects::Layout {
+            **layout = document::objects::Layout {
                 handle: to.handle,
                 owner: to.owner,
                 name: to.name.clone(),
@@ -74,7 +74,7 @@ impl Scene {
                 reactors: to.reactors.clone(),
                 xdictionary_handle: to.xdictionary_handle,
                 ..from.clone()
-            });
+            };
         }
         // The copy gets its own clone of the source's extension dictionary
         // (records other tools keep on the layout), as AutoCAD's copy does.
@@ -162,7 +162,7 @@ impl Scene {
                 _ => None,
             });
         if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&to.handle) {
-            *layout = Box::new(document::objects::Layout {
+            **layout = document::objects::Layout {
                 handle: to.handle,
                 owner: to.owner,
                 name: to.name.clone(),
@@ -177,7 +177,7 @@ impl Scene {
                 plot_view_handle: to.plot_view_handle,
                 visual_style_handle: to.visual_style_handle,
                 ..from
-            });
+            };
         }
         if let Some(EntityType::Viewport(sheet)) = from_doc.get_entity(source_sheet).cloned() {
             let mut sheet = *sheet;
@@ -386,11 +386,7 @@ impl Scene {
             width: 1.0,
             height: 1.0,
         };
-        let config = if items.is_empty() {
-            iced::widget::pane_grid::Configuration::Pane(0)
-        } else {
-            config_from_rects(&items, full)
-        };
+        let config = config_from_rects(&items, full);
         self.view_state.model_panes = iced::widget::pane_grid::State::with_configuration(config);
     }
 
@@ -883,85 +879,15 @@ fn config_from_rects(
         };
     }
     // Non-guillotine fallback: peel the first pane off the rest.
-    let (first, rest) = items.split_first().unwrap();
+    let Some((first, rest)) = items.split_first() else {
+        // No tiles: the one pane every grid has.
+        return C::Pane(0);
+    };
     C::Split {
         axis: Axis::Vertical,
         ratio: 0.5,
         a: Box::new(C::Pane(first.0)),
         b: Box::new(config_from_rects(rest, region)),
-    }
-}
-
-#[cfg(test)]
-mod copy_layout_page_tests {
-    use super::*;
-    use document::objects::{Dictionary, XRecord};
-
-    fn layout_xdict(scene: &Scene, name: &str) -> (Handle, Option<Handle>) {
-        scene
-            .session.document
-            .objects
-            .values()
-            .find_map(|object| match object {
-                ObjectType::Layout(layout) if layout.name == name => {
-                    Some((layout.handle, layout.xdictionary_handle))
-                }
-                _ => None,
-            })
-            .expect("layout")
-    }
-
-    #[test]
-    fn copy_gets_its_own_extension_dictionary() {
-        let mut scene = Scene::new();
-        scene.add_layout("Sheet").expect("add source");
-        let (source, _) = layout_xdict(&scene, "Sheet");
-        let root_h = scene.session.document.allocate_handle();
-        let rec_h = scene.session.document.allocate_handle();
-        let mut rec = XRecord::named("NOTE");
-        rec.handle = rec_h;
-        rec.owner = root_h;
-        rec.add_string(1, "KEEP_ME");
-        let mut root = Dictionary::new();
-        root.handle = root_h;
-        root.owner = source;
-        root.add_entry("NOTE", rec_h);
-        scene
-            .session.document
-            .objects
-            .insert(root_h, ObjectType::Dictionary(root));
-        scene
-            .session.document
-            .objects
-            .insert(rec_h, ObjectType::XRecord(rec));
-        if let Some(ObjectType::Layout(layout)) = scene.session.document.objects.get_mut(&source) {
-            layout.xdictionary_handle = Some(root_h);
-        }
-
-        scene.add_layout("Copy").expect("add copy");
-        scene.copy_layout_page("Sheet", "Copy");
-
-        let (copy, xdict) = layout_xdict(&scene, "Copy");
-        let xdict = xdict.expect("copy has an extension dictionary");
-        assert_ne!(
-            xdict, root_h,
-            "the copy must not share the source's dictionary"
-        );
-        let Some(ObjectType::Dictionary(dict)) = scene.session.document.objects.get(&xdict) else {
-            panic!("copied dictionary");
-        };
-        assert_eq!(dict.owner, copy);
-        let (_, rec_copy) = dict
-            .entries
-            .iter()
-            .find(|(k, _)| k == "NOTE")
-            .expect("NOTE");
-        assert_ne!(*rec_copy, rec_h);
-        let Some(ObjectType::XRecord(rec)) = scene.session.document.objects.get(rec_copy) else {
-            panic!("copied record");
-        };
-        assert_eq!(rec.owner, xdict);
-        assert_eq!(layout_xdict(&scene, "Sheet").1, Some(root_h));
     }
 }
 
@@ -1048,4 +974,77 @@ pub fn rebase_viewport(
     vp.shade_plot_handle = Handle::NULL;
     vp.visual_style_handle = Handle::NULL;
     vp.sun_handle = Handle::NULL;
+}
+
+#[cfg(test)]
+mod copy_layout_page_tests {
+    use super::*;
+    use document::objects::{Dictionary, XRecord};
+
+    fn layout_xdict(scene: &Scene, name: &str) -> (Handle, Option<Handle>) {
+        scene
+            .session.document
+            .objects
+            .values()
+            .find_map(|object| match object {
+                ObjectType::Layout(layout) if layout.name == name => {
+                    Some((layout.handle, layout.xdictionary_handle))
+                }
+                _ => None,
+            })
+            .expect("layout")
+    }
+
+    #[test]
+    fn copy_gets_its_own_extension_dictionary() {
+        let mut scene = Scene::new();
+        scene.add_layout("Sheet").expect("add source");
+        let (source, _) = layout_xdict(&scene, "Sheet");
+        let root_h = scene.session.document.allocate_handle();
+        let rec_h = scene.session.document.allocate_handle();
+        let mut rec = XRecord::named("NOTE");
+        rec.handle = rec_h;
+        rec.owner = root_h;
+        rec.add_string(1, "KEEP_ME");
+        let mut root = Dictionary::new();
+        root.handle = root_h;
+        root.owner = source;
+        root.add_entry("NOTE", rec_h);
+        scene
+            .session.document
+            .objects
+            .insert(root_h, ObjectType::Dictionary(root));
+        scene
+            .session.document
+            .objects
+            .insert(rec_h, ObjectType::XRecord(rec));
+        if let Some(ObjectType::Layout(layout)) = scene.session.document.objects.get_mut(&source) {
+            layout.xdictionary_handle = Some(root_h);
+        }
+
+        scene.add_layout("Copy").expect("add copy");
+        scene.copy_layout_page("Sheet", "Copy");
+
+        let (copy, xdict) = layout_xdict(&scene, "Copy");
+        let xdict = xdict.expect("copy has an extension dictionary");
+        assert_ne!(
+            xdict, root_h,
+            "the copy must not share the source's dictionary"
+        );
+        let Some(ObjectType::Dictionary(dict)) = scene.session.document.objects.get(&xdict) else {
+            panic!("copied dictionary");
+        };
+        assert_eq!(dict.owner, copy);
+        let (_, rec_copy) = dict
+            .entries
+            .iter()
+            .find(|(k, _)| k == "NOTE")
+            .expect("NOTE");
+        assert_ne!(*rec_copy, rec_h);
+        let Some(ObjectType::XRecord(rec)) = scene.session.document.objects.get(rec_copy) else {
+            panic!("copied record");
+        };
+        assert_eq!(rec.owner, xdict);
+        assert_eq!(layout_xdict(&scene, "Sheet").1, Some(root_h));
+    }
 }

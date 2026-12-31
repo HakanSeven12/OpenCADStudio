@@ -687,51 +687,7 @@ impl PropertyEditable for AttributeDefinition {
                 title: t!("Text").into_owned(),
                 props: text_props,
             },
-            PropSection {
-                title: t!("Misc").into_owned(),
-                props: vec![
-                    row(
-                        t!("Upside down").as_ref(),
-                        "att_upside_down",
-                        yes_no(self.text_generation_flags & 0x4 != 0),
-                    ),
-                    row(
-                        t!("Backward").as_ref(),
-                        "att_backward",
-                        yes_no(self.text_generation_flags & 0x2 != 0),
-                    ),
-                    row(
-                        t!("Invisible").as_ref(),
-                        "att_invisible",
-                        yes_no(self.flags.invisible),
-                    ),
-                    row(
-                        t!("Constant").as_ref(),
-                        "att_constant",
-                        yes_no(self.flags.constant),
-                    ),
-                    row(
-                        t!("Verify").as_ref(),
-                        "att_verify",
-                        yes_no(self.flags.verify),
-                    ),
-                    row(
-                        t!("Preset").as_ref(),
-                        "att_preset",
-                        yes_no(self.flags.preset),
-                    ),
-                    row(
-                        t!("Multiple lines").as_ref(),
-                        "att_multiline",
-                        yes_no(self.is_multiline),
-                    ),
-                    row(
-                        t!("Lock position").as_ref(),
-                        "att_lock_pos",
-                        yes_no(self.lock_position || self.flags.locked_position),
-                    ),
-                ],
-            },
+            definition_flag_rows(self),
         ]
     }
 
@@ -842,6 +798,55 @@ impl PropertyEditable for AttributeDefinition {
         if !is_plain_left(self) && !is_two_point(self) {
             self.insertion_point = definition_text_start(self);
         }
+    }
+}
+
+/// The yes / no settings of an attribute definition.
+fn definition_flag_rows(definition: &AttributeDefinition) -> PropSection {
+    PropSection {
+        title: t!("Misc").into_owned(),
+        props: vec![
+            row(
+                t!("Upside down").as_ref(),
+                "att_upside_down",
+                yes_no(definition.text_generation_flags & 0x4 != 0),
+            ),
+            row(
+                t!("Backward").as_ref(),
+                "att_backward",
+                yes_no(definition.text_generation_flags & 0x2 != 0),
+            ),
+            row(
+                t!("Invisible").as_ref(),
+                "att_invisible",
+                yes_no(definition.flags.invisible),
+            ),
+            row(
+                t!("Constant").as_ref(),
+                "att_constant",
+                yes_no(definition.flags.constant),
+            ),
+            row(
+                t!("Verify").as_ref(),
+                "att_verify",
+                yes_no(definition.flags.verify),
+            ),
+            row(
+                t!("Preset").as_ref(),
+                "att_preset",
+                yes_no(definition.flags.preset),
+            ),
+            row(
+                t!("Multiple lines").as_ref(),
+                "att_multiline",
+                yes_no(definition.is_multiline),
+            ),
+            row(
+                t!("Lock position").as_ref(),
+                "att_lock_pos",
+                yes_no(definition.lock_position || definition.flags.locked_position),
+            ),
+        ],
     }
 }
 
@@ -1062,51 +1067,7 @@ impl PropertyEditable for AttributeEntity {
                     edit(t!("Position Z").as_ref(), "atte_iz", self.insertion_point.z),
                 ],
             },
-            PropSection {
-                title: t!("Misc").into_owned(),
-                props: vec![
-                    ro(
-                        t!("Upside down").as_ref(),
-                        "atte_upside_down",
-                        bool_yn(self.text_generation_flags & 0x4 != 0),
-                    ),
-                    ro(
-                        t!("Backward").as_ref(),
-                        "atte_backward",
-                        bool_yn(self.text_generation_flags & 0x2 != 0),
-                    ),
-                    ro(
-                        t!("Invisible").as_ref(),
-                        "atte_invisible",
-                        bool_yn(self.flags.invisible),
-                    ),
-                    ro(
-                        t!("Multiple lines").as_ref(),
-                        "atte_mtext_flag",
-                        mtext_flag_str(self.mtext_flag),
-                    ),
-                    ro(
-                        t!("Constant").as_ref(),
-                        "atte_constant",
-                        bool_yn(self.flags.constant),
-                    ),
-                    ro(
-                        t!("Verify").as_ref(),
-                        "atte_verify",
-                        bool_yn(self.flags.verify),
-                    ),
-                    ro(
-                        t!("Preset").as_ref(),
-                        "atte_preset",
-                        bool_yn(self.flags.preset),
-                    ),
-                    ro(
-                        t!("Lock position").as_ref(),
-                        "atte_lock_pos",
-                        bool_yn(self.lock_position),
-                    ),
-                ],
-            },
+            attribute_flag_rows(self),
         ]
     }
 
@@ -1191,6 +1152,55 @@ impl PropertyEditable for AttributeEntity {
             m.insertion_point.y += dy;
             m.insertion_point.z += dz;
         }
+    }
+}
+
+/// The yes / no settings of an attribute, which its definition sets.
+fn attribute_flag_rows(attribute: &AttributeEntity) -> PropSection {
+    PropSection {
+        title: t!("Misc").into_owned(),
+        props: vec![
+            ro(
+                t!("Upside down").as_ref(),
+                "atte_upside_down",
+                bool_yn(attribute.text_generation_flags & 0x4 != 0),
+            ),
+            ro(
+                t!("Backward").as_ref(),
+                "atte_backward",
+                bool_yn(attribute.text_generation_flags & 0x2 != 0),
+            ),
+            ro(
+                t!("Invisible").as_ref(),
+                "atte_invisible",
+                bool_yn(attribute.flags.invisible),
+            ),
+            ro(
+                t!("Multiple lines").as_ref(),
+                "atte_mtext_flag",
+                mtext_flag_str(attribute.mtext_flag),
+            ),
+            ro(
+                t!("Constant").as_ref(),
+                "atte_constant",
+                bool_yn(attribute.flags.constant),
+            ),
+            ro(
+                t!("Verify").as_ref(),
+                "atte_verify",
+                bool_yn(attribute.flags.verify),
+            ),
+            ro(
+                t!("Preset").as_ref(),
+                "atte_preset",
+                bool_yn(attribute.flags.preset),
+            ),
+            ro(
+                t!("Lock position").as_ref(),
+                "atte_lock_pos",
+                bool_yn(attribute.lock_position),
+            ),
+        ],
     }
 }
 

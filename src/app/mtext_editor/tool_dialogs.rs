@@ -136,90 +136,7 @@ impl OpenCADStudio {
                 });
                 self.save_config();
             }
-            (MTextDialog::Dictionaries(d), message) => {
-                let source = d.current;
-                match message {
-                    M::DictLanguage(tag) => {
-                        d.language = tag.clone();
-                        self.prefs.spell.language = tag;
-                        self.save_config();
-                    }
-                    M::DictSource(n) => {
-                        d.current = n;
-                        d.selected = None;
-                        self.prefs.spell.current_custom = n;
-                        let words = self.dictionary_words(n);
-                        if let Some(MTextDialog::Dictionaries(d)) = self.mtext_ui.mtext_dialog.as_mut() {
-                            d.words = words;
-                        }
-                        self.save_config();
-                    }
-                    M::DictWord(word) => d.word = word,
-                    M::DictAdd => {
-                        let word = d.word.trim().to_string();
-                        if !word.is_empty() && !d.words.contains(&word) {
-                            d.words.push(word);
-                            d.words.sort_by_key(|w| w.to_lowercase());
-                        }
-                        d.word.clear();
-                        let words = d.words.clone();
-                        self.store_dictionary_words(source, &words);
-                    }
-                    M::DictDelete => {
-                        if let Some(n) = d.selected.take().filter(|n| *n < d.words.len()) {
-                            d.words.remove(n);
-                            let words = d.words.clone();
-                            self.store_dictionary_words(source, &words);
-                        }
-                    }
-                    M::DictSelect(n) => d.selected = Some(n),
-                    M::DictImport => return pick_word_file(false, false),
-                    M::DictImported(words) => {
-                        for word in words {
-                            if !d.words.contains(&word) {
-                                d.words.push(word);
-                            }
-                        }
-                        d.words.sort_by_key(|w| w.to_lowercase());
-                        let words = d.words.clone();
-                        self.store_dictionary_words(source, &words);
-                    }
-                    M::DictManage(on) => d.manage = on,
-                    M::DictManageSelect(n) => d.manage_selected = Some(n),
-                    M::DictNewFile => return pick_word_file(true, true),
-                    M::DictAddFile => return pick_word_file(false, true),
-                    M::DictFilePicked(path, new) => {
-                        if new {
-                            if let Err(error) = crate::app::commands::write_word_file(&path, &[]) {
-                                self.command_line.push_error(&error.to_string());
-                                return Task::none();
-                            }
-                        }
-                        if !d.files.contains(&path) {
-                            d.files.push(path);
-                        }
-                        d.manage_selected = Some(d.files.len() - 1);
-                        self.prefs.spell.custom_files = d.files.clone();
-                        self.save_config();
-                    }
-                    M::DictRemoveFile => {
-                        if let Some(n) = d.manage_selected.take().filter(|n| *n < d.files.len()) {
-                            d.files.remove(n);
-                            if d.current == Some(n) {
-                                d.current = None;
-                                d.words = self.prefs.spell.custom.clone();
-                            } else if let Some(c) = d.current.filter(|c| *c > n) {
-                                d.current = Some(c - 1);
-                            }
-                            self.prefs.spell.custom_files = d.files.clone();
-                            self.prefs.spell.current_custom = d.current;
-                            self.save_config();
-                        }
-                    }
-                    M::DictHelp => return self.dispatch_command("HELP SPELL"),
-                    _ => {}
-                }
-            }
+            (MTextDialog::Dictionaries(_), message) => return self.on_dictionaries_message(message),
             (MTextDialog::SpellSettings(d), M::SpellOption(setting, on)) => {
                 use crate::ui::window::spell_dialog::SpellSetting as S;
                 let o = &mut d.options;
@@ -293,6 +210,96 @@ impl OpenCADStudio {
                 }
                 _ => {}
             },
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// A message of the Dictionaries window.
+    fn on_dictionaries_message(&mut self, message: M) -> Task<Message> {
+        let Some(MTextDialog::Dictionaries(d)) = self.mtext_ui.mtext_dialog.as_mut() else {
+            return Task::none();
+        };
+        let source = d.current;
+        match message {
+            M::DictLanguage(tag) => {
+                d.language = tag.clone();
+                self.prefs.spell.language = tag;
+                self.save_config();
+            }
+            M::DictSource(n) => {
+                d.current = n;
+                d.selected = None;
+                self.prefs.spell.current_custom = n;
+                let words = self.dictionary_words(n);
+                if let Some(MTextDialog::Dictionaries(d)) = self.mtext_ui.mtext_dialog.as_mut() {
+                    d.words = words;
+                }
+                self.save_config();
+            }
+            M::DictWord(word) => d.word = word,
+            M::DictAdd => {
+                let word = d.word.trim().to_string();
+                if !word.is_empty() && !d.words.contains(&word) {
+                    d.words.push(word);
+                    d.words.sort_by_key(|w| w.to_lowercase());
+                }
+                d.word.clear();
+                let words = d.words.clone();
+                self.store_dictionary_words(source, &words);
+            }
+            M::DictDelete => {
+                if let Some(n) = d.selected.take().filter(|n| *n < d.words.len()) {
+                    d.words.remove(n);
+                    let words = d.words.clone();
+                    self.store_dictionary_words(source, &words);
+                }
+            }
+            M::DictSelect(n) => d.selected = Some(n),
+            M::DictImport => return pick_word_file(false, false),
+            M::DictImported(words) => {
+                for word in words {
+                    if !d.words.contains(&word) {
+                        d.words.push(word);
+                    }
+                }
+                d.words.sort_by_key(|w| w.to_lowercase());
+                let words = d.words.clone();
+                self.store_dictionary_words(source, &words);
+            }
+            M::DictManage(on) => d.manage = on,
+            M::DictManageSelect(n) => d.manage_selected = Some(n),
+            M::DictNewFile => return pick_word_file(true, true),
+            M::DictAddFile => return pick_word_file(false, true),
+            M::DictFilePicked(path, new) => {
+                if new {
+                    if let Err(error) = crate::app::commands::write_word_file(&path, &[]) {
+                        self.command_line.push_error(&error.to_string());
+                        return Task::none();
+                    }
+                }
+                if !d.files.contains(&path) {
+                    d.files.push(path);
+                }
+                d.manage_selected = Some(d.files.len() - 1);
+                self.prefs.spell.custom_files = d.files.clone();
+                self.save_config();
+            }
+            M::DictRemoveFile => {
+                if let Some(n) = d.manage_selected.take().filter(|n| *n < d.files.len()) {
+                    d.files.remove(n);
+                    if d.current == Some(n) {
+                        d.current = None;
+                        d.words = self.prefs.spell.custom.clone();
+                    } else if let Some(c) = d.current.filter(|c| *c > n) {
+                        d.current = Some(c - 1);
+                    }
+                    self.prefs.spell.custom_files = d.files.clone();
+                    self.prefs.spell.current_custom = d.current;
+                    self.save_config();
+                }
+            }
+            M::DictHelp => return self.dispatch_command("HELP SPELL"),
             _ => {}
         }
         Task::none()

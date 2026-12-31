@@ -40,7 +40,7 @@ fn portable(scratch: &mut Document, entity: &EntityType) -> EntityType {
     let common = entity.common_mut();
     *common = EntityCommon {
         layer: std::mem::take(&mut common.layer),
-        color: common.color.clone(),
+        color: common.color,
         line_weight: common.line_weight,
         linetype: std::mem::take(&mut common.linetype),
         linetype_scale: common.linetype_scale,
@@ -135,10 +135,12 @@ pub fn free_names(doc: &Document, deps: &mut ClipboardDeps, entities: &mut [Enti
             continue;
         }
         let prefix: String = old.chars().take(2).collect();
-        let free = (1u64..)
-            .map(|n| format!("{prefix}{n}"))
-            .find(|name| !used.contains(name) && !doc.block_records.contains(name))
-            .expect("numbers do not run out");
+        let mut n = 1u64;
+        let mut free = format!("{prefix}{n}");
+        while used.contains(&free) || doc.block_records.contains(&free) {
+            n += 1;
+            free = format!("{prefix}{n}");
+        }
         used.insert(free.clone());
         names.insert(old, free);
     }

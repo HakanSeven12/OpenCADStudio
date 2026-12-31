@@ -26,6 +26,9 @@ pub enum Labels {
     Alignment,
 }
 
+/// The two surfaces and the boundary a difference was worked out for.
+pub type MeasuredFor = (String, String, Option<Handle>);
+
 /// The fields as typed. The differences (milling depth, tolerance, limits and
 /// contour values) are typed in the display units; every other distance in
 /// drawing units.
@@ -82,7 +85,7 @@ pub struct State {
     pub csv: String,
     /// The difference of the surfaces (and boundary) it was worked out for,
     /// kept so that the count follows the typing.
-    pub measured: Option<((String, String, Option<Handle>), Arc<Measured>)>,
+    pub measured: Option<(MeasuredFor, Arc<Measured>)>,
     /// How many labels the fields would give.
     pub count: Option<Result<usize, String>>,
     /// What the last Apply made, or why it made nothing.
@@ -397,15 +400,6 @@ fn mark_name(mark: Mark) -> std::borrow::Cow<'static, str> {
 
 pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
     use CutFillMsg as M;
-    let label = |s: &'static str| text(t!(s)).size(12).width(130);
-    let field = |placeholder: &str, value: &str, on: fn(String) -> CutFillMsg| text_input(placeholder, value).on_input(move |v| msg(on(v))).padding([4, 8]).size(12).width(220);
-    let line = |name: &'static str, placeholder: &str, value: &str, on: fn(String) -> CutFillMsg| row![label(name), field(placeholder, value, on)].spacing(8).align_y(iced::Center);
-    let list = |chosen: &Option<String>, names: &[String], on: fn(String) -> CutFillMsg| {
-        pick_list(chosen.clone(), names.to_vec(), |s: &String| s.clone()).on_select(move |s| msg(on(s))).text_size(12).width(220)
-    };
-    let tick = |on: bool, name: &'static str, make: fn(bool) -> CutFillMsg| checkbox(on).label(t!(name)).on_toggle(move |v| msg(make(v))).size(15).text_size(12);
-    let small = |name: &'static str, m: CutFillMsg| button(text(t!(name)).size(11)).on_press(msg(m)).padding([4, 10]).style(crate::ui::style::form::button_style(false));
-    let note = |s: std::borrow::Cow<'static, str>| text(s).size(11).style(muted_style).width(360);
     let unit = if state.millimetres { "mm" } else { "m" };
     // A field typed in the display units says which.
     let difference = |name: &'static str, placeholder: &str, value: &str, on: fn(String) -> CutFillMsg| {
@@ -506,6 +500,65 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     .spacing(6);
     let _ = &mut left;
 
+    let right = label_settings(state);
+
+    let request = state.request();
+    let mut page = column![units, row![left, right].spacing(24)].spacing(8);
+    match (&state.said, &request) {
+        (Some(Ok(done)), _) => page = page.push(text(done.clone()).size(11).width(Fill)),
+        (Some(Err(e)), _) => page = page.push(text(e.clone()).size(11).style(text::danger).width(Fill)),
+        (None, Err(missing)) => page = page.push(note(missing.clone().into())),
+        _ => {}
+    }
+    page.push(
+        row![
+            dialog_button(t!("Close"), Message::CloseModal, false),
+            dialog_button_styled_opt(
+                t!("Apply"),
+                crate::ui::style::form::on_enter_maybe(request.is_ok().then_some(msg(M::Apply))),
+                button::primary
+            ),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    )
+    .padding(12)
+    .width(sizing.width)
+    .height(sizing.height)
+    .into()
+}
+
+fn label<'a>(s: &'static str) -> iced::widget::Text<'a> {
+    text(t!(s)).size(12).width(130)
+}
+
+fn field<'a>(placeholder: &str, value: &str, on: fn(String) -> CutFillMsg) -> iced::widget::TextInput<'a, Message> {
+    text_input(placeholder, value).on_input(move |v| msg(on(v))).padding([4, 8]).size(12).width(220)
+}
+
+fn line<'a>(name: &'static str, placeholder: &str, value: &str, on: fn(String) -> CutFillMsg) -> Element<'a, Message> {
+    row![label(name), field(placeholder, value, on)].spacing(8).align_y(iced::Center).into()
+}
+
+fn list<'a>(chosen: &Option<String>, names: &[String], on: fn(String) -> CutFillMsg) -> Element<'a, Message> {
+    pick_list(chosen.clone(), names.to_vec(), |s: &String| s.clone()).on_select(move |s| msg(on(s))).text_size(12).width(220).into()
+}
+
+fn tick<'a>(on: bool, name: &'static str, make: fn(bool) -> CutFillMsg) -> Element<'a, Message> {
+    checkbox(on).label(t!(name)).on_toggle(move |v| msg(make(v))).size(15).text_size(12).into()
+}
+
+fn small<'a>(name: &'static str, m: CutFillMsg) -> Element<'a, Message> {
+    button(text(t!(name)).size(11)).on_press(msg(m)).padding([4, 10]).style(crate::ui::style::form::button_style(false)).into()
+}
+
+fn note<'a>(s: std::borrow::Cow<'static, str>) -> iced::widget::Text<'a> {
+    text(s).size(11).style(muted_style).width(360)
+}
+
+/// The level labels: where they stand and how they look.
+fn label_settings(state: &State) -> iced::widget::Column<'_, Message> {
+    use CutFillMsg as M;
     let mut right = column![row![
         label("Labels"),
         form_radio(t!("None"), Labels::None, Some(state.labels), |v| msg(M::Labels(v))),
@@ -560,31 +613,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         Some(Err(e)) => right = right.push(said(e.clone()).style(text::danger)),
         None => {}
     }
-
-    let request = state.request();
-    let mut page = column![units, row![left, right].spacing(24)].spacing(8);
-    match (&state.said, &request) {
-        (Some(Ok(done)), _) => page = page.push(text(done.clone()).size(11).width(Fill)),
-        (Some(Err(e)), _) => page = page.push(text(e.clone()).size(11).style(text::danger).width(Fill)),
-        (None, Err(missing)) => page = page.push(note(missing.clone().into())),
-        _ => {}
-    }
-    page.push(
-        row![
-            dialog_button(t!("Close"), Message::CloseModal, false),
-            dialog_button_styled_opt(
-                t!("Apply"),
-                crate::ui::style::form::on_enter_maybe(request.is_ok().then_some(msg(M::Apply))),
-                button::primary
-            ),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    )
-    .padding(12)
-    .width(sizing.width)
-    .height(sizing.height)
-    .into()
+    right
 }
 
 #[cfg(test)]

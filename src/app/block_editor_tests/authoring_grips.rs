@@ -574,7 +574,7 @@ fn erase_removes_selected_action_and_parameter_takes_its_actions() {
     app.tabs[i].selected_authoring = Some(p);
     let _ = app.update(Message::SelectionEdit(SelectionEditMsg::DeleteSelected));
     assert!(live(&app).is_empty());
-    assert!(app.tabs[i].scene.session.document.objects.get(&second).is_none());
+    assert!(!app.tabs[i].scene.session.document.objects.contains_key(&second));
 }
 
 #[test]
@@ -887,26 +887,24 @@ fn the_chain_actions_row_toggles_the_parameter_and_undoes() {
     let graph_before = actions::actions(&app.tabs[i].scene.session.document, definition).len();
     let depth = app.tabs[i].history.undo_stack.len();
 
-    assert_eq!(
-        chained(&app, i, parameter),
-        false,
+    assert!(
+        !chained(&app, i, parameter),
         "a fresh parameter is not chained"
     );
     let PropValue::BoolToggle { value, .. } = row(&mut app).value else {
         panic!("the Chain actions row is not a toggle")
     };
-    assert_eq!(value, false, "the row reads the bit off the record");
+    assert!(!value, "the row reads the bit off the record");
 
     let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_chain_actions")));
-    assert_eq!(
+    assert!(
         chained(&app, i, parameter),
-        true,
         "clicking the row writes the chaining bit into the record"
     );
     let PropValue::BoolToggle { value, .. } = row(&mut app).value else {
         panic!("the Chain actions row is not a toggle")
     };
-    assert_eq!(value, true, "the row reads back what was written");
+    assert!(value, "the row reads back what was written");
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     assert_eq!(
         limits(&app, i, parameter),
@@ -915,9 +913,8 @@ fn the_chain_actions_row_toggles_the_parameter_and_undoes() {
     );
 
     let _ = app.update(Message::History(HistoryMsg::Undo));
-    assert_eq!(
-        chained(&app, i, parameter),
-        false,
+    assert!(
+        !chained(&app, i, parameter),
         "undoing the toggle leaves the parameter unchained"
     );
     assert_eq!(

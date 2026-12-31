@@ -65,11 +65,15 @@ impl SingleParameterCommand {
         self.kind == Kind::Lookup && self.location.is_some() && self.grips.is_none()
     }
     fn place(&self) -> CmdResult {
+        // The location is still to be picked: ask for it.
+        let Some(location) = self.location else {
+            return CmdResult::NeedPoint;
+        };
         CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter {
             document_id: self.document,
             definition: self.definition,
             kind: self.kind,
-            location: self.location.unwrap(),
+            location,
             grips: self.grips,
             options: self.options.clone(),
         })

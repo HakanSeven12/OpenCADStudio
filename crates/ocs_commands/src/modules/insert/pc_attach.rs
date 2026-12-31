@@ -21,7 +21,6 @@ use glam::DVec3;
 
 use crate::command::requests::CloudGeoreference;
 use crate::command::{CadCommand, CmdResult, InputKind, WorkingPlane};
-use crate::modules::IconKind;
 use crate::scene::model::point_cloud::PendingRead;
 pub use crate::command::requests::{AttachOptions, PointCloudPlacement};
 use crate::command::result::HostRequest;
@@ -72,6 +71,12 @@ pub struct PointCloudAttachCommand {
 /// zeros.
 fn plain(value: f64) -> String {
     crate::entities::underlay::plain_number(value)
+}
+
+impl Default for PointCloudAttachCommand {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PointCloudAttachCommand {

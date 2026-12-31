@@ -9,7 +9,7 @@ use document::types::{Color, LineWeight, Vector3};
 use document::{Document, EntityType, Handle};
 
 use super::multileader_tess::MultiLeaderTess;
-use super::tessellate::tessellate;
+use super::tessellate::{tessellate, WireDraw};
 use crate::display::wire_model::WireModel;
 
 const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
@@ -18,23 +18,29 @@ const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 /// A label two high whose leader comes from (-20, -10) to the origin and lands
 /// ten units further, one short of its text.
 fn label() -> MultiLeader {
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::MText;
-    ml.path_type = MultiLeaderPathType::StraightLineSegments;
-    ml.line_color = Color::from_index(1);
-    ml.line_weight = LineWeight::from_value(100);
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::MText,
+        path_type: MultiLeaderPathType::StraightLineSegments,
+        line_color: Color::from_index(1),
+        line_weight: LineWeight::from_value(100),
+        ..MultiLeader::default()
+    };
     let context = &mut ml.context;
     context.arrowhead_size = 0.0;
     context.landing_gap = 1.0;
     context.text_string = "LABEL".into();
     context.text_height = 2.0;
     context.text_color = Color::from_index(3);
-    let mut line = LeaderLine::default();
-    line.points = vec![Vector3::new(-20.0, -10.0, 0.0)];
-    let mut root = LeaderRoot::default();
-    root.direction = Vector3::new(1.0, 0.0, 0.0);
-    root.landing_distance = 10.0;
-    root.lines = vec![line];
+    let line = LeaderLine {
+        points: vec![Vector3::new(-20.0, -10.0, 0.0)],
+        ..LeaderLine::default()
+    };
+    let root = LeaderRoot {
+        direction: Vector3::new(1.0, 0.0, 0.0),
+        landing_distance: 10.0,
+        lines: vec![line],
+        ..LeaderRoot::default()
+    };
     context.leader_roots = vec![root];
     ml
 }
@@ -43,8 +49,13 @@ fn drawn(ml: &MultiLeader) -> Vec<WireModel> {
     let (document, handle) = (Document::default(), Handle::default());
     let options = Default::default();
     ml.tessellate(
-        &document, handle, false, [1.0; 4], 1.0, 1.0, None, None, None, None, None, BLACK, 1.0,
-        options,
+        &document,
+        handle,
+        crate::scene::convert::tessellate::WireDraw {
+            display_options: options,
+            ..crate::scene::convert::tessellate::WireDraw::new([1.0; 4], BLACK)
+        },
+        Default::default(),
     )
 }
 
@@ -123,8 +134,10 @@ fn a_background_and_its_frame_stand_off_the_box() {
         let (document, handle) = (Document::default(), Handle::default());
         let options = Default::default();
         let wires = tessellate(
-            &document, handle, &entity, false, RED, 0.0, [0.0; 8], 1.0, 1.0, None, None, BLACK,
-            false, options,
+            &document,
+            handle,
+            &entity,
+            WireDraw { display_options: options, ..WireDraw::new(RED, BLACK) },
         );
         let fill = wires
             .iter()

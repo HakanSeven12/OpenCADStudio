@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn preview_keeps_the_rotation_center_at_survey_coordinates() {
-        let center = DVec3::new(6_517_636.9466, 6_568_363.2197, 0.0);
+        let center = DVec3::new(6_517_636.946_6, 6_568_363.219_7, 0.0);
         let wire = WireModel::solid_f64(
             "line".into(),
             vec![center.to_array(), (center + DVec3::X * 0.8).to_array()],
@@ -604,7 +604,7 @@ mod tests {
 
     #[test]
     fn short_rotation_reference_keeps_both_picks_at_survey_coordinates() {
-        let first = DVec3::new(6_517_636.1566, 6_568_363.8997, 0.0);
+        let first = DVec3::new(6_517_636.156_6, 6_568_363.899_7, 0.0);
         let mut cmd = RotateCommand::new(vec![], vec![]);
         cmd.on_point(first + DVec3::X);
         cmd.on_text_input("R");

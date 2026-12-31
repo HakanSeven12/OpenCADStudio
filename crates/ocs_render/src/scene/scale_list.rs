@@ -369,18 +369,18 @@ impl Scene {
     pub fn scale_list(&self) -> Vec<(String, f32, f64)> {
         let mut list: Vec<(String, f32, f64)> = self
             .scale_objects()
-            .filter_map(|(_, s)| {
+            .filter(|(_, s)| {
                 // Skip xref-derived scales. Scales pulled in from an external
                 // reference get an "_XREF" suffix ("1:50_XREF"); unbound
                 // dependent symbols carry a "xref|name" prefix. Neither
                 // belongs to this drawing's own scale list.
-                (!s.is_temporary
+                !s.is_temporary
                     && !s.name.contains('|')
-                    && !s.name.to_ascii_uppercase().ends_with("_XREF"))
-                .then(|| {
-                    let factor = self.effective_scale_factor(s);
-                    (s.name.clone(), (1.0 / factor) as f32, factor)
-                })
+                    && !s.name.to_ascii_uppercase().ends_with("_XREF")
+            })
+            .map(|(_, s)| {
+                let factor = self.effective_scale_factor(s);
+                (s.name.clone(), (1.0 / factor) as f32, factor)
             })
             .collect();
         list.sort_by(|a, b| a.2.total_cmp(&b.2));

@@ -159,6 +159,279 @@ fn acquire_headless_context() -> Result<HeadlessGpuContext, String> {
     ))
 }
 
+/// The sizes of the buffer a rendered image is read back through.
+struct ReadbackLayout {
+    /// Bytes of a row of the image, and of the buffer.
+    unpadded_bpr: u32,
+    padded_bpr: u32,
+    buffer_size: u64,
+}
+
+impl ReadbackLayout {
+    fn new(limits: &wgpu::Limits, width: u32, height: u32) -> Result<Self, String> {
+        let unpadded_bpr = width
+            .checked_mul(4)
+            .ok_or_else(|| "Image byte width overflow".to_string())?;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_bpr = unpadded_bpr
+            .div_ceil(align)
+            .checked_mul(align)
+            .ok_or_else(|| "Padded image row stride overflow".to_string())?;
+        let buffer_size = u64::from(padded_bpr)
+            .checked_mul(u64::from(height))
+            .ok_or_else(|| "Image readback buffer size overflow".to_string())?;
+        if buffer_size > limits.max_buffer_size {
+            return Err(format!(
+                "Off-screen capture readback buffer {buffer_size} exceeds device max_buffer_size {}",
+                limits.max_buffer_size
+            ));
+        }
+        Ok(Self {
+            unpadded_bpr,
+            padded_bpr,
+            buffer_size,
+        })
+    }
+}
+
+/// The copy of a viewport's mesh depth on its way back from the GPU.
+struct DepthCopy {
+    buffer: wgpu::Buffer,
+    width: u32,
+    height: u32,
+    row_bytes: u32,
+    origin: [u32; 2],
+}
+
+impl DepthCopy {
+    fn record(
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &crate::scene::pipeline::MeshDepthSource<'_>,
+    ) -> Self {
+        // A depth copy must cover the whole texture (wgpu refuses a
+        // part of one); the rows past `source.width` are dropped on
+        // reading.
+        let (full_w, full_h) = (source.texture.width(), source.texture.height());
+        let row_bytes = (full_w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ocs-offscreen-depth-readback"),
+            size: u64::from(row_bytes) * u64::from(full_h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: source.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::DepthOnly,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_bytes),
+                    rows_per_image: Some(full_h),
+                },
+            },
+            wgpu::Extent3d {
+                width: full_w,
+                height: full_h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let (width, height) = (source.width.min(full_w), source.height.min(full_h));
+        Self {
+            buffer,
+            width,
+            height,
+            row_bytes,
+            origin: source.origin,
+        }
+    }
+
+    /// Reads the depths out of the mapped buffer.
+    fn read(self) -> DepthReadback {
+        let mut depth = Vec::with_capacity(self.width as usize * self.height as usize);
+        {
+            let view = self.buffer.slice(..).get_mapped_range();
+            for row in 0..self.height as usize {
+                let start = row * self.row_bytes as usize;
+                depth.extend(
+                    view[start..start + self.width as usize * 4]
+                        .as_chunks::<4>().0.iter()
+                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+                );
+            }
+        }
+        self.buffer.unmap();
+        DepthReadback {
+            depth,
+            width: self.width,
+            height: self.height,
+            origin: self.origin,
+        }
+    }
+}
+
+/// Asks to map a buffer for reading; the receiver tells when it is.
+fn map_for_read(buffer: &wgpu::Buffer) -> mpsc::Receiver<Result<(), wgpu::BufferAsyncError>> {
+    let (tx, rx) = mpsc::channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx.send(res);
+    });
+    rx
+}
+
+fn clear_target(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, color: [f32; 4]) {
+    let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("ocs-offscreen-clear"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color {
+                    r: f64::from(color[0]),
+                    g: f64::from(color[1]),
+                    b: f64::from(color[2]),
+                    a: f64::from(color[3]),
+                }),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+}
+
+/// Draws the job and reads back its pixels, rows packed, with the mesh depth it
+/// asked for.
+fn render_and_read(
+    ctx: &mut HeadlessGpuContext,
+    job: &GpuJob,
+    layout: &ReadbackLayout,
+) -> Result<(Vec<u8>, Option<DepthReadback>), String> {
+    let (width, height) = (job.width, job.height);
+    let extent = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("ocs-offscreen-color"),
+        size: extent,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+
+    let bounds = iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: width as f32,
+        height: height as f32,
+    };
+    let clip = iced::Rectangle {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+
+    job.primitive
+        .prepare_offscreen(&mut ctx.pipeline, &ctx.device, &ctx.queue, &bounds);
+
+    let mut encoder = ctx
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("ocs-offscreen-encoder"),
+        });
+
+    clear_target(&mut encoder, &view, job.clear_color);
+
+    job.primitive
+        .render_offscreen(&ctx.pipeline, &mut encoder, &view, &clip);
+
+    // The mesh depth of one viewport, copied out of the same encoder, so
+    // it is the depth this very image was drawn with.
+    let depth_copy = job
+        .depth_of
+        .and_then(|instance| ctx.pipeline.mesh_depth_source(instance))
+        .filter(|source| source.width > 0 && source.height > 0)
+        .map(|source| DepthCopy::record(&ctx.device, &mut encoder, &source));
+
+    let readback = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("ocs-offscreen-readback"),
+        size: layout.buffer_size,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &readback,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(layout.padded_bpr),
+                rows_per_image: Some(height),
+            },
+        },
+        extent,
+    );
+
+    ctx.queue.submit([encoder.finish()]);
+
+    let map_rx = map_for_read(&readback);
+    let depth_map_rx = depth_copy.as_ref().map(|copy| map_for_read(&copy.buffer));
+    ctx.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| format!("wgpu device poll failed: {e}"))?;
+    map_rx
+        .recv()
+        .map_err(|e| format!("wgpu readback channel failed: {e}"))?
+        .map_err(|e| format!("wgpu buffer map failed: {e}"))?;
+    let depth = match (depth_copy, depth_map_rx) {
+        (Some(copy), Some(rx)) => {
+            rx.recv()
+                .map_err(|e| format!("wgpu depth readback channel failed: {e}"))?
+                .map_err(|e| format!("wgpu depth buffer map failed: {e}"))?;
+            Some(copy.read())
+        }
+        _ => None,
+    };
+
+    let packed = {
+        let view = readback.slice(..).get_mapped_range();
+        let row_bytes = layout.unpadded_bpr as usize;
+        let stride = layout.padded_bpr as usize;
+        let mut out = vec![0u8; row_bytes * height as usize];
+        for row in 0..height as usize {
+            let src_start = row * stride;
+            let dst_start = row * row_bytes;
+            out[dst_start..dst_start + row_bytes]
+                .copy_from_slice(&view[src_start..src_start + row_bytes]);
+        }
+        out
+    };
+    readback.unmap();
+    Ok((packed, depth))
+}
+
 fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOutput, String> {
     let (width, height) = (job.width, job.height);
     if width == 0 || height == 0 {
@@ -171,229 +444,13 @@ fn execute_job(ctx: &mut HeadlessGpuContext, job: &GpuJob) -> Result<GpuRenderOu
             "Off-screen capture {width}x{height} exceeds max texture dimension {max_dim}"
         ));
     }
-    let unpadded_bpr = width
-        .checked_mul(4)
-        .ok_or_else(|| "Image byte width overflow".to_string())?;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded_bpr = unpadded_bpr
-        .div_ceil(align)
-        .checked_mul(align)
-        .ok_or_else(|| "Padded image row stride overflow".to_string())?;
-    let buffer_size = u64::from(padded_bpr)
-        .checked_mul(u64::from(height))
-        .ok_or_else(|| "Image readback buffer size overflow".to_string())?;
-    if buffer_size > limits.max_buffer_size {
-        return Err(format!(
-            "Off-screen capture readback buffer {buffer_size} exceeds device max_buffer_size {}",
-            limits.max_buffer_size
-        ));
-    }
+    let layout = ReadbackLayout::new(&limits, width, height)?;
 
     let validation_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
     let oom_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     let internal_scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Internal);
 
-    let render_res = (|| -> Result<(Vec<u8>, Option<DepthReadback>), String> {
-        let extent = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("ocs-offscreen-color"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-
-        let bounds = iced::Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: width as f32,
-            height: height as f32,
-        };
-        let clip = iced::Rectangle {
-            x: 0,
-            y: 0,
-            width,
-            height,
-        };
-
-        job.primitive
-            .prepare_offscreen(&mut ctx.pipeline, &ctx.device, &ctx.queue, &bounds);
-
-        let mut encoder = ctx
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ocs-offscreen-encoder"),
-            });
-
-        {
-            let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("ocs-offscreen-clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(job.clear_color[0]),
-                            g: f64::from(job.clear_color[1]),
-                            b: f64::from(job.clear_color[2]),
-                            a: f64::from(job.clear_color[3]),
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-        }
-
-        job.primitive
-            .render_offscreen(&ctx.pipeline, &mut encoder, &view, &clip);
-
-        // The mesh depth of one viewport, copied out of the same encoder, so
-        // it is the depth this very image was drawn with.
-        let depth_copy = job
-            .depth_of
-            .and_then(|instance| ctx.pipeline.mesh_depth_source(instance))
-            .filter(|source| source.width > 0 && source.height > 0)
-            .map(|source| {
-                // A depth copy must cover the whole texture (wgpu refuses a
-                // part of one); the rows past `source.width` are dropped on
-                // reading.
-                let (full_w, full_h) = (source.texture.width(), source.texture.height());
-                let row_bytes = (full_w * 4).div_ceil(align) * align;
-                let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("ocs-offscreen-depth-readback"),
-                    size: u64::from(row_bytes) * u64::from(full_h),
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                });
-                encoder.copy_texture_to_buffer(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: source.texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::DepthOnly,
-                    },
-                    wgpu::TexelCopyBufferInfo {
-                        buffer: &buffer,
-                        layout: wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(row_bytes),
-                            rows_per_image: Some(full_h),
-                        },
-                    },
-                    wgpu::Extent3d {
-                        width: full_w,
-                        height: full_h,
-                        depth_or_array_layers: 1,
-                    },
-                );
-                let (width, height) = (source.width.min(full_w), source.height.min(full_h));
-                (buffer, width, height, row_bytes, source.origin)
-            });
-
-        let readback = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ocs-offscreen-readback"),
-            size: buffer_size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_bpr),
-                    rows_per_image: Some(height),
-                },
-            },
-            extent,
-        );
-
-        ctx.queue.submit([encoder.finish()]);
-
-        let (map_tx, map_rx) = mpsc::channel();
-        readback
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |res| {
-                let _ = map_tx.send(res);
-            });
-        let depth_map_rx = depth_copy.as_ref().map(|(buffer, ..)| {
-            let (tx, rx) = mpsc::channel();
-            buffer.slice(..).map_async(wgpu::MapMode::Read, move |res| {
-                let _ = tx.send(res);
-            });
-            rx
-        });
-        ctx.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("wgpu device poll failed: {e}"))?;
-        map_rx
-            .recv()
-            .map_err(|e| format!("wgpu readback channel failed: {e}"))?
-            .map_err(|e| format!("wgpu buffer map failed: {e}"))?;
-        let depth = match (depth_copy, depth_map_rx) {
-            (Some((buffer, width, height, row_bytes, origin)), Some(rx)) => {
-                rx.recv()
-                    .map_err(|e| format!("wgpu depth readback channel failed: {e}"))?
-                    .map_err(|e| format!("wgpu depth buffer map failed: {e}"))?;
-                let mut depth = Vec::with_capacity(width as usize * height as usize);
-                {
-                    let view = buffer.slice(..).get_mapped_range();
-                    for row in 0..height as usize {
-                        let start = row * row_bytes as usize;
-                        depth.extend(
-                            view[start..start + width as usize * 4]
-                                .chunks_exact(4)
-                                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-                        );
-                    }
-                }
-                buffer.unmap();
-                Some(DepthReadback {
-                    depth,
-                    width,
-                    height,
-                    origin,
-                })
-            }
-            _ => None,
-        };
-
-        let packed = {
-            let view = readback.slice(..).get_mapped_range();
-            let row_bytes = unpadded_bpr as usize;
-            let stride = padded_bpr as usize;
-            let mut out = vec![0u8; row_bytes * height as usize];
-            for row in 0..height as usize {
-                let src_start = row * stride;
-                let dst_start = row * row_bytes;
-                out[dst_start..dst_start + row_bytes]
-                    .copy_from_slice(&view[src_start..src_start + row_bytes]);
-            }
-            out
-        };
-        readback.unmap();
-        Ok((packed, depth))
-    })();
+    let render_res = render_and_read(ctx, job, &layout);
 
     // Always pop pushed error scopes in reverse LIFO order even when the body returns early.
     let internal_err = pollster::block_on(internal_scope.pop());

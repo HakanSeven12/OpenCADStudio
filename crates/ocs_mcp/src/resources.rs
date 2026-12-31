@@ -544,7 +544,7 @@ impl ClientResources {
                     (sess == session_id).then_some((key_layout.as_str(), manifest))
                 })
                 .collect();
-            session_layouts.sort_by(|(a, _), (b, _)| a.cmp(b));
+            session_layouts.sort_by_key(|(a, _)| *a);
             for (key_layout, manifest) in session_layouts {
                 let layout_name = manifest
                     .get("layout")

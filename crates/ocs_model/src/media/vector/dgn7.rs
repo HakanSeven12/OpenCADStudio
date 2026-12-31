@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use super::model::{
     arc_cubics, bspline_points, dgn_color_table, paths_bounds, scaled_elements, By,
     DGN_DEFAULT_COLORS, DGN_PLACEMENT_BUDGET, DgnCollector, DgnColor, DgnElement, DgnGeom,
-    DgnImport, Path, PathBuilder, Segment, Sheet, SubPath, Text,
+    DgnImport, Path, PathBuilder, PathJoiner, Segment, Sheet, SubPath, Text,
 };
 
 /// A 32-bit integer stored as two little-endian words, high word first.
@@ -273,6 +273,481 @@ pub(super) fn code_page_encoding(code_page: u16) -> Option<&'static encoding_rs:
     }
 }
 
+/// One element of a run, with the colours it is drawn in.
+struct Element<'a> {
+    e: &'a [u8],
+    d3: bool,
+    symbology: u16,
+    color: [u8; 3],
+    fill: Option<[u8; 3]>,
+}
+
+impl Element<'_> {
+    /// The element as DGNIMPORT takes it, drawing `geom`.
+    fn of(&self, geom: DgnGeom) -> DgnElement {
+        DgnElement {
+            level: level(self.e) as u32,
+            color: By::Own(DgnColor {
+                index: (self.symbology >> 8) as u32,
+                table: self.color,
+                rgb: self.color,
+            }),
+            weight: By::Own(((self.symbology >> 3) & 31) as u32),
+            style: By::Own((self.symbology & 7) as u32),
+            geom,
+            filled: self.fill.is_some(),
+            construction: uint16(self.e, 32).unwrap_or(0) & 0xf == 2,
+            invisible: false,
+        }
+    }
+
+    /// One pixel wide, as V8 models draw: the element weight is a
+    /// lineweight, not shown while lineweights are off.
+    fn stroke(&self) -> Option<([u8; 3], f64)> {
+        Some((self.color, -1.0))
+    }
+
+    /// A point as the file holds it: two whole UORs, or three in 3D.
+    fn pt3(&self, i: usize) -> Option<[f64; 3]> {
+        Some([
+            int32(self.e, i)? as f64,
+            int32(self.e, i + 4)? as f64,
+            if self.d3 { int32(self.e, i + 8)? as f64 } else { 0.0 },
+        ])
+    }
+
+    /// The bytes from one point to the next.
+    fn step(&self) -> usize {
+        if self.d3 {
+            12
+        } else {
+            8
+        }
+    }
+
+    /// Point `k` of the element (at `at`) with its UOR `fractions`, when the
+    /// element carries one for each coordinate of its `n` points.
+    fn vertex(&self, fractions: &[f64], k: usize, at: usize, n: usize) -> Option<[f64; 3]> {
+        let dims = if self.d3 { 3 } else { 2 };
+        let mut p = self.pt3(at)?;
+        if fractions.len() == n * dims {
+            for (j, c) in p.iter_mut().take(dims).enumerate() {
+                *c += fractions[k * dims + j];
+            }
+        }
+        Some(p)
+    }
+}
+
+fn plan(p: [f64; 3]) -> [f64; 2] {
+    [p[0], p[1]]
+}
+
+/// The header of a B-spline curve whose poles are still to come.
+struct OpenSpline {
+    order: usize,
+    poles: usize,
+    color: [u8; 3],
+    closed: bool,
+    /// The header as the element it imports as.
+    header: DgnElement,
+}
+
+/// What a run of elements has given so far.
+struct RunReader<'a> {
+    colors: &'a [[u8; 3]],
+    code_page: Option<u16>,
+    raw: Raw,
+    collect: DgnCollector,
+    joiner: PathJoiner,
+    spline: Option<OpenSpline>,
+    knots: Vec<f64>,
+}
+
+impl RunReader<'_> {
+    fn push(&mut self, path: Path) {
+        self.joiner.push(&mut self.raw.paths, path);
+    }
+
+    /// A cell: its components follow as complex elements, as many as its
+    /// total length (36, the words after its first 38 bytes) covers; they are
+    /// already placed, so the cell keeps them as they are. Nesting past
+    /// `MAX_CELL_DEPTH` is left out. Gives where the elements after it start;
+    /// `next` is the element after the header.
+    fn cell(&mut self, el: &Element, run: &[&[u8]], next: usize, depth: usize) -> usize {
+        let e = el.e;
+        let total = 38 + uint16(e, 36).unwrap_or(0) as usize * 2;
+        let mut left = total.saturating_sub(e.len());
+        let mut end = next;
+        while left > 0 && end < run.len() && run[end][0] & 0x80 != 0 {
+            left = left.saturating_sub(run[end].len());
+            end += 1;
+        }
+        if depth >= MAX_CELL_DEPTH {
+            return end;
+        }
+        let inner = read_run(&run[next..end], self.colors, el.d3, depth + 1, self.code_page);
+        self.raw.paths.extend(inner.paths);
+        self.raw.texts.extend(inner.texts);
+        self.raw.instances.extend(inner.instances);
+        // The origin: 84 (112 in 3D), after the range and the
+        // transformation.
+        self.collect.push(el.of(DgnGeom::CellGroup {
+            name: radix50(e, 38),
+            origin: el.pt3(if el.d3 { 112 } else { 84 }).unwrap_or([0.0; 3]),
+            parts: inner.elements,
+        }));
+        end
+    }
+
+    /// The header of a complex chain, or shape when `closed`.
+    fn complex(&mut self, el: &Element, closed: bool) {
+        let n = uint16(el.e, 38).unwrap_or(0) as usize;
+        self.collect.open(n, el.of(DgnGeom::Chain(Vec::new())));
+        if n > 0 {
+            let fill = if closed { el.fill } else { None };
+            self.joiner.open(n, el.stroke(), fill, closed);
+        }
+    }
+
+    fn line(&mut self, el: &Element) {
+        let stroke = el.stroke();
+        let step = el.step();
+        let fractions = uor_fractions(el.e);
+        if let (Some(a3), Some(b3)) = (el.vertex(&fractions, 0, 36, 2), el.vertex(&fractions, 1, 36 + step, 2)) {
+            let (a, b) = (plan(a3), plan(b3));
+            self.collect.push(el.of(DgnGeom::Line(a3, b3)));
+            self.push(Path {
+                subpaths: vec![SubPath {
+                    segments: vec![Segment::Line(a, b)],
+                    closed: false,
+                }],
+                stroke,
+                fill: None,
+            });
+        }
+    }
+
+    /// A line string (4), shape (6) or point curve (11).
+    fn points(&mut self, el: &Element, kind: u8) {
+        let e = el.e;
+        let fill = el.fill;
+        let stroke = el.stroke();
+        let step = el.step();
+        let fractions = uor_fractions(el.e);
+        let n = uint16(e, 36).unwrap_or(0) as usize;
+        let pts3: Vec<[f64; 3]> =
+            (0..n).filter_map(|k| el.vertex(&fractions, k, 38 + k * step, n)).collect();
+        let pts: Vec<[f64; 2]> = pts3.iter().map(|p| plan(*p)).collect();
+        if pts.len() >= 2 {
+            self.collect.push(el.of(if kind == 11 {
+                DgnGeom::Curve(pts3)
+            } else {
+                DgnGeom::Points(pts3)
+            }));
+            self.push(polyline(&pts, kind == 6, stroke, if kind == 6 { fill } else { None }));
+        }
+    }
+
+    /// A 3D ellipse (15) or arc (16): the axes from the quaternion (52 or
+    /// 60), the centre as three doubles after it.
+    fn arc_3d(&mut self, el: &Element, kind: u8) {
+        let e = el.e;
+        let at = if kind == 15 { 36 } else { 44 };
+        let q = at + 16;
+        let (Some(a), Some(b), Some(axes), Some(cx), Some(cy), Some(cz)) = (
+            vax_double(e, at),
+            vax_double(e, at + 8),
+            quaternion_axes(e, q),
+            vax_double(e, q + 16),
+            vax_double(e, q + 24),
+            vax_double(e, q + 32),
+        ) else {
+            return;
+        };
+        let (start, sweep) = if kind == 15 {
+            (0.0, 360.0)
+        } else {
+            let (Some(st), Some(sw)) = (int32(e, 36), int32(e, 40)) else {
+                return;
+            };
+            let sw = sw as u32;
+            let mut sweep = if sw & 0x8000_0000 != 0 {
+                -((sw & 0x7fff_ffff) as f64)
+            } else {
+                sw as f64
+            } / 360000.0;
+            if sweep == 0.0 {
+                sweep = 360.0;
+            }
+            (st as f64 / 360000.0, sweep)
+        };
+        let [x, y, _] = axes;
+        self.collect.push(el.of(DgnGeom::Arc {
+            center: [cx, cy, cz],
+            u: x.map(|c| c * a),
+            v: y.map(|c| c * b),
+            start: start.to_radians(),
+            sweep: sweep.to_radians(),
+        }));
+        let pieces = arc_cubics(
+            [cx, cy],
+            a,
+            b,
+            x[1].atan2(x[0]),
+            start.to_radians(),
+            sweep.to_radians(),
+        );
+        self.push_arc(el, pieces, sweep);
+    }
+
+    /// A 2D ellipse (15) or arc (16).
+    fn arc_2d(&mut self, el: &Element, kind: u8) {
+        let e = el.e;
+        let arc = if kind == 15 {
+            (|| {
+                Some((
+                    vax_double(e, 36)?,
+                    vax_double(e, 44)?,
+                    int32(e, 52)?,
+                    vax_double(e, 56)?,
+                    vax_double(e, 64)?,
+                    0.0,
+                    360.0,
+                ))
+            })()
+        } else {
+            (|| {
+                let sw = int32(e, 40)? as u32;
+                let mut sweep = if sw & 0x8000_0000 != 0 {
+                    -((sw & 0x7fff_ffff) as f64)
+                } else {
+                    sw as f64
+                } / 360000.0;
+                if sweep == 0.0 {
+                    sweep = 360.0;
+                }
+                Some((
+                    vax_double(e, 44)?,
+                    vax_double(e, 52)?,
+                    int32(e, 60)?,
+                    vax_double(e, 64)?,
+                    vax_double(e, 72)?,
+                    int32(e, 36)? as f64 / 360000.0,
+                    sweep,
+                ))
+            })()
+        };
+        let Some((a, b, r, ox, oy, start, sweep)) = arc else {
+            return;
+        };
+        let turn = (r as f64 / 360000.0).to_radians();
+        let (c, s) = (turn.cos(), turn.sin());
+        self.collect.push(el.of(DgnGeom::Arc {
+            center: [ox, oy, 0.0],
+            u: [a * c, a * s, 0.0],
+            v: [-b * s, b * c, 0.0],
+            start: start.to_radians(),
+            sweep: sweep.to_radians(),
+        }));
+        let pieces = arc_cubics(
+            [ox, oy],
+            a,
+            b,
+            (r as f64 / 360000.0).to_radians(),
+            start.to_radians(),
+            sweep.to_radians(),
+        );
+        self.push_arc(el, pieces, sweep);
+    }
+
+    /// An arc's cubic `pieces`, filled when `sweep` (degrees) is a full turn.
+    fn push_arc(&mut self, el: &Element, pieces: Vec<[[f64; 2]; 4]>, sweep: f64) {
+        let closed = sweep.abs() >= 360.0;
+        self.push(Path {
+            subpaths: vec![SubPath {
+                segments: pieces
+                    .into_iter()
+                    .map(|[a, b, c, d]| Segment::Cubic(a, b, c, d))
+                    .collect(),
+                closed,
+            }],
+            stroke: el.stroke(),
+            fill: if closed { el.fill } else { None },
+        });
+    }
+
+    fn text(&mut self, el: &Element) {
+        let e = el.e;
+        let d3 = el.d3;
+        let color = el.color;
+        // 2D: rotation (46), origin (50), count (58), characters
+        // (60); 3D: quaternion (46), origin (62), count (74),
+        // characters (76).
+        let rotation = if d3 {
+            quaternion_axes(e, 46)
+                .map(|[x, _, _]| (x[1].atan2(x[0]).to_degrees() * 360000.0).round() as i32)
+        } else {
+            int32(e, 46)
+        };
+        let (origin_at, count_at) = if d3 { (62, 74) } else { (50, 58) };
+        let (Some(width), Some(height), Some(rotation), Some(origin3)) =
+            (int32(e, 38), int32(e, 42), rotation, el.pt3(origin_at))
+        else {
+            return;
+        };
+        let origin = plan(origin3);
+        let n = e.get(count_at).copied().unwrap_or(0) as usize;
+        let Some(chars) = e.get(count_at + 2..count_at + 2 + n) else {
+            return;
+        };
+        // Sizes in UORs (the multipliers are 1000/6 of one), not
+        // rounded.
+        let (height, width) = (height as f64 * 6.0 / 1000.0, width as f64 * 6.0 / 1000.0);
+        let text = Text {
+            text: single_byte_text(chars, self.code_page)
+                .trim_end_matches('\0')
+                .to_string(),
+            origin,
+            height,
+            width_factor: if height > 0.0 { width / height } else { 1.0 },
+            rotation: (rotation as f64 / 360000.0).to_radians(),
+            color,
+            font: "txt".to_string(),
+        };
+        // A V7 font is drawn monospaced: the text is as long as its
+        // characters times their width.
+        self.collect.push(el.of(DgnGeom::Text {
+            text: text.text.clone(),
+            origin: origin3,
+            height,
+            width_factor: text.width_factor,
+            length: text.text.chars().count() as f64 * width,
+            rotation: text.rotation,
+            just: e[37],
+            font: Some(e[36] as u32),
+            style: None,
+        }));
+        self.raw.texts.push(text);
+    }
+
+    fn spline_header(&mut self, el: &Element) {
+        let e = el.e;
+        // B-spline curve header: order and closure (40), pole count
+        // (42), knot count (44); the curve imports with the header's
+        // level and symbology.
+        let flags = e.get(40).copied().unwrap_or(0);
+        let order = ((flags & 0x0f) + 2) as usize;
+        let poles = uint16(e, 42).unwrap_or(0) as usize;
+        let header = el.of(DgnGeom::Chain(Vec::new()));
+        self.spline = Some(OpenSpline {
+            order,
+            poles,
+            color: el.color,
+            closed: flags & 0x80 != 0,
+            header,
+        });
+        self.knots = vec![f64::NAN; uint16(e, 44).unwrap_or(0) as usize];
+    }
+
+    /// Knots as fractions of the parameter range; a closed curve's list also
+    /// holds its ends.
+    fn spline_knots(&mut self, el: &Element) {
+        let e = el.e;
+        let n = self.knots.len();
+        self.knots = (0..n)
+            .filter_map(|k| int32(e, 36 + k * 4))
+            .map(|v| v as u32 as f64 / 2_147_483_648.0)
+            .collect();
+    }
+
+    fn spline_poles(&mut self, el: &Element) {
+        let e = el.e;
+        let step = el.step();
+        let n = uint16(e, 36).unwrap_or(0) as usize;
+        let poles3: Vec<[f64; 3]> = (0..n).filter_map(|k| el.pt3(38 + k * step)).collect();
+        let poles: Vec<[f64; 2]> = poles3.iter().map(|p| plan(*p)).collect();
+        if let Some(OpenSpline { order, poles: count, color, closed, header }) = self.spline.take() {
+            if poles.len() == count && count >= order {
+                let stored: Vec<f64> = self.knots
+                    .iter()
+                    .copied()
+                    .filter(|k| *k > 1e-9 && *k < 1.0 - 1e-6)
+                    .collect();
+                let interior = if stored.len() == count - order {
+                    stored
+                } else {
+                    (1..=count - order)
+                        .map(|k| k as f64 / (count - order + 1) as f64)
+                        .collect()
+                };
+                let mut full = vec![0.0; order];
+                full.extend(interior);
+                full.extend(vec![1.0; order]);
+                let pts = bspline_points(order, &poles, &full, 24 * count);
+                self.collect.push(DgnElement {
+                    geom: DgnGeom::Spline {
+                        degree: order - 1,
+                        knots: full,
+                        poles: poles3.clone(),
+                        closed,
+                    },
+                    ..header
+                });
+                self.push(polyline(&pts, false, Some((color, -1.0)), None));
+            }
+        }
+    }
+
+    /// A shared cell instance: the definition's name, a 2×2 matrix and the
+    /// origin.
+    fn shared_cell(&mut self, el: &Element) {
+        let e = el.e;
+        let d3 = el.d3;
+        let name = e
+            .get(164..180)
+            .map(|n| {
+                String::from_utf8_lossy(n)
+                    .trim_end_matches('\0')
+                    .trim()
+                    .to_string()
+            })
+            .unwrap_or_default();
+        // A 3D instance holds a 3×3 matrix (its plan part and the z
+        // scale are used) and a z.
+        let (r1, zz) = if d3 { (100, 140) } else { (92, 0) };
+        let (Some(m0), Some(m1), Some(m2), Some(m3), Some(ox), Some(oy)) = (
+            vax_double(e, 76),
+            vax_double(e, 84),
+            vax_double(e, r1),
+            vax_double(e, r1 + 8),
+            le_i32(e, 148),
+            le_i32(e, 152),
+        ) else {
+            return;
+        };
+        let (oz, z_scale) = if d3 {
+            (
+                le_i32(e, 156).unwrap_or(0) as f64,
+                vax_double(e, zz).filter(|z| *z != 0.0).unwrap_or(1.0),
+            )
+        } else {
+            (0.0, 1.0)
+        };
+        self.collect.push(el.of(DgnGeom::Cell {
+            name: name.clone(),
+            m: [m0, m1, m2, m3],
+            origin: [ox as f64, oy as f64, oz],
+            z_scale,
+        }));
+        self.raw.instances.push(Instance {
+            name,
+            m: [m0, m1, m2, m3],
+            origin: [ox as f64, oy as f64],
+        });
+    }
+}
+
 /// Reads a run of elements into raw geometry: plain elements, complex
 /// chains and shapes (joined), B-splines, text, cells and shared cell
 /// instances. In a 3D file (`d3`) points have a z and planar elements their
@@ -284,72 +759,15 @@ fn read_run(
     depth: usize,
     code_page: Option<u16>,
 ) -> Raw {
-    let mut raw = Raw::default();
-    // An open B-spline curve: order, pole count, colour, closed, and the
-    // header as the element it imports as.
-    let mut spline: Option<(usize, usize, [u8; 3], bool, DgnElement)> = None;
-    let mut knots: Vec<f64> = Vec::new();
-    // A complex shape or chain collects its components into one path.
-    let mut complex: Option<(
-        usize,
-        PathBuilder,
-        Option<([u8; 3], f64)>,
-        Option<[u8; 3]>,
-        bool,
-    )> = None;
-    let push = |raw: &mut Raw,
-                complex: &mut Option<(
-        usize,
-        PathBuilder,
-        Option<([u8; 3], f64)>,
-        Option<[u8; 3]>,
-        bool,
-    )>,
-                path: Path| {
-        if let Some((left, pb, _, _, _)) = complex.as_mut() {
-            for sp in &path.subpaths {
-                for seg in &sp.segments {
-                    match seg {
-                        Segment::Line(a, b) => {
-                            if pb.current() != Some(*a) {
-                                if pb.current().is_none() {
-                                    pb.move_to(*a)
-                                } else {
-                                    pb.line_to(*a)
-                                }
-                            }
-                            pb.line_to(*b);
-                        }
-                        Segment::Cubic(a, c1, c2, b) => {
-                            if pb.current() != Some(*a) {
-                                if pb.current().is_none() {
-                                    pb.move_to(*a)
-                                } else {
-                                    pb.line_to(*a)
-                                }
-                            }
-                            pb.cubic_to(*c1, *c2, *b);
-                        }
-                    }
-                }
-            }
-            *left = left.saturating_sub(1);
-            if *left == 0 {
-                let (_, mut pb, stroke, fill, closed) = complex.take().unwrap();
-                if closed {
-                    pb.close();
-                }
-                raw.paths.push(Path {
-                    subpaths: pb.finish(),
-                    stroke,
-                    fill,
-                });
-            }
-        } else {
-            raw.paths.push(path);
-        }
+    let mut reader = RunReader {
+        colors,
+        code_page,
+        raw: Raw::default(),
+        collect: DgnCollector::default(),
+        joiner: PathJoiner::default(),
+        spline: None,
+        knots: Vec::new(),
     };
-    let mut collect = DgnCollector::default();
     let mut index = 0;
     while index < run.len() {
         let e = run[index];
@@ -361,436 +779,45 @@ fn read_run(
         // An element that is no component ends the complex elements still
         // open.
         if e[0] & 0x80 == 0 {
-            collect.close();
+            reader.collect.close();
         }
         let symbology = uint16(e, 34).unwrap_or(0);
-        let color = colors[(symbology >> 8) as usize];
-        let element = |geom: DgnGeom| DgnElement {
-            level: level(e) as u32,
-            color: By::Own(DgnColor {
-                index: (symbology >> 8) as u32,
-                table: color,
-                rgb: color,
-            }),
-            weight: By::Own(((symbology >> 3) & 31) as u32),
-            style: By::Own((symbology & 7) as u32),
-            geom,
-            filled: fill_index(e).is_some(),
-            construction: uint16(e, 32).unwrap_or(0) & 0xf == 2,
-            invisible: false,
-        };
-        // One pixel wide, as V8 models draw: the element weight is a
-        // lineweight, not shown while lineweights are off.
-        let stroke = Some((color, -1.0));
-        let fill = fill_index(e).map(|i| colors[i as usize]);
-        // A point as the file holds it: two whole UORs, or three in 3D.
-        let pt3 = |i: usize| -> Option<[f64; 3]> {
-            Some([
-                int32(e, i)? as f64,
-                int32(e, i + 4)? as f64,
-                if d3 { int32(e, i + 8)? as f64 } else { 0.0 },
-            ])
-        };
-        let plan = |p: [f64; 3]| [p[0], p[1]];
-        let step = if d3 { 12 } else { 8 };
-        // Point `k` of the element (at `at`) with its UOR fractions, when the
-        // element carries one for each coordinate of its `n` points.
-        let fractions = uor_fractions(e);
-        let dims = if d3 { 3 } else { 2 };
-        let vertex = |k: usize, at: usize, n: usize| -> Option<[f64; 3]> {
-            let mut p = pt3(at)?;
-            if fractions.len() == n * dims {
-                for (j, c) in p.iter_mut().take(dims).enumerate() {
-                    *c += fractions[k * dims + j];
-                }
-            }
-            Some(p)
+        let el = Element {
+            e,
+            d3,
+            symbology,
+            color: colors[(symbology >> 8) as usize],
+            fill: fill_index(e).map(|i| colors[i as usize]),
         };
         match kind {
-            // A cell: its components follow as complex elements, as many as
-            // its total length (36, the words after its first 38 bytes)
-            // covers; they are already placed, so the cell keeps them as
-            // they are. Nesting past `MAX_CELL_DEPTH` is left out.
-            2 => {
-                let total = 38 + uint16(e, 36).unwrap_or(0) as usize * 2;
-                let mut left = total.saturating_sub(e.len());
-                let start = index;
-                while left > 0 && index < run.len() && run[index][0] & 0x80 != 0 {
-                    left = left.saturating_sub(run[index].len());
-                    index += 1;
-                }
-                if depth >= MAX_CELL_DEPTH {
-                    continue;
-                }
-                let inner = read_run(&run[start..index], colors, d3, depth + 1, code_page);
-                raw.paths.extend(inner.paths);
-                raw.texts.extend(inner.texts);
-                raw.instances.extend(inner.instances);
-                // The origin: 84 (112 in 3D), after the range and the
-                // transformation.
-                collect.push(element(DgnGeom::CellGroup {
-                    name: radix50(e, 38),
-                    origin: pt3(if d3 { 112 } else { 84 }).unwrap_or([0.0; 3]),
-                    parts: inner.elements,
-                }));
-            }
+            2 => index = reader.cell(&el, run, index, depth),
             // A text node: its count of text components, justification
             // (45), line spacing (46) and origin (62, or 74 in 3D).
-            7 => collect.open(
+            7 => reader.collect.open(
                 uint16(e, 38).unwrap_or(0) as usize,
-                element(DgnGeom::TextNode {
+                el.of(DgnGeom::TextNode {
                     lines: Vec::new(),
-                    origin: pt3(if d3 { 74 } else { 62 }),
+                    origin: el.pt3(if d3 { 74 } else { 62 }),
                     just: e.get(45).copied().unwrap_or(0),
                     line_spacing: int32(e, 46).map(|v| v as f64),
                 }),
             ),
-            12 | 14 => {
-                let n = uint16(e, 38).unwrap_or(0) as usize;
-                collect.open(n, element(DgnGeom::Chain(Vec::new())));
-                if n > 0 {
-                    complex = Some((
-                        n,
-                        PathBuilder::default(),
-                        stroke,
-                        if kind == 14 { fill } else { None },
-                        kind == 14,
-                    ));
-                }
-            }
-            3 => {
-                if let (Some(a3), Some(b3)) = (vertex(0, 36, 2), vertex(1, 36 + step, 2)) {
-                    let (a, b) = (plan(a3), plan(b3));
-                    collect.push(element(DgnGeom::Line(a3, b3)));
-                    push(
-                        &mut raw,
-                        &mut complex,
-                        Path {
-                            subpaths: vec![SubPath {
-                                segments: vec![Segment::Line(a, b)],
-                                closed: false,
-                            }],
-                            stroke,
-                            fill: None,
-                        },
-                    );
-                }
-            }
-            4 | 6 | 11 => {
-                let n = uint16(e, 36).unwrap_or(0) as usize;
-                let pts3: Vec<[f64; 3]> =
-                    (0..n).filter_map(|k| vertex(k, 38 + k * step, n)).collect();
-                let pts: Vec<[f64; 2]> = pts3.iter().map(|p| plan(*p)).collect();
-                if pts.len() >= 2 {
-                    collect.push(element(if kind == 11 {
-                        DgnGeom::Curve(pts3)
-                    } else {
-                        DgnGeom::Points(pts3)
-                    }));
-                    push(
-                        &mut raw,
-                        &mut complex,
-                        polyline(&pts, kind == 6, stroke, if kind == 6 { fill } else { None }),
-                    );
-                }
-            }
-            // 3D ellipses and arcs: the axes from the quaternion (52 or
-            // 60), the centre as three doubles after it.
-            15 | 16 if d3 => {
-                let at = if kind == 15 { 36 } else { 44 };
-                let q = at + 16;
-                let (Some(a), Some(b), Some(axes), Some(cx), Some(cy), Some(cz)) = (
-                    vax_double(e, at),
-                    vax_double(e, at + 8),
-                    quaternion_axes(e, q),
-                    vax_double(e, q + 16),
-                    vax_double(e, q + 24),
-                    vax_double(e, q + 32),
-                ) else {
-                    continue;
-                };
-                let (start, sweep) = if kind == 15 {
-                    (0.0, 360.0)
-                } else {
-                    let (Some(st), Some(sw)) = (int32(e, 36), int32(e, 40)) else {
-                        continue;
-                    };
-                    let sw = sw as u32;
-                    let mut sweep = if sw & 0x8000_0000 != 0 {
-                        -((sw & 0x7fff_ffff) as f64)
-                    } else {
-                        sw as f64
-                    } / 360000.0;
-                    if sweep == 0.0 {
-                        sweep = 360.0;
-                    }
-                    (st as f64 / 360000.0, sweep)
-                };
-                let [x, y, _] = axes;
-                collect.push(element(DgnGeom::Arc {
-                    center: [cx, cy, cz],
-                    u: x.map(|c| c * a),
-                    v: y.map(|c| c * b),
-                    start: start.to_radians(),
-                    sweep: sweep.to_radians(),
-                }));
-                let pieces = arc_cubics(
-                    [cx, cy],
-                    a,
-                    b,
-                    x[1].atan2(x[0]),
-                    start.to_radians(),
-                    sweep.to_radians(),
-                );
-                let closed = sweep.abs() >= 360.0;
-                push(
-                    &mut raw,
-                    &mut complex,
-                    Path {
-                        subpaths: vec![SubPath {
-                            segments: pieces
-                                .into_iter()
-                                .map(|[a, b, c, d]| Segment::Cubic(a, b, c, d))
-                                .collect(),
-                            closed,
-                        }],
-                        stroke,
-                        fill: if closed { fill } else { None },
-                    },
-                );
-            }
-            15 | 16 => {
-                let arc = if kind == 15 {
-                    (|| {
-                        Some((
-                            vax_double(e, 36)?,
-                            vax_double(e, 44)?,
-                            int32(e, 52)?,
-                            vax_double(e, 56)?,
-                            vax_double(e, 64)?,
-                            0.0,
-                            360.0,
-                        ))
-                    })()
-                } else {
-                    (|| {
-                        let sw = int32(e, 40)? as u32;
-                        let mut sweep = if sw & 0x8000_0000 != 0 {
-                            -((sw & 0x7fff_ffff) as f64)
-                        } else {
-                            sw as f64
-                        } / 360000.0;
-                        if sweep == 0.0 {
-                            sweep = 360.0;
-                        }
-                        Some((
-                            vax_double(e, 44)?,
-                            vax_double(e, 52)?,
-                            int32(e, 60)?,
-                            vax_double(e, 64)?,
-                            vax_double(e, 72)?,
-                            int32(e, 36)? as f64 / 360000.0,
-                            sweep,
-                        ))
-                    })()
-                };
-                let Some((a, b, r, ox, oy, start, sweep)) = arc else {
-                    continue;
-                };
-                let turn = (r as f64 / 360000.0).to_radians();
-                let (c, s) = (turn.cos(), turn.sin());
-                collect.push(element(DgnGeom::Arc {
-                    center: [ox, oy, 0.0],
-                    u: [a * c, a * s, 0.0],
-                    v: [-b * s, b * c, 0.0],
-                    start: start.to_radians(),
-                    sweep: sweep.to_radians(),
-                }));
-                let pieces = arc_cubics(
-                    [ox, oy],
-                    a,
-                    b,
-                    (r as f64 / 360000.0).to_radians(),
-                    start.to_radians(),
-                    sweep.to_radians(),
-                );
-                let closed = sweep.abs() >= 360.0;
-                push(
-                    &mut raw,
-                    &mut complex,
-                    Path {
-                        subpaths: vec![SubPath {
-                            segments: pieces
-                                .into_iter()
-                                .map(|[a, b, c, d]| Segment::Cubic(a, b, c, d))
-                                .collect(),
-                            closed,
-                        }],
-                        stroke,
-                        fill: if closed { fill } else { None },
-                    },
-                );
-            }
-            17 => {
-                // 2D: rotation (46), origin (50), count (58), characters
-                // (60); 3D: quaternion (46), origin (62), count (74),
-                // characters (76).
-                let rotation = if d3 {
-                    quaternion_axes(e, 46)
-                        .map(|[x, _, _]| (x[1].atan2(x[0]).to_degrees() * 360000.0).round() as i32)
-                } else {
-                    int32(e, 46)
-                };
-                let (origin_at, count_at) = if d3 { (62, 74) } else { (50, 58) };
-                let (Some(width), Some(height), Some(rotation), Some(origin3)) =
-                    (int32(e, 38), int32(e, 42), rotation, pt3(origin_at))
-                else {
-                    continue;
-                };
-                let origin = plan(origin3);
-                let n = e.get(count_at).copied().unwrap_or(0) as usize;
-                let Some(chars) = e.get(count_at + 2..count_at + 2 + n) else {
-                    continue;
-                };
-                // Sizes in UORs (the multipliers are 1000/6 of one), not
-                // rounded.
-                let (height, width) = (height as f64 * 6.0 / 1000.0, width as f64 * 6.0 / 1000.0);
-                let text = Text {
-                    text: single_byte_text(chars, code_page)
-                        .trim_end_matches('\0')
-                        .to_string(),
-                    origin,
-                    height,
-                    width_factor: if height > 0.0 { width / height } else { 1.0 },
-                    rotation: (rotation as f64 / 360000.0).to_radians(),
-                    color,
-                    font: "txt".to_string(),
-                };
-                // A V7 font is drawn monospaced: the text is as long as its
-                // characters times their width.
-                collect.push(element(DgnGeom::Text {
-                    text: text.text.clone(),
-                    origin: origin3,
-                    height,
-                    width_factor: text.width_factor,
-                    length: text.text.chars().count() as f64 * width,
-                    rotation: text.rotation,
-                    just: e[37],
-                    font: Some(e[36] as u32),
-                    style: None,
-                }));
-                raw.texts.push(text);
-            }
-            27 => {
-                // B-spline curve header: order and closure (40), pole count
-                // (42), knot count (44); the curve imports with the header's
-                // level and symbology.
-                let flags = e.get(40).copied().unwrap_or(0);
-                let order = ((flags & 0x0f) + 2) as usize;
-                let poles = uint16(e, 42).unwrap_or(0) as usize;
-                let header = element(DgnGeom::Chain(Vec::new()));
-                spline = Some((order, poles, color, flags & 0x80 != 0, header));
-                knots = vec![f64::NAN; uint16(e, 44).unwrap_or(0) as usize];
-            }
-            26 => {
-                // Knots as fractions of the parameter range; a closed
-                // curve's list also holds its ends.
-                let n = knots.len();
-                knots = (0..n)
-                    .filter_map(|k| int32(e, 36 + k * 4))
-                    .map(|v| v as u32 as f64 / 2_147_483_648.0)
-                    .collect();
-            }
-            21 => {
-                let n = uint16(e, 36).unwrap_or(0) as usize;
-                let poles3: Vec<[f64; 3]> = (0..n).filter_map(|k| pt3(38 + k * step)).collect();
-                let poles: Vec<[f64; 2]> = poles3.iter().map(|p| plan(*p)).collect();
-                if let Some((order, count, color, closed, header)) = spline.take() {
-                    if poles.len() == count && count >= order {
-                        let stored: Vec<f64> = knots
-                            .iter()
-                            .copied()
-                            .filter(|k| *k > 1e-9 && *k < 1.0 - 1e-6)
-                            .collect();
-                        let interior = if stored.len() == count - order {
-                            stored
-                        } else {
-                            (1..=count - order)
-                                .map(|k| k as f64 / (count - order + 1) as f64)
-                                .collect()
-                        };
-                        let mut full = vec![0.0; order];
-                        full.extend(interior);
-                        full.extend(vec![1.0; order]);
-                        let pts = bspline_points(order, &poles, &full, 24 * count);
-                        collect.push(DgnElement {
-                            geom: DgnGeom::Spline {
-                                degree: order - 1,
-                                knots: full,
-                                poles: poles3.clone(),
-                                closed,
-                            },
-                            ..header
-                        });
-                        push(
-                            &mut raw,
-                            &mut complex,
-                            polyline(&pts, false, Some((color, -1.0)), None),
-                        );
-                    }
-                }
-            }
-            35 => {
-                // Shared cell instance: the definition's name, a 2×2 matrix
-                // and the origin.
-                let name = e
-                    .get(164..180)
-                    .map(|n| {
-                        String::from_utf8_lossy(n)
-                            .trim_end_matches('\0')
-                            .trim()
-                            .to_string()
-                    })
-                    .unwrap_or_default();
-                // A 3D instance holds a 3×3 matrix (its plan part and the z
-                // scale are used) and a z.
-                let (r1, zz) = if d3 { (100, 140) } else { (92, 0) };
-                let (Some(m0), Some(m1), Some(m2), Some(m3), Some(ox), Some(oy)) = (
-                    vax_double(e, 76),
-                    vax_double(e, 84),
-                    vax_double(e, r1),
-                    vax_double(e, r1 + 8),
-                    le_i32(e, 148),
-                    le_i32(e, 152),
-                ) else {
-                    continue;
-                };
-                let (oz, z_scale) = if d3 {
-                    (
-                        le_i32(e, 156).unwrap_or(0) as f64,
-                        vax_double(e, zz).filter(|z| *z != 0.0).unwrap_or(1.0),
-                    )
-                } else {
-                    (0.0, 1.0)
-                };
-                collect.push(element(DgnGeom::Cell {
-                    name: name.clone(),
-                    m: [m0, m1, m2, m3],
-                    origin: [ox as f64, oy as f64, oz],
-                    z_scale,
-                }));
-                raw.instances.push(Instance {
-                    name,
-                    m: [m0, m1, m2, m3],
-                    origin: [ox as f64, oy as f64],
-                });
-            }
+            12 | 14 => reader.complex(&el, kind == 14),
+            3 => reader.line(&el),
+            4 | 6 | 11 => reader.points(&el, kind),
+            15 | 16 if d3 => reader.arc_3d(&el, kind),
+            15 | 16 => reader.arc_2d(&el, kind),
+            17 => reader.text(&el),
+            27 => reader.spline_header(&el),
+            26 => reader.spline_knots(&el),
+            21 => reader.spline_poles(&el),
+            35 => reader.shared_cell(&el),
             _ => {}
         }
     }
-    collect.close();
-    raw.elements = collect.elements;
-    raw
+    reader.collect.close();
+    reader.raw.elements = reader.collect.elements;
+    reader.raw
 }
 
 fn polyline(
@@ -1155,7 +1182,7 @@ mod text_code_page_tests {
             ),
             // None keeps the historical 1252 decoding.
             (b"Zna\xE8ky".as_slice(), 1252, "Znaèky"),
-            (b"Zna\xE8ky".as_slice(), 9999 as u16, "Znaèky"),
+            (b"Zna\xE8ky".as_slice(), 9999, "Znaèky"),
         ];
         for (bytes, page, text) in cases {
             assert_eq!(single_byte_text(bytes, Some(*page)), *text, "page {page}");

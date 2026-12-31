@@ -510,7 +510,7 @@ fn a_reordered_entity_is_found_by_the_key_the_sort_table_gave_it() {
             Vector3::new(x + 1.0, 0.0, 0.0),
         )))
     }
-    assert_eq!(std::mem::size_of::<super::DrawDepthEntry>(), 16);
+    assert_eq!(std::mem::size_of::<super::draw_depth::DrawDepthEntry>(), 16);
 
     let mut scene = Scene::new();
     let lines: Vec<Handle> = (0..6).map(|x| add(&mut scene, f64::from(x))).collect();
@@ -800,7 +800,7 @@ fn imported_model_space_hatch_without_layout_object_is_a_layer_target() {
         .retain(|_, object| !matches!(object, ObjectType::Layout(_)));
     scene.invalidate_dependency_index();
 
-    let targets = scene.dependency_targets(DependencyKind::Layer, &["Shadows".to_string()]);
+    let targets = scene.dependency_targets(dependencies::DependencyKind::Layer, &["Shadows".to_string()]);
     assert!(targets.renders_contain(&handle));
     assert!(targets.sources_contain(&handle));
     assert!(!targets.touches_block_definition);
@@ -1344,12 +1344,12 @@ fn a_draw_depth_entry_is_found_at_the_place_of_its_own_handle() {
         seed_draw_depth_entries((1..=5_000u64).map(|index| (index * 3, index * 3)).collect());
     let keys = slot_table::DrawDepthKeys::new();
     for entry in &order {
-        let found = draw_depth_entry(&order, &keys, entry.handle)
+        let found = draw_depth::draw_depth_entry(&order, &keys, entry.handle)
             .expect("an entry under its own handle is at that handle's place");
         assert_eq!((found.handle, found.label), (entry.handle, entry.label));
     }
     // A handle the order does not hold gets no entry.
-    assert!(draw_depth_entry(&order, &keys, 4).is_none());
+    assert!(draw_depth::draw_depth_entry(&order, &keys, 4).is_none());
 }
 
 /// DRAWORDER files an entity under another key than its handle. Its entry is
@@ -1367,7 +1367,7 @@ fn a_draw_depth_entry_the_sort_table_moved_is_still_found() {
     assert_eq!(order.last().map(|entry| entry.handle), Some(6));
     for entry in &order {
         assert_eq!(entry.moved(), [30, 6].contains(&entry.handle));
-        let found = draw_depth_entry(&order, &keys, entry.handle).expect("every entry is found");
+        let found = draw_depth::draw_depth_entry(&order, &keys, entry.handle).expect("every entry is found");
         assert_eq!((found.handle, found.label), (entry.handle, entry.label));
     }
 }
@@ -1858,7 +1858,7 @@ fn a_sparse_block_takes_many_additions_at_its_end() {
         let (label, half_label) = super::inserted_draw_depth_label(&order, position, 0)
             .unwrap_or_else(|| panic!("addition {handle} found no label"));
         assert!(label > order[position - 1].label, "labels must keep rising");
-        order.push(super::DrawDepthEntry::new(handle, label, half_label, false));
+        order.push(super::draw_depth::DrawDepthEntry::new(handle, label, half_label, false));
     }
 }
 
@@ -1913,15 +1913,15 @@ fn a_name_nothing_carries_redraws_nothing() {
 
     // With the index at hand, what was drawn since stays out as well.
     let walls = ["WALLS".to_string()];
-    assert!(scene.dependency_targets(DependencyKind::Layer, &walls).renders_contain(&wall));
+    assert!(scene.dependency_targets(dependencies::DependencyKind::Layer, &walls).renders_contain(&wall));
     let door = scene.add_entity(on("Doors"));
     let window = scene.add_entity(on("walls"));
     assert!(scene.caches.dependency_index_cache.borrow().is_some());
     let mut reached: Vec<_> =
-        scene.dependency_targets(DependencyKind::Layer, &walls).renders().collect();
+        scene.dependency_targets(dependencies::DependencyKind::Layer, &walls).renders().collect();
     reached.sort();
     assert_eq!(reached, [wall, window]);
-    let doors = scene.dependency_targets(DependencyKind::Layer, &["Doors".to_string()]);
+    let doors = scene.dependency_targets(dependencies::DependencyKind::Layer, &["Doors".to_string()]);
     assert_eq!(doors.renders().collect::<Vec<_>>(), [door]);
 }
 

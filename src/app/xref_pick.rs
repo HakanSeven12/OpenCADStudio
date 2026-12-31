@@ -177,6 +177,110 @@ fn outside_bbox_2d(
     px < min_x - cutoff || px > max_x + cutoff || py < min_y - cutoff || py > max_y + cutoff
 }
 
+/// [`local_entity_distance_bounded`] of the polyline `pl`, which `entity` holds.
+fn polyline_distance_bounded(
+    entity: &EntityType,
+    pl: &document::entities::LwPolyline,
+    local_pt: DVec3,
+    cutoff: f64,
+) -> Option<(f64, bool)> {
+    let n = pl.vertices.len();
+    if n < 2 {
+        return None;
+    }
+    let segs = if pl.is_closed { n } else { n - 1 };
+    let mut best = f64::INFINITY;
+    let mut has_near_bulge = false;
+    for k in 0..segs {
+        let a = &pl.vertices[k];
+        let b = &pl.vertices[(k + 1) % n];
+        let min_x = a.location.x.min(b.location.x);
+        let max_x = a.location.x.max(b.location.x);
+        let min_y = a.location.y.min(b.location.y);
+        let max_y = a.location.y.max(b.location.y);
+        let lim = best.min(cutoff);
+        if a.bulge.abs() > 1e-9 {
+            // Bulge arc can bow out up to chord_len * |bulge| / 2.
+            let chord = (b.location.x - a.location.x).hypot(b.location.y - a.location.y);
+            let pad = chord * a.bulge.abs().min(4.0) * 0.6;
+            if !outside_bbox_2d(
+                local_pt.x,
+                local_pt.y,
+                min_x - pad,
+                min_y - pad,
+                max_x + pad,
+                max_y + pad,
+                lim,
+            ) {
+                has_near_bulge = true;
+            }
+            continue;
+        }
+        if outside_bbox_2d(local_pt.x, local_pt.y, min_x, min_y, max_x, max_y, lim) {
+            continue;
+        }
+        let d = point_to_segment_dist_2d(
+            local_pt.x,
+            local_pt.y,
+            a.location.x,
+            a.location.y,
+            b.location.x,
+            b.location.y,
+        );
+        if d < best {
+            best = d;
+        }
+    }
+    if has_near_bulge {
+        if let Some(curve) = crate::entities::curve::entity_curve(entity) {
+            if let Some(projected) =
+                curve.plane.project([local_pt.x, local_pt.y, local_pt.z])
+            {
+                let d2 = ocs_geom::geom2d::closest_point(&curve.curve, projected).distance;
+                if d2.is_finite() && d2 < best {
+                    best = d2;
+                }
+            }
+        }
+    }
+    (best.is_finite() && best <= cutoff).then_some((best, false))
+}
+
+/// [`local_entity_distance_bounded`] of an image: zero inside its outline.
+fn image_distance_bounded(
+    img: &document::entities::RasterImage,
+    local_pt: DVec3,
+    cutoff: f64,
+) -> Option<(f64, bool)> {
+    let corners = img.corners();
+    let mut min_x = corners[0].x;
+    let mut max_x = corners[0].x;
+    let mut min_y = corners[0].y;
+    let mut max_y = corners[0].y;
+    for c in &corners[1..] {
+        min_x = min_x.min(c.x);
+        max_x = max_x.max(c.x);
+        min_y = min_y.min(c.y);
+        max_y = max_y.max(c.y);
+    }
+    if outside_bbox_2d(local_pt.x, local_pt.y, min_x, min_y, max_x, max_y, cutoff) {
+        return None;
+    }
+    if point_in_quad_2d([local_pt.x, local_pt.y], &corners) {
+        return Some((0.0, true));
+    }
+    let mut best = f64::INFINITY;
+    for k in 0..4 {
+        let a = corners[k];
+        let b = corners[(k + 1) % 4];
+        let d = point_to_segment_dist_2d(local_pt.x, local_pt.y, a.x, a.y, b.x, b.y);
+        if d < best {
+            best = d;
+        }
+    }
+    (best.is_finite() && best <= cutoff).then_some((best, true))
+}
+
 /// Fast local-space distance test that rejects entities outside `cutoff` with
 /// cheap 2D AABB checks before any curve construction or closest-point search.
 fn local_entity_distance_bounded(
@@ -262,95 +366,10 @@ fn local_entity_distance_bounded(
             None
         }
         EntityType::LwPolyline(pl) if is_default_normal(pl.normal) => {
-            let n = pl.vertices.len();
-            if n < 2 {
-                return None;
-            }
-            let segs = if pl.is_closed { n } else { n - 1 };
-            let mut best = f64::INFINITY;
-            let mut has_near_bulge = false;
-            for k in 0..segs {
-                let a = &pl.vertices[k];
-                let b = &pl.vertices[(k + 1) % n];
-                let min_x = a.location.x.min(b.location.x);
-                let max_x = a.location.x.max(b.location.x);
-                let min_y = a.location.y.min(b.location.y);
-                let max_y = a.location.y.max(b.location.y);
-                let lim = best.min(cutoff);
-                if a.bulge.abs() > 1e-9 {
-                    // Bulge arc can bow out up to chord_len * |bulge| / 2.
-                    let chord = (b.location.x - a.location.x).hypot(b.location.y - a.location.y);
-                    let pad = chord * a.bulge.abs().min(4.0) * 0.6;
-                    if !outside_bbox_2d(
-                        local_pt.x,
-                        local_pt.y,
-                        min_x - pad,
-                        min_y - pad,
-                        max_x + pad,
-                        max_y + pad,
-                        lim,
-                    ) {
-                        has_near_bulge = true;
-                    }
-                    continue;
-                }
-                if outside_bbox_2d(local_pt.x, local_pt.y, min_x, min_y, max_x, max_y, lim) {
-                    continue;
-                }
-                let d = point_to_segment_dist_2d(
-                    local_pt.x,
-                    local_pt.y,
-                    a.location.x,
-                    a.location.y,
-                    b.location.x,
-                    b.location.y,
-                );
-                if d < best {
-                    best = d;
-                }
-            }
-            if has_near_bulge {
-                if let Some(curve) = crate::entities::curve::entity_curve(entity) {
-                    if let Some(projected) =
-                        curve.plane.project([local_pt.x, local_pt.y, local_pt.z])
-                    {
-                        let d2 = ocs_geom::geom2d::closest_point(&curve.curve, projected).distance;
-                        if d2.is_finite() && d2 < best {
-                            best = d2;
-                        }
-                    }
-                }
-            }
-            (best.is_finite() && best <= cutoff).then_some((best, false))
+            polyline_distance_bounded(entity, pl, local_pt, cutoff)
         }
         EntityType::RasterImage(img) => {
-            let corners = img.corners();
-            let mut min_x = corners[0].x;
-            let mut max_x = corners[0].x;
-            let mut min_y = corners[0].y;
-            let mut max_y = corners[0].y;
-            for c in &corners[1..] {
-                min_x = min_x.min(c.x);
-                max_x = max_x.max(c.x);
-                min_y = min_y.min(c.y);
-                max_y = max_y.max(c.y);
-            }
-            if outside_bbox_2d(local_pt.x, local_pt.y, min_x, min_y, max_x, max_y, cutoff) {
-                return None;
-            }
-            if point_in_quad_2d([local_pt.x, local_pt.y], &corners) {
-                return Some((0.0, true));
-            }
-            let mut best = f64::INFINITY;
-            for k in 0..4 {
-                let a = corners[k];
-                let b = corners[(k + 1) % 4];
-                let d = point_to_segment_dist_2d(local_pt.x, local_pt.y, a.x, a.y, b.x, b.y);
-                if d < best {
-                    best = d;
-                }
-            }
-            (best.is_finite() && best <= cutoff).then_some((best, true))
+            image_distance_bounded(img, local_pt, cutoff)
         }
         _ => {
             let bb = entity.bounding_box();
@@ -487,142 +506,136 @@ fn cached_small_block_bbox_xy(
     result
 }
 
-fn walk_insert(
-    doc: &Document,
-    insert: &Insert,
+/// The search for the object nearest `world_point` in a reference and the
+/// blocks nested in it.
+struct NearestSearch<'a> {
+    doc: &'a Document,
     world_point: DVec3,
+    /// Within it an object counts as picked.
     vector_tol: f64,
+    /// Objects farther away are left out.
     max_world_dist: f64,
-    parent_to_world: DMat4,
-    is_top_xref: bool,
-    containers: &mut Vec<ContainerFrame>,
-    visited_blocks: &mut HashSet<String>,
-    block_bboxes: &mut FxHashMap<Handle, Option<[f64; 4]>>,
-    best: &mut Option<BestHit>,
-) {
-    let Some(br) = doc.block_records.get(&insert.block_name) else {
-        return;
-    };
-    if br.entity_handles.is_empty() {
-        return;
-    }
-    let key_upper = br.name.to_ascii_uppercase();
-    if !visited_blocks.insert(key_upper.clone()) {
-        return;
-    }
-    let base = block_base_point(doc, br.handle);
-    let to_world = parent_to_world * insert_to_parent_dmat4(insert, base);
-    if to_world.determinant().abs() <= 1e-18 {
-        visited_blocks.remove(&key_upper);
-        return;
-    }
-    let inv = to_world.inverse();
-    let local_pt = inv.transform_point3(world_point);
-    // Approximate uniform world scale factor so local distances compare fairly.
-    let sx = to_world.x_axis.truncate().length();
-    let sy = to_world.y_axis.truncate().length();
-    let scale = sx.max(sy).max(1e-9);
+    containers: Vec<ContainerFrame>,
+    visited_blocks: HashSet<String>,
+    block_bboxes: FxHashMap<Handle, Option<[f64; 4]>>,
+    best: Option<BestHit>,
+}
 
-    let current_world_cutoff = |best: &Option<BestHit>| -> f64 {
-        match best.as_ref() {
-            None => max_world_dist,
-            Some(prev) if prev.is_area_media => max_world_dist.min(vector_tol.max(prev.score)),
-            Some(prev) => max_world_dist.min(prev.score),
+impl NearestSearch<'_> {
+    fn walk_insert(&mut self, insert: &Insert, parent_to_world: DMat4, is_top_xref: bool) {
+        let Self { doc, vector_tol, max_world_dist, .. } = *self;
+        let Some(br) = doc.block_records.get(&insert.block_name) else {
+            return;
+        };
+        if br.entity_handles.is_empty() {
+            return;
         }
-    };
+        let key_upper = br.name.to_ascii_uppercase();
+        if !self.visited_blocks.insert(key_upper.clone()) {
+            return;
+        }
+        let base = block_base_point(doc, br.handle);
+        let to_world = parent_to_world * insert_to_parent_dmat4(insert, base);
+        if to_world.determinant().abs() <= 1e-18 {
+            self.visited_blocks.remove(&key_upper);
+            return;
+        }
+        let inv = to_world.inverse();
+        let local_pt = inv.transform_point3(self.world_point);
+        // Approximate uniform world scale factor so local distances compare fairly.
+        let sx = to_world.x_axis.truncate().length();
+        let sy = to_world.y_axis.truncate().length();
+        let scale = sx.max(sy).max(1e-9);
 
-    // O(1) prune for small repeated nested blocks outside the current search radius.
-    if !is_top_xref {
-        if let Some([bx0, by0, bx1, by1]) =
-            cached_small_block_bbox_xy(doc, br.handle, block_bboxes, 0)
-        {
-            let cutoff_local = current_world_cutoff(best) / scale;
-            if outside_bbox_2d(local_pt.x, local_pt.y, bx0, by0, bx1, by1, cutoff_local) {
-                visited_blocks.remove(&key_upper);
-                return;
+        let current_world_cutoff = |best: &Option<BestHit>| -> f64 {
+            match best.as_ref() {
+                None => max_world_dist,
+                Some(prev) if prev.is_area_media => max_world_dist.min(vector_tol.max(prev.score)),
+                Some(prev) => max_world_dist.min(prev.score),
             }
-        }
-    }
-
-    containers.push(ContainerFrame {
-        block_name: br.name.clone(),
-        insert_layer: insert.common.layer.clone(),
-        is_top_xref,
-    });
-
-    for &eh in &br.entity_handles {
-        let Some(entity) = doc.get_entity(eh) else {
-            continue;
         };
-        let layer = &entity.common().layer;
-        if !layer.eq_ignore_ascii_case("0") && !layer_visible(doc, layer) {
-            continue;
-        }
-        if let EntityType::Insert(child_ins) = entity {
-            walk_insert(
-                doc,
-                child_ins,
-                world_point,
-                vector_tol,
-                max_world_dist,
-                to_world,
-                false,
-                containers,
-                visited_blocks,
-                block_bboxes,
-                best,
-            );
-            continue;
-        }
-        let world_cutoff = current_world_cutoff(best);
-        let cutoff_local = world_cutoff / scale;
-        let Some((local_dist, is_area_media)) =
-            local_entity_distance_bounded(entity, local_pt, cutoff_local)
-        else {
-            continue;
-        };
-        let world_dist = local_dist * scale;
-        if world_dist > max_world_dist {
-            continue;
-        }
-        let better = match best.as_ref() {
-            None => true,
-            Some(prev) => {
-                if prev.is_area_media && !is_area_media {
-                    // Vector geometry directly under the cursor beats a background
-                    // raster/hatch; a distant vector line does not.
-                    world_dist <= vector_tol || world_dist < prev.score
-                } else if !prev.is_area_media && is_area_media {
-                    // An area hit directly under the cursor beats a faraway vector.
-                    prev.score > vector_tol && world_dist < prev.score
-                } else {
-                    world_dist < prev.score
+
+        // O(1) prune for small repeated nested blocks outside the current search radius.
+        if !is_top_xref {
+            if let Some([bx0, by0, bx1, by1]) =
+                cached_small_block_bbox_xy(doc, br.handle, &mut self.block_bboxes, 0)
+            {
+                let cutoff_local = current_world_cutoff(&self.best) / scale;
+                if outside_bbox_2d(local_pt.x, local_pt.y, bx0, by0, bx1, by1, cutoff_local) {
+                    self.visited_blocks.remove(&key_upper);
+                    return;
                 }
             }
-        };
-        if better {
-            let raster_file = match entity {
-                EntityType::RasterImage(img) => img
-                    .definition_handle
-                    .and_then(|h| doc.objects.get(&h))
-                    .and_then(|o| match o {
-                        ObjectType::ImageDefinition(def) => Some(def.file_name.clone()),
-                        _ => None,
-                    }),
-                _ => None,
-            };
-            *best = Some(BestHit {
-                score: world_dist,
-                is_area_media,
-                leaf_layer: layer.clone(),
-                raster_file,
-                containers: containers.clone(),
-            });
         }
-    }
 
-    containers.pop();
-    visited_blocks.remove(&key_upper);
+        self.containers.push(ContainerFrame {
+            block_name: br.name.clone(),
+            insert_layer: insert.common.layer.clone(),
+            is_top_xref,
+        });
+
+        for &eh in &br.entity_handles {
+            let Some(entity) = doc.get_entity(eh) else {
+                continue;
+            };
+            let layer = &entity.common().layer;
+            if !layer.eq_ignore_ascii_case("0") && !layer_visible(doc, layer) {
+                continue;
+            }
+            if let EntityType::Insert(child_ins) = entity {
+                self.walk_insert(child_ins, to_world, false);
+                continue;
+            }
+            let world_cutoff = current_world_cutoff(&self.best);
+            let cutoff_local = world_cutoff / scale;
+            let Some((local_dist, is_area_media)) =
+                local_entity_distance_bounded(entity, local_pt, cutoff_local)
+            else {
+                continue;
+            };
+            let world_dist = local_dist * scale;
+            if world_dist > max_world_dist {
+                continue;
+            }
+            let better = match self.best.as_ref() {
+                None => true,
+                Some(prev) => {
+                    if prev.is_area_media && !is_area_media {
+                        // Vector geometry directly under the cursor beats a background
+                        // raster/hatch; a distant vector line does not.
+                        world_dist <= vector_tol || world_dist < prev.score
+                    } else if !prev.is_area_media && is_area_media {
+                        // An area hit directly under the cursor beats a faraway vector.
+                        prev.score > vector_tol && world_dist < prev.score
+                    } else {
+                        world_dist < prev.score
+                    }
+                }
+            };
+            if better {
+                let raster_file = match entity {
+                    EntityType::RasterImage(img) => img
+                        .definition_handle
+                        .and_then(|h| doc.objects.get(&h))
+                        .and_then(|o| match o {
+                            ObjectType::ImageDefinition(def) => Some(def.file_name.clone()),
+                            _ => None,
+                        }),
+                    _ => None,
+                };
+                self.best = Some(BestHit {
+                    score: world_dist,
+                    is_area_media,
+                    leaf_layer: layer.clone(),
+                    raster_file,
+                    containers: self.containers.clone(),
+                });
+            }
+        }
+
+        self.containers.pop();
+        self.visited_blocks.remove(&key_upper);
+    }
 }
 
 fn resolve_layer_from_hit(doc: &Document, hit: &BestHit, top_xref_name: &str) -> Option<String> {
@@ -730,43 +743,25 @@ fn resolve_xref_pick_scored(
         return None;
     }
 
-    let mut containers = Vec::new();
-    let mut visited = HashSet::new();
-    let mut block_bboxes = FxHashMap::default();
-    let mut best = None;
-    let tight_limit = (vector_tol * 4.0).max(1e-3);
-    walk_insert(
+    let mut search = NearestSearch {
         doc,
-        top_insert,
         world_point,
         vector_tol,
-        tight_limit,
-        DMat4::IDENTITY,
-        true,
-        &mut containers,
-        &mut visited,
-        &mut block_bboxes,
-        &mut best,
-    );
-    if best.is_none() && allow_fallback {
-        walk_insert(
-            doc,
-            top_insert,
-            world_point,
-            vector_tol,
-            f64::INFINITY,
-            DMat4::IDENTITY,
-            true,
-            &mut containers,
-            &mut visited,
-            &mut block_bboxes,
-            &mut best,
-        );
+        max_world_dist: (vector_tol * 4.0).max(1e-3),
+        containers: Vec::new(),
+        visited_blocks: HashSet::new(),
+        block_bboxes: FxHashMap::default(),
+        best: None,
+    };
+    search.walk_insert(top_insert, DMat4::IDENTITY, true);
+    if search.best.is_none() && allow_fallback {
+        search.max_world_dist = f64::INFINITY;
+        search.walk_insert(top_insert, DMat4::IDENTITY, true);
     }
 
     let top_key = top_br.handle.value();
     let top_name = top_br.name.clone();
-    let Some(hit) = best else {
+    let Some(hit) = search.best else {
         if !allow_fallback {
             return None;
         }

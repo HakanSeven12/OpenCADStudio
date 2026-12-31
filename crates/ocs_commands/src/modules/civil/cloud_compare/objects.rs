@@ -155,6 +155,10 @@ pub struct Source {
 pub type Stamp = (u64, Option<SystemTime>);
 
 pub fn stamp(path: &Path) -> Option<Stamp> {
+    // The path comes from a reference of the drawing.
+    if !crate::servers::allowed(&path.to_string_lossy()) {
+        return None;
+    }
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.len(), meta.modified().ok()))
 }

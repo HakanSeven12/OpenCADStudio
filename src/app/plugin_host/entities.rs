@@ -2,9 +2,19 @@
 
 use super::*;
 
+/// Why a file that a plugin names is not opened: a plugin's path can come from
+/// a drawing, so its server needs the user's permission as a drawing's does.
+pub(super) fn server_refusal(file: &str) -> String {
+    let names = crate::servers::server_of(file).unwrap_or_default();
+    crate::tf!("Files on {names} were not loaded: the server is not allowed.").into_owned()
+}
+
 /// The size of an image file in pixels. A format the image crate does not read
 /// (ECW, a plugin's own) takes it from the region decoder that draws it.
 pub(crate) fn image_pixels(file: &str) -> Result<(u32, u32), String> {
+    if !crate::servers::allowed(file) {
+        return Err(server_refusal(file));
+    }
     match image::image_dimensions(file) {
         Ok(size) => Ok(size),
         Err(error) => ocs_model::media::region_decoder::region_decoder(file)
@@ -287,28 +297,21 @@ impl<'a> HostSession<'a> {
                     && !self.new_entity_layer_locked(entity),
             );
         }
-        let mut prepared = Vec::with_capacity(entities.len());
-        let mut slots: Vec<Option<usize>> = Vec::with_capacity(entities.len());
-        for (entity, ok) in entities.drain(..).zip(flags.iter().copied()) {
-            if ok {
-                slots.push(Some(prepared.len()));
-                prepared.push(entity);
-            } else {
-                slots.push(None);
-            }
-        }
+        let prepared: Vec<EntityType> = entities
+            .into_iter()
+            .zip(&flags)
+            .filter_map(|(entity, &ok)| ok.then_some(entity))
+            .collect();
         let epoch = self.document_epoch();
         let added = self.app.tabs[self.tab].scene.add_entities_where_owned(prepared);
         self.app.sync_registered_layers(self.tab);
-        let mut added_iter = added.into_iter();
-        let mut handles = Vec::with_capacity(slots.len());
+        let mut added_iter = added.into_iter().peekable();
+        let mut handles = Vec::with_capacity(flags.len());
         let mut any_added = false;
-        for slot in slots {
-            match slot {
-                Some(_) => {
-                    let handle = added_iter
-                        .next()
-                        .expect("one added handle per prepared item");
+        for ok in flags {
+            // The scene gives one handle for each prepared entity.
+            match added_iter.next_if(|_| ok) {
+                Some(handle) => {
                     self.app.tabs[self.tab].mark_plugin_entity_dirty(handle, epoch);
                     handles.push(handle);
                     any_added = true;

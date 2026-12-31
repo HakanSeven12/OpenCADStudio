@@ -1024,10 +1024,12 @@ mod typed_unit_tests {
         txt.insertion_point = document::types::Vector3::new(10.0, 20.0, 0.0);
         txt.common.handle = Handle::new(0x123);
 
-        let mut mt = document::entities::MText::default();
-        mt.value = "MULTI".into();
-        mt.height = 3.0;
-        mt.insertion_point = document::types::Vector3::new(5.0, 6.0, 0.0);
+        let mut mt = document::entities::MText {
+            value: "MULTI".into(),
+            height: 3.0,
+            insertion_point: document::types::Vector3::new(5.0, 6.0, 0.0),
+            ..Default::default()
+        };
         mt.common.handle = Handle::NULL;
 
         let raw = vec![

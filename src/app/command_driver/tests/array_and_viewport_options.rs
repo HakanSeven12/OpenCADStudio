@@ -177,7 +177,7 @@ fn spacetrans_converts_with_the_viewport_scale() {
     // On the sheet: a length of the model, in the viewport picked.
     let _ = app.run_command_line("SPACETRANS");
     let _ = app.feed_command(crate::command::StepInput::EntityPick(first, DVec3::ZERO));
-    let mut answer = |app: &mut OpenCADStudio, text: &str| {
+    let answer = |app: &mut OpenCADStudio, text: &str| {
         let result = app.tabs[i].active_cmd.as_mut().unwrap().on_text_input(text);
         match result {
             Some(crate::command::CmdResult::Request(crate::command::result::HostRequest::ReturnLength(v))) => v,

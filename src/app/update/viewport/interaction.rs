@@ -585,9 +585,7 @@ impl OpenCADStudio {
         let wire = scene::pick::hit_test::click_hit_wire(
             p,
             candidates,
-            view,
-            eye,
-            bounds,
+            PaneView { bounds, view_rot: view, eye },
             scene.lineweights_shown(),
             aperture_px,
             &scene.draw_depth_map(),

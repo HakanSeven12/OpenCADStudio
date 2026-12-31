@@ -168,90 +168,7 @@ where
             second,
             past,
         } => {
-            if !past.is_finite() || *past < 0.0 {
-                return Err(Error::Settings(
-                    "the distance past the face must be a number of metres".into(),
-                ));
-            }
-            let one = section.find(first).ok_or_else(|| {
-                Error::Data(format!("there is no string called {first} to make the face"))
-            })?;
-            let two = section.find(second).ok_or_else(|| {
-                Error::Data(format!("there is no string called {second} to make the face"))
-            })?;
-            let a = one.crossing.as_ref().ok_or_else(|| {
-                Error::Data(format!(
-                    "the string {first} is not at chainage {} to make the face",
-                    section.chainage
-                ))
-            })?;
-            let b = two.crossing.as_ref().ok_or_else(|| {
-                Error::Data(format!(
-                    "the string {second} is not at chainage {} to make the face",
-                    section.chainage
-                ))
-            })?;
-            // The face is the straight line through the two edges, in
-            // the section: the face leans, so the two are joined in the
-            // level as well as in the plan.
-            let low = [a.point[0], a.point[1], a.level];
-            let high = [b.point[0], b.point[1], b.level];
-            let v = [
-                high[0] - low[0],
-                high[1] - low[1],
-                high[2] - low[2],
-            ];
-            let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-            if !(length > 0.0 && length.is_finite()) {
-                return Err(Error::Data(format!(
-                    "the edges of the face meet at one point at chainage {}",
-                    section.chainage
-                )));
-            }
-            let v = [v[0] / length, v[1] / length, v[2] / length];
-            // The way out of the grade, in three dimensions.
-            let slope = (at.grade / 100.0).atan();
-            let p = [at.start.point[0], at.start.point[1], at.start.level];
-            let u = [
-                at.direction[0] * slope.cos(),
-                at.direction[1] * slope.cos(),
-                slope.sin(),
-            ];
-            // Where the two lines meet.
-            let w = [p[0] - low[0], p[1] - low[1], p[2] - low[2]];
-            let (aa, bb, cc) = (dot(u, u), dot(u, v), dot(v, v));
-            let (d, e) = (dot(u, w), dot(v, w));
-            let denominator = aa * cc - bb * bb;
-            if denominator.abs() <= 0.0 || !denominator.is_finite() {
-                return Err(Error::Data(format!(
-                    "the face is square to the way out at chainage {}, so the grade never meets it",
-                    section.chainage
-                )));
-            }
-            let t = (bb * e - cc * d) / denominator;
-            let s = (aa * e - bb * d) / denominator;
-            let apart = [
-                p[0] + t * u[0] - (low[0] + s * v[0]),
-                p[1] + t * u[1] - (low[1] + s * v[1]),
-                p[2] + t * u[2] - (low[2] + s * v[2]),
-            ];
-            if (apart[0].powi(2) + apart[1].powi(2) + apart[2].powi(2)).sqrt() > MEET {
-                return Err(Error::Data(format!(
-                    "the grade does not meet the face at chainage {}",
-                    section.chainage
-                )));
-            }
-            if t < 0.0 {
-                return Err(Error::Data(format!(
-                    "the face is behind the start of the grade at chainage {}",
-                    section.chainage
-                )));
-            }
-            // The distance is measured level: the way out is not
-            // quite horizontal, so the ground distance is the slant
-            // distance by the cosine of the slope.
-            let distance = t * slope.cos() + past;
-            Ok(out(at, distance, graded(at, distance), None, None))
+            past_face(at, section, [first, second], *past)
         }
         Target::ToSurface { max_distance } => {
             if !max_distance.is_finite() || *max_distance <= 0.0 {
@@ -283,6 +200,94 @@ where
     }
 }
 
+/// The target `past` the face through the strings `first` and `second`.
+fn past_face(at: &At, section: &Section, [first, second]: [&str; 2], past: f64) -> Result<TargetResult, Error> {
+    if !past.is_finite() || past < 0.0 {
+        return Err(Error::Settings(
+            "the distance past the face must be a number of metres".into(),
+        ));
+    }
+    let one = section.find(first).ok_or_else(|| {
+        Error::Data(format!("there is no string called {first} to make the face"))
+    })?;
+    let two = section.find(second).ok_or_else(|| {
+        Error::Data(format!("there is no string called {second} to make the face"))
+    })?;
+    let a = one.crossing.as_ref().ok_or_else(|| {
+        Error::Data(format!(
+            "the string {first} is not at chainage {} to make the face",
+            section.chainage
+        ))
+    })?;
+    let b = two.crossing.as_ref().ok_or_else(|| {
+        Error::Data(format!(
+            "the string {second} is not at chainage {} to make the face",
+            section.chainage
+        ))
+    })?;
+    // The face is the straight line through the two edges, in
+    // the section: the face leans, so the two are joined in the
+    // level as well as in the plan.
+    let low = [a.point[0], a.point[1], a.level];
+    let high = [b.point[0], b.point[1], b.level];
+    let v = [
+        high[0] - low[0],
+        high[1] - low[1],
+        high[2] - low[2],
+    ];
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if !(length > 0.0 && length.is_finite()) {
+        return Err(Error::Data(format!(
+            "the edges of the face meet at one point at chainage {}",
+            section.chainage
+        )));
+    }
+    let v = [v[0] / length, v[1] / length, v[2] / length];
+    // The way out of the grade, in three dimensions.
+    let slope = (at.grade / 100.0).atan();
+    let p = [at.start.point[0], at.start.point[1], at.start.level];
+    let u = [
+        at.direction[0] * slope.cos(),
+        at.direction[1] * slope.cos(),
+        slope.sin(),
+    ];
+    // Where the two lines meet.
+    let w = [p[0] - low[0], p[1] - low[1], p[2] - low[2]];
+    let (aa, bb, cc) = (dot(u, u), dot(u, v), dot(v, v));
+    let (d, e) = (dot(u, w), dot(v, w));
+    let denominator = aa * cc - bb * bb;
+    if denominator.abs() <= 0.0 || !denominator.is_finite() {
+        return Err(Error::Data(format!(
+            "the face is square to the way out at chainage {}, so the grade never meets it",
+            section.chainage
+        )));
+    }
+    let t = (bb * e - cc * d) / denominator;
+    let s = (aa * e - bb * d) / denominator;
+    let apart = [
+        p[0] + t * u[0] - (low[0] + s * v[0]),
+        p[1] + t * u[1] - (low[1] + s * v[1]),
+        p[2] + t * u[2] - (low[2] + s * v[2]),
+    ];
+    if (apart[0].powi(2) + apart[1].powi(2) + apart[2].powi(2)).sqrt() > MEET {
+        return Err(Error::Data(format!(
+            "the grade does not meet the face at chainage {}",
+            section.chainage
+        )));
+    }
+    if t < 0.0 {
+        return Err(Error::Data(format!(
+            "the face is behind the start of the grade at chainage {}",
+            section.chainage
+        )));
+    }
+    // The distance is measured level: the way out is not
+    // quite horizontal, so the ground distance is the slant
+    // distance by the cosine of the slope.
+    let distance = t * slope.cos() + past;
+    Ok(out(at, distance, graded(at, distance), None, None))
+}
+
 /// The string of that name.
 fn string_named<'a, I>(strings: I, name: &str) -> Result<&'a String3d, Error>
 where
@@ -300,11 +305,15 @@ fn meet_ahead(string: &String3d, at: &At) -> Result<Meeting, Error> {
     let line = PlanLine::new(at.start.point, at.direction)
         .ok_or_else(|| Error::Data("there is no way out here".into()))?;
     let crossings = string.crossings(&line);
-    let ahead: Vec<&Crossing> = crossings
+    let nearest = crossings
         .iter()
         .filter(|c| c.parameter >= 0.0)
-        .collect();
-    if ahead.is_empty() {
+        .min_by(|a, b| {
+            a.parameter
+                .partial_cmp(&b.parameter)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    let Some(nearest) = nearest else {
         return Err(Error::Data(if crossings.is_empty() {
             format!("the string {} does not reach the grade", string.name)
         } else {
@@ -313,15 +322,7 @@ fn meet_ahead(string: &String3d, at: &At) -> Result<Meeting, Error> {
                 string.name
             )
         }));
-    }
-    let nearest = ahead
-        .iter()
-        .min_by(|a, b| {
-            a.parameter
-                .partial_cmp(&b.parameter)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .expect("the list is not empty");
+    };
     Ok(Meeting {
         distance: nearest.parameter,
         level: nearest.level,

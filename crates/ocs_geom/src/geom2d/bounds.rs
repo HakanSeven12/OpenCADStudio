@@ -34,10 +34,9 @@ fn conic(bounds: &mut Option<Bounds>, ellipse: Ellipse, start: f64, end: f64) ->
     }
     absorb(bounds, ellipse.point_at(start))?;
     absorb(bounds, ellipse.point_at(end))?;
-    let minor = ellipse.minor_axis();
-    for axis in 0..2 {
+    for (major, minor) in ellipse.major_axis.into_iter().zip(ellipse.minor_axis()) {
         // The coordinate derivative is -a*sin(t) + b*cos(t).
-        let maximum = (ellipse.minor_radius * minor[axis]).atan2(ellipse.major_radius * ellipse.major_axis[axis]);
+        let maximum = (ellipse.minor_radius * minor).atan2(ellipse.major_radius * major);
         for parameter in [maximum, maximum + PI] {
             if (end - start).abs() >= TAU || angle_within_arc(parameter, start, end) {
                 absorb(bounds, ellipse.point_at(parameter))?;

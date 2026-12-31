@@ -308,23 +308,8 @@ impl crate::command::EntityPickOptions for MLeaderEditCommand {
 
 thread_local! {
     /// The align mode and spacing carry over to the next MLEADERALIGN.
-    static ALIGN_MODE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-}
-thread_local! {
-    static ALIGN_SPACING: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-fn align_mode() -> MLeaderAlignMode {
-    match ALIGN_MODE.get() {
-        1 => MLeaderAlignMode::Distribute,
-        2 => MLeaderAlignMode::Parallel,
-        3 => MLeaderAlignMode::Spacing,
-        _ => MLeaderAlignMode::UseCurrent,
-    }
-}
-
-fn align_spacing() -> f64 {
-    f64::from_bits(ALIGN_SPACING.get())
+    static ALIGN_DEFAULTS: std::cell::Cell<(MLeaderAlignMode, f64)> =
+        const { std::cell::Cell::new((MLeaderAlignMode::UseCurrent, 0.0)) };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -355,14 +340,15 @@ impl Default for MLeaderAlignCommand {
 
 impl MLeaderAlignCommand {
     pub fn new() -> Self {
+        let (mode, spacing) = ALIGN_DEFAULTS.get();
         Self {
             step: AlignStep::Gathering,
             handles: Vec::new(),
             reference: None,
             picked: None,
             first: None,
-            mode: align_mode(),
-            spacing: align_spacing(),
+            mode,
+            spacing,
         }
     }
 
@@ -389,7 +375,8 @@ impl MLeaderAlignCommand {
 
     fn set_mode(&mut self, mode: MLeaderAlignMode) {
         self.mode = mode;
-        ALIGN_MODE.set(mode as u8);
+        let (_, spacing) = ALIGN_DEFAULTS.get();
+        ALIGN_DEFAULTS.set((mode, spacing));
     }
 
     fn result(&self, from: DVec3, to: DVec3) -> CmdResult {
@@ -512,8 +499,8 @@ impl CadCommand for MLeaderAlignCommand {
                 let value = crate::entities::common::parse_typed_length(text.trim())
                     .filter(|v| *v >= 0.0)?;
                 self.spacing = value;
-                ALIGN_SPACING.set(value.to_bits());
                 self.set_mode(MLeaderAlignMode::Spacing);
+                ALIGN_DEFAULTS.set((self.mode, value));
                 self.step = self.mode_step();
                 Some(CmdResult::NeedPoint)
             }
@@ -637,45 +624,35 @@ impl crate::command::SelectionOptions for MLeaderAlignCommand {
 
 // ── MLEADERCOLLECT ────────────────────────────────────────────────────────────
 
-thread_local! {
-    /// The layout carries over to the next MLEADERCOLLECT.
-    static COLLECT_MODE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-}
-thread_local! {
-    static COLLECT_WRAP: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-thread_local! {
-    static COLLECT_NUMBER: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+/// What MLEADERCOLLECT was last answered with.
+#[derive(Clone, Copy)]
+struct CollectDefaults {
+    layout: MLeaderCollectLayout,
+    /// The last wrap width and count, kept when another layout is chosen.
+    wrap: f64,
+    number: u32,
 }
 
-fn collect_layout() -> MLeaderCollectLayout {
-    match COLLECT_MODE.get() {
-        1 => MLeaderCollectLayout::Vertical,
-        2 => MLeaderCollectLayout::Wrap(f64::from_bits(
-            COLLECT_WRAP.get(),
-        )),
-        3 => MLeaderCollectLayout::WrapNumber(
-            COLLECT_NUMBER.get(),
-        ),
-        _ => MLeaderCollectLayout::Horizontal,
-    }
+thread_local! {
+    /// The layout carries over to the next MLEADERCOLLECT.
+    static COLLECT_DEFAULTS: std::cell::Cell<CollectDefaults> = const {
+        std::cell::Cell::new(CollectDefaults {
+            layout: MLeaderCollectLayout::Horizontal,
+            wrap: 0.0,
+            number: 1,
+        })
+    };
 }
 
 fn store_collect_layout(layout: MLeaderCollectLayout) {
-    
-    let mode = match layout {
-        MLeaderCollectLayout::Horizontal => 0,
-        MLeaderCollectLayout::Vertical => 1,
-        MLeaderCollectLayout::Wrap(width) => {
-            COLLECT_WRAP.set(width.to_bits());
-            2
-        }
-        MLeaderCollectLayout::WrapNumber(count) => {
-            COLLECT_NUMBER.set(count);
-            3
-        }
-    };
-    COLLECT_MODE.set(mode);
+    let mut defaults = COLLECT_DEFAULTS.get();
+    defaults.layout = layout;
+    match layout {
+        MLeaderCollectLayout::Wrap(width) => defaults.wrap = width,
+        MLeaderCollectLayout::WrapNumber(count) => defaults.number = count,
+        MLeaderCollectLayout::Horizontal | MLeaderCollectLayout::Vertical => {}
+    }
+    COLLECT_DEFAULTS.set(defaults);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -703,7 +680,7 @@ impl MLeaderCollectCommand {
         Self {
             step: CollectStep::Gathering,
             handles: Vec::new(),
-            layout: collect_layout(),
+            layout: COLLECT_DEFAULTS.get().layout,
         }
     }
 }
@@ -734,14 +711,14 @@ impl CadCommand for MLeaderCollectCommand {
                     MLeaderCollectLayout::Wrap(width) => {
                         crate::entities::prompt_values::length(width)
                     }
-                    _ => crate::entities::prompt_values::length(f64::from_bits(COLLECT_WRAP.get())),
+                    _ => crate::entities::prompt_values::length(COLLECT_DEFAULTS.get().wrap),
                 };
                 crate::tr!("mleader-collect", "wrap-width", value = current)
             }
             CollectStep::WrapNumber => crate::tr!(
                 "mleader-collect",
                 "number-per-row",
-                value = COLLECT_NUMBER.get()
+                value = COLLECT_DEFAULTS.get().number
                     .to_string()
             ),
         }
@@ -843,18 +820,14 @@ impl CadCommand for MLeaderCollectCommand {
                     self.layout,
                     MLeaderCollectLayout::Wrap(_) | MLeaderCollectLayout::WrapNumber(_)
                 ) {
-                    self.layout = MLeaderCollectLayout::Wrap(f64::from_bits(
-                        COLLECT_WRAP.get(),
-                    ));
+                    self.layout = MLeaderCollectLayout::Wrap(COLLECT_DEFAULTS.get().wrap);
                 }
                 store_collect_layout(self.layout);
                 self.step = CollectStep::Location;
                 return CmdResult::NeedPoint;
             }
             CollectStep::WrapNumber => {
-                self.layout = MLeaderCollectLayout::WrapNumber(
-                    COLLECT_NUMBER.get(),
-                );
+                self.layout = MLeaderCollectLayout::WrapNumber(COLLECT_DEFAULTS.get().number);
                 store_collect_layout(self.layout);
                 self.step = CollectStep::Location;
                 return CmdResult::NeedPoint;

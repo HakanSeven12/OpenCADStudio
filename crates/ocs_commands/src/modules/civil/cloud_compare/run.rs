@@ -405,12 +405,12 @@ pub fn run(job: &Job, progress: &Progress) -> Option<Answer> {
         // left out by its class.
         let by_class = out.left_out();
         let hidden = out.distances.iter_mut().map(|d| &mut d.left).chain(out.normals.iter_mut().map(|n| &mut n.left));
-        let used = hidden.map(|left| {
-            let nothing = left[Why::NotShown as usize] == points;
+        let mut nothing = false;
+        for left in hidden {
+            nothing |= left[Why::NotShown as usize] == points;
             left[Why::NotShown as usize] -= by_class;
-            !nothing
-        });
-        if !used.fold(true, |all, one| all && one) {
+        }
+        if nothing {
             return Some(if by_class > 0 { Answer::NoneOfClass } else { Answer::Empty });
         }
         Some(Answer::Done(Box::new(out)))

@@ -293,6 +293,7 @@ pub struct HatchModel {
     ///   2) the GPU pipeline can pre-shift the quad in hatch-local
     ///      space (so the fragment shader's `xz` varying stays small)
     ///      and add `world_origin` back inside the view_proj multiply.
+    ///
     /// Reconstruct WCS-relative coords as `(world_origin.x + v.x as f64,
     /// world_origin.y + v.y as f64)`.
     pub world_origin: [f64; 2],
@@ -344,6 +345,11 @@ pub struct HatchModel {
     pub draw_depth: f32,
 }
 
+/// A fill's own plane, the outline in it and the point of the plane the drawn
+/// frame runs from (the outline's box centre, so the frame's numbers stay
+/// small).
+type PlaneFrame<'a> = (FillPlane, &'a [[f32; 2]], [f64; 2]);
+
 impl HatchModel {
     /// Height of the fill over a boundary vertex (`world_origin`-relative
     /// XY). The boundary is the fill plane seen from above, so each vertex
@@ -363,10 +369,8 @@ impl HatchModel {
 
     /// A fill that does not lie level is drawn in its own plane, where its
     /// pattern is laid out too: seen from above, a FRONT or RIGHT hatch is a
-    /// line with no area (#4896). The plane, the outline in it and the point
-    /// of the plane the drawn frame runs from (the outline's box centre, so
-    /// the frame's numbers stay small).
-    fn plane_frame(&self) -> Option<(FillPlane, &[[f32; 2]], [f64; 2])> {
+    /// line with no area (#4896).
+    fn plane_frame(&self) -> Option<PlaneFrame<'_>> {
         if self.lies_level() {
             return None;
         }
@@ -898,19 +902,11 @@ impl HatchModel {
         !probe.pattern_segments().is_empty()
     }
 
-    fn pattern_segments_with_dot_length(&self, plot_dot_length: Option<f64>) -> Vec<[[f64; 2]; 2]> {
-        let HatchPattern::Pattern(families) = &self.pattern else {
-            return Vec::new();
-        };
-        if self.boundary.is_empty() || families.is_empty() {
-            return Vec::new();
-        }
+    /// The boundary as edges, split on NaN sentinels. Each sub-path is closed
+    /// (last → first edge) so even-odd inside-tests work for islands / holes.
+    fn boundary_edges(&self) -> Vec<([f64; 2], [f64; 2])> {
         let ox = self.world_origin[0];
         let oy = self.world_origin[1];
-
-        // ── Build edge list from boundary, splitting on NaN sentinels.
-        //    Each sub-path is closed (last → first edge) so even-odd
-        //    inside-tests work for islands / holes.
         let mut edges: Vec<([f64; 2], [f64; 2])> = Vec::new();
         let mut sub_start: Option<[f64; 2]> = None;
         let mut prev: Option<[f64; 2]> = None;
@@ -943,6 +939,19 @@ impl HatchModel {
                 edges.push((p, s));
             }
         }
+        edges
+    }
+
+    fn pattern_segments_with_dot_length(&self, plot_dot_length: Option<f64>) -> Vec<[[f64; 2]; 2]> {
+        let HatchPattern::Pattern(families) = &self.pattern else {
+            return Vec::new();
+        };
+        if self.boundary.is_empty() || families.is_empty() {
+            return Vec::new();
+        }
+        let ox = self.world_origin[0];
+        let oy = self.world_origin[1];
+        let edges = self.boundary_edges();
         if edges.is_empty() {
             return Vec::new();
         }
@@ -981,13 +990,6 @@ impl HatchModel {
         let angle_offset = self.angle_offset as f64;
         let mut segments: Vec<[[f64; 2]; 2]> = Vec::new();
 
-        // Hard cap to keep pathological patterns / huge boundaries bounded.
-        // `k` is i64: at UTM with a fine spacing the index legitimately reaches
-        // ~1e7 and an out-of-range `as i32` saturates silently, collapsing the
-        // range to a bogus run of lines from i32::MIN.
-        const MAX_LINES_PER_FAMILY: i64 = 4096;
-        const MAX_SEGMENTS_TOTAL: usize = 200_000;
-
         let cos_off = angle_offset.cos();
         let sin_off = angle_offset.sin();
         for family in families {
@@ -1018,38 +1020,13 @@ impl HatchModel {
                 ox + (fx0 * cos_off - fy0 * sin_off) * scale,
                 oy + (fx0 * sin_off + fy0 * cos_off) * scale,
             ];
-            let mut p_min = f64::INFINITY;
-            let mut p_max = f64::NEG_INFINITY;
-            for &[cx, cy] in &[
-                [min_x, min_y],
-                [max_x, min_y],
-                [min_x, max_y],
-                [max_x, max_y],
-            ] {
-                let p = (cx - origin[0]) * perp_x + (cy - origin[1]) * perp_y;
-                p_min = p_min.min(p);
-                p_max = p_max.max(p);
-            }
-            // A step against the perpendicular turns the two ends round; they
-            // are ordered before the range is widened, or it loses the
-            // outermost lines instead.
-            let (first, last) = (p_min / step_perp, p_max / step_perp);
-            let k_lo = first.min(last).floor() as i64 - 1;
-            let mut k_hi = first.max(last).ceil() as i64 + 1;
-            // Cap the line COUNT (span), not the absolute index. A hatch far
-            // from the pattern origin (0,0) — e.g. a fine-spaced fill at large
-            // drawing coordinates — has large-magnitude k at both ends but a
-            // small span. Clamping the absolute index to ±MAX_LINES_PER_FAMILY
-            // would invert the range (k_lo > k_hi) and emit nothing, silently
-            // dropping the whole fill.
-            if k_hi.saturating_sub(k_lo) > MAX_LINES_PER_FAMILY {
-                k_hi = k_lo.saturating_add(MAX_LINES_PER_FAMILY);
-            }
+            let bounds = [[min_x, min_y], [max_x, max_y]];
+            let lines = lines_over(bounds, origin, [perp_x, perp_y], step_perp);
 
             let period: f64 = family.dashes.iter().map(|d| d.abs() as f64).sum::<f64>() * scale;
             let has_dashes = !family.dashes.is_empty() && period > 1e-6;
 
-            for k in k_lo..=k_hi {
+            for k in lines {
                 if segments.len() >= MAX_SEGMENTS_TOTAL {
                     return segments;
                 }
@@ -1090,59 +1067,129 @@ impl HatchModel {
                         let p1 = [lx + t1 * cos_a, ly + t1 * sin_a];
                         segments.push([p0, p1]);
                     } else {
-                        // Walk the dash sequence along this clipped span with
-                        // absolute phase (so the pattern aligns across spans,
-                        // matching the GPU shader). Positive entries are
-                        // dashes, negative are gaps, and a zero-length entry is
-                        // a round-capped point.
-                        let n = family.dashes.len();
-                        let dot_len = plot_dot_length.unwrap_or_else(|| (period * 0.06).max(1e-3));
-                        let phase = t0.rem_euclid(period);
-                        // Start at the period boundary at or before t0; the
-                        // span clip below drops anything before t0.
-                        let mut seg_t = t0 - phase;
-                        let mut idx = 0usize;
-                        let max_iters = (((t1 - t0) / period).ceil() as usize + 2) * n + 8;
-                        let mut iters = 0usize;
-                        while seg_t < t1 && iters < max_iters {
-                            let d = family.dashes[idx] as f64;
-                            let dl = d.abs() * scale;
-                            if d > 0.0 {
-                                let a = seg_t.max(t0);
-                                let b = (seg_t + dl).min(t1);
-                                if b > a {
-                                    segments.push([
-                                        [lx + a * cos_a, ly + a * sin_a],
-                                        [lx + b * cos_a, ly + b * sin_a],
-                                    ]);
-                                }
-                            } else if d == 0.0 && seg_t >= t0 - 1e-6 && seg_t <= t1 + 1e-6 {
-                                if plot_dot_length == Some(0.0) {
-                                    let point = [lx + seg_t * cos_a, ly + seg_t * sin_a];
-                                    segments.push([point, point]);
-                                } else {
-                                    let a = (seg_t - dot_len * 0.5).max(t0);
-                                    let b = (seg_t + dot_len * 0.5).min(t1);
-                                    if b > a {
-                                        segments.push([
-                                            [lx + a * cos_a, ly + a * sin_a],
-                                            [lx + b * cos_a, ly + b * sin_a],
-                                        ]);
-                                    }
-                                }
-                            }
-                            seg_t += dl;
-                            idx = (idx + 1) % n;
-                            iters += 1;
-                            if segments.len() >= MAX_SEGMENTS_TOTAL {
-                                return segments;
-                            }
+                        let walk = DashWalk { dashes: &family.dashes, scale, period, plot_dot_length };
+                        walk.push([lx, ly], [cos_a, sin_a], span, &mut segments);
+                        if segments.len() >= MAX_SEGMENTS_TOTAL {
+                            return segments;
                         }
                     }
                 }
             }
         }
         segments
+    }
+}
+
+// Hard cap to keep pathological patterns / huge boundaries bounded.
+const MAX_LINES_PER_FAMILY: i64 = 4096;
+const MAX_SEGMENTS_TOTAL: usize = 200_000;
+
+/// The numbers of the lines of one family that cross the box `[min, max]`.
+/// They are i64: at UTM with a fine spacing the index legitimately reaches
+/// ~1e7 and an out-of-range `as i32` saturates silently, collapsing the
+/// range to a bogus run of lines from i32::MIN.
+fn lines_over(
+    [[min_x, min_y], [max_x, max_y]]: [[f64; 2]; 2],
+    origin: [f64; 2],
+    [perp_x, perp_y]: [f64; 2],
+    step_perp: f64,
+) -> std::ops::RangeInclusive<i64> {
+    let mut p_min = f64::INFINITY;
+    let mut p_max = f64::NEG_INFINITY;
+    for &[cx, cy] in &[
+        [min_x, min_y],
+        [max_x, min_y],
+        [min_x, max_y],
+        [max_x, max_y],
+    ] {
+        let p = (cx - origin[0]) * perp_x + (cy - origin[1]) * perp_y;
+        p_min = p_min.min(p);
+        p_max = p_max.max(p);
+    }
+    // A step against the perpendicular turns the two ends round; they
+    // are ordered before the range is widened, or it loses the
+    // outermost lines instead.
+    let (first, last) = (p_min / step_perp, p_max / step_perp);
+    let k_lo = first.min(last).floor() as i64 - 1;
+    let mut k_hi = first.max(last).ceil() as i64 + 1;
+    // Cap the line COUNT (span), not the absolute index. A hatch far
+    // from the pattern origin (0,0) — e.g. a fine-spaced fill at large
+    // drawing coordinates — has large-magnitude k at both ends but a
+    // small span. Clamping the absolute index to ±MAX_LINES_PER_FAMILY
+    // would invert the range (k_lo > k_hi) and emit nothing, silently
+    // dropping the whole fill.
+    if k_hi.saturating_sub(k_lo) > MAX_LINES_PER_FAMILY {
+        k_hi = k_lo.saturating_add(MAX_LINES_PER_FAMILY);
+    }
+    k_lo..=k_hi
+}
+
+/// The dashes of one pattern family, `period` long in all.
+struct DashWalk<'a> {
+    dashes: &'a [f32],
+    scale: f64,
+    period: f64,
+    plot_dot_length: Option<f64>,
+}
+
+impl DashWalk<'_> {
+    /// Add the dashes and points on the stretch `span` of the line through
+    /// `[lx, ly]`, up to the segment cap.
+    fn push(
+        &self,
+        [lx, ly]: [f64; 2],
+        [cos_a, sin_a]: [f64; 2],
+        [t0, t1]: [f64; 2],
+        segments: &mut Vec<[[f64; 2]; 2]>,
+    ) {
+        // Walk the dash sequence along this clipped span with
+        // absolute phase (so the pattern aligns across spans,
+        // matching the GPU shader). Positive entries are
+        // dashes, negative are gaps, and a zero-length entry is
+        // a round-capped point.
+        let n = self.dashes.len();
+        let dot_len = self.plot_dot_length.unwrap_or_else(|| (self.period * 0.06).max(1e-3));
+        let phase = t0.rem_euclid(self.period);
+        // Start at the period boundary at or before t0; the
+        // span clip below drops anything before t0.
+        let mut seg_t = t0 - phase;
+        let mut idx = 0usize;
+        let max_iters = (((t1 - t0) / self.period).ceil() as usize + 2) * n + 8;
+        let mut iters = 0usize;
+        while seg_t < t1 && iters < max_iters {
+            let d = self.dashes[idx] as f64;
+            let dl = d.abs() * self.scale;
+            if d > 0.0 {
+                let a = seg_t.max(t0);
+                let b = (seg_t + dl).min(t1);
+                if b > a {
+                    segments.push([
+                        [lx + a * cos_a, ly + a * sin_a],
+                        [lx + b * cos_a, ly + b * sin_a],
+                    ]);
+                }
+            } else if d == 0.0 && seg_t >= t0 - 1e-6 && seg_t <= t1 + 1e-6 {
+                if self.plot_dot_length == Some(0.0) {
+                    let point = [lx + seg_t * cos_a, ly + seg_t * sin_a];
+                    segments.push([point, point]);
+                } else {
+                    let a = (seg_t - dot_len * 0.5).max(t0);
+                    let b = (seg_t + dot_len * 0.5).min(t1);
+                    if b > a {
+                        segments.push([
+                            [lx + a * cos_a, ly + a * sin_a],
+                            [lx + b * cos_a, ly + b * sin_a],
+                        ]);
+                    }
+                }
+            }
+            seg_t += dl;
+            idx = (idx + 1) % n;
+            iters += 1;
+            if segments.len() >= MAX_SEGMENTS_TOTAL {
+                return;
+            }
+        }
     }
 }
 

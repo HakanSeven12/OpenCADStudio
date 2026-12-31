@@ -48,7 +48,7 @@ pub fn stations(line: &dyn Alignment, spec: &StationSpec) -> Result<Vec<Station>
         return Err(crate::t!("The smallest gap between sections must be zero or more.").into_owned());
     }
     let (first, last) = spec.range.unwrap_or((line.start(), line.end()));
-    if !(first <= last) {
+    if first > last || first.is_nan() || last.is_nan() {
         return Err(crate::t!("The range of chainages must run forwards.").into_owned());
     }
     // A hair of slack: a typed end that rounds past the alignment's end.

@@ -271,7 +271,7 @@ pub struct ToolNames {
 }
 
 /// The Grading Volume Tools pallet.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct VolumeTools {
     pub open: bool,
     pub expanded: bool,
@@ -282,12 +282,6 @@ pub struct VolumeTools {
     pub history: Vec<[String; 4]>,
     /// Selection's footprints.
     pub selected: Vec<u64>,
-}
-
-impl Default for VolumeTools {
-    fn default() -> Self {
-        VolumeTools { open: false, expanded: false, selection: false, step: String::new(), history: Vec::new(), selected: Vec::new() }
-    }
 }
 
 /// Create Grading Group.
@@ -318,11 +312,14 @@ pub struct CreateGroupWindow {
     pub style_last: StyleAct,
 }
 
+/// A site's grading group: name, record, description.
+pub type SiteGroup = (String, u64, String);
+
 /// Select Grading Group of the pallet: sites with their groups (name,
 /// record, description).
 #[derive(Debug, Clone)]
 pub struct SelectGroupWindow {
-    pub sites: Vec<(String, Vec<(String, u64, String)>)>,
+    pub sites: Vec<(String, Vec<SiteGroup>)>,
     pub site: usize,
     pub group: usize,
 }
@@ -456,6 +453,9 @@ pub struct GradingStyleWindow {
     pub error: Option<String>,
 }
 
+/// Whether a style's component shows, and its colour (`None`: the ink colour).
+pub type ComponentLook = (bool, Option<(u8, u8, u8)>);
+
 /// Style Detail of a grading style list: each style's Information and a
 /// preview in its plan colours.
 #[derive(Debug, Clone)]
@@ -466,7 +466,7 @@ pub struct GradingStyleDetailWindow {
     pub infos: Vec<[String; 5]>,
     /// Each style's plan components: shown, and their colour (`None`: the
     /// ink colour).
-    pub looks: Vec<Vec<(bool, Option<(u8, u8, u8)>)>>,
+    pub looks: Vec<Vec<ComponentLook>>,
     pub current: usize,
     /// 0 Information, 1 Preview.
     pub tab: usize,
@@ -1039,7 +1039,7 @@ fn view_create_group(w: &CreateGroupWindow, h: Length) -> Element<'_, Message> {
             // surface style here; the other items wait for a surface style
             // window.
             let enabled = [StyleAct::Copy, StyleAct::Pick];
-            let menu = style_split(w.style_last, &enabled, |a| GradingDialogMsg::StyleAct(false, a), auto.then(|| GradingDialogMsg::StyleMenu(if w.style_menu { None } else { Some(false) })), w.style_menu);
+            let menu = style_split(w.style_last, &enabled, |a| GradingDialogMsg::StyleAct(false, a), auto.then_some(GradingDialogMsg::StyleMenu(if w.style_menu { None } else { Some(false) })), w.style_menu);
             let mut surface = column![
                 crate::ui::kit::form::check(t!("Create").into_owned(), auto, Some(msg(GradingDialogMsg::AutoSurface(!auto)))),
                 crate::ui::kit::form::check(t!("Use the group name").into_owned(), w.use_group_name, auto.then(|| msg(GradingDialogMsg::UseGroupName(!w.use_group_name)))),
@@ -1184,31 +1184,7 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
             ]
             .spacing(8),
         ),
-        2 => {
-            let on = w.slope_pattern;
-            let range = on && w.slope_range;
-            let slope = |v: &str, f: fn(String) -> StyleMsg| -> Element<'_, Message> {
-                let input = text_input("", v).size(11).padding([4, 8]).width(Fill).style(field_style);
-                if range { input.on_input(move |s| msg(gstyle(f(s)))).into() } else { input.into() }
-            };
-            let pattern = pick_list(w.patterns.get(w.pattern).map(|p| p.0.clone()), w.patterns.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), |s: &String| s.clone()).text_size(11).padding([4, 8]).width(Fill);
-            let pattern: Element<'_, Message> = if on { pattern.on_select(|s| msg(gstyle(StyleMsg::Pattern(s)))).into() } else { pattern.into() };
-            crate::ui::window::pdf_dialogs::card_row(
-                vec![
-                    (Some(t!("Slope pattern").into_owned()), column![crate::ui::kit::form::check(t!("Draw slope patterns").into_owned(), on, Some(msg(gstyle(StyleMsg::SlopePattern(!on))))), stacked(t!("Pattern style").into_owned(), pattern)].spacing(8).into()),
-                    (
-                        Some(t!("Slope range").into_owned()),
-                        column![
-                            crate::ui::kit::form::check(t!("Only between these slopes").into_owned(), w.slope_range, on.then(|| msg(gstyle(StyleMsg::SlopeRange(!w.slope_range))))),
-                            row![stacked(t!("Minimum").into_owned(), slope(&w.slope_min, StyleMsg::Min)), stacked(t!("Maximum").into_owned(), slope(&w.slope_max, StyleMsg::Max))].spacing(8),
-                        ]
-                        .spacing(8)
-                        .into(),
-                    ),
-                ],
-                10.0,
-            )
-        }
+        2 => style_slope_page(w),
         3 => {
             let views: Vec<String> = ["Plan", "Model"].iter().map(|v| t!(*v).into_owned()).collect();
             let fp = Length::FillPortion;
@@ -1258,42 +1234,7 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
             .spacing(10)
             .into()
         }
-        4 => {
-            // Measured: the name, description, creator and marker rows are
-            // edited here too; the dates and the last modifier are not.
-            let edit = |l: &'static str, v: &str, f: Box<dyn Fn(String) -> StyleMsg>| -> Element<'_, Message> {
-                labelled(t!(l).into_owned(), text_input("", v).size(11).padding([3, 8]).width(Fill).style(field_style).on_input(move |s| msg(gstyle(f(s)))))
-            };
-            let description = w.description.text();
-            column![
-                card(
-                    t!("Information").into_owned(),
-                    column![
-                        edit("Name", &w.name, Box::new(StyleMsg::Name)),
-                        edit("Description", &description, Box::new(StyleMsg::DescriptionText)),
-                        edit("Created by", &w.created_by, Box::new(StyleMsg::CreatedBy)),
-                        value_row(t!("Date created").into_owned(), w.created.clone()),
-                        value_row(t!("Last modified by").into_owned(), w.modified_by.clone()),
-                        value_row(t!("Date modified").into_owned(), w.modified.clone()),
-                    ]
-                    .spacing(5),
-                ),
-                card(
-                    t!("Marker").into_owned(),
-                    column![
-                        labelled(t!("Size type").into_owned(), pick_list(Some(sizes[w.size_type.min(2)].clone()), sizes.clone(), |s: &String| s.clone()).on_select(|s| msg(gstyle(StyleMsg::SizeType(s)))).text_size(11).padding([3, 8]).width(Fill)),
-                        edit("Percentage of Screen", &w.sizes[0], Box::new(|s| StyleMsg::SizeAt(0, s))),
-                        edit("Plotted Size", &w.sizes[1], Box::new(|s| StyleMsg::SizeAt(1, s))),
-                        edit("Fixed Size", &w.sizes[2], Box::new(|s| StyleMsg::SizeAt(2, s))),
-                    ]
-                    .spacing(5),
-                ),
-                // Measured: the group shows no rows.
-                card(t!("Slope Pattern Style").into_owned(), Space::new().height(Length::Fixed(0.0))),
-            ]
-            .spacing(10)
-            .into()
-        }
+        4 => style_summary_page(w, sizes),
         _ => column![
             card(
                 t!("Information").into_owned(),
@@ -1330,6 +1271,71 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
     .spacing(6)
     .align_y(iced::Center);
     framed(scroll_body(body, h).into(), &w.error, footer.into())
+}
+
+/// The Slope Patterns page of a grading style.
+fn style_slope_page(w: &GradingStyleWindow) -> Element<'_, Message> {
+    let on = w.slope_pattern;
+    let range = on && w.slope_range;
+    let slope = |v: &str, f: fn(String) -> StyleMsg| -> Element<'_, Message> {
+        let input = text_input("", v).size(11).padding([4, 8]).width(Fill).style(field_style);
+        if range { input.on_input(move |s| msg(gstyle(f(s)))).into() } else { input.into() }
+    };
+    let pattern = pick_list(w.patterns.get(w.pattern).map(|p| p.0.clone()), w.patterns.iter().map(|p| p.0.clone()).collect::<Vec<_>>(), |s: &String| s.clone()).text_size(11).padding([4, 8]).width(Fill);
+    let pattern: Element<'_, Message> = if on { pattern.on_select(|s| msg(gstyle(StyleMsg::Pattern(s)))).into() } else { pattern.into() };
+    crate::ui::window::pdf_dialogs::card_row(
+        vec![
+            (Some(t!("Slope pattern").into_owned()), column![crate::ui::kit::form::check(t!("Draw slope patterns").into_owned(), on, Some(msg(gstyle(StyleMsg::SlopePattern(!on))))), stacked(t!("Pattern style").into_owned(), pattern)].spacing(8).into()),
+            (
+                Some(t!("Slope range").into_owned()),
+                column![
+                    crate::ui::kit::form::check(t!("Only between these slopes").into_owned(), w.slope_range, on.then(|| msg(gstyle(StyleMsg::SlopeRange(!w.slope_range))))),
+                    row![stacked(t!("Minimum").into_owned(), slope(&w.slope_min, StyleMsg::Min)), stacked(t!("Maximum").into_owned(), slope(&w.slope_max, StyleMsg::Max))].spacing(8),
+                ]
+                .spacing(8)
+                .into(),
+            ),
+        ],
+        10.0,
+    )
+}
+
+/// The Summary page of a grading style.
+fn style_summary_page(w: &GradingStyleWindow, sizes: Vec<String>) -> Element<'_, Message> {
+    // Measured: the name, description, creator and marker rows are
+    // edited here too; the dates and the last modifier are not.
+    let edit = |l: &'static str, v: &str, f: Box<dyn Fn(String) -> StyleMsg>| -> Element<'_, Message> {
+        labelled(t!(l).into_owned(), text_input("", v).size(11).padding([3, 8]).width(Fill).style(field_style).on_input(move |s| msg(gstyle(f(s)))))
+    };
+    let description = w.description.text();
+    column![
+        card(
+            t!("Information").into_owned(),
+            column![
+                edit("Name", &w.name, Box::new(StyleMsg::Name)),
+                edit("Description", &description, Box::new(StyleMsg::DescriptionText)),
+                edit("Created by", &w.created_by, Box::new(StyleMsg::CreatedBy)),
+                value_row(t!("Date created").into_owned(), w.created.clone()),
+                value_row(t!("Last modified by").into_owned(), w.modified_by.clone()),
+                value_row(t!("Date modified").into_owned(), w.modified.clone()),
+            ]
+            .spacing(5),
+        ),
+        card(
+            t!("Marker").into_owned(),
+            column![
+                labelled(t!("Size type").into_owned(), pick_list(Some(sizes[w.size_type.min(2)].clone()), sizes.clone(), |s: &String| s.clone()).on_select(|s| msg(gstyle(StyleMsg::SizeType(s)))).text_size(11).padding([3, 8]).width(Fill)),
+                edit("Percentage of Screen", &w.sizes[0], Box::new(|s| StyleMsg::SizeAt(0, s))),
+                edit("Plotted Size", &w.sizes[1], Box::new(|s| StyleMsg::SizeAt(1, s))),
+                edit("Fixed Size", &w.sizes[2], Box::new(|s| StyleMsg::SizeAt(2, s))),
+            ]
+            .spacing(5),
+        ),
+        // Measured: the group shows no rows.
+        card(t!("Slope Pattern Style").into_owned(), Space::new().height(Length::Fixed(0.0))),
+    ]
+    .spacing(10)
+    .into()
 }
 
 /// Style Detail: the list's styles, the one shown's Information or its
@@ -1385,7 +1391,7 @@ fn view_style_detail(w: &GradingStyleDetailWindow, h: Length) -> Element<'_, Mes
 
 /// A grading drawn in a style's plan colours: a footprint, its daylight
 /// line around it, projection lines at the corners, the centre marker.
-struct GradingLook(Vec<(bool, Option<(u8, u8, u8)>)>);
+struct GradingLook(Vec<ComponentLook>);
 
 impl iced::widget::canvas::Program<Message> for GradingLook {
     type State = ();

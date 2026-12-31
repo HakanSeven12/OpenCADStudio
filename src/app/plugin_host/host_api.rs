@@ -728,7 +728,6 @@ impl HostApi for HostSession<'_> {
     /// V29: publish the panel's scene for the authenticated owner. Attachment
     /// and ownership resolve here; the store applies the revision rules and
     /// checks the owner again.
-
     fn panel_surface_publish_for_plugin(
         &mut self,
         plugin_id: &str,
@@ -1189,19 +1188,18 @@ impl<'a> HostSession<'a> {
     /// ledger and the document generation of this one, which a read of any of
     /// them is charged to.
     pub(crate) fn open_drawings(&mut self) -> (Vec<(u64, &Document, u64)>, &mut crate::plugin::grants::ReadGrants, u64) {
-        let own = self.tab;
-        let generation = self.app.tabs[own].document_generation;
-        let mut grants = None;
+        let (before, rest) = self.app.tabs.split_at_mut(self.tab);
+        let (own, after) = rest.split_at_mut(1);
+        let own = &mut own[0];
         let mut drawings = Vec::new();
-        for (at, tab) in self.app.tabs.iter_mut().enumerate() {
-            if at == own {
-                grants = Some(&mut tab.read_grants);
-            } else if tab.is_start {
-                continue;
-            }
+        for tab in before.iter().filter(|tab| !tab.is_start) {
             drawings.push((tab.id, &tab.scene.session.document, tab.edit_revision));
         }
-        (drawings, grants.expect("the session's own tab is open"), generation)
+        drawings.push((own.id, &own.scene.session.document, own.edit_revision));
+        for tab in after.iter().filter(|tab| !tab.is_start) {
+            drawings.push((tab.id, &tab.scene.session.document, tab.edit_revision));
+        }
+        (drawings, &mut own.read_grants, own.document_generation)
     }
 
     /// The body of a solid or surface, as the scene holds it or read from

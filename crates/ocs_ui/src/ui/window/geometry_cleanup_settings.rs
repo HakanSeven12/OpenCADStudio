@@ -290,40 +290,7 @@ pub fn view_window(
     .spacing(8);
     let mut types = column![header].spacing(6);
     for (kind, value) in &dialog.rows {
-        let kind = *kind;
-        let hint = if dialog.waiting.contains(&kind) {
-            WAITING.to_string()
-        } else {
-            shown(MIN_TOLERANCE)
-        };
-        types = types.push(
-            row![
-                text(t!(kind_label(kind))).size(12).width(110),
-                crate::ui::style::panel_look::number_checked(
-                    text_input(&hint, value)
-                        .on_input(move |value| msg(GeometryCleanupMsg::SettingsTolerance(
-                            kind, value
-                        )))
-                        .padding([4, 8])
-                        .size(12)
-                        .width(110),
-                    value,
-                    crate::entities::entry::LENGTH,
-                    text_input::default,
-                ),
-                button(text(dialog.proposed.map_or(WAITING.to_string(), shown)).size(12))
-                    .on_press_maybe(
-                        dialog
-                            .proposed
-                            .map(|_| msg(GeometryCleanupMsg::SettingsUseProposed(kind)))
-                    )
-                    .style(button::text)
-                    .width(130),
-                remove_button(GeometryCleanupMsg::SettingsRemove(kind)),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        );
+        types = types.push(tolerance_row(dialog, *kind, value));
     }
     if !dialog.angles.is_empty() {
         types = types.push(
@@ -336,38 +303,7 @@ pub fn view_window(
         );
     }
     for (index, angle) in dialog.angles.iter().enumerate() {
-        types = types.push(
-            row![
-                text(t!(ErrorType::from(angle.kind).label()))
-                    .size(12)
-                    .width(110),
-                crate::ui::style::panel_look::number_checked(
-                    text_input("0", &angle.angle)
-                        .on_input(move |value| msg(GeometryCleanupMsg::SettingsAngle(index, value)))
-                        .padding([4, 8])
-                        .size(12)
-                        .width(110),
-                    &angle.angle,
-                    crate::entities::entry::EntryKind::Angle,
-                    text_input::default,
-                ),
-                crate::ui::style::panel_look::number_checked(
-                    text_input(&shown(MIN_TOLERANCE), &angle.tolerance)
-                        .on_input(move |value| {
-                            msg(GeometryCleanupMsg::SettingsAngleTolerance(index, value))
-                        })
-                        .padding([4, 8])
-                        .size(12)
-                        .width(130),
-                    &angle.tolerance,
-                    crate::entities::entry::EntryKind::Angle,
-                    text_input::default,
-                ),
-                remove_button(GeometryCleanupMsg::SettingsRemoveAngle(index)),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        );
+        types = types.push(angle_row(index, angle));
     }
     let addable: Vec<Addable> = dialog
         .removed()
@@ -411,6 +347,81 @@ pub fn view_window(
     .padding(12)
     .width(sizing.width)
     .height(sizing.height)
+    .into()
+}
+
+/// One error type's tolerance: the field, the proposed value and Remove.
+fn tolerance_row<'a>(
+    dialog: &'a SettingsDialog,
+    kind: EndErrorKind,
+    value: &'a str,
+) -> Element<'a, Message> {
+    let hint = if dialog.waiting.contains(&kind) {
+        WAITING.to_string()
+    } else {
+        shown(MIN_TOLERANCE)
+    };
+    row![
+        text(t!(kind_label(kind))).size(12).width(110),
+        crate::ui::style::panel_look::number_checked(
+            text_input(&hint, value)
+                .on_input(move |value| msg(GeometryCleanupMsg::SettingsTolerance(
+                    kind, value
+                )))
+                .padding([4, 8])
+                .size(12)
+                .width(110),
+            value,
+            crate::entities::entry::LENGTH,
+            text_input::default,
+        ),
+        button(text(dialog.proposed.map_or(WAITING.to_string(), shown)).size(12))
+            .on_press_maybe(
+                dialog
+                    .proposed
+                    .map(|_| msg(GeometryCleanupMsg::SettingsUseProposed(kind)))
+            )
+            .style(button::text)
+            .width(130),
+        remove_button(GeometryCleanupMsg::SettingsRemove(kind)),
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// One angle error's angle and tolerance.
+fn angle_row(index: usize, angle: &AngleRow) -> Element<'_, Message> {
+    row![
+        text(t!(ErrorType::from(angle.kind).label()))
+            .size(12)
+            .width(110),
+        crate::ui::style::panel_look::number_checked(
+            text_input("0", &angle.angle)
+                .on_input(move |value| msg(GeometryCleanupMsg::SettingsAngle(index, value)))
+                .padding([4, 8])
+                .size(12)
+                .width(110),
+            &angle.angle,
+            crate::entities::entry::EntryKind::Angle,
+            text_input::default,
+        ),
+        crate::ui::style::panel_look::number_checked(
+            text_input(&shown(MIN_TOLERANCE), &angle.tolerance)
+                .on_input(move |value| {
+                    msg(GeometryCleanupMsg::SettingsAngleTolerance(index, value))
+                })
+                .padding([4, 8])
+                .size(12)
+                .width(130),
+            &angle.tolerance,
+            crate::entities::entry::EntryKind::Angle,
+            text_input::default,
+        ),
+        remove_button(GeometryCleanupMsg::SettingsRemoveAngle(index)),
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
     .into()
 }
 

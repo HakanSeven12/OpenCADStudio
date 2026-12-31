@@ -1284,7 +1284,7 @@ pub(in crate::app) fn reanchor_profile_chain(
         match anchor {
             AnchorLaw::EndStationToXY => {
                 let run = cursor.x - station0;
-                if !(run > MIN_RUN) {
+                if run.is_nan() || run <= MIN_RUN {
                     return Err(format!(
                         "the re-anchored run {run:.6} leaves the section's support (a backward \
                          or tiny station span)"
@@ -1331,7 +1331,7 @@ pub(in crate::app) fn reanchor_profile_chain(
             }
             AnchorLaw::Length => {
                 let run = cursor.x - station0;
-                if !(run > MIN_RUN) {
+                if run.is_nan() || run <= MIN_RUN {
                     return Err(format!(
                         "the re-anchored run {run:.6} leaves the section's support (a backward \
                          or tiny station span)"

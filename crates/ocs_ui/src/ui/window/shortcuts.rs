@@ -2,7 +2,7 @@
 
 use crate::ui::message::Message;
 use crate::t;
-use iced::widget::{button, column, container, row, text, text_input};
+use iced::widget::{Button, Container, TextInput, button, column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Theme};
 
 #[derive(Clone, Copy, Debug)]
@@ -113,154 +113,10 @@ pub fn page<'a>(
     } else {
         let mut list = column![];
         for (nth, idx) in shown.into_iter().enumerate() {
-            let (key, command) = &view.rows[idx];
-            let armed = view.capture_row == Some(idx);
-            let duplicate = !key.is_empty() && view.duplicate_keys.contains(key.as_str());
-            let caps: Element<'a, Message> = if armed {
-                text(t!("Press a key combination...").into_owned())
-                    .size(12)
-                    .color(pl::ACCENT())
-                    .into()
-            } else if key.is_empty() {
-                text(t!("Click, then press keys...").into_owned())
-                    .size(12)
-                    .color(pl::FAINT())
-                    .into()
-            } else {
-                pl::keycaps(key)
-            };
-            // The caps are the button that arms the capture; clicking an
-            // armed one cancels it.
-            let key_cell = button(caps)
-                .padding(0)
-                .on_press(sm(if armed {
-                    ShortcutMsg::CaptureClear
-                } else {
-                    ShortcutMsg::CaptureStart(idx)
-                }))
-                .style(move |_: &Theme, _status| button::Style {
-                    background: None,
-                    text_color: if duplicate { pl::DANGER() } else { pl::TEXT() },
-                    border: Border {
-                        color: if duplicate {
-                            pl::DANGER()
-                        } else {
-                            iced::Color::TRANSPARENT
-                        },
-                        width: if duplicate { 1.0 } else { 0.0 },
-                        radius: 4.0.into(),
-                    },
-                    ..Default::default()
-                });
-            let unknown = !command.is_empty() && view.unknown_commands.contains(command.trim());
-            // The command reads as plain text until it is clicked into.
-            let command_box = text_input(t!("command").as_ref(), command)
-                .id(command_input_id(idx))
-                .on_input(move |value| {
-                    Message::Shortcut(ShortcutMsg::EditorInput {
-                        idx,
-                        field: ShortcutField::Command,
-                        value,
-                    })
-                })
-                .size(13)
-                .padding(0)
-                .width(Length::Fill)
-                .style(move |theme: &Theme, status| {
-                    let mut style = pl::input_style(theme, status);
-                    let focused = matches!(status, text_input::Status::Focused { .. });
-                    style.border.width = 0.0;
-                    style.background = Background::Color(iced::Color::TRANSPARENT);
-                    if unknown {
-                        style.value = pl::DANGER();
-                    } else if focused {
-                        style.value = pl::ACCENT();
-                    }
-                    style
-                });
-            // Every row carries the (closed) list: the box keeps its place
-            // in the widget tree, and with it its focus and caret, when its
-            // list opens.
-            let offered: &[String] = if view.suggest_row == Some(idx) {
-                &view.suggestions
-            } else {
-                &[]
-            };
-            let options = offered
-                .iter()
-                .map(|name| {
-                    crate::ui::kit::dropdown_option(
-                        name.clone(),
-                        name.clone(),
-                        sm(ShortcutMsg::EditorSuggestionPick {
-                            idx,
-                            command: name.clone(),
-                        }),
-                        false,
-                    )
-                })
-                .collect();
-            let command_box = crate::ui::kit::dropdown(
-                command_box.into(),
-                crate::ui::dropdown_list::DropdownList::new(options)
-                    .query(command.clone())
-                    // No row is marked until an arrow key marks one: Enter
-                    // alone must leave the typed text as it is.
-                    .select_first_by_default(false)
-                    .on_escape(sm(ShortcutMsg::EditorSuggestionDismiss)),
-                crate::ui::kit::dropdown_width(
-                    offered.iter().map(String::as_str),
-                    SUGGESTION_LIST_MIN_WIDTH,
-                ),
-                sm(ShortcutMsg::EditorSuggestionDismiss),
-                !offered.is_empty(),
-            );
-            let draft = view.pending_add && idx == 0;
-            // The draft's buttons sit inside the last column: its row keeps
-            // the columns of the others.
-            let mut last = row![
-                container(text(does(command)).size(13).color(pl::MUTED()))
-                    .width(Length::Fill)
-                    .clip(true),
-            ]
-            .width(PAGE_COLUMNS[2])
-            .align_y(iced::Center);
-            if draft {
-                let done_ok = !key.is_empty() && !command.is_empty() && !duplicate && !unknown;
-                last = last
-                    .push(pl::icon_button(
-                        pl::art::CHECK,
-                        t!("Done").into_owned(),
-                        done_ok.then_some(sm(ShortcutMsg::EditorDraftAccept)),
-                    ))
-                    .push(pl::icon_button(
-                        pl::art::CLOSE,
-                        t!("Cancel").into_owned(),
-                        Some(sm(ShortcutMsg::CaptureCancel)),
-                    ));
-            }
-            let cells = row![
-                container(key_cell).width(PAGE_COLUMNS[0]).clip(true),
-                container(command_box)
-                    .width(PAGE_COLUMNS[1])
-                    .padding(iced::Padding::ZERO.right(12)),
-                last,
-            ]
-            .align_y(iced::Center);
-            let picked = view.selected == Some(idx) || draft;
             if nth > 0 {
                 list = list.push(pl::card_divider());
             }
-            let row = button(cells)
-                .width(Length::Fill)
-                .padding([6, 10])
-                .on_press(select(idx))
-                .style(move |_, st| pl::row_style(picked, st));
-            // Found by `kit::reveal_picked` after Up or Down.
-            let row = match picked {
-                true => container(row).id(crate::ui::kit::picked_row_id()),
-                false => container(row),
-            };
+            let row = shortcut_row(view, idx, does, select(idx));
             list = list.push(row);
         }
         pl::card_list_id(list, PAGE_LIST_ID)
@@ -316,6 +172,172 @@ pub fn page<'a>(
         list,
         problems.into(),
     )
+}
+
+/// A shortcut's line: its keys, its command and what the command does.
+fn shortcut_row<'a>(
+    view: &KeysView<'a>,
+    idx: usize,
+    does: &dyn Fn(&str) -> String,
+    select: Message,
+) -> Container<'a, Message> {
+    use crate::ui::style::panel_look as pl;
+    let sm = Message::Shortcut;
+    let (key, command) = &view.rows[idx];
+    let armed = view.capture_row == Some(idx);
+    let duplicate = !key.is_empty() && view.duplicate_keys.contains(key.as_str());
+    let key_cell = key_cell(key, idx, armed, duplicate);
+    let unknown = !command.is_empty() && view.unknown_commands.contains(command.trim());
+    let command_box = command_field(command, idx, unknown);
+    // Every row carries the (closed) list: the box keeps its place
+    // in the widget tree, and with it its focus and caret, when its
+    // list opens.
+    let offered: &[String] = if view.suggest_row == Some(idx) {
+        &view.suggestions
+    } else {
+        &[]
+    };
+    let options = offered
+        .iter()
+        .map(|name| {
+            crate::ui::kit::dropdown_option(
+                name.clone(),
+                name.clone(),
+                sm(ShortcutMsg::EditorSuggestionPick {
+                    idx,
+                    command: name.clone(),
+                }),
+                false,
+            )
+        })
+        .collect();
+    let command_box = crate::ui::kit::dropdown(
+        command_box.into(),
+        crate::ui::dropdown_list::DropdownList::new(options)
+            .query(command.clone())
+            // No row is marked until an arrow key marks one: Enter
+            // alone must leave the typed text as it is.
+            .select_first_by_default(false)
+            .on_escape(sm(ShortcutMsg::EditorSuggestionDismiss)),
+        crate::ui::kit::dropdown_width(
+            offered.iter().map(String::as_str),
+            SUGGESTION_LIST_MIN_WIDTH,
+        ),
+        sm(ShortcutMsg::EditorSuggestionDismiss),
+        !offered.is_empty(),
+    );
+    let draft = view.pending_add && idx == 0;
+    // The draft's buttons sit inside the last column: its row keeps
+    // the columns of the others.
+    let mut last = row![
+        container(text(does(command)).size(13).color(pl::MUTED()))
+            .width(Length::Fill)
+            .clip(true),
+    ]
+    .width(PAGE_COLUMNS[2])
+    .align_y(iced::Center);
+    if draft {
+        let done_ok = !key.is_empty() && !command.is_empty() && !duplicate && !unknown;
+        last = last
+            .push(pl::icon_button(
+                pl::art::CHECK,
+                t!("Done").into_owned(),
+                done_ok.then_some(sm(ShortcutMsg::EditorDraftAccept)),
+            ))
+            .push(pl::icon_button(
+                pl::art::CLOSE,
+                t!("Cancel").into_owned(),
+                Some(sm(ShortcutMsg::CaptureCancel)),
+            ));
+    }
+    let cells = row![
+        container(key_cell).width(PAGE_COLUMNS[0]).clip(true),
+        container(command_box)
+            .width(PAGE_COLUMNS[1])
+            .padding(iced::Padding::ZERO.right(12)),
+        last,
+    ]
+    .align_y(iced::Center);
+    let picked = view.selected == Some(idx) || draft;
+    let row = button(cells)
+        .width(Length::Fill)
+        .padding([6, 10])
+        .on_press(select)
+        .style(move |_, st| pl::row_style(picked, st));
+    // Found by `kit::reveal_picked` after Up or Down.
+    match picked {
+        true => container(row).id(crate::ui::kit::picked_row_id()),
+        false => container(row),
+    }
+}
+
+/// The keys as caps, on the button that arms the capture; clicking an
+/// armed one cancels it.
+fn key_cell<'a>(key: &str, idx: usize, armed: bool, duplicate: bool) -> Button<'a, Message> {
+    use crate::ui::style::panel_look as pl;
+    let caps: Element<'a, Message> = if armed {
+        text(t!("Press a key combination...").into_owned())
+            .size(12)
+            .color(pl::ACCENT())
+            .into()
+    } else if key.is_empty() {
+        text(t!("Click, then press keys...").into_owned())
+            .size(12)
+            .color(pl::FAINT())
+            .into()
+    } else {
+        pl::keycaps(key)
+    };
+    button(caps)
+        .padding(0)
+        .on_press(Message::Shortcut(if armed {
+            ShortcutMsg::CaptureClear
+        } else {
+            ShortcutMsg::CaptureStart(idx)
+        }))
+        .style(move |_: &Theme, _status| button::Style {
+            background: None,
+            text_color: if duplicate { pl::DANGER() } else { pl::TEXT() },
+            border: Border {
+                color: if duplicate {
+                    pl::DANGER()
+                } else {
+                    iced::Color::TRANSPARENT
+                },
+                width: if duplicate { 1.0 } else { 0.0 },
+                radius: 4.0.into(),
+            },
+            ..Default::default()
+        })
+}
+
+/// The command reads as plain text until it is clicked into.
+fn command_field<'a>(command: &str, idx: usize, unknown: bool) -> TextInput<'a, Message> {
+    use crate::ui::style::panel_look as pl;
+    text_input(t!("command").as_ref(), command)
+        .id(command_input_id(idx))
+        .on_input(move |value| {
+            Message::Shortcut(ShortcutMsg::EditorInput {
+                idx,
+                field: ShortcutField::Command,
+                value,
+            })
+        })
+        .size(13)
+        .padding(0)
+        .width(Length::Fill)
+        .style(move |theme: &Theme, status| {
+            let mut style = pl::input_style(theme, status);
+            let focused = matches!(status, text_input::Status::Focused { .. });
+            style.border.width = 0.0;
+            style.background = Background::Color(iced::Color::TRANSPARENT);
+            if unknown {
+                style.value = pl::DANGER();
+            } else if focused {
+                style.value = pl::ACCENT();
+            }
+            style
+        })
 }
 
 /// The "Reset to default" question of the page, while it is asked.

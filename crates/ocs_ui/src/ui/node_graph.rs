@@ -29,6 +29,9 @@ use crate::ui::message::Message;
 use crate::t;
 use crate::ui::messages::ColorWindowMsg;
 
+mod zoomed;
+use zoomed::*;
+
 pub const NODE_W: f32 = 280.0;
 const HEADER_H: f32 = 26.0;
 const SECTION_H: f32 = 22.0;
@@ -307,57 +310,9 @@ impl ObjectKind {
             )
             .ok()?,
             // Two vertices in the current multiline style, scale and justification.
-            ObjectKind::MLine => {
-                let header = &document.header;
-                let (handle, style) = document
-                    .objects
-                    .iter()
-                    .find_map(|(handle, object)| match object {
-                        document::objects::ObjectType::MLineStyle(style)
-                            if style.name.eq_ignore_ascii_case(&header.multiline_style) =>
-                        {
-                            Some((Some(*handle), style.clone()))
-                        }
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| (None, document::objects::MLineStyle::standard()));
-                crate::modules::draw::draw::mline::build_mline(
-                    &[glam::DVec3::ZERO, glam::DVec3::new(10.0, 0.0, 0.0)],
-                    header.multiline_scale,
-                    document::entities::MLineJustification::from(header.multiline_justification),
-                    false,
-                    &style,
-                    handle,
-                )
-            }
+            ObjectKind::MLine => new_mline(document),
             // One leader with MText content, in the current multileader style.
-            ObjectKind::MultiLeader => {
-                let name = &document.header.current_mleader_style_name;
-                let style = document
-                    .objects
-                    .iter()
-                    .find_map(|(handle, object)| match object {
-                        document::objects::ObjectType::MultiLeaderStyle(style)
-                            if style.name.eq_ignore_ascii_case(name) =>
-                        {
-                            let mut style = style.clone();
-                            style.handle = *handle;
-                            Some(style)
-                        }
-                        _ => None,
-                    });
-                let mut label = crate::modules::annotate::mleader_cmd::build_mleader(
-                    "MText",
-                    &[glam::DVec3::ZERO, glam::DVec3::new(10.0, 5.0, 0.0)],
-                    None,
-                    glam::Mat4::IDENTITY,
-                    (style.as_ref()).map(|b| &**b),
-                    1.0,
-                );
-                crate::entities::multileader::end_leaders_at_connection(&mut label);
-                crate::entities::multileader_text::settle(&mut label, document);
-                EntityType::MultiLeader(Box::new(label))
-            }
+            ObjectKind::MultiLeader => new_multileader(document),
             // The HELIX defaults (radius, turns, direction) about the Z axis.
             ObjectKind::Helix => crate::modules::draw::draw::helix::HelixCommand::new()
                 .build(10.0, glam::DVec3::Z)?,
@@ -365,16 +320,7 @@ impl ObjectKind {
                 Box::new(e::AttributeDefinition::new("TAG".into(), "Value".into(), String::new())),
             ),
             // Four rows by three columns in the current table style.
-            ObjectKind::Table => {
-                let mut table = e::TableBuilder::new(4, 3).at(origin).build();
-                let name = &document.header.current_table_style_name;
-                table.table_style_handle = document.objects.iter().find_map(|(handle, object)| {
-                    matches!(object, document::objects::ObjectType::TableStyle(style)
-                        if style.name.eq_ignore_ascii_case(name))
-                    .then_some(*handle)
-                });
-                EntityType::Table(Box::new(table))
-            }
+            ObjectKind::Table => new_table(document, origin),
             ObjectKind::Polyline2D => {
                 let mut polyline = e::Polyline2D::new();
                 for (x, y) in [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)] {
@@ -428,6 +374,72 @@ impl ObjectKind {
             }
         })
     }
+}
+
+/// Two vertices in the current multiline style.
+fn new_mline(document: &document::Document) -> EntityType {
+    let header = &document.header;
+    let (handle, style) = document
+        .objects
+        .iter()
+        .find_map(|(handle, object)| match object {
+            document::objects::ObjectType::MLineStyle(style)
+                if style.name.eq_ignore_ascii_case(&header.multiline_style) =>
+            {
+                Some((Some(*handle), style.clone()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| (None, document::objects::MLineStyle::standard()));
+    crate::modules::draw::draw::mline::build_mline(
+        &[glam::DVec3::ZERO, glam::DVec3::new(10.0, 0.0, 0.0)],
+        header.multiline_scale,
+        document::entities::MLineJustification::from(header.multiline_justification),
+        false,
+        &style,
+        handle,
+    )
+}
+
+/// One leader with its text in the current multileader style.
+fn new_multileader(document: &document::Document) -> EntityType {
+    let name = &document.header.current_mleader_style_name;
+    let style = document
+        .objects
+        .iter()
+        .find_map(|(handle, object)| match object {
+            document::objects::ObjectType::MultiLeaderStyle(style)
+                if style.name.eq_ignore_ascii_case(name) =>
+            {
+                let mut style = style.clone();
+                style.handle = *handle;
+                Some(style)
+            }
+            _ => None,
+        });
+    let mut label = crate::modules::annotate::mleader_cmd::build_mleader(
+        "MText",
+        &[glam::DVec3::ZERO, glam::DVec3::new(10.0, 5.0, 0.0)],
+        None,
+        glam::Mat4::IDENTITY,
+        style.as_deref(),
+        1.0,
+    );
+    crate::entities::multileader::end_leaders_at_connection(&mut label);
+    crate::entities::multileader_text::settle(&mut label, document);
+    EntityType::MultiLeader(Box::new(label))
+}
+
+/// Four rows by three columns in the current table style.
+fn new_table(document: &document::Document, origin: document::types::Vector3) -> EntityType {
+    let mut table = document::entities::TableBuilder::new(4, 3).at(origin).build();
+    let name = &document.header.current_table_style_name;
+    table.table_style_handle = document.objects.iter().find_map(|(handle, object)| {
+        matches!(object, document::objects::ObjectType::TableStyle(style)
+            if style.name.eq_ignore_ascii_case(name))
+        .then_some(*handle)
+    });
+    EntityType::Table(Box::new(table))
 }
 
 /// A unit cube's corners: bottom face, then top face.
@@ -1915,38 +1927,7 @@ impl Graph {
         for section in sections {
             let open = self.is_open(id, &section);
             if !section.title.is_empty() {
-                let (in_port, out_port) = match &section.header {
-                    Some(header) => self.port_views(id, header),
-                    None => (
-                        Space::new().width(PORT_W).into(),
-                        Space::new().width(PORT_W).into(),
-                    ),
-                };
-                let mut caption = row![
-                    crate::ui::icons::themed_arrow_toggle(open, 9.0),
-                    text(section.title.clone()).size(11)
-                ]
-                .spacing(4)
-                .align_y(iced::Center);
-                // A closed section sums up the links into its rows.
-                let key = section_key(id, &section.title);
-                if let Some(names) = labels.folded.get(&key) {
-                    caption = caption.push(folded_label(key, folded_text(names)));
-                }
-                let toggle = button(caption)
-                    .on_press(msg(GraphMsg::Section(id, section.title.clone())))
-                    .style(button::secondary)
-                    .width(Length::Fill)
-                    .height(SECTION_H)
-                    .padding([0, 6]);
-                col = col.push(with_tip(
-                    row![in_port, toggle, out_port]
-                        .spacing(2)
-                        .height(SECTION_H)
-                        .align_y(iced::Center),
-                    section.title.clone(),
-                    zoom,
-                ));
+                col = col.push(self.section_row(id, &section, open, labels));
             }
             if open {
                 for node_row in section.rows {
@@ -2030,6 +2011,208 @@ impl Graph {
         (in_port, out_port)
     }
 
+    /// The caption that opens and closes `section`, between its ports.
+    fn section_row(
+        &self,
+        id: NodeId,
+        section: &NodeSection,
+        open: bool,
+        labels: &LinkLabels,
+    ) -> Element<'_, Message> {
+        let zoom = self.zoom();
+        let (in_port, out_port) = match &section.header {
+            Some(header) => self.port_views(id, header),
+            None => (
+                Space::new().width(PORT_W).into(),
+                Space::new().width(PORT_W).into(),
+            ),
+        };
+        let mut caption = row![
+            crate::ui::icons::themed_arrow_toggle(open, 9.0),
+            text(section.title.clone()).size(11)
+        ]
+        .spacing(4)
+        .align_y(iced::Center);
+        // A closed section sums up the links into its rows.
+        let key = section_key(id, &section.title);
+        if let Some(names) = labels.folded.get(&key) {
+            caption = caption.push(folded_label(key, folded_text(names)));
+        }
+        let toggle = button(caption)
+            .on_press(msg(GraphMsg::Section(id, section.title.clone())))
+            .style(button::secondary)
+            .width(Length::Fill)
+            .height(SECTION_H)
+            .padding([0, 6]);
+        with_tip(
+            row![in_port, toggle, out_port]
+                .spacing(2)
+                .height(SECTION_H)
+                .align_y(iced::Center),
+            section.title.clone(),
+            zoom,
+        )
+    }
+
+    /// The colour list that sets `port`, now `given`.
+    fn color_control(&self, port: Port, given: &Value) -> Element<'_, Message> {
+        let color = crate::entities::common::color_from_json(given).ok();
+        let set = port.clone();
+        let on_pick = move |c| {
+            msg(GraphMsg::Set(
+                set.clone(),
+                crate::entities::common::color_to_json(c),
+            ))
+        };
+        let extras = crate::ui::color_select::ColorExtras {
+            by_layer: true,
+            by_block: true,
+            ..Default::default()
+        };
+        let open = self.menu.as_ref() == Some(&port);
+        let toggle = msg(GraphMsg::Menu(Some(port.clone())));
+        let more = Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
+            crate::ui::messages::ColorPickTarget::GraphPort(port),
+            color.unwrap_or(document::types::Color::ByLayer),
+        ));
+        match color {
+            Some(color) => crate::ui::color_select::color_selector(
+                color, open, extras, on_pick, toggle, more,
+            ),
+            None => crate::ui::color_select::color_selector_varies(
+                open, extras, on_pick, toggle, more,
+            ),
+        }
+    }
+
+    /// The control that sets `port`; `given` is its value and `shown` the
+    /// same as text.
+    fn row_control(
+        &self,
+        port: Port,
+        widget: RowWidget,
+        given: &Value,
+        shown: String,
+    ) -> Element<'_, Message> {
+        match widget {
+            RowWidget::Slider { min, max, step } => {
+                let current = graph::value::num(given).unwrap_or(min);
+                let set = port.clone();
+                let mut bar = slider(min.min(max)..=max.max(min), current, move |x| {
+                    msg(GraphMsg::Set(set.clone(), graph::value::number(x)))
+                });
+                if step > 0.0 {
+                    bar = bar.step(step);
+                }
+                row![bar.width(Length::Fill), text(shown).size(11)]
+                    .spacing(4)
+                    .align_y(iced::Center)
+                    .width(Length::Fill)
+                    .into()
+            }
+            RowWidget::Toggle => {
+                let set = port.clone();
+                checkbox(graph::value::boolean(given).unwrap_or(false))
+                    .on_toggle(move |on| msg(GraphMsg::Set(set.clone(), Value::Bool(on))))
+                    .size(14)
+                    .width(Length::Fill)
+                    .into()
+            }
+            RowWidget::Choice(options) => {
+                let open = self.menu.as_ref() == Some(&port);
+                let current = options.iter().position(|(v, _)| *v == *given);
+                let head = crate::ui::kit::dropdown_head(
+                    current.map_or(shown, |k| options[k].1.clone()),
+                    current.is_none(),
+                    open,
+                    msg(GraphMsg::Menu(Some(port.clone()))),
+                );
+                let width = crate::ui::kit::dropdown_width(
+                    options.iter().map(|(_, label)| label.as_str()),
+                    NODE_W - LABEL_W,
+                );
+                let rows = options
+                    .into_iter()
+                    .enumerate()
+                    .map(|(k, (value, label))| {
+                        crate::ui::kit::dropdown_option(
+                            label.clone(),
+                            label,
+                            msg(GraphMsg::Set(port.clone(), value)),
+                            Some(k) == current,
+                        )
+                    })
+                    .collect();
+                let list = crate::ui::dropdown_list::DropdownList::new(rows)
+                    .selected(current)
+                    .select_first_by_default(current.is_some())
+                    .on_escape(msg(GraphMsg::Menu(None)));
+                crate::ui::kit::dropdown(head, list, width, msg(GraphMsg::Menu(None)), open)
+            }
+            RowWidget::Color => self.color_control(port, given),
+            RowWidget::Field
+            | RowWidget::Number
+            | RowWidget::Measure
+            | RowWidget::Coordinate
+            | RowWidget::Group
+            | RowWidget::EditChoice(_) => {
+                let numeric = matches!(widget, RowWidget::Number);
+                let draft = self.drafts.get(&port).cloned().unwrap_or(shown);
+                let edit = port.clone();
+                let held = draft.clone();
+                let input = text_input("", &draft)
+                    .id(field_id(&port))
+                    .on_input(move |s| {
+                        let accepted = !numeric || number_prefix(&s);
+                        let s = if accepted { s } else { held.clone() };
+                        msg(GraphMsg::Input(edit.clone(), s))
+                    })
+                    .on_submit(msg(GraphMsg::Commit(port.clone())))
+                    .size(11)
+                    .padding([2, 4])
+                    .width(Length::Fill);
+                let RowWidget::EditChoice(options) = widget else {
+                    return input.into();
+                };
+                // The field, and a caret that lists the names to pick.
+                let open = self.menu.as_ref() == Some(&port);
+                let caret = button(if open {
+                    crate::ui::icons::themed_arrow_up(9.0)
+                } else {
+                    crate::ui::icons::themed_arrow_down(9.0)
+                })
+                .on_press(msg(GraphMsg::Menu(Some(port.clone()))))
+                .style(button::text)
+                .padding([2, 3]);
+                let width = crate::ui::kit::dropdown_width(
+                    options.iter().map(String::as_str),
+                    NODE_W - LABEL_W,
+                );
+                let rows = options
+                    .into_iter()
+                    .map(|option| {
+                        let current = Value::String(option.clone()) == *given;
+                        crate::ui::kit::dropdown_option(
+                            option.clone(),
+                            option.clone(),
+                            msg(GraphMsg::Set(port.clone(), Value::String(option))),
+                            current,
+                        )
+                    })
+                    .collect();
+                let list = crate::ui::dropdown_list::DropdownList::new(rows)
+                    .on_escape(msg(GraphMsg::Menu(None)));
+                crate::ui::kit::dropdown(
+                    row![input, caret].align_y(iced::Center).into(),
+                    list,
+                    width,
+                    msg(GraphMsg::Menu(None)),
+                    open,
+                )
+            }
+        }
+    }
+
     /// `source` is the label of a linked input, naming the output it reads.
     fn row_view(
         &self,
@@ -2098,151 +2281,7 @@ impl Graph {
         } else if let Some(summary) = folded {
             folded_label(port, summary)
         } else if node_row.input && !locked {
-            match node_row.widget {
-                RowWidget::Slider { min, max, step } => {
-                    let current = graph::value::num(&node_row.value).unwrap_or(min);
-                    let set = port.clone();
-                    let mut bar = slider(min.min(max)..=max.max(min), current, move |x| {
-                        msg(GraphMsg::Set(set.clone(), graph::value::number(x)))
-                    });
-                    if step > 0.0 {
-                        bar = bar.step(step);
-                    }
-                    row![bar.width(Length::Fill), text(shown).size(11)]
-                        .spacing(4)
-                        .align_y(iced::Center)
-                        .width(Length::Fill)
-                        .into()
-                }
-                RowWidget::Toggle => {
-                    let set = port.clone();
-                    checkbox(graph::value::boolean(&node_row.value).unwrap_or(false))
-                        .on_toggle(move |on| msg(GraphMsg::Set(set.clone(), Value::Bool(on))))
-                        .size(14)
-                        .width(Length::Fill)
-                        .into()
-                }
-                RowWidget::Choice(options) => {
-                    let open = self.menu.as_ref() == Some(&port);
-                    let current = options.iter().position(|(v, _)| *v == node_row.value);
-                    let head = crate::ui::kit::dropdown_head(
-                        current.map_or(shown, |k| options[k].1.clone()),
-                        current.is_none(),
-                        open,
-                        msg(GraphMsg::Menu(Some(port.clone()))),
-                    );
-                    let width = crate::ui::kit::dropdown_width(
-                        options.iter().map(|(_, label)| label.as_str()),
-                        NODE_W - LABEL_W,
-                    );
-                    let rows = options
-                        .into_iter()
-                        .enumerate()
-                        .map(|(k, (value, label))| {
-                            crate::ui::kit::dropdown_option(
-                                label.clone(),
-                                label,
-                                msg(GraphMsg::Set(port.clone(), value)),
-                                Some(k) == current,
-                            )
-                        })
-                        .collect();
-                    let list = crate::ui::dropdown_list::DropdownList::new(rows)
-                        .selected(current)
-                        .select_first_by_default(current.is_some())
-                        .on_escape(msg(GraphMsg::Menu(None)));
-                    crate::ui::kit::dropdown(head, list, width, msg(GraphMsg::Menu(None)), open)
-                }
-                RowWidget::Color => {
-                    let color = crate::entities::common::color_from_json(&node_row.value).ok();
-                    let set = port.clone();
-                    let on_pick = move |c| {
-                        msg(GraphMsg::Set(
-                            set.clone(),
-                            crate::entities::common::color_to_json(c),
-                        ))
-                    };
-                    let extras = crate::ui::color_select::ColorExtras {
-                        by_layer: true,
-                        by_block: true,
-                        ..Default::default()
-                    };
-                    let open = self.menu.as_ref() == Some(&port);
-                    let toggle = msg(GraphMsg::Menu(Some(port.clone())));
-                    let more = Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
-                        crate::ui::messages::ColorPickTarget::GraphPort(port),
-                        color.unwrap_or(document::types::Color::ByLayer),
-                    ));
-                    match color {
-                        Some(color) => crate::ui::color_select::color_selector(
-                            color, open, extras, on_pick, toggle, more,
-                        ),
-                        None => crate::ui::color_select::color_selector_varies(
-                            open, extras, on_pick, toggle, more,
-                        ),
-                    }
-                }
-                RowWidget::Field
-                | RowWidget::Number
-                | RowWidget::Measure
-                | RowWidget::Coordinate
-                | RowWidget::Group
-                | RowWidget::EditChoice(_) => {
-                    let numeric = matches!(node_row.widget, RowWidget::Number);
-                    let draft = self.drafts.get(&port).cloned().unwrap_or(shown);
-                    let edit = port.clone();
-                    let held = draft.clone();
-                    let input = text_input("", &draft)
-                        .id(field_id(&port))
-                        .on_input(move |s| {
-                            let accepted = !numeric || number_prefix(&s);
-                            let s = if accepted { s } else { held.clone() };
-                            msg(GraphMsg::Input(edit.clone(), s))
-                        })
-                        .on_submit(msg(GraphMsg::Commit(port.clone())))
-                        .size(11)
-                        .padding([2, 4])
-                        .width(Length::Fill);
-                    let RowWidget::EditChoice(options) = node_row.widget else {
-                        return self.row_frame(in_port, label, input.into(), out_port, tip);
-                    };
-                    // The field, and a caret that lists the names to pick.
-                    let open = self.menu.as_ref() == Some(&port);
-                    let caret = button(if open {
-                        crate::ui::icons::themed_arrow_up(9.0)
-                    } else {
-                        crate::ui::icons::themed_arrow_down(9.0)
-                    })
-                    .on_press(msg(GraphMsg::Menu(Some(port.clone()))))
-                    .style(button::text)
-                    .padding([2, 3]);
-                    let width = crate::ui::kit::dropdown_width(
-                        options.iter().map(String::as_str),
-                        NODE_W - LABEL_W,
-                    );
-                    let rows = options
-                        .into_iter()
-                        .map(|option| {
-                            let current = Value::String(option.clone()) == node_row.value;
-                            crate::ui::kit::dropdown_option(
-                                option.clone(),
-                                option.clone(),
-                                msg(GraphMsg::Set(port.clone(), Value::String(option))),
-                                current,
-                            )
-                        })
-                        .collect();
-                    let list = crate::ui::dropdown_list::DropdownList::new(rows)
-                        .on_escape(msg(GraphMsg::Menu(None)));
-                    crate::ui::kit::dropdown(
-                        row![input, caret].align_y(iced::Center).into(),
-                        list,
-                        width,
-                        msg(GraphMsg::Menu(None)),
-                        open,
-                    )
-                }
-            }
+            self.row_control(port, node_row.widget, &node_row.value, shown)
         } else {
             text(shown).size(11).width(Length::Fill).into()
         };
@@ -2357,6 +2396,39 @@ impl Graph {
         )
     }
 
+    /// Drop what the canvas holds open or marked for a node that goes.
+    fn forget_node(&mut self, id: NodeId) {
+        if self.selected == Some(id) {
+            self.selected = None;
+        }
+        if self
+            .renaming
+            .as_ref()
+            .is_some_and(|(renaming, _)| *renaming == id)
+        {
+            self.renaming = None;
+        }
+        if self.flash == Some(id) {
+            self.flash = None;
+        }
+        // The list may name the node among the readers too.
+        self.readers = None;
+        if self
+            .picker
+            .as_ref()
+            .is_some_and(|picker| picker.to.node == id)
+        {
+            self.picker = None;
+        }
+        if self
+            .hovered_label
+            .as_ref()
+            .is_some_and(|port| port.node == id)
+        {
+            self.hovered_label = None;
+        }
+    }
+
     /// Pure canvas state; document and evaluation work is the app's.
     pub fn update_ui(&mut self, message: &GraphMsg) {
         match message {
@@ -2435,37 +2507,7 @@ impl Graph {
             GraphMsg::PickSource(..) | GraphMsg::PickClear(_) | GraphMsg::PickClose => {
                 self.picker = None;
             }
-            GraphMsg::NodeDelete(id) => {
-                if self.selected == Some(*id) {
-                    self.selected = None;
-                }
-                if self
-                    .renaming
-                    .as_ref()
-                    .is_some_and(|(renaming, _)| renaming == id)
-                {
-                    self.renaming = None;
-                }
-                if self.flash == Some(*id) {
-                    self.flash = None;
-                }
-                // The list may name the node among the readers too.
-                self.readers = None;
-                if self
-                    .picker
-                    .as_ref()
-                    .is_some_and(|picker| picker.to.node == *id)
-                {
-                    self.picker = None;
-                }
-                if self
-                    .hovered_label
-                    .as_ref()
-                    .is_some_and(|port| port.node == *id)
-                {
-                    self.hovered_label = None;
-                }
-            }
+            GraphMsg::NodeDelete(id) => self.forget_node(*id),
             GraphMsg::NodePress(id) => {
                 self.selected = Some(*id);
                 self.detached_undo = None;
@@ -2705,523 +2747,6 @@ fn port_dot<'a>(linked: bool) -> Element<'a, Message> {
     .align_x(iced::Center)
     .align_y(iced::Center)
     .into()
-}
-
-/// Translucent backdrop plus link curves.
-struct Wires {
-    /// Each link's ends, and whether it shows faintly: a labelled link
-    /// revealed by hover or selection.
-    wires: Vec<(Point, Point, bool)>,
-    pending: Option<(Point, Point)>,
-    width: f32,
-}
-
-fn wire_path(a: Point, b: Point) -> canvas::Path {
-    let dx = ((b.x - a.x).abs() * 0.5).max(40.0);
-    canvas::Path::new(|path| {
-        path.move_to(a);
-        path.bezier_curve_to(Point::new(a.x + dx, a.y), Point::new(b.x - dx, b.y), b);
-    })
-}
-
-impl canvas::Program<Message> for Wires {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &iced::Renderer,
-        theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        frame.fill_rectangle(
-            Point::ORIGIN,
-            bounds.size(),
-            crate::ui::style::chrome::surface(theme).scale_alpha(0.6),
-        );
-        let stroke = canvas::Stroke::default()
-            .with_color(crate::ui::style::chrome::accent(theme))
-            .with_width(self.width);
-        for (a, b, faint) in &self.wires {
-            let stroke = if *faint {
-                stroke.with_color(crate::ui::style::chrome::accent(theme).scale_alpha(0.5))
-            } else {
-                stroke
-            };
-            frame.stroke(&wire_path(*a, *b), stroke);
-        }
-        if let Some((a, b)) = self.pending {
-            frame.stroke(
-                &wire_path(a, b),
-                stroke.with_color(crate::ui::style::chrome::lit(theme)),
-            );
-        }
-        vec![frame.into_geometry()]
-    }
-}
-
-/// Lays its content out in graph space and draws and hit-tests it through
-/// `zoom`, so every widget inside scales as one picture.
-///
-/// It also sees every event before the cards do, which is what gives the text
-/// fields Tab order and commit-on-leave: a text input has no focus-lost event.
-struct Zoomed<'a> {
-    content: Element<'a, Message>,
-    zoom: f32,
-    /// The text fields in Tab order.
-    fields: Vec<Port>,
-    /// Fields holding uncommitted text.
-    drafts: Vec<Port>,
-    /// The canvas size the graph knows; a different layout reports its own.
-    area: Size,
-}
-
-#[derive(Default)]
-struct ZoomedState {
-    /// A field a press has just focused. Its text is selected when the button
-    /// comes up, as a press and any drag during it place the cursor themselves.
-    select_on_release: Option<Port>,
-}
-
-/// The tooltips of the cards, drawn through the same zoom as the cards. Its
-/// content is laid out relative to the canvas's top-left corner, `origin`.
-struct ZoomedOverlay<'a> {
-    inner: overlay::Element<'a, Message, Theme, iced::Renderer>,
-    zoom: f32,
-    origin: Point,
-}
-
-impl ZoomedOverlay<'_> {
-    /// Overlay content → screen.
-    fn transformation(&self) -> Transformation {
-        Transformation::translate(self.origin.x, self.origin.y) * Transformation::scale(self.zoom)
-    }
-}
-
-impl overlay::Overlay<Message, Theme, iced::Renderer> for ZoomedOverlay<'_> {
-    fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
-        let room = Size::new(
-            (bounds.width - self.origin.x).max(0.0) / self.zoom,
-            (bounds.height - self.origin.y).max(0.0) / self.zoom,
-        );
-        self.inner.as_overlay_mut().layout(renderer, room)
-    }
-
-    fn draw(
-        &self,
-        renderer: &mut iced::Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-    ) {
-        renderer.with_transformation(self.transformation(), |renderer| {
-            self.inner
-                .as_overlay()
-                .draw(renderer, theme, style, layout, cursor);
-        });
-    }
-
-    // The lists of the cards' dropdowns take the pointer through the zoom
-    // the overlay is drawn with.
-    fn update(
-        &mut self,
-        event: &iced::Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-        shell: &mut Shell<'_, Message>,
-    ) {
-        let cursor = cursor * self.transformation().inverse();
-        self.inner
-            .as_overlay_mut()
-            .update(event, layout, cursor, renderer, shell);
-    }
-
-    fn mouse_interaction(
-        &self,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        let cursor = cursor * self.transformation().inverse();
-        self.inner
-            .as_overlay()
-            .mouse_interaction(layout, cursor, renderer)
-    }
-
-    fn operate(
-        &mut self,
-        layout: Layout<'_>,
-        renderer: &iced::Renderer,
-        operation: &mut dyn widget::Operation,
-    ) {
-        self.inner
-            .as_overlay_mut()
-            .operate(layout, renderer, operation);
-    }
-}
-
-/// Finds the focused field.
-#[derive(Default)]
-struct FindFocused(Option<widget::Id>);
-
-impl Operation for FindFocused {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn focusable(
-        &mut self,
-        id: Option<&widget::Id>,
-        _bounds: Rectangle,
-        state: &mut dyn Focusable,
-    ) {
-        if state.is_focused() {
-            self.0 = id.cloned();
-        }
-    }
-}
-
-/// Moves focus to one field.
-struct FocusField(widget::Id);
-
-impl Operation for FocusField {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn focusable(
-        &mut self,
-        id: Option<&widget::Id>,
-        _bounds: Rectangle,
-        state: &mut dyn Focusable,
-    ) {
-        if id == Some(&self.0) {
-            state.focus();
-        } else {
-            state.unfocus();
-        }
-    }
-}
-
-/// Selects one field's text, so that typing replaces it.
-struct SelectField(widget::Id);
-
-impl Operation for SelectField {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn text_input(
-        &mut self,
-        id: Option<&widget::Id>,
-        _bounds: Rectangle,
-        state: &mut dyn TextInput,
-    ) {
-        if id == Some(&self.0) {
-            state.select_all();
-        }
-    }
-}
-
-impl Zoomed<'_> {
-    /// Content coordinates → screen, for a layer whose top-left is `origin`.
-    fn transformation(&self, origin: Point) -> Transformation {
-        Transformation::translate(origin.x, origin.y)
-            * Transformation::scale(self.zoom)
-            * Transformation::translate(-origin.x, -origin.y)
-    }
-
-    fn run(
-        &mut self,
-        tree: &mut widget::Tree,
-        content: Layout<'_>,
-        renderer: &iced::Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        self.content
-            .as_widget_mut()
-            .operate(&mut tree.children[0], content, renderer, operation);
-    }
-
-    fn focused(
-        &mut self,
-        tree: &mut widget::Tree,
-        content: Layout<'_>,
-        renderer: &iced::Renderer,
-    ) -> Option<Port> {
-        let mut find = FindFocused::default();
-        self.run(tree, content, renderer, &mut find);
-        let id = find.0?;
-        self.fields
-            .iter()
-            .find(|port| field_id(port) == id)
-            .cloned()
-    }
-
-    /// Focuses `port` and selects its text.
-    fn enter_field(
-        &mut self,
-        tree: &mut widget::Tree,
-        content: Layout<'_>,
-        renderer: &iced::Renderer,
-        port: &Port,
-    ) {
-        // Focusing puts the cursor at the end, so it has to come first.
-        self.run(tree, content, renderer, &mut FocusField(field_id(port)));
-        self.run(tree, content, renderer, &mut SelectField(field_id(port)));
-    }
-
-    /// The field Tab goes to from `from`: the next on the same card, wrapping
-    /// at its ends.
-    fn tab_target(&self, from: &Port, backward: bool) -> Option<Port> {
-        let card: Vec<&Port> = self
-            .fields
-            .iter()
-            .filter(|port| port.node == from.node)
-            .collect();
-        let at = card.iter().position(|port| *port == from)?;
-        let count = card.len();
-        let next = if backward { at + count - 1 } else { at + 1 } % count;
-        card.get(next).map(|port| (*port).clone())
-    }
-}
-
-impl Widget<Message, Theme, iced::Renderer> for Zoomed<'_> {
-    fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<ZoomedState>()
-    }
-
-    fn state(&self) -> tree::State {
-        tree::State::new(ZoomedState::default())
-    }
-
-    fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fill)
-    }
-
-    fn diff(&mut self, tree: &mut widget::Tree) {
-        tree.diff_children(std::slice::from_mut(&mut self.content));
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut widget::Tree,
-        renderer: &iced::Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        let size = limits.max();
-        let inner = layout::Limits::new(Size::ZERO, size * (1.0 / self.zoom));
-        let content = self
-            .content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, &inner);
-        layout::Node::with_children(size, vec![content])
-    }
-
-    fn update(
-        &mut self,
-        tree: &mut widget::Tree,
-        event: &iced::Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        // The graph centres jumps in the canvas, which only layout knows.
-        let size = layout.bounds().size();
-        if size != self.area && size.width > 0.0 && size.height > 0.0 {
-            shell.publish(msg(GraphMsg::Area(size)));
-        }
-        let inverse = self.transformation(layout.position()).inverse();
-        let Some(content) = layout.children().next() else {
-            return;
-        };
-        if let iced::Event::Keyboard(keyboard::Event::KeyPressed {
-            key: keyboard::Key::Named(keyboard::key::Named::Tab),
-            modifiers,
-            ..
-        }) = event
-        {
-            if let Some(from) = self.focused(tree, content, renderer) {
-                if let Some(to) = self.tab_target(&from, modifiers.shift()) {
-                    self.enter_field(tree, content, renderer, &to);
-                }
-                shell.publish(msg(GraphMsg::Commit(from)));
-                shell.capture_event();
-                shell.request_redraw();
-                return;
-            }
-        }
-        // Esc leaves the field (the text input's own handling) and abandons
-        // the edit, which the next click would otherwise commit.
-        if let iced::Event::Keyboard(keyboard::Event::KeyPressed {
-            key: keyboard::Key::Named(keyboard::key::Named::Escape),
-            ..
-        }) = event
-        {
-            if let Some(port) = self.focused(tree, content, renderer) {
-                shell.publish(msg(GraphMsg::Discard(port)));
-            }
-            // In a title being renamed, Esc keeps the old name.
-            let mut find = FindFocused::default();
-            self.run(tree, content, renderer, &mut find);
-            if find.0 == Some(rename_id()) {
-                shell.publish(msg(GraphMsg::RenameCancel));
-            }
-        }
-        let pressed = matches!(
-            event,
-            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        );
-        let before = pressed
-            .then(|| self.focused(tree, content, renderer))
-            .flatten();
-        self.content.as_widget_mut().update(
-            &mut tree.children[0],
-            event,
-            content,
-            cursor * inverse,
-            renderer,
-            shell,
-            &(*viewport * inverse),
-        );
-        if pressed {
-            let now = self.focused(tree, content, renderer);
-            if self.drafts.iter().any(|port| Some(port) != now.as_ref()) {
-                shell.publish(msg(GraphMsg::Leave(now.clone())));
-            }
-            tree.state.downcast_mut::<ZoomedState>().select_on_release =
-                now.filter(|port| Some(port) != before.as_ref());
-        } else if matches!(
-            event,
-            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-        ) {
-            let entered = tree
-                .state
-                .downcast_mut::<ZoomedState>()
-                .select_on_release
-                .take();
-            if let Some(port) = entered {
-                self.run(tree, content, renderer, &mut SelectField(field_id(&port)));
-                shell.request_redraw();
-            }
-        }
-    }
-
-    fn overlay<'b>(
-        &'b mut self,
-        tree: &'b mut widget::Tree,
-        layout: Layout<'b>,
-        renderer: &iced::Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, iced::Renderer>> {
-        let origin = layout.position() + translation;
-        let inverse = self.transformation(layout.position()).inverse();
-        let shift = Point::ORIGIN - layout.position();
-        let zoom = self.zoom;
-        let inner = self.content.as_widget_mut().overlay(
-            &mut tree.children[0],
-            layout.children().next()?,
-            renderer,
-            &(*viewport * inverse),
-            shift,
-        )?;
-        Some(overlay::Element::new(Box::new(ZoomedOverlay {
-            inner,
-            zoom,
-            origin,
-        })))
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &widget::Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        let inverse = self.transformation(layout.position()).inverse();
-        layout
-            .children()
-            .next()
-            .map_or(mouse::Interaction::None, |content| {
-                let interaction = self.content.as_widget().mouse_interaction(
-                    &tree.children[0],
-                    content,
-                    cursor * inverse,
-                    &(*viewport * inverse),
-                    renderer,
-                );
-                // Card buttons, checkboxes and sliders show the plain arrow.
-                match interaction {
-                    mouse::Interaction::Pointer
-                    | mouse::Interaction::Grab
-                    | mouse::Interaction::Grabbing => mouse::Interaction::Idle,
-                    other => other,
-                }
-            })
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut widget::Tree,
-        layout: Layout<'_>,
-        renderer: &iced::Renderer,
-        operation: &mut dyn widget::Operation,
-    ) {
-        if let Some(content) = layout.children().next() {
-            self.content.as_widget_mut().operate(
-                &mut tree.children[0],
-                content,
-                renderer,
-                operation,
-            );
-        }
-    }
-
-    fn draw(
-        &self,
-        tree: &widget::Tree,
-        renderer: &mut iced::Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        _viewport: &Rectangle,
-    ) {
-        let Some(content) = layout.children().next() else {
-            return;
-        };
-        let bounds = layout.bounds();
-        let transformation = self.transformation(bounds.position());
-        let inverse = transformation.inverse();
-        renderer.with_layer(bounds, |renderer| {
-            renderer.with_transformation(transformation, |renderer| {
-                self.content.as_widget().draw(
-                    &tree.children[0],
-                    renderer,
-                    theme,
-                    style,
-                    content,
-                    cursor * inverse,
-                    &(bounds * inverse),
-                );
-            });
-        });
-    }
-}
-
-impl<'a> From<Zoomed<'a>> for Element<'a, Message> {
-    fn from(zoomed: Zoomed<'a>) -> Self {
-        Element::new(zoomed)
-    }
 }
 
 #[cfg(test)]

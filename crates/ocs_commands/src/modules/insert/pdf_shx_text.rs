@@ -603,14 +603,13 @@ fn lines_of(strokes: &[Stroke], pieces: Vec<Piece>) -> Vec<Line> {
         let mut chars: Vec<Glyphed> = Vec::new();
         for p in sorted {
             let b = boxes[p];
-            let joins = chars.last().is_some_and(|c| {
+            let joined = chars.last_mut().filter(|c| {
                 let overlap = c.bbox.max[0].min(b.max[0]) - c.bbox.min[0].max(b.min[0]);
                 overlap >= 0.5 * c.bbox.w().min(b.w())
                     || (b.cx() >= c.bbox.min[0] && b.cx() <= c.bbox.max[0])
                     || (c.bbox.cx() >= b.min[0] && c.bbox.cx() <= b.max[0])
             });
-            if joins {
-                let c = chars.last_mut().expect("checked");
+            if let Some(c) = joined {
                 c.strokes.extend(pieces[p].strokes.iter().copied());
                 c.bbox.union(&b);
             } else {
@@ -710,25 +709,79 @@ struct LineMatch {
     width_factor: f64,
 }
 
+/// The glyphs a character's shape alone fits, each in its own box, the
+/// closest first.
+fn shape_candidates(c: &Glyphed, font: &FontShapes) -> Vec<(usize, f64)> {
+    let norm = normalized(&c.geometry, &c.bbox);
+    let samples = sample(&norm, STEP);
+    let mut scored: Vec<(usize, f64)> = font
+        .glyphs
+        .iter()
+        .enumerate()
+        .map(|(gi, g)| (gi, chamfer(&samples, &norm, &g.norm_samples, &g.norm)))
+        .collect();
+    scored.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let best = scored.first().map_or(f64::INFINITY, |b| b.1);
+    // Wide enough to keep the 0 of a lone circle among the rounder
+    // readings (° and o fit it closer when they are compared).
+    scored.retain(|(_, d)| *d <= (1.3 * best + 0.015).min(0.12));
+    scored
+}
+
+/// The glyph a character is, every glyph drawn at the line's size, on its
+/// baseline and centred on the character.
+fn glyph_on_line(
+    c: &Glyphed,
+    font: &FontShapes,
+    height: f64,
+    width_factor: f64,
+    baseline: f64,
+) -> Option<usize> {
+    let step = STEP * height;
+    let samples = sample(&c.geometry, step);
+    let mut scores: Vec<(usize, f64)> = Vec::new();
+    for (gi, g) in font.glyphs.iter().enumerate() {
+        let gh = g.bbox.h() * height;
+        let gw = g.bbox.w() * height * width_factor;
+        if (gh - c.bbox.h()).abs() > 0.25 * height
+            || (gw - c.bbox.w()).abs() > 0.25 * height
+        {
+            continue;
+        }
+        let gcx = g.bbox.cx();
+        let placed: Vec<Vec<P>> = g
+            .strokes
+            .iter()
+            .map(|s| {
+                s.iter()
+                    .map(|p| {
+                        [
+                            c.bbox.cx() + (p[0] - gcx) * height * width_factor,
+                            baseline + p[1] * height,
+                        ]
+                    })
+                    .collect()
+            })
+            .collect();
+        let d = chamfer(&samples, &c.geometry, &sample(&placed, step), &placed) / height;
+        scores.push((gi, d));
+    }
+    // Look-alikes (H and Greek Eta, y and a Cyrillic u drawn from
+    // another font) go to the lowest code, Latin before the rest.
+    let least = scores.iter().map(|(_, d)| *d).fold(f64::INFINITY, f64::min);
+    scores
+        .iter()
+        .find(|(_, d)| *d <= least + 0.003)
+        .filter(|(_, d)| *d <= MATCH_TOLERANCE)
+        .map(|(gi, _)| *gi)
+}
+
 fn match_line(line: &Line, font: &FontShapes) -> LineMatch {
     // Pass 1: shapes alone, each in its own box. A shape that fits several
     // glyphs (o / O, x / X) keeps them all as candidates.
     let mut first: Vec<Vec<(usize, f64)>> = Vec::with_capacity(line.chars.len());
     for c in &line.chars {
-        let norm = normalized(&c.geometry, &c.bbox);
-        let samples = sample(&norm, STEP);
-        let mut scored: Vec<(usize, f64)> = font
-            .glyphs
-            .iter()
-            .enumerate()
-            .map(|(gi, g)| (gi, chamfer(&samples, &norm, &g.norm_samples, &g.norm)))
-            .collect();
-        scored.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let best = scored.first().map_or(f64::INFINITY, |b| b.1);
-        // Wide enough to keep the 0 of a lone circle among the rounder
-        // readings (° and o fit it closer when they are compared).
-        scored.retain(|(_, d)| *d <= (1.3 * best + 0.015).min(0.12));
-        first.push(scored);
+        first.push(shape_candidates(c, font));
     }
     // The line's scale: the one most characters agree with through one of
     // their candidates (those with a height of their own).
@@ -826,50 +879,11 @@ fn match_line(line: &Line, font: &FontShapes) -> LineMatch {
     if (width_factor - 1.0).abs() < 0.03 {
         width_factor = 1.0;
     }
-    // Pass 2: every glyph at the line's size, on its baseline, centred on
-    // the character.
-    let step = STEP * height;
+    // Pass 2: every glyph at the line's size.
     let glyphs = line
         .chars
         .iter()
-        .map(|c| {
-            let samples = sample(&c.geometry, step);
-            let mut scores: Vec<(usize, f64)> = Vec::new();
-            for (gi, g) in font.glyphs.iter().enumerate() {
-                let gh = g.bbox.h() * height;
-                let gw = g.bbox.w() * height * width_factor;
-                if (gh - c.bbox.h()).abs() > 0.25 * height
-                    || (gw - c.bbox.w()).abs() > 0.25 * height
-                {
-                    continue;
-                }
-                let gcx = g.bbox.cx();
-                let placed: Vec<Vec<P>> = g
-                    .strokes
-                    .iter()
-                    .map(|s| {
-                        s.iter()
-                            .map(|p| {
-                                [
-                                    c.bbox.cx() + (p[0] - gcx) * height * width_factor,
-                                    baseline + p[1] * height,
-                                ]
-                            })
-                            .collect()
-                    })
-                    .collect();
-                let d = chamfer(&samples, &c.geometry, &sample(&placed, step), &placed) / height;
-                scores.push((gi, d));
-            }
-            // Look-alikes (H and Greek Eta, y and a Cyrillic u drawn from
-            // another font) go to the lowest code, Latin before the rest.
-            let least = scores.iter().map(|(_, d)| *d).fold(f64::INFINITY, f64::min);
-            scores
-                .iter()
-                .find(|(_, d)| *d <= least + 0.003)
-                .filter(|(_, d)| *d <= MATCH_TOLERANCE)
-                .map(|(gi, _)| *gi)
-        })
+        .map(|c| glyph_on_line(c, font, height, width_factor, baseline))
         .collect();
     LineMatch {
         glyphs,
@@ -1121,6 +1135,12 @@ enum SettingsStep {
     Threshold,
     Layer,
     BestFont,
+}
+
+impl Default for ShxSettingsCommand {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ShxSettingsCommand {

@@ -150,7 +150,7 @@ impl Surface {
             let v = (c2 - p).perp_dot(a2 - p) / d;
             let w = 1.0 - u - v;
             let eps = 1e-9;
-            (u >= -eps && v >= -eps && w >= -eps).then(|| u * a.z + v * b.z + w * c.z)
+            (u >= -eps && v >= -eps && w >= -eps).then_some(u * a.z + v * b.z + w * c.z)
         })
     }
 }

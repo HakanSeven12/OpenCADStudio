@@ -95,7 +95,7 @@ pub fn names(text: &str) -> Vec<String> {
 /// What the command line asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
-    Make(Request),
+    Make(Box<Request>),
     Rebuild(String),
     /// Stop the set being worked out.
     Cancel,
@@ -229,229 +229,291 @@ pub fn parse(command_text: &str) -> Result<Command, String> {
         }
         return Ok(Command::Rebuild(name));
     }
-    let mut alignment = None;
-    let mut styles: Vec<Style> = Vec::new();
-    let mut colours: Vec<bool> = Vec::new();
-    let (mut from, mut pair, mut crossfall) = (None::<String>, None, None);
-    let (mut interval, mut start, mut end, mut group) = (None, None, None, None);
-    let (mut key_points, mut extra, mut gap, mut left, mut right) = (false, Vec::new(), 0.0, None, None);
-    let (mut scale, mut exaggeration, mut columns, mut centre, mut table, mut merge) = (None, None, None, None, None, 0.0);
-    let (mut decimals, mut slope_decimals, mut text, mut datum, mut steep) = (None, None, None, None, None);
-    let (mut paper, mut margin, mut title_height, mut title, mut block, mut first, mut total, mut name) = (None, None, None, String::new(), None, 1, None, None);
-    let (mut note, mut notes, mut pipes, mut bodies, mut services) = (String::new(), Vec::new(), false, false, Vec::<(Vec<String>, Option<f64>, Option<Said>)>::new());
-    let (mut string_text, mut string_place, mut string_columns, mut string_check) = (None, None, None, None);
+    let mut given = Given::default();
     while let Some(keyword) = rest.next() {
+        given.take(&keyword, &mut rest)?;
+    }
+    given.finish()
+}
+
+/// The last of `list`, which the option `key` says more of; refused before
+/// the first `what`.
+fn current<'a, T>(list: &'a mut [T], key: &str, what: &str) -> Result<&'a mut T, String> {
+    list.last_mut().ok_or_else(|| format!("{key} follows its {what}."))
+}
+
+/// The options of a SECTIONSHEETS line, as far as they are read.
+#[derive(Default)]
+struct Given {
+    alignment: Option<String>,
+    /// The surfaces, each with whether its colour was given.
+    styles: Vec<(Style, bool)>,
+    from: Option<String>,
+    pair: Option<(String, String)>,
+    crossfall: Option<String>,
+    interval: Option<f64>,
+    start: Option<f64>,
+    end: Option<f64>,
+    group: Option<String>,
+    key_points: bool,
+    extra: Vec<f64>,
+    gap: f64,
+    left: Option<f64>,
+    right: Option<f64>,
+    scale: Option<f64>,
+    exaggeration: Option<f64>,
+    columns: Option<usize>,
+    centre: Option<f64>,
+    table: Option<f64>,
+    merge: f64,
+    decimals: Option<usize>,
+    slope_decimals: Option<usize>,
+    text: Option<f64>,
+    datum: Option<f64>,
+    steep: Option<f64>,
+    paper: Option<[f64; 2]>,
+    margin: Option<f64>,
+    title_height: Option<f64>,
+    title: String,
+    block: Option<String>,
+    first: Option<usize>,
+    total: Option<usize>,
+    name: Option<String>,
+    note: String,
+    notes: Vec<(f64, String)>,
+    pipes: bool,
+    bodies: bool,
+    /// Layers, diameter and level of each service.
+    services: Vec<(Vec<String>, Option<f64>, Option<Said>)>,
+    string_text: Option<StringText>,
+    string_place: Option<StringPlace>,
+    string_columns: Option<StringColumns>,
+    string_check: Option<f64>,
+}
+
+impl Given {
+    /// Takes the option `keyword` with its value (and what follows it) off `rest`.
+    fn take(&mut self, keyword: &str, rest: &mut dyn Iterator<Item = String>) -> Result<(), String> {
         let key = keyword.to_ascii_uppercase();
         let value = rest.next().ok_or_else(|| format!("{key} needs a value."))?;
-        let service = |services: &mut Vec<(Vec<String>, Option<f64>, Option<Said>)>| services.last_mut().map(|_| ()).ok_or_else(|| format!("{key} follows its SERVICE."));
-        let last = |styles: &mut Vec<Style>| styles.last_mut().map(|_| ()).ok_or_else(|| format!("{key} follows its SURFACE."));
         match key.as_str() {
-            "ALIGNMENT" => alignment = Some(value),
+            "ALIGNMENT" => self.alignment = Some(value),
             "SURFACE" => {
-                styles.push(Style { name: value, colour: 0, drawn: true, row: true, ..Style::default() });
-                colours.push(false);
+                self.styles.push((Style { name: value, colour: 0, drawn: true, row: true, ..Style::default() }, false));
             }
             "COLOUR" | "COLOR" => {
-                last(&mut styles)?;
+                let (style, coloured) = current(&mut self.styles, &key, "SURFACE")?;
                 let c: i16 = value.trim().parse().ok().filter(|c| (1..=255).contains(c)).ok_or("COLOUR is a colour number from 1 to 255.")?;
-                styles.last_mut().expect("a surface").colour = c;
-                *colours.last_mut().expect("a surface") = true;
+                style.colour = c;
+                *coloured = true;
             }
             "DRAWN" => {
-                last(&mut styles)?;
-                styles.last_mut().expect("a surface").drawn = yes(&key, &value)?;
+                let (style, _) = current(&mut self.styles, &key, "SURFACE")?;
+                style.drawn = yes(&key, &value)?;
             }
             "ROW" => {
-                last(&mut styles)?;
-                styles.last_mut().expect("a surface").row = yes(&key, &value)?;
+                let (style, _) = current(&mut self.styles, &key, "SURFACE")?;
+                style.row = yes(&key, &value)?;
             }
             "CORNERS" => {
-                last(&mut styles)?;
-                styles.last_mut().expect("a surface").corners = yes(&key, &value)?;
+                let (style, _) = current(&mut self.styles, &key, "SURFACE")?;
+                style.corners = yes(&key, &value)?;
             }
             "LABEL" => {
-                last(&mut styles)?;
-                styles.last_mut().expect("a surface").label = Some(value).filter(|l| !l.trim().is_empty());
+                let (style, _) = current(&mut self.styles, &key, "SURFACE")?;
+                style.label = Some(value).filter(|l| !l.trim().is_empty());
             }
             "STRINGS" => {
-                last(&mut styles)?;
-                styles.last_mut().expect("a surface").strings = yes(&key, &value)?;
+                let (style, _) = current(&mut self.styles, &key, "SURFACE")?;
+                style.strings = yes(&key, &value)?;
             }
             "STRINGLAYERS" => {
-                last(&mut styles)?;
-                styles.last_mut().expect("a surface").string_layers = names(&value);
+                let (style, _) = current(&mut self.styles, &key, "SURFACE")?;
+                style.string_layers = names(&value);
             }
             "STRINGTEXT" => {
-                string_text = Some(match value.to_ascii_uppercase().as_str() {
+                self.string_text = Some(match value.to_ascii_uppercase().as_str() {
                     "NAME" => StringText::Name,
                     "DESCRIPTION" => StringText::Description,
                     _ => return Err("STRINGTEXT is NAME or DESCRIPTION.".into()),
                 })
             }
             "STRINGPLACE" => {
-                string_place = Some(match value.to_ascii_uppercase().as_str() {
+                self.string_place = Some(match value.to_ascii_uppercase().as_str() {
                     "TABLE" => StringPlace::Table,
                     "SECTION" => StringPlace::Section,
                     _ => return Err("STRINGPLACE is TABLE or SECTION.".into()),
                 })
             }
             "STRINGCOLUMNS" => {
-                string_columns = Some(match value.to_ascii_uppercase().as_str() {
+                self.string_columns = Some(match value.to_ascii_uppercase().as_str() {
                     "NO" => StringColumns::No,
                     "YES" => StringColumns::Yes,
                     "ONLY" => StringColumns::Only,
                     _ => return Err("STRINGCOLUMNS is NO, YES or ONLY.".into()),
                 })
             }
-            "STRINGCHECK" => string_check = Some(positive(&key, &value)?),
-            "PIPES" => pipes = yes(&key, &value)?,
-            "BODIES" => bodies = yes(&key, &value)?,
+            "STRINGCHECK" => self.string_check = Some(positive(&key, &value)?),
+            "PIPES" => self.pipes = yes(&key, &value)?,
+            "BODIES" => self.bodies = yes(&key, &value)?,
             "SERVICE" => {
                 let layers = names(&value);
                 if layers.is_empty() {
                     return Err("SERVICE names the layers of its lines.".into());
                 }
-                services.push((layers, None, None));
+                self.services.push((layers, None, None));
             }
             "DIAMETER" => {
-                service(&mut services)?;
-                services.last_mut().expect("a service").1 = Some(positive(&key, &value)?);
+                let (_, diameter, _) = current(&mut self.services, &key, "SERVICE")?;
+                *diameter = Some(positive(&key, &value)?);
             }
             "LEVEL" => {
-                service(&mut services)?;
-                services.last_mut().expect("a service").2 = Some(match value.to_ascii_uppercase().as_str() {
+                let (_, _, level) = current(&mut self.services, &key, "SERVICE")?;
+                *level = Some(match value.to_ascii_uppercase().as_str() {
                     "TOP" => Said::Top,
                     "CENTRE" | "CENTER" => Said::Centre,
                     "INVERT" => Said::Invert,
                     _ => return Err("LEVEL is TOP, CENTRE or INVERT: which level of the service its line gives.".into()),
                 });
             }
-            "NOTE" => note = value,
+            "NOTE" => self.note = value,
             "NOTEAT" => {
                 let at = number(&key, &value)?;
                 let text = rest.next().ok_or("NOTEAT is a chainage and its note.")?;
-                notes.push((at, text));
+                self.notes.push((at, text));
             }
-            "FROM" if from.is_none() && pair.is_none() => from = Some(value),
+            "FROM" if self.from.is_none() && self.pair.is_none() => self.from = Some(value),
             "FROM" => return Err("One FROM .. TO pair gives the cut and fill row.".into()),
-            "TO" => pair = Some((from.take().ok_or("TO follows its FROM.")?, value)),
-            "CROSSFALL" => crossfall = Some(value),
-            "STEEP" => steep = Some(positive(&key, &value)?),
-            "SLOPEDECIMALS" => slope_decimals = Some(value.trim().parse().ok().filter(|d| *d <= 6).ok_or("SLOPEDECIMALS is 0 to 6.")?),
-            "INTERVAL" => interval = Some(positive(&key, &value)?),
-            "START" => start = Some(number(&key, &value)?),
-            "END" => end = Some(number(&key, &value)?),
-            "GROUP" => group = Some(value),
-            "KEYPOINTS" => key_points = yes(&key, &value)?,
-            "EXTRA" => extra = list(&key, &value)?,
-            "GAP" => gap = not_negative(&key, &value)?,
-            "LEFT" => left = Some(not_negative(&key, &value)?),
-            "RIGHT" => right = Some(not_negative(&key, &value)?),
-            "SCALE" => scale = Some(positive(&key, &value)?),
-            "EXAGGERATION" => exaggeration = Some(positive(&key, &value)?),
-            "COLUMNS" => columns = Some(whole(&key, &value)?).filter(|c| *c > 0).map(Some).ok_or("COLUMNS is 1 or more.")?,
-            "CENTRE" | "CENTER" => centre = Some(not_negative(&key, &value)?),
-            "TABLE" => table = Some(positive(&key, &value)?),
-            "MERGE" => merge = not_negative(&key, &value)?,
-            "DECIMALS" => decimals = Some(value.trim().parse().ok().filter(|d| *d <= 6).ok_or("DECIMALS is 0 to 6.")?),
-            "TEXT" => text = Some(positive(&key, &value)?),
-            "DATUM" => datum = Some(positive(&key, &value)?),
+            "TO" => self.pair = Some((self.from.take().ok_or("TO follows its FROM.")?, value)),
+            "CROSSFALL" => self.crossfall = Some(value),
+            "STEEP" => self.steep = Some(positive(&key, &value)?),
+            "SLOPEDECIMALS" => self.slope_decimals = Some(value.trim().parse().ok().filter(|d| *d <= 6).ok_or("SLOPEDECIMALS is 0 to 6.")?),
+            "INTERVAL" => self.interval = Some(positive(&key, &value)?),
+            "START" => self.start = Some(number(&key, &value)?),
+            "END" => self.end = Some(number(&key, &value)?),
+            "GROUP" => self.group = Some(value),
+            "KEYPOINTS" => self.key_points = yes(&key, &value)?,
+            "EXTRA" => self.extra = list(&key, &value)?,
+            "GAP" => self.gap = not_negative(&key, &value)?,
+            "LEFT" => self.left = Some(not_negative(&key, &value)?),
+            "RIGHT" => self.right = Some(not_negative(&key, &value)?),
+            "SCALE" => self.scale = Some(positive(&key, &value)?),
+            "EXAGGERATION" => self.exaggeration = Some(positive(&key, &value)?),
+            "COLUMNS" => self.columns = Some(whole(&key, &value)?).filter(|c| *c > 0).map(Some).ok_or("COLUMNS is 1 or more.")?,
+            "CENTRE" | "CENTER" => self.centre = Some(not_negative(&key, &value)?),
+            "TABLE" => self.table = Some(positive(&key, &value)?),
+            "MERGE" => self.merge = not_negative(&key, &value)?,
+            "DECIMALS" => self.decimals = Some(value.trim().parse().ok().filter(|d| *d <= 6).ok_or("DECIMALS is 0 to 6.")?),
+            "TEXT" => self.text = Some(positive(&key, &value)?),
+            "DATUM" => self.datum = Some(positive(&key, &value)?),
             "PAPER" => {
-                paper = Some(match list(&key, &value)?[..] {
+                self.paper = Some(match list(&key, &value)?[..] {
                     [w, h] if w > 0.0 && h > 0.0 => [w, h],
                     _ => return Err("PAPER is width,height in millimetres.".into()),
                 })
             }
-            "MARGIN" => margin = Some(not_negative(&key, &value)?),
-            "TITLEHEIGHT" => title_height = Some(not_negative(&key, &value)?),
-            "TITLE" => title = value,
-            "BLOCK" => block = Some(value),
-            "FIRST" => first = Some(whole(&key, &value)?).filter(|f| *f > 0).ok_or("FIRST is 1 or more.")?,
-            "TOTAL" => total = Some(whole(&key, &value)?),
-            "NAME" => name = Some(value),
+            "MARGIN" => self.margin = Some(not_negative(&key, &value)?),
+            "TITLEHEIGHT" => self.title_height = Some(not_negative(&key, &value)?),
+            "TITLE" => self.title = value,
+            "BLOCK" => self.block = Some(value),
+            "FIRST" => self.first = Some(whole(&key, &value)?).filter(|f| *f > 0).map(Some).ok_or("FIRST is 1 or more.")?,
+            "TOTAL" => self.total = Some(whole(&key, &value)?),
+            "NAME" => self.name = Some(value),
             _ => return Err(format!("Unknown option \"{keyword}\".")),
         }
+        Ok(())
     }
-    let alignment = alignment.ok_or("Name the ALIGNMENT.")?;
-    if styles.is_empty() {
-        return Err("Name each SURFACE to draw, with its COLOUR.".into());
-    }
-    if let Some(k) = colours.iter().position(|c| !c) {
-        return Err(format!("Give surface \"{}\" its COLOUR.", styles[k].name));
-    }
-    if from.is_some() {
-        return Err("FROM is followed by its TO.".into());
-    }
-    let stations = match (interval, group) {
-        (Some(interval), None) => From::Interval { interval, start, end },
-        (None, Some(group)) if start.is_none() && end.is_none() => From::Group(group),
-        (None, Some(_)) => return Err("A sample line group gives the stations: START and END go with INTERVAL.".into()),
-        (Some(_), Some(_)) => return Err("Give INTERVAL or GROUP, not both.".into()),
-        (None, None) => return Err("Give the INTERVAL between sections, or a sample line GROUP.".into()),
-    };
-    if matches!(stations, From::Interval { .. }) && (left.is_none() || right.is_none()) {
-        return Err("LEFT and RIGHT are the section widths.".into());
-    }
-    let need = |v: Option<f64>, what: &str| v.ok_or_else(|| what.to_string());
-    let (steep, slope_decimals) = match crossfall {
-        Some(_) => (need(steep, "STEEP is the crossfall, in percent, past which it is written 1:x.")?, slope_decimals.ok_or("SLOPEDECIMALS is how many decimals a crossfall shows.")?),
-        None => (steep.unwrap_or(f64::INFINITY), slope_decimals.unwrap_or(0)),
-    };
-    let strings = if styles.iter().any(Style::has_strings) {
-        Some(Strings {
-            text: string_text.ok_or("STRINGTEXT says whether a string is written by its NAME or DESCRIPTION.")?,
-            place: string_place.ok_or("STRINGPLACE says where a string's text goes: TABLE or SECTION.")?,
-            columns: string_columns.ok_or("STRINGCOLUMNS says whether the table has a column at each string: NO, YES or ONLY.")?,
-            check: string_check,
-        })
-    } else if string_text.is_some() || string_place.is_some() || string_columns.is_some() || string_check.is_some() {
-        return Err("The string settings go with a surface that has strings: STRINGS YES or STRINGLAYERS.".into());
-    } else {
-        None
-    };
-    let services = services
-        .into_iter()
-        .map(|(layers, diameter, level)| {
-            let named = layers.join(",");
-            Ok(Service {
-                diameter: diameter.ok_or_else(|| format!("Give SERVICE \"{named}\" its DIAMETER."))?,
-                level: level.ok_or_else(|| format!("Give SERVICE \"{named}\" its LEVEL: TOP, CENTRE or INVERT, as its lines give it."))?,
-                layers,
+
+    /// The run the options ask for, or what is missing.
+    fn finish(self) -> Result<Command, String> {
+        let Given {
+            alignment, styles, from, pair, crossfall, interval, start, end, group, key_points, extra, gap, left, right,
+            scale, exaggeration, columns, centre, table, merge, decimals, slope_decimals, text, datum, steep, paper, margin,
+            title_height, title, block, first, total, name, note, notes, pipes, bodies,
+            services, string_text, string_place, string_columns, string_check,
+        } = self;
+        let alignment = alignment.ok_or("Name the ALIGNMENT.")?;
+        if styles.is_empty() {
+            return Err("Name each SURFACE to draw, with its COLOUR.".into());
+        }
+        if let Some((style, _)) = styles.iter().find(|(_, coloured)| !coloured) {
+            return Err(format!("Give surface \"{}\" its COLOUR.", style.name));
+        }
+        let styles: Vec<Style> = styles.into_iter().map(|(style, _)| style).collect();
+        if from.is_some() {
+            return Err("FROM is followed by its TO.".into());
+        }
+        let stations = match (interval, group) {
+            (Some(interval), None) => From::Interval { interval, start, end },
+            (None, Some(group)) if start.is_none() && end.is_none() => From::Group(group),
+            (None, Some(_)) => return Err("A sample line group gives the stations: START and END go with INTERVAL.".into()),
+            (Some(_), Some(_)) => return Err("Give INTERVAL or GROUP, not both.".into()),
+            (None, None) => return Err("Give the INTERVAL between sections, or a sample line GROUP.".into()),
+        };
+        if matches!(stations, From::Interval { .. }) && (left.is_none() || right.is_none()) {
+            return Err("LEFT and RIGHT are the section widths.".into());
+        }
+        let need = |v: Option<f64>, what: &str| v.ok_or_else(|| what.to_string());
+        let (steep, slope_decimals) = match crossfall {
+            Some(_) => (need(steep, "STEEP is the crossfall, in percent, past which it is written 1:x.")?, slope_decimals.ok_or("SLOPEDECIMALS is how many decimals a crossfall shows.")?),
+            None => (steep.unwrap_or(f64::INFINITY), slope_decimals.unwrap_or(0)),
+        };
+        let strings = if styles.iter().any(Style::has_strings) {
+            Some(Strings {
+                text: string_text.ok_or("STRINGTEXT says whether a string is written by its NAME or DESCRIPTION.")?,
+                place: string_place.ok_or("STRINGPLACE says where a string's text goes: TABLE or SECTION.")?,
+                columns: string_columns.ok_or("STRINGCOLUMNS says whether the table has a column at each string: NO, YES or ONLY.")?,
+                check: string_check,
             })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let at_strings = strings.as_ref().is_some_and(|s| s.columns != StringColumns::No);
-    if table.is_none() && !styles.iter().any(|s| s.corners) && !at_strings {
-        return Err("Give the table's columns: TABLE <offset interval>, CORNERS YES on a surface, or both.".into());
+        } else if string_text.is_some() || string_place.is_some() || string_columns.is_some() || string_check.is_some() {
+            return Err("The string settings go with a surface that has strings: STRINGS YES or STRINGLAYERS.".into());
+        } else {
+            None
+        };
+        let services = services
+            .into_iter()
+            .map(|(layers, diameter, level)| {
+                let named = layers.join(",");
+                Ok(Service {
+                    diameter: diameter.ok_or_else(|| format!("Give SERVICE \"{named}\" its DIAMETER."))?,
+                    level: level.ok_or_else(|| format!("Give SERVICE \"{named}\" its LEVEL: TOP, CENTRE or INVERT, as its lines give it."))?,
+                    layers,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let at_strings = strings.as_ref().is_some_and(|s| s.columns != StringColumns::No);
+        if table.is_none() && !styles.iter().any(|s| s.corners) && !at_strings {
+            return Err("Give the table's columns: TABLE <offset interval>, CORNERS YES on a surface, or both.".into());
+        }
+        let spec = Spec {
+            paper: paper.ok_or("PAPER is the sheet's width,height in millimetres.")?,
+            margin: need(margin, "MARGIN is the space round the border, in millimetres.")?,
+            title_height: need(title_height, "TITLEHEIGHT is the height kept for the title block, in millimetres.")?,
+            scale: need(scale, "SCALE is the horizontal scale (200 for 1:200).")?,
+            exaggeration: need(exaggeration, "EXAGGERATION is how many times levels are drawn larger than offsets.")?,
+            columns: columns.ok_or("COLUMNS is how many columns of sections a sheet has.")?,
+            centre: need(centre, "CENTRE is the centre line's distance from a column's left side, in millimetres.")?,
+            interval: table,
+            merge,
+            decimals: decimals.ok_or("DECIMALS is how many decimals levels and offsets show.")?,
+            slope_decimals,
+            text: need(text, "TEXT is the text height, in millimetres.")?,
+            datum_step: need(datum, "DATUM is the step the datum level is rounded down to.")?,
+            steep,
+            styles,
+            pair: pair.clone(),
+            crossfall,
+            first: first.unwrap_or(1),
+            total,
+            note,
+            strings,
+        };
+        spec.check()?;
+        let pairs = pair.map(|(base, design)| vec![Pair { base, design }]).unwrap_or_default();
+        let decimals = spec.decimals;
+        let stations = Stations { alignment, pairs, stations, key_points, extra, gap, left, right, curve: false, decimals, name, table: None, csv: None, report_only: false };
+        Ok(Command::Make(Box::new(Request { stations, spec, title, block, notes, pipes, bodies, services })))
     }
-    let spec = Spec {
-        paper: paper.ok_or("PAPER is the sheet's width,height in millimetres.")?,
-        margin: need(margin, "MARGIN is the space round the border, in millimetres.")?,
-        title_height: need(title_height, "TITLEHEIGHT is the height kept for the title block, in millimetres.")?,
-        scale: need(scale, "SCALE is the horizontal scale (200 for 1:200).")?,
-        exaggeration: need(exaggeration, "EXAGGERATION is how many times levels are drawn larger than offsets.")?,
-        columns: columns.ok_or("COLUMNS is how many columns of sections a sheet has.")?,
-        centre: need(centre, "CENTRE is the centre line's distance from a column's left side, in millimetres.")?,
-        interval: table,
-        merge,
-        decimals: decimals.ok_or("DECIMALS is how many decimals levels and offsets show.")?,
-        slope_decimals,
-        text: need(text, "TEXT is the text height, in millimetres.")?,
-        datum_step: need(datum, "DATUM is the step the datum level is rounded down to.")?,
-        steep,
-        styles,
-        pair: pair.clone(),
-        crossfall,
-        first,
-        total,
-        note,
-        strings,
-    };
-    spec.check()?;
-    let pairs = pair.map(|(base, design)| vec![Pair { base, design }]).unwrap_or_default();
-    let decimals = spec.decimals;
-    let stations = Stations { alignment, pairs, stations, key_points, extra, gap, left, right, curve: false, decimals, name, table: None, csv: None, report_only: false };
-    Ok(Command::Make(Request { stations, spec, title, block, notes, pipes, bodies, services }))
 }
 
 /// The name of sheet `number` of `set`, numbered so the names sort.

@@ -162,6 +162,161 @@ pub fn angular_text_meets_arc(
     near < radius + exe && far > radius - exe
 }
 
+/// Text moved by the user and the directions its leader is laid out along.
+struct MovedFrame {
+    /// The stored point and its height.
+    p: [f64; 2],
+    z: f64,
+    /// Along the text, and up across it.
+    u: [f64; 2],
+    v: [f64; 2],
+    gap: f64,
+    arrow: f64,
+    text_width: f64,
+    /// How far DIMTAD lifts the text off its line.
+    lift: f64,
+    /// The text has a rotation of its own.
+    turned: bool,
+}
+
+impl MovedFrame {
+    fn v3(&self, q: [f64; 2]) -> Vector3 {
+        Vector3::new(q[0], q[1], self.z)
+    }
+
+    fn lifted(&self, q: [f64; 2]) -> Vector3 {
+        self.v3(at(q, self.v, self.lift))
+    }
+
+    /// The leader from `start` to the hook, and the hook.
+    fn leader(&self, start: [f64; 2], hook: [[f64; 2]; 2]) -> Vec<(Vector3, Vector3)> {
+        let [hook_start, hook_end] = hook.map(|q| self.v3(q));
+        vec![(self.v3(start), hook_start), (hook_start, hook_end)]
+    }
+}
+
+fn at(o: [f64; 2], d: [f64; 2], k: f64) -> [f64; 2] {
+    [o[0] + d[0] * k, o[1] + d[1] * k]
+}
+
+fn dot(a: [f64; 2], b: [f64; 2]) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+/// [`dimtmove_one_text`] for an angular dimension, whose arc is `vertex`,
+/// its start and end angle and its radius.
+fn moved_angular_text(
+    dim: &Dimension,
+    s: &DimStyle,
+    text_height: f64,
+    document: Option<&Document>,
+    frame: &MovedFrame,
+    (vertex, start, end, radius): (Vec3, f32, f32, f32),
+) -> Option<MovedText> {
+    let style = Some(s);
+    let &MovedFrame { p, u, v, gap, arrow, text_width, .. } = frame;
+    let mid = ((start + end) * 0.5) as f64;
+    let m = [
+        vertex.x as f64 + radius as f64 * mid.cos(),
+        vertex.y as f64 + radius as f64 * mid.sin(),
+    ];
+    // With the arc's tangent at its middle along the text, the text
+    // stands like a linear dimension's: on the arc it is lifted by DIMTAD
+    // (below for 2 and 4), on a leader it stands on a hook line running
+    // from a gap past its near edge to its far edge.
+    let tangent = [-mid.sin(), mid.cos()];
+    let along = (tangent[0] * u[1] - tangent[1] * u[0]).abs() < ANGULAR_LEVEL_TOLERANCE;
+    let level_lift = if along {
+        let half = dimension_text_extent_height(dim, style, text_height) * 0.5 + gap;
+        match s.dimtad {
+            0 => 0.0,
+            2 | 4 => -half,
+            _ => half,
+        }
+    } else {
+        0.0
+    };
+    if !angular_text_on_leader(dim, style, document) {
+        return Some(MovedText {
+            center: frame.v3(at(p, v, level_lift)),
+            lines: Vec::new(),
+        });
+    }
+    // Text straight above or below the middle hangs its hook on the right.
+    let side = if dot(sub(p, m), u) > 0.0 { 1.0 } else { -1.0 };
+    if level_lift != 0.0 {
+        let line = at(p, v, -level_lift);
+        let hook_start = at(line, u, -side * (text_width * 0.5 + gap));
+        let hook_end = at(line, u, side * text_width * 0.5);
+        return Some(MovedText {
+            center: frame.v3(p),
+            lines: frame.leader(m, [hook_start, hook_end]),
+        });
+    }
+    let hook_end = at(p, u, -side * (text_width * 0.5 + gap));
+    let hook_start = at(hook_end, u, -side * arrow);
+    Some(MovedText {
+        center: frame.v3(p),
+        lines: frame.leader(m, [hook_start, hook_end]),
+    })
+}
+
+/// Horizontal text beyond the extension lines (the feet `d1` and `d2`) of a
+/// dimension that is not horizontal; none when it is not such a text.
+fn moved_beyond_extension_lines(
+    frame: &MovedFrame,
+    axis: [f64; 2],
+    [d1, d2]: [[f64; 2]; 2],
+) -> Option<MovedText> {
+    let &MovedFrame { p, u, v, gap, arrow, text_width, turned, .. } = frame;
+    let span = sub(d2, d1);
+    let length = dot(span, span).sqrt();
+    if length <= 1e-12 {
+        return None;
+    }
+    let along = dot(sub(p, d1), span) / length;
+    let crosses = (u[0] * axis[1] - u[1] * axis[0]).abs() > 1e-3;
+    if !(crosses && (along < 0.0 || along > length)) {
+        return None;
+    }
+    let (end, out) = if along < 0.0 {
+        (d1, [-span[0] / length, -span[1] / length])
+    } else {
+        (d2, [span[0] / length, span[1] / length])
+    };
+    let rise = dot(out, v);
+    let travel = dot(sub(p, end), v) / rise;
+    if !(rise.abs() > 1e-9 && travel >= 0.0) {
+        return None;
+    }
+    let elbow = at(end, out, travel);
+    let mut offset = dot(sub(p, elbow), u);
+    let side = if offset >= 0.0 { 1.0 } else { -1.0 };
+    let clear = arrow + gap;
+    if side * offset - text_width * 0.5 < clear {
+        offset = side * (clear + text_width * 0.5);
+    }
+    // Turned text sits on the stored point unlifted and the hook
+    // stops a gap before it; level text sits on the hook.
+    let (reach_past, center) = if turned {
+        (-side * (text_width * 0.5 + gap), frame.v3(at(elbow, u, offset)))
+    } else {
+        (
+            side * (text_width * 0.5 + gap),
+            frame.lifted(at(elbow, u, offset)),
+        )
+    };
+    let hook_end = at(elbow, u, offset + reach_past);
+    Some(MovedText {
+        center,
+        lines: frame.leader(end, [elbow, hook_end]),
+    })
+}
+
 /// Where DIMTMOVE 1 puts user-placed text and its leader.
 ///
 /// Within `max(DIMASZ + DIMGAP, DIMTXT / 2 + DIMGAP + DIMEXE)` of the
@@ -222,61 +377,24 @@ pub fn dimtmove_one_text(
     };
     let u = [angle.cos(), angle.sin()];
     let v = [-u[1], u[0]];
-    let p = [point.x, point.y];
-    let at = |o: [f64; 2], d: [f64; 2], k: f64| [o[0] + d[0] * k, o[1] + d[1] * k];
-    let dot = |a: [f64; 2], b: [f64; 2]| a[0] * b[0] + a[1] * b[1];
-    let sub = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
-    let v3 = |q: [f64; 2]| Vector3::new(q[0], q[1], point.z);
-    let lifted = |q: [f64; 2]| v3(at(q, v, lift));
+    let frame = MovedFrame {
+        p: [point.x, point.y],
+        z: point.z,
+        u,
+        v,
+        gap,
+        arrow,
+        text_width,
+        lift,
+        turned,
+    };
+    let p = frame.p;
 
-    if let Some((vertex, start, end, radius)) = angular_dimension_frame(dim) {
+    if let Some(arc) = angular_dimension_frame(dim) {
         if !matches!(dim, Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_)) {
             return None;
         }
-        let mid = ((start + end) * 0.5) as f64;
-        let m = [
-            vertex.x as f64 + radius as f64 * mid.cos(),
-            vertex.y as f64 + radius as f64 * mid.sin(),
-        ];
-        // With the arc's tangent at its middle along the text, the text
-        // stands like a linear dimension's: on the arc it is lifted by DIMTAD
-        // (below for 2 and 4), on a leader it stands on a hook line running
-        // from a gap past its near edge to its far edge.
-        let tangent = [-mid.sin(), mid.cos()];
-        let along = (tangent[0] * u[1] - tangent[1] * u[0]).abs() < ANGULAR_LEVEL_TOLERANCE;
-        let level_lift = if along {
-            let half = dimension_text_extent_height(dim, style, text_height) * 0.5 + gap;
-            match s.dimtad {
-                0 => 0.0,
-                2 | 4 => -half,
-                _ => half,
-            }
-        } else {
-            0.0
-        };
-        if !angular_text_on_leader(dim, style, document) {
-            return Some(MovedText {
-                center: v3(at(p, v, level_lift)),
-                lines: Vec::new(),
-            });
-        }
-        // Text straight above or below the middle hangs its hook on the right.
-        let side = if dot(sub(p, m), u) > 0.0 { 1.0 } else { -1.0 };
-        if level_lift != 0.0 {
-            let line = at(p, v, -level_lift);
-            let hook_start = at(line, u, -side * (text_width * 0.5 + gap));
-            let hook_end = at(line, u, side * text_width * 0.5);
-            return Some(MovedText {
-                center: point,
-                lines: vec![(v3(m), v3(hook_start)), (v3(hook_start), v3(hook_end))],
-            });
-        }
-        let hook_end = at(p, u, -side * (text_width * 0.5 + gap));
-        let hook_start = at(hook_end, u, -side * arrow);
-        return Some(MovedText {
-            center: point,
-            lines: vec![(v3(m), v3(hook_start)), (v3(hook_start), v3(hook_end))],
-        });
+        return moved_angular_text(dim, s, text_height, document, &frame, arc);
     }
 
     let (first, second, definition, axis) = match dim {
@@ -309,50 +427,12 @@ pub fn dimtmove_one_text(
     let normal = [-axis[1], axis[0]];
     if dot(sub(p, dline), normal).abs() < reach {
         return Some(MovedText {
-            center: lifted(p),
+            center: frame.lifted(p),
             lines: Vec::new(),
         });
     }
-    let span = sub(d2, d1);
-    let length = dot(span, span).sqrt();
-    let along = if length > 1e-12 {
-        dot(sub(p, d1), span) / length
-    } else {
-        0.0
-    };
-    let crosses = (u[0] * axis[1] - u[1] * axis[0]).abs() > 1e-3;
-    if crosses && length > 1e-12 && (along < 0.0 || along > length) {
-        let (end, out) = if along < 0.0 {
-            (d1, [-span[0] / length, -span[1] / length])
-        } else {
-            (d2, [span[0] / length, span[1] / length])
-        };
-        let rise = dot(out, v);
-        let travel = dot(sub(p, end), v) / rise;
-        if rise.abs() > 1e-9 && travel >= 0.0 {
-            let elbow = at(end, out, travel);
-            let mut offset = dot(sub(p, elbow), u);
-            let side = if offset >= 0.0 { 1.0 } else { -1.0 };
-            let clear = arrow + gap;
-            if side * offset - text_width * 0.5 < clear {
-                offset = side * (clear + text_width * 0.5);
-            }
-            // Turned text sits on the stored point unlifted and the hook
-            // stops a gap before it; level text sits on the hook.
-            let (reach_past, center) = if turned {
-                (-side * (text_width * 0.5 + gap), v3(at(elbow, u, offset)))
-            } else {
-                (
-                    side * (text_width * 0.5 + gap),
-                    lifted(at(elbow, u, offset)),
-                )
-            };
-            let hook_end = at(elbow, u, offset + reach_past);
-            return Some(MovedText {
-                center,
-                lines: vec![(v3(end), v3(elbow)), (v3(elbow), v3(hook_end))],
-            });
-        }
+    if let Some(moved) = moved_beyond_extension_lines(&frame, axis, [d1, d2]) {
+        return Some(moved);
     }
     let side = if dot(sub(p, m), u) >= 0.0 { 1.0 } else { -1.0 };
     let (hook_start, hook_end) = if s.dimtad == 0 {
@@ -362,13 +442,13 @@ pub fn dimtmove_one_text(
     };
     let center = if turned {
         let r = [base.text_rotation.cos(), base.text_rotation.sin()];
-        v3(at(p, r, side * text_width * 0.5))
+        frame.v3(at(p, r, side * text_width * 0.5))
     } else {
-        lifted(at(p, u, side * text_width * 0.5))
+        frame.lifted(at(p, u, side * text_width * 0.5))
     };
     Some(MovedText {
         center,
-        lines: vec![(v3(m), v3(hook_start)), (v3(hook_start), v3(hook_end))],
+        lines: frame.leader(m, [hook_start, hook_end]),
     })
 }
 
@@ -513,6 +593,7 @@ pub fn arc_length_symbol_points(
     )
 }
 
+#[derive(Clone, Copy)]
 pub struct SuppressFlags {
     pub ext1: bool,
     pub ext2: bool,
@@ -1468,55 +1549,114 @@ pub fn dimension_text_reads_horizontal(
     style.is_some_and(|style| (outside && style.dimtoh) || (!outside && style.dimtih))
 }
 
-pub fn dimension_text_pos_f64(
-    dim: &Dimension,
-    style: Option<&DimStyle>,
-    text_height: f64,
-    dim_scale: f64,
-    document: Option<&Document>,
-) -> Vector3 {
-    if let Some((local, normal)) = dimension_in_ocs(dim) {
-        let position = dimension_text_pos_f64(&local, style, text_height, dim_scale, document);
-        return point_from_dimension_ocs(position, normal);
-    }
-    let base = dim.base();
+/// What the style says about where a dimension's text goes.
+struct TextPlacement {
+    dimtad: i16,
+    dimgap: f64,
+    dimjust: i16,
+    dimtix: bool,
+    dimatfit: i16,
+    dimtvp: f64,
+    /// How far the text's middle stands off the dimension line.
+    perp_off: f64,
+    /// The text's width with a gap at each side.
+    text_w: f64,
+    arrow: f64,
+    horizontal_outside: bool,
+}
 
-    // DIMTAD: 0=centred (on the line), 1=above, 4=below. 2 (outside, i.e. the
-    // side farthest from the defining points) and 3 (JIS) both resolve to the
-    // away-from-object side, which is the same as "above" for 2-D linear dims.
-    let dimtad = style.map(|s| s.dimtad).unwrap_or(1);
-    // DIMGAP scales with DIMSCALE just like DIMTXT, so the text-to-line gap
-    // stays consistent when DIMSCALE != 1.
-    let dimgap = style.map(|s| s.dimgap.abs()).unwrap_or(0.0) * dim_scale;
-    let dimjust = style.map(|s| s.dimjust).unwrap_or(0);
-    // DIMTIX forces the text to stay between the extension lines.
-    let dimtix = style.map(|s| s.dimtix).unwrap_or(false);
-    let dimatfit = style.map(|s| s.dimatfit).unwrap_or(3);
-    // DIMTVP vertical-position multiplier (units of dimtxt). Only honoured when
-    // DIMTAD == 0; offsets text perpendicular to the dim line.
-    let dimtvp = style.map(|s| s.dimtvp).unwrap_or(0.0);
-    let perp_off = if dimtad == 0 {
-        dimtvp * text_height
-    } else if text_splits_at_line(dim) {
-        // `\X`: the first part above the line, the rest below it.
-        0.0
-    } else {
-        dimension_text_extent_height(dim, style, text_height) * 0.5 + dimgap
-    };
-    // Text width and arrow allowance, used to decide text-outside fit.
-    let text_w = dimension_text_width(dim, style, text_height, document) + 2.0 * dimgap;
-    let arrow = style
-        .map(|style| style.dimasz * dim_scale)
-        .filter(|arrow| *arrow > 1e-9)
-        .unwrap_or(text_height);
-    // DIMTOH: text that lands outside reads horizontally.
-    let horizontal_outside = style.is_some_and(|style| style.dimtoh);
-
-    if let Some(moved) = dimtmove_one_text(dim, style, text_height, dim_scale, document) {
-        return moved.center;
+impl TextPlacement {
+    fn of(
+        dim: &Dimension,
+        style: Option<&DimStyle>,
+        text_height: f64,
+        dim_scale: f64,
+        document: Option<&Document>,
+    ) -> Self {
+        // DIMTAD: 0=centred (on the line), 1=above, 4=below. 2 (outside, i.e. the
+        // side farthest from the defining points) and 3 (JIS) both resolve to the
+        // away-from-object side, which is the same as "above" for 2-D linear dims.
+        let dimtad = style.map(|s| s.dimtad).unwrap_or(1);
+        // DIMGAP scales with DIMSCALE just like DIMTXT, so the text-to-line gap
+        // stays consistent when DIMSCALE != 1.
+        let dimgap = style.map(|s| s.dimgap.abs()).unwrap_or(0.0) * dim_scale;
+        let dimjust = style.map(|s| s.dimjust).unwrap_or(0);
+        // DIMTIX forces the text to stay between the extension lines.
+        let dimtix = style.map(|s| s.dimtix).unwrap_or(false);
+        let dimatfit = style.map(|s| s.dimatfit).unwrap_or(3);
+        // DIMTVP vertical-position multiplier (units of dimtxt). Only honoured when
+        // DIMTAD == 0; offsets text perpendicular to the dim line.
+        let dimtvp = style.map(|s| s.dimtvp).unwrap_or(0.0);
+        let perp_off = if dimtad == 0 {
+            dimtvp * text_height
+        } else if text_splits_at_line(dim) {
+            // `\X`: the first part above the line, the rest below it.
+            0.0
+        } else {
+            dimension_text_extent_height(dim, style, text_height) * 0.5 + dimgap
+        };
+        // Text width and arrow allowance, used to decide text-outside fit.
+        let text_w = dimension_text_width(dim, style, text_height, document) + 2.0 * dimgap;
+        let arrow = style
+            .map(|style| style.dimasz * dim_scale)
+            .filter(|arrow| *arrow > 1e-9)
+            .unwrap_or(text_height);
+        // DIMTOH: text that lands outside reads horizontally.
+        let horizontal_outside = style.is_some_and(|style| style.dimtoh);
+        Self {
+            dimtad,
+            dimgap,
+            dimjust,
+            dimtix,
+            dimatfit,
+            dimtvp,
+            perp_off,
+            text_w,
+            arrow,
+            horizontal_outside,
+        }
     }
-    if let Some(point) = stored_text_point(dim) {
-        return match dim {
+
+    /// Text on the dimension line through the last of `points`, measured
+    /// between the first two along `axis`.
+    fn on_line(
+        &self,
+        base: &DimensionBase,
+        points: [Vector3; 3],
+        axis: (f64, f64),
+        dimjust: i16,
+    ) -> Vector3 {
+        place_in_ucs(base, points, axis, |[first, second, defpt], ax, ay| {
+            text_on_dim_line(
+                first,
+                second,
+                defpt,
+                ax,
+                ay,
+                dimjust,
+                self.perp_off,
+                self.text_w,
+                self.dimgap,
+                self.arrow,
+                self.dimtix,
+                self.dimatfit,
+                self.dimtad,
+                self.horizontal_outside,
+            )
+        })
+    }
+
+    /// Text whose place the dimension stores as `point`.
+    fn at_stored_point(
+        &self,
+        dim: &Dimension,
+        style: Option<&DimStyle>,
+        point: Vector3,
+        text_height: f64,
+        document: Option<&Document>,
+    ) -> Vector3 {
+        let base = dim.base();
+        match dim {
             // DIMTMOVE 1 stores where the leader's hook starts: one arrow of
             // hook, a gap, then the text, all running away from the arc.
             // Measured on 39 such dimensions the stored point sits 2.4 text
@@ -1529,12 +1669,20 @@ pub fn dimension_text_pos_f64(
                 let side = if point.x >= tip.x { 1.0 } else { -1.0 };
                 // A clicked radius with DIMTAD set stands its text on the
                 // landing, which runs on under it (#3937).
-                let lift = if dimtad != 0 && style.is_some_and(|s| s.dimtmove != 1) {
-                    if dimtad == 4 { -perp_off } else { perp_off }
+                let lift = if self.dimtad != 0 && style.is_some_and(|s| s.dimtmove != 1) {
+                    if self.dimtad == 4 {
+                        -self.perp_off
+                    } else {
+                        self.perp_off
+                    }
                 } else {
                     0.0
                 };
-                Vector3::new(point.x + side * (arrow + text_w * 0.5), point.y + lift, point.z)
+                Vector3::new(
+                    point.x + side * (self.arrow + self.text_w * 0.5),
+                    point.y + lift,
+                    point.z,
+                )
             }
             // A radius places its text where it was clicked, on the line
             // through the centre and the arc point; DIMTAD lifts aligned text
@@ -1542,15 +1690,15 @@ pub fn dimension_text_pos_f64(
             // under it. A point already off the line is the text's own
             // middle, as a file saved elsewhere writes it. (#1675)
             Dimension::Radius(d)
-                if dimtad != 0
+                if self.dimtad != 0
                     && !dimension_text_reads_horizontal(dim, style, document)
-                    && point_on_line(d.angle_vertex, d.definition_point, point, perp_off) =>
+                    && point_on_line(d.angle_vertex, d.definition_point, point, self.perp_off) =>
             {
                 place_in_ucs(
                     base,
                     [d.angle_vertex, d.definition_point, point],
                     (0.0, 0.0),
-                    |[a, b, point], _, _| lift_off_line(a, b, point, perp_off, dimtad),
+                    |[a, b, point], _, _| lift_off_line(a, b, point, self.perp_off, self.dimtad),
                 )
             }
             // A diameter whose text the user dragged keeps the grip point on
@@ -1560,146 +1708,230 @@ pub fn dimension_text_pos_f64(
             // again floated the text a text height clear of its line (#898).
             Dimension::Diameter(d)
                 if base.text_user_positioned
-                    && dimtad != 0
-                    && diameter_point_on_leader(d, point, perp_off) =>
+                    && self.dimtad != 0
+                    && diameter_point_on_leader(d, point, self.perp_off) =>
             {
                 place_in_ucs(
                     base,
                     [d.angle_vertex, d.definition_point, point],
                     (0.0, 0.0),
-                    |[a, b, point], _, _| lift_off_line(a, b, point, perp_off, dimtad),
+                    |[a, b, point], _, _| lift_off_line(a, b, point, self.perp_off, self.dimtad),
                 )
             }
             _ => point,
+        }
+    }
+
+    fn on_arc(&self, dim: &Dimension) -> Vector3 {
+        let Some((vertex, start, end, radius)) = angular_dimension_frame(dim) else {
+            return dim.base().text_middle_point;
         };
+        let span = radius as f64 * (end - start).abs() as f64;
+        let insufficient = self.text_w + self.arrow * 2.0 > span;
+        let move_outside = !self.dimtix
+            && insufficient
+            && match self.dimatfit {
+                0 | 2 => true,
+                1 | 3 => self.text_w > span,
+                _ => self.text_w > span,
+            };
+        // Beside an extension line the text starts an arrow and three
+        // gaps along the arc from it when it breaks the arc (one gap off
+        // the arc): DIMJUST 1 by the second line, 2 by the first
+        // (`text_w` carries a gap each side).
+        let gaps = if self.dimtad == 0 { 2.0 } else { 0.0 };
+        let beside = (self.arrow + gaps * self.dimgap + self.text_w * 0.5) / (radius as f64).max(1.0e-12);
+        let toward_end = if end >= start { 1.0 } else { -1.0 };
+        let angle = if move_outside {
+            end as f64 + (self.text_w * 0.5 + self.dimgap + self.arrow) / (radius as f64).max(1.0e-12)
+        } else if self.dimjust == 1 {
+            end as f64 - toward_end * beside
+        } else if self.dimjust == 2 {
+            start as f64 + toward_end * beside
+        } else {
+            ((start + end) * 0.5) as f64
+        };
+        let radial_offset = if self.dimtad == 4 { -self.perp_off } else { self.perp_off };
+        let text_radius = (radius as f64 + radial_offset).max(0.0);
+        Vector3::new(
+            vertex.x as f64 + angle.cos() * text_radius,
+            vertex.y as f64 + angle.sin() * text_radius,
+            vertex.z as f64,
+        )
+    }
+
+    fn on_radius(
+        &self,
+        dim: &Dimension,
+        d: &DimensionRadius,
+        style: Option<&DimStyle>,
+        text_height: f64,
+        document: Option<&Document>,
+    ) -> Vector3 {
+        let dx = d.definition_point.x - d.angle_vertex.x;
+        let dy = d.definition_point.y - d.angle_vertex.y;
+        let radius = dx.hypot(dy).max(1e-12);
+        let ux = dx / radius;
+        let uy = dy / radius;
+        let outside = dimension_text_is_outside(dim, style, document);
+        if outside && dynamic_constraint_dimension(dim) {
+            // A constraint's text moves beside the circle at the end of
+            // its leader; an ordinary radius keeps its measured offset.
+            return radial_outside_text(d.definition_point, ux, uy, text_height, self.text_w);
+        }
+        let (mut x, mut y) = if outside {
+            let distance = self.arrow + self.text_w * 0.5 + self.dimgap;
+            (
+                d.definition_point.x + ux * distance,
+                d.definition_point.y + uy * distance,
+            )
+        } else {
+            (
+                d.angle_vertex.x + ux * radius * 0.5,
+                d.angle_vertex.y + uy * radius * 0.5,
+            )
+        };
+        if self.dimtad != 0 {
+            let sign = if self.dimtad == 4 { -1.0 } else { 1.0 };
+            x += -uy * self.perp_off * sign;
+            y += ux * self.perp_off * sign;
+        }
+        Vector3::new(x, y, d.definition_point.z)
+    }
+
+    fn at_ordinate_leader(
+        &self,
+        dim: &Dimension,
+        d: &DimensionOrdinate,
+        style: Option<&DimStyle>,
+        text_height: f64,
+        document: Option<&Document>,
+    ) -> Vector3 {
+        let (x_axis, y_axis) = d.local_axes();
+        let text_axis = if d.is_ordinate_type_x { y_axis } else { x_axis };
+        let perpendicular = if d.is_ordinate_type_x { x_axis } else { y_axis };
+        let delta = d.leader_endpoint - d.feature_location;
+        let direction_sign = if delta.dot(&text_axis) < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        // DIMTAD stands the text on the side its letters stand on,
+        // whichever way the leader jogs: work it out in the dimension's
+        // plane, where the text rotation is measured.
+        let rotation = dimension_text_rotation(dim, style, document);
+        let up = (-rotation.sin(), rotation.cos());
+        let ucs_x = -d.base.horizontal_direction;
+        let side = if d.is_ordinate_type_x {
+            (ucs_x.cos(), ucs_x.sin())
+        } else {
+            (-ucs_x.sin(), ucs_x.cos())
+        };
+        let perpendicular_sign = if up.0 * side.0 + up.1 * side.1 < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let vertical = match self.dimtad {
+            0 => self.dimtvp * text_height,
+            4 => -self.perp_off,
+            _ => self.perp_off,
+        };
+        d.leader_endpoint
+            + text_axis * (direction_sign * (self.text_w * 0.5 + self.dimgap))
+            + perpendicular * (perpendicular_sign * vertical)
+    }
+
+    /// Text on a dimension line with an arrowhead at its `second` end only.
+    fn on_single_arrow_line(&self, [first, second, defpt]: [Vector3; 3], ax: f64, ay: f64) -> Vector3 {
+        let (mut nx, mut ny) = (ax, ay);
+        if nx < 0.0 || (nx == 0.0 && ny < 0.0) {
+            nx = -nx;
+            ny = -ny;
+        }
+        let (perpendicular_x, perpendicular_y) = (-ny, nx);
+        let perpendicular_sign = match self.dimtad {
+            4 => -1.0,
+            2 => {
+                let offset =
+                    (defpt.x - first.x) * perpendicular_x + (defpt.y - first.y) * perpendicular_y;
+                if offset >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            _ => 1.0,
+        };
+        let first_along = (first.x - defpt.x) * ax + (first.y - defpt.y) * ay;
+        let second_along = (second.x - defpt.x) * ax + (second.y - defpt.y) * ay;
+        let low = first_along.min(second_along);
+        let high = first_along.max(second_along);
+        let available = high - low;
+        let insufficient = self.text_w + self.arrow > available;
+        let text_outside = !self.dimtix
+            && insufficient
+            && match self.dimatfit {
+                0 | 2 => true,
+                _ => self.text_w > available,
+            };
+        let along = if text_outside {
+            let outward = if second_along >= first_along {
+                1.0
+            } else {
+                -1.0
+            };
+            second_along + outward * (2.0 * self.arrow + self.text_w * 0.5)
+        } else {
+            (first_along + second_along) * 0.5
+        };
+        Vector3::new(
+            defpt.x + ax * along + perpendicular_x * self.perp_off * perpendicular_sign,
+            defpt.y + ay * along + perpendicular_y * self.perp_off * perpendicular_sign,
+            defpt.z,
+        )
+    }
+}
+
+pub fn dimension_text_pos_f64(
+    dim: &Dimension,
+    style: Option<&DimStyle>,
+    text_height: f64,
+    dim_scale: f64,
+    document: Option<&Document>,
+) -> Vector3 {
+    if let Some((local, normal)) = dimension_in_ocs(dim) {
+        let position = dimension_text_pos_f64(&local, style, text_height, dim_scale, document);
+        return point_from_dimension_ocs(position, normal);
+    }
+    let base = dim.base();
+    let placement = TextPlacement::of(dim, style, text_height, dim_scale, document);
+
+    if let Some(moved) = dimtmove_one_text(dim, style, text_height, dim_scale, document) {
+        return moved.center;
+    }
+    if let Some(point) = stored_text_point(dim) {
+        return placement.at_stored_point(dim, style, point, text_height, document);
     }
 
     match dim {
         Dimension::Linear(d) => {
-            let ax = d.rotation.cos();
-            let ay = d.rotation.sin();
-            let text = place_in_ucs(
-                base,
-                [d.first_point, d.second_point, d.definition_point],
-                (ax, ay),
-                |[first, second, defpt], ax, ay| {
-                    text_on_dim_line(
-                        first,
-                        second,
-                        defpt,
-                        ax,
-                        ay,
-                        dimjust,
-                        perp_off,
-                        text_w,
-                        dimgap,
-                        arrow,
-                        dimtix,
-                        dimatfit,
-                        dimtad,
-                        horizontal_outside,
-                    )
-                },
-            );
-            level_with_dim_line(text, d.first_point, d.second_point, (ax, ay))
+            let axis = (d.rotation.cos(), d.rotation.sin());
+            let points = [d.first_point, d.second_point, d.definition_point];
+            let text = placement.on_line(base, points, axis, placement.dimjust);
+            level_with_dim_line(text, d.first_point, d.second_point, axis)
         }
         Dimension::Aligned(d) => {
             let dx = d.second_point.x - d.first_point.x;
             let dy = d.second_point.y - d.first_point.y;
             let len = (dx * dx + dy * dy).sqrt().max(1e-12);
-            let text = place_in_ucs(
-                base,
-                [d.first_point, d.second_point, d.definition_point],
-                (dx / len, dy / len),
-                |[first, second, defpt], ax, ay| {
-                    text_on_dim_line(
-                        first,
-                        second,
-                        defpt,
-                        ax,
-                        ay,
-                        dimjust,
-                        perp_off,
-                        text_w,
-                        dimgap,
-                        arrow,
-                        dimtix,
-                        dimatfit,
-                        dimtad,
-                        horizontal_outside,
-                    )
-                },
-            );
-            level_with_dim_line(text, d.first_point, d.second_point, (dx / len, dy / len))
+            let axis = (dx / len, dy / len);
+            let points = [d.first_point, d.second_point, d.definition_point];
+            let text = placement.on_line(base, points, axis, placement.dimjust);
+            level_with_dim_line(text, d.first_point, d.second_point, axis)
         }
-        Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => {
-            let Some((vertex, start, end, radius)) = angular_dimension_frame(dim) else {
-                return base.text_middle_point;
-            };
-            let span = radius as f64 * (end - start).abs() as f64;
-            let insufficient = text_w + arrow * 2.0 > span;
-            let move_outside = !dimtix
-                && insufficient
-                && match dimatfit {
-                    0 | 2 => true,
-                    1 | 3 => text_w > span,
-                    _ => text_w > span,
-                };
-            // Beside an extension line the text starts an arrow and three
-            // gaps along the arc from it when it breaks the arc (one gap off
-            // the arc): DIMJUST 1 by the second line, 2 by the first
-            // (`text_w` carries a gap each side).
-            let gaps = if dimtad == 0 { 2.0 } else { 0.0 };
-            let beside = (arrow + gaps * dimgap + text_w * 0.5) / (radius as f64).max(1.0e-12);
-            let toward_end = if end >= start { 1.0 } else { -1.0 };
-            let angle = if move_outside {
-                end as f64 + (text_w * 0.5 + dimgap + arrow) / (radius as f64).max(1.0e-12)
-            } else if dimjust == 1 {
-                end as f64 - toward_end * beside
-            } else if dimjust == 2 {
-                start as f64 + toward_end * beside
-            } else {
-                ((start + end) * 0.5) as f64
-            };
-            let radial_offset = if dimtad == 4 { -perp_off } else { perp_off };
-            let text_radius = (radius as f64 + radial_offset).max(0.0);
-            Vector3::new(
-                vertex.x as f64 + angle.cos() * text_radius,
-                vertex.y as f64 + angle.sin() * text_radius,
-                vertex.z as f64,
-            )
-        }
-        Dimension::Radius(d) => {
-            let dx = d.definition_point.x - d.angle_vertex.x;
-            let dy = d.definition_point.y - d.angle_vertex.y;
-            let radius = dx.hypot(dy).max(1e-12);
-            let ux = dx / radius;
-            let uy = dy / radius;
-            let outside = dimension_text_is_outside(dim, style, document);
-            if outside && dynamic_constraint_dimension(dim) {
-                // A constraint's text moves beside the circle at the end of
-                // its leader; an ordinary radius keeps its measured offset.
-                return radial_outside_text(d.definition_point, ux, uy, text_height, text_w);
-            }
-            let (mut x, mut y) = if outside {
-                let distance = arrow + text_w * 0.5 + dimgap;
-                (
-                    d.definition_point.x + ux * distance,
-                    d.definition_point.y + uy * distance,
-                )
-            } else {
-                (
-                    d.angle_vertex.x + ux * radius * 0.5,
-                    d.angle_vertex.y + uy * radius * 0.5,
-                )
-            };
-            if dimtad != 0 {
-                let sign = if dimtad == 4 { -1.0 } else { 1.0 };
-                x += -uy * perp_off * sign;
-                y += ux * perp_off * sign;
-            }
-            Vector3::new(x, y, d.definition_point.z)
-        }
+        Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => placement.on_arc(dim),
+        Dimension::Radius(d) => placement.on_radius(dim, d, style, text_height, document),
         Dimension::LargeRadial(d) => {
             let dx = d.chord_point.x - d.override_center.x;
             let dy = d.chord_point.y - d.override_center.y;
@@ -1708,12 +1940,7 @@ pub fn dimension_text_pos_f64(
                 base,
                 [d.override_center, d.chord_point, d.definition_point],
                 (dx / length, dy / length),
-                |[center, chord, defpt], ax, ay| {
-                    text_on_single_arrow_dim_line(
-                        center, chord, defpt, ax, ay, perp_off, text_w, arrow, dimtix, dimatfit,
-                        dimtad,
-                    )
-                },
+                |points, ax, ay| placement.on_single_arrow_line(points, ax, ay),
             )
         }
         Dimension::Diameter(d) => {
@@ -1727,68 +1954,19 @@ pub fn dimension_text_pos_f64(
                     -dx / len,
                     -dy / len,
                     text_height,
-                    text_w,
+                    placement.text_w,
                 );
             }
-            place_in_ucs(
+            // DIMJUST places linear and angular text only.
+            placement.on_line(
                 base,
                 [d.angle_vertex, d.definition_point, d.angle_vertex],
                 (dx / len, dy / len),
-                |[vertex, point, defpt], ax, ay| {
-                    text_on_dim_line(
-                        vertex,
-                        point,
-                        defpt,
-                        ax,
-                        ay,
-                        // DIMJUST places linear and angular text only.
-                        0,
-                        perp_off,
-                        text_w,
-                        dimgap,
-                        arrow,
-                        dimtix,
-                        dimatfit,
-                        dimtad,
-                        horizontal_outside,
-                    )
-                },
+                0,
             )
         }
         Dimension::Ordinate(d) => {
-            let (x_axis, y_axis) = d.local_axes();
-            let text_axis = if d.is_ordinate_type_x { y_axis } else { x_axis };
-            let perpendicular = if d.is_ordinate_type_x { x_axis } else { y_axis };
-            let delta = d.leader_endpoint - d.feature_location;
-            let direction_sign = if delta.dot(&text_axis) < 0.0 {
-                -1.0
-            } else {
-                1.0
-            };
-            // DIMTAD stands the text on the side its letters stand on,
-            // whichever way the leader jogs: work it out in the dimension's
-            // plane, where the text rotation is measured.
-            let rotation = dimension_text_rotation(dim, style, document);
-            let up = (-rotation.sin(), rotation.cos());
-            let ucs_x = -base.horizontal_direction;
-            let side = if d.is_ordinate_type_x {
-                (ucs_x.cos(), ucs_x.sin())
-            } else {
-                (-ucs_x.sin(), ucs_x.cos())
-            };
-            let perpendicular_sign = if up.0 * side.0 + up.1 * side.1 < 0.0 {
-                -1.0
-            } else {
-                1.0
-            };
-            let vertical = match dimtad {
-                0 => dimtvp * text_height,
-                4 => -perp_off,
-                _ => perp_off,
-            };
-            d.leader_endpoint
-                + text_axis * (direction_sign * (text_w * 0.5 + dimgap))
-                + perpendicular * (perpendicular_sign * vertical)
+            placement.at_ordinate_leader(dim, d, style, text_height, document)
         }
         _ => {
             // Auto-placed text follows the style offset.
@@ -1798,7 +1976,7 @@ pub fn dimension_text_pos_f64(
                 Dimension::Arc(d) => d.definition_point,
                 _ => base.text_middle_point,
             };
-            Vector3::new(mid.x, mid.y + perp_off * perp_sign_default(), mid.z)
+            Vector3::new(mid.x, mid.y + placement.perp_off * perp_sign_default(), mid.z)
         }
     }
 }

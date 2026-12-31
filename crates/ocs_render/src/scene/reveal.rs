@@ -613,20 +613,22 @@ mod tests {
             let wires = scene.entity_wires();
             snapper
                 .snap(
-                    point,
-                    iced::Point::new(
+                    crate::snap::SnapView {
+                        cursor_world: point,
+                        cursor_screen: iced::Point::new(
                         500.0 + point.x as f32 * 500.0 * scale,
                         500.0 - point.y as f32 * 500.0 * scale,
                     ),
-                    &*wires,
-                    Mat4::from_scale(Vec3::splat(scale)),
-                    DVec3::ZERO,
-                    iced::Rectangle {
+                        view_rot: Mat4::from_scale(Vec3::splat(scale)),
+                        eye: DVec3::ZERO,
+                        bounds: iced::Rectangle {
                         x: 0.0,
                         y: 0.0,
                         width: 1000.0,
                         height: 1000.0,
                     },
+                    },
+                    &*wires,
                     Vec3::ZERO,
                     (Vec3::X, Vec3::Y, Vec3::Z),
                     None,

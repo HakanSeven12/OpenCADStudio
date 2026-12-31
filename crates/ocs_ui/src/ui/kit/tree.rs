@@ -300,21 +300,7 @@ impl<'a> TreeRow<'a> {
             .align_y(iced::Center)
             .height(line_h);
         if let Some((open, toggle)) = self.fold {
-            let caret = if open {
-                crate::ui::icons::themed_arrow_down(km::CARET)
-            } else {
-                crate::ui::icons::themed_arrow_right(km::CARET)
-            };
-            lead = lead.push(
-                button(container(caret).center(Length::Fill))
-                    .on_press(toggle)
-                    // Tab passes over the parts of a row.
-                    .focusable(false)
-                    .width(Length::Fixed(caret_w))
-                    .height(Length::Fixed(row_h))
-                    .padding(0)
-                    .style(|_: &Theme, _| button::Style::default()),
-            );
+            lead = lead.push(caret_button(open, toggle, caret_w, row_h));
         } else if self.caret_room {
             lead = lead.push(Space::new().width(caret_w));
         }
@@ -424,6 +410,24 @@ impl<'a> TreeRow<'a> {
         }
         area.into()
     }
+}
+
+/// The arrow that folds a row's children, `width` wide.
+fn caret_button<'a>(open: bool, toggle: Message, width: f32, row_h: f32) -> Element<'a, Message> {
+    let caret = if open {
+        crate::ui::icons::themed_arrow_down(km::CARET)
+    } else {
+        crate::ui::icons::themed_arrow_right(km::CARET)
+    };
+    button(container(caret).center(Length::Fill))
+        .on_press(toggle)
+        // Tab passes over the parts of a row.
+        .focusable(false)
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(row_h))
+        .padding(0)
+        .style(|_: &Theme, _| button::Style::default())
+        .into()
 }
 
 /// A row of a list without tree guides: its background lights up under the

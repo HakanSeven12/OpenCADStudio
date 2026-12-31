@@ -51,7 +51,9 @@ pub fn valid_lists(g: &BlockEvaluationGraph, node: i32) -> bool {
 }
 
 pub fn remove(g: &mut BlockEvaluationGraph, id: i32) {
-    let edge = g.edges.iter().find(|e| e.id == id).unwrap().clone();
+    let Some(edge) = g.edges.iter().find(|e| e.id == id).cloned() else {
+        return;
+    };
     let [pi, ni, po, no, _] = edge.outgoing_edges;
     for (neighbor, field, value) in [(pi, 1, ni), (ni, 0, pi), (po, 3, no), (no, 2, po)] {
         if let Some(e) = g.edges.iter_mut().find(|e| e.id == neighbor) {
@@ -78,14 +80,24 @@ pub fn remove(g: &mut BlockEvaluationGraph, id: i32) {
     }
     g.edges.retain(|e| e.id != id);
 }
-fn add(g: &mut BlockEvaluationGraph, id: i32, source: i32, destination: i32, inverse: i32) {
-    let incoming = g
-        .nodes
-        .iter()
-        .find(|n| n.id == destination)
-        .unwrap()
-        .node_data[1];
-    let outgoing = g.nodes.iter().find(|n| n.id == source).unwrap().node_data[3];
+
+/// Add edge `id` at the end of both nodes' lists. Fails, with the graph as it
+/// was, when a node is missing.
+fn add(
+    g: &mut BlockEvaluationGraph,
+    id: i32,
+    source: i32,
+    destination: i32,
+    inverse: i32,
+    next_id: i32,
+) -> Result<(), &'static str> {
+    let last = |node: i32, tail: usize| {
+        let node = g.nodes.iter().find(|n| n.id == node);
+        node.map(|n| n.node_data[tail])
+            .ok_or("The authoring graph has invalid adjacency links.")
+    };
+    let incoming = last(destination, 1)?;
+    let outgoing = last(source, 3)?;
     if let Some(e) = g.edges.iter_mut().find(|e| e.id == incoming) {
         e.outgoing_edges[1] = id;
     }
@@ -108,12 +120,13 @@ fn add(g: &mut BlockEvaluationGraph, id: i32, source: i32, destination: i32, inv
     }
     g.edges.push(BlockEvaluationEdge {
         id,
-        next_id: 4,
+        next_id,
         incoming_edge: 1,
         source_node: source,
         destination_node: destination,
         outgoing_edges: [incoming, -1, outgoing, -1, inverse],
     });
+    Ok(())
 }
 pub fn bind_ids(
     document: &mut Document,
@@ -208,12 +221,12 @@ pub fn bind_ids(
         remove(&mut g, edge);
     }
     for node in bindings {
-        add(&mut g, id, node, action, id + 1);
-        add(&mut g, id + 1, action, node, id);
+        add(&mut g, id, node, action, id + 1, 4)?;
+        add(&mut g, id + 1, action, node, id, 4)?;
         id = id.saturating_add(2);
     }
-    let ObjectType::DynamicBlock(object) = document.objects.get_mut(&graph).unwrap() else {
-        unreachable!()
+    let Some(ObjectType::DynamicBlock(object)) = document.objects.get_mut(&graph) else {
+        return Err("The authoring graph is unavailable.");
     };
     object.data = DynamicBlockData::EvaluationGraph(g);
     Ok(())
@@ -242,7 +255,5 @@ pub fn link(
         .unwrap_or(-1)
         .checked_add(1)
         .ok_or("The graph has no free edge IDs.")?;
-    add(g, id, source, destination, -1);
-    g.edges.last_mut().unwrap().next_id = 0;
-    Ok(())
+    add(g, id, source, destination, -1, 0)
 }

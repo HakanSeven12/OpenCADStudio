@@ -243,27 +243,99 @@ pub(crate) fn entity_create(
     }
     // A rule that makes the request unappliable answers every item the same
     // way; nothing runs and no undo step opens.
-    let join = match undo_plan(context, request) {
-        UndoPlan::Refuse(code, message) => {
-            return Ok(OpResponse {
-                request_id: request.request_id,
-                results: request
-                    .items
-                    .iter()
-                    .map(|item| OpItemResult {
-                        item_id: item.item_id,
-                        outcome: refused(code, message, Vec::new()),
-                    })
-                    .collect(),
-                undo_step: None,
-            });
-        }
-        UndoPlan::Own => None,
-        UndoPlan::Join => Some(()),
+    let joined = match undo_plan(context, request) {
+        UndoPlan::Refuse(code, message) => return Ok(request.error_response(code, message)),
+        UndoPlan::Own => false,
+        UndoPlan::Join => true,
     };
-    // Every item is validated before anything is created: the request is
-    // all-or-nothing per request.
-    let unrun = || refused("InternalError", "the item did not run", Vec::new());
+    let items = match judge_request(context, request) {
+        Ok(items) => items,
+        Err(refusal) => return Ok(refusal),
+    };
+    // Every item passed: create inside the undo group, in request order. A
+    // creation that fails anyway (the checks above make an input-caused
+    // failure impossible) is answered as a failure on the items that did
+    // not apply; a request that owns its group is rolled back first, so
+    // nothing of it is left, while a request that joined the plugin's open
+    // group cannot roll back without undoing the whole gesture's step and
+    // keeps the creations that applied.
+    // The gesture's step identifier is allocated now that the request is
+    // known to apply something: a request refused in full must not use one
+    // up.
+    let step = if joined { join_step(context.session) } else { None };
+    if !joined {
+        let label = request
+            .undo
+            .as_ref()
+            .map(|undo| undo.label.clone())
+            .unwrap_or_default();
+        context.session.begin_undo_group(&label);
+    }
+    let mut applied: Vec<(usize, &'static str, Handle)> = Vec::new();
+    let mut changes: Vec<(Handle, crate::scene::ChangeKind)> = Vec::new();
+    if let Err(message) = apply_items(context, items, &mut changes, &mut applied) {
+        if !joined {
+            // The request owns its group: the rollback below undid its
+            // creations, so every item is refused.
+            context.session.op_write_rollback();
+            return Ok(request.error_response(
+                "CreationFailed",
+                &format!("the request was rolled back and nothing was applied: {message}"),
+            ));
+        }
+        // The request joined the plugin's open group: the items applied
+        // before the failure keep their changes in the group's step.
+        // The creations applied before the failure are real changes on the
+        // tab: the tab hears about them like on the success path.
+        let revision = context.session.revision();
+        context.session.op_write_refresh(&changes);
+        let refusal = refused(
+            "CreationFailed",
+            &format!(
+                "the write failed while it was applied and the request \
+                 keeps the items applied before it: {message}"
+            ),
+            Vec::new(),
+        );
+        return Ok(OpResponse {
+            request_id: request.request_id,
+            results: created_results(request, &applied, revision, &refusal),
+            undo_step: step.filter(|_| !applied.is_empty()),
+        });
+    }
+    if !joined {
+        context.session.end_undo_group();
+    }
+    context.session.op_write_refresh(&changes);
+    // The revision the summaries report is the drawing's after the step
+    // closed: the value a following `entity.get` answers with.
+    let revision = context.session.revision();
+    // What each item became is what the apply phase recorded; the refusal is
+    // for an item it did not record, which does not happen while every
+    // validated item is applied.
+    let unrun = refused("InternalError", "the item did not run", Vec::new());
+    let results = created_results(request, &applied, revision, &unrun);
+    // A joined request names the open group's single step: it lands
+    // when the plugin ends the group.
+    let undo_step = step.or_else(|| {
+        (!applied.is_empty()).then(|| OpUndoStep {
+            step_id: next_step_id(),
+            label: request.undo.as_ref().map(|u| u.label.clone()).unwrap_or_default(),
+        })
+    });
+    Ok(OpResponse {
+        request_id: request.request_id,
+        results,
+        undo_step,
+    })
+}
+
+/// Validates every item before anything is created: the request is
+/// all-or-nothing, so one refused item refuses it whole.
+fn judge_request(
+    context: &OpContext<'_, '_>,
+    request: &OpRequest,
+) -> Result<Vec<CreateArgs>, OpResponse> {
     let document = context.session.document();
     let held = JudgedPoints::hold(document);
     let mut judged: Vec<(u32, Result<CreateArgs, OpItemOutcome>)> = request
@@ -295,211 +367,73 @@ pub(crate) fn entity_create(
                 },
             })
             .collect();
-        return Ok(OpResponse {
+        return Err(OpResponse {
             request_id: request.request_id,
             results,
             undo_step: None,
         });
     }
-    // Every item passed: create inside the undo group, in request order. A
-    // creation that fails anyway (the checks above make an input-caused
-    // failure impossible) is answered as a failure on the items that did
-    // not apply; a request that owns its group is rolled back first, so
-    // nothing of it is left, while a request that joined the plugin's open
-    // group cannot roll back without undoing the whole gesture's step and
-    // keeps the creations that applied.
-    // The gesture's step identifier is allocated now that the request is
-    // known to apply something: a request refused in full must not use one
-    // up.
-    let join_step = join.as_ref().and_then(|()| {
-        allocate_join_step(context.session).map(|step_id| {
-            (step_id, open_group_label(context.session).unwrap_or_default())
-        })
-    });
-    let mut applied: Vec<(usize, &'static str, Handle)> = Vec::new();
-    let mut changes: Vec<(Handle, crate::scene::ChangeKind)> = Vec::new();
-    let mut failure: Option<String> = None;
-    if join.is_none() {
-        let label = request
-            .undo
-            .as_ref()
-            .map(|undo| undo.label.clone())
-            .unwrap_or_default();
-        context.session.begin_undo_group(&label);
-    }
+    Ok(judged.into_iter().filter_map(|(_, outcome)| outcome.ok()).collect())
+}
+
+/// Creates the validated items in request order. What was made before a
+/// failure stays in `changes` and `applied`.
+fn apply_items(
+    context: &mut OpContext<'_, '_>,
+    items: Vec<CreateArgs>,
+    changes: &mut Vec<(Handle, crate::scene::ChangeKind)>,
+    applied: &mut Vec<(usize, &'static str, Handle)>,
+) -> Result<(), String> {
+    let mut items = items.into_iter().peekable();
     let mut index = 0;
-    while index < judged.len() {
+    while let Some(item) = items.next() {
+        let at = index;
         // A run of points on one layer is made in one pass: the point
         // database is read and written once for the run, not once per
         // point, which made a plugin's points slower the more the drawing
         // already had.
-        let run = point_run(&judged, index);
-        if run > 1 {
-            let points: Vec<CreateArgs> = judged[index..index + run]
-                .iter_mut()
-                .map(|(_, outcome)| {
-                    std::mem::replace(
-                        outcome.as_mut().expect("a run holds valid points"),
-                        CreateArgs::TinSurface {
-                            name: String::new(),
-                        },
-                    )
-                })
-                .collect();
-            let made = apply_points(context, points, &mut changes, &mut applied, index);
-            index += run;
-            if let Err(message) = made {
-                failure = Some(message);
-                break;
-            }
+        let mut more = Vec::new();
+        while let Some(point) = items.next_if(|next| points_on_one_layer(&item, next)) {
+            more.push(point);
+        }
+        index += 1 + more.len();
+        if !more.is_empty() {
+            let run = std::iter::once(item).chain(more).collect();
+            apply_points(context, run, changes, applied, at)?;
             continue;
         }
-        let at = index;
-        index += 1;
-        let Ok(args) = judged[at].1.as_mut() else {
-            continue;
-        };
-        let taken = std::mem::replace(
-            args,
-            CreateArgs::TinSurface {
-                name: String::new(),
-            },
-        );
-        let kind_id = taken.kind_id();
-        match taken.apply(context, &mut changes) {
-            Ok(handle) => applied.push((at, kind_id, handle)),
-            Err(message) => {
-                failure = Some(message);
-                break;
-            }
-        }
+        let kind_id = item.kind_id();
+        applied.push((at, kind_id, item.apply(context, changes)?));
     }
-    if let Some(message) = failure {
-        let joined = join.is_some();
-        if !joined {
-            // The request owns its group: the rollback below undid its
-            // creations, so every item is refused.
-            context.session.op_write_rollback();
-            return Ok(OpResponse {
-                request_id: request.request_id,
-                results: request
-                    .items
-                    .iter()
-                    .map(|item| OpItemResult {
-                        item_id: item.item_id,
-                        outcome: refused(
-                            "CreationFailed",
-                            &format!(
-                                "the request was rolled back and nothing was applied: \
-                                 {message}"
-                            ),
-                            Vec::new(),
-                        ),
-                    })
-                    .collect(),
-                undo_step: None,
-            });
-        }
-        // The request joined the plugin's open group: the items applied
-        // before the failure keep their changes in the group's step.
-        let revision = context.session.revision();
-        let applied_summary = |index: usize| {
-            applied
-                .iter()
-                .find(|(made, _, _)| *made == index)
-                .map(|(_, kind_id, handle)| {
-                    serde_json::json!({
+    Ok(())
+}
+
+/// Each item's answer: what was made of it, or `refusal`.
+fn created_results(
+    request: &OpRequest,
+    applied: &[(usize, &'static str, Handle)],
+    revision: u64,
+    refusal: &OpItemOutcome,
+) -> Vec<OpItemResult> {
+    request
+        .items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| OpItemResult {
+            item_id: item.item_id,
+            outcome: match applied.iter().find(|(made, _, _)| *made == index) {
+                Some((_, kind_id, handle)) => OpItemOutcome::Applied {
+                    summary_json: serde_json::json!({
                         "ref": format!("{:X}", handle.value()),
                         "kind": kind_id,
                         "rev": revision,
                     })
-                    .to_string()
-                })
-        };
-        // The creations applied before the failure are real changes on the
-        // tab: the tab hears about them like on the success path.
-        context.session.op_write_refresh(&changes);
-        let step = match (&join, &join_step) {
-            (Some(()), Some((step_id, label))) if !applied.is_empty() => Some(OpUndoStep {
-                step_id: *step_id,
-                label: label.clone(),
-            }),
-            _ => None,
-        };
-        return Ok(OpResponse {
-            request_id: request.request_id,
-            results: request
-                .items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| OpItemResult {
-                    item_id: item.item_id,
-                    outcome: match applied_summary(index) {
-                        Some(summary_json) => OpItemOutcome::Applied { summary_json },
-                        None => refused(
-                            "CreationFailed",
-                            &format!(
-                                "the write failed while it was applied and the request \
-                                 keeps the items applied before it: {message}"
-                            ),
-                            Vec::new(),
-                        ),
-                    },
-                })
-                .collect(),
-            undo_step: step,
-        });
-    }
-    if join.is_none() {
-        context.session.end_undo_group();
-    }
-    context.session.op_write_refresh(&changes);
-    // The revision the summaries report is the drawing's after the step
-    // closed: the value a following `entity.get` answers with.
-    let revision = context.session.revision();
-    let results = judged
-        .into_iter()
-        .enumerate()
-        .map(|(index, (item_id, outcome))| {
-            // The validation verdicts are all Ok here (the request is
-            // applied as a whole only when every item passed); what the
-            // item became is what the apply phase recorded.
-            let _ = outcome;
-            OpItemResult {
-                item_id,
-                outcome: match applied.iter().find(|(made, _, _)| *made == index) {
-                    Some((_, kind_id, handle)) => OpItemOutcome::Applied {
-                        summary_json: serde_json::json!({
-                            "ref": format!("{:X}", handle.value()),
-                            "kind": kind_id,
-                            "rev": revision,
-                        })
-                        .to_string(),
-                    },
-                    // Unreachable while every validated item is applied;
-                    // this arm only keeps the match total.
-                    None => unrun(),
+                    .to_string(),
                 },
-            }
+                None => refusal.clone(),
+            },
         })
-        .collect();
-    let undo_step = match (&join, &join_step) {
-        // A joined request names the open group's single step: it lands
-        // when the plugin ends the group.
-        (Some(()), Some((step_id, label))) => Some(OpUndoStep {
-            step_id: *step_id,
-            label: label.clone(),
-        }),
-        _ => (!applied.is_empty()).then(|| OpUndoStep {
-            step_id: next_step_id(),
-            label: request.undo.as_ref().map(|u| u.label.clone()).unwrap_or_default(),
-        }),
-    };
-    Ok(OpResponse {
-        request_id: request.request_id,
-        results,
-        undo_step,
-    })
+        .collect()
 }
 
 /// The counter behind [`next_step_id`]: the host's history keeps no step
@@ -683,16 +617,25 @@ pub(crate) fn resolve_join(
 /// allocated when the calling request is known to apply something; the
 /// first allocation binds it to the group, later joins of the same group
 /// reuse it. `None` when no plugin group is open on this tab.
-pub(crate) fn allocate_join_step(session: &HostSession<'_>) -> Option<u64> {
+fn allocate_join_step(session: &HostSession<'_>) -> Option<u64> {
     let identity = session.op_open_group_identity()?;
     let mut groups = OPEN_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
     let entry = groups.get_mut(&identity.0)?;
     Some(*entry.step_id.get_or_insert_with(next_step_id))
 }
 
+/// The open group's step as a joined request names it (see
+/// [`allocate_join_step`]).
+pub(crate) fn join_step(session: &HostSession<'_>) -> Option<OpUndoStep> {
+    allocate_join_step(session).map(|step_id| OpUndoStep {
+        step_id,
+        label: open_group_label(session).unwrap_or_default(),
+    })
+}
+
 /// The label of the tab's open group, as the pending undo record carries
 /// it — the label the group's step carries when it lands.
-pub(crate) fn open_group_label(session: &HostSession<'_>) -> Option<String> {
+fn open_group_label(session: &HostSession<'_>) -> Option<String> {
     session.op_open_group_label()
 }
 
@@ -935,19 +878,15 @@ pub(crate) fn stored_points(document: &document::Document) -> std::rc::Rc<Vec<do
         .unwrap_or_else(|| std::rc::Rc::new(document::classes::aec::civil::cogo_points(document)))
 }
 
-/// How many items from `start` on are valid points on one layer (0 when
-/// the item at `start` is not a valid point).
-fn point_run(judged: &[(u32, Result<CreateArgs, OpItemOutcome>)], start: usize) -> usize {
-    let layer_of = |at: usize| match &judged[at].1 {
-        Ok(CreateArgs::CogoPoint { layer, .. }) => Some(layer.clone()),
-        _ => None,
-    };
-    let Some(first) = layer_of(start) else {
-        return 0;
-    };
-    (start..judged.len())
-        .take_while(|&at| layer_of(at).as_ref() == Some(&first))
-        .count()
+/// Whether both items are points and lie on the same layer.
+fn points_on_one_layer(first: &CreateArgs, next: &CreateArgs) -> bool {
+    match (first, next) {
+        (
+            CreateArgs::CogoPoint { layer: first, .. },
+            CreateArgs::CogoPoint { layer: next, .. },
+        ) => first == next,
+        _ => false,
+    }
 }
 
 /// Makes a run of points on one layer, as [`CreateArgs::apply`] makes each
@@ -2521,12 +2460,12 @@ mod tests {
             for (n, handle) in made.iter().enumerate() {
                 let n = n as u32;
                 let entity = host.document().get_entity(*handle).expect("the point");
-                let layer = if (n / 7) % 2 == 0 { "PTS_A" } else { "PTS_B" };
+                let layer = if (n / 7).is_multiple_of(2) { "PTS_A" } else { "PTS_B" };
                 assert_eq!(entity.common().layer, layer, "point {n}");
                 let point = &points[n as usize];
                 assert_eq!(point.number, n + 1, "numbers in request order");
                 assert_eq!(point.position.x, 500000.0 + f64::from(n));
-                let name = (n % 3 == 0).then(|| format!("P{n}"));
+                let name = n.is_multiple_of(3).then(|| format!("P{n}"));
                 assert_eq!(point.name, name, "point {n}");
             }
         });

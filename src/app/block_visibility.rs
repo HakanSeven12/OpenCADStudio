@@ -67,51 +67,16 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match action {
             Action::Open(target) => {
-                if !self.visibility_target_valid(target) {
-                    return Task::none();
-                }
-                // A ribbon click can interrupt a running authoring command.
-                let cancellation =
-                    if self.tabs[i].active_cmd.is_some() || self.pending.pending_setvar.is_some() {
-                        self.on_command_escape()
-                    } else {
-                        Task::none()
-                    };
-                self.sync_block_visibility_display();
-                let original =
-                    visibility::parameter(&self.tabs[i].scene.session.document, target.definition)
-                        .unwrap()
-                        .clone();
-                let current = self
-                    .visibility_current(i, target.definition)
-                    .min(original.states.len().saturating_sub(1));
-                let name = original
-                    .states
-                    .get(current)
-                    .map(|state| state.name.clone())
-                    .unwrap_or_default();
-                self.block_dialogs.block_visibility = Some(State {
-                    target,
-                    edited: original.clone(),
-                    original,
-                    current,
-                    selected: current,
-                    name,
-                    new_visibility: NewVisibility::Keep,
-                    error: None,
-                    epoch: self.tabs[i].scene.epochs.geometry_epoch,
-                    list_keys: Default::default(),
-                });
-                self.active_modal = Some(ModalKind::BlockVisibility);
-                return cancellation;
+                return self.open_visibility_states(target);
             }
             Action::Current(target, name) => {
                 if !self.visibility_target_valid(target) {
                     return Task::none();
                 }
                 let parameter =
-                    visibility::parameter(&self.tabs[i].scene.session.document, target.definition).unwrap();
-                let Some(index) = parameter.states.iter().position(|state| state.name == name)
+                    visibility::parameter(&self.tabs[i].scene.session.document, target.definition);
+                let Some(index) = parameter
+                    .and_then(|parameter| parameter.states.iter().position(|state| state.name == name))
                 else {
                     return Task::none();
                 };
@@ -138,43 +103,7 @@ impl OpenCADStudio {
                 }
             }
             Action::Apply => {
-                let Some(state) = self.block_dialogs.block_visibility.as_ref() else {
-                    return Task::none();
-                };
-                if !self.visibility_target_valid(state.target)
-                    || self.tabs[i].scene.epochs.geometry_epoch != state.epoch
-                    || visibility::parameter(&self.tabs[i].scene.session.document, state.target.definition)
-                        != Some(&state.original)
-                {
-                    self.block_dialogs.block_visibility.as_mut().unwrap().error = Some(
-                        crate::t!("The block changed. Cancel and reopen Visibility States.")
-                            .into_owned(),
-                    );
-                    return Task::none();
-                }
-                let state = self.block_dialogs.block_visibility.take().unwrap();
-                if state.edited != state.original
-                    || state.current != self.visibility_current(i, state.target.definition)
-                {
-                    self.push_undo_snapshot(
-                        i,
-                        super::tab_document::HistoryLabel::Message("Visibility states"),
-                    );
-                    visibility::replace_states(
-                        &mut self.tabs[i].scene.session.document,
-                        state.target.definition,
-                        state.edited,
-                    );
-                    self.show_visibility_state(
-                        i,
-                        state.target.definition,
-                        state.target.parameter,
-                        state.current,
-                    );
-                    self.finish_pending_history(i);
-                    self.refresh_properties();
-                }
-                self.active_modal = None;
+                self.apply_visibility_states();
             }
             Action::Help => {
                 self.command_line.push_info(
@@ -191,77 +120,169 @@ impl OpenCADStudio {
                 }
             }
             action => {
-                let Some(state) = self.block_dialogs.block_visibility.as_mut() else {
-                    return Task::none();
-                };
-                state.error = None;
-                match action {
-                    Action::Select(index) => {
-                        state.list_keys.active = true;
-                        state.select(index);
-                    }
-                    Action::Name(name) => {
-                        state.list_keys.active = false;
-                        state.name = name;
-                    }
-                    Action::NewVisibility(mode) => state.new_visibility = mode,
-                    Action::New | Action::Rename => {
-                        let rename = matches!(action, Action::Rename);
-                        if let Some(error) = state.name_error(rename) {
-                            state.error = Some(error);
-                            return Task::none();
-                        }
-                        let name = state.name.trim().to_string();
-                        if rename {
-                            state.edited.states[state.selected].name = name;
-                        } else {
-                            let members = visibility::definition_members(
-                                &self.tabs[i].scene.session.document,
-                                state.target.definition,
-                            );
-                            visibility::append_state(
-                                &mut state.edited,
-                                &name,
-                                state.current,
-                                state.new_visibility,
-                                &members,
-                            );
-                            state.select(state.edited.states.len() - 1);
-                        }
-                    }
-                    Action::Delete if state.edited.states.len() > 1 => {
-                        let removed = state.selected;
-                        state.edited.states.remove(removed);
-                        if state.current == removed {
-                            state.current = 0;
-                        } else if state.current > removed {
-                            state.current -= 1;
-                        }
-                        state.select(removed.min(state.edited.states.len() - 1));
-                    }
-                    Action::SetCurrent => state.current = state.selected,
-                    Action::Move(up) => {
-                        let other = if up {
-                            state.selected.checked_sub(1)
-                        } else {
-                            Some(state.selected + 1)
-                        };
-                        if let Some(other) =
-                            other.filter(|other| *other < state.edited.states.len())
-                        {
-                            state.edited.states.swap(state.selected, other);
-                            if state.current == state.selected {
-                                state.current = other;
-                            } else if state.current == other {
-                                state.current = state.selected;
-                            }
-                            state.select(other);
-                        }
-                    }
-                    _ => {}
-                }
+                self.change_visibility_states(action);
             }
         }
         Task::none()
+    }
+
+    /// Open the Visibility States dialog on `target`.
+    fn open_visibility_states(&mut self, target: Target) -> Task<Message> {
+        let i = self.active_tab;
+        if !self.visibility_target_valid(target) {
+            return Task::none();
+        }
+        // A ribbon click can interrupt a running authoring command.
+        let cancellation =
+            if self.tabs[i].active_cmd.is_some() || self.pending.pending_setvar.is_some() {
+                self.on_command_escape()
+            } else {
+                Task::none()
+            };
+        self.sync_block_visibility_display();
+        let Some(original) =
+            visibility::parameter(&self.tabs[i].scene.session.document, target.definition)
+                .cloned()
+        else {
+            return cancellation;
+        };
+        let current = self
+            .visibility_current(i, target.definition)
+            .min(original.states.len().saturating_sub(1));
+        let name = original
+            .states
+            .get(current)
+            .map(|state| state.name.clone())
+            .unwrap_or_default();
+        self.block_dialogs.block_visibility = Some(State {
+            target,
+            edited: original.clone(),
+            original,
+            current,
+            selected: current,
+            name,
+            new_visibility: NewVisibility::Keep,
+            error: None,
+            epoch: self.tabs[i].scene.epochs.geometry_epoch,
+            list_keys: Default::default(),
+        });
+        self.active_modal = Some(ModalKind::BlockVisibility);
+        cancellation
+    }
+
+    /// OK of the dialog: write the edited states, unless the block changed.
+    fn apply_visibility_states(&mut self) {
+        let i = self.active_tab;
+        let Some(mut state) = self.block_dialogs.block_visibility.take() else {
+            return;
+        };
+        if !self.visibility_target_valid(state.target)
+            || self.tabs[i].scene.epochs.geometry_epoch != state.epoch
+            || visibility::parameter(&self.tabs[i].scene.session.document, state.target.definition)
+                != Some(&state.original)
+        {
+            state.error = Some(
+                crate::t!("The block changed. Cancel and reopen Visibility States.")
+                    .into_owned(),
+            );
+            self.block_dialogs.block_visibility = Some(state);
+            return;
+        }
+        if state.edited != state.original
+            || state.current != self.visibility_current(i, state.target.definition)
+        {
+            self.push_undo_snapshot(
+                i,
+                super::tab_document::HistoryLabel::Message("Visibility states"),
+            );
+            visibility::replace_states(
+                &mut self.tabs[i].scene.session.document,
+                state.target.definition,
+                state.edited,
+            );
+            self.show_visibility_state(
+                i,
+                state.target.definition,
+                state.target.parameter,
+                state.current,
+            );
+            self.finish_pending_history(i);
+            self.refresh_properties();
+        }
+        self.active_modal = None;
+    }
+
+    /// Carry out `action` on the states the dialog holds.
+    fn change_visibility_states(&mut self, action: Action) {
+        let i = self.active_tab;
+        let Some(state) = self.block_dialogs.block_visibility.as_mut() else {
+            return;
+        };
+        state.error = None;
+        match action {
+            Action::Select(index) => {
+                state.list_keys.active = true;
+                state.select(index);
+            }
+            Action::Name(name) => {
+                state.list_keys.active = false;
+                state.name = name;
+            }
+            Action::NewVisibility(mode) => state.new_visibility = mode,
+            Action::New | Action::Rename => {
+                let rename = matches!(action, Action::Rename);
+                if let Some(error) = state.name_error(rename) {
+                    state.error = Some(error);
+                    return;
+                }
+                let name = state.name.trim().to_string();
+                if rename {
+                    state.edited.states[state.selected].name = name;
+                } else {
+                    let members = visibility::definition_members(
+                        &self.tabs[i].scene.session.document,
+                        state.target.definition,
+                    );
+                    visibility::append_state(
+                        &mut state.edited,
+                        &name,
+                        state.current,
+                        state.new_visibility,
+                        &members,
+                    );
+                    state.select(state.edited.states.len() - 1);
+                }
+            }
+            Action::Delete if state.edited.states.len() > 1 => {
+                let removed = state.selected;
+                state.edited.states.remove(removed);
+                if state.current == removed {
+                    state.current = 0;
+                } else if state.current > removed {
+                    state.current -= 1;
+                }
+                state.select(removed.min(state.edited.states.len() - 1));
+            }
+            Action::SetCurrent => state.current = state.selected,
+            Action::Move(up) => {
+                let other = if up {
+                    state.selected.checked_sub(1)
+                } else {
+                    Some(state.selected + 1)
+                };
+                if let Some(other) =
+                    other.filter(|other| *other < state.edited.states.len())
+                {
+                    state.edited.states.swap(state.selected, other);
+                    if state.current == state.selected {
+                        state.current = other;
+                    } else if state.current == other {
+                        state.current = state.selected;
+                    }
+                    state.select(other);
+                }
+            }
+            _ => {}
+        }
     }
 }

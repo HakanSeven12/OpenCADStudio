@@ -1,7 +1,7 @@
 //! A rotated INSERT under unequal X/Y scales generally has non-orthogonal
 //! world axes. DWG has no shear field on INSERT. Keep both placements for
 //! drawing, as in the original xref, while the actual entity stays editable.
-use super::{build_nested_ref, BlockCache, BlockDefn, DisplayOptions, HashMap, LocalSub};
+use super::{build_nested_ref, BlockCache, BlockDefn, DefnContext, DisplayOptions, HashMap, LocalSub};
 use document::entities::Insert;
 use document::types::{Matrix3, Transform};
 use document::{Document, EntityType, Handle};
@@ -154,20 +154,22 @@ impl BlockCache {
         options: DisplayOptions,
     ) -> Option<(Transform, BlockDefn)> {
         let (parent, local) = resolve(&self.refedit_placements, handle, ins)?;
-        let nested = build_nested_ref(
-            &local,
-            crate::scene::BlockScalePolicy::FromInsert,
+        let ctx = DefnContext {
             doc,
-            1.0,
-            self.scale_handle,
-            bg,
-            self.viewport,
-            &Default::default(),
-            self.complex_possible,
-            options,
-        );
+            anno_scale: 1.0,
+            annotation_scale_handle: self.scale_handle,
+            all_visible: true,
+            bg_color: bg,
+            viewport: self.viewport,
+            depth_map: &Default::default(),
+            solid_snaps: &HashMap::default(),
+            excluded: &Default::default(),
+            complex_possible: self.complex_possible,
+            display_options: options,
+        };
+        let nested = build_nested_ref(&local, crate::scene::BlockScalePolicy::FromInsert, &ctx);
         let root = BlockDefn {
-            subs: Arc::new(vec![LocalSub::Nested(nested)]),
+            subs: Arc::new(vec![LocalSub::Nested(Box::new(nested))]),
             child_count: 1,
             has_nested: true,
             ..Default::default()
@@ -311,17 +313,20 @@ impl BlockCache {
             return None;
         }
         let local = frame.local_polyline(entity)?;
-        let wires = super::tessellate_sub_local(
+        let member = DefnContext {
             doc,
-            &local,
-            anno,
-            self.scale_handle,
-            bg,
-            self.viewport,
-            &Default::default(),
-            self.complex_possible,
-            options,
-        );
+            anno_scale: anno,
+            annotation_scale_handle: self.scale_handle,
+            all_visible: true,
+            bg_color: bg,
+            viewport: self.viewport,
+            depth_map: &Default::default(),
+            solid_snaps: &HashMap::default(),
+            excluded: &Default::default(),
+            complex_possible: self.complex_possible,
+            display_options: options,
+        };
+        let wires = super::tessellate_sub_local(&member, &local);
         let (ins_color, ins_pat_len, ins_pat, ins_lw_px, ins_aci) =
             crate::scene::view::render::render_style_for_viewport(doc, entity, self.viewport);
         let ctx = super::ExpandCtx {

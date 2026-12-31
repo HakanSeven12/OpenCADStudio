@@ -293,6 +293,8 @@ pub fn handoff(stream: TcpStream, paths: &[PathBuf]) -> bool {
     // user was looking at, and the double-click reads as "nothing happened".
     #[cfg(windows)]
     if let Some(pid) = ack["pid"].as_u64() {
+        // SAFETY: the call takes a process id by value; an id that does not
+        // exist only makes it fail.
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid as u32);
         }
@@ -367,6 +369,7 @@ mod finder_open {
         _app: *mut AnyObject,
         urls: *mut NSArray<NSURL>,
     ) {
+        // SAFETY: AppKit passes null or an array that lives for this call.
         let Some(urls) = (unsafe { urls.as_ref() }) else {
             return;
         };
@@ -375,6 +378,7 @@ mod finder_open {
             return;
         };
         for url in urls.iter() {
+            // SAFETY: `url` is a live URL that the array holds.
             if let Some(path) = unsafe { url.path() } {
                 let _ = out.try_send(std::path::PathBuf::from(path.to_string()));
             }
@@ -390,6 +394,7 @@ mod finder_open {
             return;
         };
         let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        // SAFETY: `delegate` takes no arguments and returns an object or null.
         let delegate: *mut AnyObject = unsafe { objc2::msg_send![&app, delegate] };
         if delegate.is_null() || DONE.swap(true, Ordering::SeqCst) {
             return;

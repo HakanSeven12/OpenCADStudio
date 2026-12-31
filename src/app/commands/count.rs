@@ -41,6 +41,10 @@ fn boundary_in_use(doc: &document::Document, boundary: Handle) -> bool {
     doc.fields.values().any(|f| f.code.contains(&needle))
 }
 
+/// The corners of the area counted, and its boundary object with whether
+/// COUNT drew it.
+type CountArea = (Option<Vec<[f64; 2]>>, Option<(Handle, bool)>);
+
 impl OpenCADStudio {
     pub(super) fn dispatch_count(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         let cmd = cmd.trim();
@@ -60,132 +64,84 @@ impl OpenCADStudio {
             self.count_sysvar(i, &verb, Some(rest).filter(|v| !v.is_empty()));
             return Some(Task::none());
         }
-        match verb.as_str() {
-            "COUNT" => {
-                let preselected = self.tabs[i].scene.selected_handles_in_order();
-                let current = matches!(
-                    rest.trim_start_matches('_').to_ascii_uppercase().as_str(),
-                    "C"
-                );
-                if current && !preselected.is_empty() {
-                    // Count Selection: the selection is the target.
-                    let found = preselected.len();
-                    self.command_line.push_output(&crate::tf!("{found} found"));
-                    let handles: Vec<String> = preselected.iter().map(|h| hex(*h)).collect();
-                    self.tabs[i].scene.session.deselect_all();
-                    return Some(
-                        self.dispatch_command(&format!("_COUNTRUN C T {}", handles.join(","))),
-                    );
-                }
-                // Plain COUNT asks for its targets itself.
-                self.tabs[i].scene.session.deselect_all();
-                let command = if current {
-                    CountCommand::with_area("C")
-                } else {
-                    CountCommand::new(false)
-                };
-                Some(self.start_count_command(i, Box::new(command)))
+        None
+    }
+
+    /// COUNT, and `COUNT C` (Count Selection).
+    fn start_count(&mut self, i: usize, rest: &str) -> Task<Message> {
+        let preselected = self.tabs[i].scene.selected_handles_in_order();
+        let current = rest.trim_start_matches('_').eq_ignore_ascii_case("C");
+        if current && !preselected.is_empty() {
+            // Count Selection: the selection is the target.
+            let found = preselected.len();
+            self.command_line.push_output(&crate::tf!("{found} found"));
+            let handles: Vec<String> = preselected.iter().map(|h| hex(*h)).collect();
+            self.tabs[i].scene.session.deselect_all();
+            return self.dispatch_command(&format!("_COUNTRUN C T {}", handles.join(",")));
+        }
+        // Plain COUNT asks for its targets itself.
+        self.tabs[i].scene.session.deselect_all();
+        let command = if current {
+            CountCommand::with_area("C")
+        } else {
+            CountCommand::new(false)
+        };
+        self.start_count_command(i, Box::new(command))
+    }
+
+    /// COUNTTABLE.
+    fn start_count_table(&mut self, i: usize) -> Task<Message> {
+        let doc = &self.tabs[i].scene.session.document;
+        let mut blocks = Vec::new();
+        let mut others = [0usize; 3];
+        for br in doc.block_records.iter() {
+            let upper = br.name.to_ascii_uppercase();
+            if upper == "*MODEL_SPACE" || upper.starts_with("*PAPER_SPACE") {
+                continue;
             }
-            "COUNTAREA" => Some(self.start_count_command(i, Box::new(CountCommand::new(true)))),
-            "COUNTCLOSE" => {
-                self.close_count(i);
-                Some(Task::none())
+            if br.flags.is_xref || br.flags.is_xref_overlay {
+                others[0] += 1;
+            } else if br.name.contains('|') {
+                others[1] += 1;
+            } else if br.name.starts_with('*') {
+                others[2] += 1;
+            } else {
+                blocks.push(br.name.clone());
             }
-            "COUNTLIST" => {
-                self.float_on_first_open(crate::ui::dock::PanelId::Count);
-                self.set_count_palette(true);
-                Some(Task::none())
+        }
+        blocks.sort_by_key(|b| b.to_ascii_uppercase());
+        self.start_count_command(i, Box::new(CountTableCommand::new(blocks, others)))
+    }
+
+    /// `_COUNTAREASET <area>`: the area the count is limited to.
+    fn set_count_area(&mut self, i: usize, rest: &str) {
+        let tokens: Vec<&str> = rest.split_whitespace().collect();
+        if let Some((area, boundary)) = self.resolve_count_area(i, &tokens) {
+            let mut mode = self.tabs[i].count.take().unwrap_or_default();
+            if mode.boundary != boundary {
+                self.drop_count_boundary(i, mode.boundary);
             }
-            "COUNTLISTCLOSE" => {
-                self.set_count_palette(false);
-                Some(Task::none())
-            }
-            "_COUNTLISTTOGGLE" => {
-                let open = !self.palettes.count_palette.show;
-                self.set_count_palette(open);
-                Some(Task::none())
-            }
-            "COUNTFIELD" => {
-                match self.count_field_code(i) {
-                    Some(code) => return Some(self.start_count_field(i, code)),
-                    None if self.tabs[i].count.is_some() => {}
-                    None => self.command_line.push_error(&crate::t!(
-                        "** COUNTFIELD command only available during Count. **"
-                    )),
-                }
-                Some(Task::none())
-            }
-            "COUNTTABLE" => {
-                let doc = &self.tabs[i].scene.session.document;
-                let mut blocks = Vec::new();
-                let mut others = [0usize; 3];
-                for br in doc.block_records.iter() {
-                    let upper = br.name.to_ascii_uppercase();
-                    if upper == "*MODEL_SPACE" || upper.starts_with("*PAPER_SPACE") {
-                        continue;
-                    }
-                    if br.flags.is_xref || br.flags.is_xref_overlay {
-                        others[0] += 1;
-                    } else if br.name.contains('|') {
-                        others[1] += 1;
-                    } else if br.name.starts_with('*') {
-                        others[2] += 1;
-                    } else {
-                        blocks.push(br.name.clone());
-                    }
-                }
-                blocks.sort_by_key(|b| b.to_ascii_uppercase());
-                Some(self.start_count_command(i, Box::new(CountTableCommand::new(blocks, others))))
-            }
-            "UPDATEFIELD" => {
-                let preselected = self.tabs[i].scene.selected_handles_in_order();
-                if !preselected.is_empty() {
-                    self.update_fields(i, &preselected);
-                    return Some(Task::none());
-                }
-                Some(self.start_count_command(i, Box::new(UpdateFieldCommand::new())))
-            }
-            "_UPDATEFIELDRUN" => {
-                let handles: Vec<Handle> = rest.split(',').filter_map(parse_handle).collect();
-                self.tabs[i].scene.session.deselect_all();
-                self.update_fields(i, &handles);
-                Some(Task::none())
-            }
-            "_COUNTRUN" => {
-                self.count_run(i, rest);
-                Some(Task::none())
-            }
-            "_COUNTAREASET" => {
-                let tokens: Vec<&str> = rest.split_whitespace().collect();
-                if let Some((area, boundary)) = self.resolve_count_area(i, &tokens) {
-                    let mut mode = self.tabs[i].count.take().unwrap_or_default();
-                    if mode.boundary != boundary {
-                        self.drop_count_boundary(i, mode.boundary);
-                    }
-                    mode.area = area;
-                    mode.boundary = boundary;
-                    mode.cursor = None;
-                    self.tabs[i].count = Some(mode);
-                    self.apply_count_display(i);
-                    self.command_line
-                        .push_output(&crate::t!("count area is active."));
-                }
-                Some(Task::none())
-            }
-            "_COUNTTABLEPLACE" => {
-                let (point, names) = rest.split_once(' ').unwrap_or((rest, ""));
-                let p: Vec<f64> = point.split(',').filter_map(|v| v.parse().ok()).collect();
-                if p.len() == 3 {
-                    let names: Vec<String> = names
-                        .split('|')
-                        .filter(|n| !n.is_empty())
-                        .map(str::to_string)
-                        .collect();
-                    self.place_count_table(i, [p[0], p[1], p[2]], names);
-                }
-                Some(Task::none())
-            }
-            _ => None,
+            mode.area = area;
+            mode.boundary = boundary;
+            mode.cursor = None;
+            self.tabs[i].count = Some(mode);
+            self.apply_count_display(i);
+            self.command_line
+                .push_output(&crate::t!("count area is active."));
+        }
+    }
+
+    /// `_COUNTTABLEPLACE <x,y,z> <names>`: the table at the point picked.
+    fn count_table_picked(&mut self, i: usize, rest: &str) {
+        let (point, names) = rest.split_once(' ').unwrap_or((rest, ""));
+        let p: Vec<f64> = point.split(',').filter_map(|v| v.parse().ok()).collect();
+        if p.len() == 3 {
+            let names: Vec<String> = names
+                .split('|')
+                .filter(|n| !n.is_empty())
+                .map(str::to_string)
+                .collect();
+            self.place_count_table(i, [p[0], p[1], p[2]], names);
         }
     }
 
@@ -426,7 +382,7 @@ impl OpenCADStudio {
         &mut self,
         i: usize,
         tokens: &[&str],
-    ) -> Option<(Option<Vec<[f64; 2]>>, Option<(Handle, bool)>)> {
+    ) -> Option<CountArea> {
         let kind = tokens.first().copied().unwrap_or("E");
         let points = || {
             tokens[1..]
@@ -1161,7 +1117,93 @@ mod count_table_tests {
     }
 }
 
+// The COUNT* variables.
 inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 350,
     dispatch: |app, cmd, i| app.dispatch_count(cmd, i),
+});
+
+inventory::submit!(super::AppCommandStart::new(&["COUNT"], |app, _, i| {
+    Some(app.start_count(i, ""))
+}));
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "COUNT ",
+    start: |app, cmd, i| Some(app.start_count(i, super::words_after_verb(cmd))),
+});
+inventory::submit!(super::AppCommandStart::new(&["COUNTAREA"], |app, _, i| {
+    Some(app.start_count_command(i, Box::new(CountCommand::new(true))))
+}));
+inventory::submit!(super::AppCommandStart::new(&["COUNTCLOSE"], |app, _, i| {
+    app.close_count(i);
+    Some(Task::none())
+}));
+inventory::submit!(super::AppCommandStart::new(&["COUNTLIST"], |app, _, _| {
+    app.float_on_first_open(crate::ui::dock::PanelId::Count);
+    app.set_count_palette(true);
+    Some(Task::none())
+}));
+inventory::submit!(super::AppCommandStart::new(&["COUNTLISTCLOSE"], |app, _, _| {
+    app.set_count_palette(false);
+    Some(Task::none())
+}));
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_COUNTLISTTOGGLE"]),
+    start: |app, _, _| {
+        let open = !app.palettes.count_palette.show;
+        app.set_count_palette(open);
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandStart::new(&["COUNTFIELD"], |app, _, i| {
+    match app.count_field_code(i) {
+        Some(code) => return Some(app.start_count_field(i, code)),
+        None if app.tabs[i].count.is_some() => {}
+        None => app.command_line.push_error(&crate::t!(
+            "** COUNTFIELD command only available during Count. **"
+        )),
+    }
+    Some(Task::none())
+}));
+inventory::submit!(super::AppCommandStart::new(&["COUNTTABLE"], |app, _, i| {
+    Some(app.start_count_table(i))
+}));
+inventory::submit!(super::AppCommandStart::new(&["UPDATEFIELD"], |app, _, i| {
+    let preselected = app.tabs[i].scene.selected_handles_in_order();
+    if !preselected.is_empty() {
+        app.update_fields(i, &preselected);
+        return Some(Task::none());
+    }
+    Some(app.start_count_command(i, Box::new(UpdateFieldCommand::new())))
+}));
+// The steps the commands send back, each with its answers after it.
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_UPDATEFIELDRUN ",
+    start: |app, cmd, i| {
+        let handles: Vec<Handle> =
+            super::words_after_verb(cmd).split(',').filter_map(parse_handle).collect();
+        app.tabs[i].scene.session.deselect_all();
+        app.update_fields(i, &handles);
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_COUNTRUN ",
+    start: |app, cmd, i| {
+        app.count_run(i, super::words_after_verb(cmd));
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_COUNTAREASET ",
+    start: |app, cmd, i| {
+        app.set_count_area(i, super::words_after_verb(cmd));
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_COUNTTABLEPLACE ",
+    start: |app, cmd, i| {
+        app.count_table_picked(i, super::words_after_verb(cmd));
+        Some(Task::none())
+    },
 });

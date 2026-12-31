@@ -19,7 +19,6 @@ fn ask(app: &mut OpenCADStudio, op: &str, args: Value) -> Result<Value, String> 
     match &answer.results[0].outcome {
         OpItemOutcome::Applied { summary_json } => Ok(serde_json::from_str(summary_json).unwrap()),
         OpItemOutcome::Rejected { code, .. } => Err(code.clone()),
-        other => panic!("{other:?}"),
     }
 }
 
@@ -152,12 +151,14 @@ fn a_save_waits_for_the_plugins_that_asked_for_it() {
         let version = app.tabs[i].scene.session.document.version;
         let task = app.queue_native_save(
             i,
-            path.clone(),
-            version,
-            crate::app::SavePurpose::SaveAs,
-            crate::app::SaveContinuation::None,
-            true,
-            false,
+            crate::app::NativeSave {
+                path: path.clone(),
+                version,
+                purpose: crate::app::SavePurpose::SaveAs,
+                continuation: crate::app::SaveContinuation::None,
+                set_current_path: true,
+                check_external_change: false,
+            },
         );
         app.drive_headless_task(task).unwrap();
         assert!(path.exists());

@@ -43,6 +43,7 @@ fn page(images: Vec<PlotImage>) -> PdfPageInput {
         options: PdfPlotOptions::default(),
         plot_style: None,
         geopdf: None,
+        stamp: None,
     }
 }
 

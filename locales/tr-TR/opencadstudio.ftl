@@ -18138,6 +18138,8 @@ dwg-convert =
     .ask-overwrite = -DWGCONVERT  Zaten var olan sonuçların yerine yazılsın mı? [Yes/No] <No>:
     .menu-recover = Kurtar
     .menu-convert = Çizimleri Dönüştür...
+    .menu-whohas = Çizim Kimde Açık
+    .menu-whohas-dots = Çizim Kimde Açık...
 
 plot-stamp =
     .title = Baskı Damgası

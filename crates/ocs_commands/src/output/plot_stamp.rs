@@ -214,8 +214,7 @@ mod tests {
                     ..StampSetup::default()
                 };
                 let stamp = setup.place(&facts(), paper).unwrap();
-                let quads = stamp.wire().text_verts;
-                assert!(!quads.is_empty());
+                assert!(!stamp.wire().text_verts.is_empty());
                 let length = stamp.quads().1;
                 let cap = 4.0 * CAP_PER_EM;
                 let [x, y] = stamp.at;

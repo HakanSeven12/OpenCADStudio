@@ -2620,6 +2620,7 @@ fn start_color_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         .into_owned(),
         Color::Index(n) => n.to_string(),
         Color::Rgb { r, g, b } => format!("{r},{g},{b}"),
+        Color::None => "(custom)".to_string(),
     };
     let arg = if cmd == "BYLAYER" {
         "BYLAYER".to_string()

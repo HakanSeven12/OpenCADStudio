@@ -18,6 +18,7 @@
 use std::path::Path;
 
 use crate::output::pdf_export::{index_to_paper, linetype_dot_mm, object_to_paper};
+use crate::output::plot_stamp::PlotStamp;
 use crate::output::plot::{self, PlotImage, PlotOptions, PlotPage, PlotWire};
 use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::scene::WireModel;

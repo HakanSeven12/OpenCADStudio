@@ -1518,6 +1518,13 @@ pub fn start_allowed(cmd: &str) -> bool {
     is_spacemouse_command(cmd)
         || sheet_list
         || matches!(verb, "OPEN" | "SCRIPT" | "SCR" | "FILEDIA" | "SDI" | "EXIT")
+        // They read files by name and leave the open drawings alone.
+        || matches!(
+            verb,
+            "RECOVER" | "RECOVERALL" | "WHOHAS" | "DWGCONVERT" | "-DWGCONVERT" | "DWGCONVERTSTEP"
+        )
+        // A setting of the program.
+        || matches!(verb, "PLOTSTAMP" | "-PLOTSTAMP")
         || matches!(
             cmd,
             "NEW"

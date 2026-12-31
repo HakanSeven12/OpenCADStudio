@@ -57,6 +57,7 @@ fn start_dash_color(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         Color::ByBlock => "BYBLOCK".to_string(),
         Color::Index(index) => index.to_string(),
         Color::Rgb { r, g, b } => format!("{r},{g},{b}"),
+        Color::None => "BYLAYER".to_string(),
     };
     // The three numbers of a true colour are one answer, not a point.
     let command = ScriptPromptCommand::new("-COLOR", color_flow(current, crate::ui::color_select::book::read_all())).raw_from(1);
@@ -256,10 +257,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("One sheet.dwt");
         let _ = std::fs::remove_file(&file);
-        let app = run(&format!(
-            "LINE 0,0 10,0\n\n-LAYER N WALLS\n\n-LAYOUT N Second\n-LAYOUT S Second\nCIRCLE 5,5 2\n-LAYOUT SA Second \"{}\"\n",
-            file.display()
-        ));
+        let mut app = run("LINE 0,0 10,0\n-LAYER N WALLS\n-LAYOUT N Second\n");
+        let _ = app.dispatch_command("LAYOUT S Second");
+        let save = format!("CIRCLE 5,5 2\n-LAYOUT SA Second \"{}\"\n", file.display());
+        assert_eq!(app.run_batch(&save, &[]), 0);
         assert!(app.tabs[app.active_tab].scene.layout_names().len() > 2, "the drawing keeps its sheets");
         let doc = crate::io::load_file(&file).unwrap();
         assert_eq!(crate::scene::layout::sheet_layouts(&doc, "*"), ["Second"]);

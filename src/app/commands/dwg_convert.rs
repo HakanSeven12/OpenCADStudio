@@ -2,7 +2,7 @@
 //! run (#6446). `-DWGCONVERT` asks the same on the command line, for scripts.
 //!
 //! The files are read and written one after another on a worker; each result
-//! comes back as `_DWGCONVERTSTEP`, which starts the next one, so the window
+//! comes back as `DWGCONVERTSTEP`, which starts the next one, so the window
 //! stays usable and the run can be stopped between two files.
 
 use super::*;
@@ -231,7 +231,7 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         Some(crate::app::update::background_task("DWGCONVERT", work, |_| {
-            Message::Command("_DWGCONVERTSTEP".into())
+            Message::Command("DWGCONVERTSTEP".into())
         }))
     }
 
@@ -461,7 +461,7 @@ fn add_message(paths: Vec<PathBuf>, subfolders: bool) -> Message {
     if paths.is_empty() {
         return Message::Noop;
     }
-    Message::Command(format!("_DWGCONVERTADD {}", serde_json::json!([subfolders, paths])))
+    Message::Command(format!("DWGCONVERT _ADD {}", serde_json::json!([subfolders, paths])))
 }
 
 fn sources_of(path: PathBuf, subfolders: bool) -> Vec<Source> {
@@ -473,7 +473,7 @@ fn sources_of(path: PathBuf, subfolders: bool) -> Vec<Source> {
 }
 
 fn start_convert_add(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let rest = command_text.split_once(' ').map_or("", |(_, rest)| rest);
+    let rest = &command_text["DWGCONVERT _ADD ".len()..];
     let (subfolders, paths) = serde_json::from_str::<(bool, Vec<PathBuf>)>(rest).ok()?;
     for source in paths.into_iter().flat_map(|path| sources_of(path, subfolders)) {
         let listed = &mut app.dialogs.dwg_convert.listed;
@@ -486,7 +486,7 @@ fn start_convert_add(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> 
 }
 
 fn start_convert_step(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    app.dialogs.dwg_convert.run.as_ref()?;
+    // Nothing when the run is over.
     Some(app.convert_next(false).unwrap_or_else(Task::none))
 }
 
@@ -570,8 +570,8 @@ fn start_dwgconvert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(&["DWGCONVERT"], start_dwgconvert));
 inventory::submit!(crate::app::commands::AppCommandStart::new(&["-DWGCONVERT"], start_dash_convert));
-inventory::submit!(crate::app::commands::AppCommandStart::new(&["_DWGCONVERTSTEP"], start_convert_step));
-inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: "_DWGCONVERTADD ", start: start_convert_add });
+inventory::submit!(crate::app::commands::AppCommandStart::internal(&["DWGCONVERTSTEP"], start_convert_step));
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: "DWGCONVERT _ADD ", start: start_convert_add });
 inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: "-DWGCONVERT ", start: start_dash_convert });
 inventory::submit!(crate::command::CommandRegistration { names: &["DWGCONVERT", "-DWGCONVERT"] });
 

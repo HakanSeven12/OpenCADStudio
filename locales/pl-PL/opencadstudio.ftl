@@ -18228,6 +18228,8 @@ dwg-convert =
     .ask-overwrite = -DWGCONVERT  Replace results that are there already? [Yes/No] <No>:
     .menu-recover = Recover
     .menu-convert = Convert Drawings...
+    .menu-whohas = Who Has the Drawing
+    .menu-whohas-dots = Who Has the Drawing...
 
 plot-stamp =
     .title = Plot Stamp

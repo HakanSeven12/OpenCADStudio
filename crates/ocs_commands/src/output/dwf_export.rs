@@ -1923,7 +1923,7 @@ mod tests {
             }],
             None,
             Some(glyphs),
-            None,
+            &[],
         )
         .expect("builds");
         reader::sheet(&bytes, "Model").expect("the reader opens the sheet")

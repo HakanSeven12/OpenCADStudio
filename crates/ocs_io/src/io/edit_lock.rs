@@ -509,7 +509,7 @@ mod tests {
     /// lease; someone else's stays.
     #[test]
     fn a_lease_says_who_has_the_drawing_open() {
-        let path = unique_path("owned.dwg");
+        let path = unique_path("owned").with_extension("dwg");
         std::fs::write(&path, b"dwg").unwrap();
         let lease = EditLease::acquire(&path).unwrap();
         let owner = DrawingOwner::of(&path).expect("the pair is written");

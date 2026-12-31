@@ -5056,3 +5056,32 @@ fn a_colour_picked_in_the_text_editor_ribbon_goes_to_the_selected_word() {
         }
     });
 }
+
+/// A floating palette's bar shows close and the auto-hide pin all the time,
+/// also while the pointer is elsewhere.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_floating_bar_always_has_its_close_and_pin() {
+    use crate::ui::dock::{DockMsg, PanelId};
+    let app = OpenCADStudio::new_for_test();
+    assert!(app.dock_ui.dock_title_hover.is_none());
+    let id = PanelId::DesignCenter;
+    let mut sent = Vec::new();
+    for y in (4..80).step_by(4) {
+        let mut ui = iced_test::simulator::Simulator::with_size(
+            iced::Settings::default(),
+            (400.0, 600.0),
+            app.pallet_window_bar(iced::window::Id::unique(), id),
+        );
+        ui.point_at(iced::Point::new(
+            crate::ui::style::kit_metrics::FLOAT_BAR_W / 2.0,
+            y as f32,
+        ));
+        ui.simulate(iced_test::simulator::click());
+        sent.extend(ui.into_messages());
+    }
+    assert!(sent.iter().any(|m| matches!(m, Message::Dock(DockMsg::Close(of)) if *of == id)));
+    assert!(sent
+        .iter()
+        .any(|m| matches!(m, Message::Dock(DockMsg::AutoCollapseToggle(of)) if *of == id)));
+}

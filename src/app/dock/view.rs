@@ -992,7 +992,6 @@ impl OpenCADStudio {
             bar_left,
             hidden,
         } = self.dock_float_frame(f);
-        let hovered = self.dock_ui.dock_title_hover == Some(f.id);
         let side = if bar_left {
             crate::app::config::DockSide::Left
         } else {
@@ -1003,7 +1002,6 @@ impl OpenCADStudio {
             self.panel_icon(f.id),
             self.dock_ui.dock.auto_collapse(f.id),
             bar_left,
-            hovered,
             BarActions {
                 press: Message::Dock(DockMsg::DockGrab(f.id)),
                 menu: Message::Dock(DockMsg::FloatMenu(Some(f.id))),
@@ -1175,7 +1173,6 @@ impl OpenCADStudio {
             self.panel_icon(panel),
             self.dock_ui.dock.auto_collapse(panel),
             true,
-            self.dock_ui.dock_title_hover == Some(panel),
             BarActions {
                 press: Message::Dock(DockMsg::WindowBarPress(window)),
                 menu: Message::Dock(DockMsg::WindowMenu(Some(window))),
@@ -1531,7 +1528,6 @@ fn floating_title_bar(
     icon: &'static [u8],
     auto_collapse: bool,
     on_left: bool,
-    hovered: bool,
     actions: BarActions,
     active: bool,
 ) -> Element<'static, Message> {
@@ -1549,20 +1545,16 @@ fn floating_title_bar(
     })
     .width(Fill)
     .height(Fill);
-    // Close and pin only show while the pointer is over the bar, as on a
-    // docked title bar.
-    let mut bar = column![].spacing(km::line());
-    if hovered {
-        bar = bar
-            .push(crate::ui::dock::close_button_sized(id, tip, km::FLOAT_ICON))
-            .push(crate::ui::dock::pin_button_sized(
-                id,
-                auto_collapse,
-                tip,
-                km::FLOAT_ICON,
-            ));
-    }
-    let bar = bar
+    // Close and pin always show, so it is plain how to close the palette.
+    let bar = column![]
+        .spacing(km::line())
+        .push(crate::ui::dock::close_button_sized(id, tip, km::FLOAT_ICON))
+        .push(crate::ui::dock::pin_button_sized(
+            id,
+            auto_collapse,
+            tip,
+            km::FLOAT_ICON,
+        ))
         .push(
             container(title)
                 .width(Fill)
@@ -1602,9 +1594,7 @@ fn floating_title_bar(
     mouse_area(bar)
         .on_press(actions.press)
         .on_right_press(actions.menu)
-        .on_enter(Message::Dock(DockMsg::TitleHover(id)))
         .on_move(|p| Message::Dock(DockMsg::FloatBarPointer(p)))
-        .on_exit(Message::Dock(DockMsg::TitleHoverEnd(id)))
         .on_double_click(actions.double_click)
         .interaction(iced::mouse::Interaction::Grab)
         .into()

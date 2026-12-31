@@ -2857,3 +2857,156 @@ fn a_zoom_keeps_the_outlines_until_the_new_ones_are_found() {
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     assert!(block_on(validation.pop()).is_none(), "GPU validation failed");
 }
+
+/// Stage-A equivalence: the GPU cull logic (`cull_wire.wgsl`, simulated in
+/// Rust by walking the same chunk/slab decision tree) must return exactly the
+/// ranges the CPU `WireCullIndex::visible()` returns, for random slab layouts
+/// and random cameras. This is the acceptance gate for the GPU-driven path.
+///
+/// Runs WITHOUT a GPU adapter: the WGSL logic is mirrored in Rust so a
+/// mismatch surfaces as a test failure, not a GPU hang.
+#[test]
+fn gpu_cull_logic_matches_cpu_visible() {
+    // Deterministic PRNG so a failure is reproducible.
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0
+        }
+        fn range(&mut self, lo: i32, hi: i32) -> i32 {
+            lo + (self.next() % ((hi - lo + 1) as u64)) as i32
+        }
+    }
+    let mut rng = Lcg(0x5EED);
+
+    for _case in 0..64 {
+        // Build random slabs: random offset runs in a 0..1000 window.
+        let n_slabs = rng.range(1, 300);
+        let mut inst_off = 0u32;
+        let mut slabs = Vec::with_capacity(n_slabs as usize);
+        for _ in 0..n_slabs {
+            let inst_len = rng.range(1, 50) as u32;
+            // Random world box around the origin.
+            let x0 = rng.range(-200, 200) as f32;
+            let y0 = rng.range(-200, 200) as f32;
+            let w = rng.range(1, 100) as f32;
+            let h = rng.range(1, 100) as f32;
+            let z = rng.range(0, 50) as f32;
+            slabs.push(wire_arena::WireCullSlab {
+                inst_off,
+                inst_len,
+                aabb: [x0, y0, x0 + w, y0 + h],
+                z: [z, z + 10.0],
+            });
+            inst_off += inst_len + rng.range(0, 3) as u32;
+        }
+
+        let index = wire_arena::WireCullIndex::new(slabs.iter().copied());
+        let gpu = index.gpu_data();
+
+        // Random camera: orthographic (plan) and perspective both.
+        let ortho = rng.range(0, 2) == 0;
+        let half = rng.range(50, 500) as f32;
+        let projection = if ortho {
+            glam::camera::rh::proj::directx::orthographic(-half, half, -half, half, 0.1, 1000.0)
+        } else {
+            glam::camera::rh::proj::directx::perspective(
+                std::f32::consts::FRAC_PI_4,
+                1.0,
+                0.1,
+                1000.0,
+            )
+        };
+        let eye = glam::DVec3::new(
+            rng.range(-50, 50) as f64,
+            rng.range(-50, 50) as f64,
+            if ortho { 100.0 } else { 0.0 },
+        );
+        let clip_w = rng.range(640, 1920) as u32;
+        let clip_h = rng.range(480, 1080) as u32;
+
+        // CPU result.
+        let cpu_ranges = index.visible(projection, eye, clip_w, clip_h);
+
+        // GPU logic, simulated: walk chunks exactly as cull_wire.wgsl does.
+        let view = wire_arena::WireCullView::new(projection, eye, clip_w, clip_h);
+        let mut gpu_ranges: Vec<(u32, u32)> = Vec::new();
+        for chunk in &gpu.chunks {
+            let chunk_bounds = wire_arena::RunBounds {
+                aabb: chunk.aabb,
+                z: chunk.z,
+            };
+            if view.offscreen(chunk_bounds) {
+                continue;
+            }
+            if view.onscreen(chunk_bounds) {
+                for r in 0..chunk.run_count {
+                    let run = &gpu.runs[(chunk.run_start + r) as usize];
+                    gpu_ranges.push((run.first, run.first + run.count));
+                }
+                continue;
+            }
+            // Straddling chunk: per-slab test (shader's inner loop).
+            for s in 0..chunk.slab_count {
+                let slab = &gpu.slabs[(chunk.slab_start + s) as usize];
+                if slab.inst_len == 0 {
+                    continue;
+                }
+                if !view.offscreen(wire_arena::RunBounds { aabb: slab.aabb, z: slab.z }) {
+                    gpu_ranges.push((slab.inst_off, slab.inst_off + slab.inst_len));
+                }
+            }
+        }
+
+        // Semantic equivalence, not structural: the CPU path merges adjacent
+        // runs and caps to 256 (draw-call optimization, may draw extra
+        // instances). The GPU path emits un-merged per-slab/per-chunk runs.
+        // The invariant that matters for correctness is:
+        //   GPU never draws an instance the CPU culled (no false-keep / no
+        //   geometry popping in)  AND  GPU keeps every instance the CPU
+        //   precisely kept (no false-cull / no disappearing geometry).
+        // We check the safe direction (GPU ⊆ CPU coverage) and, when the CPU
+        // cap did not trigger, exact equality of merged coverage.
+        let mut cpu_cov = vec![false; inst_off as usize];
+        for &(s, e) in &cpu_ranges {
+            for i in s..e {
+                cpu_cov[i as usize] = true;
+            }
+        }
+        let mut gpu_cov = vec![false; inst_off as usize];
+        for &(s, e) in &gpu_ranges {
+            for i in s..e {
+                gpu_cov[i as usize] = true;
+            }
+        }
+        // GPU ⊆ CPU: no instance drawn by GPU that CPU culled (false-keep).
+        let false_keep = gpu_cov
+            .iter()
+            .zip(&cpu_cov)
+            .filter(|(g, c)| **g && !**c)
+            .count();
+        assert_eq!(
+            false_keep, 0,
+            "GPU draws instances CPU culled (false-keep): {false_keep}, \
+             case {_case}, ortho={ortho}, eye={eye:?}, clip={clip_w}x{clip_h}, \
+             n_slabs={n_slabs}"
+        );
+
+        // When the CPU cap did NOT trigger (≤256 merged runs), the merged GPU
+        // coverage must equal CPU coverage exactly (no false-cull either).
+        if cpu_ranges.len() <= 256 {
+            let false_cull = cpu_cov
+                .iter()
+                .zip(&gpu_cov)
+                .filter(|(c, g)| **c && !**g)
+                .count();
+            assert_eq!(
+                false_cull, 0,
+                "GPU culls instances CPU keeps (false-cull): {false_cull}, \
+                 case {_case}, ortho={ortho}, eye={eye:?}, clip={clip_w}x{clip_h}, \
+                 n_slabs={n_slabs}"
+            );
+        }
+    }
+}

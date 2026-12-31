@@ -506,9 +506,9 @@ fn handle_ranges(wires: &[&WireModel]) -> Option<Vec<(Handle, usize, usize)>> {
 /// the Z extent that lets the camera test box it in three dimensions. Without
 /// Z a tilted or perspective view could only project the footprint.
 #[derive(Clone, Copy, Debug)]
-struct RunBounds {
-    aabb: [f32; 4],
-    z: [f32; 2],
+pub(crate) struct RunBounds {
+    pub(crate) aabb: [f32; 4],
+    pub(crate) z: [f32; 2],
 }
 
 /// The projection used for both full scans and visibility checks on edited slabs.
@@ -532,7 +532,7 @@ impl WireCullView {
         }
     }
 
-    fn offscreen(&self, bounds: RunBounds) -> bool {
+    pub(crate) fn offscreen(&self, bounds: RunBounds) -> bool {
         let [x0, y0, x1, y1] = bounds.aabb.map(f64::from);
         let [z0, z1] = bounds.z.map(f64::from);
         super::box_offscreen(
@@ -547,7 +547,7 @@ impl WireCullView {
 
     /// Whether every box inside `bounds` is kept on screen (see
     /// [`super::box_onscreen`]).
-    fn onscreen(&self, bounds: RunBounds) -> bool {
+    pub(crate) fn onscreen(&self, bounds: RunBounds) -> bool {
         let [x0, y0, x1, y1] = bounds.aabb.map(f64::from);
         let [z0, z1] = bounds.z.map(f64::from);
         super::box_onscreen(
@@ -1979,7 +1979,8 @@ fn alloc_packed_initialized(
 /// One entity slab as the camera cull sees it: its instance range and the
 /// world bounds of the wires it holds.
 #[doc(hidden)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct WireCullSlab {
     pub inst_off: u32,
     pub inst_len: u32,
@@ -1994,6 +1995,40 @@ fn cull_slab(slab: &Slab) -> WireCullSlab {
         aabb: slab.bounds.aabb,
         z: slab.bounds.z,
     }
+}
+
+/// GPU upload layout for one cull chunk (mirrors `cull_wire.wgsl`'s `CullChunk`).
+#[doc(hidden)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct WireCullChunkGpu {
+    pub slab_start: u32,
+    pub slab_count: u32,
+    pub run_start: u32,
+    pub run_count: u32,
+    pub aabb: [f32; 4],
+    pub z: [f32; 2],
+}
+
+/// GPU upload layout for one instance run (mirrors `cull_wire.wgsl`'s `CullRun`).
+#[doc(hidden)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct WireCullRunGpu {
+    pub first: u32,
+    pub count: u32,
+}
+
+/// Everything the GPU cull compute shader needs, ready for `bytemuck::cast_slice`.
+///
+/// Built once per `WireCullIndex` construction via [`WireCullIndex::gpu_data`];
+/// upload the three slices to storage buffers and the GPU path is live.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct WireCullGpuData {
+    pub slabs: Vec<WireCullSlab>,
+    pub chunks: Vec<WireCullChunkGpu>,
+    pub runs: Vec<WireCullRunGpu>,
 }
 
 /// Slabs per cull chunk: on 600k POINT a few thousand bounds tests per camera
@@ -2102,6 +2137,40 @@ impl WireCullIndex {
             .collect();
         // Chunks follow the buffer, so the parts come out sorted by offset.
         merge_wire_ranges(parts.into_iter().flatten().collect(), &[])
+    }
+
+    /// The arena's cull metadata in GPU-friendly layout, for the GPU-driven
+    /// path (`cull_wire.wgsl`). The three arrays mirror `WireCullSlab`,
+    /// `WireCullChunk` and the run list in submission order, so a compute
+    /// shader can rebuild exactly the ranges [`Self::visible`] would return.
+    ///
+    /// Uploaded ONCE per `WireCullIndex` construction: none of this depends on
+    /// the camera, so a pan/zoom never re-uploads it (unlike the CPU path,
+    /// which re-runs `visible()` on every camera change).
+    pub fn gpu_data(&self) -> WireCullGpuData {
+        WireCullGpuData {
+            slabs: self.slabs.clone(),
+            chunks: self
+                .chunks
+                .iter()
+                .map(|chunk| WireCullChunkGpu {
+                    slab_start: chunk.slabs.start as u32,
+                    slab_count: chunk.slabs.len() as u32,
+                    run_start: chunk.runs.start as u32,
+                    run_count: chunk.runs.len() as u32,
+                    aabb: chunk.bounds.aabb,
+                    z: chunk.bounds.z,
+                })
+                .collect(),
+            runs: self
+                .runs
+                .iter()
+                .map(|&(first, count)| WireCullRunGpu {
+                    first,
+                    count: count - first,
+                })
+                .collect(),
+        }
     }
 }
 

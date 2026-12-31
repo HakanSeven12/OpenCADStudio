@@ -64,6 +64,7 @@ mod viewport_rasters;
 pub mod raster_scale;
 pub mod reaper;
 pub mod render_graph;
+pub mod block_search;
 pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;

@@ -236,6 +236,24 @@ pub(super) enum Property {
 }
 
 impl Property {
+    pub(super) fn label(self) -> String {
+        match self {
+            Property::Name => crate::t!("Name"),
+            Property::Font => crate::t!("Font"),
+            Property::FontStyle => crate::t!("Font style"),
+            Property::BigFont => crate::t!("Big Font file"),
+            Property::Height => crate::t!("Height"),
+            Property::Width => crate::t!("Width factor"),
+            Property::Oblique => crate::t!("Oblique angle"),
+            Property::Annotative => crate::t!("Annotative"),
+            Property::Backward => crate::t!("Backward"),
+            Property::UpsideDown => crate::t!("Upside down"),
+            Property::Vertical => crate::t!("Vertical"),
+            Property::Other => crate::t!("Other settings"),
+        }
+        .into_owned()
+    }
+
     /// Texts draw with it from the style; they store nothing of it.
     fn is_drawn(self) -> bool {
         matches!(
@@ -445,23 +463,11 @@ fn value_line(label: &str, from: &str, to: &str, change: &ValueChange) -> String
 pub(super) fn summary_lines(change: &StyleChange) -> Vec<String> {
     let mut lines = Vec::new();
     for property in &change.properties {
-        let label = match property.property {
-            Property::Name => crate::t!("Name"),
-            Property::Font => crate::t!("Font"),
-            Property::FontStyle => crate::t!("Font style"),
-            Property::BigFont => crate::t!("Big Font file"),
-            Property::Height => crate::t!("Height"),
-            Property::Width => crate::t!("Width factor"),
-            Property::Oblique => crate::t!("Oblique angle"),
-            Property::Annotative => crate::t!("Annotative"),
-            Property::Backward => crate::t!("Backward"),
-            Property::UpsideDown => crate::t!("Upside down"),
-            Property::Vertical => crate::t!("Vertical"),
-            Property::Other => {
-                lines.push(crate::t!("Other stored settings of the style change.").into_owned());
-                continue;
-            }
-        };
+        if property.property == Property::Other {
+            lines.push(crate::t!("Other stored settings of the style change.").into_owned());
+            continue;
+        }
+        let label = property.property.label();
         let (from, to) = (&property.from, &property.to);
         let value = match property.property {
             Property::Height => Some(StyleValue::Height),

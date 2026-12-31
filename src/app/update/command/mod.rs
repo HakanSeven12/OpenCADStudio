@@ -801,6 +801,17 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_command_escape(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        let running = self.tabs[i].active_cmd.is_some() || self.tabs[i].suspended_cmd.is_some();
+        let task = self.escape_pressed();
+        let runs = self.tabs.get(i).is_some_and(|tab| tab.active_cmd.is_some() || tab.suspended_cmd.is_some());
+        if running && !runs {
+            self.record_escape();
+        }
+        task
+    }
+
+    fn escape_pressed(&mut self) -> Task<Message> {
         if !std::mem::take(&mut self.scripts.escape_keeps_rows) {
             self.stop_user_commands();
         }

@@ -320,7 +320,9 @@ impl crate::app::OpenCADStudio {
             if keep_open {
                 self.rebuild_mtext_preview();
             } else {
-                self.pending.pending_command_editor_text = Some(ed.build_mtext().value);
+                let text = ed.build_mtext().value;
+                self.record_text(&text, true);
+                self.pending.pending_command_editor_text = Some(text);
                 self.command_line_ui.command_mtext_input = false;
                 self.close_mtext_editor();
                 self.refresh_properties();
@@ -380,6 +382,11 @@ impl crate::app::OpenCADStudio {
                     &mt.style,
                 );
         mt.is_annotative = annotative;
+        if editing.is_none() || joins_run.is_some() {
+            self.record_text(&mt.value, true);
+        } else {
+            self.record_gap("a text was edited here, which a script cannot repeat");
+        }
         let handle = if let Some(h) = editing {
             if self.tabs[i].scene.is_layer_locked(h) {
                 self.mtext_commit_error(

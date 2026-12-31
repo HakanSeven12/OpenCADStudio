@@ -1516,7 +1516,7 @@ pub const DEFAULT_SAVE_FORMAT: &str = "DWG 2018";
 
 pub const SAVE_FORMAT_OPTIONS: &[&str] = &[
     "DWG 2018", "DWG 2013", "DWG 2010", "DWG 2007", "DWG 2004", "DWG 2000", "DWG R14", "DXF 2018",
-    "DXF 2013", "DXF 2010", "DXF 2007", "DXF 2004", "DXF 2000", "DXF R14", "DWT 2018",
+    "DXF 2013", "DXF 2010", "DXF 2007", "DXF 2004", "DXF 2000", "DXF R14", "DWT 2018", "DWS 2018",
 ];
 
 fn save_formats() -> impl Iterator<Item = &'static str> {
@@ -1534,7 +1534,7 @@ pub fn save_format_options() -> Vec<String> {
 /// The formats a new drawing can be saved in by default: the Save As list
 /// without the template.
 pub fn drawing_save_formats() -> Vec<&'static str> {
-    save_formats().filter(|format| !format.starts_with("DWT")).collect()
+    save_formats().filter(|format| !format.starts_with("DWT") && !format.starts_with("DWS")).collect()
 }
 
 pub fn canonical_save_format(format: &str) -> &'static str {
@@ -1679,6 +1679,8 @@ pub fn parse_save_format(format: &str) -> (&'static str, document::DxfVersion) {
         "dxf"
     } else if f.starts_with("DWT") {
         "dwt"
+    } else if f.starts_with("DWS") {
+        "dws"
     } else {
         "dwg"
     };
@@ -2168,7 +2170,7 @@ impl std::fmt::Display for SaveFailure {
 
 impl std::error::Error for SaveFailure {}
 
-const SUPPORTED_SAVE_FORMATS: &str = ".dwg, .dxf, .dwt";
+const SUPPORTED_SAVE_FORMATS: &str = ".dwg, .dxf, .dwt, .dws";
 
 fn save_extension(path: &Path) -> String {
     path.extension()
@@ -2180,7 +2182,7 @@ fn save_extension(path: &Path) -> String {
 /// extension of a format the program saves.
 pub fn names_save_format(path: &Path) -> bool {
     let extension = save_extension(path);
-    matches!(extension.as_str(), "dwg" | "dxf" | "dwt" | "sv$")
+    matches!(extension.as_str(), "dwg" | "dxf" | "dwt" | "dws" | "sv$")
         || ocs_save::external_format(&extension).is_some()
 }
 
@@ -2297,7 +2299,7 @@ mod save_failure_tests {
 
         assert_eq!(
             error,
-            "unsupported output format .pdf; supported formats: .dwg, .dxf, .dwt"
+            "unsupported output format .pdf; supported formats: .dwg, .dxf, .dwt, .dws"
         );
         assert!(!path.exists(), "unsupported export created an output file");
     }

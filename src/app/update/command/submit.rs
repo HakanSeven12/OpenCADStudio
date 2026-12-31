@@ -3,6 +3,24 @@ use super::super::util::*;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_command_submit(&mut self) -> Task<Message> {
+        // What starts a command is written down where it starts.
+        if self.tabs[self.active_tab].active_cmd.is_none() {
+            return self.submit_command_line();
+        }
+        // `'ZOOM`, `'ACTUSERINPUT`: a command inside the running one.
+        let inside = self.command_line.input.trim().to_string();
+        if self.runs_inside_a_command(&inside) {
+            self.command_line.input.clear();
+            self.command_line.push_command(&inside);
+            // The name in capitals; a file name after it as it is.
+            let (name, rest) = inside.split_once(' ').unwrap_or((&inside, ""));
+            let line = format!("{} {rest}", name.to_ascii_uppercase());
+            return self.dispatch_command(line.trim_end());
+        }
+        self.recorded(|app| Some(app.command_line.input.trim().to_string()), Self::submit_command_line)
+    }
+
+    fn submit_command_line(&mut self) -> Task<Message> {
         // Only while the step still reads one spaced entry: a mark left by a
         // cancelled entry must not keep a later pasted line whole.
         let typed_spaces =
@@ -715,6 +733,7 @@ impl OpenCADStudio {
                 self.reset_tracking_after_point();
                 self.snapper.clear_override();
                 self.push_ucs_to_cmd(i);
+                self.note_recorded_point(wcs_pt);
                 let result = self.tabs[i].active_cmd.as_mut().map(|c| c.on_point(wcs_pt));
                 if let Some(r) = result {
                     let task = self.apply_cmd_result(r);

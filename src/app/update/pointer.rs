@@ -1261,6 +1261,9 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.quick_properties_anchor = cycle.point;
+        if let (Some(handle), Some((shift, remove))) = (cycle.live, cycle.modifiers) {
+            self.record_cycled(handle, remove || shift && self.prefs.pick_add);
+        }
         if self.tabs[i]
             .active_cmd
             .as_ref()

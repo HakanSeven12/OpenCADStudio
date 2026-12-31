@@ -10501,6 +10501,62 @@
           <CLICommand>UPDATEFIELD</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="actrecord">
+        <Macro>
+          <Name>Record Actions</Name>
+          <Command>^C^C_ACTRECORD</Command>
+          <Image ID="script"/>
+          <CLICommand>ACTRECORD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="actuserinput">
+        <Macro>
+          <Name>Ask for the Next Answer</Name>
+          <Command>'_ACTUSERINPUT</Command>
+          <Image ID="script"/>
+          <CLICommand>ACTUSERINPUT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="actstop">
+        <Macro>
+          <Name>Stop Recording...</Name>
+          <Command>^C^C_ACTSTOP</Command>
+          <Image ID="script"/>
+          <CLICommand>ACTSTOP</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bsearch">
+        <Macro>
+          <Name>Find Copies as Blocks</Name>
+          <Command>^C^C_BSEARCH</Command>
+          <Image ID="block"/>
+          <CLICommand>BSEARCH</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="standards">
+        <Macro>
+          <Name>Drawing Standards...</Name>
+          <Command>^C^C_STANDARDS</Command>
+          <Image ID="layer_translator"/>
+          <CLICommand>STANDARDS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="checkstandards">
+        <Macro>
+          <Name>Check Standards...</Name>
+          <Command>^C^C_CHECKSTANDARDS</Command>
+          <Image ID="layer_translator"/>
+          <CLICommand>CHECKSTANDARDS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="exportlayout">
+        <Macro>
+          <Name>Export Layout to Model...</Name>
+          <Command>^C^C_EXPORTLAYOUT</Command>
+          <Image ID="save"/>
+          <CLICommand>EXPORTLAYOUT</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="script">
         <Macro>
           <Name>Run Script...</Name>
@@ -12355,6 +12411,18 @@
               <MacroRef MenuMacroID="script"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Re&amp;cord Actions</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="actrecord"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>S&amp;top Recording...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="actstop"/>
+            </MenuItem>
+          </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuRef pUID="mnToolsNewUcs"/>
           <PopMenuItem>
@@ -12369,6 +12437,18 @@
             <NameRef>La&amp;yer Translator...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="laytrans"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Drawing &amp;Standards...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="standards"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Chec&amp;k Standards...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="checkstandards"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
@@ -12750,6 +12830,12 @@
             <NameRef>Delete D&amp;uplicate Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="overkill"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Find Copies as &amp;Blocks</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="bsearch"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
@@ -15742,6 +15828,12 @@
             <NameRef>&amp;Convert Drawings...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dwgconvert"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Export Layout to Mode&amp;l...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="exportlayout"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>

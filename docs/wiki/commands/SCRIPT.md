@@ -1,6 +1,6 @@
 ---
 summary: Runs the commands in a script (.scr) file, one row after another.
-related: SCR, FILEDIA
+related: SCR, ACTRECORD, FILEDIA
 web: In the web app you pick the script file through the browser; typed paths are not read.
 ribbon: Manage tab › Applications panel
 ---

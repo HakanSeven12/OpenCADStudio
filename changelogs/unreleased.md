@@ -468,3 +468,7 @@
 - **`PLOTSTAMP`** chooses what the plot stamp says (drawing, layout, scale, paper and more, or your own text), its corner, direction, font and height. `-PLOTSTAMP` sets it from a script (#6447).
 - **Script forms:** `-COLOR`, `-UNITS` and `-HATCHEDIT`, and `SAveas` in `-LAYOUT`, which writes one layout to a template file. `COLOR` takes a true color as `255,128,0` (#6444).
 - **OpenCAD LISP:** `vla-GetBoundingBox` and `textbox` measure text with its real font instead of a fixed width for each character. *([@yztink](https://github.com/yztink))* (#6453)
+- **`ACTRECORD`** records what you do, clicks and picks included, and **`ACTSTOP`** writes it as a script that `SCRIPT` runs again. `'ACTUSERINPUT` makes the script ask for an answer instead of repeating it (#6451).
+- **`EXPORTLAYOUT`** writes a sheet, as it looks, to the model space of a new drawing: viewports at their scale and trimmed at their border, with their frozen layers and layer colors, and dimensions with their values. It is also in the right-click menu of a layout tab (#6449).
+- **`BSEARCH`** finds the copies of a group of objects, also moved, turned, mirrored or scaled, and replaces them with references of a new block or of one the drawing has (#6450).
+- **`STANDARDS`** attaches standards files (`.dws`), and **`CHECKSTANDARDS`** shows where layers, linetypes, text styles and dimension styles differ from them and fixes it. `-CHECKSTANDARDS` reports or fixes from a script (#6448).

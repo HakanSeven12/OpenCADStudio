@@ -1568,6 +1568,10 @@ impl OpenCADStudio {
                 let switch_task = self.on_layout_switch(name);
                 Task::batch([switch_task, Task::done(Message::Command("PLOT".into()))])
             }
+            LayoutMsg::Export(name) => {
+                let switch_task = self.on_layout_switch(name);
+                Task::batch([switch_task, Task::done(Message::Command("EXPORTLAYOUT".into()))])
+            }
             LayoutMsg::Delete(name) => {
                 let i = self.active_tab;
                 let deleting_current = self.tabs[i].scene.session.current_layout == name;

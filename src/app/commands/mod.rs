@@ -81,8 +81,11 @@ mod cutbase_tests;
 mod dash;
 mod dash_group;
 mod dash_settings;
+pub(in crate::app) mod block_search;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) mod dwg_convert;
+pub(in crate::app) mod export_layout;
+pub(in crate::app) mod standards;
 mod plot_stamp;
 mod dgn_import;
 mod geometry_cleanup;
@@ -611,6 +614,10 @@ impl OpenCADStudio {
     }
 
     fn dispatch_command_from(&mut self, cmd: &str, source: CommandSource) -> Task<Message> {
+        self.recorded(|_| Some(cmd.trim().to_string()), |app| app.dispatch_command_now(cmd, source))
+    }
+
+    fn dispatch_command_now(&mut self, cmd: &str, source: CommandSource) -> Task<Message> {
         // A command started from a grip mode is set up again after this.
         self.grip_edit.grip_mode_cycle = None;
         // A Text Editor tool works on the open editor, which stays open.
@@ -736,7 +743,8 @@ impl OpenCADStudio {
         if self.refuse_typed_internal_step(cmd) {
             return Task::none();
         }
-        let task = self.dispatch_command_inner(cmd, CommandSource::Typed);
+        let task = self
+            .recorded(|_| Some(cmd.trim().to_string()), |app| app.dispatch_command_inner(cmd, CommandSource::Typed));
         self.ask_annotation_scale_if_first();
         self.clear_idle_tool_highlight();
         task
@@ -1440,6 +1448,20 @@ pub(in crate::app) fn command_word(line: &str) -> String {
 /// point, so F8 during a MOVE both ended the move and made the dragged ghost
 /// vanish. Nothing here starts a command, opens a document or reads geometry,
 /// so there is nothing for the teardown to protect. (#677)
+impl OpenCADStudio {
+    /// Whether `line` (`'ZOOM`), typed at the prompt of a running command,
+    /// names one that leaves it running. Text a step asks for is text.
+    pub(in crate::app) fn runs_inside_a_command(&self, line: &str) -> bool {
+        let reads_text = self.tabs[self.active_tab].active_cmd.as_ref().is_some_and(|command| command.is_free_text_step());
+        let Some(name) = line.strip_prefix('\'').filter(|_| !reads_text) else {
+            return false;
+        };
+        let name = name.split(' ').next().unwrap_or(name).trim_start_matches(['_', '.']).to_ascii_uppercase();
+        let name = self.resolve_alias(&name).unwrap_or(name);
+        is_transparent_capable(&name) || matches!(name.as_str(), "ACTRECORD" | "ACTSTOP" | "ACTUSERINPUT")
+    }
+}
+
 /// Commands that may run transparently (`'PAN`, `'ZOOM …`): the navigation
 /// set, which never edits the drawing.
 fn is_transparent_capable(cmd: &str) -> bool {

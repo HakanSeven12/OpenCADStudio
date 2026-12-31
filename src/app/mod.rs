@@ -11,6 +11,9 @@ pub use crate::ui::messages::{
 pub use crate::ui::messages::{SaveContinuation, SaveOutcome, SavePurpose};
 #[cfg(target_arch = "wasm32")]
 pub use crate::ui::messages::WebSaveallEntry;
+pub(crate) mod action_recorder;
+#[cfg(test)]
+mod action_recorder_tests;
 pub(crate) mod alias;
 #[cfg(windows)]
 pub(crate) mod alt_code;
@@ -1379,6 +1382,10 @@ pub(crate) struct DialogStates {
     geometric_tolerance: Option<crate::ui::window::geometric_tolerance::State>,
     /// The built-in command behind the open form (see `tool_form`).
     tool_form: Option<tool_form::ToolForm>,
+    /// The copies BSEARCH found.
+    block_search: commands::block_search::SearchState,
+    /// The standards files of STANDARDS and what CHECKSTANDARDS found.
+    standards: commands::standards::StandardsState,
     /// The files DWGCONVERT lists, and its run.
     #[cfg(not(target_arch = "wasm32"))]
     dwg_convert: commands::dwg_convert::ConvertState,
@@ -1684,6 +1691,8 @@ pub(crate) struct ScriptRunner {
     pub(super) escape_keeps_rows: bool,
     /// Rows are being written into the text editor a row opened.
     pub(super) note_rows: bool,
+    /// What the user does is being written down as a script (ACTRECORD).
+    pub(in crate::app) recording: Option<Box<action_recorder::ActionRecording>>,
 }
 
 
@@ -3508,6 +3517,8 @@ impl OpenCADStudio {
                 wblock: None,
                 geometric_tolerance: None,
                 tool_form: None,
+                block_search: Default::default(),
+                standards: Default::default(),
                 #[cfg(not(target_arch = "wasm32"))]
                 dwg_convert: Default::default(),
                 txt2mtxt_dialog: None,
@@ -3660,6 +3671,7 @@ impl OpenCADStudio {
                 user_runs: Vec::new(),
                 escape_keeps_rows: false,
                 note_rows: false,
+                recording: None,
             },
             server_prompt: Default::default(),
             missing_fonts_ui: MissingFontsUi {

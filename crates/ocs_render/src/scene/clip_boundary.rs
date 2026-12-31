@@ -117,6 +117,10 @@ impl ClipBoundary {
             .collect()
     }
 
+    pub fn corners(&self) -> &[[f64; 2]] {
+        &self.polygon
+    }
+
     /// Boundary-inclusive, as crossing and window selection are.
     pub fn contains(&self, p: [f64; 2]) -> bool {
         point_in_polygon_2d(p[0], p[1], &self.polygon, self.tolerance)
@@ -762,7 +766,7 @@ impl Scene {
 
     /// Every drawn point of every object in the space, from its wires and
     /// the corners of its shaded mesh's box.
-    fn drawn_points(&self, block: Handle) -> FxHashMap<Handle, Vec<Point3>> {
+    pub fn drawn_points(&self, block: Handle) -> FxHashMap<Handle, Vec<Point3>> {
         let mut points: FxHashMap<Handle, Vec<Point3>> = FxHashMap::default();
         let wires = self.wires_for_block_culled(block, None, None, None, None, None, true, None, None);
         for wire in &wires {

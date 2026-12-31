@@ -1169,7 +1169,11 @@ impl OpenCADStudio {
         &mut self,
         input: StepInput,
     ) -> (Task<Message>, bool) {
-        self.feed_command_inner(input, None)
+        if let StepInput::Point(point) = &input {
+            self.note_recorded_point(*point);
+        }
+        let step = input.clone();
+        self.recorded(|app| app.step_row(&step), |app| app.feed_command_inner(input, None))
     }
 
     pub(in crate::app) fn prepare_hatch_boundaries(&mut self, i: usize, input: &StepInput) {
@@ -1835,7 +1839,10 @@ impl OpenCADStudio {
         // A word alone is a command typed or clicked, unless a script sent it.
         let fed = u32::from(!finish || script_restricted || quoted_words(cmd).len() > 1);
         self.fed_lines += fed;
-        let task = self.run_command_line_words(cmd, finish, chain, script_restricted);
+        let task = self.recorded(
+            |_| Some(cmd.trim().to_string()),
+            |app| app.run_command_line_words(cmd, finish, chain, script_restricted),
+        );
         self.fed_lines -= fed;
         task
     }
@@ -3308,6 +3315,10 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn feed_active_cmd(&mut self, token: &str) -> Task<Message> {
+        self.recorded(|_| Some(token.trim().to_string()), |app| app.feed_active_cmd_token(token))
+    }
+
+    fn feed_active_cmd_token(&mut self, token: &str) -> Task<Message> {
         let i = self.active_tab;
         if self.point_input.typed_window_corner.is_some() {
             if let Some(task) = self.typed_object_pick(token) {

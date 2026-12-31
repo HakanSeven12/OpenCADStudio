@@ -2626,7 +2626,7 @@ impl super::OpenCADStudio {
 /// with the points a run passes straight through dropped; everything else (arcs,
 /// splines) is returned as it came. A run that comes back to its start repeats
 /// its first point last.
-fn flatshot_chains(
+pub(super) fn flatshot_chains(
     curves: Vec<(ocs_solid::model::r::Curve, [f64; 2])>,
 ) -> (Vec<Vec<[f64; 2]>>, Vec<(ocs_solid::model::r::Curve, [f64; 2])>) {
     use ocs_solid::model::r::Curve;

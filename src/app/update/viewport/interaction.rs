@@ -637,6 +637,9 @@ impl OpenCADStudio {
         let selected = tab.scene.session.selection_set.selected.contains(&handle);
         let remove = remove || (shift && (add || selected));
         let replace = !add && !shift && !remove;
+        let at = tab.last_cursor_world;
+        self.record_object(handle, at, remove);
+        let tab = &mut self.tabs[i];
         if tab
             .active_cmd
             .as_ref()

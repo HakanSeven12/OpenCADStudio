@@ -18292,6 +18292,7 @@ action-recorder =
     .name = ACTSTOP  Betiğin adını girin ya da eylemleri atmak için Discard yazın:
     .menu-record = Eylemleri Kaydet
     .menu-stop = Kaydı Bitir...
+    .menu-ask = Sonraki Yanıtı Sor
 
 export-layout =
     .menu = Yerleşimi Modele Aktar...

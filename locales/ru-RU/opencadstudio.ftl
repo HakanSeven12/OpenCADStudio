@@ -18385,6 +18385,7 @@ action-recorder =
     .name = ACTSTOP  Enter name for the script, or Discard to drop the actions:
     .menu-record = Record Actions
     .menu-stop = Stop Recording...
+    .menu-ask = Ask for the Next Answer
 
 export-layout =
     .menu = Export Layout to Model...

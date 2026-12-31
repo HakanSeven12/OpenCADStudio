@@ -10794,6 +10794,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Plot written to {}" => Some(("dash-command", "plot-written")),
         "OPEN  Enter name of drawing to open:" => Some(("script-files", "open-prompt")),
         "OPEN: file not found: {}" => Some(("script-files", "open-not-found")),
+        "Ask for the Next Answer" => Some(("action-recorder", "menu-ask")),
         "Isolate Layer in Viewport" => Some(("ui-text", "x-menu-isolate-layer-in-viewport")),
         "Break Line" => Some(("ui-text", "x-menu-break-line")),
         "List Nested Object" => Some(("ui-text", "x-menu-list-nested-object")),

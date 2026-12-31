@@ -458,7 +458,7 @@ fn rings_from(input: Vec<Vec<[f64; 2]>>, fill_bad: bool) -> (Vec<[f64; 2]>, Vec<
         for outer in members
             .iter()
             .copied()
-            .filter(|index| depth[*index] % 2 == 0)
+            .filter(|index| depth[*index].is_multiple_of(2))
         {
             let hole_indices: Vec<usize> = members
                 .iter()
@@ -582,7 +582,7 @@ fn even_odd_slabs(rings: &[&[[f64; 2]]]) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
             .map(|edge| (y_at(edges[*edge], x0), y_at(edges[*edge], x1)))
             .collect();
         spans.sort_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)));
-        for pair in spans.chunks_exact(2) {
+        for pair in spans.as_chunks::<2>().0 {
             let ((b0, b1), (t0, t1)) = (pair[0], pair[1]);
             if (t0 - b0).abs() <= tolerance && (t1 - b1).abs() <= tolerance {
                 continue;
@@ -930,7 +930,7 @@ fn split_self_crossing(input: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
             continue;
         };
         let extent = (bounds.max - bounds.min).length();
-        if !(extent > 0.0) {
+        if extent.is_nan() || extent <= 0.0 {
             out.push(raw.clone());
             continue;
         }
@@ -1007,7 +1007,7 @@ fn uncross(input: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
             .filter_map(|index| bounds[*index])
             .map(|b| (b.max - b.min).length())
             .fold(0.0, f64::max);
-        if !(extent > 0.0) {
+        if extent.is_nan() || extent <= 0.0 {
             continue;
         }
         let group_rings: Vec<Vec<[f64; 2]>> = group

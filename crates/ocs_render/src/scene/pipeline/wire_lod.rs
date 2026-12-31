@@ -161,7 +161,7 @@ const MAX_SPAN: usize = 1024;
 /// (a dashed one is kept whole: the segment could fall in a gap). When
 /// nothing can be left out, `input` comes back as it was.
 pub(crate) fn thin_segments<S: Segment>(input: &[S], kind: Thin, tolerance: f64, out: &mut Vec<S>) {
-    if !(tolerance > 0.0) || input.len() < 2 {
+    if tolerance <= 0.0 || tolerance.is_nan() || input.len() < 2 {
         out.extend_from_slice(input);
         return;
     }
@@ -625,7 +625,7 @@ impl BlockArenaLod {
         }
     }
 
-    fn stage(&self, step: i32) -> Option<(Vec<BlockWireVertex>, Vec<Option<(u32, u32)>>)> {
+    fn stage(&self, step: i32) -> Option<StagedBlockLevel> {
         stage_block_level(&self.batches, self.segments, step, |index| {
             self.runs.as_ref().is_some_and(|runs| runs.holds(index))
         })
@@ -644,6 +644,9 @@ pub(crate) fn block_lods(
     })
 }
 
+/// Thinned records, and each batch's vertex range in them.
+pub(crate) type StagedBlockLevel = (Vec<BlockWireVertex>, Vec<Option<(u32, u32)>>);
+
 /// The thinned records of every batch of `batches` (`segments` in all) at
 /// `step`, and each batch's vertex range in them (`None` where nothing was
 /// left out: the arena's own is drawn; one drawn by a run has a range always,
@@ -654,7 +657,7 @@ pub(crate) fn stage_block_level(
     segments: u64,
     step: i32,
     in_run: impl Fn(usize) -> bool,
-) -> Option<(Vec<BlockWireVertex>, Vec<Option<(u32, u32)>>)> {
+) -> Option<StagedBlockLevel> {
     let tolerance = tolerance(step);
     let mut records: Vec<BlockWireVertex> = Vec::new();
     let mut ranges = Vec::with_capacity(batches.len());

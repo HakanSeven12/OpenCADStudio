@@ -213,81 +213,8 @@ fn apply_geom_prop(vp: &mut Viewport, field: &str, value: &str) {
     use document::types::Vector3;
 
     // Boolean / toggle fields handled first (value = "toggle" or "true"/"false").
-    match field {
-        "vp_locked" => {
-            vp.status.locked = if value == "toggle" {
-                !vp.status.locked
-            } else {
-                value == "true"
-            };
-            return;
-        }
-        "vp_on" => {
-            // turn_on/turn_off keep the explicit-off bit in step, so a
-            // viewport the file marked off can be turned back on.
-            let on = if value == "toggle" {
-                !vp.is_on()
-            } else {
-                value == "true"
-            };
-            if on {
-                vp.turn_on();
-            } else {
-                vp.turn_off();
-            }
-            return;
-        }
-        "vp_perspective" => {
-            vp.status.perspective = if value == "toggle" {
-                !vp.status.perspective
-            } else {
-                value == "true"
-            };
-            return;
-        }
-        "vp_hide_plot" => {
-            vp.status.hide_plot = if value == "toggle" {
-                !vp.status.hide_plot
-            } else {
-                value == "true"
-            };
-            return;
-        }
-        "vp_ucs_icon" => {
-            vp.ucs_icon_visible = if value == "toggle" {
-                !vp.ucs_icon_visible
-            } else {
-                value == "true"
-            };
-            return;
-        }
-        "vp_front_clipping" => {
-            vp.status.front_clipping = if value == "toggle" {
-                !vp.status.front_clipping
-            } else {
-                value == "true"
-            };
-            // The offset typed here places the plane; "at eye" ignores it.
-            vp.status.front_clip_not_at_eye |= vp.status.front_clipping;
-            return;
-        }
-        "vp_back_clipping" => {
-            vp.status.back_clipping = if value == "toggle" {
-                !vp.status.back_clipping
-            } else {
-                value == "true"
-            };
-            return;
-        }
-        "vp_ucs_per_vp" => {
-            vp.ucs_per_viewport = if value == "toggle" {
-                !vp.ucs_per_viewport
-            } else {
-                value == "true"
-            };
-            return;
-        }
-        _ => {}
+    if apply_toggle(vp, field, value) {
+        return;
     }
 
     // Render mode picker.
@@ -383,6 +310,80 @@ fn apply_geom_prop(vp: &mut Viewport, field: &str, value: &str) {
         }
         _ => {}
     }
+}
+
+/// The yes / no settings, `value` being the new state or "toggle": `false` when
+/// `field` is none of them.
+fn apply_toggle(vp: &mut Viewport, field: &str, value: &str) -> bool {
+    match field {
+        "vp_locked" => {
+            vp.status.locked = if value == "toggle" {
+                !vp.status.locked
+            } else {
+                value == "true"
+            };
+        }
+        "vp_on" => {
+            // turn_on/turn_off keep the explicit-off bit in step, so a
+            // viewport the file marked off can be turned back on.
+            let on = if value == "toggle" {
+                !vp.is_on()
+            } else {
+                value == "true"
+            };
+            if on {
+                vp.turn_on();
+            } else {
+                vp.turn_off();
+            }
+        }
+        "vp_perspective" => {
+            vp.status.perspective = if value == "toggle" {
+                !vp.status.perspective
+            } else {
+                value == "true"
+            };
+        }
+        "vp_hide_plot" => {
+            vp.status.hide_plot = if value == "toggle" {
+                !vp.status.hide_plot
+            } else {
+                value == "true"
+            };
+        }
+        "vp_ucs_icon" => {
+            vp.ucs_icon_visible = if value == "toggle" {
+                !vp.ucs_icon_visible
+            } else {
+                value == "true"
+            };
+        }
+        "vp_front_clipping" => {
+            vp.status.front_clipping = if value == "toggle" {
+                !vp.status.front_clipping
+            } else {
+                value == "true"
+            };
+            // The offset typed here places the plane; "at eye" ignores it.
+            vp.status.front_clip_not_at_eye |= vp.status.front_clipping;
+        }
+        "vp_back_clipping" => {
+            vp.status.back_clipping = if value == "toggle" {
+                !vp.status.back_clipping
+            } else {
+                value == "true"
+            };
+        }
+        "vp_ucs_per_vp" => {
+            vp.ucs_per_viewport = if value == "toggle" {
+                !vp.ucs_per_viewport
+            } else {
+                value == "true"
+            };
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn apply_grip(vp: &mut Viewport, grip_id: usize, apply: GripApply) {
@@ -615,58 +616,6 @@ pub struct MeasurementScale {
     pub viewport_compensation: f64,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// #2821: a viewport's frame snaps at its corners and edge midpoints.
-    #[test]
-    fn viewport_frame_has_its_corners_as_key_vertices() {
-        use crate::entities::traits::FallbackTess;
-        let mut vp = Viewport::default();
-        vp.center = document::types::Vector3::new(5.0, 2.0, 0.0);
-        vp.width = 10.0;
-        vp.height = 4.0;
-        let (_, _, _, key) = vp.fallback_geometry();
-        assert_eq!(key.first(), Some(&[0.0, 0.0, 0.0]));
-        assert!(key.contains(&[10.0, 4.0, 0.0]));
-        assert_eq!(key.len(), 5, "closed: the last edge has a midpoint too");
-    }
-
-    #[test]
-    fn a_typed_height_keeps_the_scale_of_the_viewport() {
-        let mut vp = Viewport::new();
-        vp.height = 200.0;
-        vp.view_height = 50.0;
-        vp.custom_scale = 4.0;
-        apply_geom_prop(&mut vp, "vp_h", "120");
-        assert_eq!(vp.height, 120.0);
-        assert_eq!(vp.view_height, 30.0);
-        apply_geom_prop(&mut vp, "vp_w", "80");
-        assert_eq!(vp.view_height, 30.0);
-    }
-
-    /// D#2542: a 10× viewport read "1:10:1" as its annotation scale.
-    #[test]
-    fn the_fallback_annotation_scale_is_one_ratio() {
-        let label = |scale: f64| {
-            let mut vp = Viewport::new();
-            vp.height = 100.0;
-            vp.view_height = 100.0 / scale;
-            vp.custom_scale = scale;
-            properties(&vp)
-                .into_iter()
-                .flat_map(|section| section.props)
-                .find(|p| p.field == "vp_anno_scale")
-                .map(|p| format!("{:?}", p.value))
-                .unwrap()
-        };
-        assert!(label(10.0).contains("\"10:1\""), "{}", label(10.0));
-        assert!(label(0.01).contains("\"1:100\""), "{}", label(0.01));
-        assert!(!label(10.0).contains("1:10:1"));
-    }
-}
-
 impl MeasurementScale {
     /// OCS bookkeeping keeps user scaling separate from the changing viewport
     /// scale. Standard DIMLFAC still carries the full factor for other readers.
@@ -736,5 +685,59 @@ impl MeasurementScale {
         } else {
             1.0
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #2821: a viewport's frame snaps at its corners and edge midpoints.
+    #[test]
+    fn viewport_frame_has_its_corners_as_key_vertices() {
+        use crate::entities::traits::FallbackTess;
+        let vp = Viewport {
+            center: document::types::Vector3::new(5.0, 2.0, 0.0),
+            width: 10.0,
+            height: 4.0,
+            ..Default::default()
+        };
+        let (_, _, _, key) = vp.fallback_geometry();
+        assert_eq!(key.first(), Some(&[0.0, 0.0, 0.0]));
+        assert!(key.contains(&[10.0, 4.0, 0.0]));
+        assert_eq!(key.len(), 5, "closed: the last edge has a midpoint too");
+    }
+
+    #[test]
+    fn a_typed_height_keeps_the_scale_of_the_viewport() {
+        let mut vp = Viewport::new();
+        vp.height = 200.0;
+        vp.view_height = 50.0;
+        vp.custom_scale = 4.0;
+        apply_geom_prop(&mut vp, "vp_h", "120");
+        assert_eq!(vp.height, 120.0);
+        assert_eq!(vp.view_height, 30.0);
+        apply_geom_prop(&mut vp, "vp_w", "80");
+        assert_eq!(vp.view_height, 30.0);
+    }
+
+    /// D#2542: a 10× viewport read "1:10:1" as its annotation scale.
+    #[test]
+    fn the_fallback_annotation_scale_is_one_ratio() {
+        let label = |scale: f64| {
+            let mut vp = Viewport::new();
+            vp.height = 100.0;
+            vp.view_height = 100.0 / scale;
+            vp.custom_scale = scale;
+            properties(&vp)
+                .into_iter()
+                .flat_map(|section| section.props)
+                .find(|p| p.field == "vp_anno_scale")
+                .map(|p| format!("{:?}", p.value))
+                .unwrap()
+        };
+        assert!(label(10.0).contains("\"10:1\""), "{}", label(10.0));
+        assert!(label(0.01).contains("\"1:100\""), "{}", label(0.01));
+        assert!(!label(10.0).contains("1:10:1"));
     }
 }

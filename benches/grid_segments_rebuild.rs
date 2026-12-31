@@ -53,13 +53,14 @@ fn viewport(width: f32, height: f32) -> Rectangle {
 /// units above/around the drawing origin — the kind of mid-zoom orbit where
 /// grid lines run all the way to the perspective horizon.
 fn base_camera() -> Camera {
-    let mut cam = Camera::default();
-    cam.target = DVec3::new(250.0, -120.0, 0.0);
-    cam.rotation = glam::Quat::from_rotation_y(0.4) * glam::Quat::from_rotation_x(0.55);
-    cam.distance = 8000.0;
-    cam.fov_y = 45.0_f32.to_radians();
-    cam.projection = Projection::Perspective;
-    cam
+    Camera {
+        target: DVec3::new(250.0, -120.0, 0.0),
+        rotation: glam::Quat::from_rotation_y(0.4) * glam::Quat::from_rotation_x(0.55),
+        distance: 8000.0,
+        fov_y: 45.0_f32.to_radians(),
+        projection: Projection::Perspective,
+        ..Camera::default()
+    }
 }
 
 /// Precomputed `(view_rot, eye, step_x, step_y)` per pan step — the exact

@@ -327,23 +327,32 @@ fn half_height(solid: bool) -> f32 {
 /// solid.
 fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
     let mut s = Vec::new();
-    let solid = match command {
+    let solid = profile_scene(&mut s, command, t) || solid_edit_scene(&mut s, command, t);
+    if !solid {
+        flat_scene(&mut s, command, t);
+    }
+    (solid, s)
+}
+
+/// Solids made from a profile. Whether `command` is one of them.
+fn profile_scene(s: &mut Vec<Shape>, command: &str, t: f32) -> bool {
+    match command {
         "EXTRUDE" => {
             let profile = [[-0.9, -0.9], [0.9, -0.9], [0.9, 0.0], [0.0, 0.0], [0.0, 0.9], [-0.9, 0.9]];
-            prism(&mut s, &profile, -0.4, -0.4 + 1.2 * t, Role::Made);
-            line(&mut s, profile.map(|[x, y]| [x, y, -0.4]).to_vec(), true, Role::Base);
+            prism(s, &profile, -0.4, -0.4 + 1.2 * t, Role::Made);
+            line(s, profile.map(|[x, y]| [x, y, -0.4]).to_vec(), true, Role::Base);
             true
         }
         "REVOLVE" => {
             let section = [[0.5, 0.35], [0.75, 0.35], [1.1, 0.0], [1.1, -0.35], [0.5, -0.35]];
             let place = |angle: f32| section.map(|[r, z]| [r * angle.cos(), r * angle.sin(), z]).to_vec();
-            line(&mut s, vec![[0.0, 0.0, -0.8], [0.0, 0.0, 1.0]], false, Role::Ghost);
+            line(s, vec![[0.0, 0.0, -0.8], [0.0, 0.0, 1.0]], false, Role::Ghost);
             if t > 0.01 {
                 let steps = (36.0 * t).ceil().max(1.0) as usize;
                 let rings: Vec<_> = (0..=steps).map(|i| place(TAU * t * i as f32 / steps as f32)).collect();
-                tube(&mut s, &rings, t < 0.999, Role::Made);
+                tube(s, &rings, t < 0.999, Role::Made);
             }
-            line(&mut s, place(0.0), true, Role::Base);
+            line(s, place(0.0), true, Role::Base);
             true
         }
         "LOFT" => {
@@ -360,10 +369,10 @@ fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
             };
             if t > 0.01 {
                 let rings: Vec<_> = (0..=8).map(|i| ring(t * i as f32 / 8.0)).collect();
-                tube(&mut s, &rings, true, Role::Made);
+                tube(s, &rings, true, Role::Made);
             }
-            line(&mut s, ring(0.0), true, Role::Base);
-            line(&mut s, ring(1.0), true, Role::Base);
+            line(s, ring(0.0), true, Role::Base);
+            line(s, ring(1.0), true, Role::Base);
             true
         }
         "SWEEP" => {
@@ -392,20 +401,27 @@ fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
                     .collect()
             };
             let whole = (0..=40).map(|i| path(i as f32 / 40.0).0).map(|[x, y]| [x, y, 0.0]).collect();
-            line(&mut s, whole, false, Role::Ghost);
+            line(s, whole, false, Role::Ghost);
             if t > 0.01 {
                 let steps = (32.0 * t).ceil().max(1.0) as usize;
                 let rings: Vec<_> = (0..=steps).map(|i| ring(t * i as f32 / steps as f32)).collect();
-                tube(&mut s, &rings, true, Role::Made);
+                tube(s, &rings, true, Role::Made);
             }
-            line(&mut s, ring(0.0), true, Role::Base);
+            line(s, ring(0.0), true, Role::Base);
             true
         }
         "PRESSPULL" => {
-            prism(&mut s, &rect(-1.0, -1.0, 1.0, 1.0), -0.7, 0.0, Role::Base);
-            prism(&mut s, &rect(-0.45, -0.45, 0.45, 0.45), 0.0, 0.8 * t, Role::Made);
+            prism(s, &rect(-1.0, -1.0, 1.0, 1.0), -0.7, 0.0, Role::Base);
+            prism(s, &rect(-0.45, -0.45, 0.45, 0.45), 0.0, 0.8 * t, Role::Made);
             true
         }
+        _ => false,
+    }
+}
+
+/// Changes to a solid. Whether `command` is one of them.
+fn solid_edit_scene(s: &mut Vec<Shape>, command: &str, t: f32) -> bool {
+    match command {
         "UNION" | "SUBTRACT" | "INTERSECT" => {
             // Two boxes slide into each other, then the result takes over.
             let slide = (t / 0.6).min(1.0);
@@ -414,8 +430,8 @@ fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
             let moved = |r: [f32; 4], d: f32| rect(r[0] + d, r[1] - d, r[2] + d, r[3] - d);
             let (z0, z1) = (-0.4, 0.4);
             if t < 0.75 {
-                prism(&mut s, &moved(a, -off), z0, z1, Role::Base);
-                prism(&mut s, &moved(b, off), z0, z1, Role::Ghost);
+                prism(s, &moved(a, -off), z0, z1, Role::Base);
+                prism(s, &moved(b, off), z0, z1, Role::Ghost);
             } else {
                 match command {
                     "UNION" => {
@@ -423,28 +439,28 @@ fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
                             [-0.3, -1.0], [1.0, -1.0], [1.0, 0.3], [0.3, 0.3],
                             [0.3, 1.0], [-1.0, 1.0], [-1.0, -0.3], [-0.3, -0.3],
                         ];
-                        prism(&mut s, &outline, z0, z1, Role::Made);
+                        prism(s, &outline, z0, z1, Role::Made);
                     }
                     "SUBTRACT" => {
                         let outline = [
                             [-1.0, -0.3], [-0.3, -0.3], [-0.3, 0.3],
                             [0.3, 0.3], [0.3, 1.0], [-1.0, 1.0],
                         ];
-                        prism(&mut s, &outline, z0, z1, Role::Made);
+                        prism(s, &outline, z0, z1, Role::Made);
                     }
-                    _ => prism(&mut s, &rect(-0.3, -0.3, 0.3, 0.3), z0, z1, Role::Made),
+                    _ => prism(s, &rect(-0.3, -0.3, 0.3, 0.3), z0, z1, Role::Made),
                 }
             }
             true
         }
         "SLICE" => {
             let gap = 0.4 * ((t - 0.4) / 0.6).max(0.0);
-            prism(&mut s, &rect(-0.8 - gap, -0.8, -gap, 0.8), -0.5, 0.5, Role::Base);
+            prism(s, &rect(-0.8 - gap, -0.8, -gap, 0.8), -0.5, 0.5, Role::Base);
             let reach = -1.0 + 2.0 * (t / 0.4).min(1.0);
             let plane = vec![[0.0, -1.0, -0.8], [0.0, reach, -0.8], [0.0, reach, 0.8], [0.0, -1.0, 0.8]];
             s.push(Shape { points: plane, role: Role::Ghost, light: Some(0.5), smooth: false, closed: true });
             let role = if gap > 0.0 { Role::Made } else { Role::Base };
-            prism(&mut s, &rect(gap, -0.8, 0.8 + gap, 0.8), -0.5, 0.5, role);
+            prism(s, &rect(gap, -0.8, 0.8 + gap, 0.8), -0.5, 0.5, role);
             true
         }
         "THICKEN" => {
@@ -455,39 +471,39 @@ fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
             for w in xs.windows(2) {
                 let (a, b) = (wave(w[0]) + up, wave(w[1]) + up);
                 let quad = vec![[w[0], -0.9, a], [w[1], -0.9, b], [w[1], 0.9, b], [w[0], 0.9, a]];
-                face(&mut s, quad, Role::Made);
+                face(s, quad, Role::Made);
             }
-            for quad in &mut s {
+            for quad in s.iter_mut() {
                 quad.smooth = true;
             }
             let mut front: Vec<P3> = xs.iter().map(|x| [*x, 0.9, wave(*x)]).collect();
             front.extend(xs.iter().rev().map(|x| [*x, 0.9, wave(*x) + up]));
             front.reverse();
-            face(&mut s, front, Role::Made);
+            face(s, front, Role::Made);
             let (x, z) = (1.0, wave(1.0));
-            face(&mut s, vec![[x, -0.9, z], [x, 0.9, z], [x, 0.9, z + up], [x, -0.9, z + up]], Role::Made);
-            line(&mut s, xs.iter().map(|x| [*x, 0.9, wave(*x)]).collect(), false, Role::Base);
+            face(s, vec![[x, -0.9, z], [x, 0.9, z], [x, 0.9, z + up], [x, -0.9, z + up]], Role::Made);
+            line(s, xs.iter().map(|x| [*x, 0.9, wave(*x)]).collect(), false, Role::Base);
             true
         }
         "SHELL" => {
             let (o, i, z0, z1) = (0.95, 0.75, -0.7, 0.6);
             let floor = z1 - (z1 - z0 - 0.2) * t;
             // Inside first: its floor and the two walls facing the viewer.
-            face(&mut s, rect(-i, -i, i, i).map(|[x, y]| [x, y, floor]).to_vec(), Role::Made);
+            face(s, rect(-i, -i, i, i).map(|[x, y]| [x, y, floor]).to_vec(), Role::Made);
             if t > 0.0 {
-                face(&mut s, vec![[-i, -i, floor], [-i, i, floor], [-i, i, z1], [-i, -i, z1]], Role::Made);
-                face(&mut s, vec![[i, -i, floor], [-i, -i, floor], [-i, -i, z1], [i, -i, z1]], Role::Made);
+                face(s, vec![[-i, -i, floor], [-i, i, floor], [-i, i, z1], [-i, -i, z1]], Role::Made);
+                face(s, vec![[i, -i, floor], [-i, -i, floor], [-i, -i, z1], [i, -i, z1]], Role::Made);
             }
             // The near walls hide what is behind them.
-            face(&mut s, vec![[o, -o, z0], [o, o, z0], [o, o, z1], [o, -o, z1]], Role::Base);
-            face(&mut s, vec![[o, o, z0], [-o, o, z0], [-o, o, z1], [o, o, z1]], Role::Base);
+            face(s, vec![[o, -o, z0], [o, o, z0], [o, o, z1], [o, -o, z1]], Role::Base);
+            face(s, vec![[o, o, z0], [-o, o, z0], [-o, o, z1], [o, o, z1]], Role::Base);
             for rim in [
                 [[-o, -o], [o, -o], [i, -i], [-i, -i]],
                 [[-o, o], [-o, -o], [-i, -i], [-i, i]],
                 [[o, -o], [o, o], [i, i], [i, -i]],
                 [[o, o], [-o, o], [-i, i], [i, i]],
             ] {
-                face(&mut s, rim.map(|[x, y]| [x, y, z1]).to_vec(), Role::Base);
+                face(s, rim.map(|[x, y]| [x, y, z1]).to_vec(), Role::Base);
             }
             true
         }
@@ -505,8 +521,8 @@ fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
                 profile.push([c, c]);
             }
             profile.push([-c, c]);
-            prism(&mut s, &profile, -0.6, 0.6, Role::Base);
-            for shape in &mut s {
+            prism(s, &profile, -0.6, 0.6, Role::Base);
+            for shape in s.iter_mut() {
                 // The new faces are the ones whose corners all lie on the cut.
                 let cut = |p: &P3| p[0] + p[1] > 2.0 * c - r - 1e-3;
                 if r > 0.01 && shape.points.len() == 4 && shape.points.iter().all(cut) {
@@ -516,18 +532,23 @@ fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
             }
             true
         }
+        _ => false,
+    }
+}
+
+/// Changes to a flat drawing.
+fn flat_scene(s: &mut Vec<Shape>, command: &str, t: f32) {
+    match command {
         "OFFSET" => {
             let d = 0.6 * t;
-            line(&mut s, flat(&[[-1.6, 1.0], [-1.6, -0.9], [1.6, -0.9]]), false, Role::Base);
-            line(&mut s, flat(&[[-1.6 + d, 1.0], [-1.6 + d, -0.9 + d], [1.6, -0.9 + d]]), false, Role::Made);
-            false
+            line(s, flat(&[[-1.6, 1.0], [-1.6, -0.9], [1.6, -0.9]]), false, Role::Base);
+            line(s, flat(&[[-1.6 + d, 1.0], [-1.6 + d, -0.9 + d], [1.6, -0.9 + d]]), false, Role::Made);
         }
         "MIRROR" => {
             let half = [[0.3, -0.9], [1.6, -0.9], [0.3, 0.9]];
-            line(&mut s, flat(&[[0.0, -1.3], [0.0, 1.3]]), false, Role::Ghost);
-            line(&mut s, flat(&half.map(|[x, y]| [-x, y])), true, Role::Base);
-            line(&mut s, flat(&half.map(|[x, y]| [x * (2.0 * t - 1.0), y])), true, Role::Made);
-            false
+            line(s, flat(&[[0.0, -1.3], [0.0, 1.3]]), false, Role::Ghost);
+            line(s, flat(&half.map(|[x, y]| [-x, y])), true, Role::Base);
+            line(s, flat(&half.map(|[x, y]| [x * (2.0 * t - 1.0), y])), true, Role::Made);
         }
         "ROTATE" => {
             let (sin, cos) = (PI / 3.0 * t).sin_cos();
@@ -536,48 +557,43 @@ fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
                 let (x, y) = (x + 0.6, y + 0.8);
                 [x * cos - y * sin - 0.6, x * sin + y * cos - 0.8]
             });
-            line(&mut s, flat(&shape), true, Role::Ghost);
-            line(&mut s, flat(&turned), true, Role::Made);
-            false
+            line(s, flat(&shape), true, Role::Ghost);
+            line(s, flat(&turned), true, Role::Made);
         }
         "SCALE" => {
             let shape = [[0.0, 0.0], [1.4, 0.0], [1.4, 0.7], [0.7, 1.2], [0.0, 0.7]];
             let place = |k: f32| flat(&shape.map(|[x, y]: P2| [x * k - 1.3, y * k - 1.1]));
-            line(&mut s, place(1.0), true, Role::Ghost);
-            line(&mut s, place(1.0 + 0.8 * t), true, Role::Made);
-            false
+            line(s, place(1.0), true, Role::Ghost);
+            line(s, place(1.0 + 0.8 * t), true, Role::Made);
         }
         "STRETCH" => {
             let x = 0.4 + 1.2 * t;
-            line(&mut s, flat(&rect(0.0, -1.0, 0.8, 1.0)), true, Role::Ghost);
-            line(&mut s, flat(&[[-1.6, -0.6], [x, -0.6], [x, 0.2], [x - 0.5, 0.6], [-1.6, 0.6]]), true, Role::Made);
-            false
+            line(s, flat(&rect(0.0, -1.0, 0.8, 1.0)), true, Role::Ghost);
+            line(s, flat(&[[-1.6, -0.6], [x, -0.6], [x, 0.2], [x - 0.5, 0.6], [-1.6, 0.6]]), true, Role::Made);
         }
         "TRIM" => {
             for x in [-0.6, 0.6] {
-                line(&mut s, flat(&[[x, -1.1], [x, 1.1]]), false, Role::Base);
+                line(s, flat(&[[x, -1.1], [x, 1.1]]), false, Role::Base);
             }
             let k = 0.6 * t;
-            line(&mut s, flat(&[[-1.7, 0.0], [-0.6, 0.0]]), false, Role::Made);
-            line(&mut s, flat(&[[0.6, 0.0], [1.7, 0.0]]), false, Role::Made);
+            line(s, flat(&[[-1.7, 0.0], [-0.6, 0.0]]), false, Role::Made);
+            line(s, flat(&[[0.6, 0.0], [1.7, 0.0]]), false, Role::Made);
             if k < 0.59 {
-                line(&mut s, flat(&[[-0.6 + k, 0.0], [0.6 - k, 0.0]]), false, Role::Ghost);
+                line(s, flat(&[[-0.6 + k, 0.0], [0.6 - k, 0.0]]), false, Role::Ghost);
             }
-            false
         }
         "EXTEND" => {
-            line(&mut s, flat(&[[1.2, -1.1], [1.2, 1.1]]), false, Role::Base);
+            line(s, flat(&[[1.2, -1.1], [1.2, 1.1]]), false, Role::Base);
             for (y, x) in [(-0.5, -0.2), (0.0, 0.3), (0.5, -0.5)] {
-                line(&mut s, flat(&[[-1.6, y], [x, y]]), false, Role::Base);
-                line(&mut s, flat(&[[x, y], [x + (1.2 - x) * t, y]]), false, Role::Made);
+                line(s, flat(&[[-1.6, y], [x, y]]), false, Role::Base);
+                line(s, flat(&[[x, y], [x + (1.2 - x) * t, y]]), false, Role::Made);
             }
-            false
         }
         "FILLET" | "CHAMFER" => {
             let (c, r) = ([1.2, 0.9], 1.1 * t);
-            line(&mut s, flat(&[[-1.6, c[1]], c, [c[0], -1.1]]), false, Role::Ghost);
-            line(&mut s, flat(&[[-1.6, c[1]], [c[0] - r, c[1]]]), false, Role::Base);
-            line(&mut s, flat(&[[c[0], c[1] - r], [c[0], -1.1]]), false, Role::Base);
+            line(s, flat(&[[-1.6, c[1]], c, [c[0], -1.1]]), false, Role::Ghost);
+            line(s, flat(&[[-1.6, c[1]], [c[0] - r, c[1]]]), false, Role::Base);
+            line(s, flat(&[[c[0], c[1] - r], [c[0], -1.1]]), false, Role::Base);
             let steps = if command == "FILLET" { 16 } else { 1 };
             let corner: Vec<P2> = (0..=steps)
                 .map(|i| {
@@ -585,29 +601,25 @@ fn scene(command: &str, t: f32) -> (bool, Vec<Shape>) {
                     [c[0] - r + r * a.sin(), c[1] - r + r * a.cos()]
                 })
                 .collect();
-            line(&mut s, flat(&corner), false, Role::Made);
-            false
+            line(s, flat(&corner), false, Role::Made);
         }
         "ARRAYRECT" => {
             let shown = 1 + (11.0 * t).round() as usize;
             for i in 0..shown {
                 let (x, y) = (-1.65 + 0.95 * (i % 4) as f32, -1.1 + 0.8 * (i / 4) as f32);
-                line(&mut s, flat(&rect(x, y, x + 0.45, y + 0.45)), true, if i == 0 { Role::Base } else { Role::Made });
+                line(s, flat(&rect(x, y, x + 0.45, y + 0.45)), true, if i == 0 { Role::Base } else { Role::Made });
             }
-            false
         }
         "ARRAYPOLAR" => {
             let shown = 1 + (7.0 * t).round() as usize;
             for i in 0..shown {
                 let (sin, cos) = (TAU * i as f32 / 8.0).sin_cos();
                 let item = rect(0.7, -0.18, 1.25, 0.18).map(|[x, y]| [x * cos - y * sin, x * sin + y * cos]);
-                line(&mut s, flat(&item), true, if i == 0 { Role::Base } else { Role::Made });
+                line(s, flat(&item), true, if i == 0 { Role::Base } else { Role::Made });
             }
-            false
         }
-        _ => false,
-    };
-    (solid, s)
+        _ => {}
+    }
 }
 
 fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> [P2; 4] {

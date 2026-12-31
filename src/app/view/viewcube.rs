@@ -197,7 +197,6 @@ pub(super) fn viewcube_ucs_picker<'a>(
                     radius: 3.0.into(),
                     color: palette.background.neutral.color,
                     width: 1.0,
-                    ..Default::default()
                 },
                 text_color: palette.background.base.text,
                 placeholder_color: crate::ui::style::readable::hint_text(theme),

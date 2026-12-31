@@ -1,8 +1,9 @@
 //! Offline validation of application-owned JSON Schema contracts.
 use serde_json::Value;
 use std::{
+    borrow::Cow,
     collections::HashMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, LazyLock, Mutex},
 };
 
 fn format_validation_error(error: jsonschema::ValidationError<'_>, path: &str) -> String {
@@ -33,6 +34,28 @@ pub fn validate_with_validator(
         .map_err(|error| format_validation_error(error, path))
 }
 
+/// The compiled validator kept under `key`, built from `schema` on first use.
+/// Only application-owned schemas enter this cache; client payloads are instances,
+/// never schemas. Disable JSON Schema HTTP/file resolution at the dependency level.
+fn cached_validator(
+    key: Cow<'static, str>,
+    schema: impl FnOnce() -> Result<Value, String>,
+) -> Result<Arc<jsonschema::Validator>, String> {
+    static VALIDATORS: LazyLock<Mutex<HashMap<Cow<'static, str>, Arc<jsonschema::Validator>>>> =
+        LazyLock::new(Default::default);
+    let cached = {
+        let cache = VALIDATORS.lock().unwrap_or_else(|e| e.into_inner());
+        cache.get(&key).map(Arc::clone)
+    };
+    if let Some(validator) = cached {
+        return Ok(validator);
+    }
+    // Compiled with the cache unlocked: a schema may be slow to compile.
+    let compiled = Arc::new(compile_validator(&schema()?)?);
+    let mut cache = VALIDATORS.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(Arc::clone(cache.entry(key).or_insert(compiled)))
+}
+
 /// Cache validators by a static schema identifier so fixed inline and entity
 /// contracts never re-serialize their JSON schema on every validation call.
 pub fn validate_static_schema(
@@ -41,45 +64,13 @@ pub fn validate_static_schema(
     value: &Value,
     path: &str,
 ) -> Result<(), String> {
-    static STATIC_VALIDATORS: OnceLock<Mutex<HashMap<&'static str, Arc<jsonschema::Validator>>>> =
-        OnceLock::new();
-    let cache_mutex = STATIC_VALIDATORS.get_or_init(Default::default);
-    let cached = {
-        let cache = cache_mutex.lock().unwrap_or_else(|e| e.into_inner());
-        cache.get(key).map(Arc::clone)
-    };
-    let validator = match cached {
-        Some(validator) => validator,
-        None => {
-            let schema = build()?;
-            let compiled = Arc::new(compile_validator(&schema)?);
-            let mut cache = cache_mutex.lock().unwrap_or_else(|e| e.into_inner());
-            Arc::clone(cache.entry(key).or_insert_with(|| Arc::clone(&compiled)))
-        }
-    };
+    let validator = cached_validator(Cow::Borrowed(key), build)?;
     validate_with_validator(&validator, value, path)
 }
 
-/// Only application-owned schemas enter this cache; client payloads are instances,
-/// never schemas. Disable JSON Schema HTTP/file resolution at the dependency level.
+/// Validate `value` against `schema`, whose text is its key in the cache.
 pub fn validate_shape(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
-    static VALIDATORS: OnceLock<Mutex<HashMap<String, Arc<jsonschema::Validator>>>> =
-        OnceLock::new();
-    let key = schema.to_string();
-    let cache_mutex = VALIDATORS.get_or_init(Default::default);
-    let cached = {
-        let cache = cache_mutex.lock().unwrap_or_else(|e| e.into_inner());
-        cache.get(&key).map(Arc::clone)
-    };
-    let validator = match cached {
-        Some(validator) => validator,
-        None => {
-            let compiled = Arc::new(compile_validator(schema)?);
-            let mut cache = cache_mutex.lock().unwrap_or_else(|e| e.into_inner());
-            cache.insert(key, Arc::clone(&compiled));
-            compiled
-        }
-    };
+    let validator = cached_validator(Cow::Owned(schema.to_string()), || Ok(schema.clone()))?;
     validate_with_validator(&validator, value, path)
 }
 

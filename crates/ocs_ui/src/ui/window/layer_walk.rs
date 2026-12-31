@@ -717,6 +717,28 @@ fn list_content_width(col_w: [f32; 2]) -> f32 {
         + 4.0 * km::TOOL_GAP
 }
 
+/// What the pallet is drawn in: the keys held, its column widths, its own
+/// width and its title bar.
+pub struct Frame {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub col_w: [f32; 2],
+    pub width: f32,
+    pub chrome: crate::ui::dock::Chrome,
+}
+
+impl Frame {
+    /// The list's room and its column widths there. Columns set by a drag
+    /// keep their width, as in the Layer Manager, and the list scrolls
+    /// sideways when they need more room than the pallet has. An untouched
+    /// Name column still gives way, so the eye stays in view on a narrow
+    /// pallet.
+    fn columns(&self) -> (f32, [f32; 2]) {
+        let room = (self.width - km::GRID_INSET_L - km::GRID_INSET_R).max(0.0);
+        (room, shown_col_w(self.col_w, room))
+    }
+}
+
 /// The whole pallet: chrome title, header, list, inline dialogs and footer.
 /// The pallet stays non-modal, so its dialogs are drawn inside it rather than
 /// floating over the drawing.
@@ -726,28 +748,17 @@ pub fn view<'a>(
     filter_combo: &'a combo_box::State<String>,
     saved_filters: &'a [String],
     total_layers: usize,
-    ctrl: bool,
-    shift: bool,
-    col_w: [f32; 2],
-    width: f32,
-    chrome: crate::ui::dock::Chrome,
+    frame: Frame,
 ) -> Element<'a, Message> {
-    // Columns set by a drag keep their width, as in the Layer Manager, and
-    // the list scrolls sideways when they need more room than the pallet
-    // has. An untouched Name column still gives way, so the eye stays in
-    // view on a narrow pallet.
-    let room = (width - km::GRID_INSET_L - km::GRID_INSET_R).max(0.0);
-    let col_w = shown_col_w(col_w, room);
+    let width = frame.width;
+    let chrome = frame.chrome;
     let body = container(view_content(
         rows,
         session,
         filter_combo,
         saved_filters,
         total_layers,
-        ctrl,
-        shift,
-        col_w,
-        room,
+        &frame,
     ))
     .width(Length::Fixed(width))
     .height(Fill);
@@ -762,81 +773,17 @@ pub fn view<'a>(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn view_content<'a>(
     rows: &'a [LayerWalkRow],
     session: &'a LayerWalkSession,
     filter_combo: &'a combo_box::State<String>,
     saved_filters: &'a [String],
     total_layers: usize,
-    ctrl: bool,
-    shift: bool,
-    col_w: [f32; 2],
-    room: f32,
+    frame: &Frame,
 ) -> Element<'a, Message> {
+    let (ctrl, shift) = (frame.ctrl, frame.shift);
+    let (room, col_w) = frame.columns();
     // ── Toolbar ───────────────────────────────────────────────────────────
-    let select_btn = kit::tool_button(
-        kit::tool_icon(crate::ui::icons::PREVIEW),
-        crate::tr!("layer-walk", "select-objects-tip"),
-        Some(msg(LayerWalkMsg::SelectObjects)),
-        false,
-    );
-    let filter_combo_box: Element<'_, Message> = if saved_filters.is_empty() {
-        container(kit::select_box(kit::value_text(
-            crate::tr!("layer-walk", "saved-filters"),
-            true,
-        )))
-        .width(Length::Fixed(km::NAME_COL_W))
-        .into()
-    } else {
-        combo_box(
-            filter_combo,
-            crate::tr!("layer-walk", "saved-filters").as_ref(),
-            session.saved_active.as_ref(),
-            |name: String| msg(LayerWalkMsg::SavedFilterPick(name)),
-        )
-        .size(ui_text::UI)
-        .line_height(ui_text::line())
-        .padding(kit::BOX_PAD)
-        .width(Length::Fixed(km::NAME_COL_W))
-        .input_style(kit::combo_style)
-        .menu_style(kit::pick_menu_style)
-        .into()
-    };
-    let filter_box = kit::search_field(
-        crate::tr!("layer-walk", "pattern-placeholder").as_ref(),
-        &session.filter_buf,
-        |s| msg(LayerWalkMsg::FilterEdit(s)),
-    )
-    .on_submit(msg(LayerWalkMsg::FilterApply));
-    // The Filter checkbox only does something while a pattern is active; with
-    // no toggle it renders in the theme's disabled state, which is the mute.
-    let filter_toggle: Option<Box<dyn Fn(bool) -> Message>> =
-        session.pattern.is_some().then(|| {
-            Box::new(|on: bool| msg(LayerWalkMsg::FilterOnlyMatch(on)))
-                as Box<dyn Fn(bool) -> Message>
-        });
-    let filter_check: Element<'_, Message> = checkbox(session.show_only_matching)
-        .label(t!("Filter"))
-        .on_toggle_maybe(filter_toggle)
-        .size(km::CHECK)
-        .text_size(ui_text::UI)
-        .into();
-    // An applied filter is the only thing worth clearing: an empty box is
-    // already inert, so the ✕ shows up exactly when it does something.
-    let clear_filter: Element<'_, Message> = if session.pattern.is_some() {
-        kit::tool_button(
-            kit::tool_icon(crate::ui::icons::CLOSE),
-            crate::tr!("layer-walk", "clear-filter"),
-            Some(msg(LayerWalkMsg::FilterClear)),
-            false,
-        )
-    } else {
-        iced::widget::Space::new().width(Length::Fixed(0.0)).into()
-    };
-    let action = |label: Cow<'static, str>, item: LayerWalkMenuItem| -> Element<'_, Message> {
-        kit::text_button(label, Some(msg(LayerWalkMsg::MenuItem(item))), false)
-    };
     // The running total is the one number the walk cannot be read without:
     // how much of the drawing is on screen right now.
     let sel: FxHashSet<&str> = session.selected.iter().map(String::as_str).collect();
@@ -856,174 +803,20 @@ fn view_content<'a>(
     } else {
         (rows.iter().filter(|row| visible(row)).count(), rows.len())
     };
-    let status = kit::value_text(
-        crate::tr!(
-            "layer-walk",
-            "visible-count",
-            visible = shown,
-            total = drawn
-        ),
-        true,
-    );
-    // Two lines, not eight controls on one: at 420 px the fields had no
-    // visible edge and every button was a guess.
-    let header = column![
-        kit::band(
-            row![select_btn, filter_combo_box, filter_box, clear_filter]
-                .spacing(km::TOOL_GAP)
-                .align_y(iced::Center),
-        ),
-        kit::band(
-            row![
-                filter_check,
-                action(t!("Select All"), LayerWalkMenuItem::SelectAll),
-                action(t!("Clear All"), LayerWalkMenuItem::ClearAll),
-                action(
-                    crate::tr!("layer-walk", "invert").into(),
-                    LayerWalkMenuItem::Invert
-                ),
-                iced::widget::Space::new().width(Fill),
-                status,
-            ]
-            .spacing(km::TOOL_GAP)
-            .align_y(iced::Center),
-        ),
-    ];
+    let header = header_bands(session, filter_combo, saved_filters, shown, drawn);
 
     // ── Column header ─────────────────────────────────────────────────────
     // `right` mirrors the cell: the count is right-aligned, so its header is
     // too, or the two edges never line up.
-    let sort_head = |label: Cow<'static, str>, col: LayerWalkSort, right: bool| {
-        let title = text(label)
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .font(kit::SEMIBOLD)
-            .wrapping(iced::widget::text::Wrapping::None);
-        let mut content = if right {
-            row![iced::widget::Space::new().width(Fill), title]
-        } else {
-            row![title]
-        }
-        .spacing(km::TOOL_GAP)
-        .align_y(iced::Center);
-        if session.sort == col {
-            content = content.push(crate::ui::icons::themed_arrow_toggle(
-                session.sort_asc,
-                km::CARET,
-            ));
-        }
-        let head: Element<'_, Message> = button(container(content).clip(true).center_y(Fill))
-            .on_press(msg(LayerWalkMsg::Sort(col)))
-            // Tab passes over the column titles.
-            .focusable(false)
-            .style(|theme: &Theme, status| button::Style {
-                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                    .then(|| Background::Color(chrome::hover(theme))),
-                text_color: chrome::text(theme),
-                ..Default::default()
-            })
-            .padding(Padding::ZERO.right(km::CELL_PAD_X))
-            .width(Fill)
-            .height(Fill)
-            .into();
-        head
-    };
-    // Each column's divider sizes it, as in the Layer Manager.
-    let header_cell = |head: Element<'a, Message>, width: f32, grab: usize| {
-        container(
-            row![
-                head,
-                kit::column_divider(Some(msg(LayerWalkMsg::ColumnGrab(grab, width))))
-            ]
-            .height(Fill),
-        )
-        .width(Length::Fixed(width))
-        .height(Length::Fixed(km::ROW_H))
-    };
-    let header_grid = container(
-        row![
-            header_cell(
-                sort_head(t!("Name"), LayerWalkSort::Name, false),
-                col_w[0],
-                0
-            ),
-            iced::widget::Space::new().width(Length::Fixed(COL_SWATCH)),
-            header_cell(
-                sort_head(t!("Objects"), LayerWalkSort::Count, true),
-                col_w[1],
-                1
-            ),
-        ]
-        .spacing(km::TOOL_GAP)
-        .align_y(iced::Center),
-    )
-    .style(|theme: &Theme| container::Style {
-        background: Some(Background::Color(chrome::surface_raised(theme))),
-        ..Default::default()
-    })
-    .height(Length::Fixed(km::ROW_H))
-    .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
-    .width(Fill);
+    let header_grid = header_grid(session, col_w);
 
     // ── Footer ────────────────────────────────────────────────────────────
-    let any_purged = rows
-        .iter()
-        .any(|r| r.purged && sel.contains(r.name.as_str()));
-    let footer = row![
-        footer_btn(
-            crate::ui::icons::TRASH,
-            t!("Purge"),
-            LayerWalkMsg::Purge,
-            any_purged,
-        ),
-        iced::widget::Space::new().width(Fill),
-        footer_check(
-            crate::tr!("layer-walk", "restore-on-exit"),
-            session.restore_on_exit,
-            LayerWalkMsg::ToggleRestoreOnExit,
-        ),
-        footer_check(
-            crate::tr!("layer-walk", "layer-0-always-on"),
-            session.layer0_always_on,
-            LayerWalkMsg::ToggleLayer0AlwaysOn,
-        ),
-        footer_btn(
-            crate::ui::icons::CHECK,
-            crate::tr!("layer-walk", "keep-result"),
-            LayerWalkMsg::KeepResult,
-            rows.iter()
-                .any(|row| row.underlying_shown() != visible(row)),
-        ),
-        footer_btn(
-            crate::ui::icons::CLOSE,
-            t!("Close"),
-            LayerWalkMsg::Close,
-            true
-        ),
-    ]
-    .spacing(km::TOOL_GAP)
-    .align_y(iced::Center);
+    let any_changed = rows.iter().any(|row| row.underlying_shown() != visible(row));
+    let footer = footer_row(rows, session, &sel, any_changed);
 
     // The inline dialogs sit between the column header and the list: the
     // pallet is non-modal, so nothing is drawn over the drawing.
-    let dialog: Option<Element<'static, Message>> = if session.purge_confirm {
-        let count = rows
-            .iter()
-            .filter(|r| r.purged && sel.contains(r.name.as_str()))
-            .count();
-        Some(purge_confirm_card(count))
-    } else if session.inspect {
-        Some(inspect_card(
-            total_layers,
-            session.selected.len(),
-            rows.iter()
-                .filter(|row| sel.contains(row.name.as_str()))
-                .map(|row| row.count)
-                .sum(),
-        ))
-    } else {
-        None
-    };
+    let dialog = inline_dialog(rows, session, &sel, total_layers);
 
     let entries = Rc::new(menu_entries(rows, session, saved_filters));
     let list = iced::widget::responsive(move |size| {
@@ -1129,6 +922,256 @@ fn view_content<'a>(
     .into()
 }
 
+/// The filter's controls, and the running total beside the selection buttons.
+fn header_bands<'a>(
+    session: &'a LayerWalkSession,
+    filter_combo: &'a combo_box::State<String>,
+    saved_filters: &'a [String],
+    shown: usize,
+    drawn: usize,
+) -> iced::widget::Column<'a, Message> {
+    let select_btn = kit::tool_button(
+        kit::tool_icon(crate::ui::icons::PREVIEW),
+        crate::tr!("layer-walk", "select-objects-tip"),
+        Some(msg(LayerWalkMsg::SelectObjects)),
+        false,
+    );
+    let filter_combo_box: Element<'_, Message> = if saved_filters.is_empty() {
+        container(kit::select_box(kit::value_text(
+            crate::tr!("layer-walk", "saved-filters"),
+            true,
+        )))
+        .width(Length::Fixed(km::NAME_COL_W))
+        .into()
+    } else {
+        combo_box(
+            filter_combo,
+            crate::tr!("layer-walk", "saved-filters").as_ref(),
+            session.saved_active.as_ref(),
+            |name: String| msg(LayerWalkMsg::SavedFilterPick(name)),
+        )
+        .size(ui_text::UI)
+        .line_height(ui_text::line())
+        .padding(kit::BOX_PAD)
+        .width(Length::Fixed(km::NAME_COL_W))
+        .input_style(kit::combo_style)
+        .menu_style(kit::pick_menu_style)
+        .into()
+    };
+    let filter_box = kit::search_field(
+        crate::tr!("layer-walk", "pattern-placeholder").as_ref(),
+        &session.filter_buf,
+        |s| msg(LayerWalkMsg::FilterEdit(s)),
+    )
+    .on_submit(msg(LayerWalkMsg::FilterApply));
+    // The Filter checkbox only does something while a pattern is active; with
+    // no toggle it renders in the theme's disabled state, which is the mute.
+    let filter_toggle: Option<Box<dyn Fn(bool) -> Message>> =
+        session.pattern.is_some().then(|| {
+            Box::new(|on: bool| msg(LayerWalkMsg::FilterOnlyMatch(on)))
+                as Box<dyn Fn(bool) -> Message>
+        });
+    let filter_check: Element<'_, Message> = checkbox(session.show_only_matching)
+        .label(t!("Filter"))
+        .on_toggle_maybe(filter_toggle)
+        .size(km::CHECK)
+        .text_size(ui_text::UI)
+        .into();
+    // An applied filter is the only thing worth clearing: an empty box is
+    // already inert, so the ✕ shows up exactly when it does something.
+    let clear_filter: Element<'_, Message> = if session.pattern.is_some() {
+        kit::tool_button(
+            kit::tool_icon(crate::ui::icons::CLOSE),
+            crate::tr!("layer-walk", "clear-filter"),
+            Some(msg(LayerWalkMsg::FilterClear)),
+            false,
+        )
+    } else {
+        iced::widget::Space::new().width(Length::Fixed(0.0)).into()
+    };
+    let action = |label: Cow<'static, str>, item: LayerWalkMenuItem| -> Element<'_, Message> {
+        kit::text_button(label, Some(msg(LayerWalkMsg::MenuItem(item))), false)
+    };
+    let status = kit::value_text(
+        crate::tr!(
+            "layer-walk",
+            "visible-count",
+            visible = shown,
+            total = drawn
+        ),
+        true,
+    );
+    // Two lines, not eight controls on one: at 420 px the fields had no
+    // visible edge and every button was a guess.
+    column![
+        kit::band(
+            row![select_btn, filter_combo_box, filter_box, clear_filter]
+                .spacing(km::TOOL_GAP)
+                .align_y(iced::Center),
+        ),
+        kit::band(
+            row![
+                filter_check,
+                action(t!("Select All"), LayerWalkMenuItem::SelectAll),
+                action(t!("Clear All"), LayerWalkMenuItem::ClearAll),
+                action(
+                    crate::tr!("layer-walk", "invert").into(),
+                    LayerWalkMenuItem::Invert
+                ),
+                iced::widget::Space::new().width(Fill),
+                status,
+            ]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center),
+        ),
+    ]
+}
+
+fn header_grid<'a>(session: &'a LayerWalkSession, col_w: [f32; 2]) -> Element<'a, Message> {
+    let sort_head = |label: Cow<'static, str>, col: LayerWalkSort, right: bool| {
+        let title = text(label)
+            .size(ui_text::UI)
+            .line_height(ui_text::line())
+            .font(kit::SEMIBOLD)
+            .wrapping(iced::widget::text::Wrapping::None);
+        let mut content = if right {
+            row![iced::widget::Space::new().width(Fill), title]
+        } else {
+            row![title]
+        }
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center);
+        if session.sort == col {
+            content = content.push(crate::ui::icons::themed_arrow_toggle(
+                session.sort_asc,
+                km::CARET,
+            ));
+        }
+        let head: Element<'_, Message> = button(container(content).clip(true).center_y(Fill))
+            .on_press(msg(LayerWalkMsg::Sort(col)))
+            // Tab passes over the column titles.
+            .focusable(false)
+            .style(|theme: &Theme, status| button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then(|| Background::Color(chrome::hover(theme))),
+                text_color: chrome::text(theme),
+                ..Default::default()
+            })
+            .padding(Padding::ZERO.right(km::CELL_PAD_X))
+            .width(Fill)
+            .height(Fill)
+            .into();
+        head
+    };
+    // Each column's divider sizes it, as in the Layer Manager.
+    let header_cell = |head: Element<'a, Message>, width: f32, grab: usize| {
+        container(
+            row![
+                head,
+                kit::column_divider(Some(msg(LayerWalkMsg::ColumnGrab(grab, width))))
+            ]
+            .height(Fill),
+        )
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(km::ROW_H))
+    };
+    container(
+        row![
+            header_cell(
+                sort_head(t!("Name"), LayerWalkSort::Name, false),
+                col_w[0],
+                0
+            ),
+            iced::widget::Space::new().width(Length::Fixed(COL_SWATCH)),
+            header_cell(
+                sort_head(t!("Objects"), LayerWalkSort::Count, true),
+                col_w[1],
+                1
+            ),
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center),
+    )
+    .style(|theme: &Theme| container::Style {
+        background: Some(Background::Color(chrome::surface_raised(theme))),
+        ..Default::default()
+    })
+    .height(Length::Fixed(km::ROW_H))
+    .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
+    .width(Fill)
+    .into()
+}
+
+fn footer_row<'a>(
+    rows: &[LayerWalkRow],
+    session: &'a LayerWalkSession,
+    sel: &FxHashSet<&str>,
+    any_changed: bool,
+) -> iced::widget::Row<'a, Message> {
+    let any_purged = rows
+        .iter()
+        .any(|r| r.purged && sel.contains(r.name.as_str()));
+    row![
+        footer_btn(
+            crate::ui::icons::TRASH,
+            t!("Purge"),
+            LayerWalkMsg::Purge,
+            any_purged,
+        ),
+        iced::widget::Space::new().width(Fill),
+        footer_check(
+            crate::tr!("layer-walk", "restore-on-exit"),
+            session.restore_on_exit,
+            LayerWalkMsg::ToggleRestoreOnExit,
+        ),
+        footer_check(
+            crate::tr!("layer-walk", "layer-0-always-on"),
+            session.layer0_always_on,
+            LayerWalkMsg::ToggleLayer0AlwaysOn,
+        ),
+        footer_btn(
+            crate::ui::icons::CHECK,
+            crate::tr!("layer-walk", "keep-result"),
+            LayerWalkMsg::KeepResult,
+            any_changed,
+        ),
+        footer_btn(
+            crate::ui::icons::CLOSE,
+            t!("Close"),
+            LayerWalkMsg::Close,
+            true
+        ),
+    ]
+    .spacing(km::TOOL_GAP)
+    .align_y(iced::Center)
+}
+
+fn inline_dialog(
+    rows: &[LayerWalkRow],
+    session: &LayerWalkSession,
+    sel: &FxHashSet<&str>,
+    total_layers: usize,
+) -> Option<Element<'static, Message>> {
+    if session.purge_confirm {
+        let count = rows
+            .iter()
+            .filter(|r| r.purged && sel.contains(r.name.as_str()))
+            .count();
+        Some(purge_confirm_card(count))
+    } else if session.inspect {
+        Some(inspect_card(
+            total_layers,
+            session.selected.len(),
+            rows.iter()
+                .filter(|row| sel.contains(row.name.as_str()))
+                .map(|row| row.count)
+                .sum(),
+        ))
+    } else {
+        None
+    }
+}
+
 /// One row: name, colour swatch, object count, hold pin and the walk's eye.
 /// The body container has to ask for `align_y`: it defaults to `Start`, which
 /// pins a 16 px line of content to the top edge of the 26 px band.
@@ -1206,34 +1249,7 @@ fn walk_row(
     // A held row is a chip: the pin alone in grey at this size reads as a
     // smudge. An unheld row shows its pin only under the pointer, so the
     // column stays quiet until a row is actually being aimed at.
-    let glyph: Element<'_, Message> = if is_held {
-        container(crate::ui::icons::themed_primary(
-            crate::ui::icons::PIN_ACTIVE,
-            km::BAR_ICON,
-        ))
-        .width(Length::Fixed(COL_PIN))
-        .height(Length::Fixed(km::ROW_ICON))
-        .align_x(iced::Center)
-        .align_y(iced::Center)
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(chrome::lit(theme))),
-            text_color: Some(chrome::strong(theme)),
-            ..Default::default()
-        })
-        .into()
-    } else if is_hovered {
-        container(crate::ui::icons::themed_secondary(
-            crate::ui::icons::PIN,
-            km::BAR_ICON,
-        ))
-        .width(Length::Fixed(COL_PIN))
-        .align_x(iced::Center)
-        .into()
-    } else {
-        iced::widget::Space::new()
-            .width(Length::Fixed(COL_PIN))
-            .into()
-    };
+    let glyph = pin_glyph(is_held, is_hovered);
     let pin = mouse_area(
         container(kit::tooltip(
             glyph,
@@ -1293,6 +1309,37 @@ fn walk_row(
     // `ContextMenu` watches for the right press itself, over its underlay's
     // bounds; it does not need a `mouse_area` of its own.
     iced_aw::ContextMenu::new(body, move || row_menu((*entries).clone())).into()
+}
+
+fn pin_glyph<'a>(is_held: bool, is_hovered: bool) -> Element<'a, Message> {
+    if is_held {
+        container(crate::ui::icons::themed_primary(
+            crate::ui::icons::PIN_ACTIVE,
+            km::BAR_ICON,
+        ))
+        .width(Length::Fixed(COL_PIN))
+        .height(Length::Fixed(km::ROW_ICON))
+        .align_x(iced::Center)
+        .align_y(iced::Center)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(chrome::lit(theme))),
+            text_color: Some(chrome::strong(theme)),
+            ..Default::default()
+        })
+        .into()
+    } else if is_hovered {
+        container(crate::ui::icons::themed_secondary(
+            crate::ui::icons::PIN,
+            km::BAR_ICON,
+        ))
+        .width(Length::Fixed(COL_PIN))
+        .align_x(iced::Center)
+        .into()
+    } else {
+        iced::widget::Space::new()
+            .width(Length::Fixed(COL_PIN))
+            .into()
+    }
 }
 
 /// The walk's own eye, then the two underlying marks it cannot change.
@@ -1512,11 +1559,13 @@ mod tests {
                     combo,
                     &[],
                     rows.len(),
-                    false,
-                    false,
-                    DEFAULT_COL_W,
-                    700.0,
-                    Default::default(),
+                    Frame {
+                        ctrl: false,
+                        shift: false,
+                        col_w: DEFAULT_COL_W,
+                        width: 700.0,
+                        chrome: Default::default(),
+                    },
                 ),
             )
         }

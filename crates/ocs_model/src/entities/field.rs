@@ -668,6 +668,8 @@ pub fn os_currency_symbol() -> String {
         use windows_sys::Win32::Globalization::GetLocaleInfoEx;
         let mut buffer = [0u16; 16];
         // LOCALE_SCURRENCY of the user's default locale.
+        // SAFETY: a null name is allowed, and the call writes at most the
+        // `buffer.len()` units it is given.
         let len = unsafe {
             GetLocaleInfoEx(
                 std::ptr::null(),
@@ -692,6 +694,8 @@ pub fn os_date_locale() -> document::fields::DateLocale {
         let info = |kind: u32| -> Option<String> {
             let mut buffer = [0u16; 128];
             // A null locale name is the user's default locale.
+            // SAFETY: a null name is allowed, and the call writes at most the
+            // `buffer.len()` units it is given.
             let len = unsafe {
                 GetLocaleInfoEx(
                     std::ptr::null(),
@@ -788,7 +792,7 @@ fn now_utc_julian() -> f64 {
 
 /// Local time minus UTC, in days (the zone's current offset).
 pub fn utc_offset_days() -> f64 {
-    utc_offset_days_at(epoch_secs() as i64)
+    utc_offset_days_at(epoch_secs())
 }
 
 /// Local time minus UTC, in days, at `secs` seconds since 1970: the zone's
@@ -819,8 +823,10 @@ pub fn utc_offset_days_at(secs: i64) -> f64 {
     #[cfg(unix)]
     {
         let now = secs as libc::time_t;
-        // SAFETY: `localtime_r` only writes the `tm` it is given.
+        // SAFETY: `tm` holds integers and a pointer, for which all zero bytes
+        // are a value.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: `localtime_r` reads `now` and only writes the `tm` it is given.
         if !unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
             return tm.tm_gmtoff as f64 / 86_400.0;
         }
@@ -887,6 +893,8 @@ fn display_name() -> Option<String> {
         use windows_sys::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
         let mut buffer = [0u16; 256];
         let mut len = buffer.len() as u32;
+        // SAFETY: `buffer` holds the `len` units the call is told it may write,
+        // and `len` is writable.
         if unsafe { GetUserNameExW(NameDisplay, buffer.as_mut_ptr(), &mut len) } && len > 0 {
             return Some(String::from_utf16_lossy(&buffer[..len as usize]))
                 .filter(|n| !n.trim().is_empty());

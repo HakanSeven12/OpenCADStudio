@@ -244,13 +244,16 @@ fn marker_direction(from: Vec2, to: Vec2) -> [f32; 2] {
     [to.x - from.x, from.y - to.y]
 }
 
+/// A grip on the screen: its id, its place, whether it is a midpoint, its
+/// shape and the direction the shape points in, when it has one.
+pub type ScreenGrip = (usize, Point, bool, GripShape, Option<[f32; 2]>);
+
 /// Project a slice of `GripDef`s to screen space.
-/// Returns `(grip_id, screen_pos, is_midpoint, shape)` for each grip.
 pub fn grips_to_screen(
     grips: &[GripDef],
     camera: &crate::scene::view::camera::Camera,
     bounds: Rectangle,
-) -> Vec<(usize, Point, bool, GripShape, Option<[f32; 2]>)> {
+) -> Vec<ScreenGrip> {
     // One view matrix for every grip (a selection can hold thousands).
     let project = camera.projector(bounds);
     grips
@@ -276,7 +279,7 @@ pub fn grips_to_screen_paper(
     half_w: f32,
     half_h: f32,
     bounds: Rectangle,
-) -> Vec<(usize, Point, bool, GripShape, Option<[f32; 2]>)> {
+) -> Vec<ScreenGrip> {
     let project = |world: DVec3| {
         Vec2::new(
             (world.x as f32 - tx + half_w) / (2.0 * half_w) * bounds.width,
@@ -456,7 +459,7 @@ pub fn grips_to_screen_rte(
     view_rot: Mat4,
     eye: DVec3,
     bounds: Rectangle,
-) -> Vec<(usize, Point, bool, GripShape, Option<[f32; 2]>)> {
+) -> Vec<ScreenGrip> {
     grips
         .iter()
         .map(|g| {

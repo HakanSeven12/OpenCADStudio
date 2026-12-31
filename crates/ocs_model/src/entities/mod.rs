@@ -105,6 +105,7 @@ pub mod shape;
 pub mod solid;
 pub mod solid3d;
 pub mod spline;
+pub mod survey_symbols;
 pub mod table;
 pub mod text;
 pub mod text_start;
@@ -115,8 +116,10 @@ pub mod ucs_xform;
 pub mod underlay;
 #[cfg(test)]
 mod unitmode_tests;
-pub mod units;
+pub use crate::catalog::units;
 pub mod view_mark;
 pub mod view_symbol;
+#[cfg(test)]
+mod view_symbol_tests;
 pub mod viewport;
 pub mod xref_info;

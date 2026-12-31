@@ -31,10 +31,10 @@ fn block_has_hatch(
     for &h in &record.entity_handles {
         match document.get_entity(h) {
             Some(EntityType::Hatch(_)) => return true,
-            Some(EntityType::Insert(nested)) => {
-                if block_has_hatch(document, &nested.block_name, visited) {
-                    return true;
-                }
+            Some(EntityType::Insert(nested))
+                if block_has_hatch(document, &nested.block_name, visited) =>
+            {
+                return true
             }
             _ => {}
         }
@@ -127,13 +127,15 @@ impl Scene {
         let cache = cache::block_cache::BlockCache::build_for_block(
             document,
             &insert.block_name,
-            anno,
-            annotation,
-            self.annotation_all_visible(),
-            bg,
-            self.session.active_viewport,
-            depths.as_ref(),
-            self.display_settings.display_options,
+            cache::block_cache::BlockBuild {
+                anno_scale: anno,
+                annotation_scale_handle: annotation,
+                all_visible: self.annotation_all_visible(),
+                bg_color: bg,
+                viewport: self.session.active_viewport,
+                depth_map: depths.as_ref(),
+                display_options: self.display_settings.display_options,
+            },
         );
         let wires = tessellate_entity(
             document,
@@ -162,18 +164,17 @@ impl Scene {
                 .copied()
                 .collect();
             let targets = [handle].into_iter().collect();
+            let block = self.interaction_block_handle();
+            let viewport = self.session.active_viewport;
             self.instanced_hatch_models_for_document(
                 document,
-                self.interaction_block_handle(),
-                bg,
-                true,
-                (!frozen.is_empty()).then_some(&frozen),
-                annotation,
-                self.annotation_all_visible(),
-                self.session.active_viewport,
-                Some(&targets),
-                true,
-                false,
+                &self.view_spec(block, None, annotation, Some(&frozen), viewport).with_bg(bg),
+                crate::scene::entity::FillWalk {
+                    tint_selected: true,
+                    targets: Some(&targets),
+                    include_preview_hidden: true,
+                    plot_only: false,
+                },
             )
         } else {
             Vec::new()
@@ -257,9 +258,11 @@ impl Scene {
             &mut scene.session.document,
             def,
             distance::Kind::Linear,
-            Vector3::ZERO,
-            Vector3::new(10.0, 0.0, 0.0),
-            Vector3::new(5.0, -2.0, 0.0),
+            distance::ParameterPoints {
+                base: Vector3::ZERO,
+                end: Vector3::new(10.0, 0.0, 0.0),
+                label: Vector3::new(5.0, -2.0, 0.0),
+            },
             None,
             None,
         )
@@ -272,9 +275,11 @@ impl Scene {
             stretch_param,
             None,
             &targets[..block_lines],
-            DVec3::new(10.0, 0.0, 0.0),
-            Some(&frame),
-            None,
+            actions::ActionPlace {
+                location: DVec3::new(10.0, 0.0, 0.0),
+                frame: Some(&frame),
+                array_offsets: None,
+            },
         )
         .expect("stretch action");
 
@@ -282,9 +287,11 @@ impl Scene {
             &mut scene.session.document,
             def,
             orientation::Kind::Flip,
-            Vector3::new(5.0, 0.0, 0.0),
-            Vector3::new(5.0, 5.0, 0.0),
-            Vector3::new(6.0, 2.5, 0.0),
+            orientation::ParameterPoints {
+                base: Vector3::new(5.0, 0.0, 0.0),
+                end: Vector3::new(5.0, 5.0, 0.0),
+                reference: Vector3::new(6.0, 2.5, 0.0),
+            },
             None,
             None,
         )
@@ -296,9 +303,11 @@ impl Scene {
             flip_param,
             None,
             &targets[..block_lines],
-            DVec3::new(5.0, 2.5, 0.0),
-            None,
-            None,
+            actions::ActionPlace {
+                location: DVec3::new(5.0, 2.5, 0.0),
+                frame: None,
+                array_offsets: None,
+            },
         )
         .expect("flip action");
 
@@ -306,9 +315,11 @@ impl Scene {
             &mut scene.session.document,
             def,
             orientation::Kind::Alignment,
-            Vector3::ZERO,
-            Vector3::new(0.0, 1.0, 0.0),
-            Vector3::ZERO,
+            orientation::ParameterPoints {
+                base: Vector3::ZERO,
+                end: Vector3::new(0.0, 1.0, 0.0),
+                reference: Vector3::ZERO,
+            },
             None,
             None,
         )
@@ -394,19 +405,13 @@ impl Scene {
             vis_ents.push(EntityType::Line(line));
         }
         scene.define_block_raw("VisBenchBlock", Vector3::ZERO, vis_ents);
-        let def = scene
+        let block = scene
             .session.document
             .block_records
             .get("VisBenchBlock")
-            .expect("vis block")
-            .handle;
-        let members = scene
-            .session.document
-            .block_records
-            .get("VisBenchBlock")
-            .unwrap()
-            .entity_handles
-            .clone();
+            .expect("vis block");
+        let def = block.handle;
+        let members = block.entity_handles.clone();
         let param = block_visibility::create(&mut scene.session.document, def, Vector3::ZERO)
             .expect("visibility parameter");
         block_visibility::add_state(&mut scene.session.document, param, "Alt", 0)

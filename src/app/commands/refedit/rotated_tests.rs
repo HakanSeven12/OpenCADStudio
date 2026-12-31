@@ -4,7 +4,7 @@ use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 
 fn block_vertices(scene: &crate::scene::Scene, h: Handle) -> Vec<glam::DVec3> {
-    use crate::scene::cache::block_cache::expand_insert;
+    use crate::scene::cache::block_cache::{expand_insert, InsertDraw};
     use crate::scene::view::render::InheritStyle;
     let doc = &scene.session.document;
     let EntityType::Insert(ins) = doc.get_entity(h).unwrap() else {
@@ -23,25 +23,19 @@ fn block_vertices(scene: &crate::scene::Scene, h: Handle) -> Vec<glam::DVec3> {
         &cache,
         ins,
         h,
-        [1.0; 4],
-        0,
-        0.0,
-        [0.0; 8],
-        1.0,
-        style,
-        0,
-        true,
-        false,
-        1.0,
-        None,
-        None,
-        false,
-        [0.0; 4],
-        1.0,
-        crate::scene::BlockScalePolicy::FromInsert,
-        false,
-        1.0,
-        Default::default(),
+        &InsertDraw::new(
+            crate::scene::convert::tess::BlockObjectStyle {
+                color: [1.0; 4],
+                aci: 0,
+                pattern_length: 0.0,
+                pattern: [0.0; 8],
+                line_weight_px: 1.0,
+                layer: style,
+                layer_aci: 0,
+                layer_plottable: true,
+            },
+            [0.0; 4],
+        ),
     )
     .unwrap();
     wires

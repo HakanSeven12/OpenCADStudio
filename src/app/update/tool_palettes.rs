@@ -366,6 +366,21 @@ impl OpenCADStudio {
         true
     }
 
+    /// Put back the drawing as it was before a tool's block was brought in.
+    fn undo_tool_import(
+        &mut self,
+        i: usize,
+        before_import: Option<document::Document>,
+        before_dirty: bool,
+    ) {
+        if let Some(before) = before_import {
+            self.tabs[i].scene.session.document = before;
+            self.tabs[i].scene.populate_meshes_from_document();
+            self.tabs[i].dirty = before_dirty;
+        }
+        self.drop_unchanged_pending_history(i);
+    }
+
     /// Insert the tool at `tool_idx` from the active palette into the active drawing tab.
     pub(in crate::app) fn insert_from_tool_palette(
         &mut self,
@@ -388,48 +403,8 @@ impl OpenCADStudio {
             return task;
         }
 
-        // Refuse unsupported redefinition before changing definitions or tables.
-        if self.prefs.block_redefine_mode == 2 {
-            if let Some(record) = self.tabs[i].scene.session.document.block_records.get(&tool.name) {
-                if tool.dynamic
-                    || crate::scene::block_authoring::export_graph(
-                        &self.tabs[i].scene.session.document,
-                        record.handle,
-                    )
-                    .is_some()
-                {
-                    self.command_line
-                        .push_error(&crate::tr!("tool-palettes", "redefine-dynamic"));
-                    return Task::none();
-                }
-            }
-        }
-        if let Some(container) = self.tabs[i].scene.block_edit.block_edit_block.and_then(|handle| {
-            self.tabs[i]
-                .scene
-                .session.document
-                .block_records
-                .iter()
-                .find(|r| r.handle == handle)
-                .map(|r| r.name.clone())
-        }) {
-            let captured_cycle = tool.captured.as_ref().is_some_and(|deps| {
-                deps.blocks
-                    .iter()
-                    .any(|def| def.name.eq_ignore_ascii_case(&container))
-            });
-            if captured_cycle
-                || crate::scene::block_service::would_create_cycle(
-                    &self.tabs[i].scene.session.document,
-                    &container,
-                    &tool.name,
-                )
-            {
-                self.command_line.push_error(
-                    &crate::scene::block_service::circular_dependency_error(&container, &tool.name),
-                );
-                return Task::none();
-            }
+        if self.tool_block_refused(i, &tool) {
+            return Task::none();
         }
 
         let needs_import = self.tabs[i]
@@ -450,12 +425,7 @@ impl OpenCADStudio {
         }
 
         if !self.ensure_tool_block_in_drawing(i, &tool, self.prefs.block_redefine_mode == 2) {
-            if let Some(before) = before_import {
-                self.tabs[i].scene.session.document = before;
-                self.tabs[i].scene.populate_meshes_from_document();
-                self.tabs[i].dirty = before_dirty;
-            }
-            self.drop_unchanged_pending_history(i);
+            self.undo_tool_import(i, before_import, before_dirty);
             self.command_line.push_error(&crate::tr!(
                 "tool-palettes",
                 "tool-unavailable",
@@ -471,12 +441,7 @@ impl OpenCADStudio {
             .get(&tool.name)
             .map(|br| br.name.clone())
         else {
-            if let Some(before) = before_import {
-                self.tabs[i].scene.session.document = before;
-                self.tabs[i].scene.populate_meshes_from_document();
-                self.tabs[i].dirty = before_dirty;
-            }
-            self.drop_unchanged_pending_history(i);
+            self.undo_tool_import(i, before_import, before_dirty);
             return Task::none();
         };
 
@@ -494,12 +459,7 @@ impl OpenCADStudio {
                     &container,
                     &canonical_name,
                 ) {
-                    if let Some(before) = before_import {
-                        self.tabs[i].scene.session.document = before;
-                        self.tabs[i].scene.populate_meshes_from_document();
-                        self.tabs[i].dirty = before_dirty;
-                    }
-                    self.drop_unchanged_pending_history(i);
+                    self.undo_tool_import(i, before_import, before_dirty);
                     self.command_line.push_error(
                         &crate::scene::block_service::circular_dependency_error(
                             &container,
@@ -511,26 +471,7 @@ impl OpenCADStudio {
             }
         }
 
-        let mut opts = self.tool_ui.tool_palettes.options.clone();
-        if drop_at.is_some() {
-            opts.insertion_point = false;
-            opts.scale = false;
-            opts.rotation = false;
-            opts.repeat = false;
-        }
-        if !opts.scale {
-            let [x, y, z] = tool.scale_xyz.unwrap_or([tool.scale; 3]);
-            opts.x = x;
-            opts.y = y;
-            opts.z = z;
-            opts.uniform = x == y && y == z;
-        }
-        if !opts.rotation {
-            opts.angle = tool.rotation_deg;
-        }
-        if tool.explode {
-            opts.explode = true;
-        }
+        let opts = self.tool_insert_options(&tool, drop_at.is_some());
 
         self.reset_command_start_state(i);
         self.begin_tool_layer(i, &tool.layer);
@@ -571,6 +512,85 @@ impl OpenCADStudio {
         self.note_tool_layer_start();
         self.refresh_tool_palettes();
         task
+    }
+
+    /// Refuse a tool whose block cannot be redefined, or would contain the block
+    /// being edited. Checked before definitions or tables change.
+    fn tool_block_refused(&mut self, i: usize, tool: &BlockTool) -> bool {
+        // Refuse unsupported redefinition before changing definitions or tables.
+        if self.prefs.block_redefine_mode == 2 {
+            if let Some(record) = self.tabs[i].scene.session.document.block_records.get(&tool.name) {
+                if tool.dynamic
+                    || crate::scene::block_authoring::export_graph(
+                        &self.tabs[i].scene.session.document,
+                        record.handle,
+                    )
+                    .is_some()
+                {
+                    self.command_line
+                        .push_error(&crate::tr!("tool-palettes", "redefine-dynamic"));
+                    return true;
+                }
+            }
+        }
+        if let Some(container) = self.tabs[i].scene.block_edit.block_edit_block.and_then(|handle| {
+            self.tabs[i]
+                .scene
+                .session.document
+                .block_records
+                .iter()
+                .find(|r| r.handle == handle)
+                .map(|r| r.name.clone())
+        }) {
+            let captured_cycle = tool.captured.as_ref().is_some_and(|deps| {
+                deps.blocks
+                    .iter()
+                    .any(|def| def.name.eq_ignore_ascii_case(&container))
+            });
+            if captured_cycle
+                || crate::scene::block_service::would_create_cycle(
+                    &self.tabs[i].scene.session.document,
+                    &container,
+                    &tool.name,
+                )
+            {
+                self.command_line.push_error(
+                    &crate::scene::block_service::circular_dependency_error(&container, &tool.name),
+                );
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The insert options of a tool: what the palette asks for, else what the
+    /// tool keeps. A tool dropped on the drawing asks for nothing.
+    fn tool_insert_options(
+        &self,
+        tool: &BlockTool,
+        dropped: bool,
+    ) -> crate::modules::insert::insert_block::BlockInsertOptions {
+        let mut opts = self.tool_ui.tool_palettes.options.clone();
+        if dropped {
+            opts.insertion_point = false;
+            opts.scale = false;
+            opts.rotation = false;
+            opts.repeat = false;
+        }
+        if !opts.scale {
+            let [x, y, z] = tool.scale_xyz.unwrap_or([tool.scale; 3]);
+            opts.x = x;
+            opts.y = y;
+            opts.z = z;
+            opts.uniform = x == y && y == z;
+        }
+        if !opts.rotation {
+            opts.angle = tool.rotation_deg;
+        }
+        if tool.explode {
+            opts.explode = true;
+        }
+        opts
     }
 
     /// Make the tool's `layer` current in tab `i` while its command runs
@@ -630,7 +650,9 @@ impl OpenCADStudio {
             held.idle += 1;
             return;
         }
-        let held = self.tool_ui.tool_palettes.layer_restore.take().expect("held above");
+        let Some(held) = self.tool_ui.tool_palettes.layer_restore.take() else {
+            return;
+        };
         if self.tabs[i].active_layer.eq_ignore_ascii_case(&held.tool_layer)
             && self.tabs[i].scene.session.document.layers.get(&held.layer).is_some()
         {

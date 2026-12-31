@@ -305,7 +305,7 @@ fn dimension_layer_checks_the_contents_of_its_picture_even_when_hidden() {
     }
     for name in ["D1", "D2"] {
         turn_off(&mut scene, name);
-        let targets = scene.dependency_targets(super::DependencyKind::Layer, &[name.into()]);
+        let targets = scene.dependency_targets(super::dependencies::DependencyKind::Layer, &[name.into()]);
         assert_eq!(scene.layer_changes_only_wires(&targets), name == "D1");
     }
 }

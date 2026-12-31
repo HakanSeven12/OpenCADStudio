@@ -650,9 +650,9 @@ fn moved_picture(picture: &[u8], map: &DAffine3) -> Option<Vec<u8>> {
     let mut inner_count = count;
     if wrapped && count >= 2 {
         let own: Vec<f64> =
-            picture.get(16..144)?.chunks_exact(8).map(|v| f64::from_le_bytes(v.try_into().unwrap_or_default())).collect();
+            picture.get(16..144)?.as_chunks::<8>().0.iter().map(|v| f64::from_le_bytes(*v)).collect();
         let column = |k: usize| DVec3::new(own[k], own[k + 4], own[k + 8]);
-        map = map * DAffine3::from_cols(column(0), column(1), column(2), column(3));
+        map *= DAffine3::from_cols(column(0), column(1), column(2), column(3));
         inside = 144..at - 8;
         inner_count -= 2;
     }

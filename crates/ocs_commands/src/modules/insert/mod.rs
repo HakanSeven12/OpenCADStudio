@@ -4,6 +4,8 @@ pub mod attman;
 pub mod base_point;
 pub mod block_cmdline;
 pub mod bscale;
+#[cfg(test)]
+mod bscale_tests;
 pub mod create_block;
 pub mod dgn_import;
 pub mod hyperlink_cmd;
@@ -23,6 +25,8 @@ pub mod pdf_import;
 pub mod pdf_shx_text;
 pub mod picker;
 pub mod solid3d_cmds;
+#[cfg(test)]
+mod solid3d_command_tests;
 pub mod tds_import;
 pub mod wblock;
 pub mod xadjust;

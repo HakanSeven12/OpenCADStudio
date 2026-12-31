@@ -38,7 +38,6 @@ pub fn segment_window_range(
 /// Crossing selection trims LwPolyline segments independently. A segment that
 /// lies inside the selection rectangle but never meets a cutting edge must
 /// survive; otherwise a rectangle loses its far vertical edge (#588).
-
 pub fn crossing_trim_lwpolyline(
     poly: &LwPolyline,
     geos: &[Geo],
@@ -276,11 +275,6 @@ fn trim_lwpolyline_where(
     )
 }
 
-/// A detached circular fill is itself one complete closed TRIM fragment.
-/// Unlike a rectangular fill with a hole, it can be removed with a single
-/// click without selecting another cutting edge. Do not delete arbitrary
-/// multi-loop / polygonal hatches when a trim solver finds no intersection.
-
 /// Dense XY sampling for the fence pass — covers the types the quick pick
 /// supports (adds Circle / Ray / XLine over `sample_entity_xy`).
 pub fn fence_sample_xy(e: &EntityType) -> Vec<[f64; 2]> {
@@ -311,7 +305,6 @@ pub fn fence_sample_xy(e: &EntityType) -> Vec<[f64; 2]> {
 /// Every crossing point of `e` with the fence polyline, in traversal order.
 /// Each drives the same per-type pick as a direct click, so the actual cuts
 /// happen at the exact boundary intersections.
-
 pub fn fence_cross_points(e: &EntityType, fence_geos: &[Geo]) -> Vec<[f64; 2]> {
     let pts = fence_sample_xy(e);
     let mut out = Vec::new();
@@ -337,7 +330,6 @@ pub fn fence_cross_points(e: &EntityType, fence_geos: &[Geo]) -> Vec<[f64; 2]> {
 /// A representative point where an entity meets or lies inside a crossing
 /// window. Checking sampled vertices alone misses a straight segment whose
 /// endpoints are both outside the rectangle.
-
 pub fn entity_point_in_window(e: &EntityType, window: CrossingWindow) -> Option<[f64; 2]> {
     let pts = fence_sample_xy(e);
     if let Some(point) = pts.iter().copied().find(|p| {
@@ -357,7 +349,6 @@ pub fn entity_point_in_window(e: &EntityType, window: CrossingWindow) -> Option<
 /// Find cutting edges touched by a drag rectangle. A left-to-right window
 /// keeps only entities fully inside; a right-to-left crossing window also
 /// keeps entities that intersect the rectangle boundary.
-
 pub fn drag_selected_handles(
     entities: &[EntityType],
     index: &ModifyEntityIndex,
@@ -409,7 +400,6 @@ pub fn drag_selected_handles(
 
 /// Update cutting-edge membership in linear expected time.  An ordinary
 /// Vec::contains for each selected handle made large drag selections quadratic.
-
 pub fn update_trim_edge_set(edges: &mut Vec<Handle>, handles: Vec<Handle>, remove: bool) {
     if remove {
         let removing: rustc_hash::FxHashSet<_> = handles.into_iter().collect();
@@ -424,6 +414,10 @@ pub fn update_trim_edge_set(edges: &mut Vec<Handle>, handles: Vec<Handle>, remov
     }
 }
 
+/// Trim/extend one entity at EVERY fence crossing: the pick is re-applied to
+/// the surviving pieces until no crossing bites (a fence across both
+/// overhanging ends of one line clears both). Returns `None` when nothing
+/// changed. Pieces carry NULL handles for the ReplaceMany placeholder flow.
 pub fn fence_pieces(
     e: &EntityType,
     geos: &[Geo],
@@ -497,11 +491,7 @@ pub fn fence_pieces(
     }
 }
 
-/// Fence / Crossing pass (#336): every object crossing the fence polyline is
-/// trimmed (or extended) at each of its crossing points; the cuts land on the
-/// boundary-edge intersections, the fence only selects.
 /// Boundary/edge-selection highlight colour (the EXTRIM boundary yellow).
-
 pub const OPT_YELLOW: [f32; 4] = [1.0, 0.90, 0.15, 1.0];
 
 /// Sentinel handles for the fence pass: the fence's own geos and the probe
@@ -523,7 +513,6 @@ pub fn build_fence_geos(fence: &[[f64; 2]]) -> Vec<Geo> {
 
 /// Conservative bounding rectangle for the entire fence/window.  A missing
 /// or invalid bound falls back to the old all-entities path (never drop edits).
-
 pub fn trim_selection_bounds(
     fence: &[[f64; 2]],
     window: Option<CrossingWindow>,
@@ -557,9 +546,9 @@ pub fn trim_fence_candidates(
     trim_selection_bounds(fence, window).map(|aabb| index.handles_in_aabb(aabb))
 }
 
-/// Live result preview of a fence / crossing pass: each affected original in
-/// gray, its surviving pieces in cyan — the same convention as the pick hover.
-
+/// Fence / Crossing pass (#336): every object crossing the fence polyline is
+/// trimmed (or extended) at each of its crossing points; the cuts land on the
+/// boundary-edge intersections, the fence only selects.
 pub fn fence_pass(
     all: &[EntityType],
     index: &ModifyEntityIndex,
@@ -576,7 +565,6 @@ pub fn fence_pass(
 /// with `local`, only the cutters reaching the box are kept, instead of
 /// intersecting every object with every cutter (#2461). Splines keep their
 /// place, as their sampled box can miss a bulge.
-
 pub fn cutters_near<'a>(
     target: &EntityType,
     geos: &'a [Geo],
@@ -606,7 +594,6 @@ pub fn cutters_near<'a>(
 
 /// [`fence_pass`], cutting each object only with the cutters near it when
 /// `local` (TRIM without extension, where nothing reaches past an object).
-
 pub fn fence_pass_with(
     all: &[EntityType],
     index: &ModifyEntityIndex,
@@ -637,7 +624,6 @@ pub fn fence_pass_with(
 /// already-updated line again after it reaches its first boundary.
 /// The box is only a selector; all targets still use the chosen common
 /// boundary-edge geometry (`geos`).
-
 pub fn extend_box_pass(
     all: &[EntityType],
     index: &ModifyEntityIndex,

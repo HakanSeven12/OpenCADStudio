@@ -694,21 +694,12 @@ fn instances(text: &str) -> Option<HashMap<u64, Instance>> {
     Some(instances)
 }
 
-pub fn read(bytes: &[u8]) -> Option<StepModel> {
-    let text = String::from_utf8_lossy(bytes);
-    let mut doc = Doc {
-        instances: instances(&text)?,
-        exchange: solidcore_record::step::p21::parse(&text).ok(),
-        angle: 1.0,
-        styles: HashMap::new(),
-        tolerance: None,
-    };
-
+/// Reads the units and the uncertainty of the file's context into `doc`.
+/// Returns the size of the length unit in millimetres.
+fn read_units(doc: &mut Doc, ids: &[u64]) -> Option<f64> {
     let mut unit_mm = None;
     let mut angle = 1.0;
-    let mut ids: Vec<u64> = doc.instances.keys().copied().collect();
-    ids.sort_unstable();
-    for &id in &ids {
+    for &id in ids {
         let Some(units) = doc.part(id, "GLOBAL_UNIT_ASSIGNED_CONTEXT") else {
             continue;
         };
@@ -717,19 +708,24 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
                 continue;
             };
             if doc.part(unit, "LENGTH_UNIT").is_some() {
-                unit_mm = Some(unit_size(&doc, unit).unwrap_or(1.0));
+                unit_mm = Some(unit_size(doc, unit).unwrap_or(1.0));
             } else if doc.part(unit, "PLANE_ANGLE_UNIT").is_some() {
-                angle = unit_size(&doc, unit).unwrap_or(1.0);
+                angle = unit_size(doc, unit).unwrap_or(1.0);
             }
         }
-        doc.tolerance = uncertainty(&doc, id, unit_mm.unwrap_or(1.0));
+        doc.tolerance = uncertainty(doc, id, unit_mm.unwrap_or(1.0));
         break;
     }
     doc.angle = angle;
+    unit_mm
+}
+
+/// The styled items and their colours.
+fn styled_items(doc: &Doc, ids: &[u64]) -> Vec<(u64, Rgb)> {
     // Styled items: plain ones first, so an overriding style wins.
     let mut styled = Vec::new();
     for kind in ["STYLED_ITEM", "OVER_RIDING_STYLED_ITEM"] {
-        for &id in &ids {
+        for &id in ids {
             if doc.kind(id) != kind {
                 continue;
             }
@@ -745,6 +741,94 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
             }
         }
     }
+    styled
+}
+
+/// The representations that each representation shares its items with.
+fn linked_representations(doc: &Doc, ids: &[u64]) -> HashMap<u64, Vec<u64>> {
+    // Representations tied without a transformation share their items.
+    let mut linked: HashMap<u64, Vec<u64>> = HashMap::new();
+    for id in ids {
+        let Some(("SHAPE_REPRESENTATION_RELATIONSHIP", params)) = doc.simple(*id) else {
+            continue;
+        };
+        if let (Some(a), Some(b)) = (
+            params.get(2).and_then(P::reference),
+            params.get(3).and_then(P::reference),
+        ) {
+            linked.entry(a).or_default().push(b);
+            linked.entry(b).or_default().push(a);
+        }
+    }
+    linked
+}
+
+/// The items of a representation and of those linked with it.
+fn shared_items(doc: &Doc, linked: &HashMap<u64, Vec<u64>>, rep: u64) -> Vec<u64> {
+    let mut seen = vec![rep];
+    let mut at = 0;
+    while at < seen.len() {
+        for next in linked.get(&seen[at]).into_iter().flatten() {
+            if !seen.contains(next) {
+                seen.push(*next);
+            }
+        }
+        at += 1;
+    }
+    seen.iter()
+        .filter_map(|r| doc.simple(*r))
+        .flat_map(|(_, params)| params.get(1).map(P::list).unwrap_or_default())
+        .filter_map(P::reference)
+        .collect()
+}
+
+/// The name of the product that a product definition defines.
+fn product_name(doc: &Doc, definition: u64) -> String {
+    let param = |id: u64, k: usize| {
+        doc.simple(id)
+            .and_then(|(_, p)| p.get(k))
+            .and_then(P::reference)
+    };
+    let product = param(definition, 2).and_then(|formation| param(formation, 2));
+    product
+        .and_then(|p| doc.simple(p))
+        .and_then(|(_, params)| {
+            params
+                .get(1)
+                .and_then(P::text)
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| params.first().and_then(P::text))
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The placement that a representation relationship's transformation gives.
+fn relation_placement(doc: &Doc, relation: u64) -> Option<Placement> {
+    let transformation = doc
+        .part(relation, "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION")?
+        .first()?
+        .reference()?;
+    let (_, t) = doc.simple(transformation)?;
+    let from = doc.frame(t.get(2)?.reference()?)?;
+    let to = doc.frame(t.get(3)?.reference()?)?;
+    Some(compose(&to, &invert(&from)))
+}
+
+pub fn read(bytes: &[u8]) -> Option<StepModel> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut doc = Doc {
+        instances: instances(&text)?,
+        exchange: solidcore_record::step::p21::parse(&text).ok(),
+        angle: 1.0,
+        styles: HashMap::new(),
+        tolerance: None,
+    };
+
+    let mut ids: Vec<u64> = doc.instances.keys().copied().collect();
+    ids.sort_unstable();
+    let unit_mm = read_units(&mut doc, &ids);
+    let styled = styled_items(&doc, &ids);
     doc.styles.extend(styled);
     let doc = doc;
 
@@ -761,7 +845,7 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
             .and_then(P::reference)
     };
 
-    // Product definitions and the name of the product each defines.
+    // Product definitions; each names its product.
     let definitions: Vec<u64> = ids
         .iter()
         .copied()
@@ -772,20 +856,6 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
             )
         })
         .collect();
-    let product_name = |definition: u64| -> String {
-        let product = param(definition, 2).and_then(|formation| param(formation, 2));
-        product
-            .and_then(|p| doc.simple(p))
-            .and_then(|(_, params)| {
-                params
-                    .get(1)
-                    .and_then(P::text)
-                    .filter(|s| !s.trim().is_empty())
-                    .or_else(|| params.first().and_then(P::text))
-            })
-            .unwrap_or_default()
-            .to_string()
-    };
     if definitions.is_empty() {
         return Some(without_products(&doc, &ids, unit_mm));
     }
@@ -801,37 +871,7 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
             reps_of_shape.entry(pds).or_default().push(rep);
         }
     }
-    // Representations tied without a transformation share their items.
-    let mut linked: HashMap<u64, Vec<u64>> = HashMap::new();
-    for id in &ids {
-        let Some(("SHAPE_REPRESENTATION_RELATIONSHIP", params)) = doc.simple(*id) else {
-            continue;
-        };
-        if let (Some(a), Some(b)) = (
-            params.get(2).and_then(P::reference),
-            params.get(3).and_then(P::reference),
-        ) {
-            linked.entry(a).or_default().push(b);
-            linked.entry(b).or_default().push(a);
-        }
-    }
-    let items_of = |rep: u64| -> Vec<u64> {
-        let mut seen = vec![rep];
-        let mut at = 0;
-        while at < seen.len() {
-            for next in linked.get(&seen[at]).into_iter().flatten() {
-                if !seen.contains(next) {
-                    seen.push(*next);
-                }
-            }
-            at += 1;
-        }
-        seen.iter()
-            .filter_map(|r| doc.simple(*r))
-            .flat_map(|(_, params)| params.get(1).map(P::list).unwrap_or_default())
-            .filter_map(P::reference)
-            .collect()
-    };
+    let linked = linked_representations(&doc, &ids);
 
     let mut index: HashMap<u64, usize> = HashMap::new();
     let mut products: Vec<StepProduct> = Vec::new();
@@ -845,7 +885,7 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
             .into_iter()
             .flatten()
         {
-            for item in items_of(*rep) {
+            for item in shared_items(&doc, &linked, *rep) {
                 if let Some(found) = read.remove(&item) {
                     unread += usize::from(found.is_empty());
                     bodies.extend(found);
@@ -854,7 +894,7 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
         }
         index.insert(definition, products.len());
         products.push(StepProduct {
-            name: product_name(definition),
+            name: product_name(&doc, definition),
             numbered: None,
             scale: 1.0,
             bodies,
@@ -886,16 +926,7 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
             .get(&occurrence)
             .and_then(|pds| cdsr_of_shape.get(pds).copied())
             .and_then(|cdsr| param(cdsr, 0))
-            .and_then(|relation| {
-                doc.part(relation, "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION")
-            })
-            .and_then(|p| p.first()?.reference())
-            .and_then(|transformation| {
-                let (_, t) = doc.simple(transformation)?;
-                let from = doc.frame(t.get(2)?.reference()?)?;
-                let to = doc.frame(t.get(3)?.reference()?)?;
-                Some(compose(&to, &invert(&from)))
-            })
+            .and_then(|relation| relation_placement(&doc, relation))
             .unwrap_or(IDENTITY);
         products[parent].children.push((child, placement));
         component[child] = true;
@@ -908,7 +939,7 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
         let unread = loose.iter().filter(|found| found.is_empty()).count();
         let name = definitions
             .first()
-            .map(|d| product_name(*d))
+            .map(|d| product_name(&doc, *d))
             .unwrap_or_default();
         component.push(false);
         products.push(StepProduct {

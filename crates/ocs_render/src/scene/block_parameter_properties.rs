@@ -232,8 +232,7 @@ fn display(value: f64, component: Component) -> String {
     if component == Component::Angle {
         let precision = crate::entities::common::unit_context()
             .auprec
-            .max(0)
-            .min(15) as usize;
+            .clamp(0, 15) as usize;
         let scale = 10f64.powi(precision as i32);
         // An angle the drawing's precision rounds up to a full turn reads back
         // as zero, so the wrap follows the rounding; rounding afterwards would

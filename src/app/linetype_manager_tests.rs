@@ -264,9 +264,9 @@ fn the_list_stays_still_until_the_selection_reaches_its_edge() {
         }),
     );
     let offset = |app: &OpenCADStudio| app.linetype_manager.linetype_list_view.unwrap().offset;
-    for step in 1..=3 {
+    for (step, name) in names.iter().enumerate().skip(1).take(3) {
         key(&mut app, "ARROWDOWN");
-        assert_eq!(app.linetype_manager.linetype_selected, names[step]);
+        assert_eq!(&app.linetype_manager.linetype_selected, name);
         assert_eq!(offset(&app), 0.0, "row {step} is already in view");
     }
     key(&mut app, "ARROWDOWN");

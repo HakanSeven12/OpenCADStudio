@@ -63,16 +63,21 @@ fn fixture(kind: Kind) -> Fixture {
         .last()
         .unwrap();
     crate::scene::block_grips::config::set(&mut doc, definition, parameter, Some(max)).unwrap();
-    let action = create_with_options(
+    let action = create_with_frame_points(
         &mut doc,
         definition,
         kind,
         parameter,
         None,
         &targets[..1],
-        DVec3::new(7., 8., 0.),
-        needs_frame(kind).then_some([DVec3::new(0.5, -0.5, 0.), DVec3::new(1.5, 0.5, 0.)]),
-        (kind == Kind::Array).then_some((5., 0.)),
+        ActionPlace {
+            location: DVec3::new(7., 8., 0.),
+            frame: needs_frame(kind)
+                .then_some([DVec3::new(0.5, -0.5, 0.), DVec3::new(1.5, 0.5, 0.)])
+                .as_ref()
+                .map(|points| points.as_slice()),
+            array_offsets: (kind == Kind::Array).then_some((5., 0.)),
+        },
     )
     .unwrap();
     let grips = crate::scene::block_grips::config::locations(&doc, definition, parameter)
@@ -372,7 +377,7 @@ fn block_action_foreign_or_malformed_native_dependencies_fail_atomically() {
         assert_eq!(f.doc, baseline);
         assert!(retarget(&mut f.doc, f.definition, f.action, &f.targets[..1], None).is_err());
         assert_eq!(f.doc, baseline);
-        if invalid < 2 || invalid >= 4 {
+        if !(2..4).contains(&invalid) {
             prune_erased_targets(&mut f.doc, f.definition);
             assert_eq!(
                 actions(&f.doc, f.definition)

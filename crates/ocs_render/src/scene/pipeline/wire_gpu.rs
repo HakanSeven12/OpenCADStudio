@@ -31,6 +31,9 @@ use crate::scene::model::wire_model::WireModel;
 use iced::wgpu;
 pub use crate::entities::common::MITER_LIMIT;
 
+mod blocks;
+pub use blocks::*;
+
 /// Allocate a VERTEX buffer and fill it through the queue.
 ///
 /// This used to map at creation to skip the staging copy. Mapping panics on
@@ -648,7 +651,7 @@ pub fn wire_distances(wire: &WireModel) -> WireDashes {
         let mut has_break = false;
         // Accumulate arc-length in f64 from double-single deltas (high + low).
         let mut acc = 0.0_f64;
-        for i in 1..n {
+        for (i, dist) in dists.iter_mut().enumerate().skip(1) {
             let p = wire.points[i - 1];
             let q = wire.points[i];
             if !p[0].is_finite() || !q[0].is_finite() {
@@ -656,7 +659,7 @@ pub fn wire_distances(wire: &WireModel) -> WireDashes {
                 if !wire.plinegen && !p[0].is_finite() && q[0].is_finite() {
                     acc = 0.0;
                 }
-                dists[i] = acc as f32;
+                *dist = acc as f32;
             } else {
                 let pl = wire.points_low.get(i - 1).unwrap_or([0.0; 3]);
                 let ql = wire.points_low.get(i).unwrap_or([0.0; 3]);
@@ -664,7 +667,7 @@ pub fn wire_distances(wire: &WireModel) -> WireDashes {
                 let dy = (q[1] as f64 - p[1] as f64) + (ql[1] as f64 - pl[1] as f64);
                 let dz = (q[2] as f64 - p[2] as f64) + (ql[2] as f64 - pl[2] as f64);
                 acc += (dx * dx + dy * dy + dz * dz).sqrt();
-                dists[i] = acc as f32;
+                *dist = acc as f32;
             }
         }
         let total = dists.last().copied().unwrap_or(0.0);
@@ -1440,6 +1443,15 @@ pub fn wire_draw_depth(
 pub type BlockGeometryCache =
     rustc_hash::FxHashMap<BlockGeometryKey, std::sync::Arc<BlockGeometryRecords>>;
 
+/// The block members to draw, with their draw order and the colour they all
+/// take when one is given.
+#[derive(Clone, Copy)]
+pub(super) struct BlockWireSource<'a> {
+    pub(super) wires: &'a [BlockRef<'a>],
+    pub(super) depth_map: &'a crate::scene::slot_table::DrawDepthMap,
+    pub(super) color_override: Option<[f32; 4]>,
+}
+
 /// How this device draws block wires. The layout and the mode are decided
 /// together when the pipeline is built and are never chosen independently, so
 /// they travel as one argument.
@@ -1680,9 +1692,7 @@ impl BlockWireGpu {
         Self::from_wires_impl(
             device,
             queue,
-            wires,
-            depth_map,
-            color_override,
+            BlockWireSource { wires, depth_map, color_override },
             target,
             cache,
             false,
@@ -1702,20 +1712,27 @@ impl BlockWireGpu {
         target: BlockWireTarget<'_>,
         cache: Option<&mut BlockGeometryCache>,
     ) -> (Vec<Self>, Option<BlockTracking>) {
-        Self::from_wires_impl(device, queue, wires, depth_map, None, target, cache, true, None)
+        Self::from_wires_impl(
+            device,
+            queue,
+            BlockWireSource { wires, depth_map, color_override: None },
+            target,
+            cache,
+            true,
+            None,
+        )
     }
 
     pub(super) fn from_wires_impl(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        wires: &[BlockRef<'_>],
-        depth_map: &crate::scene::slot_table::DrawDepthMap,
-        color_override: Option<[f32; 4]>,
+        source: BlockWireSource<'_>,
         target: BlockWireTarget<'_>,
         mut cache: Option<&mut BlockGeometryCache>,
         track: bool,
         mut overlay: Option<&mut OverlayBlocks>,
     ) -> (Vec<Self>, Option<BlockTracking>) {
+        let BlockWireSource { wires, depth_map, color_override } = source;
         let BlockWireTarget { const_bgl, mode } = target;
         let block_started = crate::perf::enabled().then(std::time::Instant::now);
         let block_mark = |stage: &str| {
@@ -1726,14 +1743,7 @@ impl BlockWireGpu {
                 );
             }
         };
-        let keyed: Vec<((u64, bool), BlockRef<'_>)> = wires
-            .iter()
-            .filter_map(|&block| block_key(&block, color_override).map(|key| (key, block)))
-            .collect();
-        let groups: Vec<(bool, Vec<BlockRef<'_>>)> = group_in_first_seen_order(keyed)
-            .into_iter()
-            .map(|((_, mesh_edge), members)| (mesh_edge, members))
-            .collect();
+        let groups = groups_by_definition(wires, color_override);
         block_mark("grouped");
 
         let mut arena = BlockArenaBuilder::new(device, mode);
@@ -1743,83 +1753,17 @@ impl BlockWireGpu {
         arena.lod = (cache.is_some() || overlay.as_ref().is_some_and(|window| window.use_lod))
             && mode.uses_storage()
             && super::wire_lod::enabled();
-        let mut live_keys: rustc_hash::FxHashSet<BlockGeometryKey> =
-            rustc_hash::FxHashSet::default();
-        // Records emitted this call, so a cache that is earning its keep is
-        // visible rather than assumed.
-        let mut emitted_segments = 0usize;
-        let mut large = rustc_hash::FxHashMap::default();
-        // Definitions are resolved in order (the cache is mutable), then their
-        // placements, which are independent of one another, are built across
-        // the cores. They are packed in `pack_order`'s order.
-        let mut prepared: Vec<(
-            bool,
-            Vec<BlockRef<'_>>,
-            crate::scene::model::instance_model::RenderInstance,
-            _,
-        )> = Vec::new();
         let plans: Vec<BlockPlan<'_>> = groups
             .into_iter()
             .filter_map(|(mesh_edge, group)| {
                 BlockPlan::of(mesh_edge, group, color_override, overlay.is_some())
             })
             .collect();
-        // A definition whose records are held already keeps them; the others
-        // are emitted across the cores, which on a switch between Model and a
-        // layout is every line of every block (#5862).
-        let emitted: Vec<Option<std::sync::Arc<BlockGeometryRecords>>> = {
-            use crate::par::prelude::*;
-            let cache = cache.as_deref();
-            let held = overlay.as_deref().map(|window| &window.current);
-            plans
-                .par_iter()
-                .map(|plan| {
-                    let kept = cache.is_some_and(|cache| cache.contains_key(&plan.key))
-                        || plan.reusable
-                            && held
-                                .and_then(|held| held.get(&plan.key))
-                                .is_some_and(|draw| draw.matches(plan.source()));
-                    if kept { None } else { plan.emit() }
-                })
-                .collect()
-        };
+        let emitted =
+            emit_missing(&plans, cache.as_deref(), overlay.as_deref().map(|window| &window.current));
         block_mark("emitted");
-        for (plan, emitted) in plans.into_iter().zip(emitted) {
-            live_keys.insert(plan.key);
-            let held = overlay.as_deref_mut()
-                .filter(|_| plan.reusable)
-                .and_then(|o| o.current.remove(&plan.key))
-                .filter(|draw| draw.matches(plan.source()));
-            // Reuse this definition's records when they are already emitted.
-            let geometry = match cache
-                .as_deref()
-                .and_then(|c| c.get(&plan.key))
-                .or_else(|| held.as_ref().map(|draw| &draw.geometry))
-                .map(std::sync::Arc::clone)
-            {
-                Some(hit) => hit,
-                None => {
-                    // Two groups can share a key, and the first took the draw
-                    // that was held: the second is emitted here.
-                    let Some(built) = emitted.or_else(|| plan.emit()) else {
-                        continue;
-                    };
-                    emitted_segments += built.records.len();
-                    // Records are device-independent, so a build the device
-                    // rejected poisons nothing: the next one packs these same
-                    // records into fresh buffers instead of caching a buffer
-                    // the device condemned under a key that keeps hitting it.
-                    if let Some(cache) = cache.as_deref_mut() {
-                        cache.insert(plan.key, std::sync::Arc::clone(&built));
-                    }
-                    built
-                }
-            };
-            if plan.reusable && geometry.records.len() >= OverlayBlocks::MIN_SEGMENTS {
-                large.insert(prepared.len(), (plan.key, held));
-            }
-            prepared.push((plan.mesh_edge, plan.group, plan.base, geometry));
-        }
+        let ResolvedBlocks { prepared, mut large, live_keys, emitted_segments } =
+            ResolvedBlocks::of(plans, emitted, cache.as_deref_mut(), overlay.as_deref_mut());
         block_mark("prepared");
         let placed: Vec<Vec<BlockWireInstance>> = {
             use crate::par::prelude::*;
@@ -1831,15 +1775,7 @@ impl BlockWireGpu {
                 .collect()
         };
         block_mark("placed");
-        // The slots of each definition, kept in the order the definitions
-        // were first seen rather than the order they are packed in: line by
-        // line, each line copy by copy. A copy mostly lists its lines in that
-        // same order, and an in-place patch looks for each line's slot from
-        // the shape after the one it found last
-        // (`analytic_slots::plan_reference`), so the search stays short.
-        let mut tracked: Option<Vec<Vec<(document::Handle, BlockSlot)>>> =
-            track.then(|| prepared.iter().map(|_| Vec::new()).collect());
-        let mut shapes: Vec<Vec<[f32; 3]>> = Vec::new();
+        let mut tracked = track.then(|| TrackedSlots::of(prepared.len()));
         let mut previous: Option<BlockDraw<'_, '_>> = None;
         // Definitions packed, joined ones included: fewer batches than that
         // are drawn.
@@ -1896,40 +1832,11 @@ impl BlockWireGpu {
             let packing = if join { Packing::Join } else { Packing::Append };
             let landed = arena.push(geometry, instances, *mesh_edge, packing);
             definitions += 1;
-            let Some(lists) = tracked.as_mut() else {
-                continue;
-            };
-            let Some((chunk, first)) = landed.filter(|_| instances.len() == group.len()) else {
-                tracked = None;
-                continue;
-            };
-            let list = &mut lists[index];
-            let group_index = shapes.len() as u32;
-            shapes.push(
-                group
-                    .first()
-                    .map_or_else(Vec::new, |first| relative_points(first.wire).0),
-            );
-            for (position, member) in group.iter().enumerate() {
-                let Some(handle) = crate::scene::Scene::handle_from_wire_name(&member.named().name)
-                else {
-                    tracked = None;
-                    break;
-                };
-                list.push((
-                    handle,
-                    BlockSlot {
-                        chunk: chunk as u32,
-                        index: first + position as u32,
-                        source_id: base.source_id,
-                        mesh_edge: *mesh_edge,
-                        base: base.translation,
-                        group: group_index,
-                        rank: group_rank(group, *mesh_edge),
-                        style: wire_look(member.wire),
-                    },
-                ));
-            }
+            tracked = tracked.and_then(|mut tracked| {
+                let (chunk, first) = landed.filter(|_| instances.len() == group.len())?;
+                let packed = PackedGroup { group, mesh_edge: *mesh_edge, base, chunk, first };
+                tracked.add(index, packed).then_some(tracked)
+            });
         }
         // Release geometry that this build no longer uses.
         if let Some(cache) = cache {
@@ -1962,999 +1869,198 @@ segments={} bytes={} bytes_if_per_definition={} emitted={} reused={}",
                 reused_segments,
             );
         }
-        let tracking = tracked.map(|lists| {
-            let slots = lists.into_iter().flatten().collect();
-            // One arena per chunk, in chunk order: the batches name them in turn.
-            let mut buffers: Vec<wgpu::Buffer> = Vec::new();
-            let mut last: Option<*const BlockArena> = None;
-            for batch in &out {
-                let identity = std::sync::Arc::as_ptr(&batch.arena);
-                if last != Some(identity) {
-                    buffers.push(batch.arena.instance_buffer.clone());
-                    last = Some(identity);
-                }
-            }
-            BlockTracking {
-                slots,
-                buffers,
-                shapes,
-            }
-        });
+        let tracking = tracked.map(|tracked| tracked.finish(&out));
         (out, tracking)
     }
 }
 
-/// One definition of a block upload, before its records are looked up or
-/// emitted.
-struct BlockPlan<'a> {
-    mesh_edge: bool,
-    /// The placements, never empty.
-    group: Vec<BlockRef<'a>>,
-    base: crate::scene::model::instance_model::RenderInstance,
-    color: [f32; 4],
-    rank: f32,
-    key: BlockGeometryKey,
-    /// Whether a viewport's overlay may keep this draw for its next window.
-    reusable: bool,
-}
-
-impl<'a> BlockPlan<'a> {
-    fn of(
-        mesh_edge: bool,
-        group: Vec<BlockRef<'a>>,
-        color_override: Option<[f32; 4]>,
-        windowed: bool,
-    ) -> Option<Self> {
-        // A copy reached through a stub carries the prototype's geometry at
-        // the prototype's placement, which is what `base` means; its own
-        // `delta` only moves the instance.
-        let source = group.first()?.wire;
-        let base = source.render_instance.as_deref().copied()?;
-        let color = color_override.unwrap_or(source.color);
-        let rank = group_rank(&group, mesh_edge);
-        let key = (
-            base.source_id,
-            mesh_edge,
-            color.map(f32::to_bits),
-            base.translation.map(f64::to_bits),
-            rank.to_bits(),
-        );
-        let reusable = windowed
-            && source.points.len() > OverlayBlocks::MIN_SEGMENTS
-            && source.point_marker.is_none()
-            && group.len() <= 1024;
-        Some(Self { mesh_edge, group, base, color, rank, key, reusable })
-    }
-
-    fn source(&self) -> &'a WireModel {
-        self.group[0].wire
-    }
-
-    /// The definition's records, `None` when it draws no segment.
-    fn emit(&self) -> Option<std::sync::Arc<BlockGeometryRecords>> {
-        let (segments, mut constant) = emit_wire_native(self.source(), 0, self.color, 0.0);
-        if segments.is_empty() {
-            return None;
-        }
-        constant.draw_depth = 0.0;
-        // A thin line's records carry their own run layout, and the shaders
-        // read the constant's only for a band (`WireConst`): kept, it would
-        // set dashed lines of one look but of other lengths apart.
-        if constant.world_half_width <= 0.0 {
-            constant.align_total = 0.0;
-        }
-        let records = segments
-            .iter()
-            .map(|segment| BlockWireVertex {
-                pos_a: segment.pos_a,
-                pos_a_low: segment.pos_a_low,
-                pos_b: segment.pos_b,
-                pos_b_low: segment.pos_b_low,
-                distances: [segment.distance_a, segment.distance_b],
-                taper_ratio: segment.taper_ratio,
-                rank: self.rank,
-            })
-            .collect();
-        Some(std::sync::Arc::new(BlockGeometryRecords { constant, records }))
-    }
-}
-
-/// One definition's draw as it is about to be packed: what decides whether
-/// it can share the draw of the definition packed just before it.
-struct BlockDraw<'p, 'a> {
-    mesh_edge: bool,
-    constant: &'p WireConst,
-    /// Where the definition's records sit: its placements are relative to it.
-    base: [f64; 3],
-    instances: &'p [BlockWireInstance],
-    /// The placements, in the order of `instances`; their names say which
-    /// reference each one belongs to.
-    members: &'p [BlockRef<'a>],
-}
-
-impl BlockDraw<'_, '_> {
-    /// Whether `next` can be drawn by this draw: the same constants and base,
-    /// and the same placements of the same references in the same order and
-    /// at the same draw depths. Lines of one block definition usually are, so
-    /// a block drawn many times would otherwise cost a draw per line of its
-    /// definition in every viewport. Only neighbours join, and
-    /// [`pack_order`] puts next to each other the lines of one look the block
-    /// draws one after another. A joined draw goes copy by copy where
-    /// separate draws went line by line. Its lines look alike, so that only
-    /// shows where copies overlap: depth still
-    /// decides which opaque line covers which, but their antialiased edges can
-    /// blend in another order. The lines of a copy share its placement
-    /// record, which an in-place move or hide writes once
-    /// (`analytic_slots::plan_reference`). That is why the base must match
-    /// too: the lines of a nested block drawn from its own expansion sit
-    /// elsewhere, and a placement measured from there rounds apart from one
-    /// measured from the block's own, so after a move the two would disagree
-    /// on the record they share.
-    fn shares_draw_with(&self, next: &BlockDraw<'_, '_>) -> bool {
-        self.mesh_edge == next.mesh_edge
-            && bytemuck::bytes_of(self.constant) == bytemuck::bytes_of(next.constant)
-            && self.base.map(f64::to_bits) == next.base.map(f64::to_bits)
-            && self.instances == next.instances
-            && self.members.len() == next.members.len()
-            && self
-                .members
-                .iter()
-                .zip(next.members)
-                .all(|(a, b)| a.named().name == b.named().name)
-    }
-}
-
-/// Packs the definitions of one build into shared buffers, starting another
-/// arena whenever constants, geometry or placements would outgrow the
-/// per-buffer budget.
-struct BlockArenaBuilder {
-    mode: WirePipelineMode,
-    /// Vertices written per segment: one in storage mode, six in packed mode.
-    per_segment: usize,
-    max_verts: usize,
-    max_consts: usize,
-    max_instances: usize,
-    const_stride: usize,
-    chunks: Vec<BlockArenaChunk>,
-    /// Keep what each arena draws for its levels of detail.
-    lod: bool,
-    windowed: bool,
-    /// Totals for the perf line.
-    arenas: usize,
-    segments: usize,
-    bytes: u64,
-}
-
-#[derive(Default)]
-struct BlockArenaChunk {
-    verts: Vec<BlockWireVertex>,
-    /// With levels of detail, the pending batches already own every slice
-    /// needed for the upload. Count those records in place of copying them.
-    deferred: usize,
-    /// An isolated storage draw can upload the record slice directly.
-    direct: Option<std::ops::Range<usize>>,
-    consts: Vec<WireConst>,
-    instances: Vec<BlockWireInstance>,
-    batches: Vec<PendingBlockBatch>,
-}
-
-impl BlockArenaChunk {
-    fn vertex_len(&self) -> usize {
-        self.verts.len() + self.deferred
-    }
-
-    /// The batches of this arena one command can draw together.
-    fn run_plan(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        storage: bool,
-        const_stride: usize,
-    ) -> Option<std::sync::Arc<super::block_runs::RunPlan>> {
-        let placements = std::mem::size_of_val(self.instances.as_slice()) as u64;
-        if !storage
-            || !super::block_runs::supported(device)
-            || placements > device.limits().max_storage_buffer_binding_size as u64
-        {
-            return None;
-        }
-        let batches: Vec<_> = self
-            .batches
-            .iter()
-            .map(|batch| super::block_runs::Candidate {
-                segments: batch.vertex_count / 6,
-                first_instance: batch.first_instance,
-                instances: batch.instance_count,
-                mesh_edge: batch.is_3d_mesh_edge,
-            })
-            .collect();
-        super::block_runs::RunPlan::new(device, queue, &batches, |index| {
-            self.consts[self.batches[index].const_offset as usize / const_stride]
-        })
-        .map(std::sync::Arc::new)
-    }
-
-    /// The records batch `index` draws, in order.
-    fn records_of(&self, index: usize) -> impl Iterator<Item = &BlockWireVertex> + Clone {
-        let batch = &self.batches[index];
-        let records = if let Some(range) = &self.direct {
-            &batch.geometry.records[range.clone()]
-        } else if batch.parts.is_empty() {
-            let start = (batch.first_vertex / 6) as usize;
-            &self.verts[start..start + (batch.vertex_count / 6) as usize]
-        } else {
-            &[][..]
-        };
-        records
-            .iter()
-            .chain(batch.parts.iter().flat_map(|(g, range)| &g.records[range.clone()]))
-    }
-
-    fn parts(&self) -> impl Iterator<Item = &[BlockWireVertex]> + Clone {
-        self.batches
-            .iter()
-            .flat_map(|batch| batch.parts.iter())
-            .map(|(geometry, range)| &geometry.records[range.clone()])
-    }
-}
-
-/// A large plan block may span the whole drawing even when only a street
-/// corner is in view. Keep the upload intact and bound consecutive runs in
-/// draw order. Only immutable storage overlays have these bounds: placements
-/// in a patchable arena can move independently of their original records.
-#[derive(Default)]
-pub(super) struct BlockDrawBounds {
-    offsets: Vec<usize>,
-    boxes: Vec<[f64; 4]>,
-}
-
-impl BlockDrawBounds {
-    const RUN: u32 = 256;
-
-    fn new(chunk: &BlockArenaChunk) -> Self {
-        let mut index = Self::default();
-        for (at, batch) in chunk.batches.iter().enumerate() {
-            index.offsets.push(index.boxes.len());
-            if batch.is_3d_mesh_edge || !Self::holds_width(&batch.geometry.constant) {
-                continue;
-            }
-            let start = batch.first_instance as usize;
-            let instances = &chunk.instances[start..start + batch.instance_count as usize];
-            if instances.len() != 1 || instances[0].linear != IDENTITY_ROWS {
-                // Splitting a draw with several placements could reorder
-                // translucent lines from different instances.
-                continue;
-            }
-            // Read exactly the records that finish() uploads. A batch can
-            // join definitions or contain just a slice of a large one.
-            index.append(&instances[0], chunk.records_of(at));
-        }
-        index.offsets.push(index.boxes.len());
-        index
-    }
-
-    /// Whether the margin of a view's bounds covers the width of a line.
-    fn holds_width(look: &WireConst) -> bool {
-        look.marker_normal_scale[3] == 0.0
-            && look.world_half_width == 0.0
-            && look.is_tapered == 0.0
-            && look.half_width.is_finite()
-            && look.half_width.abs() <= 8.0
-    }
-
-    /// Bounds of every [`RUN`](Self::RUN) segments of the arena's runs, in the
-    /// order their tables list them: one entry of `offsets` per run.
-    fn of_runs(
-        chunk: &BlockArenaChunk,
-        runs: impl Iterator<Item = std::ops::Range<u32>>,
-    ) -> Self {
-        let mut index = Self::default();
-        for run in runs {
-            index.offsets.push(index.boxes.len());
-            let mut lo = glam::DVec2::splat(f64::INFINITY);
-            let mut hi = -lo;
-            // The largest coordinate that went into the box: what the shader
-            // rounds, even where a turned point and its move cancel.
-            let mut reach = 0.0f64;
-            let mut valid = true;
-            let mut held = 0;
-            for at in run {
-                let batch = &chunk.batches[at as usize];
-                valid &= Self::holds_width(&batch.geometry.constant);
-                let start = batch.first_instance as usize;
-                for placement in &chunk.instances[start..start + batch.instance_count as usize] {
-                    let [x, y, _] = placement.linear.map(|row| glam::Vec3::from(row).as_dvec3());
-                    let shift = glam::DVec2::new(
-                        f64::from(placement.translation[0]) + f64::from(placement.translation_low[0]),
-                        f64::from(placement.translation[1]) + f64::from(placement.translation_low[1]),
-                    );
-                    for record in chunk.records_of(at as usize) {
-                        if held == Self::RUN {
-                            index.push_reached(lo, hi, reach, valid);
-                            (lo, hi) = (glam::DVec2::splat(f64::INFINITY), glam::DVec2::splat(f64::NEG_INFINITY));
-                            (reach, held) = (0.0, 0);
-                            valid = Self::holds_width(&batch.geometry.constant);
-                        }
-                        held += 1;
-                        for (high, low) in
-                            [(record.pos_a, record.pos_a_low), (record.pos_b, record.pos_b_low)]
-                        {
-                            let point = glam::Vec3::from(high).as_dvec3() + glam::Vec3::from(low).as_dvec3();
-                            let at = glam::DVec2::new(x.dot(point), y.dot(point)) + shift;
-                            valid &= at.is_finite();
-                            lo = lo.min(at);
-                            hi = hi.max(at);
-                            let turned = x.abs().max(y.abs()).dot(point.abs());
-                            reach = reach.max(turned + shift.abs().max_element());
-                        }
-                    }
-                }
-            }
-            index.push_reached(lo, hi, reach, valid);
-        }
-        index.offsets.push(index.boxes.len());
-        index
-    }
-
-    fn push_reached(&mut self, lo: glam::DVec2, hi: glam::DVec2, reach: f64, valid: bool) {
-        let error = glam::DVec2::splat(reach * 16.0 * f64::from(f32::EPSILON));
-        self.push(lo - error, hi + error, valid);
-    }
-
-    fn append<'a>(
-        &mut self,
-        placement: &BlockWireInstance,
-        records: impl Iterator<Item = &'a BlockWireVertex>,
-    ) {
-        let xy = |p: [f32; 3], low: [f32; 3]| {
-            glam::DVec2::new(
-                f64::from(p[0]) + f64::from(low[0]),
-                f64::from(p[1]) + f64::from(low[1]),
-            )
-        };
-        let shift = xy(placement.translation, placement.translation_low);
-        let mut records = records.peekable();
-        while records.peek().is_some() {
-            let mut lo = glam::DVec2::splat(f64::INFINITY);
-            let mut hi = -lo;
-            let mut valid = shift.is_finite();
-            for record in records.by_ref().take(Self::RUN as usize) {
-                let a = xy(record.pos_a, record.pos_a_low);
-                let b = xy(record.pos_b, record.pos_b_low);
-                valid &= a.is_finite() && b.is_finite();
-                lo = lo.min(a.min(b));
-                hi = hi.max(a.max(b));
-            }
-            self.push_box(lo, hi, shift, valid);
-        }
-    }
-
-    fn push_box(&mut self, lo: glam::DVec2, hi: glam::DVec2, shift: glam::DVec2, valid: bool) {
-        // Allow for rounding in the shader's eye-relative subtraction and
-        // translation, even when two large coordinates nearly cancel.
-        let error = (lo.abs().max(hi.abs()) + shift.abs()) * (16.0 * f64::from(f32::EPSILON));
-        self.push(lo + shift - error, hi + shift + error, valid);
-    }
-
-    fn push(&mut self, min: glam::DVec2, max: glam::DVec2, valid: bool) {
-        self.boxes.push(if valid {
-            [min.x, min.y, max.x, max.y]
-        } else {
-            [f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY]
-        });
-    }
-
-    /// Issue adjacent visible runs together. An empty index entry means
-    /// that this batch must be drawn in full.
-    pub(super) fn visible(
-        &self,
-        batch: usize,
-        vertices: std::ops::Range<u32>,
-        [left, bottom, right, top]: [f64; 4],
-        mut draw: impl FnMut(std::ops::Range<u32>),
-    ) {
-        let boxes = &self.boxes[self.offsets[batch]..self.offsets[batch + 1]];
-        let mut first = vertices.start;
-        for (i, &[x0, y0, x1, y1]) in boxes.iter().enumerate() {
-            if x1 < left || x0 > right || y1 < bottom || y0 > top {
-                let at = vertices.start + i as u32 * (Self::RUN * 6);
-                if first < at {
-                    draw(first..at);
-                }
-                first = at + Self::RUN * 6;
-            }
-        }
-        if first < vertices.end {
-            draw(first..vertices.end);
-        }
-    }
-}
-
-enum Packing {
-    Append,
-    Join,
-    Separate,
-}
-
-/// One definition's slice of an arena, waiting for the arena's buffers.
-struct PendingBlockBatch {
-    first_vertex: u32,
-    vertex_count: u32,
-    first_instance: u32,
-    instance_count: u32,
-    const_offset: u32,
-    is_3d_mesh_edge: bool,
-    geometry: std::sync::Arc<BlockGeometryRecords>,
-    /// The records this batch draws, in order: the definitions it joined.
-    parts: Vec<(std::sync::Arc<BlockGeometryRecords>, std::ops::Range<usize>)>,
-    /// Every placement only moves the definition (no turn or scale).
-    plain: bool,
-}
-
-impl BlockArenaBuilder {
-    fn new(device: &wgpu::Device, mode: WirePipelineMode) -> Self {
-        let storage = mode.uses_storage();
-        // A uniform binding addressed by dynamic offset must start on the
-        // device's alignment, so the constants are written on that stride.
-        let align = (device.limits().min_uniform_buffer_offset_alignment as usize).max(1);
-        let const_stride = std::mem::size_of::<WireConst>().max(1).div_ceil(align) * align;
-        Self {
-            mode,
-            per_segment: if storage { 1 } else { 6 },
-            max_verts: if storage {
-                super::gpu_budget::max_storage_elements::<BlockWireVertex>(device)
-            } else {
-                super::gpu_budget::max_elements_grouped::<BlockWireVertex>(device, 6)
-            },
-            max_consts: (super::gpu_budget::buffer_budget(device) / const_stride).max(1),
-            max_instances: super::gpu_budget::max_elements::<BlockWireInstance>(device),
-            const_stride,
-            chunks: Vec::new(),
-            lod: false,
-            windowed: false,
-            arenas: 0,
-            segments: 0,
-            bytes: 0,
-        }
-    }
-
-    /// Append one definition and its placements. With `Packing::Join`, the caller
-    /// vouches that the definition pushed just before has the same constants
-    /// and the same placements in the same order ([`BlockDraw::shares_draw_with`]);
-    /// its segments then extend that definition's draw when they fit in the
-    /// same arena, right after it, and draw at the same instances.
-    fn push(
-        &mut self,
-        geometry: &std::sync::Arc<BlockGeometryRecords>,
-        instances: &[BlockWireInstance],
-        mesh_edge: bool,
-        packing: Packing,
-    ) -> Option<(usize, u32)> {
-        if matches!(packing, Packing::Join) {
-            if let Some(landed) = self.extend_last(geometry, instances.len(), mesh_edge) {
-                return Some(landed);
-            }
-        }
-        self.segments += geometry.records.len();
-        // Where the placements landed, when that is a single run in a single
-        // arena; a definition split across arenas keeps no in-place record.
-        let mut pieces = 0usize;
-        let mut landed = None;
-        // A definition's geometry, constants and placements must land in the
-        // same arena — one bind group and one instance buffer draw them — so a
-        // definition too large for one arena is split into pieces that each
-        // carry their own copy of the constants.
-        for run in instances.chunks(self.max_instances) {
-            let mut placed = 0usize;
-            while placed < geometry.records.len() {
-                let index = self.chunk_with_room(run.len());
-                let chunk = &mut self.chunks[index];
-                let room = (self.max_verts - chunk.vertex_len()) / self.per_segment;
-                let take = room.min(geometry.records.len() - placed);
-                // Segments already in this arena, times the six vertices the
-                // shader spends on each: storage mode divides `vertex_index` by
-                // six to index the record, packed mode finds the six copies.
-                let first_vertex = (chunk.vertex_len() / self.per_segment) as u32 * 6;
-                let records = &geometry.records[placed..placed + take];
-                if self.lod {
-                    debug_assert_eq!(self.per_segment, 1);
-                    chunk.deferred += take;
-                } else if self.per_segment == 1 && matches!(packing, Packing::Separate) {
-                    debug_assert!(chunk.batches.is_empty());
-                    chunk.direct = Some(placed..placed + take);
-                } else if self.per_segment == 1 {
-                    chunk.verts.extend_from_slice(records);
-                } else {
-                    for record in records {
-                        chunk.verts.extend_from_slice(&[*record; 6]);
-                    }
-                }
-                let const_offset = (chunk.consts.len() * self.const_stride) as u32;
-                chunk.consts.push(geometry.constant);
-                let first_instance = chunk.instances.len() as u32;
-                chunk.instances.extend_from_slice(run);
-                pieces += 1;
-                landed = Some((index, first_instance));
-                chunk.batches.push(PendingBlockBatch {
-                    first_vertex,
-                    vertex_count: take as u32 * 6,
-                    first_instance,
-                    instance_count: run.len() as u32,
-                    const_offset,
-                    is_3d_mesh_edge: mesh_edge,
-                    geometry: std::sync::Arc::clone(geometry),
-                    parts: if self.lod {
-                        vec![(std::sync::Arc::clone(geometry), placed..placed + take)]
-                    } else {
-                        Vec::new()
-                    },
-                    plain: self.lod
-                        && run.iter().all(|placement| placement.linear == IDENTITY_ROWS),
-                });
-                placed += take;
-            }
-        }
-        if pieces == 1 {
-            landed
-        } else {
-            None
-        }
-    }
-
-    /// Add `geometry` to the last batch of the open arena, when that batch is
-    /// the previous definition whole: its segments end where the arena's do,
-    /// its placements are the arena's last `instances`, and `geometry` fits.
-    fn extend_last(
-        &mut self,
-        geometry: &std::sync::Arc<BlockGeometryRecords>,
-        instances: usize,
-        mesh_edge: bool,
-    ) -> Option<(usize, u32)> {
-        let index = self.chunks.len().checked_sub(1)?;
-        let chunk = &mut self.chunks[index];
-        let room = (self.max_verts - chunk.vertex_len()) / self.per_segment;
-        let end = (chunk.vertex_len() / self.per_segment) as u32 * 6;
-        let last = chunk.batches.last_mut()?;
-        let fits = room >= geometry.records.len()
-            && last.is_3d_mesh_edge == mesh_edge
-            && last.first_vertex + last.vertex_count == end
-            && last.instance_count as usize == instances
-            && last.first_instance as usize + instances == chunk.instances.len()
-            && last.const_offset as usize == (chunk.consts.len() - 1) * self.const_stride;
-        if !fits {
-            return None;
-        }
-        if self.lod {
-            chunk.deferred += geometry.records.len();
-        } else if self.per_segment == 1 {
-            chunk.verts.extend_from_slice(&geometry.records);
-        } else {
-            for record in &geometry.records {
-                chunk.verts.extend_from_slice(&[*record; 6]);
-            }
-        }
-        last.vertex_count += geometry.records.len() as u32 * 6;
-        if self.lod {
-            last.parts
-                .push((std::sync::Arc::clone(geometry), 0..geometry.records.len()));
-        }
-        self.segments += geometry.records.len();
-        Some((index, last.first_instance))
-    }
-
-    /// The open arena when it has room for one more segment, one more set of
-    /// constants and `instances` placements; a fresh one otherwise. `instances`
-    /// never exceeds one arena's budget, so a fresh arena always has room.
-    fn chunk_with_room(&mut self, instances: usize) -> usize {
-        let fits = self.chunks.last().is_some_and(|chunk| {
-            chunk.direct.is_none()
-                && self.max_verts - chunk.vertex_len() >= self.per_segment
-                && chunk.consts.len() < self.max_consts
-                && self.max_instances - chunk.instances.len() >= instances
-        });
-        if !fits {
-            self.chunks.push(BlockArenaChunk::default());
-        }
-        self.chunks.len() - 1
-    }
-
-    /// Upload each arena and turn its pending slices into draw batches.
-    fn finish(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        const_bgl: &wgpu::BindGroupLayout,
-    ) -> Vec<BlockWireGpu> {
-        let storage = self.mode.uses_storage();
-        let mut out = Vec::new();
-        for chunk in std::mem::take(&mut self.chunks) {
-            let mut const_bytes = vec![0u8; chunk.consts.len() * self.const_stride];
-            for (slot, cst) in chunk.consts.iter().enumerate() {
-                let at = slot * self.const_stride;
-                const_bytes[at..at + std::mem::size_of::<WireConst>()]
-                    .copy_from_slice(bytemuck::bytes_of(cst));
-            }
-            let consts = super::gpu_upload::upload_bytes(
-                device,
-                queue,
-                "block_wire.consts",
-                &const_bytes,
-                std::mem::size_of::<WireConst>(),
-                wgpu::BufferUsages::UNIFORM,
-            );
-            let geometry = if self.lod {
-                super::gpu_upload::upload_storage_parts(
-                    device,
-                    queue,
-                    "block_wire.segments",
-                    chunk.parts(),
-                )
-            } else {
-                let vertices = match &chunk.direct {
-                    Some(range) => &chunk.batches[0].geometry.records[range.clone()],
-                    None => chunk.verts.as_slice(),
-                };
-                let (label, usage) = if storage {
-                    ("block_wire.segments", wgpu::BufferUsages::STORAGE)
-                } else {
-                    ("block_wire.vertices", wgpu::BufferUsages::VERTEX)
-                };
-                super::gpu_upload::upload_buffer(device, queue, label, vertices, usage)
-            };
-            let run_plan = chunk.run_plan(device, queue, storage, self.const_stride);
-            let instance_buffer = upload_instances(
-                device,
-                queue,
-                "block_wire.instances",
-                &chunk.instances,
-                if run_plan.is_some() {
-                    wgpu::BufferUsages::STORAGE
-                } else {
-                    wgpu::BufferUsages::empty()
-                },
-            );
-            let mut entries = vec![wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &consts,
-                    offset: 0,
-                    size: std::num::NonZeroU64::new(std::mem::size_of::<WireConst>() as u64),
-                }),
-            }];
-            if storage {
-                entries.push(wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: geometry.as_entire_binding(),
-                });
-            }
-            let bind_group =
-                std::sync::Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("block_wire.const.bg"),
-                    layout: const_bgl,
-                    entries: &entries,
-                }));
-            let runs = run_plan.as_ref().map(|plan| {
-                let table = plan.table(device, queue, &geometry, |index| {
-                    let batch = &chunk.batches[index];
-                    (batch.first_vertex / 6, batch.vertex_count / 6)
-                });
-                let bounds = self.windowed.then(|| BlockDrawBounds::of_runs(&chunk, plan.batches()));
-                super::block_runs::BlockRuns::new(
-                    device,
-                    std::sync::Arc::clone(plan),
-                    table,
-                    &instance_buffer,
-                    bounds,
-                )
-            });
-            let bytes = consts.size()
-                + geometry.size()
-                + instance_buffer.size()
-                + runs.as_ref().map_or(0, super::block_runs::BlockRuns::bytes);
-            self.arenas += 1;
-            self.bytes += bytes;
-            // In storage mode the bind group owns the segments; in packed mode
-            // the draw binds them as vertex buffer 0.
-            // Levels of detail draw the arena's own placements and constants
-            // with thinned segments of their own (storage mode only).
-            // A batch drawn as it is keeps only its count: no records.
-            let draw_bounds = self.windowed.then(|| BlockDrawBounds::new(&chunk));
-            let mut chunk = chunk;
-            let lod = (self.lod && storage)
-                .then(|| {
-                    super::wire_lod::BlockArenaLod::new(
-                        chunk
-                            .batches
-                            .iter_mut()
-                            .enumerate()
-                            .map(|(index, pending)| {
-                                // A run draws a level's records only, those
-                                // of the batches drawn as they are included.
-                                let in_run =
-                                    run_plan.as_ref().is_some_and(|plan| plan.holds(index));
-                                let thin = (pending.plain && !pending.is_3d_mesh_edge)
-                                    .then(|| super::wire_lod::thin_kind(&pending.geometry.constant))
-                                    .flatten();
-                                let parts = std::mem::take(&mut pending.parts);
-                                super::wire_lod::BlockLodBatch {
-                                    segments: (pending.vertex_count / 6) as usize,
-                                    parts: if thin.is_some() || in_run { parts } else { Vec::new() },
-                                    thin,
-                                }
-                            })
-                            .collect(),
-                        consts.clone(),
-                        run_plan.clone(),
-                    )
-                })
-                .flatten()
-                .map(std::sync::Arc::new);
-            let arena = std::sync::Arc::new(BlockArena {
-                vertex_buffer: (!storage).then(|| geometry.clone()),
-                instance_buffer,
-                bind_group,
-                bytes,
-                lod,
-                draw_bounds,
-                runs,
-            });
-            out.extend(chunk.batches.into_iter().enumerate().map(|(index, pending)| BlockWireGpu {
-                arena: std::sync::Arc::clone(&arena),
-                first_vertex: pending.first_vertex,
-                vertex_count: pending.vertex_count,
-                first_instance: pending.first_instance,
-                instance_count: pending.instance_count,
-                const_offset: pending.const_offset,
-                is_3d_mesh_edge: pending.is_3d_mesh_edge,
-                geometry: pending.geometry,
-                lod_batch: index as u32,
-            }));
-        }
-        out
-    }
-
-    /// What a buffer per definition would have cost: payloads of a few hundred
-    /// bytes, but a device page each, which is the footprint that ran a 6 GB
-    /// card out of memory on a drawing holding 12 MB of block geometry.
-    fn per_definition_bytes(definitions: usize) -> u64 {
-        const PAGE: u64 = 64 * 1024;
-        definitions as u64 * 2 * PAGE
-    }
-}
-
-/// The group a block placement is drawn in, or `None` when it is not drawn at
-/// all. Shared by the upload and by in-place patching, so both agree on which
-/// placements exist.
-fn block_key(block: &BlockRef<'_>, color_override: Option<[f32; 4]>) -> Option<(u64, bool)> {
-    let wire = block.wire;
-    if color_override.is_none() && !(wire.display_visible && block.named().display_visible) {
-        return None;
-    }
-    let instance = wire.render_instance.as_deref().copied()?;
-    if wire.points.len() < 2 {
-        return None;
-    }
-    let mesh_edge = color_override.is_none() && wire.fill_is_3d;
-    Some((instance.source_id, mesh_edge))
-}
-
-/// A wire's points relative to its own translation: the block-local shape that
-/// every placement of one definition shares, whatever its position, plus the
-/// largest coordinate whose f32 rounding they carry. With split (high + low)
-/// points that is the relative one, so far from the origin a turned or scaled
-/// copy still differs from its old shape; without, the absolute one.
-pub fn relative_points(wire: &WireModel) -> (Vec<[f32; 3]>, f32) {
-    let translation = wire
-        .render_instance
-        .as_deref()
-        .map_or([0.0; 3], |instance| instance.translation);
-    let split = wire.points_low.len() == wire.points.len();
-    let mut magnitude = 0.0f32;
-    let points = wire
-        .points
+/// The references of each definition, and whether they are mesh edges.
+fn groups_by_definition<'a>(
+    wires: &[BlockRef<'a>],
+    color_override: Option<[f32; 4]>,
+) -> Vec<(bool, Vec<BlockRef<'a>>)> {
+    let keyed: Vec<((u64, bool), BlockRef<'a>)> = wires
         .iter()
-        .enumerate()
-        .map(|(index, point)| {
-            let low = wire.points_low.get(index).unwrap_or([0.0; 3]);
-            let mut relative = [0.0f32; 3];
-            for axis in 0..3 {
-                let absolute = point[axis] as f64 + low[axis] as f64;
-                relative[axis] = (absolute - translation[axis]) as f32;
-                let rounded = if split {
-                    relative[axis]
-                } else {
-                    absolute as f32
-                };
-                magnitude = magnitude.max(rounded.abs());
-            }
-            relative
-        })
+        .filter_map(|&block| block_key(&block, color_override).map(|key| (key, block)))
         .collect();
-    (points, magnitude)
-}
-
-/// A signature of a wire's look. Placements of one definition share one set of
-/// drawing constants, so a patch may only rewrite a placement whose wire still
-/// looks the way it did when uploaded.
-pub fn wire_look(wire: &WireModel) -> super::analytic_slots::WireLook {
-    use std::hash::{Hash, Hasher};
-    let mut dashes = rustc_hash::FxHasher::default();
-    wire.pattern_length().to_bits().hash(&mut dashes);
-    wire.pattern().map(f32::to_bits).hash(&mut dashes);
-    wire.world_width.to_bits().hash(&mut dashes);
-    wire.aci.hash(&mut dashes);
-    wire.plinegen.hash(&mut dashes);
-    wire.dash_from_start.hash(&mut dashes);
-    wire.dash_closure.hash(&mut dashes);
-    super::analytic_slots::WireLook {
-        color: wire.color.map(f32::to_bits),
-        selected: wire.selected,
-        weight: wire.line_weight_px.to_bits(),
-        dashes: dashes.finish(),
-    }
-}
-
-/// What the given block placements are now, in the form an in-place patch
-/// compares against the slots recorded at upload.
-pub fn new_blocks(
-    blocks: &[BlockRef<'_>],
-    depth_map: &crate::scene::slot_table::DrawDepthMap,
-) -> Vec<super::analytic_slots::NewBlock> {
-    blocks
-        .iter()
-        .filter_map(|block| {
-            let (source_id, mesh_edge) = block_key(block, None)?;
-            let instance = block.wire.render_instance.as_deref().copied()?;
-            let (points, magnitude) = relative_points(block.wire);
-            Some(super::analytic_slots::NewBlock {
-                source_id,
-                mesh_edge,
-                position: [
-                    instance.translation[0] + block.delta[0],
-                    instance.translation[1] + block.delta[1],
-                    instance.translation[2] + block.delta[2],
-                ],
-                depth: if mesh_edge {
-                    [0.0; 2]
-                } else {
-                    block.depth_parts(depth_map, block.rank(mesh_edge))
-                },
-                rank: block.rank(mesh_edge),
-                style: wire_look(block.wire),
-                points,
-                magnitude,
-            })
-        })
+    group_in_first_seen_order(keyed)
+        .into_iter()
+        .map(|((_, mesh_edge), members)| (mesh_edge, members))
         .collect()
 }
 
-/// The rank a group's records carry: its first member's. A member of another
-/// rank keeps the difference in its placement's base depth.
-fn group_rank(group: &[BlockRef<'_>], mesh_edge: bool) -> f32 {
-    group.first().map_or(0.0, |first| first.rank(mesh_edge))
+/// A definition, its placements, their base, and its records.
+type PreparedBlock<'a> = (
+    bool,
+    Vec<BlockRef<'a>>,
+    crate::scene::model::instance_model::RenderInstance,
+    std::sync::Arc<BlockGeometryRecords>,
+);
+
+/// Definitions are resolved in order (the cache is mutable), then their
+/// placements, which are independent of one another, are built across
+/// the cores. They are packed in `pack_order`'s order.
+struct ResolvedBlocks<'a> {
+    prepared: Vec<PreparedBlock<'a>>,
+    /// The large draws an overlay may keep, by index in `prepared`, each with
+    /// the one held from before.
+    large: rustc_hash::FxHashMap<usize, (BlockGeometryKey, Option<OverlayDraw>)>,
+    live_keys: rustc_hash::FxHashSet<BlockGeometryKey>,
+    emitted_segments: usize,
 }
 
-/// The order to pack `prepared` in, `placed` holding each one's placements.
-///
-/// The definitions one set of copies draws come out of their expansion one
-/// after another, in the order of the block cache's style map, which follows
-/// neither their look nor the block's draw order. Each such stretch is packed
-/// in the block's draw order: its 3D mesh edges first, which draw at depth 0,
-/// behind its lines, then its lines by rank, those of one rank grouped by
-/// look and base. The lines of one look the block draws one after another
-/// become neighbours, which share a draw ([`BlockDraw::shares_draw_with`]),
-/// and a line the block draws between two of another look keeps its place
-/// between them. A stretch ends where the copies change, or at a line whose
-/// placements hold other depths than the stretch's first line: ranks over
-/// other depths do not compare as the depths they draw at. That order decides
-/// where depth does not: in previews drawn without it, where depths tie, and
-/// where antialiased edges or transparent lines overlap. Elsewhere depth,
-/// which every record carries, decides which line covers which.
-fn pack_order(
-    prepared: &[(
-        bool,
-        Vec<BlockRef<'_>>,
-        crate::scene::model::instance_model::RenderInstance,
-        std::sync::Arc<BlockGeometryRecords>,
-    )],
-    placed: &[Vec<BlockWireInstance>],
-) -> Vec<usize> {
-    let same_copies = |a: usize, b: usize| {
-        let ((_, group_a, ..), (_, group_b, ..)) = (&prepared[a], &prepared[b]);
-        group_a.len() == group_b.len()
-            && group_a
-                .iter()
-                .zip(group_b)
-                .all(|(x, y)| x.named().name == y.named().name)
-    };
-    // The placements' translations may differ: a nested block drawn from its
-    // own expansion measures its placements from another base.
-    let same_depths = |a: usize, b: usize| {
-        placed[a].len() == placed[b].len()
-            && placed[a]
-                .iter()
-                .zip(&placed[b])
-                .all(|(x, y)| x.depth == y.depth)
-    };
-    let mesh_edge = |index: usize| prepared[index].0;
-    // What lines of the same copies and of one rank are grouped by: what
-    // they must share to share a draw.
-    let look = |index: usize| {
-        let (_, _, base, geometry) = &prepared[index];
-        (
-            bytemuck::bytes_of(&geometry.constant),
-            base.translation.map(f64::to_bits),
-        )
-    };
-    let rank = |index: usize| {
-        let (mesh_edge, group, ..) = &prepared[index];
-        group_rank(group, *mesh_edge)
-    };
-    let mut order = Vec::with_capacity(prepared.len());
-    let mut start = 0;
-    while start < prepared.len() {
-        // A mesh edge draws at depth 0 in every copy, whatever its stretch.
-        let mut first_line = None;
-        let mut end = start;
-        while end < prepared.len() && same_copies(start, end) {
-            if !mesh_edge(end) {
-                match first_line {
-                    None => first_line = Some(end),
-                    Some(first) if !same_depths(first, end) => break,
-                    Some(_) => {}
+impl<'a> ResolvedBlocks<'a> {
+    fn of(
+        plans: Vec<BlockPlan<'a>>,
+        emitted: Vec<Option<std::sync::Arc<BlockGeometryRecords>>>,
+        mut cache: Option<&mut BlockGeometryCache>,
+        mut overlay: Option<&mut OverlayBlocks>,
+    ) -> Self {
+        let mut live_keys: rustc_hash::FxHashSet<BlockGeometryKey> =
+            rustc_hash::FxHashSet::default();
+        // Records emitted this call, so a cache that is earning its keep is
+        // visible rather than assumed.
+        let mut emitted_segments = 0usize;
+        let mut large = rustc_hash::FxHashMap::default();
+        let mut prepared = Vec::new();
+        for (plan, emitted) in plans.into_iter().zip(emitted) {
+            live_keys.insert(plan.key);
+            let held = overlay.as_deref_mut()
+                .filter(|_| plan.reusable)
+                .and_then(|o| o.current.remove(&plan.key))
+                .filter(|draw| draw.matches(plan.source()));
+            // Reuse this definition's records when they are already emitted.
+            let geometry = match cache
+                .as_deref()
+                .and_then(|c| c.get(&plan.key))
+                .or_else(|| held.as_ref().map(|draw| &draw.geometry))
+                .map(std::sync::Arc::clone)
+            {
+                Some(hit) => hit,
+                None => {
+                    // Two groups can share a key, and the first took the draw
+                    // that was held: the second is emitted here.
+                    let Some(built) = emitted.or_else(|| plan.emit()) else {
+                        continue;
+                    };
+                    emitted_segments += built.records.len();
+                    // Records are device-independent, so a build the device
+                    // rejected poisons nothing: the next one packs these same
+                    // records into fresh buffers instead of caching a buffer
+                    // the device condemned under a key that keeps hitting it.
+                    if let Some(cache) = cache.as_deref_mut() {
+                        cache.insert(plan.key, std::sync::Arc::clone(&built));
+                    }
+                    built
                 }
+            };
+            if plan.reusable && geometry.records.len() >= OverlayBlocks::MIN_SEGMENTS {
+                large.insert(prepared.len(), (plan.key, held));
             }
-            end += 1;
+            prepared.push((plan.mesh_edge, plan.group, plan.base, geometry));
         }
-        let mut stretch: Vec<usize> = (start..end).collect();
-        stretch.sort_by(|&a, &b| {
-            mesh_edge(b)
-                .cmp(&mesh_edge(a))
-                .then_with(|| rank(a).total_cmp(&rank(b)))
-                .then_with(|| look(a).cmp(&look(b)))
-        });
-        order.extend(stretch);
-        start = end;
+        Self { prepared, large, live_keys, emitted_segments }
     }
-    order
 }
 
-/// Placements and draw depths relative to the group's first instance.
-fn block_instances(
-    group: &[BlockRef<'_>],
-    base: crate::scene::model::instance_model::RenderInstance,
-    mesh_edge: bool,
-    depth_map: &crate::scene::slot_table::DrawDepthMap,
-) -> Vec<BlockWireInstance> {
-    let rank = group_rank(group, mesh_edge);
-    group
-        .iter()
-        .filter_map(|block| {
-            let instance = block.wire.render_instance.as_deref().copied()?;
-            let delta = [
-                instance.translation[0] + block.delta[0] - base.translation[0],
-                instance.translation[1] + block.delta[1] - base.translation[1],
-                instance.translation[2] + block.delta[2] - base.translation[2],
-            ];
-            let high = delta.map(|value| value as f32);
-            Some(BlockWireInstance {
-                translation: high,
-                translation_low: [
-                    (delta[0] - high[0] as f64) as f32,
-                    (delta[1] - high[1] as f64) as f32,
-                    (delta[2] - high[2] as f64) as f32,
-                ],
-                depth: if mesh_edge {
-                    [0.0; 2]
-                } else {
-                    block.depth_parts(depth_map, rank)
-                },
-                linear: block
-                    .linear
-                    .map_or(IDENTITY_ROWS, |rows| rows.map(|row| row.map(|value| value as f32))),
-            })
+/// A definition whose records are held already keeps them; the others
+/// are emitted across the cores, which on a switch between Model and a
+/// layout is every line of every block (#5862).
+fn emit_missing(
+    plans: &[BlockPlan<'_>],
+    cache: Option<&BlockGeometryCache>,
+    held: Option<&rustc_hash::FxHashMap<BlockGeometryKey, OverlayDraw>>,
+) -> Vec<Option<std::sync::Arc<BlockGeometryRecords>>> {
+    use crate::par::prelude::*;
+    plans
+        .par_iter()
+        .map(|plan| {
+            let kept = cache.is_some_and(|cache| cache.contains_key(&plan.key))
+                || plan.reusable
+                    && held
+                        .and_then(|held| held.get(&plan.key))
+                        .is_some_and(|draw| draw.matches(plan.source()));
+            if kept { None } else { plan.emit() }
         })
         .collect()
+}
+
+/// The slots of each definition, kept in the order the definitions
+/// were first seen rather than the order they are packed in: line by
+/// line, each line copy by copy. A copy mostly lists its lines in that
+/// same order, and an in-place patch looks for each line's slot from
+/// the shape after the one it found last
+/// (`analytic_slots::plan_reference`), so the search stays short.
+struct TrackedSlots {
+    lists: Vec<Vec<(document::Handle, BlockSlot)>>,
+    shapes: Vec<Vec<[f32; 3]>>,
+}
+
+/// One definition's placements, and where they landed.
+struct PackedGroup<'p, 'a> {
+    group: &'p [BlockRef<'a>],
+    mesh_edge: bool,
+    base: &'p crate::scene::model::instance_model::RenderInstance,
+    chunk: usize,
+    first: u32,
+}
+
+impl TrackedSlots {
+    fn of(definitions: usize) -> Self {
+        Self { lists: vec![Vec::new(); definitions], shapes: Vec::new() }
+    }
+
+    /// Record the slots of definition `index`; `false` when a placement names
+    /// no object, and nothing can be tracked.
+    fn add(&mut self, index: usize, packed: PackedGroup<'_, '_>) -> bool {
+        let PackedGroup { group, mesh_edge, base, .. } = packed;
+        let list = &mut self.lists[index];
+        let group_index = self.shapes.len() as u32;
+        self.shapes.push(
+            group
+                .first()
+                .map_or_else(Vec::new, |first| relative_points(first.wire).0),
+        );
+        for (position, member) in group.iter().enumerate() {
+            let Some(handle) = crate::scene::Scene::handle_from_wire_name(&member.named().name)
+            else {
+                return false;
+            };
+            list.push((
+                handle,
+                BlockSlot {
+                    chunk: packed.chunk as u32,
+                    index: packed.first + position as u32,
+                    source_id: base.source_id,
+                    mesh_edge,
+                    base: base.translation,
+                    group: group_index,
+                    rank: group_rank(group, mesh_edge),
+                    style: wire_look(member.wire),
+                },
+            ));
+        }
+        true
+    }
+
+    fn finish(self, out: &[BlockWireGpu]) -> BlockTracking {
+        let slots = self.lists.into_iter().flatten().collect();
+        // One arena per chunk, in chunk order: the batches name them in turn.
+        let mut buffers: Vec<wgpu::Buffer> = Vec::new();
+        let mut last: Option<*const BlockArena> = None;
+        for batch in out {
+            let identity = std::sync::Arc::as_ptr(&batch.arena);
+            if last != Some(identity) {
+                buffers.push(batch.arena.instance_buffer.clone());
+                last = Some(identity);
+            }
+        }
+        BlockTracking {
+            slots,
+            buffers,
+            shapes: self.shapes,
+        }
+    }
 }
 
 /// Upload one constant chunk; its instances use chunk-local wire IDs.
@@ -3503,628 +2609,7 @@ mod block_wire_storage_tests {
 }
 
 #[cfg(test)]
-mod block_draw_tests {
-    use super::{BlockDraw, BlockRef, BlockWireInstance, WireConst, WireModel};
-
-    #[test]
-    fn deferred_parts_match_flattened_records_after_joins_and_splits() {
-        use super::{
-            BlockArenaBuilder, BlockGeometryRecords, BlockWireVertex, Packing, WirePipelineMode,
-        };
-        use std::sync::Arc;
-
-        let build = |lod| {
-            let mut arena = BlockArenaBuilder {
-                mode: WirePipelineMode::IndexedStorage,
-                per_segment: 1,
-                max_verts: 5,
-                max_consts: 3,
-                max_instances: 8,
-                const_stride: 256,
-                chunks: Vec::new(),
-                lod,
-                windowed: false,
-                arenas: 0,
-                segments: 0,
-                bytes: 0,
-            };
-            let mut slots = Vec::new();
-            for (range, packing) in [
-                (0..2, Packing::Append),
-                (2..4, Packing::Join),
-                (4..12, Packing::Join),
-                (12..15, Packing::Append),
-                (15..16, Packing::Join),
-            ] {
-                let geometry = Arc::new(BlockGeometryRecords {
-                    constant: constant(1.0),
-                    records: range
-                        .map(|n| BlockWireVertex {
-                            pos_a: [n as f32, 0.0, 0.0],
-                            pos_b: [n as f32 + 1.0, 0.0, 0.0],
-                            rank: n as f32,
-                            ..bytemuck::Zeroable::zeroed()
-                        })
-                        .collect(),
-                });
-                slots.push(arena.push(&geometry, &[placement(1.0, 0.5)], false, packing));
-            }
-            (arena.chunks, slots)
-        };
-        let (mut flat, slots) = build(false);
-        let (parts, deferred_slots) = build(true);
-        assert_eq!(slots, deferred_slots);
-        assert_eq!(slots[0], slots[1]);
-        assert_eq!(slots[2], None);
-        assert_eq!(parts.len(), 4);
-        assert_eq!(flat.len(), parts.len());
-        for (old, new) in flat.iter().zip(&parts) {
-            assert!(new.verts.is_empty());
-            assert_eq!(old.vertex_len(), new.vertex_len());
-            let packed: Vec<_> = new.parts().flatten().copied().collect();
-            assert_eq!(
-                bytemuck::cast_slice::<_, u8>(&packed),
-                bytemuck::cast_slice::<_, u8>(&old.verts)
-            );
-            let a = super::BlockDrawBounds::new(old);
-            let b = super::BlockDrawBounds::new(new);
-            assert_eq!(a.boxes, b.boxes);
-            assert_eq!(a.offsets, b.offsets);
-            assert_eq!(a.boxes.len(), old.batches.len());
-            assert_eq!(old.batches.len(), new.batches.len());
-            for (a, b) in old.batches.iter().zip(&new.batches) {
-                assert_eq!(a.first_vertex, b.first_vertex);
-                assert_eq!(a.vertex_count, b.vertex_count);
-                assert_eq!(a.const_offset, b.const_offset);
-                assert_eq!(a.first_instance, b.first_instance);
-            }
-        }
-
-        // A separate draw uploads a slice directly from the definition.
-        // Give it just the second segment of the first definition.
-        let chunk = &mut flat[0];
-        chunk.batches.truncate(1);
-        chunk.batches[0].vertex_count = 6;
-        chunk.direct = Some(1..2);
-        let [left, _, right, _] = super::BlockDrawBounds::new(chunk).boxes[0];
-        assert!((left - 2.0).abs() < 1e-4 && (right - 3.0).abs() < 1e-4);
-        chunk.instances[0].linear[0][0] = -1.0;
-        assert!(super::BlockDrawBounds::new(chunk).boxes.is_empty());
-        chunk.instances[0].linear = super::IDENTITY_ROWS;
-        let geometry = Arc::get_mut(&mut chunk.batches[0].geometry).unwrap();
-        geometry.constant.world_half_width = 1.0;
-        assert!(super::BlockDrawBounds::new(chunk).boxes.is_empty());
-    }
-
-    /// A run is bounded where its copies stand, turned ones too.
-    #[test]
-    fn a_run_is_bounded_every_256_segments_across_batches_and_copies() {
-        use super::{BlockArenaChunk, BlockDrawBounds, BlockWireVertex, PendingBlockBatch};
-        let geometry = std::sync::Arc::new(super::BlockGeometryRecords {
-            constant: constant(1.0),
-            records: Vec::new(),
-        });
-        let mut chunk = BlockArenaChunk::default();
-        // 150 batches of one segment, each placed twice: as it is, and turned
-        // a quarter to the left and moved up by 1000.
-        for n in 0..150u32 {
-            chunk.verts.push(BlockWireVertex {
-                pos_a: [n as f32, 0.0, 0.0],
-                pos_b: [n as f32 + 1.0, 0.0, 0.0],
-                ..bytemuck::Zeroable::zeroed()
-            });
-            let mut turned = placement(0.0, 0.5);
-            turned.translation = [0.0, 1000.0, 0.0];
-            turned.linear = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
-            chunk.instances.extend([placement(0.0, 0.5), turned]);
-            chunk.batches.push(PendingBlockBatch {
-                first_vertex: n * 6,
-                vertex_count: 6,
-                first_instance: n * 2,
-                instance_count: 2,
-                const_offset: 0,
-                is_3d_mesh_edge: false,
-                geometry: std::sync::Arc::clone(&geometry),
-                parts: Vec::new(),
-                plain: false,
-            });
-        }
-        let index = BlockDrawBounds::of_runs(&chunk, [0..150].into_iter());
-        assert_eq!(index.offsets, [0, 2]);
-        for (found, expected) in
-            index.boxes.iter().zip([[0.0, 0.0, 128.0, 1128.0], [0.0, 0.0, 150.0, 1150.0]])
-        {
-            assert!(found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.01), "{found:?}");
-        }
-        assert!(index.boxes[1][1] <= 0.0 && index.boxes[1][3] >= 1150.0);
-    }
-
-    #[test]
-    fn block_runs_keep_crossings_partial_tails_and_draw_order() {
-        use super::{BlockDrawBounds, BlockWireVertex};
-        let run = BlockDrawBounds::RUN;
-        let segment = |a, b| BlockWireVertex {
-            pos_a: [a, 0.0, 0.0],
-            pos_b: [b, 0.0, 0.0],
-            ..bytemuck::Zeroable::zeroed()
-        };
-        let mut lines = vec![segment(100.0, 110.0); (4 * run + 1) as usize];
-        lines[run as usize] = segment(-100.0, 100.0);
-        lines[2 * run as usize] = segment(0.0, 0.0);
-        lines[4 * run as usize] = segment(f32::NAN, 1.0);
-        let mut index = BlockDrawBounds::default();
-        let mut origin = placement(6_000_000.0, 0.5);
-        origin.translation_low[1] = -1.0;
-        index.append(&origin, lines.iter());
-        index.offsets = vec![0, index.boxes.len(), index.boxes.len()];
-        let view = [5_999_999.0, -1.0, 6_000_001.0, -1.0];
-        let start = 42;
-        let end = start + 6 * lines.len() as u32;
-        let mut draws = Vec::new();
-        index.visible(0, start..end, view, |range| draws.push(range));
-        assert_eq!(draws, [start + 6 * run..start + 18 * run, start + 24 * run..end]);
-        draws.clear();
-        // An unindexed batch (e.g. a rotated block) stays intact.
-        index.visible(1, start..end, view, |range| draws.push(range));
-        assert_eq!(draws, [start..end]);
-    }
-
-    fn overlay_line(id: u64, segments: usize) -> WireModel {
-        let mut wire = WireModel::solid(
-            id.to_string(),
-            (0..=segments).map(|i| [i as f32, (i % 2) as f32, 0.0]).collect(),
-            [0.25, 0.5, 1.0, 0.4],
-            false,
-        );
-        wire.render_instance = Some(Box::new(crate::scene::model::instance_model::RenderInstance {
-            source_id: id,
-            translation: [0.0; 3],
-        }));
-        wire
-    }
-
-    #[test]
-    fn window_draw_requires_the_same_geometry_and_line_style() {
-        let wire = overlay_line(10, 8);
-        let draw = super::OverlayDraw {
-            geom: std::sync::Arc::downgrade(&wire.geom),
-            geometry: std::sync::Arc::new(super::BlockGeometryRecords {
-                constant: constant(0.25),
-                records: Vec::new(),
-            }),
-            look: super::wire_look(&wire),
-            bg_rule: super::bg_rule_of(&wire, wire.color),
-            placements: Vec::new(),
-            batches: Vec::new(),
-        };
-        assert!(draw.matches(&wire.clone()));
-        let mut changed = wire.clone();
-        changed.geom_mut().points[1][0] += 1.0;
-        assert!(!draw.matches(&changed));
-        let mut dashed = wire.clone();
-        dashed.set_dash_pattern(2.0, [1.0, -1.0, 0., 0., 0., 0., 0., 0.]);
-        assert!(!draw.matches(&dashed));
-        let mut faded = wire.clone();
-        faded.color[3] = 0.2;
-        assert!(!draw.matches(&faded));
-        let mut wide = wire.clone();
-        wide.world_width = 1.0;
-        assert!(!draw.matches(&wide));
-    }
-
-    #[test]
-    #[ignore = "requires a GPU adapter"]
-    fn overlay_windows_keep_the_heavy_draw_in_order_and_release_it_when_it_leaves() {
-        use super::{BlockWireGpu, BlockWireTarget, OverlayBlocks, WirePipelineMode};
-        use std::sync::Arc;
-        let (device, queue) = super::super::gpu_tests::test_device();
-        for (mode, use_lod) in [
-            (WirePipelineMode::Packed, false),
-            (WirePipelineMode::IndexedStorage, false),
-            (WirePipelineMode::IndexedStorage, true),
-        ] {
-            let layout = super::block_const_bind_group_layout(&device, mode.uses_storage());
-            let target = BlockWireTarget { const_bgl: &layout, mode };
-            let a = overlay_line(1, 2);
-            let b = overlay_line(2, 2 * OverlayBlocks::MIN_SEGMENTS + 1);
-            let c = overlay_line(3, 3);
-            let mut slot = OverlayBlocks {
-                use_lod,
-                ..Default::default()
-            };
-            let mut previous = super::PreviousOverlay::default();
-            let mut upload = |source, refs: &[BlockRef<'_>], depth| {
-                let mut depths = crate::scene::slot_table::DrawDepthMap::default();
-                depths.insert(2, [depth, 0.01]);
-                slot.begin(Some((11, source)), &mut previous);
-                let (draws, _) = BlockWireGpu::from_wires_impl(
-                    &device, &queue, refs, &depths, None, target, None, false, slot.active(),
-                );
-                slot.finish_with_budget(&mut previous, 4 << 20);
-                draws
-            };
-            let all = [BlockRef::from(&a), BlockRef::from(&b), BlockRef::from(&c)];
-            let first = upload(1, &all, 0.3);
-            let second = upload(1, &all[1..], 0.3);
-            assert_eq!(first.len(), second.len() + 1);
-            assert_eq!(first[0].vertex_count, 12);
-            assert_eq!(second.last().unwrap().vertex_count, 18);
-            for (old, new) in first[1..first.len() - 1].iter().zip(&second) {
-                assert!(Arc::ptr_eq(&old.arena, &new.arena));
-                assert_eq!((old.first_vertex, old.vertex_count), (new.first_vertex, new.vertex_count));
-            }
-            let depth = upload(1, &all[1..], 0.7);
-            assert!(!Arc::ptr_eq(&second[0].arena, &depth[0].arena));
-            assert!(Arc::ptr_eq(&second[0].geometry, &depth[0].geometry));
-            let mut shifted = BlockRef::from(&b);
-            shifted.delta = [6_500_000.1, 1.0, 0.0];
-            let placed = upload(1, &[shifted], 0.7);
-            assert!(!Arc::ptr_eq(&depth[0].arena, &placed[0].arena));
-            let changed = upload(2, &[shifted], 0.7);
-            assert!(!Arc::ptr_eq(&placed[0].arena, &changed[0].arena));
-            let old = Arc::downgrade(&changed[0].arena);
-            let records = Arc::downgrade(&changed[0].geometry);
-            drop(changed);
-            assert!(old.upgrade().is_some());
-            upload(2, &all[..1], 0.7);
-            assert!(old.upgrade().is_none());
-            let back = upload(2, &[shifted], 0.7);
-            assert!(Arc::ptr_eq(&records.upgrade().unwrap(), &back[0].geometry));
-            drop(back);
-            upload(2, &all[..1], 0.7);
-            upload(2, &all[..1], 0.7);
-            assert!(records.upgrade().is_none());
-            let visible = upload(2, &[shifted], 0.7);
-            let records = Arc::downgrade(&visible[0].geometry);
-            drop(visible);
-            slot.begin(Some((11, 2)), &mut previous);
-            slot.finish_with_budget(&mut previous, 1 << 20);
-            assert!(records.upgrade().is_none());
-            queue.submit([]);
-        }
-    }
-
-    fn placement(x: f32, depth: f32) -> BlockWireInstance {
-        BlockWireInstance {
-            translation: [x, 0.0, 0.0],
-            translation_low: [0.0; 3],
-            depth: [depth, 0.0],
-            linear: super::IDENTITY_ROWS,
-        }
-    }
-
-    fn constant(red: f32) -> WireConst {
-        WireConst {
-            color: [red, 1.0, 1.0, 1.0],
-            ..bytemuck::Zeroable::zeroed()
-        }
-    }
-
-    fn line_of(reference: &str) -> WireModel {
-        WireModel::solid(
-            reference.to_string(),
-            vec![[0.0; 3], [1.0, 0.0, 0.0]],
-            [1.0; 4],
-            false,
-        )
-    }
-
-    /// Whether a line drawn at `next` placements by references `next_owners`
-    /// with `next_constant` shares the draw of one drawn by references 1 and 2
-    /// at x = 0 and x = 10, depth 0.5, in white, both from base 0.
-    fn shares(
-        next_constant: WireConst,
-        next: [BlockWireInstance; 2],
-        next_owners: [&str; 2],
-        mesh_edge: bool,
-    ) -> bool {
-        shares_from(next_constant, next, next_owners, mesh_edge, [0.0; 3])
-    }
-
-    /// [`shares`] for a line whose records sit at `next_base`.
-    fn shares_from(
-        next_constant: WireConst,
-        next: [BlockWireInstance; 2],
-        next_owners: [&str; 2],
-        mesh_edge: bool,
-        next_base: [f64; 3],
-    ) -> bool {
-        let first = [line_of("1"), line_of("2")];
-        let second = next_owners.map(line_of);
-        let first_members: Vec<BlockRef<'_>> = first.iter().map(Into::into).collect();
-        let second_members: Vec<BlockRef<'_>> = second.iter().map(Into::into).collect();
-        let white = constant(1.0);
-        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
-        let previous = BlockDraw {
-            mesh_edge: false,
-            constant: &white,
-            base: [0.0; 3],
-            instances: &at,
-            members: &first_members,
-        };
-        previous.shares_draw_with(&BlockDraw {
-            mesh_edge,
-            constant: &next_constant,
-            base: next_base,
-            instances: &next,
-            members: &second_members,
-        })
-    }
-
-    /// The draw depth the shaders give a line of `rank` at `parts`.
-    fn drawn_at(parts: [f32; 2], rank: f32) -> f32 {
-        parts[0] + rank * parts[1]
-    }
-
-    #[test]
-    fn the_lines_of_one_copy_share_its_depth_and_keep_their_order() {
-        let depths = [(1, [0.2, 0.1])].into_iter().collect();
-        let mut lines = [line_of("1"), line_of("1")];
-        lines[0].set_depth_override(Some(0.0));
-        lines[1].set_depth_override(Some(1.0));
-        let parts = lines.each_ref().map(|line| {
-            let line = BlockRef::from(line);
-            line.depth_parts(&depths, line.rank(false))
-        });
-        assert_eq!(parts[0], parts[1], "one placement record for both");
-        assert_eq!(drawn_at(parts[0], 0.0), 0.2);
-        assert!((drawn_at(parts[1], 1.0) - 0.3).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_copy_of_another_rank_keeps_the_difference_in_its_base() {
-        let depths = [(1, [0.2, 0.1])].into_iter().collect();
-        let mut line = line_of("1");
-        line.set_depth_override(Some(2.0));
-        let line = BlockRef::from(&line);
-        // Drawn with records of rank 0.5, it still lands at its own depth.
-        let parts = line.depth_parts(&depths, 0.5);
-        assert!((drawn_at(parts, 0.5) - 0.4).abs() < 1e-6);
-        assert_eq!(line.rank(true), 0.0, "a 3D mesh edge draws at depth 0");
-    }
-
-    #[test]
-    fn a_line_of_the_same_look_at_the_same_placements_shares_the_draw() {
-        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
-        assert!(shares(constant(1.0), at, ["1", "2"], false));
-    }
-
-    #[test]
-    fn a_line_of_another_look_draws_on_its_own() {
-        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
-        assert!(!shares(constant(0.0), at, ["1", "2"], false));
-        assert!(
-            !shares(constant(1.0), at, ["1", "2"], true),
-            "a 3D mesh edge"
-        );
-    }
-
-    #[test]
-    fn a_line_at_other_placements_or_depths_draws_on_its_own() {
-        assert!(!shares(
-            constant(1.0),
-            [placement(0.0, 0.5), placement(20.0, 0.5)],
-            ["1", "2"],
-            false
-        ));
-        assert!(
-            !shares(
-                constant(1.0),
-                [placement(0.0, 0.5), placement(10.0, 0.6)],
-                ["1", "2"],
-                false
-            ),
-            "a line ordered apart from its block siblings"
-        );
-    }
-
-    #[test]
-    fn a_line_of_other_references_draws_on_its_own() {
-        // Same places, other references: a move of reference 2 would move a
-        // placement reference 3 draws with.
-        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
-        assert!(!shares(constant(1.0), at, ["1", "3"], false));
-        assert!(!shares(constant(1.0), at, ["2", "1"], false));
-    }
-
-    #[test]
-    fn a_line_whose_records_sit_elsewhere_draws_on_its_own() {
-        // A nested block drawn from its own expansion: the same placements
-        // now, but measured from another base they round apart after a move.
-        let at = [placement(0.0, 0.5), placement(10.0, 0.5)];
-        assert!(!shares_from(
-            constant(1.0),
-            at,
-            ["1", "2"],
-            false,
-            [5.0, 0.0, 0.0]
-        ));
-    }
-
-    /// Lines of reference "1", each given as (look, base, rank, placements),
-    /// as (look, base, rank) in the order `pack_order` packs them. The look
-    /// is the red channel of the colour, the base an x.
-    fn packed(lines: &[(f32, f64, f32, &[BlockWireInstance])]) -> Vec<(f32, f64, f32)> {
-        let lines: Vec<_> = lines.iter().map(|&line| (line, "1", false)).collect();
-        packed_as(&lines)
-    }
-
-    /// [`packed`] for lines each given with the reference that draws it and
-    /// whether it is a 3D mesh edge.
-    fn packed_as(
-        lines: &[((f32, f64, f32, &[BlockWireInstance]), &str, bool)],
-    ) -> Vec<(f32, f64, f32)> {
-        use crate::scene::model::instance_model::RenderInstance;
-        let wires: Vec<WireModel> = lines
-            .iter()
-            .map(|&((_, _, rank, _), reference, _)| {
-                let mut wire = line_of(reference);
-                wire.set_depth_override(Some(rank));
-                wire
-            })
-            .collect();
-        let prepared: Vec<_> = lines
-            .iter()
-            .zip(&wires)
-            .enumerate()
-            .map(|(source_id, (&((look, base, ..), _, mesh_edge), wire))| {
-                let geometry = super::BlockGeometryRecords {
-                    constant: constant(look),
-                    records: Vec::new(),
-                };
-                let base = RenderInstance {
-                    source_id: source_id as u64,
-                    translation: [base, 0.0, 0.0],
-                };
-                (
-                    mesh_edge,
-                    vec![BlockRef::from(wire)],
-                    base,
-                    std::sync::Arc::new(geometry),
-                )
-            })
-            .collect();
-        let placed: Vec<Vec<BlockWireInstance>> =
-            lines.iter().map(|&((.., at), ..)| at.to_vec()).collect();
-        super::pack_order(&prepared, &placed)
-            .into_iter()
-            .map(|index| {
-                let ((look, base, rank, _), ..) = lines[index];
-                (look, base, rank)
-            })
-            .collect()
-    }
-
-    #[test]
-    fn lines_go_in_the_draw_order_of_the_block() {
-        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
-        // The block draws its looks in turn, and lists the line it draws
-        // last first.
-        assert_eq!(
-            packed(&[
-                (0.0, 0.0, 3.0, at),
-                (1.0, 0.0, 2.0, at),
-                (0.0, 0.0, 1.0, at),
-                (1.0, 0.0, 0.0, at),
-            ]),
-            vec![
-                (1.0, 0.0, 0.0),
-                (0.0, 0.0, 1.0),
-                (1.0, 0.0, 2.0),
-                (0.0, 0.0, 3.0)
-            ]
-        );
-    }
-
-    #[test]
-    fn lines_of_one_look_the_block_draws_one_after_another_are_neighbours() {
-        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
-        assert_eq!(
-            packed(&[
-                (0.0, 0.0, 2.0, at),
-                (1.0, 0.0, 1.0, at),
-                (0.0, 0.0, 3.0, at),
-                (1.0, 0.0, 0.0, at),
-            ]),
-            vec![
-                (1.0, 0.0, 0.0),
-                (1.0, 0.0, 1.0),
-                (0.0, 0.0, 2.0),
-                (0.0, 0.0, 3.0)
-            ]
-        );
-    }
-
-    #[test]
-    fn lines_of_one_rank_go_together_by_look_and_base() {
-        let at: &[BlockWireInstance] = &[placement(0.0, 0.5)];
-        assert_eq!(
-            packed(&[
-                (1.0, 0.0, 0.0, at),
-                (0.0, 0.0, 0.0, at),
-                (1.0, 5.0, 0.0, at),
-                (1.0, 0.0, 0.0, at),
-            ]),
-            vec![
-                (0.0, 0.0, 0.0),
-                (1.0, 0.0, 0.0),
-                (1.0, 0.0, 0.0),
-                (1.0, 5.0, 0.0)
-            ],
-            "the two lines that can share a draw are neighbours"
-        );
-    }
-
-    #[test]
-    fn a_line_of_other_copies_keeps_its_place() {
-        let at: &[BlockWireInstance] = &[placement(0.0, 0.5)];
-        assert_eq!(
-            packed_as(&[
-                ((1.0, 0.0, 2.0, at), "1", false),
-                ((0.0, 0.0, 1.0, at), "2", false),
-                ((1.0, 0.0, 0.0, at), "1", false),
-            ]),
-            vec![(1.0, 0.0, 2.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)],
-            "lines are only reordered among neighbours drawn by the same copies"
-        );
-    }
-
-    #[test]
-    fn a_line_whose_placements_hold_other_depths_keeps_its_place() {
-        // The second copy holds the middle line at another rank than the
-        // first copy does, and keeps the difference in its base: that line's
-        // rank no longer compares with the others' as their depths do.
-        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
-        let apart: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.9)];
-        assert_eq!(
-            packed(&[
-                (1.0, 0.0, 2.0, at),
-                (0.0, 0.0, 1.0, apart),
-                (1.0, 0.0, 0.0, at)
-            ]),
-            vec![(1.0, 0.0, 2.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)]
-        );
-    }
-
-    #[test]
-    fn a_line_measured_from_another_base_still_goes_in_draw_order() {
-        // A nested block drawn from its own expansion measures the same
-        // placements from another base.
-        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
-        let measured_apart: &[BlockWireInstance] = &[placement(-5.0, 0.5), placement(5.0, 0.5)];
-        assert_eq!(
-            packed(&[
-                (1.0, 0.0, 2.0, at),
-                (0.0, 5.0, 1.0, measured_apart),
-                (1.0, 0.0, 0.0, at)
-            ]),
-            vec![(1.0, 0.0, 0.0), (0.0, 5.0, 1.0), (1.0, 0.0, 2.0)]
-        );
-    }
-
-    #[test]
-    fn the_mesh_edges_of_a_stretch_go_first() {
-        // A 3D mesh edge draws at depth 0, behind the lines of its block:
-        // listed among them, it neither ends their stretch nor keeps its
-        // place in it.
-        let at: &[BlockWireInstance] = &[placement(0.0, 0.5), placement(10.0, 0.5)];
-        let edge: &[BlockWireInstance] = &[placement(0.0, 0.0), placement(10.0, 0.0)];
-        assert_eq!(
-            packed_as(&[
-                ((1.0, 0.0, 2.0, at), "1", false),
-                ((0.5, 0.0, 0.0, edge), "1", true),
-                ((1.0, 0.0, 0.0, at), "1", false),
-                ((0.0, 0.0, 1.0, at), "1", false),
-            ]),
-            vec![
-                (0.5, 0.0, 0.0),
-                (1.0, 0.0, 0.0),
-                (0.0, 0.0, 1.0),
-                (1.0, 0.0, 2.0)
-            ]
-        );
-    }
-}
+mod block_draw_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod grouping_tests {
@@ -4150,7 +2635,7 @@ mod grouping_tests {
         ] {
             let items: Vec<((u64, bool), u32)> = (0..count)
                 .map(|index| {
-                    let key = (next(&mut state) % keys, next(&mut state) % 2 == 0);
+                    let key = (next(&mut state) % keys, next(&mut state).is_multiple_of(2));
                     (key, index as u32)
                 })
                 .collect();

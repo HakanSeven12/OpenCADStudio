@@ -37,13 +37,51 @@ pub enum Shape {
 }
 
 /// How a shape is defined.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Law {
-    /// The part of the change of curvature reached at `t` of the length,
-    /// and its integral from 0 to `t`.
-    Along { part: fn(f64) -> f64, integral: fn(f64) -> f64 },
+    /// The curvature changes along the length.
+    Along(Change),
     /// An offset from the tangent at the straight end.
     Offset,
+}
+
+/// How the curvature changes along the length of a transition.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Change {
+    Even,
+    Bloss,
+    Sinusoidal,
+    Biquadratic,
+}
+
+impl Change {
+    /// The part of the change of curvature reached at `t` of the length.
+    fn part(self, t: f64) -> f64 {
+        match self {
+            Change::Even => t,
+            Change::Bloss => 3.0 * t * t - 2.0 * t.powi(3),
+            Change::Sinusoidal => t - (2.0 * PI * t).sin() / (2.0 * PI),
+            Change::Biquadratic => if t <= 0.5 { 2.0 * t * t } else { 1.0 - 2.0 * (1.0 - t).powi(2) },
+        }
+    }
+
+    /// The integral of [`part`](Self::part) from 0 to `t`.
+    fn integral(self, t: f64) -> f64 {
+        match self {
+            Change::Even => t * t / 2.0,
+            Change::Bloss => t.powi(3) - t.powi(4) / 2.0,
+            Change::Sinusoidal => t * t / 2.0 + ((2.0 * PI * t).cos() - 1.0) / (4.0 * PI * PI),
+            Change::Biquadratic => {
+                if t <= 0.5 {
+                    2.0 * t.powi(3) / 3.0
+                } else {
+                    // 1/12 to half way, then t - 1/2 less the part not
+                    // yet turned: 2/3 ((1-t)^3 - 1/8).
+                    1.0 / 12.0 + (t - 0.5) + 2.0 / 3.0 * ((1.0 - t).powi(3) - 0.125)
+                }
+            }
+        }
+    }
 }
 
 impl Shape {
@@ -102,32 +140,15 @@ impl Shape {
 
     /// Whether the shape runs between two radii, not only from or to a straight.
     pub fn between_radii(self) -> bool {
-        matches!(self.law(), Some(Law::Along { .. }))
+        matches!(self.law(), Some(Law::Along(_)))
     }
 
     fn law(self) -> Option<Law> {
         Some(match self {
-            Shape::Clothoid => Law::Along { part: |t| t, integral: |t| t * t / 2.0 },
-            Shape::Bloss => Law::Along {
-                part: |t| 3.0 * t * t - 2.0 * t.powi(3),
-                integral: |t| t.powi(3) - t.powi(4) / 2.0,
-            },
-            Shape::Sinusoidal => Law::Along {
-                part: |t| t - (2.0 * PI * t).sin() / (2.0 * PI),
-                integral: |t| t * t / 2.0 + ((2.0 * PI * t).cos() - 1.0) / (4.0 * PI * PI),
-            },
-            Shape::Biquadratic => Law::Along {
-                part: |t| if t <= 0.5 { 2.0 * t * t } else { 1.0 - 2.0 * (1.0 - t).powi(2) },
-                integral: |t| {
-                    if t <= 0.5 {
-                        2.0 * t.powi(3) / 3.0
-                    } else {
-                        // 1/12 to half way, then t - 1/2 less the part not
-                        // yet turned: 2/3 ((1-t)^3 - 1/8).
-                        1.0 / 12.0 + (t - 0.5) + 2.0 / 3.0 * ((1.0 - t).powi(3) - 0.125)
-                    }
-                },
-            },
+            Shape::Clothoid => Law::Along(Change::Even),
+            Shape::Bloss => Law::Along(Change::Bloss),
+            Shape::Sinusoidal => Law::Along(Change::Sinusoidal),
+            Shape::Biquadratic => Law::Along(Change::Biquadratic),
             Shape::SineHalfWave | Shape::JapaneseCubic | Shape::CubicParabola => Law::Offset,
             Shape::Unknown(_) => return None,
         })
@@ -199,6 +220,8 @@ pub struct Transition {
     pub start: [f64; 2],
     /// The direction of travel at its start, in radians counter-clockwise from east.
     pub heading: f64,
+    /// The law of its shape.
+    law: Law,
     /// For a shape given from a straight: where along the tangent it ends.
     x_end: f64,
     /// For a shape given from a straight: its length along the curve.
@@ -225,7 +248,7 @@ impl Transition {
         if length <= 0.0 {
             return Err(TransitionError::BadLength(length));
         }
-        let mut made = Transition { shape, length, k_start, k_end, start, heading, x_end: 0.0, arc: length };
+        let mut made = Transition { shape, length, k_start, k_end, start, heading, law, x_end: 0.0, arc: length };
         if let Law::Offset = law {
             let k = match (k_start == 0.0, k_end == 0.0) {
                 (true, false) => k_end,
@@ -340,10 +363,10 @@ impl Transition {
     /// The place at a length `s` along the curve from the start.
     pub fn at(&self, s: f64) -> Place {
         let s = s.clamp(0.0, self.arc);
-        match self.shape.law().expect("made only for a known law") {
-            Law::Along { part, integral } => {
+        match self.law {
+            Law::Along(change) => {
                 let (k0, k1, length) = (self.k_start, self.k_end, self.length);
-                let heading = |d: f64| self.heading + k0 * d + (k1 - k0) * length * integral(d / length);
+                let heading = |d: f64| self.heading + k0 * d + (k1 - k0) * length * change.integral(d / length);
                 // Split at half way, where the biquadratic changes its law.
                 let half = (length / 2.0).min(s);
                 let mut x = integrate(|d| heading(d).cos(), 0.0, half);
@@ -355,7 +378,7 @@ impl Transition {
                 Place {
                     point: [self.start[0] + x, self.start[1] + y],
                     heading: heading(s),
-                    curvature: k0 + (k1 - k0) * part(s / length),
+                    curvature: k0 + (k1 - k0) * change.part(s / length),
                 }
             }
             Law::Offset => {
@@ -403,9 +426,9 @@ impl Transition {
     /// without working out the place: none for a shape given from a
     /// straight.
     pub fn heading_at(&self, s: f64) -> Option<f64> {
-        let Law::Along { integral, .. } = self.shape.law()? else { return None };
+        let Law::Along(change) = self.law else { return None };
         let s = s.clamp(0.0, self.arc);
-        Some(self.heading + self.k_start * s + (self.k_end - self.k_start) * self.length * integral(s / self.length))
+        Some(self.heading + self.k_start * s + (self.k_end - self.k_start) * self.length * change.integral(s / self.length))
     }
 
     /// The place at the end.

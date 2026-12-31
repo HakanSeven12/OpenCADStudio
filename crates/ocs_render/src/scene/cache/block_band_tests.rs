@@ -102,7 +102,7 @@ fn covered(wires: &[WireModel], p: [f64; 2]) -> bool {
         (0.0..=1.0).contains(&t) && across <= 0.5 * (wa + (wb - wa) * t)
     });
     let in_fill = wires.iter().filter(|wire| wire.display_visible).any(|wire| {
-        wire.fill_tris.chunks_exact(3).enumerate().any(|(triangle, corners)| {
+        wire.fill_tris.as_chunks::<3>().0.iter().enumerate().any(|(triangle, corners)| {
             let at = |k: usize| {
                 let low = wire
                     .fill_tris_low

@@ -925,18 +925,17 @@ fn locked_palette_remove_refuses_the_open_block_after_switching() {
         1,
         "switching must keep one session"
     );
-    for name in [inner] {
-        palette_remove(&mut app, name);
-        assert!(record_exists(&app, name), "{name} went while open");
-        let expected = command_line_error(&format!(
-            "block \"{name}\" is open in the block editor; close the editor first"
-        ));
-        assert_eq!(
-            errors(&app).last(),
-            Some(&expected),
-            "{name} was refused with the wrong text"
-        );
-    }
+    let name = inner;
+    palette_remove(&mut app, name);
+    assert!(record_exists(&app, name), "{name} went while open");
+    let expected = command_line_error(&format!(
+        "block \"{name}\" is open in the block editor; close the editor first"
+    ));
+    assert_eq!(
+        errors(&app).last(),
+        Some(&expected),
+        "{name} was refused with the wrong text"
+    );
     let _ = app.dispatch_command("BEDIT_DISCARD");
 }
 

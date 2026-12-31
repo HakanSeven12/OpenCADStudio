@@ -157,7 +157,9 @@ impl<'a> Scanner<'a> {
         while self.pos < self.index.raw.len() {
             let start = self.pos;
             let rest = &self.index.raw[start..];
-            let ch = rest.chars().next().unwrap();
+            let Some(ch) = rest.chars().next() else {
+                break;
+            };
             match ch {
                 '\\' => self.backslash(),
                 '{' => {
@@ -429,7 +431,7 @@ impl<'a> Scanner<'a> {
                     break;
                 }
             } else {
-                end += rest.chars().next().unwrap().len_utf8();
+                end += rest.chars().next().map_or(1, char::len_utf8);
             }
         }
         self.emit(end, Kind::Field, None);

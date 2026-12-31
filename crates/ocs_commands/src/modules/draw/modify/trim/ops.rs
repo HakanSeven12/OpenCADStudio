@@ -16,6 +16,7 @@ fn cyclic_gap(ts: &[f64], t_click: f64) -> Option<(f64, f64)> {
     })
 }
 
+/// Trim an Ellipse entity. Returns the surviving ellipse-arc segments.
 pub fn trim_ellipse(orig: &EllipseEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     let t0 = orig.start_parameter;
     let mut t1 = orig.end_parameter;
@@ -133,7 +134,6 @@ pub fn extend_ellipse(orig: &EllipseEnt, t_click: f64, geos: &[Geo]) -> Option<E
 
 /// Trim a Spline entity. Returns surviving spline pieces (one or two); none
 /// for a closed one that is not cut twice, which stays as it is.
-
 pub fn trim_spline(orig: &SplineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     if is_closed_spline(orig) {
         // Its seam is no cut: what stays is one piece, over the seam if need be.
@@ -282,7 +282,6 @@ pub fn trim_intervals(curve: &Curve, ts: &[f64], t_click: f64) -> Vec<(f64, f64)
 }
 
 /// Trim a Line entity. Returns the surviving line segments.
-
 pub fn trim_line(orig: &LineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     let p1 = [orig.start.x, orig.start.y];
     let p2 = [orig.end.x, orig.end.y];
@@ -309,9 +308,6 @@ pub fn line_span(orig: &LineEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
     l.end = Vector3::new(b[0], b[1], z(tb));
     Some(EntityType::Line(l))
 }
-
-/// Return the part removed by this trim pick, found as the gap containing the
-/// cursor parameter between the surviving line segments.
 
 pub fn extend_arc(orig: &ArcEnt, t_click: f64, geos: &[Geo]) -> Option<EntityType> {
     let cx = orig.center.x;
@@ -346,14 +342,14 @@ pub fn extend_arc(orig: &ArcEnt, t_click: f64, geos: &[Geo]) -> Option<EntityTyp
         ts.iter()
             .copied()
             .filter(|&t| t > 1.0 + 1e-6)
-            .min_by(|x, y| x.partial_cmp(y).unwrap())
+            .min_by(f64::total_cmp)
     } else {
         // First crossing CW before the start — in wrapped span-relative
         // coordinates that is the LARGEST t outside the arc.
         ts.iter()
             .copied()
             .filter(|&t| t > 1.0 + 1e-6)
-            .max_by(|x, y| x.partial_cmp(y).unwrap())
+            .max_by(f64::total_cmp)
     }?;
     let ang = norm(a0) + span * best;
     let mut a = orig.clone();
@@ -367,7 +363,6 @@ pub fn extend_arc(orig: &ArcEnt, t_click: f64, geos: &[Geo]) -> Option<EntityTyp
 }
 
 /// Trim an Arc entity. Returns the surviving arc segments.
-
 pub fn trim_arc(orig: &ArcEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     let a0 = orig.start_angle;
     let a1 = orig.end_angle;
@@ -413,7 +408,6 @@ pub fn arc_span(orig: &ArcEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
 /// there is nothing to cut, so an empty result leaves the circle unchanged.
 ///
 /// `ts` are the cut parameters in [0,1) around the circle (angle / TAU), sorted.
-
 pub fn trim_circle(orig: &CircleEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     if ts.len() < 2 {
         return vec![];
@@ -458,7 +452,6 @@ pub fn circle_span(orig: &CircleEnt, (ta, tb): (f64, f64)) -> EntityType {
 
 /// Extract a sub-polyline between parameter `s0` and `s1` (`s0 < s1`).
 /// Preserves and proportionally scales arc bulges on partial segments.
-
 pub fn extract_sub_polyline(poly: &LwPolyline, s0: f64, s1: f64) -> Option<LwPolyline> {
     if s1 <= s0 + 1e-9 {
         return None;
@@ -574,7 +567,6 @@ pub fn extract_sub_polyline(poly: &LwPolyline, s0: f64, s1: f64) -> Option<LwPol
 /// own segment direction. Negative-bulge arcs are represented by the kernel as
 /// a positive-sweep arc, so their intersection parameter has to be reversed
 /// back to the polyline's local 0..1 parameter.
-
 pub fn lwpoly_segment_curve(poly: &LwPolyline, segment: usize) -> Option<(Curve, bool)> {
     let n = poly.vertices.len();
     if n < 2 {
@@ -624,7 +616,6 @@ pub fn lwpoly_segment_curve(poly: &LwPolyline, segment: usize) -> Option<(Curve,
 /// Segment neighbours are deliberately excluded: their common vertex is a
 /// normal polyline vertex, not a self-intersection. A polyline cuts itself
 /// only when it is one of the cutting edges.
-
 pub fn lwpoly_self_cut_params(poly: &LwPolyline, geos: &[Geo]) -> Vec<f64> {
     let n = poly.vertices.len();
     if n < 3 || !geos.iter().any(|geo| geo.handle() == poly.common.handle) {
@@ -736,12 +727,6 @@ pub fn lwpoly_self_cut_vertices(poly: &LwPolyline, self_cuts: &[f64]) -> Vec<f64
         .collect()
 }
 
-/// Trim a clicked LwPolyline: remove the portion containing the click, bounded
-/// by the nearest boundary intersections on each side. A closed polyline needs
-/// ≥2 cuts and becomes an open polyline (the surviving arc); an open one yields
-/// the surviving piece(s). Bulges on surviving arc segments are preserved
-/// with proportionally scaled curvature.
-
 pub fn lwpoly_cut_params(poly: &LwPolyline, geos: &[Geo]) -> Vec<f64> {
     let started = crate::perf::enabled().then(iced::time::Instant::now);
     let handle = poly.common.handle;
@@ -831,7 +816,6 @@ pub fn lwpoly_cut_params(poly: &LwPolyline, geos: &[Geo]) -> Vec<f64> {
 /// Given fixed cutting points, only locate the clicked segment and construct
 /// its surviving pieces. Reusing these points on hover avoids repeating the
 /// expensive multi-segment kernel intersection pass on every cursor move.
-
 pub fn trim_lwpolyline_with_cuts(
     poly: &LwPolyline,
     cx: f64,
@@ -929,9 +913,7 @@ fn lwpoly_spans_left(poly: &LwPolyline, cx: f64, cy: f64, cuts: &[f64]) -> Optio
                 break;
             }
         }
-        let Some((lo, hi)) = removed else {
-            return None;
-        };
+        let (lo, hi) = removed?;
         let mut s1 = lo;
         while s1 <= hi {
             s1 += total;
@@ -952,9 +934,7 @@ fn lwpoly_spans_left(poly: &LwPolyline, cx: f64, cy: f64, cuts: &[f64]) -> Optio
                 break;
             }
         }
-        let Some((lo, hi)) = removed else {
-            return None;
-        };
+        let (lo, hi) = removed?;
         if lo > 1e-6 {
             out.push((0.0, lo));
         }
@@ -966,6 +946,11 @@ fn lwpoly_spans_left(poly: &LwPolyline, cx: f64, cy: f64, cuts: &[f64]) -> Optio
     Some(out)
 }
 
+/// Trim a clicked LwPolyline: remove the portion containing the click, bounded
+/// by the nearest boundary intersections on each side. A closed polyline needs
+/// ≥2 cuts and becomes an open polyline (the surviving arc); an open one yields
+/// the surviving piece(s). Bulges on surviving arc segments are preserved
+/// with proportionally scaled curvature.
 pub fn trim_lwpolyline(
     poly: &LwPolyline,
     cx: f64,
@@ -1115,8 +1100,6 @@ pub fn extend_polyline3d(poly: &Polyline3D, cx: f64, cy: f64, geos: &[Geo]) -> O
 
 // ── Extend helpers ────────────────────────────────────────────────────────
 
-/// Extend the first or last segment of an LwPolyline to the nearest boundary.
-/// Click point (DXF XY) determines which end to extend.
 /// The nearest boundary crossing past one end of a segment.
 ///
 /// `t` runs on the infinite line through `from` → `to`: zero at `from`, one
@@ -1129,7 +1112,6 @@ pub fn extend_polyline3d(poly: &Polyline3D, cx: f64, cy: f64, geos: &[Geo]) -> O
 /// `Geo` variant with its own line-line, line-circle and line-ellipse test —
 /// twice, once for a line and once for a polyline's terminal segment — and a
 /// boundary spline was walked as sixty-four chords rather than intersected.
-
 pub fn extension_hit(
     from: [f64; 2],
     to: [f64; 2],
@@ -1159,6 +1141,8 @@ pub fn extension_hit(
     }
 }
 
+/// Extend the first or last segment of an LwPolyline to the nearest boundary.
+/// Click point (DXF XY) determines which end to extend.
 pub fn extend_lwpoly(
     poly: &LwPolyline,
     click_x: f64,
@@ -1292,7 +1276,6 @@ pub fn extend_lwpoly(
 
 /// Extend a Line to the nearest boundary on the extended side.
 /// t_click < 0.5 → extend start (look for t < 0); t_click ≥ 0.5 → extend end (t > 1).
-
 pub fn extend_line(orig: &LineEnt, t_click: f64, geos: &[Geo]) -> Option<EntityType> {
     let ax = orig.start.x;
     let ay = orig.start.y;
@@ -1322,7 +1305,6 @@ pub fn extend_line(orig: &LineEnt, t_click: f64, geos: &[Geo]) -> Option<EntityT
 /// The parameter is the ray's own: `t = 0` at the base and advancing by one
 /// `direction` per unit, unbounded above. A surviving piece that reaches
 /// infinity stays a Ray; one with two ends becomes a Line.
-
 pub fn trim_ray(orig: &RayEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     let curve = ray_curve(orig);
     trim_intervals(&curve, ts, t_click)
@@ -1373,7 +1355,6 @@ pub fn ray_span(orig: &RayEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
 /// one `direction` per unit and running both ways without limit. A surviving
 /// piece keeps whichever ends reach infinity — both, and it is still an XLine;
 /// one, and it is a Ray; neither, and it is a Line.
-
 pub fn trim_xline(orig: &XLineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     let curve = xline_curve(orig);
     trim_intervals(&curve, ts, t_click)
@@ -1729,11 +1710,10 @@ pub fn pick_trim_at(
     result
 }
 
-/// Quick-mode trim also removes a valid line, or the clicked segment of a
-/// polyline, when it has no boundary intersections. Standard mode continues to treat that pick as a no-op.
-
 /// Quick-mode trim at a click/crossing point: the surviving pieces, or `None`
 /// when the pick doesn't intersect any boundary (or the type is unsupported).
+/// Quick-mode trim also removes a valid line, or the clicked segment of a
+/// polyline, when it has no boundary intersections. Standard mode continues to treat that pick as a no-op.
 pub fn quick_trim_at(
     all: &[EntityType],
     geos: &[Geo],
@@ -1769,7 +1749,6 @@ pub fn quick_trim_at(
 
 /// Quick-mode extend at a click/crossing point: the lengthened entity, or
 /// `None` when no boundary lies beyond that end (or the type is unsupported).
-
 pub fn pick_extend_at(
     all: &[EntityType],
     geos: &[Geo],

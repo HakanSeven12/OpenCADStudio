@@ -216,12 +216,14 @@ impl DimContinueCommand {
                 let moving = point - *vertex;
                 let (definition, text) =
                     angular_definition_and_text(*vertex, previous, moving, *radius)?;
-                let mut result = DimensionAngular2Ln::default();
-                result.first_point = world(state.plane, *vertex);
-                result.second_point = world(state.plane, *current);
-                result.angle_vertex = world(state.plane, *vertex);
-                result.definition_point = world(state.plane, point);
-                result.dimension_arc = world(state.plane, definition);
+                let mut result = DimensionAngular2Ln {
+                    first_point: world(state.plane, *vertex),
+                    second_point: world(state.plane, *current),
+                    angle_vertex: world(state.plane, *vertex),
+                    definition_point: world(state.plane, point),
+                    dimension_arc: world(state.plane, definition),
+                    ..DimensionAngular2Ln::default()
+                };
                 result.base.definition_point = result.dimension_arc;
                 result.base.text_middle_point = world(state.plane, text);
                 result.base.insertion_point = result.base.text_middle_point;
@@ -646,9 +648,11 @@ fn preview_for_dimension(dimension: &Dimension) -> WireModel {
                 project(&plane, value.second_point),
                 value.rotation,
                 project(&plane, value.definition_point),
-                (value.base.text_middle_point != Vector3::ZERO)
-                    .then(|| project(&plane, value.base.text_middle_point)),
-                value.base.actual_measurement,
+                (
+                    (value.base.text_middle_point != Vector3::ZERO)
+                        .then(|| project(&plane, value.base.text_middle_point)),
+                    value.base.actual_measurement,
+                ),
             );
         }
         Dimension::Angular2Ln(value) => {
@@ -671,8 +675,10 @@ fn preview_for_dimension(dimension: &Dimension) -> WireModel {
                 lines[0][1] - vertex,
                 lines[1][1] - vertex,
                 project(&plane, value.dimension_arc),
-                project(&plane, value.base.text_middle_point),
-                value.measurement_degrees(),
+                (
+                    project(&plane, value.base.text_middle_point),
+                    value.measurement_degrees(),
+                ),
             );
         }
         Dimension::Angular3Pt(value) => {
@@ -685,8 +691,10 @@ fn preview_for_dimension(dimension: &Dimension) -> WireModel {
                 project(&plane, value.first_point) - vertex,
                 project(&plane, value.second_point) - vertex,
                 project(&plane, value.definition_point),
-                project(&plane, value.base.text_middle_point),
-                value.measurement_degrees(),
+                (
+                    project(&plane, value.base.text_middle_point),
+                    value.measurement_degrees(),
+                ),
             );
         }
         Dimension::Ordinate(value) => {
@@ -716,8 +724,7 @@ fn linear_preview(
     second: Vec2,
     rotation: f64,
     definition: Vec2,
-    text: Option<Vec2>,
-    measurement: f64,
+    (text, measurement): (Option<Vec2>, f64),
 ) {
     let axis = Vec2::new(rotation.cos(), rotation.sin());
     let perpendicular = axis.perpendicular();
@@ -755,8 +762,7 @@ fn angular_preview(
     first: Vec2,
     second: Vec2,
     arc_point: Vec2,
-    text: Vec2,
-    measurement: f64,
+    (text, measurement): (Vec2, f64),
 ) {
     let radius = arc_point.distance(vertex).max(1.0e-9);
     let Some(first_direction) = first.normalize() else {

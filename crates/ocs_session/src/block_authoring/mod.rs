@@ -20,7 +20,9 @@ pub const GUID: &str = "AcDbDynamicBlockGUID";
 /// affected instances (one block, or a reference and its dependent blocks).
 pub fn rename_definition(doc: &mut Document, old: &str, new: &str) -> Result<Handle, String> {
     doc.block_records.rename(old, new).map_err(|e| e.to_string())?;
-    let br = doc.block_records.get(new).expect("just renamed");
+    let Some(br) = doc.block_records.get(new) else {
+        return Err(format!("Entry '{new}' does not exist in table"));
+    };
     let (record, block_marker) = (br.handle, br.block_entity_handle);
     // Every reader resolves the definition's authored name through this
     // XData first, so its name slot must not keep spelling the old name.
@@ -114,7 +116,7 @@ pub fn graph(
         || graph
             .nodes
             .iter()
-            .any(|node| node.id < 0 || document.objects.get(&node.expression).is_none())
+            .any(|node| node.id < 0 || !document.objects.contains_key(&node.expression))
         || live().any(|edge| {
             edge.id < 0
                 || !nodes.contains(&edge.source_node)
@@ -168,11 +170,12 @@ pub fn prepare(
     definition: Handle,
 ) -> Result<(Handle, Slots), &'static str> {
     if let Some(handle) = graph(document, definition)? {
-        let ObjectType::DynamicBlock(object) = &document.objects[&handle] else {
-            unreachable!()
-        };
-        let DynamicBlockData::EvaluationGraph(graph) = &object.data else {
-            unreachable!()
+        let Some(ObjectType::DynamicBlock(DynamicBlockObject {
+            data: DynamicBlockData::EvaluationGraph(graph),
+            ..
+        })) = document.objects.get(&handle)
+        else {
+            return Err("The authoring graph is unavailable.");
         };
         return Ok((handle, slots(Some(graph))?));
     }
@@ -194,7 +197,7 @@ pub fn prepare(
         .block_records
         .iter()
         .find(|record| record.handle == definition)
-        .unwrap()
+        .ok_or("The block definition is no longer available.")?
         .name
         .clone();
     let dictionary = document.ensure_extension_dictionary(definition);
@@ -271,8 +274,8 @@ pub fn append(
     handle: Handle,
     slots: Slots,
     expressions: [Handle; 4],
-) {
-    append_components(document, handle, slots, &expressions, &[2, 3]);
+) -> Result<(), &'static str> {
+    append_components(document, handle, slots, &expressions, &[2, 3])
 }
 
 /// Basepoint parameters and action objects can be standalone expressions.
@@ -281,13 +284,8 @@ pub fn append_single(
     handle: Handle,
     slots: Slots,
     expression: Handle,
-) {
-    let ObjectType::DynamicBlock(object) = document.objects.get_mut(&handle).unwrap() else {
-        unreachable!()
-    };
-    let DynamicBlockData::EvaluationGraph(graph) = &mut object.data else {
-        unreachable!()
-    };
+) -> Result<(), &'static str> {
+    let graph = graph_mut(document, handle)?;
     graph.nodes.push(document::objects::BlockEvaluationNode {
         id: slots.node,
         next_id: slots.eval,
@@ -298,6 +296,21 @@ pub fn append_single(
     });
     graph.first_node_id = slots.eval;
     graph.first_node_id_copy = slots.eval;
+    Ok(())
+}
+
+/// The graph `handle` holds, to append to.
+fn graph_mut(
+    document: &mut Document,
+    handle: Handle,
+) -> Result<&mut document::objects::BlockEvaluationGraph, &'static str> {
+    match document.objects.get_mut(&handle) {
+        Some(ObjectType::DynamicBlock(DynamicBlockObject {
+            data: DynamicBlockData::EvaluationGraph(graph),
+            ..
+        })) => Ok(graph),
+        _ => Err("The authoring graph is unavailable."),
+    }
 }
 
 /// Append a parameter and grip, followed by its location/state expressions.
@@ -308,14 +321,9 @@ pub fn append_components(
     slots: Slots,
     expressions: &[Handle],
     components: &[usize],
-) {
+) -> Result<(), &'static str> {
     use document::objects::{BlockEvaluationEdge, BlockEvaluationNode};
-    let ObjectType::DynamicBlock(object) = document.objects.get_mut(&handle).unwrap() else {
-        unreachable!()
-    };
-    let DynamicBlockData::EvaluationGraph(graph) = &mut object.data else {
-        unreachable!()
-    };
+    let graph = graph_mut(document, handle)?;
     let n = slots.node;
     let e = slots.edge;
     let mut links = vec![[-1; 4]; expressions.len()];
@@ -364,6 +372,7 @@ pub fn append_components(
     }
     graph.first_node_id = slots.eval + (expressions.len() as i32 - 1);
     graph.first_node_id_copy = graph.first_node_id;
+    Ok(())
 }
 
 pub fn register_classes(document: &mut Document, classes: &[(&str, &str, i32)]) {
@@ -643,12 +652,13 @@ pub fn tag_members(document: &mut Document, definition: Handle) {
     }
     let mut seen = std::collections::BTreeSet::new();
     for handle in members {
-        let id = match document.get_entity(handle).and_then(element_id) {
-            Some(id)
+        let stored = document
+            .get_entity(handle)
+            .and_then(|entity| Some((element_id(entity)?, entity)));
+        let id = match stored {
+            Some((id, entity))
                 if id >= 0
-                    && document
-                        .get_entity(handle)
-                        .unwrap()
+                    && entity
                         .common()
                         .extended_data
                         .get_record(ELEMENT_TAG)

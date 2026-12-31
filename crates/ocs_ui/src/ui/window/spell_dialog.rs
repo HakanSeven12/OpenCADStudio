@@ -123,6 +123,9 @@ pub struct SpellFind {
     pub text: String,
 }
 
+/// Objects as they were before a change.
+type ObjectsBefore = Vec<(document::Handle, document::EntityType)>;
+
 #[derive(Debug, Clone, Default)]
 pub struct SpellState {
     pub scope: SpellScope,
@@ -146,10 +149,7 @@ pub struct SpellState {
     pub custom: Vec<String>,
     /// Changes the Undo button takes back: the object as it was and where
     /// the check was.
-    pub undo: Vec<(
-        Vec<(document::Handle, document::EntityType)>,
-        (usize, usize),
-    )>,
+    pub undo: Vec<(ObjectsBefore, (usize, usize))>,
     pub status: String,
     /// Up and Down in the suggestions list.
     pub list_keys: ListKeys,

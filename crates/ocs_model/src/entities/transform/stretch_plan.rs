@@ -196,7 +196,6 @@ pub fn stored_plane(entity: &document::EntityType) -> Option<(f64, f64, f64)> {
 /// The points of [`stretchable_points`] as the object stores them, see
 /// [`stored_plane`].
 fn stored_points(entity: &document::EntityType) -> Vec<StretchPoint> {
-    use document::entities::Dimension;
     use document::EntityType;
 
     let v = |id, p: &document::types::Vector3| StretchPoint {
@@ -300,69 +299,7 @@ fn stored_points(entity: &document::EntityType) -> Vec<StretchPoint> {
                 world,
             })
             .collect(),
-        EntityType::Dimension(dimension) => {
-            let mut points = Vec::new();
-            let mut push = |id: i32, p: &document::types::Vector3| {
-                points.push(v(id, p));
-            };
-            match &**dimension {
-                Dimension::Linear(d) => {
-                    push(0, &d.first_point);
-                    push(1, &d.second_point);
-                    push(2, &d.definition_point);
-                }
-                Dimension::Aligned(d) => {
-                    push(0, &d.first_point);
-                    push(1, &d.second_point);
-                    push(2, &d.definition_point);
-                }
-                Dimension::Radius(d) => {
-                    push(0, &d.angle_vertex);
-                    push(2, &d.definition_point);
-                }
-                Dimension::Diameter(d) => {
-                    push(0, &d.angle_vertex);
-                    push(2, &d.definition_point);
-                }
-                Dimension::Angular2Ln(d) => {
-                    push(0, &d.angle_vertex);
-                    push(1, &d.first_point);
-                    push(2, &d.second_point);
-                    push(3, &d.definition_point);
-                }
-                Dimension::Angular3Pt(d) => {
-                    push(0, &d.angle_vertex);
-                    push(1, &d.first_point);
-                    push(2, &d.second_point);
-                    push(3, &d.definition_point);
-                }
-                Dimension::Ordinate(d) => {
-                    push(0, &d.feature_location);
-                    push(1, &d.leader_endpoint);
-                }
-                Dimension::Arc(d) => {
-                    push(0, &d.definition_point);
-                    push(1, &d.first_extension_point);
-                    push(2, &d.second_extension_point);
-                    push(3, &d.center_point);
-                    if d.has_leader {
-                        push(4, &d.first_leader_point);
-                        push(5, &d.second_leader_point);
-                    }
-                }
-                Dimension::LargeRadial(d) => {
-                    push(0, &d.definition_point);
-                    push(1, &d.chord_point);
-                    push(2, &d.override_center);
-                    push(3, &d.jog_point);
-                }
-            }
-            let text = dimension.base().text_middle_point;
-            if text.x * text.x + text.y * text.y + text.z * text.z > 1e-16 {
-                push(-2, &text);
-            }
-            points
-        }
+        EntityType::Dimension(dimension) => dimension_points(dimension),
         EntityType::Leader(leader) => leader
             .vertices
             .iter()
@@ -380,6 +317,76 @@ fn stored_points(entity: &document::EntityType) -> Vec<StretchPoint> {
                 .collect(),
         },
     }
+}
+
+/// The points a dimension is defined by, and its text when it was placed.
+fn dimension_points(dimension: &document::entities::Dimension) -> Vec<StretchPoint> {
+    use document::entities::Dimension;
+    
+    let mut points = Vec::new();
+    let mut push = |id: i32, p: &document::types::Vector3| {
+        points.push(StretchPoint {
+                id,
+                world: DVec3::new(p.x, p.y, p.z),
+            });
+    };
+    match dimension {
+        Dimension::Linear(d) => {
+            push(0, &d.first_point);
+            push(1, &d.second_point);
+            push(2, &d.definition_point);
+        }
+        Dimension::Aligned(d) => {
+            push(0, &d.first_point);
+            push(1, &d.second_point);
+            push(2, &d.definition_point);
+        }
+        Dimension::Radius(d) => {
+            push(0, &d.angle_vertex);
+            push(2, &d.definition_point);
+        }
+        Dimension::Diameter(d) => {
+            push(0, &d.angle_vertex);
+            push(2, &d.definition_point);
+        }
+        Dimension::Angular2Ln(d) => {
+            push(0, &d.angle_vertex);
+            push(1, &d.first_point);
+            push(2, &d.second_point);
+            push(3, &d.definition_point);
+        }
+        Dimension::Angular3Pt(d) => {
+            push(0, &d.angle_vertex);
+            push(1, &d.first_point);
+            push(2, &d.second_point);
+            push(3, &d.definition_point);
+        }
+        Dimension::Ordinate(d) => {
+            push(0, &d.feature_location);
+            push(1, &d.leader_endpoint);
+        }
+        Dimension::Arc(d) => {
+            push(0, &d.definition_point);
+            push(1, &d.first_extension_point);
+            push(2, &d.second_extension_point);
+            push(3, &d.center_point);
+            if d.has_leader {
+                push(4, &d.first_leader_point);
+                push(5, &d.second_leader_point);
+            }
+        }
+        Dimension::LargeRadial(d) => {
+            push(0, &d.definition_point);
+            push(1, &d.chord_point);
+            push(2, &d.override_center);
+            push(3, &d.jog_point);
+        }
+    }
+    let text = dimension.base().text_middle_point;
+    if text.x * text.x + text.y * text.y + text.z * text.z > 1e-16 {
+        push(-2, &text);
+    }
+    points
 }
 
 /// Whether stable point `id` of `handle` was taken out with Shift.

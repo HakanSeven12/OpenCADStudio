@@ -3,7 +3,7 @@
 //! Two functions because they're used for different audiences:
 //!   - `ui_name`  — properties panel / status bar (mixed-case, friendly).
 //!   - `dxf_name` — command-line output / file format (uppercase, matches
-//!                  the DXF entity record type name).
+//!     the DXF entity record type name).
 //!
 //! Co-located so adding a new variant only requires updating one file.
 
@@ -203,19 +203,7 @@ pub fn dxf_name(e: &EntityType) -> &'static str {
     }
 }
 
-/// A block name a user may assign: non-empty, no control characters, none of
-/// the symbol-table-reserved characters (`*` marks anonymous blocks, `|`
-/// xref-dependent ones; the rest are the DXF symbol-name exclusions).
-pub fn valid_block_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.chars().any(|c| {
-            c.is_control()
-                || matches!(
-                    c,
-                    '<' | '>' | '/' | '\\' | '"' | ':' | ';' | '?' | '*' | '|' | ',' | '=' | '`'
-                )
-        })
-}
+pub use crate::catalog::symbol_name::valid_block_name;
 
 /// Why an operation is refused. One [`fmt::Display`] on
 /// [`BlockServiceError`] renders the user-facing text, so every path shows

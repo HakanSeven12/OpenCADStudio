@@ -21,7 +21,7 @@ struct Projection {
     view: super::super::View,
     checksum: String,
     source_digest: String,
-    copies: Arc<[(Handle, Weak<EntityType>)]>,
+    copies: LiveCopies,
 }
 
 impl ReloadCache {
@@ -178,11 +178,11 @@ impl ReloadCache {
     }
 }
 
-fn live_copies(
-    doc: &Document,
-    key: Handle,
-    expected: usize,
-) -> Option<Arc<[(Handle, Weak<EntityType>)]>> {
+/// The entities one reference brought in, held only as long as the drawing
+/// holds them.
+type LiveCopies = Arc<[(Handle, Weak<EntityType>)]>;
+
+fn live_copies(doc: &Document, key: Handle, expected: usize) -> Option<LiveCopies> {
     let copies: Vec<_> = doc
         .entities()
         .filter(|entity| entity.common().owner_handle == key)

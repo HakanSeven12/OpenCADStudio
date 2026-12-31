@@ -729,7 +729,7 @@ fn bake_glyph(g: &Glyph, pen_half: f32) -> Option<BakedTile> {
     let mut tris: Vec<[[f32; 2]; 3]> = Vec::new();
     if filled {
         let margin = 2.0 * inv;
-        for t in g.fill_tris.chunks_exact(3) {
+        for t in g.fill_tris.as_chunks::<3>().0 {
             let idx = tris.len() as u32;
             tris.push([t[0], t[1], t[2]]);
             let area2 = edge_sign(t[2][0], t[2][1], t[0], t[1]);
@@ -924,7 +924,7 @@ fn min_dist_to_strokes(x: f32, y: f32, strokes: &[Vec<[f32; 2]>]) -> f32 {
 /// (3 vertices per triangle).
 #[cfg(test)]
 fn point_in_fill(x: f32, y: f32, tris: &[[f32; 2]]) -> bool {
-    for t in tris.chunks_exact(3) {
+    for t in tris.as_chunks::<3>().0 {
         if point_in_tri(x, y, t[0], t[1], t[2]) {
             return true;
         }

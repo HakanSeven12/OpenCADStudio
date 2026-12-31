@@ -389,12 +389,14 @@ impl OpenCADStudio {
             self.prepare_native_save(i);
             self.queue_native_save(
                 i,
-                path,
-                version,
-                crate::app::SavePurpose::SaveAs,
-                crate::app::SaveContinuation::None,
-                true,
-                true,
+                crate::app::NativeSave {
+                    path,
+                    version,
+                    purpose: crate::app::SavePurpose::SaveAs,
+                    continuation: crate::app::SaveContinuation::None,
+                    set_current_path: true,
+                    check_external_change: true,
+                },
             )
         }
         #[cfg(target_arch = "wasm32")]
@@ -504,16 +506,18 @@ impl OpenCADStudio {
             self.prepare_native_save(i);
             self.queue_native_save(
                 i,
-                path,
-                version,
-                crate::app::SavePurpose::Manual,
-                if quit {
-                    crate::app::SaveContinuation::Quit
-                } else {
-                    crate::app::SaveContinuation::CloseTab
+                crate::app::NativeSave {
+                    path,
+                    version,
+                    purpose: crate::app::SavePurpose::Manual,
+                    continuation: if quit {
+                        crate::app::SaveContinuation::Quit
+                    } else {
+                        crate::app::SaveContinuation::CloseTab
+                    },
+                    set_current_path: false,
+                    check_external_change: true,
                 },
-                false,
-                true,
             )
         }
         #[cfg(target_arch = "wasm32")]
@@ -706,8 +710,9 @@ mod script_tests {
 
 /// Parse the argument list of the `BACKGROUND` command into an `[r,g,b,a]`
 /// colour (channels 0.0–1.0, `a` always 1.0). Accepts:
-///   * three whitespace-separated 0–255 values: `255 255 255`
-///   * a named preset: WHITE / BLACK / GRAY|GREY / DARKGRAY|DARKGREY / LTGRAY
+/// * three whitespace-separated 0–255 values: `255 255 255`
+/// * a named preset: WHITE / BLACK / GRAY|GREY / DARKGRAY|DARKGREY / LTGRAY
+///
 /// Returns `None` if the arguments don't match either form.
 fn parse_background_color(args: &[&str]) -> Option<[f32; 4]> {
     let to_rgba = |[r, g, b]: [u8; 3]| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];

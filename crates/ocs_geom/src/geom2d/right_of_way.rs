@@ -244,17 +244,16 @@ fn row_lines(path: &[Piece], ring: &[Vec2], d: f64, side: f64, row: &RightOfWay)
         }
         // The pieces from a to b.
         let mut points: Vec<(Vec2, f64)> = Vec::new();
-        for k in a.0..=b.0 {
-            let p = off[k];
+        for (k, p) in off.iter().enumerate().take(b.0 + 1).skip(a.0) {
             let t0 = if k == a.0 { a.1 } else { 0.0 };
             let t1 = if k == b.0 { b.1 } else { 1.0 };
             if t1 - t0 < 1e-12 {
                 continue;
             }
             let bulge = if p.2 == 0.0 { 0.0 } else { (4.0 * p.2.atan() * (t1 - t0) / 4.0).tan() };
-            points.push((point_at(&p, t0), bulge));
+            points.push((point_at(p, t0), bulge));
             if k == b.0 {
-                points.push((point_at(&p, t1), 0.0));
+                points.push((point_at(p, t1), 0.0));
             }
         }
         if points.len() < 2 {

@@ -130,51 +130,56 @@ pub(super) fn encode(payload: &Value, lines: &[ComparisonLine]) -> Result<Vec<u8
 }
 
 #[cfg(test)]
-#[test]
-fn ifc_streamed_lines_match_original_bytes() {
-    let source = PersistentId {
-        scheme: "a".into(),
-        value: "b".into(),
-    };
-    let local = Identity::SnapshotLocal("window \"Ø\"".into());
-    let presentation = Presentation {
-        tone: Tone::Faint,
-        style: Some("a\nb".into()),
-    };
-    let contributor = ComparisonContributor {
-        object: ObjectKey {
-            source: source.clone(),
-            identity: Identity::Persistent(source.clone()),
-        },
-        part: Some(local.clone()),
-        material: Some(ScopedIdentity {
-            source,
-            identity: local,
-        }),
-        kind: DerivationKind::SilhouetteEdge,
-        presentation: presentation.clone(),
-    };
-    let mut line = ComparisonLine {
-        contributors: vec![contributor.clone(), contributor],
-        ends_metres: [[-0.0, 0.1], [1.0, 1.0e-7]],
-        eligibility: LineEligibility::Ineligible(IneligibilityReason::SnapshotLocalIdentity),
-        role: ProjectionRole::Projected,
-        presentation,
-    };
-    let first = line.clone();
-    line.contributors[0].material = None;
-    line.contributors[0].part = None;
-    line.presentation = Presentation {
-        tone: Tone::Normal,
-        style: None,
-    };
-    line.eligibility = LineEligibility::Eligible;
-    line.role = ProjectionRole::Cut;
-    let lines = [first, line];
-    let mut payload = json!({"view":{"lines":null,"context":"lines"},"schema":4});
-    for slice in [&lines[..0], &lines[..]] {
-        let actual = encode(&payload, slice).unwrap();
-        payload["view"]["lines"] = Value::Array(slice.iter().map(jline).collect());
-        assert_eq!(actual, serde_json::to_vec(&payload).unwrap());
+mod tests {
+    use super::super::original::jline;
+    use super::*;
+
+    #[test]
+    fn ifc_streamed_lines_match_original_bytes() {
+        let source = PersistentId {
+            scheme: "a".into(),
+            value: "b".into(),
+        };
+        let local = Identity::SnapshotLocal("window \"Ø\"".into());
+        let presentation = Presentation {
+            tone: Tone::Faint,
+            style: Some("a\nb".into()),
+        };
+        let contributor = ComparisonContributor {
+            object: ObjectKey {
+                source: source.clone(),
+                identity: Identity::Persistent(source.clone()),
+            },
+            part: Some(local.clone()),
+            material: Some(ScopedIdentity {
+                source,
+                identity: local,
+            }),
+            kind: DerivationKind::SilhouetteEdge,
+            presentation: presentation.clone(),
+        };
+        let mut line = ComparisonLine {
+            contributors: vec![contributor.clone(), contributor],
+            ends_metres: [[-0.0, 0.1], [1.0, 1.0e-7]],
+            eligibility: LineEligibility::Ineligible(IneligibilityReason::SnapshotLocalIdentity),
+            role: ProjectionRole::Projected,
+            presentation,
+        };
+        let first = line.clone();
+        line.contributors[0].material = None;
+        line.contributors[0].part = None;
+        line.presentation = Presentation {
+            tone: Tone::Normal,
+            style: None,
+        };
+        line.eligibility = LineEligibility::Eligible;
+        line.role = ProjectionRole::Cut;
+        let lines = [first, line];
+        let mut payload = json!({"view":{"lines":null,"context":"lines"},"schema":4});
+        for slice in [&lines[..0], &lines[..]] {
+            let actual = encode(&payload, slice).unwrap();
+            payload["view"]["lines"] = Value::Array(slice.iter().map(jline).collect());
+            assert_eq!(actual, serde_json::to_vec(&payload).unwrap());
+        }
     }
 }

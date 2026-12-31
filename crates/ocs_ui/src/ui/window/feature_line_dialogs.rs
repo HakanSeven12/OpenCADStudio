@@ -484,37 +484,7 @@ pub fn view_create<'a>(state: &'a FeatureLineWindow, sizing: crate::ui::modal::M
             ]
             .spacing(10)
         }
-        FeatureLineForm::Draw => {
-            // One card, the label before each field; the conversion options
-            // (off when the line is drawn, measured) are left out with a note.
-            let label = |s: &'static str| -> Element<'a, Message> { small(t!(s).into_owned()).width(Length::Fixed(70.0)).into() };
-            let name_line = row![
-                toggler(state.name_on).size(16.0).on_toggle(|b| msg(M::NameOn(b))),
-                container(shown(state.template.name.clone(), state.name_on)).padding([4, 8]).width(Fill).style(crate::ui::window::pdf_dialogs::card_style),
-                icon_button(EDIT_ICON, "Name Template", state.name_on.then_some(M::TemplateOpen)),
-            ]
-            .spacing(6)
-            .align_y(iced::Center);
-            let style_line = row![
-                toggler(state.style_on).size(16.0).on_toggle(|b| msg(M::StyleOn(b))),
-                choice(state.styles.get(state.style).cloned().unwrap_or_default(), state.styles.clone(), M::Style, state.style_on),
-            ]
-            .spacing(6)
-            .align_y(iced::Center);
-            let fields = column![
-                row![label("Site"), site].spacing(8).align_y(iced::Center),
-                row![label("Name"), name_line].spacing(8).align_y(iced::Center),
-                row![label("Style"), style_line].spacing(8).align_y(iced::Center),
-                row![label("Layer"), layers].spacing(8),
-            ]
-            .spacing(8);
-            column![
-                head,
-                container(fields).padding([10, 12]).width(Fill).style(crate::ui::window::pdf_dialogs::card_style),
-                small(t!("Conversion options apply only when converting existing objects.").into_owned()).style(muted_style),
-            ]
-            .spacing(10)
-        }
+        FeatureLineForm::Draw => draw_form(state, head, site.into(), layers.into()),
         FeatureLineForm::Objects => column![
             head,
             card(t!("Site").into_owned(), site),
@@ -537,6 +507,44 @@ pub fn view_create<'a>(state: &'a FeatureLineWindow, sizing: crate::ui::modal::M
         body = body.push(band);
     }
     column![scrollable(body).height(Fill), footer("create", "OK", msg(M::Ok), Message::CloseModal)].spacing(10).padding([10, 12]).width(sizing.width).into()
+}
+
+fn draw_form<'a>(
+    state: &'a FeatureLineWindow,
+    head: Element<'a, Message>,
+    site: Element<'a, Message>,
+    layers: Element<'a, Message>,
+) -> iced::widget::Column<'a, Message> {
+    use FeatureLineDialogMsg as M;
+    // One card, the label before each field; the conversion options
+    // (off when the line is drawn, measured) are left out with a note.
+    let label = |s: &'static str| -> Element<'a, Message> { small(t!(s).into_owned()).width(Length::Fixed(70.0)).into() };
+    let name_line = row![
+        toggler(state.name_on).size(16.0).on_toggle(|b| msg(M::NameOn(b))),
+        container(shown(state.template.name.clone(), state.name_on)).padding([4, 8]).width(Fill).style(crate::ui::window::pdf_dialogs::card_style),
+        icon_button(EDIT_ICON, "Name Template", state.name_on.then_some(M::TemplateOpen)),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    let style_line = row![
+        toggler(state.style_on).size(16.0).on_toggle(|b| msg(M::StyleOn(b))),
+        choice(state.styles.get(state.style).cloned().unwrap_or_default(), state.styles.clone(), M::Style, state.style_on),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    let fields = column![
+        row![label("Site"), site].spacing(8).align_y(iced::Center),
+        row![label("Name"), name_line].spacing(8).align_y(iced::Center),
+        row![label("Style"), style_line].spacing(8).align_y(iced::Center),
+        row![label("Layer"), layers].spacing(8),
+    ]
+    .spacing(8);
+    column![
+        head,
+        container(fields).padding([10, 12]).width(Fill).style(crate::ui::window::pdf_dialogs::card_style),
+        small(t!("Conversion options apply only when converting existing objects.").into_owned()).style(muted_style),
+    ]
+    .spacing(10)
 }
 
 /// The profile list's face: the picked profile, opening the list.

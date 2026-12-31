@@ -3,8 +3,8 @@ use crate::scene::block_point_parameter::graph_handle;
 use super::block_authoring::{self as authoring, *};
 use super::block_distance_parameter::Graphic;
 use document::objects::{
-    BlockAlignmentParameter, BlockConnection, BlockElement, BlockEvalValue, BlockFlipGrip,
-    BlockFlipParameter, BlockGrip, BlockGripExpression, BlockOrientedGrip, BlockParameter,
+    BlockAlignmentParameter, BlockElement, BlockEvalValue, BlockFlipGrip,
+    BlockFlipParameter, BlockGrip, BlockOrientedGrip, BlockParameter,
     BlockParameterProperty, BlockParameterValueSet, BlockRotationParameter, BlockTwoPointParameter,
     DynamicBlockData, ObjectType,
 };
@@ -197,7 +197,14 @@ pub fn create(
     end: Vector3,
     reference: Vector3,
 ) -> Result<Handle, &'static str> {
-    create_with_label(document, definition, kind, base, end, reference, None, None)
+    create_with_label(
+        document,
+        definition,
+        kind,
+        ParameterPoints { base, end, reference },
+        None,
+        None,
+    )
 }
 
 /// The next free `Flip state<n>` label the placement prompt offers.
@@ -208,16 +215,86 @@ pub fn next_flip_state_label(document: &Document, definition: Handle) -> String 
     )
 }
 
+/// The stored object of a new parameter. `grip` is the evaluation node of its
+/// grip.
+fn parameter_data(
+    kind: Kind,
+    native: BlockTwoPointParameter,
+    reference: Vector3,
+    label: String,
+    label_offset: Option<f64>,
+    value_set: Option<&super::block_distance_parameter::ValueSet>,
+    grip: i32,
+) -> DynamicBlockData {
+    let span = native.definition_end_point - native.definition_base_point;
+    match kind {
+        Kind::Rotation => DynamicBlockData::RotationParameter(Box::new(BlockRotationParameter {
+            parameter: native,
+            definition_base_angle_point: reference,
+            angle_name: label,
+            angle: label_offset.unwrap_or(span.length() * 0.15),
+            value_set: value_set
+                .map(|set| set.record())
+                .unwrap_or(BlockParameterValueSet {
+                    flags: 3,
+                    maximum: std::f64::consts::TAU,
+                    ..Default::default()
+                }),
+            ..Default::default()
+        })),
+        Kind::Alignment => DynamicBlockData::AlignmentParameter(Box::new(BlockAlignmentParameter {
+            parameter: native,
+            align_perpendicular: true,
+        })),
+        Kind::Flip => DynamicBlockData::FlipParameter(Box::new(BlockFlipParameter {
+            parameter: native,
+            flip_label: label,
+            // Unset labels use UI defaults without persisting a UI language.
+            base_state_label: String::new(),
+            flipped_state_label: String::new(),
+            definition_label_point: reference,
+            flags_96: grip,
+            tooltip: "UpdatedFlip".into(),
+            ..Default::default()
+        })),
+    }
+}
+
+/// The stored object of a new parameter's grip. `span` runs from the base of
+/// the parameter to its end, `state` is the node of a Flip parameter's state.
+fn grip_data(kind: Kind, grip: BlockGrip, span: Vector3, state: i32) -> DynamicBlockData {
+    match kind {
+        Kind::Rotation => DynamicBlockData::RotationGrip(grip),
+        Kind::Alignment => DynamicBlockData::AlignmentGrip(Box::new(BlockOrientedGrip {
+            grip,
+            orientation: span,
+        })),
+        Kind::Flip => DynamicBlockData::FlipGrip(Box::new(BlockFlipGrip {
+            grip,
+            combined_state: state,
+            orientation: span,
+        })),
+    }
+}
+
+/// Where an orientation parameter stands: its base, its end and the point
+/// its angle or its axis is measured from.
+#[derive(Clone, Copy)]
+pub struct ParameterPoints {
+    pub base: Vector3,
+    pub end: Vector3,
+    pub reference: Vector3,
+}
+
 pub fn create_with_label(
     document: &mut Document,
     definition: Handle,
     kind: Kind,
-    base: Vector3,
-    end: Vector3,
-    reference: Vector3,
+    points: ParameterPoints,
     label_offset: Option<f64>,
     value_set: Option<&super::block_distance_parameter::ValueSet>,
 ) -> Result<Handle, &'static str> {
+    let ParameterPoints { base, end, reference } = points;
     if let Some(error) = points_error(kind, base, end, reference)
         .or_else(|| placement_error(document, definition, kind))
     {
@@ -229,10 +306,7 @@ pub fn create_with_label(
         Kind::Alignment => "Alignment",
         Kind::Flip => "Flip state",
     };
-    let label = (1..)
-        .map(|n| format!("{prefix}{n}"))
-        .find(|name| names.iter().all(|old| !old.eq_ignore_ascii_case(name)))
-        .unwrap();
+    let label = super::block_distance_parameter::unique_label(&names, prefix);
     let element_name = if kind == Kind::Rotation {
         super::block_authoring::metadata::next_parameter_name(document, definition, kind.name())?
     } else if kind == Kind::Alignment {
@@ -270,16 +344,8 @@ pub fn create_with_label(
         definition_base_point: base,
         definition_end_point: end,
         properties: std::array::from_fn(|i| BlockParameterProperty {
-            connections: if kind == Kind::Rotation && i >= 2 {
-                vec![BlockConnection {
-                    code: slots.eval + 1,
-                    name: if i == 2 {
-                        "DisplacementX"
-                    } else {
-                        "DisplacementY"
-                    }
-                    .into(),
-                }]
+            connections: if kind == Kind::Rotation {
+                super::block_distance_parameter::displacement_connections(i, slots.eval + 1)
             } else {
                 vec![]
             },
@@ -291,37 +357,15 @@ pub fn create_with_label(
         },
         ..Default::default()
     };
-    let data = match kind {
-        Kind::Rotation => DynamicBlockData::RotationParameter(Box::new(BlockRotationParameter {
-            parameter: native,
-            definition_base_angle_point: reference,
-            angle_name: label,
-            angle: label_offset.unwrap_or((end - base).length() * 0.15),
-            value_set: value_set
-                .map(|set| set.record())
-                .unwrap_or(BlockParameterValueSet {
-                    flags: 3,
-                    maximum: std::f64::consts::TAU,
-                    ..Default::default()
-                }),
-            ..Default::default()
-        })),
-        Kind::Alignment => DynamicBlockData::AlignmentParameter(Box::new(BlockAlignmentParameter {
-            parameter: native,
-            align_perpendicular: true,
-        })),
-        Kind::Flip => DynamicBlockData::FlipParameter(Box::new(BlockFlipParameter {
-            parameter: native,
-            flip_label: label,
-            // Unset labels use UI defaults without persisting a UI language.
-            base_state_label: String::new(),
-            flipped_state_label: String::new(),
-            definition_label_point: reference,
-            flags_96: slots.eval + 1,
-            tooltip: "UpdatedFlip".into(),
-            ..Default::default()
-        })),
-    };
+    let data = parameter_data(
+        kind,
+        native,
+        reference,
+        label,
+        label_offset,
+        value_set,
+        slots.eval + 1,
+    );
     document.objects.insert(
         handles[0],
         ObjectType::DynamicBlock(dynamic(handles[0], graph, class, cpp, data)),
@@ -335,18 +379,7 @@ pub fn create_with_label(
         insert_cycling: kind == Kind::Alignment,
         insert_cycling_weight: -1,
     };
-    let data = match kind {
-        Kind::Rotation => DynamicBlockData::RotationGrip(grip),
-        Kind::Alignment => DynamicBlockData::AlignmentGrip(Box::new(BlockOrientedGrip {
-            grip,
-            orientation: end - base,
-        })),
-        Kind::Flip => DynamicBlockData::FlipGrip(Box::new(BlockFlipGrip {
-            grip,
-            combined_state: slots.eval + 2,
-            orientation: end - base,
-        })),
-    };
+    let data = grip_data(kind, grip, end - base, slots.eval + 2);
     document.objects.insert(
         handles[1],
         ObjectType::DynamicBlock(dynamic(handles[1], graph, grip_class, grip_cpp, data)),
@@ -379,17 +412,14 @@ pub fn create_with_label(
         let handle = handles[offset as usize];
         document.objects.insert(
             handle,
-            ObjectType::DynamicBlock(dynamic(
+            super::block_distance_parameter::grip_component(
                 handle,
                 graph,
-                "BLOCKGRIPLOCATIONCOMPONENT",
-                "AcDbBlockGripExpr",
-                DynamicBlockData::GripLocationComponent(BlockGripExpression {
-                    eval: expression(slots.eval + offset, code, value),
-                    grip_type: slots.eval,
-                    expression: axis.into(),
-                }),
-            )),
+                (slots.eval + offset, slots.eval),
+                axis,
+                code,
+                value,
+            ),
         );
     }
     let components: &[usize] = if kind == Kind::Flip {
@@ -397,7 +427,7 @@ pub fn create_with_label(
     } else {
         &[2, 3]
     };
-    authoring::append_components(document, graph, slots, &handles, components);
+    authoring::append_components(document, graph, slots, &handles, components)?;
     Ok(handles[0])
 }
 

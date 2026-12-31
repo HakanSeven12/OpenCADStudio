@@ -485,11 +485,13 @@ impl CadCommand for SectionPlaneCommand {
                 }
             }
             Step::DrawNext => points.push(point.to_array()),
-            Step::DrawDirection if self.draw_points.len() >= 2 => {
-                let centre = (self.draw_points[0] + *self.draw_points.last().unwrap()) * 0.5;
-                points.push([f64::NAN; 3]);
-                points.push(centre.to_array());
-                points.push(point.to_array());
+            Step::DrawDirection => {
+                if let [first, .., last] = self.draw_points[..] {
+                    let centre = (first + last) * 0.5;
+                    points.push([f64::NAN; 3]);
+                    points.push(centre.to_array());
+                    points.push(point.to_array());
+                }
             }
             _ => {}
         }

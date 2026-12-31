@@ -28,6 +28,81 @@ pub(crate) fn explmode(document: &document::Document) -> i16 {
         .unwrap_or(1)
 }
 
+/// A variable that holds a whole number from 0 to `max`: how it is read, and
+/// how a number in range is stored on the tab `i`.
+struct NumberVar {
+    name: &'static str,
+    max: i32,
+    read: fn(&OpenCADStudio, usize) -> i32,
+    write: fn(&mut OpenCADStudio, usize, i32),
+}
+
+const NUMBER_VARS: [NumberVar; 5] = [
+    NumberVar {
+        name: "BLOCKMRULIST",
+        max: 100,
+        read: |app, _| app.prefs.block_mru_list as i32,
+        write: |app, _, n| {
+            app.prefs.block_mru_list = n as u8;
+            app.trim_recent_blocks();
+            app.persist_settings_if_changed();
+        },
+    },
+    NumberVar {
+        name: "BLOCKREDEFINEMODE",
+        max: 2,
+        read: |app, _| app.prefs.block_redefine_mode as i32,
+        write: |app, _, n| {
+            app.prefs.block_redefine_mode = n as u8;
+            app.persist_settings_if_changed();
+        },
+    },
+    NumberVar {
+        name: "XEDIT",
+        max: 1,
+        read: |app, i| app.tabs[i].scene.session.document.header.xedit as i32,
+        write: |app, i, n| {
+            if app.tabs[i].scene.session.document.header.xedit != (n == 1) {
+                app.push_undo_snapshot(i, "XEDIT");
+                app.tabs[i].scene.session.document.header.xedit = n == 1;
+                app.tabs[i].dirty = true;
+            }
+        },
+    },
+    NumberVar {
+        name: "XFADECTL",
+        max: 90,
+        read: |app, _| app.display_options.refedit,
+        write: |app, _, n| {
+            app.prefs.xfadectl = n.clamp(0, 90) as u8;
+            app.sync_display_options();
+            app.persist_settings_if_changed();
+            for tab in &mut app.tabs {
+                if !tab.is_start {
+                    tab.scene.recolor_meshes();
+                    tab.scene.bump_geometry();
+                }
+            }
+        },
+    },
+    NumberVar {
+        name: "EXPLMODE",
+        max: 1,
+        read: |app, i| explmode(&app.tabs[i].scene.session.document) as i32,
+        write: |app, i, n| {
+            if n != explmode(&app.tabs[i].scene.session.document) as i32 {
+                app.push_undo_snapshot(i, "EXPLMODE");
+                crate::io::set_drawing_variable(
+                    &mut app.tabs[i].scene.session.document,
+                    "EXPLMODE",
+                    &n.to_string(),
+                );
+                app.tabs[i].dirty = true;
+            }
+        },
+    },
+];
+
 impl OpenCADStudio {
     pub(crate) fn dispatch_blockvars(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         let rest = cmd.trim();
@@ -81,79 +156,36 @@ impl OpenCADStudio {
                 }
             }
             _ => {
-                let (current, max) = match name.as_str() {
-                    "BLOCKMRULIST" => (self.prefs.block_mru_list as i32, 100),
-                    "BLOCKREDEFINEMODE" => (self.prefs.block_redefine_mode as i32, 2),
-                    "XEDIT" => (self.tabs[i].scene.session.document.header.xedit as i32, 1),
-                    "XFADECTL" => (self.display_options.refedit, 90),
-                    _ => (explmode(&self.tabs[i].scene.session.document) as i32, 1),
-                };
-                let ask = |app: &mut Self, name: String| {
-                    app.command_line
-                        .push_output(&crate::ui::command_line::value_prompt(&name, &current));
-                    app.pending.pending_setvar = Some(name);
-                };
-                match value {
-                    None => ask(self, name),
-                    Some(v) => match v.parse::<i32>() {
-                        Err(_) => {
-                            self.command_line
-                                .push_rejection("Requires an integer value.");
-                            ask(self, name);
-                        }
-                        Ok(n) if !(0..=max).contains(&n) => {
-                            self.command_line.push_rejection(&if max == 1 {
-                                "Requires 0 or 1 only.".to_string()
-                            } else {
-                                format!("Requires an integer between 0 and {max}.")
-                            });
-                            ask(self, name);
-                        }
-                        Ok(n) => match name.as_str() {
-                            "BLOCKMRULIST" => {
-                                self.prefs.block_mru_list = n as u8;
-                                self.trim_recent_blocks();
-                                self.persist_settings_if_changed();
-                            }
-                            "BLOCKREDEFINEMODE" => {
-                                self.prefs.block_redefine_mode = n as u8;
-                                self.persist_settings_if_changed();
-                            }
-                            "XEDIT" => {
-                                if n != current {
-                                    self.push_undo_snapshot(i, "XEDIT");
-                                    self.tabs[i].scene.session.document.header.xedit = n == 1;
-                                    self.tabs[i].dirty = true;
-                                }
-                            }
-                            "XFADECTL" => {
-                                self.prefs.xfadectl = n.clamp(0, 90) as u8;
-                                self.sync_display_options();
-                                self.persist_settings_if_changed();
-                                for tab in &mut self.tabs {
-                                    if !tab.is_start {
-                                        tab.scene.recolor_meshes();
-                                        tab.scene.bump_geometry();
-                                    }
-                                }
-                            }
-                            _ => {
-                                if n != current {
-                                    self.push_undo_snapshot(i, "EXPLMODE");
-                                    crate::io::set_drawing_variable(
-                                        &mut self.tabs[i].scene.session.document,
-                                        "EXPLMODE",
-                                        &n.to_string(),
-                                    );
-                                    self.tabs[i].dirty = true;
-                                }
-                            }
-                        },
-                    },
-                }
+                let variable = NUMBER_VARS.iter().find(|variable| variable.name == name)?;
+                self.set_number_variable(i, variable, value);
             }
         }
         Some(Task::none())
+    }
+
+    /// Stores `value` in `variable`, or asks for one when there is none or it
+    /// does not fit.
+    fn set_number_variable(&mut self, i: usize, variable: &NumberVar, value: Option<&str>) {
+        let current = (variable.read)(self, i);
+        let max = variable.max;
+        match value.map(str::parse::<i32>) {
+            Some(Ok(n)) if (0..=max).contains(&n) => {
+                (variable.write)(self, i, n);
+                return;
+            }
+            Some(Ok(_)) => self.command_line.push_rejection(&if max == 1 {
+                "Requires 0 or 1 only.".to_string()
+            } else {
+                format!("Requires an integer between 0 and {max}.")
+            }),
+            Some(Err(_)) => self
+                .command_line
+                .push_rejection("Requires an integer value."),
+            None => {}
+        }
+        self.command_line
+            .push_output(&crate::ui::command_line::value_prompt(variable.name, &current));
+        self.pending.pending_setvar = Some(variable.name.to_string());
     }
 }
 

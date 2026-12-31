@@ -1132,7 +1132,7 @@ impl Scene {
         }
         let segments = (0..n).take_while(|&k| !path.segment(k).is_empty()).count();
         let closed = segments == n && n > 0;
-        let kept = |vertices: &mut Vec<usize>| vertices.retain(|k| !picked.contains(&(k % n | VERTEX)));
+        let kept = |vertices: &mut Vec<usize>| vertices.retain(|k| !picked.contains(&((k % n) | VERTEX)));
         if !picked.iter().any(|key| key & VERTEX == 0) {
             let mut vertices: Vec<usize> = (0..n).collect();
             kept(&mut vertices);
@@ -1327,7 +1327,7 @@ fn polyline_of(entity: &EntityType, picked: &[usize], closed: bool) -> Option<En
     match (&mut piece, entity) {
         (EntityType::LwPolyline(out), EntityType::LwPolyline(from)) => {
             out.is_closed = closed;
-            out.vertices = picked.iter().map(|k| from.vertices[k % from.vertices.len()].clone()).collect();
+            out.vertices = picked.iter().map(|k| from.vertices[k % from.vertices.len()]).collect();
             (0..=last).filter(|&k| straight(k)).for_each(|k| out.vertices[k].bulge = 0.0);
         }
         (EntityType::Polyline2D(out), EntityType::Polyline2D(from)) => {

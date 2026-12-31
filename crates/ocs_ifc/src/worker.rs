@@ -98,8 +98,11 @@ pub(super) fn prepare(
         .stderr(Stdio::inherit())
         .spawn()
         .map_err(|e| format!("Cannot start IFC worker: {e}"))?;
-    let input = child.stdin.take().expect("piped stdin");
-    let output = child.stdout.take().expect("piped stdout");
+    let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Cannot reach the IFC worker".into());
+    };
     // A pipe operation may block while the parser is busy. Watch the owned
     // process handle independently of both pipes, off the UI thread.
     thread::scope(|scope| {
@@ -134,21 +137,26 @@ pub(super) fn prepare(
     })
 }
 
-#[test]
-fn ifc_worker_preserves_model_and_rejects_partial_messages() {
-    let mut request = Vec::new();
-    send(&mut request, "walls", super::TWO_WALLS_FIXTURE).unwrap();
-    let mut response = Vec::new();
-    serve(&request[..], &mut response).unwrap();
-    let (model, _) = receive(&response[..]).unwrap().unwrap();
-    let model = model.into_prepared().unwrap();
-    assert_eq!(
-        model.source_revision(),
-        bim_drawing_ifc::ifc_source_revision(super::TWO_WALLS_FIXTURE)
-    );
-    assert_eq!(model.objects().len(), 2);
-    response.pop();
-    assert!(receive(&response[..]).is_err());
-    request.pop();
-    assert!(serve(&request[..], io::sink()).is_err());
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ifc_worker_preserves_model_and_rejects_partial_messages() {
+        let mut request = Vec::new();
+        send(&mut request, "walls", crate::TWO_WALLS_FIXTURE).unwrap();
+        let mut response = Vec::new();
+        serve(&request[..], &mut response).unwrap();
+        let (model, _) = receive(&response[..]).unwrap().unwrap();
+        let model = model.into_prepared().unwrap();
+        assert_eq!(
+            model.source_revision(),
+            bim_drawing_ifc::ifc_source_revision(crate::TWO_WALLS_FIXTURE)
+        );
+        assert_eq!(model.objects().len(), 2);
+        response.pop();
+        assert!(receive(&response[..]).is_err());
+        request.pop();
+        assert!(serve(&request[..], io::sink()).is_err());
+    }
 }

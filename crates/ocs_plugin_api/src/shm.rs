@@ -186,6 +186,8 @@ impl<T: SnapshotData> DocumentSnapshotStore<T> {
         let path = path.expect("an opened file implies its path");
         file.set_len(total as u64)?;
 
+        // SAFETY: this process has just created the file (`create_new`) and
+        // given it `total` bytes. Readers map it read-only.
         let mut mmap = unsafe { MmapOptions::new().len(total).map_mut(&file)? };
         let control = ControlPage::from_bytes_mut(&mut mmap);
         control.magic.store(CONTROL_MAGIC, Ordering::Relaxed);
@@ -348,6 +350,10 @@ impl<T: SnapshotData> SharedDocumentReader<T> {
                 "snapshot file size is unsupported",
             )
         })?;
+        // SAFETY: the mapping is read-only and no longer than the file was a
+        // moment ago; the host never shortens the file. It may write to it
+        // meanwhile, so what is read is copied out under `seq` and checked
+        // before it is used.
         let mmap = unsafe { MmapOptions::new().len(file_len).map(&file)? };
         let segment_size = (file_len - CONTROL_SIZE) / 2;
         let mut reader = Self {
@@ -539,13 +545,18 @@ impl ControlPage {
     fn from_bytes(mmap: &[u8]) -> &Self {
         assert!(mmap.len() >= std::mem::size_of::<Self>());
         assert_eq!(mmap.as_ptr() as usize % std::mem::align_of::<Self>(), 0);
+        // SAFETY: the bytes are long enough and aligned (checked above), any
+        // bit pattern is a valid page of integers and atomics, and the
+        // result borrows `mmap`.
         unsafe { &*(mmap.as_ptr() as *const Self) }
     }
 
     fn from_bytes_mut(mmap: &mut [u8]) -> &mut Self {
         assert!(mmap.len() >= std::mem::size_of::<Self>());
         assert_eq!(mmap.as_ptr() as usize % std::mem::align_of::<Self>(), 0);
-        unsafe { &mut *(mmap.as_ptr() as *mut Self) }
+        // SAFETY: as in `from_bytes`, and the pointer comes from the
+        // exclusive borrow of `mmap`.
+        unsafe { &mut *(mmap.as_mut_ptr() as *mut Self) }
     }
 }
 
@@ -1000,6 +1011,7 @@ mod tests {
                 .write(true)
                 .open(&path)
                 .unwrap();
+            // SAFETY: the test's own file, which nothing shortens.
             let mut writer_map = unsafe { MmapOptions::new().map_mut(&file).unwrap() };
             for byte in writer_map.iter_mut() {
                 *byte = 0xAA;

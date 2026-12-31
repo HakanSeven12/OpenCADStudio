@@ -144,7 +144,7 @@ fn a_selected_3d_face_draws_its_edges_in_the_highlight() {
     let edges: Vec<_> = shown.viewports[0]
         .selected_annotation_context_wires
         .iter()
-        .filter(|wire| wire.name.to_string() == name)
+        .filter(|wire| wire.name.as_str() == name)
         .collect();
     assert_eq!(edges.len(), 1, "the selected face's edges are highlighted");
     assert!(edges[0].selected, "drawn as selected");

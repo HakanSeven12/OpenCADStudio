@@ -1,7 +1,6 @@
 use super::*;
 
-/// If a trim interval endpoint is beyond this threshold it is treated as "infinite".
-
+/// A boundary edge as the shape it cuts with.
 #[derive(Clone)]
 pub enum Geo {
     Line {
@@ -145,7 +144,6 @@ pub fn geo_overlaps_aabb(geo: &Geo, target: [f64; 4]) -> bool {
 /// A conservative XY envelope for bounded cutter targets. Arc and ellipse
 /// sweeps use their entire supporting circle, deliberately over-including
 /// candidates so tangent and near-endpoint contacts are never lost.
-
 pub fn trim_target_bounds(curve: &Curve) -> Option<[f64; 4]> {
     let bounds = match curve {
         Curve::Line(line) => [
@@ -178,7 +176,6 @@ pub fn trim_target_bounds(curve: &Curve) -> Option<[f64; 4]> {
 }
 
 /// The XY box of a circle around `centre`.
-
 pub fn square_around(centre: [f64; 2], r: f64) -> [f64; 4] {
     [centre[0] - r, centre[1] - r, centre[0] + r, centre[1] + r]
 }
@@ -191,7 +188,6 @@ pub fn square_around(centre: [f64; 2], r: f64) -> [f64; 4] {
 ///
 /// Entries without a safe finite box (splines, rays, infinite lines) are
 /// unconditionally retained to preserve exact kernel semantics.
-
 pub struct TrimAabbIndex {
     bvh: parry2d_f64::partitioning::Bvh,
     doc_indices: Vec<usize>,
@@ -292,7 +288,6 @@ pub fn build_geos(entities: &[EntityType]) -> Vec<Geo> {
 /// Build boundary geometry while optionally attributing every segment to the
 /// owning INSERT. Block contents are virtual TRIM boundaries; the INSERT stays
 /// the real drawing entity and therefore remains untouched by the command.
-
 pub fn build_geos_with_handle(entities: &[EntityType], owner: Option<Handle>) -> Vec<Geo> {
     let mut out = Vec::new();
     for e in entities {
@@ -344,7 +339,6 @@ pub fn build_geos_with_handle(entities: &[EntityType], owner: Option<Handle>) ->
 /// Convert a simple boundary entity (Line / Arc / Circle / Ray / XLine /
 /// Ellipse / Spline) into a `Geo`, tagged with `h`. Returns `None` for types
 /// that do not act as trim boundaries.
-
 pub fn geo_from_entity(h: Handle, e: &EntityType) -> Option<Geo> {
     // The geometry itself comes from the one converter, in plan-view
     // coordinates. What is left here is only the shape of the boundary
@@ -440,7 +434,6 @@ pub fn geo_handle(geo: &Geo) -> Handle {
 }
 
 /// A boundary as a kernel curve.
-
 pub fn geo_to_curve(geo: &Geo) -> Option<Curve> {
     Some(match geo {
         Geo::Line { p1, p2, .. } => Curve::Line(KernelLine {
@@ -495,9 +488,73 @@ pub fn geo_to_curve(geo: &Geo) -> Option<Curve> {
     })
 }
 
+/// Endpoint contact detection: when a boundary entity terminates on (or
+/// within snap tolerance of) the target curve, or the target on a boundary,
+/// that contact point is a cut parameter.
+fn endpoint_contacts(target: &Curve, candidates: &[&Geo], bounded: bool) -> Vec<f64> {
+    const ENDPOINT_TOLERANCE: f64 = CUT_TOLERANCE;
+    let mut contacts = Vec::new();
+
+    for &geo in candidates {
+        // 1. Boundary endpoints touching target
+        for pt in geo.endpoints() {
+            let t = target.parameter_at(pt);
+            let valid_t = if bounded {
+                let slack = CUT_TOLERANCE;
+                if (-slack..=1.0 + slack).contains(&t) {
+                    Some(t.clamp(0.0, 1.0))
+                } else {
+                    None
+                }
+            } else {
+                Some(t)
+            };
+
+            if let Some(t_cand) = valid_t {
+                let proj = target.point_at(t_cand);
+                let dx = pt[0] - proj[0];
+                let dy = pt[1] - proj[1];
+                if (dx * dx + dy * dy) <= ENDPOINT_TOLERANCE * ENDPOINT_TOLERANCE {
+                    contacts.push(t_cand);
+                }
+            }
+        }
+
+        // 2. Target endpoints touching boundary
+        if bounded && !target.is_closed() {
+            if let Some(boundary_curve) = geo_to_curve(geo) {
+                let boundary_bounded = matches!(boundary_curve.extent(), KernelExtent::Bounded);
+                for &t_end in &[0.0, 1.0] {
+                    let pt = target.point_at(t_end);
+                    let u = boundary_curve.parameter_at(pt);
+                    let valid_u = if boundary_bounded {
+                        let slack = CUT_TOLERANCE;
+                        if (-slack..=1.0 + slack).contains(&u) {
+                            Some(u.clamp(0.0, 1.0))
+                        } else {
+                            None
+                        }
+                    } else {
+                        Some(u)
+                    };
+                    if let Some(u_cand) = valid_u {
+                        let proj = boundary_curve.point_at(u_cand);
+                        let dx = pt[0] - proj[0];
+                        let dy = pt[1] - proj[1];
+                        if (dx * dx + dy * dy) <= ENDPOINT_TOLERANCE * ENDPOINT_TOLERANCE {
+                            contacts.push(t_end);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    contacts
+}
+
 /// Where `target` is cut by every boundary except its own entity, as
 /// parameters along it in `0..=1`.
-
 pub fn cut_params(target: &Curve, handle: Handle, geos: &[Geo]) -> Vec<f64> {
     let tolerance = KernelTolerance::new(CUT_TOLERANCE);
     // A bounded target's parameters are pinned to its own span, as every
@@ -553,66 +610,7 @@ pub fn cut_params(target: &Curve, handle: Handle, geos: &[Geo]) -> Vec<f64> {
         })
         .collect();
 
-    // ── Endpoint contact detection ──
-    // When a boundary entity terminates on (or within snap tolerance of) the
-    // target curve, register that contact point as a cut parameter.
-    const ENDPOINT_TOLERANCE: f64 = CUT_TOLERANCE;
-    let mut contacts = Vec::new();
-
-    for &geo in &candidates {
-        // 1. Boundary endpoints touching target
-        for pt in geo.endpoints() {
-            let t = target.parameter_at(pt);
-            let valid_t = if bounded {
-                let slack = CUT_TOLERANCE;
-                if (-slack..=1.0 + slack).contains(&t) {
-                    Some(t.clamp(0.0, 1.0))
-                } else {
-                    None
-                }
-            } else {
-                Some(t)
-            };
-
-            if let Some(t_cand) = valid_t {
-                let proj = target.point_at(t_cand);
-                let dx = pt[0] - proj[0];
-                let dy = pt[1] - proj[1];
-                if (dx * dx + dy * dy) <= ENDPOINT_TOLERANCE * ENDPOINT_TOLERANCE {
-                    contacts.push(t_cand);
-                }
-            }
-        }
-
-        // 2. Target endpoints touching boundary
-        if bounded && !target.is_closed() {
-            if let Some(boundary_curve) = geo_to_curve(geo) {
-                let boundary_bounded = matches!(boundary_curve.extent(), KernelExtent::Bounded);
-                for &t_end in &[0.0, 1.0] {
-                    let pt = target.point_at(t_end);
-                    let u = boundary_curve.parameter_at(pt);
-                    let valid_u = if boundary_bounded {
-                        let slack = CUT_TOLERANCE;
-                        if (-slack..=1.0 + slack).contains(&u) {
-                            Some(u.clamp(0.0, 1.0))
-                        } else {
-                            None
-                        }
-                    } else {
-                        Some(u)
-                    };
-                    if let Some(u_cand) = valid_u {
-                        let proj = boundary_curve.point_at(u_cand);
-                        let dx = pt[0] - proj[0];
-                        let dy = pt[1] - proj[1];
-                        if (dx * dx + dy * dy) <= ENDPOINT_TOLERANCE * ENDPOINT_TOLERANCE {
-                            contacts.push(t_end);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let contacts = endpoint_contacts(target, &candidates, bounded);
 
     // Prioritize exact endpoint contact parameters over raw ray intersections,
     // ensuring trimmed endpoints match boundary endpoints down to machine precision.
@@ -657,7 +655,6 @@ pub fn cut_params(target: &Curve, handle: Handle, geos: &[Geo]) -> Vec<f64> {
 
 /// A Ray entity as the kernel curve it is, so its parameter is the ray's own
 /// rather than a fraction of some invented length.
-
 pub fn ray_curve(r: &RayEnt) -> Curve {
     Curve::Ray(KernelRay {
         origin: [r.base_point.x, r.base_point.y],
@@ -666,7 +663,6 @@ pub fn ray_curve(r: &RayEnt) -> Curve {
 }
 
 /// An XLine entity as the kernel curve it is.
-
 pub fn xline_curve(x: &XLineEnt) -> Curve {
     Curve::XLine(KernelXLine {
         base: [x.base_point.x, x.base_point.y],
@@ -679,7 +675,6 @@ pub fn xline_curve(x: &XLineEnt) -> Curve {
 /// Loose enough that a boundary drawn to meet an entity still registers when
 /// its endpoint is a rounding step away, which is the usual case in a drawing
 /// that was snapped together rather than computed.
-
 pub const CUT_TOLERANCE: f64 = 1e-7;
 
 pub fn line_seg_ts(
@@ -786,15 +781,12 @@ pub fn ellipse_seg_ts(
 /// Cuts on a spline, solved against the true curve rather than a sampling of
 /// it. The kernel subdivides and converges, so a cut lands where the boundary
 /// actually crosses instead of where a fixed number of samples said it did.
-
 pub fn spline_seg_ts(spl: &SplineEnt, target: Handle, geos: &[Geo]) -> Vec<f64> {
     let Some(curve) = spline_to_nurbs(spl) else {
         return vec![];
     };
     cut_params(&Curve::Nurbs(curve), target, geos)
 }
-
-/// Trim an Ellipse entity. Returns the surviving ellipse-arc segments.
 
 /// Edge option (#336): treat boundary edges as implied — straight edges run
 /// on past their endpoints and arcs close to full circles, so objects trim /

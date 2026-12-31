@@ -94,8 +94,10 @@ fn file_cache() -> &'static Mutex<TwoGenCache<String, Option<Arc<ShxFile>>>> {
     C.get_or_init(|| Mutex::new(two_gen()))
 }
 
-fn shape_cache() -> &'static Mutex<TwoGenCache<(String, u16), Option<Shape>>> {
-    static C: OnceLock<Mutex<TwoGenCache<(String, u16), Option<Shape>>>> = OnceLock::new();
+type ShapeCache = TwoGenCache<(String, u16), Option<Shape>>;
+
+fn shape_cache() -> &'static Mutex<ShapeCache> {
+    static C: OnceLock<Mutex<ShapeCache>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(two_gen()))
 }
 
@@ -606,9 +608,10 @@ pub fn font_metrics(path: &str) -> Option<(f64, f64)> {
     Some((above, below))
 }
 
-fn glyph_cache() -> &'static Mutex<TwoGenCache<(String, u16), Option<Arc<crate::lff::Glyph>>>> {
-    static C: OnceLock<Mutex<TwoGenCache<(String, u16), Option<Arc<crate::lff::Glyph>>>>> =
-        OnceLock::new();
+type GlyphCache = TwoGenCache<(String, u16), Option<Arc<crate::lff::Glyph>>>;
+
+fn glyph_cache() -> &'static Mutex<GlyphCache> {
+    static C: OnceLock<Mutex<GlyphCache>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(two_gen()))
 }
 

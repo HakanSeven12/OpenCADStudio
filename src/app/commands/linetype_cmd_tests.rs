@@ -172,7 +172,7 @@ fn create_keeps_an_asymmetric_pattern_exactly() {
         &mut app,
         r#"-LINETYPE CREATE "My Fence" "Fence line" 1.5,-0.25,0,-0.75"#,
     );
-    let linetype = doc(&app).line_types.get("My Fence").expect(&output(&app));
+    let linetype = doc(&app).line_types.get("My Fence").unwrap_or_else(|| panic!("{}", output(&app)));
     assert_eq!(linetype.name, "My Fence", "the typed spelling is kept");
     assert_eq!(linetype.description, "Fence line");
     assert_eq!(linetype.pattern_length, 2.5);
@@ -191,8 +191,8 @@ fn create_without_a_description_takes_the_pattern_as_the_last_word() {
 
 #[test]
 fn create_refuses_bad_input_and_takes_no_undo_step() {
-    let thirteen = vec!["1,-1"; 7].join(",");
-    let twelve_ok = vec!["1,-1"; 6].join(",");
+    let thirteen = ["1,-1"; 7].join(",");
+    let twelve_ok = ["1,-1"; 6].join(",");
     let refused: Vec<(String, &str)> = vec![
         (r#"-LINETYPE CREATE "" 1,-1"#.into(), "empty name"),
         (r#"-LINETYPE CREATE "A,B" 1,-1"#.into(), "comma"),
@@ -337,12 +337,14 @@ fn a_created_linetype_walks_around_a_polyline_corner() {
     let (sin, cos) = 30.0_f64.to_radians().sin_cos();
     let corner = (3.7 * cos, 3.7 * sin);
     let run = 3.8 * std::f64::consts::FRAC_1_SQRT_2;
-    let mut polyline = LwPolyline::default();
-    polyline.vertices = [(0.0, 0.0), corner, (corner.0 + run, corner.1 - run)]
-        .iter()
-        .map(|&(x, y)| LwVertex::new(Vector2::new(x, y)))
-        .collect();
-    polyline.plinegen = true;
+    let mut polyline = LwPolyline {
+        vertices: [(0.0, 0.0), corner, (corner.0 + run, corner.1 - run)]
+            .iter()
+            .map(|&(x, y)| LwVertex::new(Vector2::new(x, y)))
+            .collect(),
+        plinegen: true,
+        ..Default::default()
+    };
     polyline.common.linetype = "MY-FENCE".into();
     let wire = tessellate(&document, EntityType::LwPolyline(polyline));
     assert_eq!(wire.points.len(), 3, "the corner stays a vertex");
@@ -540,8 +542,10 @@ fn delete_refuses_each_kind_of_use() {
         }),
         ("multileader leader line", |app| {
             let mut root = LeaderRoot::default();
-            let mut line = LeaderLine::default();
-            line.line_type_handle = Some(fence_handle(app));
+            let line = LeaderLine {
+                line_type_handle: Some(fence_handle(app)),
+                ..Default::default()
+            };
             root.lines.push(line);
             let mut leader = MultiLeader::new();
             leader.context.leader_roots.push(root);
@@ -748,7 +752,7 @@ fn quoted_names_work_from_a_script() {
         doc(&app)
             .line_types
             .get("My Fence")
-            .expect(&output(&app))
+            .unwrap_or_else(|| panic!("{}", output(&app)))
             .description,
         "A fence, two words"
     );
@@ -956,12 +960,14 @@ fn an_exported_linetype_draws_the_same_after_loading() {
     let (sin, cos) = 30.0_f64.to_radians().sin_cos();
     let corner = (3.7 * cos, 3.7 * sin);
     let run_out = 3.8 * std::f64::consts::FRAC_1_SQRT_2;
-    let mut polyline = LwPolyline::default();
-    polyline.vertices = [(0.0, 0.0), corner, (corner.0 + run_out, corner.1 - run_out)]
-        .iter()
-        .map(|&(x, y)| LwVertex::new(Vector2::new(x, y)))
-        .collect();
-    polyline.plinegen = true;
+    let mut polyline = LwPolyline {
+        vertices: [(0.0, 0.0), corner, (corner.0 + run_out, corner.1 - run_out)]
+            .iter()
+            .map(|&(x, y)| LwVertex::new(Vector2::new(x, y)))
+            .collect(),
+        plinegen: true,
+        ..Default::default()
+    };
     polyline.common.linetype = "MY-FENCE".into();
     let wire = tessellate(&document, EntityType::LwPolyline(polyline));
     assert_layout(&drawn_spans(&wire));

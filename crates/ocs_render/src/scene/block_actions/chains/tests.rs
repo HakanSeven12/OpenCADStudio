@@ -1018,16 +1018,14 @@ fn block_chain_frames_preserve_current_source_base_and_point_anchor() {
         Vector3::new(0., 7., 0.),
     )
     .unwrap();
-    create_with_options(
+    create_with_frame_points(
         &mut doc,
         definition,
         Kind::Move,
         source,
         Some(XyKeyPoint::Base),
         &[child],
-        DVec3::ZERO,
-        None,
-        None,
+        ActionPlace { location: DVec3::ZERO, frame: None, array_offsets: None },
     )
     .unwrap();
     let graph = Graph::new(&doc, definition).unwrap();

@@ -238,18 +238,18 @@ mod tests {
         let first = Handle::new(7);
         let second = Handle::new(9);
         let mut command = PerpendicularConstraintCommand::new();
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(4.0, 0.0, 0.0),
-        ))));
+        ))); }
         assert!(matches!(
             command.on_entity_pick(first, DVec3::ZERO),
             CmdResult::NeedPoint
         ));
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(1.0, 2.0, 0.0),
-        ))));
+        ))); }
         let CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint {
             first: first_ref,
             second: second_ref,

@@ -5,7 +5,7 @@ use crate::app::{Message, OpenCADStudio};
 use crate::ui::window::cui_editor::{Msg, Tab};
 
 fn send(app: &mut OpenCADStudio, msg: Msg) {
-    let _ = app.update(Message::Cui(crate::ui::cui::Msg::Editor(msg)));
+    let _ = app.update(Message::Cui(crate::ui::cui::Msg::Editor(Box::new(msg))));
 }
 
 /// The window, laid out at 1100 by 720.

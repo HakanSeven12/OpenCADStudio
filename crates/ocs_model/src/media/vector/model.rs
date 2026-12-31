@@ -160,6 +160,97 @@ impl PathBuilder {
     }
 }
 
+/// The complex chain or shape being read, whose components join into one
+/// path.
+struct Joined {
+    /// How many components it still takes.
+    left: usize,
+    path: PathBuilder,
+    stroke: Option<([u8; 3], f64)>,
+    fill: Option<[u8; 3]>,
+    closed: bool,
+}
+
+impl Joined {
+    fn add(&mut self, path: &Path) {
+        let pb = &mut self.path;
+        for sp in &path.subpaths {
+            for seg in &sp.segments {
+                let (a, b) = match seg {
+                    Segment::Line(a, b) | Segment::Cubic(a, _, _, b) => (*a, *b),
+                };
+                if pb.current() != Some(a) {
+                    if pb.current().is_none() {
+                        pb.move_to(a)
+                    } else {
+                        pb.line_to(a)
+                    }
+                }
+                match seg {
+                    Segment::Line(..) => pb.line_to(b),
+                    Segment::Cubic(_, c1, c2, _) => pb.cubic_to(*c1, *c2, b),
+                }
+            }
+        }
+        self.left = self.left.saturating_sub(1);
+    }
+
+    fn finish(mut self) -> Path {
+        if self.closed {
+            self.path.close();
+        }
+        Path {
+            subpaths: self.path.finish(),
+            stroke: self.stroke,
+            fill: self.fill,
+        }
+    }
+}
+
+/// Joins the components of a design file's complex chains and shapes.
+#[derive(Default)]
+pub struct PathJoiner(Option<Joined>);
+
+impl PathJoiner {
+    /// A complex chain, or a shape when `closed`, of the next `count` paths.
+    pub fn open(
+        &mut self,
+        count: usize,
+        stroke: Option<([u8; 3], f64)>,
+        fill: Option<[u8; 3]>,
+        closed: bool,
+    ) {
+        self.0 = Some(Joined {
+            left: count,
+            path: PathBuilder::default(),
+            stroke,
+            fill,
+            closed,
+        });
+    }
+
+    /// Adds `path` to the open element, or to `paths` when none is open or
+    /// this one completes it.
+    pub fn push(&mut self, paths: &mut Vec<Path>, path: Path) {
+        match self.0.take() {
+            None => paths.push(path),
+            Some(mut joined) => {
+                joined.add(&path);
+                if joined.left == 0 {
+                    paths.push(joined.finish());
+                } else {
+                    self.0 = Some(joined);
+                }
+            }
+        }
+    }
+
+    /// The path of an element cut short, with the components it has.
+    pub fn finish(&mut self) -> Option<Path> {
+        self.0.take().map(Joined::finish)
+    }
+}
+
 /// Cubic pieces of an elliptical arc: centre, radii, axis rotation and the
 /// start and sweep angles (radians, counter-clockwise positive).
 pub fn arc_cubics(
@@ -549,7 +640,7 @@ pub const DGN_DEFAULT_COLORS: [[u8; 3]; 256] = [
 pub fn dgn_color_table(e: &[u8], first: usize) -> Option<Vec<[u8; 3]>> {
     let bg = e.get(first - 3..first)?;
     let body = e.get(first..first + 255 * 3)?;
-    let mut out: Vec<[u8; 3]> = body.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let mut out: Vec<[u8; 3]> = body.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect();
     out.push([bg[0], bg[1], bg[2]]);
     Some(out)
 }

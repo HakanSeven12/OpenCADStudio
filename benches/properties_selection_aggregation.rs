@@ -95,9 +95,11 @@ fn line_entity(i: usize, identical: bool) -> EntityType {
 
 /// A circle cycling the same varied common attributes with `i`.
 fn circle_entity(i: usize) -> EntityType {
-    let mut circle = Circle::default();
-    circle.center = Vector3::new((i % 97) as f64, (i % 13) as f64, 0.0);
-    circle.radius = 4.0 + (i % 7) as f64;
+    let circle = Circle {
+        center: Vector3::new((i % 97) as f64, (i % 13) as f64, 0.0),
+        radius: 4.0 + (i % 7) as f64,
+        ..Circle::default()
+    };
     let mut entity = EntityType::Circle(circle);
     let common = entity.common_mut();
     common.layer = LAYERS[i % LAYERS.len()].to_string();

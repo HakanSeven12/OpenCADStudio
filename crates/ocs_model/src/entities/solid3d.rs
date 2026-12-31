@@ -7,9 +7,9 @@ use crate::entities::common::{
 };
 use crate::entities::traits::{Grippable, PropertyEditable, Transformable};
 use crate::entities::transform::EntityTransform;
-use crate::entities::object::{GripApply, GripDef, PropSection};
+use crate::entities::object::{GripApply, GripDef, PropSection, Property};
 use crate::t;
-use document::entities::{Body, Region, Solid3D, Surface};
+use document::entities::{Body, Region, Solid3D, Surface, SurfaceData};
 use document::xdata::{ExtendedDataRecord, XDataValue};
 use ocs_geom::space::polygon;
 use document::SabReader;
@@ -552,7 +552,8 @@ pub fn vector_text(vector: &document::types::Vector3) -> String {
 
 pub fn matrix_text(matrix: &[f64; 16]) -> String {
     matrix
-        .chunks_exact(4)
+        .as_chunks::<4>().0
+        .iter()
         .map(|row| {
             format!(
                 "[{:.4}, {:.4}, {:.4}, {:.4}]",
@@ -585,7 +586,6 @@ pub fn sweep_options_text(options: &document::entities::SurfaceSweepOptions) -> 
 }
 
 pub fn surface_construction_section(surface: &Surface) -> PropSection {
-    use document::entities::SurfaceData;
     let mut props = vec![
         ro(
             t!("Kind").as_ref(),
@@ -617,233 +617,10 @@ pub fn surface_construction_section(surface: &Surface) -> PropSection {
                 class_version.to_string(),
             ));
         }
-        SurfaceData::Extruded {
-            sweep_entity,
-            options,
-            sweep_vector,
-            sweep_transform,
-        } => {
-            props.extend([
-                ro(
-                    t!("Sweep Entity").as_ref(),
-                    "srf_sweep_entity",
-                    embedded_name(sweep_entity.as_ref()),
-                ),
-                ro(
-                    t!("Sweep Vector").as_ref(),
-                    "srf_sweep_vector",
-                    vector_text(sweep_vector),
-                ),
-                ro(
-                    t!("Sweep Options").as_ref(),
-                    "srf_sweep_options",
-                    sweep_options_text(options),
-                ),
-                ro(
-                    t!("Sweep Transform").as_ref(),
-                    "srf_sweep_transform",
-                    matrix_text(sweep_transform),
-                ),
-                ro(
-                    t!("Sweep Entity Transform").as_ref(),
-                    "srf_sweep_entity_transform",
-                    matrix_text(&options.sweep_entity_transform),
-                ),
-                ro(
-                    t!("Path Entity Transform").as_ref(),
-                    "srf_path_entity_transform",
-                    matrix_text(&options.path_entity_transform),
-                ),
-            ]);
-        }
-        SurfaceData::Lofted {
-            loft_transform,
-            cross_section_entities,
-            guide_entities,
-            path_entity,
-            plane_normal_lofting_type,
-            start_draft_angle,
-            end_draft_angle,
-            start_draft_magnitude,
-            end_draft_magnitude,
-            arc_length_parameterization,
-            no_twist,
-            align_direction,
-            simple_surfaces,
-            closed_surfaces,
-            solid,
-            ruled_surface,
-            virtual_guide,
-            cross_sections,
-            guide_curves,
-            path_curve,
-        } => {
-            props.extend([
-                ro(t!("Embedded Curves").as_ref(),
-                    "srf_loft_embedded",
-                    format!(
-                        "{} cross sections; {} guides; path {}",
-                        cross_section_entities.len(),
-                        guide_entities.len(),
-                        embedded_name(path_entity.as_ref())
-                    ),
-                ),
-                ro(t!("Database Curves").as_ref(),
-                    "srf_loft_handles",
-                    format!(
-                        "{} cross sections; {} guides; path {}",
-                        cross_sections.len(),
-                        guide_curves.len(),
-                        handle_text(*path_curve)
-                    ),
-                ),
-                ro(t!("Draft").as_ref(),
-                    "srf_loft_draft",
-                    format!(
-                        "type {}; angle {:.6}→{:.6}; magnitude {:.6}→{:.6}",
-                        plane_normal_lofting_type,
-                        start_draft_angle,
-                        end_draft_angle,
-                        start_draft_magnitude,
-                        end_draft_magnitude
-                    ),
-                ),
-                ro(t!("Loft Flags").as_ref(),
-                    "srf_loft_flags",
-                    format!(
-                        "arc-length {}; no-twist {}; align {}; simple {}; closed {}; solid {}; ruled {}; virtual-guide {}",
-                        yes_no(*arc_length_parameterization),
-                        yes_no(*no_twist),
-                        yes_no(*align_direction),
-                        yes_no(*simple_surfaces),
-                        yes_no(*closed_surfaces),
-                        yes_no(*solid),
-                        yes_no(*ruled_surface),
-                        yes_no(*virtual_guide)
-                    ),
-                ),
-                ro(t!("Loft Transform").as_ref(),
-                    "srf_loft_transform",
-                    matrix_text(loft_transform),
-                ),
-            ]);
-        }
-        SurfaceData::Revolved {
-            revolve_entity,
-            class_version,
-            entity_id,
-            axis_point,
-            axis_vector,
-            revolve_angle,
-            start_angle,
-            entity_transform,
-            draft_angle,
-            draft_start_distance,
-            draft_end_distance,
-            twist_angle,
-            solid,
-            close_to_axis,
-        } => {
-            props.extend([
-                ro(
-                    t!("Revolve Entity").as_ref(),
-                    "srf_revolve_entity",
-                    embedded_name(revolve_entity.as_ref()),
-                ),
-                ro(
-                    t!("Class / Entity").as_ref(),
-                    "srf_revolve_ids",
-                    format!("{class_version} / {entity_id}"),
-                ),
-                ro(
-                    t!("Axis Point").as_ref(),
-                    "srf_axis_point",
-                    vector_text(axis_point),
-                ),
-                ro(
-                    t!("Axis Vector").as_ref(),
-                    "srf_axis_vector",
-                    vector_text(axis_vector),
-                ),
-                ro(
-                    t!("Angles").as_ref(),
-                    "srf_revolve_angles",
-                    format!(
-                        "start {:.6}; revolve {:.6}; draft {:.6}; twist {:.6}",
-                        start_angle, revolve_angle, draft_angle, twist_angle
-                    ),
-                ),
-                ro(
-                    t!("Draft Distances").as_ref(),
-                    "srf_revolve_draft_distances",
-                    format!("{draft_start_distance:.6}→{draft_end_distance:.6}"),
-                ),
-                ro(
-                    t!("Revolve Flags").as_ref(),
-                    "srf_revolve_flags",
-                    format!(
-                        "solid {}; close-to-axis {}",
-                        yes_no(*solid),
-                        yes_no(*close_to_axis)
-                    ),
-                ),
-                ro(
-                    t!("Entity Transform").as_ref(),
-                    "srf_revolve_transform",
-                    matrix_text(entity_transform),
-                ),
-            ]);
-        }
-        SurfaceData::Swept {
-            class_version,
-            sweep_entity,
-            path_entity,
-            sweep_transform,
-            path_transform,
-            options,
-        } => {
-            props.extend([
-                ro(
-                    t!("Class Version").as_ref(),
-                    "srf_class_version",
-                    class_version.to_string(),
-                ),
-                ro(
-                    t!("Sweep / Path").as_ref(),
-                    "srf_swept_entities",
-                    format!(
-                        "{} / {}",
-                        embedded_name(sweep_entity.as_ref()),
-                        embedded_name(path_entity.as_ref())
-                    ),
-                ),
-                ro(
-                    t!("Sweep Options").as_ref(),
-                    "srf_sweep_options",
-                    sweep_options_text(options),
-                ),
-                ro(
-                    t!("Sweep Transform").as_ref(),
-                    "srf_sweep_transform",
-                    matrix_text(sweep_transform),
-                ),
-                ro(
-                    t!("Path Transform").as_ref(),
-                    "srf_path_transform",
-                    matrix_text(path_transform),
-                ),
-                ro(
-                    t!("Sweep Entity Transform").as_ref(),
-                    "srf_sweep_entity_transform",
-                    matrix_text(&options.sweep_entity_transform),
-                ),
-                ro(
-                    t!("Path Entity Transform").as_ref(),
-                    "srf_path_entity_transform",
-                    matrix_text(&options.path_entity_transform),
-                ),
-            ]);
-        }
+        SurfaceData::Extruded { .. } => props.extend(extruded_rows(&surface.surface_data)),
+        SurfaceData::Lofted { .. } => props.extend(lofted_rows(&surface.surface_data)),
+        SurfaceData::Revolved { .. } => props.extend(revolved_rows(&surface.surface_data)),
+        SurfaceData::Swept { .. } => props.extend(swept_rows(&surface.surface_data)),
         SurfaceData::Nurb {
             short_170,
             cv_hull_display,
@@ -890,6 +667,253 @@ pub fn surface_construction_section(surface: &Surface) -> PropSection {
         title: t!("Surface Construction").into_owned(),
         props,
     }
+}
+
+/// The rows of a swept surface.
+fn swept_rows(data: &SurfaceData) -> Vec<Property> {
+    let SurfaceData::Swept {
+        class_version,
+        sweep_entity,
+        path_entity,
+        sweep_transform,
+        path_transform,
+        options,
+    } = data else {
+        return Vec::new();
+    };
+    vec![
+        ro(
+            t!("Class Version").as_ref(),
+            "srf_class_version",
+            class_version.to_string(),
+        ),
+        ro(
+            t!("Sweep / Path").as_ref(),
+            "srf_swept_entities",
+            format!(
+                "{} / {}",
+                embedded_name(sweep_entity.as_ref()),
+                embedded_name(path_entity.as_ref())
+            ),
+        ),
+        ro(
+            t!("Sweep Options").as_ref(),
+            "srf_sweep_options",
+            sweep_options_text(options),
+        ),
+        ro(
+            t!("Sweep Transform").as_ref(),
+            "srf_sweep_transform",
+            matrix_text(sweep_transform),
+        ),
+        ro(
+            t!("Path Transform").as_ref(),
+            "srf_path_transform",
+            matrix_text(path_transform),
+        ),
+        ro(
+            t!("Sweep Entity Transform").as_ref(),
+            "srf_sweep_entity_transform",
+            matrix_text(&options.sweep_entity_transform),
+        ),
+        ro(
+            t!("Path Entity Transform").as_ref(),
+            "srf_path_entity_transform",
+            matrix_text(&options.path_entity_transform),
+        ),
+    ]
+}
+
+/// The rows of a revolved surface.
+fn revolved_rows(data: &SurfaceData) -> Vec<Property> {
+    let SurfaceData::Revolved {
+        revolve_entity,
+        class_version,
+        entity_id,
+        axis_point,
+        axis_vector,
+        revolve_angle,
+        start_angle,
+        entity_transform,
+        draft_angle,
+        draft_start_distance,
+        draft_end_distance,
+        twist_angle,
+        solid,
+        close_to_axis,
+    } = data else {
+        return Vec::new();
+    };
+    vec![
+        ro(
+            t!("Revolve Entity").as_ref(),
+            "srf_revolve_entity",
+            embedded_name(revolve_entity.as_ref()),
+        ),
+        ro(
+            t!("Class / Entity").as_ref(),
+            "srf_revolve_ids",
+            format!("{class_version} / {entity_id}"),
+        ),
+        ro(
+            t!("Axis Point").as_ref(),
+            "srf_axis_point",
+            vector_text(axis_point),
+        ),
+        ro(
+            t!("Axis Vector").as_ref(),
+            "srf_axis_vector",
+            vector_text(axis_vector),
+        ),
+        ro(
+            t!("Angles").as_ref(),
+            "srf_revolve_angles",
+            format!(
+                "start {:.6}; revolve {:.6}; draft {:.6}; twist {:.6}",
+                start_angle, revolve_angle, draft_angle, twist_angle
+            ),
+        ),
+        ro(
+            t!("Draft Distances").as_ref(),
+            "srf_revolve_draft_distances",
+            format!("{draft_start_distance:.6}→{draft_end_distance:.6}"),
+        ),
+        ro(
+            t!("Revolve Flags").as_ref(),
+            "srf_revolve_flags",
+            format!(
+                "solid {}; close-to-axis {}",
+                yes_no(*solid),
+                yes_no(*close_to_axis)
+            ),
+        ),
+        ro(
+            t!("Entity Transform").as_ref(),
+            "srf_revolve_transform",
+            matrix_text(entity_transform),
+        ),
+    ]
+}
+
+/// The rows of a lofted surface.
+fn lofted_rows(data: &SurfaceData) -> Vec<Property> {
+    let SurfaceData::Lofted {
+        loft_transform,
+        cross_section_entities,
+        guide_entities,
+        path_entity,
+        plane_normal_lofting_type,
+        start_draft_angle,
+        end_draft_angle,
+        start_draft_magnitude,
+        end_draft_magnitude,
+        arc_length_parameterization,
+        no_twist,
+        align_direction,
+        simple_surfaces,
+        closed_surfaces,
+        solid,
+        ruled_surface,
+        virtual_guide,
+        cross_sections,
+        guide_curves,
+        path_curve,
+    } = data else {
+        return Vec::new();
+    };
+    vec![
+        ro(t!("Embedded Curves").as_ref(),
+            "srf_loft_embedded",
+            format!(
+                "{} cross sections; {} guides; path {}",
+                cross_section_entities.len(),
+                guide_entities.len(),
+                embedded_name(path_entity.as_ref())
+            ),
+        ),
+        ro(t!("Database Curves").as_ref(),
+            "srf_loft_handles",
+            format!(
+                "{} cross sections; {} guides; path {}",
+                cross_sections.len(),
+                guide_curves.len(),
+                handle_text(*path_curve)
+            ),
+        ),
+        ro(t!("Draft").as_ref(),
+            "srf_loft_draft",
+            format!(
+                "type {}; angle {:.6}→{:.6}; magnitude {:.6}→{:.6}",
+                plane_normal_lofting_type,
+                start_draft_angle,
+                end_draft_angle,
+                start_draft_magnitude,
+                end_draft_magnitude
+            ),
+        ),
+        ro(t!("Loft Flags").as_ref(),
+            "srf_loft_flags",
+            format!(
+                "arc-length {}; no-twist {}; align {}; simple {}; closed {}; solid {}; ruled {}; virtual-guide {}",
+                yes_no(*arc_length_parameterization),
+                yes_no(*no_twist),
+                yes_no(*align_direction),
+                yes_no(*simple_surfaces),
+                yes_no(*closed_surfaces),
+                yes_no(*solid),
+                yes_no(*ruled_surface),
+                yes_no(*virtual_guide)
+            ),
+        ),
+        ro(t!("Loft Transform").as_ref(),
+            "srf_loft_transform",
+            matrix_text(loft_transform),
+        ),
+    ]
+}
+
+/// The rows of an extruded surface.
+fn extruded_rows(data: &SurfaceData) -> Vec<Property> {
+    let SurfaceData::Extruded {
+        sweep_entity,
+        options,
+        sweep_vector,
+        sweep_transform,
+    } = data else {
+        return Vec::new();
+    };
+    vec![
+        ro(
+            t!("Sweep Entity").as_ref(),
+            "srf_sweep_entity",
+            embedded_name(sweep_entity.as_ref()),
+        ),
+        ro(
+            t!("Sweep Vector").as_ref(),
+            "srf_sweep_vector",
+            vector_text(sweep_vector),
+        ),
+        ro(
+            t!("Sweep Options").as_ref(),
+            "srf_sweep_options",
+            sweep_options_text(options),
+        ),
+        ro(
+            t!("Sweep Transform").as_ref(),
+            "srf_sweep_transform",
+            matrix_text(sweep_transform),
+        ),
+        ro(
+            t!("Sweep Entity Transform").as_ref(),
+            "srf_sweep_entity_transform",
+            matrix_text(&options.sweep_entity_transform),
+        ),
+        ro(
+            t!("Path Entity Transform").as_ref(),
+            "srf_path_entity_transform",
+            matrix_text(&options.path_entity_transform),
+        ),
+    ]
 }
 
 pub fn translate_surface(surface: &mut Surface, delta: document::types::Vector3) {

@@ -15,14 +15,14 @@ const ROLLOVER_VARS: [(&str, u8, u8); 4] = [
 pub(super) fn setvar_rollover(
     app: &mut OpenCADStudio,
     _i: usize,
-    name: &String,
+    name: &str,
     value: &Option<String>,
 ) -> Result<(String, bool), String> {
-    let Some((_, min, max)) = ROLLOVER_VARS.iter().find(|(var, ..)| var == name) else {
+    let Some((_, min, max)) = ROLLOVER_VARS.iter().find(|(var, ..)| *var == name) else {
         return Err(format!("{name}: unknown variable."));
     };
     let Some(text) = value else {
-        let now = match name.as_str() {
+        let now = match name {
             "ROLLOVERTIPS" => app.prefs.rollover_tips.into(),
             "ROLLOVEROPACITY" => app.prefs.rollover_opacity,
             "ROLLOVERSELECTIONSET" => app.prefs.rollover_selection_set,
@@ -34,7 +34,7 @@ pub(super) fn setvar_rollover(
     let Some(value) = value.filter(|value| (min..=max).contains(&value)) else {
         return Err(format!("{name}: integer from {min} to {max} required."));
     };
-    match name.as_str() {
+    match name {
         "ROLLOVERTIPS" => app.prefs.rollover_tips = value != 0,
         "ROLLOVEROPACITY" => app.prefs.rollover_opacity = value,
         "ROLLOVERSELECTIONSET" => app.prefs.rollover_selection_set = value,

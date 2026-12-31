@@ -418,14 +418,14 @@ pub fn split_fill_edges(
     }
     let same = |a: Vec3, b: Vec3| (a - b).abs().max_element() <= 1e-5 * (1.0 + a.abs().max_element());
     let on_fill = |a: Vec3, b: Vec3| {
-        fill.chunks_exact(3).any(|t| {
+        fill.as_chunks::<3>().0.iter().any(|t| {
             let t = [t[0], t[1], t[2]].map(Vec3::from_array);
             let corner = |p: Vec3| t.iter().any(|q| same(*q, p));
             corner(a) && corner(b)
         })
     };
     let edge_middle = |p: Vec3| {
-        fill.chunks_exact(3).any(|t| {
+        fill.as_chunks::<3>().0.iter().any(|t| {
             let t = [t[0], t[1], t[2]].map(Vec3::from_array);
             (0..3).any(|i| same((t[i] + t[(i + 1) % 3]) * 0.5, p))
         })
@@ -581,6 +581,12 @@ impl DimGeom {
             arrow_bases: Vec::new(),
             origin: document::types::Vector3::ZERO,
         }
+    }
+}
+
+impl Default for DimGeom {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

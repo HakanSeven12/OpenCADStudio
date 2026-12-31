@@ -305,7 +305,7 @@ fn assert_saved_hatch_once(app: &OpenCADStudio, fixture: &Fixture) {
     let handle = format!("{:X}", fixture.hatch.value());
     assert_eq!(
         lines
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .filter(|pair| pair[0].trim() == "5" && pair[1].trim() == handle)
             .count(),
         1,

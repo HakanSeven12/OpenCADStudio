@@ -32,6 +32,8 @@ impl Drop for Listener {
     fn drop(&mut self) {
         let hwnd = self.window.swap(-1, Ordering::AcqRel);
         if hwnd > 0 {
+            // SAFETY: posting takes no pointers, and a handle whose window is
+            // gone only makes the call fail.
             unsafe {
                 PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0);
             }
@@ -44,6 +46,10 @@ impl Drop for Listener {
 
 fn run(shared: Arc<Mutex<Bridge>>, window: &AtomicIsize) -> Result<(), String> {
     let class: Vec<u16> = "OpenCADStudio.SpaceMouse.Pan\0".encode_utf16().collect();
+    // SAFETY: `class` is null-terminated and every structure passed lives for
+    // its call. The window's user data points into `shared`, which this
+    // function owns: only this thread dispatches messages to `procedure`, and
+    // it does so in the calls below, before `shared` drops.
     unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
         let definition = WNDCLASSW {
@@ -113,13 +119,17 @@ fn run(shared: Arc<Mutex<Bridge>>, window: &AtomicIsize) -> Result<(), String> {
 
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if message == WM_DESTROY {
+        // SAFETY: takes no pointers; ends this thread's message loop.
         unsafe {
             PostQuitMessage(0);
         }
         return 0;
     }
+    // SAFETY: plain query on the window this call is for.
     let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Mutex<Bridge>;
     if !pointer.is_null() {
+        // SAFETY: `run` stores only a pointer into its `Arc<Mutex<Bridge>>` and
+        // keeps that `Arc` while this thread dispatches messages.
         let shared = unsafe { &*pointer };
         if message == WM_INPUT {
             input(shared, lp as HRAWINPUT);
@@ -130,6 +140,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
             }
         }
     }
+    // SAFETY: hands the system's own arguments on unchanged.
     unsafe { DefWindowProcW(hwnd, message, wp, lp) }
 }
 
@@ -139,6 +150,9 @@ fn is_spacemouse(device: HANDLE) -> bool {
         ..Default::default()
     };
     let mut size = info.cbSize;
+    // SAFETY: `info` is a writable structure of `size` bytes with cbSize set,
+    // as RIDI_DEVICEINFO asks. The union's `hid` member is plain integers, and
+    // it is read only after dwType says that the system filled that member.
     unsafe {
         if GetRawInputDeviceInfoW(
             device,
@@ -164,6 +178,8 @@ fn is_spacemouse(device: HANDLE) -> bool {
 pub(super) fn connected() -> Result<bool, String> {
     let element_size = std::mem::size_of::<RAWINPUTDEVICELIST>() as u32;
     let mut count = 0;
+    // SAFETY: a null list only asks for the count. The second call gets a
+    // buffer of `count` elements and writes no more than that.
     unsafe {
         if GetRawInputDeviceList(std::ptr::null_mut(), &mut count, element_size) == u32::MAX {
             return Err(std::io::Error::last_os_error().to_string());
@@ -185,6 +201,8 @@ fn input(shared: &Mutex<Bridge>, handle: HRAWINPUT) {
     let mut buffer = [0_u64; 128];
     let mut size = std::mem::size_of_val(&buffer) as u32;
     let header_size = std::mem::size_of::<RAWINPUTHEADER>();
+    // SAFETY: `size` is the byte length of the writable `buffer`, and the
+    // header size is the one the call asks for.
     let read = unsafe {
         GetRawInputData(
             handle,
@@ -200,16 +218,23 @@ fn input(shared: &Mutex<Bridge>, handle: HRAWINPUT) {
     {
         return;
     }
+    // SAFETY: `buffer` is aligned for the header and holds at least
+    // `header_size` bytes that the call wrote (checked above).
     let header = unsafe { &*buffer.as_ptr().cast::<RAWINPUTHEADER>() };
     if header.dwType != RIM_TYPEHID || !is_spacemouse(header.hDevice) {
         return;
     }
+    // SAFETY: `read` is not larger than the initialized `buffer` (checked above).
     let bytes = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), read as usize) };
-    let width =
-        u32::from_le_bytes(bytes[header_size..header_size + 4].try_into().unwrap()) as usize;
-    let count =
-        u32::from_le_bytes(bytes[header_size + 4..header_size + 8].try_into().unwrap()) as usize;
-    if width == 0 || count > (bytes.len() - header_size - 8) / width {
+    let Some((width, rest)) = bytes[header_size..].split_first_chunk::<4>() else {
+        return;
+    };
+    let Some((count, reports)) = rest.split_first_chunk::<4>() else {
+        return;
+    };
+    let width = u32::from_le_bytes(*width) as usize;
+    let count = u32::from_le_bytes(*count) as usize;
+    if width == 0 || count > reports.len() / width {
         return;
     }
     let Ok(mut bridge) = shared.lock() else {
@@ -217,7 +242,7 @@ fn input(shared: &Mutex<Bridge>, handle: HRAWINPUT) {
     };
     bridge.planar_input(|pan| {
         let mut accepted = false;
-        for report in bytes[header_size + 8..].chunks_exact(width).take(count) {
+        for report in reports.chunks_exact(width).take(count) {
             accepted |= pan.report(report);
         }
         accepted

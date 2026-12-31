@@ -16,6 +16,12 @@ pub struct TransparencyCommand {
     default_on: Option<bool>,
 }
 
+impl Default for TransparencyCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TransparencyCommand {
     pub fn new() -> Self {
         Self {

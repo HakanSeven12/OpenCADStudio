@@ -1105,9 +1105,9 @@ pub(super) fn footer_row<'a>(
 
 /// The open slide-out `id`. A click elsewhere closes it.
 pub(super) fn overlay<'a>(ribbon: &Ribbon, id: &str, win: (f32, f32)) -> Element<'a, Message> {
-    let panel = ribbon
-        .panel_for_dropdown(id)
-        .expect("registered ribbon extension");
+    let Some(panel) = ribbon.panel_for_dropdown(id) else {
+        return Space::new().into();
+    };
     // A pinned slide-out shows on its own layer, and a peek shows the
     // extra tools inside itself.
     let own =

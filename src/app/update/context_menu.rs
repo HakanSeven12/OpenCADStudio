@@ -1541,9 +1541,7 @@ impl OpenCADStudio {
             return None;
         }
         let item_index = digit as usize - 1;
-        let Some(primary) = self.quad_menu.quad_panels.first().cloned() else {
-            return None;
-        };
+        let primary = self.quad_menu.quad_panels.first().cloned()?;
         if primary.items.is_empty() || item_index >= primary.items.len() {
             return None;
         }

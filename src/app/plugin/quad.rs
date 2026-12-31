@@ -226,20 +226,18 @@ impl QuadStore {
                 return false;
             }
         }
-        let entry = match self
+        let position = self
             .entries
-            .iter_mut()
-            .find(|entry| entry.plugin_id == plugin_id)
-        {
-            Some(entry) => entry,
-            None => {
+            .iter()
+            .position(|entry| entry.plugin_id == plugin_id)
+            .unwrap_or_else(|| {
                 self.entries.push(PluginQuadPanels {
                     plugin_id: plugin_id.to_string(),
                     panels: Vec::new(),
                 });
-                self.entries.last_mut().expect("entry just pushed")
-            }
-        };
+                self.entries.len() - 1
+            });
+        let entry = &mut self.entries[position];
         if let Some(position) = entry
             .panels
             .iter()

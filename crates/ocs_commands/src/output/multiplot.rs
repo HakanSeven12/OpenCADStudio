@@ -1729,9 +1729,11 @@ mod tests {
         let mut ins = Insert::new(block_name, Vector3::new(x, y, 0.0));
         ins.rotation = rot_deg.to_radians();
         for (tag, val) in attrs {
-            let mut a = AttributeEntity::default();
-            a.tag = (*tag).to_string();
-            a.value = (*val).to_string();
+            let a = AttributeEntity {
+                tag: (*tag).to_string(),
+                value: (*val).to_string(),
+                ..AttributeEntity::default()
+            };
             ins.attributes.push(a);
         }
         doc.add_entity(EntityType::Insert(Box::new(ins))).unwrap()

@@ -118,7 +118,7 @@ pub(super) fn mass_haul_view(data: &ToolsetEntity, document: &document::Document
     };
     let range = (frame.station_min, frame.station_max, frame.volume_min, frame.volume_max);
     let field = |property: u32, _: &[u32]| (property == ALIGNMENT_NAME).then(|| alignment?.alignment_name()).flatten();
-    graph(document, style, range, &at, &[], &shown_stations(alignment), &field, out);
+    graph(document, style, GraphPlace { range, at: &at, marks: &[] }, &shown_stations(alignment), &field, out);
     Some(())
 }
 
@@ -301,7 +301,8 @@ pub(super) fn section_view(data: &ToolsetEntity, document: &document::Document, 
         };
         Some(LabelPart::format_value(options, value))
     };
-    graph(document, view_style, (low, high, frame.elevation_min, frame.elevation_max), &at, &[], &|v| v, &field, out);
+    let range = (low, high, frame.elevation_min, frame.elevation_max);
+    graph(document, view_style, GraphPlace { range, at: &at, marks: &[] }, &|v| v, &field, out);
     for (styles, ring) in shapes {
         for style in styles {
             if let Some(fill) = style_component(document, style, SHAPE_FILL, ViewDirection::Section) {

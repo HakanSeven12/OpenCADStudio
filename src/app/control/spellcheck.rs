@@ -130,6 +130,8 @@ fn normalize_language_tag(input: Option<&str>) -> String {
             #[cfg(target_os = "windows")]
             {
                 let mut buf = [0u16; 85];
+                // SAFETY: `buf` is a live, writable buffer of the 85 code units
+                // the call is told it may write.
                 let n = unsafe { windows_impl::GetUserDefaultLocaleName(buf.as_mut_ptr(), 85) };
                 if n > 1 {
                     String::from_utf16_lossy(&buf[..(n - 1) as usize])
@@ -346,6 +348,12 @@ pub(crate) mod windows_impl {
             .collect()
     }
 
+    /// Copies a string that COM allocated and frees it.
+    ///
+    /// # Safety
+    ///
+    /// `ptr` is null, or a NUL-terminated wide string from the COM task
+    /// allocator that nothing else owns: it is freed here.
     unsafe fn from_wide_ptr(ptr: *mut u16) -> String {
         const MAX_WIDE_LEN: usize = 4096;
         if ptr.is_null() {
@@ -467,6 +475,12 @@ pub(crate) mod windows_impl {
                 return (true, Vec::new());
             }
 
+            // SAFETY: `checker_obj` is the non-null ISpellChecker that `new`
+            // created and `self` holds a reference to, so its vtable stays
+            // valid. Every string passed in is NUL-terminated by `to_wide` and
+            // outlives its call; the enumerator is checked for null and
+            // released once, and each string it gives is owned by
+            // `from_wide_ptr`, which frees it.
             unsafe {
                 let checker_vtbl = *(self.checker_obj as *const *const ISpellCheckerVtbl);
                 let wide_text = to_wide(word);
@@ -536,6 +550,12 @@ pub(crate) mod windows_impl {
         }
     }
 
+    /// Whether the checker reports an error in `wide_text`.
+    ///
+    /// # Safety
+    ///
+    /// `checker_obj` is a live ISpellChecker, `checker_vtbl` is its vtable and
+    /// `wide_text` ends with a NUL.
     unsafe fn has_spelling_error(
         checker_vtbl: *const ISpellCheckerVtbl,
         checker_obj: *mut c_void,
@@ -559,12 +579,16 @@ pub(crate) mod windows_impl {
     impl Drop for WindowsSpeller {
         fn drop(&mut self) {
             if !self.checker_obj.is_null() {
+                // SAFETY: `checker_obj` is a non-null ISpellChecker, and this is
+                // the one release of the reference `new` took.
                 unsafe {
                     let vtbl = *(self.checker_obj as *const *const ISpellCheckerVtbl);
                     ((*vtbl).release)(self.checker_obj);
                 }
             }
             if self.com_initialized {
+                // SAFETY: balances the successful CoInitializeEx in `new`; the
+                // checker is already released.
                 unsafe { CoUninitialize() };
             }
         }
@@ -737,8 +761,6 @@ pub(crate) mod macos_impl {
 #[cfg(target_os = "linux")]
 pub(crate) mod linux_impl {
     use std::collections::HashSet;
-    use std::fs::File;
-    use std::io::{BufRead, BufReader};
     use std::path::Path;
 
     const LINUX_DICT_DIRS: &[&str] = &[
@@ -778,12 +800,11 @@ pub(crate) mod linux_impl {
                 }
                 for candidate in &candidates {
                     let path = base.join(candidate);
-                    if path.is_file() {
-                        if load_wordlist(&path, &mut words) {
+                    if path.is_file()
+                        && load_wordlist(&path, &mut words) {
                             found_any = true;
                             break;
                         }
-                    }
                 }
                 if found_any {
                     break;
@@ -839,11 +860,11 @@ pub(crate) mod linux_impl {
     }
 
     fn load_wordlist(path: &Path, words: &mut HashSet<String>) -> bool {
-        let Ok(file) = File::open(path) else {
+        let Ok(bytes) = std::fs::read(path) else {
             return false;
         };
-        let reader = BufReader::new(file);
-        for line in reader.lines().flatten() {
+        // A line that is not UTF-8 is left out, the rest are read.
+        for line in bytes.split(|&b| b == b'\n').filter_map(|line| std::str::from_utf8(line).ok()) {
             let entry = line.trim();
             if entry.is_empty() || entry.starts_with('#') {
                 continue;

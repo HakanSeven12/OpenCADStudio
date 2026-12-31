@@ -59,7 +59,7 @@ pub(in crate::app) fn sources(doc: &document::Document) -> Vec<Source> {
             Some(Source { label: name.clone(), key: name, handle: e.common().handle })
         })
         .collect();
-    named.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
+    named.sort_by_key(|a| a.label.to_lowercase());
     for e in doc.entities() {
         let hex = format!("{:X}", e.common().handle.value());
         match e {
@@ -557,7 +557,7 @@ pub(in crate::app) fn section_picture(doc: &document::Document, w: &Worked, chai
             picture.note = Some(crate::tf!("{}: gap here: {}", l.name, gap.reason).into_owned());
             continue;
         }
-        let Some(p) = l.pieces.iter().flat_map(|p| p.points.iter()).filter(|p| (p.chainage - chainage).abs() < 1e-6).last() else { continue };
+        let Some(p) = l.pieces.iter().flat_map(|p| p.points.iter()).rfind(|p| (p.chainage - chainage).abs() < 1e-6) else { continue };
         let from = match start_at {
             Some(k) => k,
             None => {

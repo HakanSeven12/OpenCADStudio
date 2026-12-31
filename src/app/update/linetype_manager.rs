@@ -352,17 +352,15 @@ impl OpenCADStudio {
                     move |path| Message::Linetype(LinetypeMsg::ExportPicked { all, path }),
                 );
             }
-            LinetypeMsg::ExportPicked { all, path } => {
-                if let Some(path) = path {
-                    self.flush_linetype_draft();
-                    let names = if all {
-                        "*".to_owned()
-                    } else {
-                        self.linetype_manager.linetype_selected.clone()
-                    };
-                    self.dash_linetype_export(i, &names, &path, true);
-                    self.remember_library_status();
-                }
+            LinetypeMsg::ExportPicked { all, path: Some(path) } => {
+                self.flush_linetype_draft();
+                let names = if all {
+                    "*".to_owned()
+                } else {
+                    self.linetype_manager.linetype_selected.clone()
+                };
+                self.dash_linetype_export(i, &names, &path, true);
+                self.remember_library_status();
             }
             LinetypeMsg::SaveToLibrary => {
                 self.flush_linetype_draft();

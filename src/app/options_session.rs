@@ -453,7 +453,6 @@ mod tests {
         let mut user = before.clone();
         user.qat = Some(QatDef {
             items: vec![ToolbarItem::Control(ControlKind::Layer, Some(300))],
-            ..Default::default()
         });
         app.set_user_cui(user);
         // The place of the toolbar goes straight into the workspace.

@@ -76,6 +76,13 @@ impl CadCommand for EditCommand {
         CmdResult::Cancel
     }
 }
+/// A parameter's chaining bit, and the field, label and values of each value
+/// set its rows offer.
+type ParameterRows<'a> = (
+    Option<bool>,
+    Vec<(&'static str, &'static str, &'a document::objects::BlockParameterValueSet)>,
+);
+
 impl OpenCADStudio {
     pub(super) fn set_authoring_alignment_type(&mut self, value: &str) -> Task<Message> {
         let i = self.active_tab;
@@ -349,10 +356,11 @@ impl OpenCADStudio {
             Some(point)
         };
         let mut staged = self.tabs[i].scene.session.document.clone();
-        let result = if editing_offset {
-            options::set_base_offset(&mut staged, definition, handle, point.unwrap())
-        } else {
-            options::set_base(&mut staged, definition, handle, dependent, point)
+        let result = match point {
+            Some(point) if editing_offset => {
+                options::set_base_offset(&mut staged, definition, handle, point)
+            }
+            _ => options::set_base(&mut staged, definition, handle, dependent, point),
         };
         match result {
             Ok(true) => match instance::refresh_after_edit(
@@ -444,14 +452,7 @@ impl OpenCADStudio {
     pub(super) fn authoring_parameter_properties(
         &self,
         handle: Handle,
-    ) -> Option<(
-        Option<bool>,
-        Vec<(
-            &'static str,
-            &'static str,
-            &document::objects::BlockParameterValueSet,
-        )>,
-    )> {
+    ) -> Option<ParameterRows<'_>> {
         let Some(document::objects::ObjectType::DynamicBlock(object)) = self.tabs[self.active_tab]
             .scene
             .session.document
@@ -1231,9 +1232,11 @@ impl OpenCADStudio {
                     let mut delta = Vec::with_capacity(changed_entities.len());
                     for entity in changed_entities {
                         let handle = entity.common().handle;
-                        delta.push((handle, crate::scene::ChangeKind::Modified));
-                        *doc.get_entity_mut(handle)
-                            .expect("authoring edits retain entity identities") = entity;
+                        // Authoring edits keep the identity of every entity.
+                        if let Some(target) = doc.get_entity_mut(handle) {
+                            delta.push((handle, crate::scene::ChangeKind::Modified));
+                            *target = entity;
+                        }
                     }
                     for (h, o) in staged.objects.iter() {
                         if doc.objects.get(h) != Some(o) {

@@ -5,6 +5,14 @@
 
 use super::*;
 
+/// The points a block action can take: the kind of the action, the choice in
+/// force, and each point's object, index and name.
+pub type PointChoices = (
+    crate::scene::block_actions::Kind,
+    i32,
+    Vec<(document::Handle, i32, String)>,
+);
+
 /// What a step needs from the application around the drawing: a dialog, an
 /// editor, a file read, the view, the clipboard.
 #[allow(dead_code)]
@@ -296,11 +304,7 @@ pub enum DocumentEdit {
         definition: document::Handle,
         action: document::Handle,
         expected: Box<document::objects::ObjectType>,
-        point_choices: Option<(
-            crate::scene::block_actions::Kind,
-            i32,
-            Vec<(document::Handle, i32, String)>,
-        )>,
+        point_choices: Option<PointChoices>,
         targets: Vec<document::Handle>,
         frame: Option<Vec<glam::DVec3>>,
         rotate_only: Option<Vec<document::Handle>>,
@@ -325,11 +329,7 @@ pub enum DocumentEdit {
         kind: crate::scene::block_actions::Kind,
         parameter: document::Handle,
         xy_key_point: Option<crate::scene::block_actions::XyKeyPoint>,
-        point_choices: Option<(
-            crate::scene::block_actions::Kind,
-            i32,
-            Vec<(document::Handle, i32, String)>,
-        )>,
+        point_choices: Option<PointChoices>,
         targets: Vec<document::Handle>,
         location: glam::DVec3,
         frame: Option<Vec<glam::DVec3>>,
@@ -993,13 +993,13 @@ pub enum DocumentEdit {
     /// Create a paper-space viewport. `preserve_view` keeps an explicitly
     /// selected/defined view instead of applying the normal model-extents fit.
     MviewCreate {
-        viewport: document::entities::Viewport,
+        viewport: Box<document::entities::Viewport>,
         preserve_view: bool,
     },
     /// Create a paper-space viewport at its own view and scale. `scale` names
     /// the scale when it is a listed one; `lock` locks the display.
     MviewPlace {
-        viewport: document::entities::Viewport,
+        viewport: Box<document::entities::Viewport>,
         scale: Option<String>,
         lock: bool,
     },

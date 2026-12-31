@@ -68,18 +68,17 @@ pub fn segments(at: &[f64], coefficients: impl Iterator<Item = f64>) -> Option<N
     let mut knots = vec![first; 4];
     for pair in at.windows(2) {
         let h = pair[1] - pair[0];
-        if !(h > 0.0) || !h.is_finite() {
+        if h <= 0.0 || !h.is_finite() {
             return None;
         }
-        let mut corners = [[0.0; 3]; 4];
-        for axis in 0..3 {
+        // The four control values of each axis, then turned into points.
+        let mut axes = [[0.0; 4]; 3];
+        for axis in &mut axes {
             let [a, b, c, d] = [(); 4].map(|()| coefficients.next());
             let (a, b, c, d) = (a?, b? * h, c? * h * h, d? * h * h * h);
-            corners[0][axis] = a;
-            corners[1][axis] = a + b / 3.0;
-            corners[2][axis] = a + (2.0 * b + c) / 3.0;
-            corners[3][axis] = a + b + c + d;
+            *axis = [a, a + b / 3.0, a + (2.0 * b + c) / 3.0, a + b + c + d];
         }
+        let corners: [[f64; 3]; 4] = std::array::from_fn(|k| axes.map(|axis| axis[k]));
         // A stretch starts where the one before it ends.
         points.extend_from_slice(if points.is_empty() { &corners } else { &corners[1..] });
         knots.extend([pair[1]; 3]);

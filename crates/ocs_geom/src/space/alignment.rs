@@ -129,6 +129,9 @@ pub fn align_point_pairs(
     matrix.iter().flatten().all(|v| v.is_finite()).then_some(matrix)
 }
 
+/// A row-major matrix and each pair's residual in XY.
+pub type PlanFit = ([[f64; 4]; 4], Vec<[f64; 2]>);
+
 /// A plan (XY) transformation fitted to any number of point pairs by least
 /// squares: Helmert (move, rotate, one scale; two pairs or more) or affine
 /// (a scale per axis and shear too; three pairs or more, not in a line).
@@ -139,7 +142,7 @@ pub fn fit_point_pairs_2d(
     source: &[[f64; 2]],
     target: &[[f64; 2]],
     affine: bool,
-) -> Option<([[f64; 4]; 4], Vec<[f64; 2]>)> {
+) -> Option<PlanFit> {
     let n = source.len();
     if n != target.len() || n < if affine { 3 } else { 2 }
         || source.iter().chain(target).flatten().any(|v| !v.is_finite())

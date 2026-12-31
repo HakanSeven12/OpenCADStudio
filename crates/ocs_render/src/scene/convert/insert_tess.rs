@@ -2,7 +2,8 @@
 //! reference's style, scale and array cells.
 
 use crate::entities::insert::*;
-use crate::scene::cache::block_cache;
+use crate::scene::cache::block_cache::{self, InsertDraw};
+use crate::scene::convert::tess::BlockObjectStyle;
 use crate::scene::convert::tessellate;
 use crate::scene::view::render;
 use crate::scene::WireModel;
@@ -15,20 +16,28 @@ pub fn append_insert_attribute_wires(
     document: &document::Document,
     ins: &document::entities::Insert,
     insert_handle: Handle,
-    sel: bool,
-    ins_color: [f32; 4],
-    ins_pat_len: f32,
-    ins_pat: [f32; 8],
-    ins_lw_px: f32,
-    ins_layer: render::InheritStyle,
-    ins_layer_plottable: bool,
-    bg_color: [f32; 4],
-    is_xref: bool,
-    pslt_factor: f32,
-    anno_scale: f32,
+    draw: &InsertDraw,
     annotation_scale_handle: Option<Handle>,
-    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) {
+    let InsertDraw {
+        style:
+            BlockObjectStyle {
+                color: ins_color,
+                pattern_length: ins_pat_len,
+                pattern: ins_pat,
+                line_weight_px: ins_lw_px,
+                layer: ins_layer,
+                layer_plottable: ins_layer_plottable,
+                ..
+            },
+        selected: sel,
+        pslt_factor,
+        is_xref,
+        bg_color,
+        anno_scale,
+        display_options,
+        ..
+    } = *draw;
     let attributes = insert_attribute_entities(
         document,
         ins,
@@ -115,17 +124,14 @@ pub fn append_insert_attribute_wires(
                 document,
                 insert_handle,
                 drawn,
-                sel,
-                sub_color,
-                sub_plen * pslt_factor,
-                sub_pat.map(|v| v * pslt_factor),
-                sub_lw_px,
-                1.0,
-                None,
-                None,
-                bg_color,
-                false,
-                display_options,
+                tessellate::WireDraw {
+                    selected: sel,
+                    pattern_length: sub_plen * pslt_factor,
+                    pattern: sub_pat.map(|v| v * pslt_factor),
+                    line_weight_px: sub_lw_px,
+                    display_options,
+                    ..tessellate::WireDraw::new(sub_color, bg_color)
+                },
             );
             let effective_layer = if render::is_effective_layer_zero(&attr.layer)
                 && !render::is_effective_layer_zero(&ins.common.layer)

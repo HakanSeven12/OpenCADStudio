@@ -391,7 +391,7 @@ fn vertex_normals_tell_a_coarse_round_tube_from_a_prism() {
 fn a_flat_face_seen_edge_on_has_no_outline_across_it() {
     let mut placed = Vec::new();
     let mut indices = Vec::new();
-    let wobble = |i: usize, j: usize| if (i + 2 * j) % 3 == 0 { 1e-7 } else { -1e-7 };
+    let wobble = |i: usize, j: usize| if (i + 2 * j).is_multiple_of(3) { 1e-7 } else { -1e-7 };
     for i in 0..10 {
         for j in 0..2 {
             let p = |di: usize, dj: usize| {

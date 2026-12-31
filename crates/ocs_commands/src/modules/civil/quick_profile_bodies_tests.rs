@@ -74,22 +74,21 @@ impl Ifc {
         self.add(entity.replacen("{gid}", &gid, 1).replacen("{place}", &format!("#{place}"), 1).replacen("{shape}", &format!("#{shape}"), 1))
     }
 
-    /// A pipe along the site's x from `x0`, `length` long, its axis at
-    /// (`y`, `z`), outer radius `r`, wall `t`.
-    pub(crate) fn pipe(&mut self, name: &str, x0: f64, y: f64, z: f64, length: f64, r: f64, t: f64) -> usize {
+    /// A pipe along the site's x from `start` on its axis, `length` long, outer radius `r`, wall `t`.
+    pub(crate) fn pipe(&mut self, name: &str, start: [f64; 3], length: f64, r: f64, t: f64) -> usize {
         let e = format!("IFCPIPESEGMENT('{{gid}}',$,'{name}',$,$,{{place}},{{shape}},$,.RIGIDSEGMENT.)");
         let p = format!("IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,$,{{}},{},{})", f(r), f(t));
-        let id = self.extrusion(&e, &p, [x0, y, z], [1., 0., 0.], [0., 0., 1.], length);
+        let id = self.extrusion(&e, &p, start, [1., 0., 0.], [0., 0., 1.], length);
         self.contained.push(id);
         id
     }
 
-    /// A box with walls `t` thick, `w` by `w` outside, centred on (`x`, `y`)
-    /// from `z` up `h`.
-    pub(crate) fn pit(&mut self, name: &str, x: f64, y: f64, z: f64, w: f64, t: f64, h: f64) -> usize {
+    /// A box with walls `t` thick, `w` by `w` outside, `h` high, the
+    /// middle of its underside at `foot`.
+    pub(crate) fn pit(&mut self, name: &str, foot: [f64; 3], w: f64, t: f64, h: f64) -> usize {
         let e = format!("IFCDISTRIBUTIONCHAMBERELEMENT('{{gid}}',$,'{name}',$,$,{{place}},{{shape}},$,.INSPECTIONCHAMBER.)");
         let p = format!("IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,$,{{}},{},{},{},$,$)", f(w), f(w), f(t));
-        let id = self.extrusion(&e, &p, [x, y, z], [0., 0., 1.], [1., 0., 0.], h);
+        let id = self.extrusion(&e, &p, foot, [0., 0., 1.], [1., 0., 0.], h);
         self.contained.push(id);
         id
     }
@@ -130,8 +129,8 @@ impl Ifc {
 /// slab from x 20 to 26, y −2 to 2, level 19.7 to 20. Site coordinates.
 fn three() -> String {
     let mut ifc = Ifc::new();
-    ifc.pipe("Pipe 1", 0., 0., -1., 10., 0.3, 0.05);
-    let pit = ifc.pit("Pit 1", 12., 0., -2., 2., 0.2, 2.);
+    ifc.pipe("Pipe 1", [0., 0., -1.], 10., 0.3, 0.05);
+    let pit = ifc.pit("Pit 1", [12., 0., -2.], 2., 0.2, 2.);
     ifc.opening(pit, 10.8, 0., -1., 0.6, 0.6);
     ifc.slab("Slab 1", [20., -2.], [26., 2.], 0., 0.3);
     ifc.text()
@@ -216,7 +215,7 @@ fn ifc_objects_are_cut_with_their_holes_and_openings() {
     let stop = AtomicBool::new(false);
     // Across the pipe at x 5, from 2 m on its south side.
     let line = [site_in(m, 5., -2.), site_in(m, 5., 2.)];
-    let cut = cut(&[source.clone()], &[], &line, 1e-4, &stop).unwrap();
+    let cut = cut(std::slice::from_ref(&source), &[], &line, 1e-4, &stop).unwrap();
     assert_eq!(cut.unread, Vec::<String>::new());
     let pipe = body(&cut, "Pipe 1");
     assert_eq!(pipe.rings.len(), 2, "{:?}", pipe.rings);
@@ -354,12 +353,12 @@ fn timing_a_large_model() {
     for row in 0..n {
         for col in 0..n {
             let (x, y) = (col as f64 * 20., row as f64 * 20.);
-            ifc.pipe(&format!("Pipe {row}-{col}"), x, y, -1.5, 18., 0.3, 0.05);
+            ifc.pipe(&format!("Pipe {row}-{col}"), [x, y, -1.5], 18., 0.3, 0.05);
             if (row + col) % 5 == 0 {
-                let pit = ifc.pit(&format!("Pit {row}-{col}"), x + 19., y, -2.5, 1.2, 0.15, 2.5);
+                let pit = ifc.pit(&format!("Pit {row}-{col}"), [x + 19., y, -2.5], 1.2, 0.15, 2.5);
                 ifc.opening(pit, x + 18.3, y, -1.5, 0.5, 0.7);
             }
-            if (row * n + col) % 10 == 0 {
+            if (row * n + col).is_multiple_of(10) {
                 ifc.slab(&format!("Slab {row}-{col}"), [x, y + 3.], [x + 15., y + 9.], 0., 0.25);
             }
         }

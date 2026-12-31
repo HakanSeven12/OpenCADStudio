@@ -481,14 +481,18 @@ pub(crate) fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
     (d.abs() > 1e-12).then(|| a + (u.perp() * v.length_squared() - v.perp() * u.length_squared()) / d)
 }
 
+/// A profile: its name, its points (station, elevation, curve length) and the
+/// form its record names.
+pub type ProfileOf = (String, Vec<(f64, f64, f64)>, Option<document::classes::aec::civil::ProfileForm>);
+
 /// An alignment's profiles: name and PVIs (station, elevation, vertical
 /// curve length); a surface profile gives its sampled points. By name
 /// (measured: "EG - Surface (1)" comes before the older "Layout (1)").
 /// Each profile of an alignment: its name, its points (station,
 /// elevation, curve length) and the form its record names (design,
 /// sampled from a surface, ...), when it reads.
-pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::aec::civil::ProfileForm>)> {
-    let mut profiles: Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::aec::civil::ProfileForm>)> = document
+pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<ProfileOf> {
+    let mut profiles: Vec<ProfileOf> = document
         .entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
@@ -787,7 +791,7 @@ impl AlignmentPointCommand {
 
     /// Import: every row of the file as a point (rows the alignment cannot
     /// place reported and skipped).
-    fn imported(&self) -> (Vec<(DVec3, Option<String>, Option<f64>)>, Vec<String>) {
+    fn imported(&self) -> (Vec<Imported>, Vec<String>) {
         let Some(a) = &self.alignment else { return (Vec::new(), Vec::new()) };
         let mut points = Vec::new();
         let mut lines = Vec::new();
@@ -897,6 +901,55 @@ impl AlignmentPointCommand {
         self.start_station = s;
         self.step = Step::EndStation;
         Some(CmdResult::NeedPoint)
+    }
+}
+
+/// A point of the file: its place, its description and its elevation.
+type Imported = (DVec3, Option<String>, Option<f64>);
+
+impl AlignmentPointCommand {
+    /// The number of segments typed; what to say when it is refused.
+    fn segments_typed(&mut self, typed: &str) -> Option<CmdResult> {
+        let n = if typed.is_empty() { i64::from(self.segments) } else {
+            match whole(typed) {
+                Some(n) => n,
+                None => {
+                    return Some(CmdResult::ReportError(t(
+                        "'Generic Integer' validation error.  Please enter an integer.",
+                    )))
+                }
+            }
+        };
+        if n <= 0 {
+            return Some(CmdResult::ReportError(t("A positive value is required")));
+        }
+        self.segments = n as u32;
+        self.step = Step::Offset;
+        None
+    }
+
+    /// The number typed for the file's format or delimiter: a refusal or the
+    /// next menu, or none once both are chosen.
+    fn file_choice(&mut self, typed: &str) -> Option<CmdResult> {
+        let integer = |typed: &str| -> Result<i64, String> {
+            typed.parse::<i64>().map_err(|_| t("'Generic Integer' validation error.  Please enter an integer."))
+        };
+        let max = if matches!(self.step, Step::Format) { 6 } else { 2 };
+        let menu = if matches!(self.step, Step::Format) { formats() } else { delimiters() };
+        let n = match integer(typed) {
+            Ok(n) if (1..=max).contains(&n) => n,
+            Ok(_) => return Some(CmdResult::ReportError(format!("{}\n{menu}", t("Invalid input")))),
+            Err(_) if typed.is_empty() => return Some(CmdResult::ReportError(format!("{}\n{menu}", t("Invalid input")))),
+            Err(e) => return Some(CmdResult::ReportError(format!("{e}\n{menu}"))),
+        };
+        if matches!(self.step, Step::Format) {
+            self.format = n as u8;
+            self.step = Step::Delimiter;
+            return Some(CmdResult::ReportMessage(delimiters()));
+        }
+        self.comma = n == 2;
+        self.step = if matches!(self.format, 2 | 3 | 5 | 6) { Step::ElevationIndicator } else { Step::StationIndicator };
+        None
     }
 }
 
@@ -1069,9 +1122,6 @@ impl CadCommand for AlignmentPointCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let typed = text.trim();
         let bad = || Some(CmdResult::ReportError(t("Invalid input")));
-        let integer = |typed: &str| -> Result<i64, CmdResult> {
-            typed.parse::<i64>().map_err(|_| CmdResult::ReportError(t("'Generic Integer' validation error.  Please enter an integer.")))
-        };
         match self.step.clone() {
             // A word at the alignment prompt picks nothing (measured).
             Step::Alignment if !typed.is_empty() && !typed.chars().any(|c| c.is_ascii_digit()) => {
@@ -1134,21 +1184,9 @@ impl CadCommand for AlignmentPointCommand {
                 return Some(self.queue_and_ask(points));
             }
             Step::Segments => {
-                let n = if typed.is_empty() { i64::from(self.segments) } else {
-                    match whole(typed) {
-                        Some(n) => n,
-                        None => {
-                            return Some(CmdResult::ReportError(t(
-                                "'Generic Integer' validation error.  Please enter an integer.",
-                            )))
-                        }
-                    }
-                };
-                if n <= 0 {
-                    return Some(CmdResult::ReportError(t("A positive value is required")));
+                if let Some(refusal) = self.segments_typed(typed) {
+                    return Some(refusal);
                 }
-                self.segments = n as u32;
-                self.step = Step::Offset;
             }
             Step::StartStation | Step::EndStation if self.first_point.take().is_some() && typed.is_empty() => return self.station_given("", matches!(self.step, Step::EndStation)),
             Step::StartStation => return self.station_given(typed, false),
@@ -1168,22 +1206,9 @@ impl CadCommand for AlignmentPointCommand {
                 return Some(self.queue_and_ask(points));
             }
             Step::Format | Step::Delimiter => {
-                let max = if matches!(self.step, Step::Format) { 6 } else { 2 };
-                let menu = if matches!(self.step, Step::Format) { formats() } else { delimiters() };
-                let n = match integer(typed) {
-                    Ok(n) if (1..=max).contains(&n) => n,
-                    Ok(_) => return Some(CmdResult::ReportError(format!("{}\n{menu}", t("Invalid input")))),
-                    Err(_) if typed.is_empty() => return Some(CmdResult::ReportError(format!("{}\n{menu}", t("Invalid input")))),
-                    Err(CmdResult::ReportError(e)) => return Some(CmdResult::ReportError(format!("{e}\n{menu}"))),
-                    Err(e) => return Some(e),
-                };
-                if matches!(self.step, Step::Format) {
-                    self.format = n as u8;
-                    self.step = Step::Delimiter;
-                    return Some(CmdResult::ReportMessage(delimiters()));
+                if let Some(answer) = self.file_choice(typed) {
+                    return Some(answer);
                 }
-                self.comma = n == 2;
-                self.step = if matches!(self.format, 2 | 3 | 5 | 6) { Step::ElevationIndicator } else { Step::StationIndicator };
             }
             Step::ElevationIndicator | Step::StationIndicator => {
                 let v = if typed.is_empty() { None } else {

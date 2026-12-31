@@ -130,9 +130,7 @@ pub fn step_colour(rgb: crate::io::step_import::Rgb) -> Color {
 fn placed_insert(block: &str, placement: &[[f64; 4]; 3]) -> EntityType {
     let mut insert = Insert::new(block, Vector3::ZERO);
     let mut m = Matrix4::identity();
-    for r in 0..3 {
-        m.m[r] = placement[r];
-    }
+    m.m[..3].copy_from_slice(placement);
     insert.apply_transform(&Transform::from_matrix(m));
     EntityType::Insert(Box::new(insert))
 }

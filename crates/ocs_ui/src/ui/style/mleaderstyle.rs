@@ -23,7 +23,7 @@ use iced::widget::{
     text_input, Space,
 };
 use iced::{
-    mouse, Background, Border, Element, Fill, Length, Point, Rectangle, Size, Theme,
+    mouse, Background, Border, Color, Element, Fill, Length, Point, Rectangle, Size, Theme,
 };
 use std::fmt;
 use crate::ui::messages::ColorWindowMsg;
@@ -1430,12 +1430,25 @@ fn number_field<'a>(
     field: &'static str,
     enabled: bool,
 ) -> Element<'a, Message> {
+    row![label(caption), number_box(value, field, FIELD, enabled)]
+        .spacing(8)
+        .align_y(iced::Center)
+        .into()
+}
+
+/// The box of a number, `width` wide, without its label.
+fn number_box<'a>(
+    value: &'a str,
+    field: &'static str,
+    width: f32,
+    enabled: bool,
+) -> Element<'a, Message> {
     let input = text_input("", value)
         .id(field_id(field))
         .size(11)
         .padding([4, 8])
-        .width(Length::Fixed(FIELD));
-    let input: Element<'a, Message> = if enabled {
+        .width(Length::Fixed(width));
+    if enabled {
         checked(
             input.on_input(move |value| Message::MLeader(MLeaderMsg::StyleEdit { field, value })),
             value,
@@ -1443,11 +1456,7 @@ fn number_field<'a>(
         )
     } else {
         input.style(input_style).into()
-    };
-    row![label(caption), input]
-        .spacing(8)
-        .align_y(iced::Center)
-        .into()
+    }
 }
 
 /// An enabled number input with the check of the shared number field.
@@ -1457,69 +1466,6 @@ fn checked<'a>(
     field: &str,
 ) -> Element<'a, Message> {
     crate::ui::style::panel_look::number_checked(input, value, field_kind(field), input_style)
-}
-
-#[test]
-fn text_height_keeps_focus_when_a_number_warning_appears_and_clears() {
-    use iced_test::core::{renderer::Headless, shell, widget::operation::focusable, window};
-    use iced_test::runtime::user_interface::{Cache, UserInterface};
-    use iced_test::simulator::{press_key, typewrite};
-
-    let _guard = crate::ui::headless_ui_lock();
-    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
-        Default::default(),
-        Some("tiny-skia"),
-    ))
-    .expect("headless renderer");
-    let mut dialog = MleaderStyleDialog::default();
-    let mut cache = Cache::default();
-    // Focus once. Type .05, then make and correct a genuine error and
-    // continue typing. Rebuild the dialog field after every edit.
-    for (key, expected) in [
-        (".", "."),
-        ("0", ".0"),
-        ("5", ".05"),
-        (".", ".05."),
-        ("Backspace", ".05"),
-        ("2", ".052"),
-    ] {
-        let row = number_field(
-            "Text height".into(),
-            &dialog.mls_text_height,
-            "text_height",
-            true,
-        );
-        let mut ui = UserInterface::build(row, Size::new(400.0, 40.0), cache, &mut renderer);
-        if dialog.mls_text_height.is_empty() {
-            ui.operate(&renderer, &mut focusable::focus(field_id("text_height")));
-        }
-        let event = if key == "Backspace" {
-            press_key(iced::keyboard::key::Named::Backspace, None)
-        } else {
-            typewrite(key).next().unwrap()
-        };
-        let mut messages = Vec::new();
-        let (_, statuses) = ui.update(
-            &window::Headless,
-            &shell::Waker::noop(),
-            &[event],
-            mouse::Cursor::Unavailable,
-            &mut renderer,
-            &mut messages,
-        );
-        assert_eq!(
-            statuses,
-            [iced::event::Status::Captured],
-            "lost {key} after {:?}",
-            dialog.mls_text_height
-        );
-        cache = ui.into_cache();
-        let [Message::MLeader(MLeaderMsg::StyleEdit { field, value })] = messages.as_slice() else {
-            panic!("missing Text height edit");
-        };
-        dialog.set_field(field, value.clone());
-        assert_eq!(dialog.mls_text_height, expected);
-    }
 }
 
 fn choice_row<'a>(
@@ -1834,25 +1780,7 @@ fn structure_tab<'a>(
         .align_y(iced::Center)
         .into()
     };
-    let max_input = text_input("", v.max_points)
-        .id(field_id("max_points"))
-        .size(11)
-        .padding([4, 8])
-        .width(Length::Fixed(90.0));
-    let max_input: Element<'a, Message> = if m.max_points_on {
-        checked(
-            max_input.on_input(|value| {
-                Message::MLeader(MLeaderMsg::StyleEdit {
-                    field: "max_points",
-                    value,
-                })
-            }),
-            v.max_points,
-            "max_points",
-        )
-    } else {
-        max_input.style(input_style).into()
-    };
+    let max_input = number_box(v.max_points, "max_points", 90.0, m.max_points_on);
     let constraints = column![
         row![
             container(toggle(
@@ -1885,25 +1813,7 @@ fn structure_tab<'a>(
     ]
     .spacing(8);
     let distance_on = leader && style.enable_landing && style.enable_dogleg;
-    let distance = text_input("", v.landing_distance)
-        .id(field_id("landing_distance"))
-        .size(11)
-        .padding([4, 8])
-        .width(Length::Fixed(110.0));
-    let distance: Element<'a, Message> = if distance_on {
-        checked(
-            distance.on_input(|value| {
-                Message::MLeader(MLeaderMsg::StyleEdit {
-                    field: "landing_distance",
-                    value,
-                })
-            }),
-            v.landing_distance,
-            "landing_distance",
-        )
-    } else {
-        distance.style(input_style).into()
-    };
+    let distance = number_box(v.landing_distance, "landing_distance", 110.0, distance_on);
     let landing = column![
         style_toggle(
             tr!("mleader-style", "auto-landing"),
@@ -1926,25 +1836,8 @@ fn structure_tab<'a>(
     } else {
         v.scale_factor
     };
-    let scale_input = text_input("", shown_scale)
-        .id(field_id("scale_factor"))
-        .size(11)
-        .padding([4, 8])
-        .width(Length::Fixed(110.0));
-    let scale_input: Element<'a, Message> = if !annotative && !m.scale_to_layout {
-        checked(
-            scale_input.on_input(|value| {
-                Message::MLeader(MLeaderMsg::StyleEdit {
-                    field: "scale_factor",
-                    value,
-                })
-            }),
-            shown_scale,
-            "scale_factor",
-        )
-    } else {
-        scale_input.style(input_style).into()
-    };
+    let scale_input =
+        number_box(shown_scale, "scale_factor", 110.0, !annotative && !m.scale_to_layout);
     let scale = column![
         row![
             style_toggle(
@@ -2377,6 +2270,205 @@ impl LeaderPreview {
     }
 }
 
+impl LeaderPreview {
+    /// The arrowhead at `head`; `dir` points from it back along the leader.
+    fn draw_arrowhead(
+        &self,
+        frame: &mut canvas::Frame,
+        head: Point,
+        dir: (f32, f32),
+        size: f32,
+        line_color: Color,
+        thin: canvas::Stroke<'_>,
+    ) {
+        let along = |d: f32, side: f32| {
+            Point::new(
+                head.x + dir.0 * d - dir.1 * side,
+                head.y + dir.1 * d + dir.0 * side,
+            )
+        };
+        let code = self.arrow.as_str();
+        if code.contains("NONE") {
+        } else if code.contains("DOT") {
+            let filled = !code.contains("BLANK");
+            let r = if code.contains("SMALL") { 2.0 } else { 4.0 };
+            if filled {
+                frame.fill(&canvas::Path::circle(head, r), line_color);
+            } else {
+                frame.stroke(&canvas::Path::circle(head, r), thin);
+            }
+        } else if code.contains("TICK") || code.contains("OBLIQUE") {
+            frame.stroke(
+                &canvas::Path::line(
+                    Point::new(head.x - 5.0, head.y + 5.0),
+                    Point::new(head.x + 5.0, head.y - 5.0),
+                ),
+                thin,
+            );
+        } else if code.contains("BOX") {
+            let square = canvas::Path::rectangle(
+                Point::new(head.x - 4.0, head.y - 4.0),
+                Size::new(8.0, 8.0),
+            );
+            if code.contains("FILLED") {
+                frame.fill(&square, line_color);
+            } else {
+                frame.stroke(&square, thin);
+            }
+        } else if code.contains("INTEGRAL") {
+            // Two shallow arcs meeting at the tip, across the leader.
+            let r = size * 0.4542;
+            let arc = |cx: f32, cy: f32, a0: f32, a1: f32| {
+                canvas::Path::new(|b| {
+                    let steps = 12;
+                    for i in 0..=steps {
+                        let a = a0 + (a1 - a0) * i as f32 / steps as f32;
+                        let (x, y) = (cx + r * a.cos(), cy + r * a.sin());
+                        let p = along(-x, y);
+                        if i == 0 {
+                            b.move_to(p);
+                        } else {
+                            b.line_to(p);
+                        }
+                    }
+                })
+            };
+            frame.stroke(&arc(size * 0.4449, -size * 0.0913, 1.7802, 2.9322), thin);
+            frame.stroke(&arc(-size * 0.4449, size * 0.0913, 4.9218, 6.0737), thin);
+        } else if code.contains("ORIGIN") {
+            frame.stroke(&canvas::Path::circle(head, 4.0), thin);
+        } else {
+            let half = if code.contains("30") { 0.27 } else { 0.32 };
+            let tri = canvas::Path::new(|b| {
+                b.move_to(head);
+                b.line_to(along(size, size * half));
+                b.line_to(along(size, -size * half));
+                b.close();
+            });
+            if code.contains("OPEN") || code.contains("RIGHT") {
+                let open = canvas::Path::new(|b| {
+                    b.move_to(along(size, size * half));
+                    b.line_to(head);
+                    b.line_to(along(size, -size * half));
+                });
+                frame.stroke(&open, thin);
+            } else if code.contains("BLANK")
+                || code == "CLOSED"
+                || code.contains("DATUM TRIANGLE") && !code.contains("FILLED")
+            {
+                frame.stroke(&tri, thin);
+            } else {
+                frame.fill(&tri, line_color);
+            }
+        }
+    }
+
+    /// The predefined block at `origin`, with its attribute tags.
+    fn draw_block(&self, frame: &mut canvas::Frame, origin: Point, color: Color) {
+        let s = canvas::Stroke::default().with_color(color).with_width(1.4);
+        // The predefined blocks at their drawing size: a 0.25
+        // radius callout, quarter-unit tags, 0.09375 high tags.
+        let u = |value: f32| value * self.block_scale * self.px_per_unit;
+        let half = if self.block == "Detail Callout" {
+            0.25
+        } else {
+            0.125
+        };
+        let r = u(half).max(1.0);
+        let c = Point::new(origin.x + r, origin.y);
+        let at = |x: f32, y: f32| Point::new(c.x + u(x), c.y - u(y));
+        let polygon = |points: &[(f32, f32)]| {
+            canvas::Path::new(|b| {
+                for (i, &(x, y)) in points.iter().enumerate() {
+                    if i == 0 {
+                        b.move_to(at(x, y));
+                    } else {
+                        b.line_to(at(x, y));
+                    }
+                }
+                b.close();
+            })
+        };
+        let (hx, tx) = (0.25 / 3f32.sqrt(), 0.25 * 3f32.sqrt() / 2.0);
+        let shape = match self.block.as_str() {
+            "Box" => polygon(&[
+                (-0.125, 0.125),
+                (0.125, 0.125),
+                (0.125, -0.125),
+                (-0.125, -0.125),
+            ]),
+            "Hexagon" => polygon(&[
+                (-hx, 0.0),
+                (-hx / 2.0, 0.125),
+                (hx / 2.0, 0.125),
+                (hx, 0.0),
+                (hx / 2.0, -0.125),
+                (-hx / 2.0, -0.125),
+            ]),
+            "Triangle" => polygon(&[(-tx, -0.125), (0.0, 0.25), (tx, -0.125)]),
+            "Slot" => canvas::Path::rounded_rectangle(
+                at(-0.25, 0.125),
+                Size::new(u(0.5), u(0.25)),
+                u(0.125).into(),
+            ),
+            _ => canvas::Path::circle(c, r),
+        };
+        frame.stroke(&shape, s);
+        // The attribute tags, centred on their baselines.
+        let tags: &[(&str, f32)] = match self.block.as_str() {
+            "Detail Callout" => &[("VIEWNUMBER", 1.0 / 48.0), ("SHEETNUMBER", -0.15625)],
+            "Slot" | "Circle" | "Box" | "Hexagon" | "Triangle" => {
+                &[("TAGNUMBER", -0.046875)]
+            }
+            _ => &[],
+        };
+        if self.block == "Detail Callout" {
+            frame.stroke(&canvas::Path::line(at(-0.25, 0.0), at(0.25, 0.0)), s);
+        }
+        let tag_size = u(0.09375);
+        if tag_size >= 2.0 {
+            for &(tag, y) in tags {
+                frame.fill_text(canvas::Text {
+                    content: tag.to_string(),
+                    position: at(0.0, y),
+                    color,
+                    size: iced::Pixels(tag_size / 0.72),
+                    align_x: iced::advanced::text::Alignment::Center,
+                    align_y: iced::alignment::Vertical::Bottom,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+
+    /// The text at `origin`, in its frame.
+    fn draw_text(&self, frame: &mut canvas::Frame, origin: Point, size: f32, color: Color) {
+        let width = self.text.chars().count() as f32 * size * 0.55;
+        let (x, y) = if self.vertical {
+            (origin.x - width * 0.5, origin.y - size)
+        } else {
+            (origin.x, origin.y)
+        };
+        if self.frame {
+            frame.stroke(
+                &canvas::Path::rectangle(
+                    Point::new(x - 4.0, y - size * 0.75),
+                    Size::new(width + 8.0, size * 1.5),
+                ),
+                canvas::Stroke::default().with_color(color).with_width(1.0),
+            );
+        }
+        frame.fill_text(canvas::Text {
+            content: self.text.clone(),
+            position: crate::ui::style::text::snap_point(Point::new(x, y)),
+            color,
+            size: iced::Pixels(size),
+            align_y: iced::alignment::Vertical::Center,
+            ..Default::default()
+        });
+    }
+}
+
 impl canvas::Program<Message> for LeaderPreview {
     type State = ();
 
@@ -2448,89 +2540,10 @@ impl canvas::Program<Message> for LeaderPreview {
                 (dx / len, dy / len)
             };
             let size = px(self.arrow_size).clamp(1.0, bounds.height * 0.5);
-            let along = |d: f32, side: f32| {
-                Point::new(
-                    head.x + dir.0 * d - dir.1 * side,
-                    head.y + dir.1 * d + dir.0 * side,
-                )
-            };
             let thin = canvas::Stroke::default()
                 .with_color(line_color)
                 .with_width(width);
-            let code = self.arrow.as_str();
-            if code.contains("NONE") {
-            } else if code.contains("DOT") {
-                let filled = !code.contains("BLANK");
-                let r = if code.contains("SMALL") { 2.0 } else { 4.0 };
-                if filled {
-                    frame.fill(&canvas::Path::circle(head, r), line_color);
-                } else {
-                    frame.stroke(&canvas::Path::circle(head, r), thin);
-                }
-            } else if code.contains("TICK") || code.contains("OBLIQUE") {
-                frame.stroke(
-                    &canvas::Path::line(
-                        Point::new(head.x - 5.0, head.y + 5.0),
-                        Point::new(head.x + 5.0, head.y - 5.0),
-                    ),
-                    thin,
-                );
-            } else if code.contains("BOX") {
-                let square = canvas::Path::rectangle(
-                    Point::new(head.x - 4.0, head.y - 4.0),
-                    Size::new(8.0, 8.0),
-                );
-                if code.contains("FILLED") {
-                    frame.fill(&square, line_color);
-                } else {
-                    frame.stroke(&square, thin);
-                }
-            } else if code.contains("INTEGRAL") {
-                // Two shallow arcs meeting at the tip, across the leader.
-                let r = size * 0.4542;
-                let arc = |cx: f32, cy: f32, a0: f32, a1: f32| {
-                    canvas::Path::new(|b| {
-                        let steps = 12;
-                        for i in 0..=steps {
-                            let a = a0 + (a1 - a0) * i as f32 / steps as f32;
-                            let (x, y) = (cx + r * a.cos(), cy + r * a.sin());
-                            let p = along(-x, y);
-                            if i == 0 {
-                                b.move_to(p);
-                            } else {
-                                b.line_to(p);
-                            }
-                        }
-                    })
-                };
-                frame.stroke(&arc(size * 0.4449, -size * 0.0913, 1.7802, 2.9322), thin);
-                frame.stroke(&arc(-size * 0.4449, size * 0.0913, 4.9218, 6.0737), thin);
-            } else if code.contains("ORIGIN") {
-                frame.stroke(&canvas::Path::circle(head, 4.0), thin);
-            } else {
-                let half = if code.contains("30") { 0.27 } else { 0.32 };
-                let tri = canvas::Path::new(|b| {
-                    b.move_to(head);
-                    b.line_to(along(size, size * half));
-                    b.line_to(along(size, -size * half));
-                    b.close();
-                });
-                if code.contains("OPEN") || code.contains("RIGHT") {
-                    let open = canvas::Path::new(|b| {
-                        b.move_to(along(size, size * half));
-                        b.line_to(head);
-                        b.line_to(along(size, -size * half));
-                    });
-                    frame.stroke(&open, thin);
-                } else if code.contains("BLANK")
-                    || code == "CLOSED"
-                    || code.contains("DATUM TRIANGLE") && !code.contains("FILLED")
-                {
-                    frame.stroke(&tri, thin);
-                } else {
-                    frame.fill(&tri, line_color);
-                }
-            }
+            self.draw_arrowhead(&mut frame, head, dir, size, line_color, thin);
         }
         let origin = Point::new(
             tail.x + px(self.landing_gap).clamp(0.0, bounds.width * 0.5),
@@ -2538,109 +2551,12 @@ impl canvas::Program<Message> for LeaderPreview {
         );
         match self.content {
             LeaderContentType::Block => {
-                let color = aci_color(&self.block_color, ink);
-                let s = canvas::Stroke::default().with_color(color).with_width(1.4);
-                // The predefined blocks at their drawing size: a 0.25
-                // radius callout, quarter-unit tags, 0.09375 high tags.
-                let u = |value: f32| px(value * self.block_scale);
-                let half = if self.block == "Detail Callout" {
-                    0.25
-                } else {
-                    0.125
-                };
-                let r = u(half).max(1.0);
-                let c = Point::new(origin.x + r, origin.y);
-                let at = |x: f32, y: f32| Point::new(c.x + u(x), c.y - u(y));
-                let polygon = |points: &[(f32, f32)]| {
-                    canvas::Path::new(|b| {
-                        for (i, &(x, y)) in points.iter().enumerate() {
-                            if i == 0 {
-                                b.move_to(at(x, y));
-                            } else {
-                                b.line_to(at(x, y));
-                            }
-                        }
-                        b.close();
-                    })
-                };
-                let (hx, tx) = (0.25 / 3f32.sqrt(), 0.25 * 3f32.sqrt() / 2.0);
-                let shape = match self.block.as_str() {
-                    "Box" => polygon(&[
-                        (-0.125, 0.125),
-                        (0.125, 0.125),
-                        (0.125, -0.125),
-                        (-0.125, -0.125),
-                    ]),
-                    "Hexagon" => polygon(&[
-                        (-hx, 0.0),
-                        (-hx / 2.0, 0.125),
-                        (hx / 2.0, 0.125),
-                        (hx, 0.0),
-                        (hx / 2.0, -0.125),
-                        (-hx / 2.0, -0.125),
-                    ]),
-                    "Triangle" => polygon(&[(-tx, -0.125), (0.0, 0.25), (tx, -0.125)]),
-                    "Slot" => canvas::Path::rounded_rectangle(
-                        at(-0.25, 0.125),
-                        Size::new(u(0.5), u(0.25)),
-                        u(0.125).into(),
-                    ),
-                    _ => canvas::Path::circle(c, r),
-                };
-                frame.stroke(&shape, s);
-                // The attribute tags, centred on their baselines.
-                let tags: &[(&str, f32)] = match self.block.as_str() {
-                    "Detail Callout" => &[("VIEWNUMBER", 1.0 / 48.0), ("SHEETNUMBER", -0.15625)],
-                    "Slot" | "Circle" | "Box" | "Hexagon" | "Triangle" => {
-                        &[("TAGNUMBER", -0.046875)]
-                    }
-                    _ => &[],
-                };
-                if self.block == "Detail Callout" {
-                    frame.stroke(&canvas::Path::line(at(-0.25, 0.0), at(0.25, 0.0)), s);
-                }
-                let tag_size = u(0.09375);
-                if tag_size >= 2.0 {
-                    for &(tag, y) in tags {
-                        frame.fill_text(canvas::Text {
-                            content: tag.to_string(),
-                            position: at(0.0, y),
-                            color,
-                            size: iced::Pixels(tag_size / 0.72),
-                            align_x: iced::advanced::text::Alignment::Center,
-                            align_y: iced::alignment::Vertical::Bottom,
-                            ..Default::default()
-                        });
-                    }
-                }
+                self.draw_block(&mut frame, origin, aci_color(&self.block_color, ink));
             }
             LeaderContentType::None => {}
             _ => {
                 let size = px(self.text_height).clamp(1.0, bounds.height * 0.6);
-                let color = aci_color(&self.text_color, ink);
-                let width = self.text.chars().count() as f32 * size * 0.55;
-                let (x, y) = if self.vertical {
-                    (origin.x - width * 0.5, origin.y - size)
-                } else {
-                    (origin.x, origin.y)
-                };
-                if self.frame {
-                    frame.stroke(
-                        &canvas::Path::rectangle(
-                            Point::new(x - 4.0, y - size * 0.75),
-                            Size::new(width + 8.0, size * 1.5),
-                        ),
-                        canvas::Stroke::default().with_color(color).with_width(1.0),
-                    );
-                }
-                frame.fill_text(canvas::Text {
-                    content: self.text.clone(),
-                    position: crate::ui::style::text::snap_point(Point::new(x, y)),
-                    color,
-                    size: iced::Pixels(size),
-                    align_y: iced::alignment::Vertical::Center,
-                    ..Default::default()
-                });
+                self.draw_text(&mut frame, origin, size, aci_color(&self.text_color, ink));
             }
         }
         vec![frame.into_geometry()]
@@ -2765,5 +2681,73 @@ impl MleaderStyleDialog {
     /// Opens a color field's palette, or shuts it when it is open.
     pub fn toggle_color(&mut self, field: &'static str) {
         self.mls_color_open = (self.mls_color_open != Some(field)).then_some(field);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_height_keeps_focus_when_a_number_warning_appears_and_clears() {
+        use iced_test::core::{renderer::Headless, shell, widget::operation::focusable, window};
+        use iced_test::runtime::user_interface::{Cache, UserInterface};
+        use iced_test::simulator::{press_key, typewrite};
+
+        let _guard = crate::ui::headless_ui_lock();
+        let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            Default::default(),
+            Some("tiny-skia"),
+        ))
+        .expect("headless renderer");
+        let mut dialog = MleaderStyleDialog::default();
+        let mut cache = Cache::default();
+        // Focus once. Type .05, then make and correct a genuine error and
+        // continue typing. Rebuild the dialog field after every edit.
+        for (key, expected) in [
+            (".", "."),
+            ("0", ".0"),
+            ("5", ".05"),
+            (".", ".05."),
+            ("Backspace", ".05"),
+            ("2", ".052"),
+        ] {
+            let row = number_field(
+                "Text height".into(),
+                &dialog.mls_text_height,
+                "text_height",
+                true,
+            );
+            let mut ui = UserInterface::build(row, Size::new(400.0, 40.0), cache, &mut renderer);
+            if dialog.mls_text_height.is_empty() {
+                ui.operate(&renderer, &mut focusable::focus(field_id("text_height")));
+            }
+            let event = if key == "Backspace" {
+                press_key(iced::keyboard::key::Named::Backspace, None)
+            } else {
+                typewrite(key).next().unwrap()
+            };
+            let mut messages = Vec::new();
+            let (_, statuses) = ui.update(
+                &window::Headless,
+                &shell::Waker::noop(),
+                &[event],
+                mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut messages,
+            );
+            assert_eq!(
+                statuses,
+                [iced::event::Status::Captured],
+                "lost {key} after {:?}",
+                dialog.mls_text_height
+            );
+            cache = ui.into_cache();
+            let [Message::MLeader(MLeaderMsg::StyleEdit { field, value })] = messages.as_slice() else {
+                panic!("missing Text height edit");
+            };
+            dialog.set_field(field, value.clone());
+            assert_eq!(dialog.mls_text_height, expected);
+        }
     }
 }

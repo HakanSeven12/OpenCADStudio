@@ -595,129 +595,6 @@ pub(super) fn dot_corner(local: u32, indices: &[u32]) -> u32 {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{DeviceCapabilities, HatchBackendKind};
-
-    fn capabilities(storage_bindings: u32) -> DeviceCapabilities {
-        DeviceCapabilities {
-            max_storage_buffers_per_shader_stage: storage_bindings,
-            max_inter_stage_shader_components: 31,
-            max_vertex_attributes: 16,
-        }
-    }
-
-    #[test]
-    fn selects_backend_from_device_limits() {
-        assert_eq!(
-            HatchBackendKind::select(capabilities(4), false),
-            HatchBackendKind::Storage
-        );
-        assert_eq!(
-            HatchBackendKind::select(capabilities(3), false),
-            HatchBackendKind::Texture
-        );
-    }
-
-    #[test]
-    fn compatibility_override_selects_texture_backend() {
-        assert_eq!(
-            HatchBackendKind::select(capabilities(8), true),
-            HatchBackendKind::Texture
-        );
-    }
-
-    /// The triangles a dot draws: corner 0 at (-1, -1), 1 at (3, -1) and
-    /// 2 at (-1, 3), as the hatch vertex shader places them. Returns how
-    /// many keep an area.
-    fn dot_triangles(indices: &[u32]) -> usize {
-        let place = |local: u32| match super::dot_corner(local, indices) {
-            1 => [3.0f32, -1.0],
-            2 => [-1.0, 3.0],
-            _ => [-1.0, -1.0],
-        };
-        indices
-            .chunks_exact(3)
-            .filter(|t| {
-                let [a, b, c] = [place(t[0]), place(t[1]), place(t[2])];
-                ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() > 1e-6
-            })
-            .count()
-    }
-
-    fn mesh_of(outline: &[[f32; 2]]) -> Vec<u32> {
-        let hatch = crate::scene::model::hatch_model::HatchModel {
-            boundary: std::sync::Arc::new(outline.to_vec()),
-            ..crate::scene::pipeline::hatch_tone_tests::lines_hatch(1.0)
-        };
-        hatch.drawn_mesh().1
-    }
-
-    #[test]
-    fn a_dot_draws_one_triangle_of_its_fill() {
-        let square = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        let polygon: Vec<[f32; 2]> = (0..64)
-            .map(|k| {
-                let a = k as f32 / 64.0 * std::f32::consts::TAU;
-                [a.cos(), a.sin()]
-            })
-            .collect();
-        let mut ring = polygon.clone();
-        ring.push([f32::NAN, f32::NAN]);
-        ring.extend(polygon.iter().rev().map(|[x, y]| [x * 0.5, y * 0.5]));
-        let ell = vec![
-            [0.0, 0.0],
-            [2.0, 0.0],
-            [2.0, 1.0],
-            [1.0, 1.0],
-            [1.0, 2.0],
-            [0.0, 2.0],
-        ];
-        for outline in [square, polygon, ring, ell] {
-            let mut indices = mesh_of(&outline);
-            assert!(indices.len() >= 3);
-            let mut before: Vec<[u32; 3]> = indices
-                .chunks_exact(3)
-                .map(|t| {
-                    let mut t = [t[0], t[1], t[2]];
-                    t.sort();
-                    t
-                })
-                .collect();
-            super::dot_ready_mesh(&mut indices);
-            let mut after: Vec<[u32; 3]> = indices
-                .chunks_exact(3)
-                .map(|t| {
-                    let mut t = [t[0], t[1], t[2]];
-                    t.sort();
-                    t
-                })
-                .collect();
-            before.sort();
-            after.sort();
-            assert_eq!(before, after, "the same triangles");
-            assert_eq!(dot_triangles(&indices), 1, "one triangle keeps an area");
-        }
-    }
-
-    #[test]
-    fn a_dot_leads_with_a_triangle_on_the_outline() {
-        // A fan around an inner vertex 0: the first triangle shares both its
-        // edges at 0 with its neighbours, only its outer edge is on the
-        // outline. Turned, that edge joins the second and third corners.
-        let mut indices = vec![0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1];
-        super::dot_ready_mesh(&mut indices);
-        assert_eq!(&indices[0..3], &[0, 1, 2]);
-        assert_eq!(dot_triangles(&indices), 1);
-        // A triangle cut in four: the middle one comes first and shares
-        // every edge (midpoints 3, 4 and 5 of the sides 0-1, 1-2 and 2-0).
-        let mut inner = vec![3, 4, 5, 0, 3, 5, 3, 1, 4, 5, 4, 2];
-        super::dot_ready_mesh(&mut inner);
-        assert_eq!(&inner[0..3], &[5, 0, 3], "a corner triangle leads");
-        assert_eq!(dot_triangles(&inner), 1);
-    }
-}
-
 /// Work out `batch`'s fill states with `state` and upload them: 0 leaves a
 /// fill out, 1 draws its triangles, 2 its dot. The first placement of a
 /// batch with sources of its own draws by its source's state.
@@ -794,5 +671,132 @@ mod gradient_shape_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DeviceCapabilities, HatchBackendKind};
+
+    fn capabilities(storage_bindings: u32) -> DeviceCapabilities {
+        DeviceCapabilities {
+            max_storage_buffers_per_shader_stage: storage_bindings,
+            max_inter_stage_shader_components: 31,
+            max_vertex_attributes: 16,
+        }
+    }
+
+    #[test]
+    fn selects_backend_from_device_limits() {
+        assert_eq!(
+            HatchBackendKind::select(capabilities(4), false),
+            HatchBackendKind::Storage
+        );
+        assert_eq!(
+            HatchBackendKind::select(capabilities(3), false),
+            HatchBackendKind::Texture
+        );
+    }
+
+    #[test]
+    fn compatibility_override_selects_texture_backend() {
+        assert_eq!(
+            HatchBackendKind::select(capabilities(8), true),
+            HatchBackendKind::Texture
+        );
+    }
+
+    /// The triangles a dot draws: corner 0 at (-1, -1), 1 at (3, -1) and
+    /// 2 at (-1, 3), as the hatch vertex shader places them. Returns how
+    /// many keep an area.
+    fn dot_triangles(indices: &[u32]) -> usize {
+        let place = |local: u32| match super::dot_corner(local, indices) {
+            1 => [3.0f32, -1.0],
+            2 => [-1.0, 3.0],
+            _ => [-1.0, -1.0],
+        };
+        indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|t| {
+                let [a, b, c] = [place(t[0]), place(t[1]), place(t[2])];
+                ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() > 1e-6
+            })
+            .count()
+    }
+
+    fn mesh_of(outline: &[[f32; 2]]) -> Vec<u32> {
+        let hatch = crate::scene::model::hatch_model::HatchModel {
+            boundary: std::sync::Arc::new(outline.to_vec()),
+            ..crate::scene::pipeline::hatch_tone_tests::lines_hatch(1.0)
+        };
+        hatch.drawn_mesh().1
+    }
+
+    #[test]
+    fn a_dot_draws_one_triangle_of_its_fill() {
+        let square = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let polygon: Vec<[f32; 2]> = (0..64)
+            .map(|k| {
+                let a = k as f32 / 64.0 * std::f32::consts::TAU;
+                [a.cos(), a.sin()]
+            })
+            .collect();
+        let mut ring = polygon.clone();
+        ring.push([f32::NAN, f32::NAN]);
+        ring.extend(polygon.iter().rev().map(|[x, y]| [x * 0.5, y * 0.5]));
+        let ell = vec![
+            [0.0, 0.0],
+            [2.0, 0.0],
+            [2.0, 1.0],
+            [1.0, 1.0],
+            [1.0, 2.0],
+            [0.0, 2.0],
+        ];
+        for outline in [square, polygon, ring, ell] {
+            let mut indices = mesh_of(&outline);
+            assert!(indices.len() >= 3);
+            let mut before: Vec<[u32; 3]> = indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&(mut t)| {
+                    t.sort();
+                    t
+                })
+                .collect();
+            super::dot_ready_mesh(&mut indices);
+            let mut after: Vec<[u32; 3]> = indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&(mut t)| {
+                    t.sort();
+                    t
+                })
+                .collect();
+            before.sort();
+            after.sort();
+            assert_eq!(before, after, "the same triangles");
+            assert_eq!(dot_triangles(&indices), 1, "one triangle keeps an area");
+        }
+    }
+
+    #[test]
+    fn a_dot_leads_with_a_triangle_on_the_outline() {
+        // A fan around an inner vertex 0: the first triangle shares both its
+        // edges at 0 with its neighbours, only its outer edge is on the
+        // outline. Turned, that edge joins the second and third corners.
+        let mut indices = vec![0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1];
+        super::dot_ready_mesh(&mut indices);
+        assert_eq!(&indices[0..3], &[0, 1, 2]);
+        assert_eq!(dot_triangles(&indices), 1);
+        // A triangle cut in four: the middle one comes first and shares
+        // every edge (midpoints 3, 4 and 5 of the sides 0-1, 1-2 and 2-0).
+        let mut inner = vec![3, 4, 5, 0, 3, 5, 3, 1, 4, 5, 4, 2];
+        super::dot_ready_mesh(&mut inner);
+        assert_eq!(&inner[0..3], &[5, 0, 3], "a corner triangle leads");
+        assert_eq!(dot_triangles(&inner), 1);
     }
 }

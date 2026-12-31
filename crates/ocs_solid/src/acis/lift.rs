@@ -571,10 +571,7 @@ impl Reader<'_> {
             let mut lone_vertex = None;
             let mut seen_coedges = HashSet::new();
             let mut walked = 0usize;
-            loop {
-                let Some(coedge_record) = resolve(self.document, pointer) else {
-                    break;
-                };
+            while let Some(coedge_record) = resolve(self.document, pointer) {
                 if !seen_coedges.insert(coedge_record.index) {
                     note_broken(&mut self.loss, coedge_record);
                     break;
@@ -694,7 +691,7 @@ impl Reader<'_> {
                 high = high.max(height);
             }
         }
-        if !(high >= low) {
+        if high < low {
             return None;
         }
         let pad = ((high - low) * 0.05).max(1e-6 * (1.0 + low.abs().max(high.abs())));

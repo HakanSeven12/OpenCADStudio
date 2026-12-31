@@ -90,11 +90,14 @@ pub fn merge_surfaces(sources: &[Vec<[Vector3; 3]>], keep: MergeKeep, unit: f64)
     Ok(Tin { vertices, triangles, drawn: hidden.iter().map(|h| !h).collect() })
 }
 
+/// An overlay's points, counter-clockwise triangles and which are hidden.
+pub type Overlay = (Vec<Vector3>, Vec<[usize; 3]>, Vec<bool>);
+
 /// The overlay of `sources` (each one's drawn triangles, in drawing units
 /// of `unit` metres) under `keep`, as [`add_tin_surface_merged`] describes
 /// it: its points, counter-clockwise triangles and hidden flags (hidden
 /// where no source is), ready for a static surface.
-pub fn overlay(sources: &[Vec<[Vector3; 3]>], keep: MergeKeep, unit: f64) -> Result<(Vec<Vector3>, Vec<[usize; 3]>, Vec<bool>), Error> {
+pub fn overlay(sources: &[Vec<[Vector3; 3]>], keep: MergeKeep, unit: f64) -> Result<Overlay, Error> {
     let (sources, origin) = on_grid(sources, &[], unit)?;
     let (points, z, triangles, hidden) = merge(&sources, keep)?;
     if hidden.iter().all(|h| *h) {
@@ -123,7 +126,7 @@ pub fn overlay(sources: &[Vec<[Vector3; 3]>], keep: MergeKeep, unit: f64) -> Res
 /// the same walk, so a triangle crossing it is split along it and the
 /// limited volume stays exact. Refused when an outline crosses or touches
 /// itself or has no area, or when the boundaries leave nothing.
-pub fn volume_overlay(base: &[[Vector3; 3]], comparison: &[[Vector3; 3]], unit: f64, boundaries: &[(BoundaryKind, Vec<Vec<Vector3>>)]) -> Result<(Vec<Vector3>, Vec<[usize; 3]>, Vec<bool>), Error> {
+pub fn volume_overlay(base: &[[Vector3; 3]], comparison: &[[Vector3; 3]], unit: f64, boundaries: &[(BoundaryKind, Vec<Vec<Vector3>>)]) -> Result<Overlay, Error> {
     let outlines: Vec<&Vec<Vector3>> = boundaries.iter().flat_map(|(_, o)| o).collect();
     let extra: Vec<Vector3> = outlines.iter().flat_map(|o| o.iter().copied()).collect();
     let (sources, origin) = on_grid(&[base.to_vec(), comparison.to_vec()], &extra, unit)?;
@@ -784,7 +787,7 @@ fn weld(segs: Vec<Seg>, sources: &[Source]) -> Vec<Seg> {
         let (left, right) = (apex(s.left), apex(s.right));
         // A sliver may collapse onto the edge (its corner is the point),
         // not turn over.
-        let keeps = |a: P, b: P| left.map_or(true, |l| orient(a, b, l) >= 0) && right.map_or(true, |r| orient(a, b, r) <= 0);
+        let keeps = |a: P, b: P| left.is_none_or(|l| orient(a, b, l) >= 0) && right.is_none_or(|r| orient(a, b, r) <= 0);
         let mut from = s.p;
         for v in on.into_iter().map(|(_, v)| v) {
             if keeps(from, v) && keeps(v, s.q) {
@@ -1171,8 +1174,8 @@ fn straight(run: &[u32], place: &[P], height: &[f64]) -> Vec<u32> {
         let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let length2 = d[0] * d[0] + d[1] * d[1];
         let mut worst = (0.0, i);
-        for k in i + 1..j {
-            let p = local(run[k]);
+        for (k, &v) in run.iter().enumerate().take(j).skip(i + 1) {
+            let p = local(v);
             let f = if length2 == 0.0 { 0.0 } else { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / length2).clamp(0.0, 1.0) };
             let off = (a[0] + d[0] * f - p[0]).hypot(a[1] + d[1] * f - p[1]).max((a[2] + d[2] * f - p[2]).abs());
             // A height that is not a number is off too.
@@ -1945,7 +1948,7 @@ mod tests {
             let l1 = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / d;
             let l2 = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / d;
             let l3 = 1.0 - l1 - l2;
-            (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9).then(|| l1 * a.z + l2 * b.z + l3 * c.z)
+            (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9).then_some(l1 * a.z + l2 * b.z + l3 * c.z)
         })
     }
 
@@ -2046,7 +2049,7 @@ mod tests {
     /// with nothing missing or doubled along the edge, lowest and highest.
     #[test]
     fn adjacent_surfaces_join_along_their_shared_edge() {
-        let (e, n) = (502_000.125, 6_950_000.4375);
+        let (e, n) = (502_000.125, 6_950_000.437_5);
         let z = |x: f64, y: f64| 10.0 + 0.1 * (x - e) - 0.05 * (y - n);
         let mut doc = CadDocument::new();
         let a = square(&mut doc, "A", (e, n), (e + 10.0, n + 10.0), z);

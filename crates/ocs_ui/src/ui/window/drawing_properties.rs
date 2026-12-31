@@ -106,93 +106,8 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
             }
             scrollable(rows).height(Fill).into()
         }
-        Tab::Summary => {
-            let s = &state.summary;
-            column![
-                field(
-                    crate::tr!("dwgprops-dialog", "title-field"),
-                    &s.title,
-                    SummaryField::Title
-                ),
-                field(
-                    crate::tr!("dwgprops-dialog", "subject"),
-                    &s.subject,
-                    SummaryField::Subject
-                ),
-                field(
-                    crate::tr!("dwgprops-dialog", "author"),
-                    &s.author,
-                    SummaryField::Author
-                ),
-                field(
-                    crate::tr!("dwgprops-dialog", "keywords"),
-                    &s.keywords,
-                    SummaryField::Keywords
-                ),
-                field(
-                    crate::tr!("dwgprops-dialog", "comments"),
-                    &s.comments,
-                    SummaryField::Comments
-                ),
-                field(
-                    crate::tr!("dwgprops-dialog", "hyperlink-base"),
-                    &s.hyperlink_base,
-                    SummaryField::HyperlinkBase
-                ),
-            ]
-            .spacing(8)
-            .into()
-        }
-        Tab::Custom => {
-            let mut rows = column![
-                row![
-                    text(crate::tr!("dwgprops-dialog", "name"))
-                        .size(11)
-                        .width(Fill),
-                    text(crate::tr!("dwgprops-dialog", "value"))
-                        .size(11)
-                        .width(Fill),
-                    Space::new().width(70),
-                ]
-                .spacing(6)
-            ]
-            .spacing(6);
-            for (index, (name, value)) in state.summary.custom_properties.iter().enumerate() {
-                rows = rows.push(
-                    row![
-                        text_input("", name)
-                            .on_input(move |v| Message::DwgProps(DwgPropsMsg::CustomName(index, v)))
-                            .style(field_style)
-                            .size(12)
-                            .width(Fill),
-                        text_input("", value)
-                            .on_input(move |v| {
-                                Message::DwgProps(DwgPropsMsg::CustomValue(index, v))
-                            })
-                            .style(field_style)
-                            .size(12)
-                            .width(Fill),
-                        button(text(crate::tr!("dwgprops-dialog", "remove")).size(11))
-                            .on_press(Message::DwgProps(DwgPropsMsg::RemoveRow(index)))
-                            .width(70),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
-                );
-            }
-            column![
-                container(scrollable(rows).height(Fill))
-                    .style(container::bordered_box)
-                    .padding(8)
-                    .height(Fill)
-                    .width(Fill),
-                button(text(crate::tr!("dwgprops-dialog", "add")).size(11))
-                    .on_press(Message::DwgProps(DwgPropsMsg::AddRow)),
-            ]
-            .spacing(8)
-            .height(Fill)
-            .into()
-        }
+        Tab::Summary => summary_page(state),
+        Tab::Custom => custom_page(state),
     };
 
     let error: Element<'_, Message> = match &state.error {
@@ -228,5 +143,94 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     .padding(16)
     .width(sizing.width)
     .height(sizing.height)
+    .into()
+}
+
+fn summary_page(state: &State) -> Element<'_, Message> {
+    let s = &state.summary;
+    column![
+        field(
+            crate::tr!("dwgprops-dialog", "title-field"),
+            &s.title,
+            SummaryField::Title
+        ),
+        field(
+            crate::tr!("dwgprops-dialog", "subject"),
+            &s.subject,
+            SummaryField::Subject
+        ),
+        field(
+            crate::tr!("dwgprops-dialog", "author"),
+            &s.author,
+            SummaryField::Author
+        ),
+        field(
+            crate::tr!("dwgprops-dialog", "keywords"),
+            &s.keywords,
+            SummaryField::Keywords
+        ),
+        field(
+            crate::tr!("dwgprops-dialog", "comments"),
+            &s.comments,
+            SummaryField::Comments
+        ),
+        field(
+            crate::tr!("dwgprops-dialog", "hyperlink-base"),
+            &s.hyperlink_base,
+            SummaryField::HyperlinkBase
+        ),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn custom_page(state: &State) -> Element<'_, Message> {
+    let mut rows = column![
+        row![
+            text(crate::tr!("dwgprops-dialog", "name"))
+                .size(11)
+                .width(Fill),
+            text(crate::tr!("dwgprops-dialog", "value"))
+                .size(11)
+                .width(Fill),
+            Space::new().width(70),
+        ]
+        .spacing(6)
+    ]
+    .spacing(6);
+    for (index, (name, value)) in state.summary.custom_properties.iter().enumerate() {
+        rows = rows.push(
+            row![
+                text_input("", name)
+                    .on_input(move |v| Message::DwgProps(DwgPropsMsg::CustomName(index, v)))
+                    .style(field_style)
+                    .size(12)
+                    .width(Fill),
+                text_input("", value)
+                    .on_input(move |v| {
+                        Message::DwgProps(DwgPropsMsg::CustomValue(index, v))
+                    })
+                    .style(field_style)
+                    .size(12)
+                    .width(Fill),
+                button(text(crate::tr!("dwgprops-dialog", "remove")).size(11))
+                    .on_press(Message::DwgProps(DwgPropsMsg::RemoveRow(index)))
+                    .width(70),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        );
+    }
+    column![
+        container(scrollable(rows).height(Fill))
+            .style(container::bordered_box)
+            .padding(8)
+            .height(Fill)
+            .width(Fill),
+        button(text(crate::tr!("dwgprops-dialog", "add")).size(11))
+            .on_press(Message::DwgProps(DwgPropsMsg::AddRow)),
+    ]
+    .spacing(8)
+    .height(Fill)
     .into()
 }

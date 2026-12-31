@@ -24,7 +24,7 @@ use super::color_schemes::{self, MOUNTAIN_DEPTH};
 use super::conform::{number, words};
 use super::cutfill::alignment::Alignment;
 use super::cutfill::bands::{Bands, Colour, Colours, Side};
-use super::cutfill::contours::contours;
+use super::cutfill::contours::{contours, Contours};
 use super::cutfill::label_text::{label_text, level_text, unit_name, LengthUnit, TextSettings};
 use super::cutfill::place::{along, Room, Taken};
 use super::cutfill::labels::{labels_grid, labels_road, GridSettings, Label, Offsets, RoadSettings};
@@ -510,7 +510,7 @@ fn stepped(r: &Request, step: f64, most: f64, side: &str, tolerance: f64, unit: 
     let slack = step * 1e-6;
     let first = ((tolerance + slack) / step).floor() + 1.0;
     let last = ((most - slack) / step).ceil() - 1.0;
-    if !(last >= first) {
+    if last < first || last.is_nan() || first.is_nan() {
         return Ok(Vec::new());
     }
     // The limits make one band more than there are of them.
@@ -548,7 +548,7 @@ pub fn bands(r: &Request, range: (f64, f64), unit: f64) -> Result<Bands, String>
     }
     let steps = |most: f64, tolerance: f64| -> Vec<f64> {
         let span = most - tolerance;
-        if !(span > 0.0) {
+        if span <= 0.0 || span.is_nan() {
             return Vec::new();
         }
         (1..=FADE_STEPS).map(|k| tolerance + span * k as f64 / FADE_STEPS as f64).collect()
@@ -662,7 +662,7 @@ fn contour_values(r: &Request, range: (f64, f64)) -> Result<Vec<f64>, String> {
     let mut values = r.contour_values.clone();
     if let Some(every) = r.contour_every {
         let (from, to) = ((range.0 / every).ceil(), (range.1 / every).floor());
-        if !(to - from < 2000.0) {
+        if to - from >= 2000.0 || (to - from).is_nan() {
             return Err("That contour interval would give more than 2000 levels.".into());
         }
         let (from, to) = (from as i64, to as i64);
@@ -712,25 +712,19 @@ pub fn label_places(r: &Request, measured: &Measured, line: Option<&dyn Alignmen
     Ok((placed.labels, placed.crossed_over))
 }
 
-/// Draws the map's lines, labels and legend. `line` is the alignment of the
-/// labels, `shown` its chainage as it is written, `height` the text height.
-pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn Alignment>, shown: &dyn Fn(f64) -> f64, height: f64) -> Result<Drawn, String> {
-    let settings = r.text_settings(measured.difference.unit);
-    let (places, crossed_over) = label_places(r, measured, line)?;
-    if places.len() > MOST_LABELS {
-        return Err(format!("That would give {} labels; at most {MOST_LABELS} are drawn. Use a wider spacing.", places.len()));
-    }
-    let mut entities: Vec<(&'static str, EntityType)> = Vec::new();
+/// The value of a contour line and its points.
+type ToLabel = (f64, Vec<[f64; 3]>);
 
-    // Contour lines, at the level of the ground: the final surface where it
-    // is, else the initial one.
-    let design = measured.final_surface.elevations();
-    let ground = measured.initial.elevations();
-    let level = |x: f64, y: f64, difference: f64| design.at(x, y).or_else(|| ground.at(x, y).map(|z| z + difference + r.shift)).unwrap_or(0.0);
-    let draped = |points: &[ocs_tin::Vector3]| -> Vec<[f64; 3]> { points.iter().map(|p| [p.x, p.y, level(p.x, p.y, p.z)]).collect() };
-    let mut values = contour_values(r, measured.range)?;
-    values.insert(0, 0.0);
-    let lines = contours(&measured.difference, &values);
+/// Draws the contour lines and the edges of the flat areas, `draped` over the
+/// ground; the lines to be labelled with their values, and the number of flat
+/// areas at zero.
+fn draw_contours(
+    r: &Request,
+    lines: &Contours,
+    draped: &dyn Fn(&[ocs_tin::Vector3]) -> Vec<[f64; 3]>,
+    height: f64,
+    entities: &mut Vec<(&'static str, EntityType)>,
+) -> (Vec<ToLabel>, usize) {
     let mut to_label = Vec::new();
     for contour in &lines.lines {
         let zero = contour.value == 0.0;
@@ -767,6 +761,29 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
             }
         }
     }
+    (to_label, flat_areas)
+}
+
+/// Draws the map's lines, labels and legend. `line` is the alignment of the
+/// labels, `shown` its chainage as it is written, `height` the text height.
+pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn Alignment>, shown: &dyn Fn(f64) -> f64, height: f64) -> Result<Drawn, String> {
+    let settings = r.text_settings(measured.difference.unit);
+    let (places, crossed_over) = label_places(r, measured, line)?;
+    if places.len() > MOST_LABELS {
+        return Err(format!("That would give {} labels; at most {MOST_LABELS} are drawn. Use a wider spacing.", places.len()));
+    }
+    let mut entities: Vec<(&'static str, EntityType)> = Vec::new();
+
+    // Contour lines, at the level of the ground: the final surface where it
+    // is, else the initial one.
+    let design = measured.final_surface.elevations();
+    let ground = measured.initial.elevations();
+    let level = |x: f64, y: f64, difference: f64| design.at(x, y).or_else(|| ground.at(x, y).map(|z| z + difference + r.shift)).unwrap_or(0.0);
+    let draped = |points: &[ocs_tin::Vector3]| -> Vec<[f64; 3]> { points.iter().map(|p| [p.x, p.y, level(p.x, p.y, p.z)]).collect() };
+    let mut values = contour_values(r, measured.range)?;
+    values.insert(0, 0.0);
+    let lines = contours(&measured.difference, &values);
+    let (to_label, flat_areas) = draw_contours(r, &lines, &draped, height, &mut entities);
 
     // The legend first: the labels keep clear of it.
     let quantities = in_metres(quantities(&measured.difference, bands), measured.difference.unit);
@@ -839,7 +856,7 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
             let Some(value) = difference.at(middle[0], middle[1]) else { continue };
             let written = match band_of(value) {
                 // A shade of one band only where there is only the one.
-                Some(band) if r.map_colour && two_sided(value) => ink(value),
+                Some(_) if r.map_colour && two_sided(value) => ink(value),
                 Some(band) if r.map_colour => Some(shade(band)),
                 _ => ink(value),
             };
@@ -910,6 +927,10 @@ fn outline(low: [f64; 2], high: [f64; 2]) -> EntityType {
     EntityType::LwPolyline(line)
 }
 
+/// A row of the legend: its height on the paper, its name and where that starts,
+/// its area, its volume and a note.
+type LegendRow<'a> = (f64, String, f64, String, String, &'a str);
+
 /// The colour bar with its limits, and the areas and volumes, at `at` (its
 /// top left corner). A fade lists no quantity per step.
 #[allow(clippy::too_many_arguments)]
@@ -931,7 +952,7 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
     let mut boxes = Vec::new();
     // What each row and total says, written in columns once all are known:
     // the height, the name and where it starts, the area, the volume, a note.
-    let mut table: Vec<(f64, String, f64, String, String, &str)> = Vec::new();
+    let mut table: Vec<LegendRow> = Vec::new();
     let classes = bands.classes();
     // The highest differences on top.
     let shown: Vec<usize> = (0..classes.len()).rev().filter(|k| classes[*k].upper.min(range.1) > classes[*k].lower.max(range.0) || r.listed()).collect();
@@ -1004,7 +1025,7 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
 
     // Names to the left; areas and volumes end on a line each.
     let wide = |s: &str| Room::width(s.chars().count(), height);
-    let widest = |of: &dyn Fn(&(f64, String, f64, String, String, &str)) -> f64| table.iter().map(of).fold(0.0, f64::max);
+    let widest = |of: &dyn Fn(&LegendRow) -> f64| table.iter().map(of).fold(0.0, f64::max);
     let areas = widest(&|row| row.2 + wide(&row.1)) + height + widest(&|row| wide(&row.3));
     let volumes = areas + height + widest(&|row| wide(&row.4));
     for (y, name, x, area, volume, note) in &table {

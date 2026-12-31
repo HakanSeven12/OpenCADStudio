@@ -70,7 +70,7 @@ impl CellCanvas {
         for (from, to) in upper.into_iter().zip(lower) {
             self.corners[to] = self.corners[from] + down * needed;
         }
-        self.origin = self.origin + down * (top - (local[upper[0]].1 - margin));
+        self.origin += down * (top - (local[upper[0]].1 - margin));
     }
 
     pub fn contains(&self, p: iced::Point) -> bool {
@@ -219,14 +219,12 @@ impl OpenCADStudio {
             let cache = crate::scene::cache::block_cache::BlockCache::build_for_block_excluding(
                 &scene.session.document,
                 name,
-                1.0,
-                None,
-                true,
-                scene.current_bg(),
-                None,
-                &Default::default(),
+                crate::scene::cache::block_cache::BlockBuild {
+                    bg_color: scene.current_bg(),
+                    display_options: scene.display_settings.display_options,
+                    ..crate::scene::cache::block_cache::BlockBuild::new(&Default::default())
+                },
                 &excluded,
-                scene.display_settings.display_options,
             );
             crate::scene::tessellate_entity(
                 &scene.session.document,
@@ -512,11 +510,11 @@ impl OpenCADStudio {
         dc: isize,
         tab: bool,
     ) -> Task<Message> {
-        let Some(cell) = self.table_edit_ui.table_cell_editor.as_ref() else {
+        let Some(cell) = self.table_edit_ui.table_cell_editor.as_mut() else {
             return Task::none();
         };
         let (handle, row, column) = (cell.handle, cell.row, cell.column);
-        self.table_edit_ui.table_cell_editor.as_mut().unwrap().pending_move = Some((dr, dc, tab));
+        cell.pending_move = Some((dr, dc, tab));
         if !self.commit_table_cell_editor() {
             return Task::none();
         }
@@ -569,7 +567,9 @@ impl OpenCADStudio {
         }
         if tab && dc > 0 && next.is_some_and(|(r, _)| r >= rows) {
             let mut extended = (**table).clone();
-            let mut added = extended.rows.last().unwrap().clone();
+            let Some(mut added) = extended.rows.last().cloned() else {
+                return Task::none();
+            };
             for cell in &mut added.cells {
                 cell.contents.clear();
             }

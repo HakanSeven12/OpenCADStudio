@@ -9,6 +9,17 @@ pub mod model;
 pub mod surfacing;
 pub mod sweep;
 
+#[cfg(test)]
+mod display_tests;
+#[cfg(test)]
+mod geometry_tests;
+#[cfg(test)]
+mod history_tests;
+#[cfg(test)]
+mod model_tests;
+#[cfg(test)]
+mod surfacing_tests;
+
 pub use acis::{append, append_polyline_wire, lift, lift_body, lift_wire, Lifted, Loss, Unappendable, WireSpan, Written};
 pub use history::{
     extrude_region, loft_path_geometry, loft_section_geometry, loft_sections, rebuild_body, rebuild_extrusion_with_mode, rebuild_history,

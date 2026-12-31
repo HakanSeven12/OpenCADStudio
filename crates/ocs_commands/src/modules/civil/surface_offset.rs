@@ -113,11 +113,14 @@ fn whole(doc: &document::Document, source: Handle, triangles: &[[ocs_tin::Vector
     Ok(ocs_tin::Clip { wanted: clip.area, ..clip })
 }
 
+/// A part of a surface, with the handle of its boundary.
+pub type Part = (String, ocs_tin::Clip);
+
 /// The parts of surface `source` inside the boundaries of `request`, each
 /// with its boundary's handle (all handles for one surface of several
 /// parts), and the boundaries that cannot be cut, with the reason. Without a
 /// boundary it is the whole surface, its triangles untouched.
-pub fn cut(doc: &document::Document, source: Handle, request: &Request) -> Result<(Vec<(String, ocs_tin::Clip)>, Vec<String>), String> {
+pub fn cut(doc: &document::Document, source: Handle, request: &Request) -> Result<(Vec<Part>, Vec<String>), String> {
     let triangles = crate::entities::civil::engine_source(doc, source)?;
     let unit = crate::entities::civil::metres_per_unit(doc);
     let except = request.except.iter().map(|h| outline(doc, *h)).collect::<Result<Vec<_>, _>>()?;

@@ -77,7 +77,7 @@ pub fn pattern_at(entry: &PatternEntry, measurement: i16) -> HatchPattern {
 /// [`pattern_at`] for the current drawing: its MEASUREMENT comes through
 /// the unit context, which each message seeds from the active drawing.
 pub fn drawing_pattern(entry: &PatternEntry) -> HatchPattern {
-    pattern_at(entry, crate::entities::common::unit_context().measurement)
+    pattern_at(entry, crate::display::unit_context::unit_context().measurement)
 }
 
 // ── DXF export ────────────────────────────────────────────────────────────
@@ -87,7 +87,7 @@ pub fn drawing_pattern(entry: &PatternEntry) -> HatchPattern {
 pub fn build_dxf_pattern(entry: &PatternEntry) -> DxfPattern {
     let factor = unit_factor(
         &entry.name,
-        crate::entities::common::unit_context().measurement,
+        crate::display::unit_context::unit_context().measurement,
     );
     let mut pat = DxfPattern::new(&entry.name);
     pat.description = entry.description.clone();

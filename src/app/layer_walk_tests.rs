@@ -1031,10 +1031,12 @@ mod tests {
         let i = app.active_tab;
         let model = app.tabs[i].scene.interaction_space_key_pub();
         let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
-        let mut vp = document::entities::Viewport::default();
-        vp.width = 200.;
-        vp.height = 100.;
-        vp.view_height = 50.;
+        let vp = document::entities::Viewport {
+            width: 200.,
+            height: 100.,
+            view_height: 50.,
+            ..Default::default()
+        };
         let handle = app.tabs[i]
             .scene
             .add_entity(EntityType::Viewport(Box::new(vp)));

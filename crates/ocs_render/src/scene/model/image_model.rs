@@ -381,6 +381,9 @@ const IMAGE_REGION_PIXELS: u64 = IMAGE_REGION_SIDE as u64 * IMAGE_REGION_SIDE as
 /// while a pan reaches past the region, until the next one is drawn.
 const IMAGE_BACKDROP_SIDE: usize = 2048;
 
+/// Pixels (RGBA) with their width and height.
+type Texture = (Arc<Vec<u8>>, u32, u32);
+
 /// A part of an image read again for a view: the source pixels
 /// (`[x, y, w, h]`), the output size, and the part as picture UV.
 type ViewRegion = ([u32; 4], (u32, u32), [f64; 4]);
@@ -599,7 +602,7 @@ impl ImageModel {
         if img.brightness != 50 || img.contrast != 50 {
             let lut =
                 crate::media::image_source::brightness_contrast_lut(img.brightness, img.contrast);
-            for px in sharp_pixels.chunks_exact_mut(4) {
+            for px in sharp_pixels.as_chunks_mut::<4>().0 {
                 for c in &mut px[..3] {
                     *c = lut[*c as usize];
                 }
@@ -887,8 +890,8 @@ impl ImageModel {
         def: &document::entities::UnderlayDefinition,
         rect: [f64; 4],
         tris_uv: &[[f64; 2]],
-        whole: (Arc<Vec<u8>>, u32, u32),
-        region: Option<([f64; 4], (Arc<Vec<u8>>, u32, u32))>,
+        whole: Texture,
+        region: Option<([f64; 4], Texture)>,
         opacity: f32,
     ) -> Option<(Self, bool)> {
         let (pixels, whole_width, whole_height) = whole;
@@ -985,7 +988,7 @@ fn triangles_on_box(tris: &[[f64; 2]], outer: [f64; 4], inner: [f64; 4]) -> Vec<
             .map(|axis| (outer[axis] + p[axis] * outer_size[axis] - inner[axis]) / inner_size[axis])
     };
     let mut out = Vec::new();
-    for triangle in tris.chunks_exact(3) {
+    for triangle in tris.as_chunks::<3>().0 {
         let mut ring: Vec<[f64; 2]> = triangle.iter().map(|&p| to_inner(p)).collect();
         // Cut by each side of the unit square in turn.
         for (axis, bound, below) in [
@@ -1093,7 +1096,7 @@ impl AtlasLayout {
     }
 
     /// The texture and its size, from the pixels of the two parts.
-    fn texture(&self, pixels: &[u8], sharp_pixels: &[u8]) -> (Arc<Vec<u8>>, u32, u32) {
+    fn texture(&self, pixels: &[u8], sharp_pixels: &[u8]) -> Texture {
         let ((fw, fh), (rw, rh)) = (self.whole, self.region);
         let (w, h) = self.size();
         let mut atlas = vec![0u8; w * h * 4];
@@ -1147,7 +1150,7 @@ impl AtlasLayout {
         ];
         let region_rect = rect_ccw(r[0], r[1], r[2], r[3]);
         let mut verts = Vec::new();
-        for tri in tris_uv.chunks_exact(3) {
+        for tri in tris_uv.as_chunks::<3>().0 {
             let mut fan = |clip: &[[f64; 2]], tex: &dyn Fn([f64; 2]) -> [f32; 2]| {
                 let poly = super::pdf_vector::clip_to_convex(tri, clip);
                 for k in 1..poly.len().saturating_sub(1) {
@@ -1407,9 +1410,11 @@ mod tests {
         use document::entities::{ClipType, ImageDisplayFlags, RasterImage};
         use document::types::Vector2;
 
-        let mut img = RasterImage::default();
-        img.size = Vector2::new(100.0, 100.0);
-        img.clipping_enabled = true;
+        let mut img = RasterImage {
+            size: Vector2::new(100.0, 100.0),
+            clipping_enabled: true,
+            ..Default::default()
+        };
         img.flags |= ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
         img.clip_boundary.clip_type = ClipType::Polygonal;
         // A 60 x 60 square whose bottom edge runs out to a spike and comes
@@ -1524,7 +1529,9 @@ mod tests {
         assert_eq!(model.height as usize, bh + 2 + rh);
         let area: f64 = model
             .verts
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| {
                 let (a, b, c) = (t[0].pos, t[1].pos, t[2].pos);
                 f64::from((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0
@@ -1536,7 +1543,9 @@ mod tests {
         let (tw, th) = (model.width as f32, model.height as f32);
         let part = model
             .verts
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .find(|t| t.iter().all(|v| v.uv[1] * th >= (bh + 2) as f32))
             .expect("a triangle in the part");
         let mid = |f: &dyn Fn(&ImageQuadVertex) -> f32| part.iter().map(f).sum::<f32>() / 3.0;
@@ -1925,8 +1934,8 @@ mod tests {
     /// that nevertheless decodes (native headroom) always downsamples too.
     #[test]
     fn budget_constants_are_consistent() {
-        assert!(MAX_DECODE_BYTES >= MAX_DISPLAY_PIXELS * 4);
-        assert!(MAX_DISPLAY_PIXELS > 0);
+        const { assert!(MAX_DECODE_BYTES >= MAX_DISPLAY_PIXELS * 4) };
+        const { assert!(MAX_DISPLAY_PIXELS > 0) };
     }
 
     /// Downsample targets keep the aspect ratio, stay within the cap, and
@@ -2327,7 +2336,7 @@ mod tests {
         assert_eq!((model.width, model.height), (10, 2));
         assert_eq!(model.corners[0], [1040.0, 540.0, 0.0]);
         assert_eq!(model.corners[2], [1240.0, 580.0, 0.0]);
-        let top: Vec<u8> = model.pixels[..40].chunks_exact(4).map(|p| p[3]).collect();
+        let top: Vec<u8> = model.pixels[..40].as_chunks::<4>().0.iter().map(|p| p[3]).collect();
         assert_eq!(
             top,
             [255, 255, 0, 0, 0, 0, 0, 0, 255, 255],

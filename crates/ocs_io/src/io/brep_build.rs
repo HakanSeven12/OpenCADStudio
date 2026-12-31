@@ -109,7 +109,7 @@ impl Builder {
         } else {
             ([t1, t0], [end, start], false)
         };
-        if !(interval[1] > interval[0]) || !interval[0].is_finite() || !interval[1].is_finite() {
+        if interval[1] <= interval[0] || !interval[0].is_finite() || !interval[1].is_finite() {
             return None;
         }
         self.edges.push((curve, interval, ends));

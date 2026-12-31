@@ -71,18 +71,14 @@ impl OpenCADStudio {
         hits.extend(scene::pick::hit_test::insert_hatch_hits_all(
             p,
             scene.insert_hatches_for_click().as_ref(),
-            view,
-            eye,
-            bounds,
+            PaneView { bounds, view_rot: view, eye },
             aperture_px,
             &draw_depth,
             candidate_handles,
         ));
         hits.extend(scene.solid_hits_all(
             p,
-            view,
-            eye,
-            bounds,
+            crate::scene::PickView { view_rot: view, eye, bounds },
             candidate_handles,
             aperture_px,
             !self.tabs[i].wireframe,
@@ -96,9 +92,7 @@ impl OpenCADStudio {
                 context,
                 candidates,
                 candidate_handles,
-                None,
-                0.0,
-                0.0,
+                ClickTiming::default(),
             );
             hits.splice(0..0, top);
         }

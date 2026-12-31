@@ -10,9 +10,10 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
+
+use super::{modified_time, next_id};
 
 /// One cloud's classes, with a number that changes on every new set, so a
 /// drawing that coloured the cloud by class colours it again.
@@ -26,10 +27,9 @@ pub struct Classes {
 
 impl Classes {
     pub fn new(values: Vec<u8>) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
             values: Arc::new(values),
-            generation: NEXT.fetch_add(1, Ordering::Relaxed),
+            generation: next_id(),
         }
     }
 }
@@ -50,14 +50,10 @@ fn store() -> std::sync::MutexGuard<'static, Store> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
-}
-
 /// Keep `values` as the classes of the cloud read from `path`. Refused (false)
 /// when the file cannot be found.
 pub fn set(path: &Path, values: Vec<u8>) -> bool {
-    let Some(stamp) = modified(path) else {
+    let Some(stamp) = modified_time(path) else {
         return false;
     };
     store().insert(path.to_path_buf(), (stamp, Classes::new(values)));
@@ -67,7 +63,7 @@ pub fn set(path: &Path, values: Vec<u8>) -> bool {
 /// The classes found for the cloud read from `path`, when there are some for
 /// the file as it is now and they hold one class per point (`points`).
 pub fn get(path: &Path, points: usize) -> Option<Classes> {
-    let stamp = modified(path)?;
+    let stamp = modified_time(path)?;
     let mut kept = store();
     match kept.get(path) {
         Some((at, classes)) if *at == stamp && classes.values.len() == points => {
@@ -89,7 +85,7 @@ pub fn clear(path: &Path) {
 /// Tells one set found for the cloud of `path` from another; none while it
 /// shows the classes of its file.
 pub fn found_generation(path: &Path) -> Option<u64> {
-    let stamp = modified(path)?;
+    let stamp = modified_time(path)?;
     store().get(path).filter(|(at, _)| *at == stamp).map(|(_, classes)| classes.generation)
 }
 

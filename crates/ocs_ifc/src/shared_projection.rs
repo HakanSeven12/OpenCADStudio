@@ -226,12 +226,73 @@ pub(super) fn project_prepared(
     Ok(ProjectedLines {
         lines,
         warnings,
-        evidence: retain_comparison.then(|| MaterializationEvidence {
+        evidence: retain_comparison.then_some(MaterializationEvidence {
             view: report.view,
             diagnostics: report.diagnostics,
             segments: segment_bindings,
         }),
     })
+}
+
+pub(super) fn projection_options(profile: ProjectionProfile) -> ProjectionOptions {
+    let (absolute_bias_metres, pixel_bias) = match profile {
+        ProjectionProfile::Current => (0.001, 0.),
+        _ => (0.02, 4.),
+    };
+    ProjectionOptions {
+        identity_policy: IdentityPolicy::AllowSnapshotLocalObjects,
+        tolerances: GeometryTolerances {
+            edge_snap_metres: 1e-4,
+            min_segment_metres: 1e-4,
+            crease_angle_radians: 20f64.to_radians(),
+        },
+        visibility: DepthRasterOptions {
+            long_side_pixels: 2048,
+            min_pixel_metres: 1e-4,
+            absolute_bias_metres,
+            pixel_bias,
+        },
+    }
+}
+
+/// What [`project_prepared`] says when a view holds no line.
+pub(super) const NO_LINES: &str = "No lines at this cut height or within the view depth.";
+
+/// Where the upright plane through `origin` (local metres, on the ground)
+/// along `right` cuts the model: each cut segment's two ends as (distance
+/// along `right` from `origin`, height in the IFC's own frame, the anchor's
+/// height added), in metres, with the STEP ids of the objects it belongs
+/// to. Only the cut, none of what lies beyond. For Quick Profile.
+///
+/// The same walk and cut as the plan and the vertical views
+/// ([`crate::preview::Vertical::project`]): `prepare_vertical`, then
+/// [`project_prepared`]; only the plane differs.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn upright_cut(
+    model: &PlanModel,
+    origin: [f64; 2],
+    right: [f64; 2],
+) -> Result<super::UprightCut, String> {
+    let frame = ViewFrame::vertical([origin[0], origin[1], 0.], right)
+        .ok_or_else(|| "Invalid section line".to_string())?;
+    // A shallow slab: the cut is on its front face, and little lies within
+    // it to project.
+    let plan = model
+        .prepared
+        .prepare_vertical(frame, 1e-3, true)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    // Heights come back from the anchor's, as the vertical views draw them.
+    let lines = match project_prepared(model, &plan, ProjectionProfile::Current, false, [0., model.anchor[2], 0.]) {
+        Ok(projected) => projected.lines,
+        Err(e) if e == NO_LINES => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let metres = |p: [f64; 3]| [p[0] / 1000., p[1] / 1000.];
+    Ok(lines
+        .into_iter()
+        .filter(|l| l.layer == CUT_LAYER)
+        .map(|l| ([metres(l.start), metres(l.end)], l.sources))
+        .collect())
 }
 
 #[cfg(test)]
@@ -408,65 +469,4 @@ mod tests {
             .iter()
             .any(|o| o.step_id == 40 && o.global_id.is_empty())));
     }
-}
-
-pub(super) fn projection_options(profile: ProjectionProfile) -> ProjectionOptions {
-    let (absolute_bias_metres, pixel_bias) = match profile {
-        ProjectionProfile::Current => (0.001, 0.),
-        _ => (0.02, 4.),
-    };
-    ProjectionOptions {
-        identity_policy: IdentityPolicy::AllowSnapshotLocalObjects,
-        tolerances: GeometryTolerances {
-            edge_snap_metres: 1e-4,
-            min_segment_metres: 1e-4,
-            crease_angle_radians: 20f64.to_radians(),
-        },
-        visibility: DepthRasterOptions {
-            long_side_pixels: 2048,
-            min_pixel_metres: 1e-4,
-            absolute_bias_metres,
-            pixel_bias,
-        },
-    }
-}
-
-/// What [`project_prepared`] says when a view holds no line.
-pub(super) const NO_LINES: &str = "No lines at this cut height or within the view depth.";
-
-/// Where the upright plane through `origin` (local metres, on the ground)
-/// along `right` cuts the model: each cut segment's two ends as (distance
-/// along `right` from `origin`, height in the IFC's own frame, the anchor's
-/// height added), in metres, with the STEP ids of the objects it belongs
-/// to. Only the cut, none of what lies beyond. For Quick Profile.
-///
-/// The same walk and cut as the plan and the vertical views
-/// ([`crate::preview::Vertical::project`]): `prepare_vertical`, then
-/// [`project_prepared`]; only the plane differs.
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) fn upright_cut(
-    model: &PlanModel,
-    origin: [f64; 2],
-    right: [f64; 2],
-) -> Result<Vec<([[f64; 2]; 2], Vec<u32>)>, String> {
-    let frame = ViewFrame::vertical([origin[0], origin[1], 0.], right)
-        .ok_or_else(|| "Invalid section line".to_string())?;
-    // A shallow slab: the cut is on its front face, and little lies within
-    // it to project.
-    let plan = model
-        .prepared
-        .prepare_vertical(frame, 1e-3, true)
-        .map_err(|e| format!("{}: {}", e.code, e.message))?;
-    // Heights come back from the anchor's, as the vertical views draw them.
-    let lines = match project_prepared(model, &plan, ProjectionProfile::Current, false, [0., model.anchor[2], 0.]) {
-        Ok(projected) => projected.lines,
-        Err(e) if e == NO_LINES => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
-    let metres = |p: [f64; 3]| [p[0] / 1000., p[1] / 1000.];
-    Ok(lines
-        .into_iter()
-        .filter(|l| l.layer == CUT_LAYER)
-        .map(|l| ([metres(l.start), metres(l.end)], l.sources))
-        .collect())
 }

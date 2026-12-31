@@ -238,6 +238,28 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
     Some(drawn)
 }
 
+/// The two strokes of an arrowhead at `tip_f` whose line goes on to `next`.
+fn push_arrowhead(points: &mut Vec<[f64; 3]>, tip_f: [f64; 3], next: [f64; 3], arrow_size: f64) {
+    let dx = next[0] - tip_f[0];
+    let dy = next[1] - tip_f[1];
+    let dl = (dx * dx + dy * dy).sqrt().max(1e-9);
+    let (dx, dy) = (dx / dl, dy / dl);
+    let a = std::f64::consts::PI / 6.0;
+    let (s, c) = a.sin_cos();
+    points.push([f64::NAN; 3]);
+    points.push([
+        tip_f[0] + (dx * c - dy * s) * arrow_size,
+        tip_f[1] + (dx * s + dy * c) * arrow_size,
+        tip_f[2],
+    ]);
+    points.push(tip_f);
+    points.push([
+        tip_f[0] + (dx * c + dy * s) * arrow_size,
+        tip_f[1] + (-dx * s + dy * c) * arrow_size,
+        tip_f[2],
+    ]);
+}
+
 /// [`to_render`] of one in its object coordinates.
 fn level_to_render(ml: &MultiLeader, document: &document::Document) -> Option<RenderEntity> {
     let nan = [f64::NAN; 3];
@@ -293,7 +315,9 @@ fn level_to_render(ml: &MultiLeader, document: &document::Document) -> Option<Re
                     // separate landing.
                     let mut through = ctrl.clone();
                     if draws_landing(ml, root) {
-                        *through.last_mut().unwrap() = text_side;
+                        if let Some(end) = through.last_mut() {
+                            *end = text_side;
+                        }
                     }
                     let landing = toward_the_text(ml, root);
                     let curve = spline_into_landing(&through, [landing.x, landing.y]);
@@ -323,24 +347,7 @@ fn level_to_render(ml: &MultiLeader, document: &document::Document) -> Option<Re
                     Some(c) => c,
                     None => line.points.get(1).map_or(end, p3),
                 };
-                let dx = next[0] - tip_f[0];
-                let dy = next[1] - tip_f[1];
-                let dl = (dx * dx + dy * dy).sqrt().max(1e-9);
-                let (dx, dy) = (dx / dl, dy / dl);
-                let a = std::f64::consts::PI / 6.0;
-                let (s, c) = a.sin_cos();
-                points.push(nan);
-                points.push([
-                    tip_f[0] + (dx * c - dy * s) * arrow_size,
-                    tip_f[1] + (dx * s + dy * c) * arrow_size,
-                    tip_f[2],
-                ]);
-                points.push(tip_f);
-                points.push([
-                    tip_f[0] + (dx * c + dy * s) * arrow_size,
-                    tip_f[1] + (-dx * s + dy * c) * arrow_size,
-                    tip_f[2],
-                ]);
+                push_arrowhead(&mut points, tip_f, next, arrow_size);
             }
         }
 
@@ -804,39 +811,7 @@ pub fn grip_moves_the_text(ml: &MultiLeader, grip_id: usize) -> bool {
 
 pub fn apply_grip(ml: &mut MultiLeader, grip_id: usize, apply: GripApply) {
     if grip_id == MOVE_ALL_GRIP {
-        let (dx, dy, dz) = match apply {
-            GripApply::Translate(d) => (d.x, d.y, d.z),
-
-            GripApply::Absolute(a) => (
-                a.x - ml.context.text_location.x,
-                a.y - ml.context.text_location.y,
-                a.z - ml.context.text_location.z,
-            ),
-        };
-
-        for root in &mut ml.context.leader_roots {
-            for line in &mut root.lines {
-                for p in &mut line.points {
-                    p.x += dx;
-                    p.y += dy;
-                    p.z += dz;
-                }
-            }
-
-            root.connection_point.x += dx;
-            root.connection_point.y += dy;
-            root.connection_point.z += dz;
-        }
-
-        set_mleader_text_location(
-            ml,
-            DVec3::new(
-                ml.context.text_location.x + dx,
-                ml.context.text_location.y + dy,
-                ml.context.text_location.z + dz,
-            ),
-        );
-
+        move_whole(ml, apply);
         return;
     }
 
@@ -886,39 +861,7 @@ pub fn apply_grip(ml: &mut MultiLeader, grip_id: usize, apply: GripApply) {
 
     if let Some((old_elbow, axis, old_sign, dogleg, gap)) = landing {
         if grip_id == idx {
-            let target = match apply {
-                GripApply::Absolute(a) => DVec3::new(a.x, a.y, a.z),
-                GripApply::Translate(d) => old_elbow + DVec3::new(d.x, d.y, d.z),
-            };
-            let arrow = ml
-                .context
-                .leader_roots
-                .first()
-                .and_then(|root| root.lines.first())
-                .and_then(|line| line.points.first())
-                .map(|p| DVec3::new(p.x, p.y, p.z))
-                .unwrap_or(old_elbow);
-            let side_distance = (target - arrow).dot(axis);
-            let flip_tol = (dogleg * 0.10).max(1.0e-6);
-            let new_sign = if side_distance > flip_tol {
-                1.0
-            } else if side_distance < -flip_tol {
-                -1.0
-            } else {
-                old_sign
-            };
-            let across = text_offset_across(ml, old_elbow, axis);
-            set_mleader_text_side(ml, new_sign >= 0.0);
-            set_mleader_text_location(ml, target + axis * (new_sign * (dogleg + gap)) + across);
-
-            if let Some(root) = ml.context.leader_roots.first_mut() {
-                root.connection_point.x = target.x;
-                root.connection_point.y = target.y;
-                root.connection_point.z = target.z;
-                root.direction.x = axis.x * new_sign;
-                root.direction.y = axis.y * new_sign;
-                root.direction.z = axis.z * new_sign;
-            }
+            move_elbow(ml, (old_elbow, axis, old_sign, dogleg, gap), apply);
             return;
         }
 
@@ -982,6 +925,84 @@ pub fn apply_grip(ml: &mut MultiLeader, grip_id: usize, apply: GripApply) {
 
         set_text_width(ml, proj.max(min_w));
     }
+}
+
+/// Move the elbow of the landing `mleader_landing_geom` gives. The text follows,
+/// and changes sides once the elbow passes the arrowhead.
+fn move_elbow(
+    ml: &mut MultiLeader,
+    (old_elbow, axis, old_sign, dogleg, gap): (DVec3, DVec3, f64, f64, f64),
+    apply: GripApply,
+) {
+    let target = match apply {
+        GripApply::Absolute(a) => DVec3::new(a.x, a.y, a.z),
+        GripApply::Translate(d) => old_elbow + DVec3::new(d.x, d.y, d.z),
+    };
+    let arrow = ml
+        .context
+        .leader_roots
+        .first()
+        .and_then(|root| root.lines.first())
+        .and_then(|line| line.points.first())
+        .map(|p| DVec3::new(p.x, p.y, p.z))
+        .unwrap_or(old_elbow);
+    let side_distance = (target - arrow).dot(axis);
+    let flip_tol = (dogleg * 0.10).max(1.0e-6);
+    let new_sign = if side_distance > flip_tol {
+        1.0
+    } else if side_distance < -flip_tol {
+        -1.0
+    } else {
+        old_sign
+    };
+    let across = text_offset_across(ml, old_elbow, axis);
+    set_mleader_text_side(ml, new_sign >= 0.0);
+    set_mleader_text_location(ml, target + axis * (new_sign * (dogleg + gap)) + across);
+
+    if let Some(root) = ml.context.leader_roots.first_mut() {
+        root.connection_point.x = target.x;
+        root.connection_point.y = target.y;
+        root.connection_point.z = target.z;
+        root.direction.x = axis.x * new_sign;
+        root.direction.y = axis.y * new_sign;
+        root.direction.z = axis.z * new_sign;
+    }
+}
+
+/// Move the leaders and the content together.
+fn move_whole(ml: &mut MultiLeader, apply: GripApply) {
+    let (dx, dy, dz) = match apply {
+        GripApply::Translate(d) => (d.x, d.y, d.z),
+
+        GripApply::Absolute(a) => (
+            a.x - ml.context.text_location.x,
+            a.y - ml.context.text_location.y,
+            a.z - ml.context.text_location.z,
+        ),
+    };
+
+    for root in &mut ml.context.leader_roots {
+        for line in &mut root.lines {
+            for p in &mut line.points {
+                p.x += dx;
+                p.y += dy;
+                p.z += dz;
+            }
+        }
+
+        root.connection_point.x += dx;
+        root.connection_point.y += dy;
+        root.connection_point.z += dz;
+    }
+
+    set_mleader_text_location(
+        ml,
+        DVec3::new(
+            ml.context.text_location.x + dx,
+            ml.context.text_location.y + dy,
+            ml.context.text_location.z + dz,
+        ),
+    );
 }
 
 // ── Properties ─────────────────────────────────────────────────────────────
@@ -1150,8 +1171,6 @@ pub fn panel_text_height(ml: &MultiLeader) -> f64 {
 }
 
 pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
-    let ctx = &ml.context;
-
     // ── Misc ─────────────────────────────────────────────────────────────
     let misc = PropSection {
         title: t!("Misc").into_owned(),
@@ -1186,9 +1205,21 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
         ],
     };
 
-    // ── Leaders ──────────────────────────────────────────────────────────
-    // Landing rows are folded in here: the standalone "Leader Structure" group
-    // is a style-dialog tab, not a palette group.
+    // Text and Block groups are mutually exclusive, keyed on the content type;
+    // only one is ever shown (neither for None/Tolerance).
+    let mut sections = vec![misc, leader_section(ml)];
+    match ml.content_type {
+        LeaderContentType::MText => sections.push(text_section(ml)),
+        LeaderContentType::Block => sections.push(block_section(ml)),
+        _ => {}
+    }
+    sections
+}
+
+/// The Leaders group. Landing rows are folded in here: the standalone "Leader
+/// Structure" group is a style-dialog tab, not a palette group.
+fn leader_section(ml: &MultiLeader) -> PropSection {
+    let ctx = &ml.context;
     let leader_count = ctx
         .leader_roots
         .iter()
@@ -1261,13 +1292,16 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
             ml.extend_leader_to_text,
         ));
     }
-    let leaders = PropSection {
+    PropSection {
         title: t!("Leaders").into_owned(),
         props: leader_props,
-    };
+    }
+}
 
-    // ── Text (shown only for MText content) ──────────────────────────────
-    let text = PropSection {
+/// The Text group of a leader that carries text.
+fn text_section(ml: &MultiLeader) -> PropSection {
+    let ctx = &ml.context;
+    let mut text = PropSection {
         title: t!("Text").into_owned(),
         props: vec![
             Property {
@@ -1332,7 +1366,6 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
             bool_toggle(t!("Text frame").as_ref(), "text_frame", ml.text_frame),
         ],
     };
-    let mut text = text;
     let attachment_insert = text.props.len().saturating_sub(2);
     let attachment_rows = match ml.text_attachment_direction {
         TextAttachmentDirectionType::Horizontal => vec![
@@ -1366,9 +1399,12 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
     };
     text.props
         .splice(attachment_insert..attachment_insert, attachment_rows);
+    text
+}
 
-    // ── Block ────────────────────────────────────────────────────────────
-    let block = PropSection {
+/// The Block group of a leader that carries a block.
+fn block_section(ml: &MultiLeader) -> PropSection {
+    PropSection {
         title: t!("Block").into_owned(),
         props: vec![
             ro(
@@ -1391,17 +1427,7 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
                 unscaled_size(ml, drawn_block_scale(ml).x.abs(), ml.block_scale.x),
             ),
         ],
-    };
-
-    // Text and Block groups are mutually exclusive, keyed on the content type;
-    // only one is ever shown (neither for None/Tolerance).
-    let mut sections = vec![misc, leaders];
-    match ml.content_type {
-        LeaderContentType::MText => sections.push(text),
-        LeaderContentType::Block => sections.push(block),
-        _ => {}
     }
-    sections
 }
 
 pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
@@ -1414,9 +1440,12 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
         }
         _ => crate::entities::common::PropKind::Length,
     };
-    let f64 = |s: &str| -> Option<f64> { crate::entities::common::parse_prop(s, kind) };
+    let number = |s: &str| -> Option<f64> { crate::entities::common::parse_prop(s, kind) };
     let value = yes_no_value(field, value);
     let value = value.as_str();
+    if apply_leader_prop(ml, field, value, &number) || apply_text_prop(ml, field, value, &number) {
+        return;
+    }
 
     match field {
         "content_type" => change_content(ml, |ml| {
@@ -1427,9 +1456,115 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
                 _ => LeaderContentType::None,
             };
         }),
+        "enable_annotation_scale" => {
+            ml.enable_annotation_scale = if value == "toggle" {
+                !ml.enable_annotation_scale
+            } else {
+                value == "true"
+            }
+        }
+        "scale_factor" => {
+            if let Some(v) = number(value) {
+                if v > 0.0 {
+                    let old = ml.context.scale_factor.max(1.0e-12);
+                    let ratio = v / old;
+                    let block = drawn_block_scale(ml);
+                    ml.scale_factor = v;
+                    ml.context.scale_factor = v;
+                    ml.context.arrowhead_size *= ratio;
+                    ml.context.text_height *= ratio;
+                    ml.context.landing_gap *= ratio;
+                    ml.context.block_content_scale = block * ratio;
+                    if let Some(root) = ml.context.leader_roots.first() {
+                        let anchor = root.connection_point;
+                        for point in [
+                            &mut ml.context.content_base_point,
+                            &mut ml.context.text_location,
+                            &mut ml.context.block_content_location,
+                        ] {
+                            point.x = anchor.x + (point.x - anchor.x) * ratio;
+                            point.y = anchor.y + (point.y - anchor.y) * ratio;
+                            point.z = anchor.z + (point.z - anchor.z) * ratio;
+                        }
+                    }
+                    for root in &mut ml.context.leader_roots {
+                        root.landing_distance *= ratio;
+                    }
+                    ml.property_override_flags
+                        .insert(MultiLeaderPropertyOverrideFlags::SCALE_FACTOR);
+                }
+            }
+        }
+        "block_rotation" => {
+            if let Some(v) = number(value) {
+                ml.block_rotation = v.to_radians();
+                ml.context.block_rotation = ml.block_rotation;
+                ml.property_override_flags
+                    .insert(MultiLeaderPropertyOverrideFlags::BLOCK_CONTENT_ROTATION);
+            }
+        }
+        "block_scale" => {
+            if let Some(v) = number(value) {
+                if v > 0.0 {
+                    let was = drawn_block_scale(ml);
+                    ml.block_scale = document::types::Vector3::new(v, v, v);
+                    let scale = scaled_block(ml);
+                    ml.context.block_content_scale = Vector3::new(
+                        scale.x.copysign(was.x),
+                        scale.y.copysign(was.y),
+                        scale.z.copysign(was.z),
+                    );
+                    ml.property_override_flags
+                        .insert(MultiLeaderPropertyOverrideFlags::BLOCK_CONTENT_SCALE);
+                }
+            }
+        }
+        "block_connection_type" => {
+            ml.block_connection_type = if value == "Insertion point" {
+                BlockContentConnectionType::BasePoint
+            } else {
+                BlockContentConnectionType::BlockExtents
+            };
+            ml.context.block_connection_type = ml.block_connection_type;
+            ml.property_override_flags
+                .insert(MultiLeaderPropertyOverrideFlags::BLOCK_CONTENT_CONNECTION);
+        }
+        "text_attachment_direction" => {
+            let was = ml.text_attachment_direction;
+            ml.text_attachment_direction = match value {
+                "Vertical" => TextAttachmentDirectionType::Vertical,
+                _ => TextAttachmentDirectionType::Horizontal,
+            };
+            if ml.text_attachment_direction == TextAttachmentDirectionType::Vertical {
+                ml.enable_dogleg = false;
+                ml.property_override_flags
+                    .insert(MultiLeaderPropertyOverrideFlags::ENABLE_DOGLEG);
+            }
+            if ml.text_attachment_direction != was {
+                stand_as_attached(ml);
+            }
+            for root in &mut ml.context.leader_roots {
+                root.text_attachment_direction = ml.text_attachment_direction;
+            }
+            ml.property_override_flags
+                .insert(MultiLeaderPropertyOverrideFlags::TEXT_ATTACHMENT_DIRECTION);
+        }
+        _ => {}
+    }
+}
+
+/// A property of the text and its background: `false` when `field` is none of
+/// them.
+fn apply_text_prop(
+    ml: &mut MultiLeader,
+    field: &str,
+    value: &str,
+    number: &dyn Fn(&str) -> Option<f64>,
+) -> bool {
+    match field {
         "text_string" => set_text(ml, value.to_string()),
         "text_height" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = number(value) {
                 ml.text_height = v;
                 ml.context.text_height = v * ml.context.scale_factor.max(1.0e-12);
                 ml.property_override_flags
@@ -1437,7 +1572,7 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
             }
         }
         "text_x" | "text_y" | "text_z" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = number(value) {
                 let at = ml.context.text_location;
                 let to = match field {
                     "text_x" => DVec3::new(v, at.y, at.z),
@@ -1456,6 +1591,146 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
             ml.property_override_flags
                 .insert(MultiLeaderPropertyOverrideFlags::TEXT_FRAME);
         }
+        "background_fill_enabled" => {
+            ml.context.background_fill_enabled = if value == "toggle" {
+                !ml.context.background_fill_enabled
+            } else {
+                value == "true"
+            }
+        }
+        "background_mask_fill_on" => {
+            ml.context.background_mask_fill_on = if value == "toggle" {
+                !ml.context.background_mask_fill_on
+            } else {
+                value == "true"
+            };
+            // Properties offers only this switch, no fill colour, so a mask
+            // switched on there fills with the drawing background. Without a
+            // colour of its own the fill would inherit the text colour and
+            // hide the text (#2131).
+            if ml.context.background_mask_fill_on
+                && ml.context.background_fill_color.rgb().is_none()
+            {
+                ml.context.background_fill_enabled = true;
+            }
+        }
+        "background_scale_factor" => {
+            if let Some(v) = number(value) {
+                if v > 0.0 {
+                    ml.context.background_scale_factor = v;
+                }
+            }
+        }
+        "background_transparency" => {
+            if let Ok(v) = value.trim().parse::<i32>() {
+                ml.context.background_transparency = v.clamp(0, 90);
+            }
+        }
+        "text_alignment" => {
+            ml.text_alignment = match value {
+                "Center" => TextAlignmentType::Center,
+                "Right" => TextAlignmentType::Right,
+                _ => TextAlignmentType::Left,
+            };
+            ml.context.text_alignment = match value {
+                "Center" => TextAlignmentType::Center,
+                "Right" => TextAlignmentType::Right,
+                _ => TextAlignmentType::Left,
+            };
+            ml.property_override_flags
+                .insert(MultiLeaderPropertyOverrideFlags::TEXT_ALIGNMENT);
+        }
+        "text_flow_direction" => {
+            ml.context.text_flow_direction = match value {
+                "Left to right" => FlowDirectionType::Horizontal,
+                "Top to bottom" => FlowDirectionType::Vertical,
+                _ => FlowDirectionType::ByStyle,
+            };
+        }
+        "line_space_style" => {
+            ml.context.line_spacing_style = match value {
+                "Exactly" => LineSpacingStyle::Exactly,
+                _ => LineSpacingStyle::AtLeast,
+            };
+        }
+        "text_width" => {
+            if let Some(v) = number(value) {
+                set_text_width(ml, v);
+            }
+        }
+        "text_rotation" => {
+            if let Some(v) = number(value) {
+                ml.context.text_rotation = v.to_radians();
+                let (sin, cos) = ml.context.text_rotation.sin_cos();
+                let reading = coordinates_of(ml).vector_to_world(DVec3::new(cos, sin, 0.0));
+                ml.context.text_direction = vector(reading);
+                ml.property_override_flags
+                    .insert(MultiLeaderPropertyOverrideFlags::TEXT_ANGLE);
+            }
+        }
+        "line_spacing" => {
+            if let Some(v) = number(value) {
+                if v > 0.0 {
+                    ml.context.line_spacing_factor = v;
+                }
+            }
+        }
+        "line_space_distance" => {
+            if let Some(v) = number(value) {
+                let denom = drawn_text_height(ml) * 1.666_666_666_666_667;
+                if v > 0.0 && denom > 0.0 {
+                    ml.context.line_spacing_factor = v / denom;
+                }
+            }
+        }
+        "text_left_attachment"
+        | "text_right_attachment"
+        | "text_top_attachment"
+        | "text_bottom_attachment" => apply_attachment(ml, field, value),
+        _ => return false,
+    }
+    true
+}
+
+/// Attach the text to its leaders on the side `field` names.
+fn apply_attachment(ml: &mut MultiLeader, field: &str, value: &str) {
+    match field {
+        "text_left_attachment" => {
+            ml.text_left_attachment = parse_attachment(value);
+            ml.context.text_left_attachment = parse_attachment(value);
+            ml.property_override_flags
+                .insert(MultiLeaderPropertyOverrideFlags::TEXT_LEFT_ATTACHMENT);
+        }
+        "text_right_attachment" => {
+            ml.text_right_attachment = parse_attachment(value);
+            ml.context.text_right_attachment = parse_attachment(value);
+            ml.property_override_flags
+                .insert(MultiLeaderPropertyOverrideFlags::TEXT_RIGHT_ATTACHMENT);
+        }
+        "text_top_attachment" => {
+            ml.text_top_attachment = parse_attachment(value);
+            ml.context.text_top_attachment = parse_attachment(value);
+            ml.property_override_flags
+                .insert(MultiLeaderPropertyOverrideFlags::TEXT_TOP_ATTACHMENT);
+        }
+        _ => {
+            ml.text_bottom_attachment = parse_attachment(value);
+            ml.context.text_bottom_attachment = parse_attachment(value);
+            ml.property_override_flags
+                .insert(MultiLeaderPropertyOverrideFlags::TEXT_BOTTOM_ATTACHMENT);
+        }
+    }
+}
+
+/// A property of the leader lines, their arrowheads and the landing: `false`
+/// when `field` is none of them.
+fn apply_leader_prop(
+    ml: &mut MultiLeader,
+    field: &str,
+    value: &str,
+    number: &dyn Fn(&str) -> Option<f64>,
+) -> bool {
+    match field {
         "path_type" => {
             ml.path_type = match value {
                 "Spline" => MultiLeaderPathType::Spline,
@@ -1497,57 +1772,15 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
                 value == "true"
             }
         }
-        "enable_annotation_scale" => {
-            ml.enable_annotation_scale = if value == "toggle" {
-                !ml.enable_annotation_scale
-            } else {
-                value == "true"
-            }
-        }
-        "background_fill_enabled" => {
-            ml.context.background_fill_enabled = if value == "toggle" {
-                !ml.context.background_fill_enabled
-            } else {
-                value == "true"
-            }
-        }
-        "background_mask_fill_on" => {
-            ml.context.background_mask_fill_on = if value == "toggle" {
-                !ml.context.background_mask_fill_on
-            } else {
-                value == "true"
-            };
-            // Properties offers only this switch, no fill colour, so a mask
-            // switched on there fills with the drawing background. Without a
-            // colour of its own the fill would inherit the text colour and
-            // hide the text (#2131).
-            if ml.context.background_mask_fill_on
-                && ml.context.background_fill_color.rgb().is_none()
-            {
-                ml.context.background_fill_enabled = true;
-            }
-        }
-        "background_scale_factor" => {
-            if let Some(v) = f64(value) {
-                if v > 0.0 {
-                    ml.context.background_scale_factor = v;
-                }
-            }
-        }
-        "background_transparency" => {
-            if let Ok(v) = value.trim().parse::<i32>() {
-                ml.context.background_transparency = v.clamp(0, 90);
-            }
-        }
         "dogleg_length" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = number(value) {
                 ml.dogleg_length = v;
                 ml.property_override_flags
                     .insert(MultiLeaderPropertyOverrideFlags::LANDING_DISTANCE);
             }
         }
         "arrowhead_size" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = number(value) {
                 ml.arrowhead_size = v;
                 ml.context.arrowhead_size = v * ml.context.scale_factor.max(1.0e-12);
                 for root in &mut ml.context.leader_roots {
@@ -1562,40 +1795,8 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
                     .insert(MultiLeaderPropertyOverrideFlags::ARROWHEAD_SIZE);
             }
         }
-        "scale_factor" => {
-            if let Some(v) = f64(value) {
-                if v > 0.0 {
-                    let old = ml.context.scale_factor.max(1.0e-12);
-                    let ratio = v / old;
-                    let block = drawn_block_scale(ml);
-                    ml.scale_factor = v;
-                    ml.context.scale_factor = v;
-                    ml.context.arrowhead_size *= ratio;
-                    ml.context.text_height *= ratio;
-                    ml.context.landing_gap *= ratio;
-                    ml.context.block_content_scale = block * ratio;
-                    if let Some(root) = ml.context.leader_roots.first() {
-                        let anchor = root.connection_point;
-                        for point in [
-                            &mut ml.context.content_base_point,
-                            &mut ml.context.text_location,
-                            &mut ml.context.block_content_location,
-                        ] {
-                            point.x = anchor.x + (point.x - anchor.x) * ratio;
-                            point.y = anchor.y + (point.y - anchor.y) * ratio;
-                            point.z = anchor.z + (point.z - anchor.z) * ratio;
-                        }
-                    }
-                    for root in &mut ml.context.leader_roots {
-                        root.landing_distance *= ratio;
-                    }
-                    ml.property_override_flags
-                        .insert(MultiLeaderPropertyOverrideFlags::SCALE_FACTOR);
-                }
-            }
-        }
         "landing_distance" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = number(value) {
                 ml.dogleg_length = v;
                 let display = v * ml.context.scale_factor.max(1.0e-12);
                 for root in &mut ml.context.leader_roots {
@@ -1607,165 +1808,31 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
             }
         }
         "landing_gap" => {
-            if let Some(v) = f64(value) {
+            if let Some(v) = number(value) {
                 ml.context.landing_gap = v * ml.context.scale_factor.max(1.0e-12);
                 place_content_after_landing(ml);
                 ml.property_override_flags
                     .insert(MultiLeaderPropertyOverrideFlags::LANDING_GAP);
             }
         }
-        "block_rotation" => {
-            if let Some(v) = f64(value) {
-                ml.block_rotation = v.to_radians();
-                ml.context.block_rotation = ml.block_rotation;
-                ml.property_override_flags
-                    .insert(MultiLeaderPropertyOverrideFlags::BLOCK_CONTENT_ROTATION);
-            }
-        }
-        "block_scale" => {
-            if let Some(v) = f64(value) {
-                if v > 0.0 {
-                    let was = drawn_block_scale(ml);
-                    ml.block_scale = document::types::Vector3::new(v, v, v);
-                    let scale = scaled_block(ml);
-                    ml.context.block_content_scale = Vector3::new(
-                        scale.x.copysign(was.x),
-                        scale.y.copysign(was.y),
-                        scale.z.copysign(was.z),
-                    );
-                    ml.property_override_flags
-                        .insert(MultiLeaderPropertyOverrideFlags::BLOCK_CONTENT_SCALE);
-                }
-            }
-        }
-        "block_connection_type" => {
-            ml.block_connection_type = if value == "Insertion point" {
-                BlockContentConnectionType::BasePoint
-            } else {
-                BlockContentConnectionType::BlockExtents
-            };
-            ml.context.block_connection_type = ml.block_connection_type;
-            ml.property_override_flags
-                .insert(MultiLeaderPropertyOverrideFlags::BLOCK_CONTENT_CONNECTION);
-        }
         "conn_x" => {
-            if let (Some(v), Some(root)) = (f64(value), ml.context.leader_roots.first_mut()) {
+            if let (Some(v), Some(root)) = (number(value), ml.context.leader_roots.first_mut()) {
                 root.connection_point.x = v;
             }
         }
         "conn_y" => {
-            if let (Some(v), Some(root)) = (f64(value), ml.context.leader_roots.first_mut()) {
+            if let (Some(v), Some(root)) = (number(value), ml.context.leader_roots.first_mut()) {
                 root.connection_point.y = v;
             }
         }
         "conn_z" => {
-            if let (Some(v), Some(root)) = (f64(value), ml.context.leader_roots.first_mut()) {
+            if let (Some(v), Some(root)) = (number(value), ml.context.leader_roots.first_mut()) {
                 root.connection_point.z = v;
             }
         }
-        "text_left_attachment" => {
-            ml.text_left_attachment = parse_attachment(value);
-            ml.context.text_left_attachment = parse_attachment(value);
-            ml.property_override_flags
-                .insert(MultiLeaderPropertyOverrideFlags::TEXT_LEFT_ATTACHMENT);
-        }
-        "text_right_attachment" => {
-            ml.text_right_attachment = parse_attachment(value);
-            ml.context.text_right_attachment = parse_attachment(value);
-            ml.property_override_flags
-                .insert(MultiLeaderPropertyOverrideFlags::TEXT_RIGHT_ATTACHMENT);
-        }
-        "text_top_attachment" => {
-            ml.text_top_attachment = parse_attachment(value);
-            ml.context.text_top_attachment = parse_attachment(value);
-            ml.property_override_flags
-                .insert(MultiLeaderPropertyOverrideFlags::TEXT_TOP_ATTACHMENT);
-        }
-        "text_bottom_attachment" => {
-            ml.text_bottom_attachment = parse_attachment(value);
-            ml.context.text_bottom_attachment = parse_attachment(value);
-            ml.property_override_flags
-                .insert(MultiLeaderPropertyOverrideFlags::TEXT_BOTTOM_ATTACHMENT);
-        }
-        "text_alignment" => {
-            ml.text_alignment = match value {
-                "Center" => TextAlignmentType::Center,
-                "Right" => TextAlignmentType::Right,
-                _ => TextAlignmentType::Left,
-            };
-            ml.context.text_alignment = match value {
-                "Center" => TextAlignmentType::Center,
-                "Right" => TextAlignmentType::Right,
-                _ => TextAlignmentType::Left,
-            };
-            ml.property_override_flags
-                .insert(MultiLeaderPropertyOverrideFlags::TEXT_ALIGNMENT);
-        }
-        "text_flow_direction" => {
-            ml.context.text_flow_direction = match value {
-                "Left to right" => FlowDirectionType::Horizontal,
-                "Top to bottom" => FlowDirectionType::Vertical,
-                _ => FlowDirectionType::ByStyle,
-            };
-        }
-        "text_attachment_direction" => {
-            let was = ml.text_attachment_direction;
-            ml.text_attachment_direction = match value {
-                "Vertical" => TextAttachmentDirectionType::Vertical,
-                _ => TextAttachmentDirectionType::Horizontal,
-            };
-            if ml.text_attachment_direction == TextAttachmentDirectionType::Vertical {
-                ml.enable_dogleg = false;
-                ml.property_override_flags
-                    .insert(MultiLeaderPropertyOverrideFlags::ENABLE_DOGLEG);
-            }
-            if ml.text_attachment_direction != was {
-                stand_as_attached(ml);
-            }
-            for root in &mut ml.context.leader_roots {
-                root.text_attachment_direction = ml.text_attachment_direction;
-            }
-            ml.property_override_flags
-                .insert(MultiLeaderPropertyOverrideFlags::TEXT_ATTACHMENT_DIRECTION);
-        }
-        "line_space_style" => {
-            ml.context.line_spacing_style = match value {
-                "Exactly" => LineSpacingStyle::Exactly,
-                _ => LineSpacingStyle::AtLeast,
-            };
-        }
-        "text_width" => {
-            if let Some(v) = f64(value) {
-                set_text_width(ml, v);
-            }
-        }
-        "text_rotation" => {
-            if let Some(v) = f64(value) {
-                ml.context.text_rotation = v.to_radians();
-                let (sin, cos) = ml.context.text_rotation.sin_cos();
-                let reading = coordinates_of(ml).vector_to_world(DVec3::new(cos, sin, 0.0));
-                ml.context.text_direction = vector(reading);
-                ml.property_override_flags
-                    .insert(MultiLeaderPropertyOverrideFlags::TEXT_ANGLE);
-            }
-        }
-        "line_spacing" => {
-            if let Some(v) = f64(value) {
-                if v > 0.0 {
-                    ml.context.line_spacing_factor = v;
-                }
-            }
-        }
-        "line_space_distance" => {
-            if let Some(v) = f64(value) {
-                let denom = drawn_text_height(ml) * 1.666_666_666_666_667;
-                if v > 0.0 && denom > 0.0 {
-                    ml.context.line_spacing_factor = v / denom;
-                }
-            }
-        }
-        _ => {}
+        _ => return false,
     }
+    true
 }
 
 /// Put the content one landing past the connection point, and a text its gap

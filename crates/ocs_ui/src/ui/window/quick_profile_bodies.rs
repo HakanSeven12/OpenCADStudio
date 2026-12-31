@@ -153,12 +153,15 @@ pub fn body_marks(profile: &Profile, f: &Frame, size: iced::Size, ink: [f32; 4],
 /// curve's many small turns are not.
 const CORNER_TURN: f64 = 0.25;
 
+/// A spot with its distance in pixels, if one is near.
+type Near = Option<(Spot, f32)>;
+
 /// The nearest corner of a body within the snap distance of `at`, else the
 /// nearest point on an edge, with its distance in pixels.
-pub(super) fn body_spot(profile: &Profile, f: &Frame, at: Point) -> (Option<(Spot, f32)>, Option<(Spot, f32)>) {
+pub(super) fn body_spot(profile: &Profile, f: &Frame, at: Point) -> (Near, Near) {
     let Some(cut) = profile.bodies.shown() else { return (None, None) };
     let spot = |p: [f64; 2]| Spot { chainage: p[0], elevation: p[1], surface: Some(BODY_POINT) };
-    let near = |best: &mut Option<(Spot, f32)>, s: Spot, d: f32| {
+    let near = |best: &mut Near, s: Spot, d: f32| {
         if d <= SNAP && best.is_none_or(|(_, b)| d < b) {
             *best = Some((s, d));
         }

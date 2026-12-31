@@ -66,6 +66,12 @@ pub struct XclipCommand {
 pub const DEPTH_REJECTED: &str =
     "Error: Front clipping plane behind back clipping plane.  Clipdepth not applied.";
 
+impl Default for XclipCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl XclipCommand {
     pub fn new() -> Self {
         Self {
@@ -485,6 +491,12 @@ pub struct ClipCommand {
     picked: Option<EntityType>,
 }
 
+impl Default for ClipCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ClipCommand {
     pub fn new() -> Self {
         Self {
@@ -600,7 +612,9 @@ impl crate::command::PickInjection for ClipCommand {
 impl crate::command::SelectionOptions for ClipCommand {
     fn inject_clipped(&mut self, clipped: &dyn Fn(Handle) -> bool) {
         if let Some(c) = self.inner.as_mut() {
-            c.selection_options_mut().map(|c| c.inject_clipped(clipped));
+            if let Some(c) = c.selection_options_mut() {
+                c.inject_clipped(clipped);
+            }
         }
     }
 }

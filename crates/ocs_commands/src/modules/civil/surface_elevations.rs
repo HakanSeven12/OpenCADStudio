@@ -150,7 +150,7 @@ fn count_limits(n: usize, low: f64, high: f64) -> Vec<f64> {
 /// `high`, lowest first.
 pub fn ranges(request: &Request, low: f64, high: f64) -> Result<Vec<(Color, f64, f64)>, String> {
     let (low, high) = (request.from.unwrap_or(low), request.to.unwrap_or(high));
-    if !(low < high) {
+    if low >= high || low.is_nan() || high.is_nan() {
         return Err(crate::t!("The highest elevation is not above the lowest.").into_owned());
     }
     let too_many = || crate::tf!("A surface holds at most {} ranges.", MOST).into_owned();

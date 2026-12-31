@@ -7,26 +7,9 @@
 
 use super::raster::{Canvas, Rgba};
 use super::{
-    canvas_for_box, colorref, dib, stock_obj, text, Brush, Dc, Font, Obj, Pen, Rendered, Target,
-    Xform,
+    canvas_for_box, colorref, dib, f32_at, i16_at, i32_at, stock_obj, text, u16_at, u32_at, Brush,
+    Dc, Font, Obj, Pen, Rendered, Target, Xform,
 };
-
-#[inline]
-fn u32_at(d: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes(d[o..o + 4].try_into().unwrap())
-}
-#[inline]
-fn i32_at(d: &[u8], o: usize) -> i32 {
-    i32::from_le_bytes(d[o..o + 4].try_into().unwrap())
-}
-#[inline]
-fn f32_at(d: &[u8], o: usize) -> f32 {
-    f32::from_le_bytes(d[o..o + 4].try_into().unwrap())
-}
-#[inline]
-fn i16_at(d: &[u8], o: usize) -> i16 {
-    i16::from_le_bytes(d[o..o + 2].try_into().unwrap())
-}
 
 fn xform_at(d: &[u8], o: usize) -> Xform {
     Xform {
@@ -76,6 +59,10 @@ struct Player {
     objects: Vec<Option<Obj>>,
     /// BEGINPATH..ENDPATH contour accumulator (logical coords).
     path: Option<Vec<Vec<[f32; 2]>>>,
+    /// The size of the recording device in pixels and in millimetres, used by
+    /// the fixed physical mapping modes (MM_LOMETRIC..MM_TWIPS).
+    dev_px: (f32, f32),
+    dev_mm: (f32, f32),
 }
 
 impl Player {
@@ -159,6 +146,539 @@ impl Player {
         }
         v
     }
+
+    /// Plays one record of the kind `ty`.
+    fn play(&mut self, canvas: &mut Canvas, ty: u32, rec: &[u8]) {
+        match ty {
+            9..=12 | 17 | 31 | 32 | 35 | 36 => self.play_mapping(ty, rec),
+            18 if rec.len() >= 12 => self.dc.bk_mode = u32_at(rec, 8),
+            22 if rec.len() >= 12 => self.dc.text_align = u32_at(rec, 8),
+            24 if rec.len() >= 12 => self.dc.text_color = colorref(u32_at(rec, 8)),
+            25 if rec.len() >= 12 => self.dc.bk_color = colorref(u32_at(rec, 8)),
+            27 if rec.len() >= 16 => {
+                self.dc.pos = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
+                if let Some(path) = &mut self.path {
+                    path.push(vec![[self.dc.pos.0, self.dc.pos.1]]);
+                }
+            }
+            30 if rec.len() >= 24 => {
+                let a =
+                    self.dc.to_canvas(i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
+                let b =
+                    self.dc.to_canvas(i32_at(rec, 16) as f32, i32_at(rec, 20) as f32);
+                let c = &mut canvas.clip;
+                c.0 = c.0.max(a[0].min(b[0]));
+                c.1 = c.1.max(a[1].min(b[1]));
+                c.2 = c.2.min(a[0].max(b[0]));
+                c.3 = c.3.min(a[1].max(b[1]));
+            }
+            33 => self.dc.save(canvas),
+            34 => {
+                let saved_dc = if rec.len() >= 12 { i32_at(rec, 8) } else { -1 };
+                self.dc.restore_to(saved_dc, canvas);
+            }
+            37..=40 | 82 | 95 => self.play_object(ty, rec),
+            42..=44 | 54 => self.play_shape(canvas, ty, rec),
+            59..=64 => self.play_path(canvas, ty),
+            76 | 77 | 80 | 81 => self.play_bitmap(canvas, ty, rec),
+            83 | 84 if rec.len() >= 76 => self.play_text(canvas, ty == 84, rec),
+            // The 16-bit forms of the poly records follow at 85.
+            2..=8 if rec.len() >= 28 => self.play_poly(canvas, ty, true, rec),
+            85..=91 if rec.len() >= 28 => self.play_poly(canvas, ty - 83, false, rec),
+            _ => {}
+        }
+    }
+
+    /// The records that change how logical units map to the device.
+    fn play_mapping(&mut self, ty: u32, rec: &[u8]) {
+        let (dev_x, dev_y) = self.dev_px;
+        let (mm_x, mm_y) = self.dev_mm;
+        match ty {
+            9 if rec.len() >= 16 => {
+                if matches!(self.dc.map_mode, 7 | 8) {
+                    let (cx, cy) = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
+                    if cx != 0.0 && cy != 0.0 {
+                        self.dc.win_ext = (cx, cy);
+                    }
+                }
+            }
+            10 if rec.len() >= 16 => self.dc.win_org = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32),
+            11 if rec.len() >= 16 => {
+                if matches!(self.dc.map_mode, 7 | 8) {
+                    let (cx, cy) = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
+                    if cx != 0.0 && cy != 0.0 {
+                        self.dc.vp_ext = (cx, cy);
+                    }
+                }
+            }
+            12 if rec.len() >= 16 => self.dc.vp_org = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32),
+            17 if rec.len() >= 12 => {
+                let mode = u32_at(rec, 8);
+                self.dc.map_mode = mode;
+                match mode {
+                    1 => {
+                        // MM_TEXT: 1 logical unit = 1 device pixel.
+                        self.dc.win_ext = (1.0, 1.0);
+                        self.dc.vp_ext = (1.0, 1.0);
+                    }
+                    2..=6 if dev_x > 0.0 && dev_y > 0.0 && mm_x > 0.0 && mm_y > 0.0 => {
+                        let (wx, wy) = match mode {
+                            2 => (mm_x * 10.0, -mm_y * 10.0),               // MM_LOMETRIC
+                            3 => (mm_x * 100.0, -mm_y * 100.0),             // MM_HIMETRIC
+                            4 => (mm_x * 100.0 / 25.4, -mm_y * 100.0 / 25.4), // MM_LOENGLISH
+                            5 => (mm_x * 1000.0 / 25.4, -mm_y * 1000.0 / 25.4), // MM_HIENGLISH
+                            _ => (mm_x * 1440.0 / 25.4, -mm_y * 1440.0 / 25.4), // MM_TWIPS
+                        };
+                        self.dc.win_ext = (wx, wy);
+                        self.dc.vp_ext = (dev_x, dev_y);
+                    }
+                    _ => {}
+                }
+            }
+            31 if rec.len() >= 24 => {
+                if matches!(self.dc.map_mode, 7 | 8) {
+                    let (xn, xd, yn, yd) = (
+                        i32_at(rec, 8) as f32,
+                        i32_at(rec, 12) as f32,
+                        i32_at(rec, 16) as f32,
+                        i32_at(rec, 20) as f32,
+                    );
+                    if xd != 0.0 && yd != 0.0 {
+                        let (nx, ny) = (self.dc.vp_ext.0 * xn / xd, self.dc.vp_ext.1 * yn / yd);
+                        if nx != 0.0 && ny != 0.0 {
+                            self.dc.vp_ext = (nx, ny);
+                        }
+                    }
+                }
+            }
+            32 if rec.len() >= 24 => {
+                if matches!(self.dc.map_mode, 7 | 8) {
+                    let (xn, xd, yn, yd) = (
+                        i32_at(rec, 8) as f32,
+                        i32_at(rec, 12) as f32,
+                        i32_at(rec, 16) as f32,
+                        i32_at(rec, 20) as f32,
+                    );
+                    if xd != 0.0 && yd != 0.0 {
+                        let (nx, ny) = (self.dc.win_ext.0 * xn / xd, self.dc.win_ext.1 * yn / yd);
+                        if nx != 0.0 && ny != 0.0 {
+                            self.dc.win_ext = (nx, ny);
+                        }
+                    }
+                }
+            }
+            35 if rec.len() >= 32 => self.dc.world = xform_at(rec, 8),
+            36 if rec.len() >= 36 => {
+                let x = xform_at(rec, 8);
+                match u32_at(rec, 32) {
+                    1 => self.dc.world = Xform::IDENTITY,
+                    2 => self.dc.world = self.dc.world.mul(&x),
+                    3 => self.dc.world = x.mul(&self.dc.world),
+                    _ => self.dc.world = x,
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The records that make, select and delete pens, brushes and fonts.
+    fn play_object(&mut self, ty: u32, rec: &[u8]) {
+        match ty {
+            37 if rec.len() >= 12 => self.select(u32_at(rec, 8)),
+            38 if rec.len() >= 28 => {
+                let style = u32_at(rec, 12);
+                self.store(
+                    u32_at(rec, 8),
+                    Obj::Pen(Pen {
+                        color: colorref(u32_at(rec, 24)),
+                        width: i32_at(rec, 16) as f32,
+                        null: style & 0xF == 5,
+                    }),
+                );
+            }
+            39 if rec.len() >= 24 => {
+                let style = u32_at(rec, 12);
+                self.store(
+                    u32_at(rec, 8),
+                    Obj::Brush(Brush {
+                        color: colorref(u32_at(rec, 16)),
+                        null: style == 1,
+                    }),
+                );
+            }
+            40 if rec.len() >= 12 => {
+                let ih = u32_at(rec, 8) as usize;
+                if ih < self.objects.len() {
+                    self.objects[ih] = None;
+                }
+            }
+            82 if rec.len() >= 104 => {
+                let mut name = String::new();
+                for i in 0..32 {
+                    let o = 40 + i * 2;
+                    let c = u16_at(rec, o);
+                    if c == 0 {
+                        break;
+                    }
+                    name.push(char::from_u32(c as u32).unwrap_or('?'));
+                }
+                self.store(
+                    u32_at(rec, 8),
+                    Obj::Font(Font {
+                        height: i32_at(rec, 12) as f32,
+                        escapement: i32_at(rec, 20) as f32,
+                        facename: name,
+                        charset: rec[35], // lfCharSet: LOGFONT offset 23 → record 35
+                        weight: i32_at(rec, 28),
+                        italic: rec[32] != 0,
+                        underline: rec[33] != 0,
+                        strikeout: rec[34] != 0,
+                    }),
+                );
+            }
+            95 if rec.len() >= 48 => {
+                let style = u32_at(rec, 28);
+                self.store(
+                    u32_at(rec, 8),
+                    Obj::Pen(Pen {
+                        color: colorref(u32_at(rec, 40)),
+                        width: u32_at(rec, 32) as f32,
+                        null: style & 0xF == 5,
+                    }),
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// Rectangles, ellipses and single lines.
+    fn play_shape(&mut self, canvas: &mut Canvas, ty: u32, rec: &[u8]) {
+        match ty {
+            42 | 43 if rec.len() >= 24 => {
+                let (l, t, r, b) = (
+                    i32_at(rec, 8) as f32,
+                    i32_at(rec, 12) as f32,
+                    i32_at(rec, 16) as f32,
+                    i32_at(rec, 20) as f32,
+                );
+                let ring = if ty == 43 {
+                    vec![[l, t], [r, t], [r, b], [l, b]]
+                } else {
+                    let (cx, cy) = ((l + r) * 0.5, (t + b) * 0.5);
+                    let (rx, ry) = ((r - l) * 0.5, (b - t) * 0.5);
+                    (0..64)
+                        .map(|i| {
+                            let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                            [cx + rx * a.cos(), cy + ry * a.sin()]
+                        })
+                        .collect()
+                };
+                self.fill_and_stroke(canvas, std::slice::from_ref(&ring), true);
+            }
+            44 if rec.len() >= 24 => {
+                // ROUNDRECT — drawn square-cornered.
+                let (l, t, r, b) = (
+                    i32_at(rec, 8) as f32,
+                    i32_at(rec, 12) as f32,
+                    i32_at(rec, 16) as f32,
+                    i32_at(rec, 20) as f32,
+                );
+                let ring = vec![[l, t], [r, t], [r, b], [l, b]];
+                self.fill_and_stroke(canvas, std::slice::from_ref(&ring), true);
+            }
+            54 if rec.len() >= 16 => {
+                let to = [i32_at(rec, 8) as f32, i32_at(rec, 12) as f32];
+                if let Some(path) = &mut self.path {
+                    match path.last_mut() {
+                        Some(c) => c.push(to),
+                        None => path.push(vec![[self.dc.pos.0, self.dc.pos.1], to]),
+                    }
+                } else if !self.dc.pen.null {
+                    let seg = self.map(&[[self.dc.pos.0, self.dc.pos.1], to]);
+                    let w = self.dc.pen_px();
+                    canvas.stroke_polyline(&seg, w, self.dc.pen.color);
+                }
+                self.dc.pos = (to[0], to[1]);
+            }
+            _ => {}
+        }
+    }
+
+    /// The records that open, close and draw a path.
+    fn play_path(&mut self, canvas: &mut Canvas, ty: u32) {
+        match ty {
+            59 => self.path = Some(Vec::new()),
+            61 => {
+                if let Some(path) = &mut self.path {
+                    if let Some(c) = path.last_mut() {
+                        if let Some(&first) = c.first() {
+                            c.push(first);
+                        }
+                    }
+                }
+            }
+            62..=64 => {
+                if let Some(path) = self.path.take() {
+                    let close = ty != 64;
+                    let stroke = ty != 62;
+                    let saved_pen = self.dc.pen;
+                    let saved_brush = self.dc.brush;
+                    if !stroke {
+                        self.dc.pen.null = true;
+                    }
+                    if ty == 64 {
+                        self.dc.brush.null = true;
+                    }
+                    self.fill_and_stroke(canvas, &path, close);
+                    self.dc.pen = saved_pen;
+                    self.dc.brush = saved_brush;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The bitmap transfers, and the plain fills that one without a bitmap is.
+    fn play_bitmap(&mut self, canvas: &mut Canvas, ty: u32, rec: &[u8]) {
+        match ty {
+            76 | 77 if rec.len() >= 100 => {
+                let (xd, yd, cxd, cyd) = (
+                    i32_at(rec, 24) as f32,
+                    i32_at(rec, 28) as f32,
+                    i32_at(rec, 32) as f32,
+                    i32_at(rec, 36) as f32,
+                );
+                let rop = u32_at(rec, 40);
+                let cb_bmi = u32_at(rec, 88) as usize;
+                let cb_bits = u32_at(rec, 96) as usize;
+                if cb_bits > 0 && cb_bmi > 0 {
+                    let off_bmi = u32_at(rec, 84) as usize;
+                    let off_bits = u32_at(rec, 92) as usize;
+                    if let Some((bmi, bits)) = dib::ranges(rec, off_bmi, cb_bmi, off_bits, cb_bits)
+                    {
+                        if let Some((px, w, h)) = dib::decode(bmi, bits) {
+                            let (sx, sy) = (i32_at(rec, 44) as f32, i32_at(rec, 48) as f32);
+                            let (scx, scy) = if ty == 77 && rec.len() >= 108 {
+                                (i32_at(rec, 100) as f32, i32_at(rec, 104) as f32)
+                            } else {
+                                (cxd, cyd)
+                            };
+                            let a = self.dc.to_canvas(xd, yd);
+                            let b = self.dc.to_canvas(xd + cxd, yd + cyd);
+                            canvas.blit_rop(
+                                &px, w as usize, h as usize, sx, sy, scx, scy, a[0], a[1], b[0],
+                                b[1], rop,
+                            );
+                        }
+                    }
+                } else {
+                    let a = self.dc.to_canvas(xd, yd);
+                    let b = self.dc.to_canvas(xd + cxd, yd + cyd);
+                    let color = match rop {
+                        0x00F0_0021 | 0x005A_0049 => Some(self.dc.brush.color), // PATCOPY / PATINVERT
+                        0x0000_0042 => Some(Rgba([0, 0, 0, 255])),           // BLACKNESS
+                        0x00FF_0062 => Some(Rgba([255, 255, 255, 255])),     // WHITENESS
+                        _ => None,
+                    };
+                    if let Some(c) = color {
+                        if !self.dc.brush.null || !matches!(rop, 0x00F0_0021 | 0x005A_0049) {
+                            canvas.fill_rect(
+                                a[0].min(b[0]),
+                                a[1].min(b[1]),
+                                a[0].max(b[0]),
+                                a[1].max(b[1]),
+                                c,
+                            );
+                        }
+                    }
+                }
+            }
+            80 if rec.len() >= 76 => {
+                let (xd, yd) = (i32_at(rec, 24) as f32, i32_at(rec, 28) as f32);
+                let (sx, sy, scx, scy) = (
+                    i32_at(rec, 32) as f32,
+                    i32_at(rec, 36) as f32,
+                    i32_at(rec, 40) as f32,
+                    i32_at(rec, 44) as f32,
+                );
+                let (off_bmi, cb_bmi, off_bits, cb_bits) = (
+                    u32_at(rec, 48) as usize,
+                    u32_at(rec, 52) as usize,
+                    u32_at(rec, 56) as usize,
+                    u32_at(rec, 60) as usize,
+                );
+                if let Some((bmi, bits)) = dib::ranges(rec, off_bmi, cb_bmi, off_bits, cb_bits) {
+                    if let Some((px, w, h)) = dib::decode(bmi, bits) {
+                        let a = self.dc.to_canvas(xd, yd);
+                        let b = self.dc.to_canvas(xd + scx, yd + scy);
+                        canvas.blit(
+                            &px, w as usize, h as usize, sx, sy, scx, scy, a[0], a[1], b[0], b[1],
+                        );
+                    }
+                }
+            }
+            81 if rec.len() >= 80 => {
+                let (xd, yd) = (i32_at(rec, 24) as f32, i32_at(rec, 28) as f32);
+                let (sx, sy, scx, scy) = (
+                    i32_at(rec, 32) as f32,
+                    i32_at(rec, 36) as f32,
+                    i32_at(rec, 40) as f32,
+                    i32_at(rec, 44) as f32,
+                );
+                let (off_bmi, cb_bmi, off_bits, cb_bits) = (
+                    u32_at(rec, 48) as usize,
+                    u32_at(rec, 52) as usize,
+                    u32_at(rec, 56) as usize,
+                    u32_at(rec, 60) as usize,
+                );
+                let rop = u32_at(rec, 68);
+                let (cxd, cyd) = (i32_at(rec, 72) as f32, i32_at(rec, 76) as f32);
+                if let Some((bmi, bits)) = dib::ranges(rec, off_bmi, cb_bmi, off_bits, cb_bits) {
+                    if let Some((px, w, h)) = dib::decode(bmi, bits) {
+                        let a = self.dc.to_canvas(xd, yd);
+                        let b = self.dc.to_canvas(xd + cxd, yd + cyd);
+                        canvas.blit_rop(
+                            &px, w as usize, h as usize, sx, sy, scx, scy, a[0], a[1], b[0], b[1],
+                            rop,
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// EXTTEXTOUTA, or EXTTEXTOUTW when `is_wide`.
+    fn play_text(&mut self, canvas: &mut Canvas, is_wide: bool, rec: &[u8]) {
+        let (rx, ry) = (i32_at(rec, 36) as f32, i32_at(rec, 40) as f32);
+        let n = u32_at(rec, 44) as usize;
+        let off_str = u32_at(rec, 48) as usize;
+        let opts = u32_at(rec, 52);
+        let rcl = [
+            i32_at(rec, 56) as f32,
+            i32_at(rec, 60) as f32,
+            i32_at(rec, 64) as f32,
+            i32_at(rec, 68) as f32,
+        ];
+        let off_dx = u32_at(rec, 72) as usize;
+        if n == 0 || n > 4096 {
+            return;
+        }
+        let s = if is_wide {
+            let end = off_str + n * 2;
+            if end > rec.len() {
+                return;
+            }
+            let units: Vec<u16> = (0..n)
+                .map(|i| u16_at(rec, off_str + i * 2))
+                .collect();
+            String::from_utf16_lossy(&units)
+        } else {
+            let end = off_str + n;
+            if end > rec.len() {
+                return;
+            }
+            text::decode_ansi(&rec[off_str..end], &self.dc.font)
+        };
+        let dx: Option<Vec<f32>> = if off_dx != 0 && off_dx + n * 4 <= rec.len() {
+            Some((0..n).map(|i| i32_at(rec, off_dx + i * 4) as f32).collect())
+        } else {
+            None
+        };
+        let opaque = if opts & 2 != 0 { Some(rcl) } else { None };
+        text::draw_text(canvas, &mut self.dc, rx, ry, &s, dx.as_deref(), opaque);
+    }
+
+    /// The poly records by their number in the 32-bit (`wide`) form.
+    fn play_poly(&mut self, canvas: &mut Canvas, kind: u32, wide: bool, rec: &[u8]) {
+        match kind {
+            // POLYBEZIER(2)/POLYGON(3)/POLYLINE(4)/POLYBEZIERTO(5)/POLYLINETO(6)
+            2..=6 => {
+                let n = u32_at(rec, 24) as usize;
+                if n == 0 || n > 200_000 {
+                    return;
+                }
+                let mut pts = if wide {
+                    Player::pts32(rec, 28, n)
+                } else {
+                    Player::pts16(rec, 28, n)
+                };
+                let to_variant = kind == 5 || kind == 6;
+                if to_variant {
+                    pts.insert(0, [self.dc.pos.0, self.dc.pos.1]);
+                }
+                if let Some(&last) = pts.last() {
+                    if to_variant {
+                        self.dc.pos = (last[0], last[1]);
+                    }
+                }
+                let flat = if kind == 2 || kind == 5 {
+                    flatten_beziers(&pts)
+                } else {
+                    pts
+                };
+                if let Some(path) = &mut self.path {
+                    if to_variant {
+                        match path.last_mut() {
+                            Some(c) => c.extend_from_slice(&flat[1..]),
+                            None => path.push(flat),
+                        }
+                    } else {
+                        path.push(flat);
+                    }
+                } else if kind == 3 {
+                    self.fill_and_stroke(canvas, std::slice::from_ref(&flat), true);
+                } else if !self.dc.pen.null {
+                    let mapped = self.map(&flat);
+                    let w = self.dc.pen_px();
+                    canvas.stroke_polyline(&mapped, w, self.dc.pen.color);
+                }
+            }
+            // POLYPOLYLINE(7)/POLYPOLYGON(8)
+            7 | 8 => {
+                // The shared arm guard only promises 28 bytes, but
+                // this sub-arm reads `total` at 28 and starts the
+                // counts array at 32: `nSize = 28` records used to
+                // panic `range end index 32 out of len 28`.
+                if rec.len() < 32 {
+                    return;
+                }
+                let n_polys = u32_at(rec, 24) as usize;
+                let total = u32_at(rec, 28) as usize;
+                if n_polys == 0 || n_polys > 100_000 || total > 400_000 {
+                    return;
+                }
+                let counts_off = 32;
+                let pts_off = counts_off + n_polys * 4;
+                let mut rings = Vec::with_capacity(n_polys);
+                let mut cursor = 0usize;
+                for i in 0..n_polys {
+                    let co = counts_off + i * 4;
+                    if co + 4 > rec.len() {
+                        break;
+                    }
+                    let c = u32_at(rec, co) as usize;
+                    let ring = if wide {
+                        Player::pts32(rec, pts_off + cursor * 8, c)
+                    } else {
+                        Player::pts16(rec, pts_off + cursor * 4, c)
+                    };
+                    cursor += c;
+                    rings.push(ring);
+                }
+                if kind == 8 {
+                    self.fill_and_stroke(canvas, &rings, true);
+                } else if !self.dc.pen.null {
+                    let w = self.dc.pen_px();
+                    for r in rings {
+                        let mapped = self.map(&r);
+                        canvas.stroke_polyline(&mapped, w, self.dc.pen.color);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The device-space box the picture fills (left, top, right, bottom): the
@@ -199,10 +719,6 @@ pub fn render_lined(data: &[u8], target: Target, hair: f32) -> Option<Rendered> 
     if data.len() < 88 || u32_at(data, 0) != 1 || &data[40..44] != b" EMF" {
         return None;
     }
-    // The device metrics, used by the fixed physical mapping modes
-    // (MM_LOMETRIC..MM_TWIPS).
-    let (dev_x, dev_y) = (i32_at(data, 72) as f32, i32_at(data, 76) as f32);
-    let (mm_x, mm_y) = (i32_at(data, 80) as f32, i32_at(data, 84) as f32);
     let [bl, bt, br, bb] = picture_box(data);
     let super::Frame {
         mut canvas,
@@ -214,6 +730,8 @@ pub fn render_lined(data: &[u8], target: Target, hair: f32) -> Option<Rendered> 
         dc: Dc::new(),
         objects: Vec::new(),
         path: None,
+        dev_px: (i32_at(data, 72) as f32, i32_at(data, 76) as f32),
+        dev_mm: (i32_at(data, 80) as f32, i32_at(data, 84) as f32),
     };
     p.dc.dev_org = (bl, bt);
     p.dc.dev_scale = dev_scale;
@@ -235,497 +753,10 @@ pub fn render_lined(data: &[u8], target: Target, hair: f32) -> Option<Rendered> 
         }
         let rec = &data[off..off + size];
         off += size;
-        match ty {
-            14 => break, // EOF
-            9 if rec.len() >= 16 => {
-                if matches!(p.dc.map_mode, 7 | 8) {
-                    let (cx, cy) = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
-                    if cx != 0.0 && cy != 0.0 {
-                        p.dc.win_ext = (cx, cy);
-                    }
-                }
-            }
-            10 if rec.len() >= 16 => p.dc.win_org = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32),
-            11 if rec.len() >= 16 => {
-                if matches!(p.dc.map_mode, 7 | 8) {
-                    let (cx, cy) = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
-                    if cx != 0.0 && cy != 0.0 {
-                        p.dc.vp_ext = (cx, cy);
-                    }
-                }
-            }
-            12 if rec.len() >= 16 => p.dc.vp_org = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32),
-            17 if rec.len() >= 12 => {
-                let mode = u32_at(rec, 8);
-                p.dc.map_mode = mode;
-                match mode {
-                    1 => {
-                        // MM_TEXT: 1 logical unit = 1 device pixel.
-                        p.dc.win_ext = (1.0, 1.0);
-                        p.dc.vp_ext = (1.0, 1.0);
-                    }
-                    2..=6 if dev_x > 0.0 && dev_y > 0.0 && mm_x > 0.0 && mm_y > 0.0 => {
-                        let (wx, wy) = match mode {
-                            2 => (mm_x * 10.0, -mm_y * 10.0),               // MM_LOMETRIC
-                            3 => (mm_x * 100.0, -mm_y * 100.0),             // MM_HIMETRIC
-                            4 => (mm_x * 100.0 / 25.4, -mm_y * 100.0 / 25.4), // MM_LOENGLISH
-                            5 => (mm_x * 1000.0 / 25.4, -mm_y * 1000.0 / 25.4), // MM_HIENGLISH
-                            _ => (mm_x * 1440.0 / 25.4, -mm_y * 1440.0 / 25.4), // MM_TWIPS
-                        };
-                        p.dc.win_ext = (wx, wy);
-                        p.dc.vp_ext = (dev_x, dev_y);
-                    }
-                    _ => {}
-                }
-            }
-            18 if rec.len() >= 12 => p.dc.bk_mode = u32_at(rec, 8),
-            22 if rec.len() >= 12 => p.dc.text_align = u32_at(rec, 8),
-            24 if rec.len() >= 12 => p.dc.text_color = colorref(u32_at(rec, 8)),
-            25 if rec.len() >= 12 => p.dc.bk_color = colorref(u32_at(rec, 8)),
-            27 if rec.len() >= 16 => {
-                p.dc.pos = (i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
-                if let Some(path) = &mut p.path {
-                    path.push(vec![[p.dc.pos.0, p.dc.pos.1]]);
-                }
-            }
-            30 if rec.len() >= 24 => {
-                let a =
-                    p.dc.to_canvas(i32_at(rec, 8) as f32, i32_at(rec, 12) as f32);
-                let b =
-                    p.dc.to_canvas(i32_at(rec, 16) as f32, i32_at(rec, 20) as f32);
-                let c = &mut canvas.clip;
-                c.0 = c.0.max(a[0].min(b[0]));
-                c.1 = c.1.max(a[1].min(b[1]));
-                c.2 = c.2.min(a[0].max(b[0]));
-                c.3 = c.3.min(a[1].max(b[1]));
-            }
-            31 if rec.len() >= 24 => {
-                if matches!(p.dc.map_mode, 7 | 8) {
-                    let (xn, xd, yn, yd) = (
-                        i32_at(rec, 8) as f32,
-                        i32_at(rec, 12) as f32,
-                        i32_at(rec, 16) as f32,
-                        i32_at(rec, 20) as f32,
-                    );
-                    if xd != 0.0 && yd != 0.0 {
-                        let (nx, ny) = (p.dc.vp_ext.0 * xn / xd, p.dc.vp_ext.1 * yn / yd);
-                        if nx != 0.0 && ny != 0.0 {
-                            p.dc.vp_ext = (nx, ny);
-                        }
-                    }
-                }
-            }
-            32 if rec.len() >= 24 => {
-                if matches!(p.dc.map_mode, 7 | 8) {
-                    let (xn, xd, yn, yd) = (
-                        i32_at(rec, 8) as f32,
-                        i32_at(rec, 12) as f32,
-                        i32_at(rec, 16) as f32,
-                        i32_at(rec, 20) as f32,
-                    );
-                    if xd != 0.0 && yd != 0.0 {
-                        let (nx, ny) = (p.dc.win_ext.0 * xn / xd, p.dc.win_ext.1 * yn / yd);
-                        if nx != 0.0 && ny != 0.0 {
-                            p.dc.win_ext = (nx, ny);
-                        }
-                    }
-                }
-            }
-            33 => p.dc.save(&canvas),
-            34 => {
-                let saved_dc = if rec.len() >= 12 { i32_at(rec, 8) } else { -1 };
-                p.dc.restore_to(saved_dc, &mut canvas);
-            }
-            35 if rec.len() >= 32 => p.dc.world = xform_at(rec, 8),
-            36 if rec.len() >= 36 => {
-                let x = xform_at(rec, 8);
-                match u32_at(rec, 32) {
-                    1 => p.dc.world = Xform::IDENTITY,
-                    2 => p.dc.world = p.dc.world.mul(&x),
-                    3 => p.dc.world = x.mul(&p.dc.world),
-                    _ => p.dc.world = x,
-                }
-            }
-            37 if rec.len() >= 12 => p.select(u32_at(rec, 8)),
-            38 if rec.len() >= 28 => {
-                let style = u32_at(rec, 12);
-                p.store(
-                    u32_at(rec, 8),
-                    Obj::Pen(Pen {
-                        color: colorref(u32_at(rec, 24)),
-                        width: i32_at(rec, 16) as f32,
-                        null: style & 0xF == 5,
-                    }),
-                );
-            }
-            39 if rec.len() >= 24 => {
-                let style = u32_at(rec, 12);
-                p.store(
-                    u32_at(rec, 8),
-                    Obj::Brush(Brush {
-                        color: colorref(u32_at(rec, 16)),
-                        null: style == 1,
-                    }),
-                );
-            }
-            40 if rec.len() >= 12 => {
-                let ih = u32_at(rec, 8) as usize;
-                if ih < p.objects.len() {
-                    p.objects[ih] = None;
-                }
-            }
-            42 | 43 if rec.len() >= 24 => {
-                let (l, t, r, b) = (
-                    i32_at(rec, 8) as f32,
-                    i32_at(rec, 12) as f32,
-                    i32_at(rec, 16) as f32,
-                    i32_at(rec, 20) as f32,
-                );
-                let ring = if ty == 43 {
-                    vec![[l, t], [r, t], [r, b], [l, b]]
-                } else {
-                    let (cx, cy) = ((l + r) * 0.5, (t + b) * 0.5);
-                    let (rx, ry) = ((r - l) * 0.5, (b - t) * 0.5);
-                    (0..64)
-                        .map(|i| {
-                            let a = i as f32 / 64.0 * std::f32::consts::TAU;
-                            [cx + rx * a.cos(), cy + ry * a.sin()]
-                        })
-                        .collect()
-                };
-                p.fill_and_stroke(&mut canvas, std::slice::from_ref(&ring), true);
-            }
-            44 if rec.len() >= 24 => {
-                // ROUNDRECT — drawn square-cornered.
-                let (l, t, r, b) = (
-                    i32_at(rec, 8) as f32,
-                    i32_at(rec, 12) as f32,
-                    i32_at(rec, 16) as f32,
-                    i32_at(rec, 20) as f32,
-                );
-                let ring = vec![[l, t], [r, t], [r, b], [l, b]];
-                p.fill_and_stroke(&mut canvas, std::slice::from_ref(&ring), true);
-            }
-            54 if rec.len() >= 16 => {
-                let to = [i32_at(rec, 8) as f32, i32_at(rec, 12) as f32];
-                if let Some(path) = &mut p.path {
-                    match path.last_mut() {
-                        Some(c) => c.push(to),
-                        None => path.push(vec![[p.dc.pos.0, p.dc.pos.1], to]),
-                    }
-                } else if !p.dc.pen.null {
-                    let seg = p.map(&[[p.dc.pos.0, p.dc.pos.1], to]);
-                    let w = p.dc.pen_px();
-                    canvas.stroke_polyline(&seg, w, p.dc.pen.color);
-                }
-                p.dc.pos = (to[0], to[1]);
-            }
-            59 => p.path = Some(Vec::new()),
-            60 => {}
-            61 => {
-                if let Some(path) = &mut p.path {
-                    if let Some(c) = path.last_mut() {
-                        if let Some(&first) = c.first() {
-                            c.push(first);
-                        }
-                    }
-                }
-            }
-            62..=64 => {
-                if let Some(path) = p.path.take() {
-                    let close = ty != 64;
-                    let stroke = ty != 62;
-                    let saved_pen = p.dc.pen;
-                    let saved_brush = p.dc.brush;
-                    if !stroke {
-                        p.dc.pen.null = true;
-                    }
-                    if ty == 64 {
-                        p.dc.brush.null = true;
-                    }
-                    p.fill_and_stroke(&mut canvas, &path, close);
-                    p.dc.pen = saved_pen;
-                    p.dc.brush = saved_brush;
-                }
-            }
-            76 | 77 if rec.len() >= 100 => {
-                let (xd, yd, cxd, cyd) = (
-                    i32_at(rec, 24) as f32,
-                    i32_at(rec, 28) as f32,
-                    i32_at(rec, 32) as f32,
-                    i32_at(rec, 36) as f32,
-                );
-                let rop = u32_at(rec, 40);
-                let cb_bmi = u32_at(rec, 88) as usize;
-                let cb_bits = u32_at(rec, 96) as usize;
-                if cb_bits > 0 && cb_bmi > 0 {
-                    let off_bmi = u32_at(rec, 84) as usize;
-                    let off_bits = u32_at(rec, 92) as usize;
-                    if let Some((bmi, bits)) = dib::ranges(rec, off_bmi, cb_bmi, off_bits, cb_bits)
-                    {
-                        if let Some((px, w, h)) = dib::decode(bmi, bits) {
-                            let (sx, sy) = (i32_at(rec, 44) as f32, i32_at(rec, 48) as f32);
-                            let (scx, scy) = if ty == 77 && rec.len() >= 108 {
-                                (i32_at(rec, 100) as f32, i32_at(rec, 104) as f32)
-                            } else {
-                                (cxd, cyd)
-                            };
-                            let a = p.dc.to_canvas(xd, yd);
-                            let b = p.dc.to_canvas(xd + cxd, yd + cyd);
-                            canvas.blit_rop(
-                                &px, w as usize, h as usize, sx, sy, scx, scy, a[0], a[1], b[0],
-                                b[1], rop,
-                            );
-                        }
-                    }
-                } else {
-                    let a = p.dc.to_canvas(xd, yd);
-                    let b = p.dc.to_canvas(xd + cxd, yd + cyd);
-                    let color = match rop {
-                        0x00F0_0021 | 0x005A_0049 => Some(p.dc.brush.color), // PATCOPY / PATINVERT
-                        0x0000_0042 => Some(Rgba([0, 0, 0, 255])),           // BLACKNESS
-                        0x00FF_0062 => Some(Rgba([255, 255, 255, 255])),     // WHITENESS
-                        _ => None,
-                    };
-                    if let Some(c) = color {
-                        if !p.dc.brush.null || !matches!(rop, 0x00F0_0021 | 0x005A_0049) {
-                            canvas.fill_rect(
-                                a[0].min(b[0]),
-                                a[1].min(b[1]),
-                                a[0].max(b[0]),
-                                a[1].max(b[1]),
-                                c,
-                            );
-                        }
-                    }
-                }
-            }
-            80 if rec.len() >= 76 => {
-                let (xd, yd) = (i32_at(rec, 24) as f32, i32_at(rec, 28) as f32);
-                let (sx, sy, scx, scy) = (
-                    i32_at(rec, 32) as f32,
-                    i32_at(rec, 36) as f32,
-                    i32_at(rec, 40) as f32,
-                    i32_at(rec, 44) as f32,
-                );
-                let (off_bmi, cb_bmi, off_bits, cb_bits) = (
-                    u32_at(rec, 48) as usize,
-                    u32_at(rec, 52) as usize,
-                    u32_at(rec, 56) as usize,
-                    u32_at(rec, 60) as usize,
-                );
-                if let Some((bmi, bits)) = dib::ranges(rec, off_bmi, cb_bmi, off_bits, cb_bits) {
-                    if let Some((px, w, h)) = dib::decode(bmi, bits) {
-                        let a = p.dc.to_canvas(xd, yd);
-                        let b = p.dc.to_canvas(xd + scx, yd + scy);
-                        canvas.blit(
-                            &px, w as usize, h as usize, sx, sy, scx, scy, a[0], a[1], b[0], b[1],
-                        );
-                    }
-                }
-            }
-            81 if rec.len() >= 80 => {
-                let (xd, yd) = (i32_at(rec, 24) as f32, i32_at(rec, 28) as f32);
-                let (sx, sy, scx, scy) = (
-                    i32_at(rec, 32) as f32,
-                    i32_at(rec, 36) as f32,
-                    i32_at(rec, 40) as f32,
-                    i32_at(rec, 44) as f32,
-                );
-                let (off_bmi, cb_bmi, off_bits, cb_bits) = (
-                    u32_at(rec, 48) as usize,
-                    u32_at(rec, 52) as usize,
-                    u32_at(rec, 56) as usize,
-                    u32_at(rec, 60) as usize,
-                );
-                let rop = u32_at(rec, 68);
-                let (cxd, cyd) = (i32_at(rec, 72) as f32, i32_at(rec, 76) as f32);
-                if let Some((bmi, bits)) = dib::ranges(rec, off_bmi, cb_bmi, off_bits, cb_bits) {
-                    if let Some((px, w, h)) = dib::decode(bmi, bits) {
-                        let a = p.dc.to_canvas(xd, yd);
-                        let b = p.dc.to_canvas(xd + cxd, yd + cyd);
-                        canvas.blit_rop(
-                            &px, w as usize, h as usize, sx, sy, scx, scy, a[0], a[1], b[0], b[1],
-                            rop,
-                        );
-                    }
-                }
-            }
-            82 if rec.len() >= 104 => {
-                let mut name = String::new();
-                for i in 0..32 {
-                    let o = 40 + i * 2;
-                    let c = u16::from_le_bytes(rec[o..o + 2].try_into().unwrap());
-                    if c == 0 {
-                        break;
-                    }
-                    name.push(char::from_u32(c as u32).unwrap_or('?'));
-                }
-                p.store(
-                    u32_at(rec, 8),
-                    Obj::Font(Font {
-                        height: i32_at(rec, 12) as f32,
-                        escapement: i32_at(rec, 20) as f32,
-                        facename: name,
-                        charset: rec[35], // lfCharSet: LOGFONT offset 23 → record 35
-                        weight: i32_at(rec, 28),
-                        italic: rec[32] != 0,
-                        underline: rec[33] != 0,
-                        strikeout: rec[34] != 0,
-                    }),
-                );
-            }
-            83 | 84 if rec.len() >= 76 => {
-                let is_wide = ty == 84;
-                let (rx, ry) = (i32_at(rec, 36) as f32, i32_at(rec, 40) as f32);
-                let n = u32_at(rec, 44) as usize;
-                let off_str = u32_at(rec, 48) as usize;
-                let opts = u32_at(rec, 52);
-                let rcl = [
-                    i32_at(rec, 56) as f32,
-                    i32_at(rec, 60) as f32,
-                    i32_at(rec, 64) as f32,
-                    i32_at(rec, 68) as f32,
-                ];
-                let off_dx = u32_at(rec, 72) as usize;
-                if n == 0 || n > 4096 {
-                    continue;
-                }
-                let s = if is_wide {
-                    let end = off_str + n * 2;
-                    if end > rec.len() {
-                        continue;
-                    }
-                    let units: Vec<u16> = (0..n)
-                        .map(|i| {
-                            u16::from_le_bytes(
-                                rec[off_str + i * 2..off_str + i * 2 + 2]
-                                    .try_into()
-                                    .unwrap(),
-                            )
-                        })
-                        .collect();
-                    String::from_utf16_lossy(&units)
-                } else {
-                    let end = off_str + n;
-                    if end > rec.len() {
-                        continue;
-                    }
-                    text::decode_ansi(&rec[off_str..end], &p.dc.font)
-                };
-                let dx: Option<Vec<f32>> = if off_dx != 0 && off_dx + n * 4 <= rec.len() {
-                    Some((0..n).map(|i| i32_at(rec, off_dx + i * 4) as f32).collect())
-                } else {
-                    None
-                };
-                let opaque = if opts & 2 != 0 { Some(rcl) } else { None };
-                text::draw_text(&mut canvas, &mut p.dc, rx, ry, &s, dx.as_deref(), opaque);
-            }
-            2..=8 | 85..=91 if rec.len() >= 28 => {
-                let wide = ty <= 8;
-                let (base, kind) = if wide { (0, ty) } else { (0, ty - 83) };
-                let _ = base;
-                match kind {
-                    // POLYBEZIER(2)/POLYGON(3)/POLYLINE(4)/POLYBEZIERTO(5)/POLYLINETO(6)
-                    2..=6 => {
-                        let n = u32_at(rec, 24) as usize;
-                        if n == 0 || n > 200_000 {
-                            continue;
-                        }
-                        let mut pts = if wide {
-                            Player::pts32(rec, 28, n)
-                        } else {
-                            Player::pts16(rec, 28, n)
-                        };
-                        let to_variant = kind == 5 || kind == 6;
-                        if to_variant {
-                            pts.insert(0, [p.dc.pos.0, p.dc.pos.1]);
-                        }
-                        if let Some(&last) = pts.last() {
-                            if to_variant {
-                                p.dc.pos = (last[0], last[1]);
-                            }
-                        }
-                        let flat = if kind == 2 || kind == 5 {
-                            flatten_beziers(&pts)
-                        } else {
-                            pts
-                        };
-                        if let Some(path) = &mut p.path {
-                            if to_variant {
-                                match path.last_mut() {
-                                    Some(c) => c.extend_from_slice(&flat[1..]),
-                                    None => path.push(flat),
-                                }
-                            } else {
-                                path.push(flat);
-                            }
-                        } else if kind == 3 {
-                            p.fill_and_stroke(&mut canvas, std::slice::from_ref(&flat), true);
-                        } else if !p.dc.pen.null {
-                            let mapped = p.map(&flat);
-                            let w = p.dc.pen_px();
-                            canvas.stroke_polyline(&mapped, w, p.dc.pen.color);
-                        }
-                    }
-                    // POLYPOLYLINE(7)/POLYPOLYGON(8)
-                    7 | 8 => {
-                        // The shared arm guard only promises 28 bytes, but
-                        // this sub-arm reads `total` at 28 and starts the
-                        // counts array at 32: `nSize = 28` records used to
-                        // panic `range end index 32 out of len 28`.
-                        if rec.len() < 32 {
-                            continue;
-                        }
-                        let n_polys = u32_at(rec, 24) as usize;
-                        let total = u32_at(rec, 28) as usize;
-                        if n_polys == 0 || n_polys > 100_000 || total > 400_000 {
-                            continue;
-                        }
-                        let counts_off = 32;
-                        let pts_off = counts_off + n_polys * 4;
-                        let mut rings = Vec::with_capacity(n_polys);
-                        let mut cursor = 0usize;
-                        for i in 0..n_polys {
-                            let co = counts_off + i * 4;
-                            if co + 4 > rec.len() {
-                                break;
-                            }
-                            let c = u32_at(rec, co) as usize;
-                            let ring = if wide {
-                                Player::pts32(rec, pts_off + cursor * 8, c)
-                            } else {
-                                Player::pts16(rec, pts_off + cursor * 4, c)
-                            };
-                            cursor += c;
-                            rings.push(ring);
-                        }
-                        if kind == 8 {
-                            p.fill_and_stroke(&mut canvas, &rings, true);
-                        } else if !p.dc.pen.null {
-                            let w = p.dc.pen_px();
-                            for r in rings {
-                                let mapped = p.map(&r);
-                                canvas.stroke_polyline(&mapped, w, p.dc.pen.color);
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            95 if rec.len() >= 48 => {
-                let style = u32_at(rec, 28);
-                p.store(
-                    u32_at(rec, 8),
-                    Obj::Pen(Pen {
-                        color: colorref(u32_at(rec, 40)),
-                        width: u32_at(rec, 32) as f32,
-                        null: style & 0xF == 5,
-                    }),
-                );
-            }
-            _ => {}
+        if ty == 14 {
+            break; // EOF
         }
+        p.play(&mut canvas, ty, rec);
     }
 
     Some(
@@ -1142,7 +1173,9 @@ mod font_style_tests {
     fn ink(r: &Rendered, rows: std::ops::Range<u32>) -> u64 {
         let row = |y: u32| (y * r.height / 100 * r.width * 4) as usize;
         r.pixels[row(rows.start)..row(rows.end)]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| 255 - u64::from(p[0]))
             .sum()
     }

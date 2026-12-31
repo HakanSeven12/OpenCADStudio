@@ -532,9 +532,11 @@ pub fn rows_of(include: &[Term], exclude: &[Term]) -> Vec<Row> {
                 }
             }
         }
-        if rows.len() > start {
-            rows[start].open = 1;
-            rows.last_mut().unwrap().close = 1;
+        if let Some(first) = rows[start..].first_mut() {
+            first.open = 1;
+        }
+        if let Some(last) = rows[start..].last_mut() {
+            last.close = 1;
         }
     };
     if !exclude.is_empty() {
@@ -787,9 +789,11 @@ fn expression_rows(e: &QueryExpression, out: &mut Vec<Row>) {
         QueryExpression::Parens(a) => {
             let k = out.len();
             expression_rows(a, out);
-            if out.len() > k {
-                out[k].open += 1;
-                *out.last_mut().map(|r| &mut r.close).unwrap() += 1;
+            if let Some(first) = out[k..].first_mut() {
+                first.open += 1;
+            }
+            if let Some(last) = out[k..].last_mut() {
+                last.close += 1;
             }
         }
     }

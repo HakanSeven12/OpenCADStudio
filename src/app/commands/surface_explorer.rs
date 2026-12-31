@@ -46,7 +46,7 @@ pub(in crate::app) fn change_line(doc: &document::Document, change: &Change) -> 
         }
         Change::Add { .. } => {}
     }
-    let name_of = |h: &Handle| Some(composite::surface_name(doc, *h)).filter(|_| doc.get_entity(*h).is_some());
+    let name_of = |h: &Handle| doc.get_entity(*h).is_some().then(|| composite::surface_name(doc, *h));
     let mut request = Request {
         edit: Some(composite::surface_name(doc, at)),
         method: Some(c.method.keyword().to_string()),

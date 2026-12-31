@@ -185,73 +185,307 @@ fn parse_entities_set_color(value: &Value) -> Parsed<document::types::Color> {
     Err(invalid())
 }
 
+/// The entity definitions of `entities_file`, when the request names one.
+fn entities_from_file(req: &Value) -> Parsed<Option<Vec<Value>>> {
+    Ok(if let Some(path_val) = req.get("entities_file").filter(|v| !v.is_null()) {
+        if req.get("entities").is_some_and(|v| !v.is_null()) {
+            return Err(failure(
+                "invalid_request",
+                "Supply either entities or entities_file, not both",
+            ));
+        }
+        let path = path_val
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                failure("invalid_request", "entities_file must be a non-empty string")
+            })?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
+            return Err(failure(
+                "unsupported",
+                "entities_file is not supported on wasm32",
+            ));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let raw = std::fs::read_to_string(path).map_err(|e| {
+                failure("read_failed", format!("Could not read entities_file '{path}': {e}"))
+            })?;
+            let parsed: Value = serde_json::from_str(&raw).map_err(|e| {
+                failure("invalid_json", format!("Invalid JSON in entities_file '{path}': {e}"))
+            })?;
+            let arr = match parsed {
+                Value::Array(arr) => arr,
+                Value::Object(mut map) => map
+                    .remove("entities")
+                    .and_then(|v| match v {
+                        Value::Array(arr) => Some(arr),
+                        _ => None,
+                    })
+                    .ok_or_else(|| {
+                        failure(
+                            "invalid_json",
+                            format!("entities_file '{path}' must be a JSON array or an object with an 'entities' array"),
+                        )
+                    })?,
+                _ => {
+                    return Err(failure(
+                        "invalid_json",
+                        format!("entities_file '{path}' must be a JSON array or an object with an 'entities' array"),
+                    ));
+                }
+            };
+            if arr.is_empty() {
+                return Err(failure(
+                    "entities_required",
+                    "entities_file must contain at least one entity definition",
+                ));
+            }
+            Some(arr)
+        }
+    } else {
+        None
+    })
+}
+
+/// Refuses a field `entities_set` does not know.
+fn refuse_unknown_fields(object: &serde_json::Map<String, Value>) -> Parsed<()> {
+    for key in object.keys() {
+        if !matches!(
+            key.as_str(),
+            "handles"
+                | "layer"
+                | "color"
+                | "linetype"
+                | "linetype_scale"
+                | "invisible"
+                | "label"
+                | "layout"
+                | "op"
+                | "request_id"
+                | "document_id"
+                | "revision"
+                | "geometry_revision"
+                | "camera_revision"
+                | "selection"
+                | "client_id"
+                | "steps"
+                | "protocol"
+                | "session_id"
+                | "token"
+                | "active_only"
+                // Batch binding resolution normally removes this key. The
+                // core remains tolerant if a transport leaves it in place.
+                | "bindings"
+        ) {
+            return Err(failure(
+                "unknown_entity_field",
+                format!("Unknown entities_set field '{key}'"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The properties `entities_set` writes. A field left out stays as it is.
+struct CommonProperties {
+    layer: Option<(String, Option<document::Handle>)>,
+    color: Option<document::types::Color>,
+    linetype: Option<(String, Option<document::Handle>)>,
+    linetype_scale: Option<f64>,
+    invisible: Option<bool>,
+}
+
+impl CommonProperties {
+    fn parse(document: &document::Document, req: &Value) -> Parsed<Self> {
+        let layer = req
+            .get("layer")
+            .map(|value| resolve_layer(document, value))
+            .transpose()?;
+        let color = req.get("color").map(parse_entities_set_color).transpose()?;
+        let linetype = req
+            .get("linetype")
+            .map(|value| resolve_linetype(document, value))
+            .transpose()?;
+        let linetype_scale = req
+            .get("linetype_scale")
+            .map(|value| {
+                value
+                    .as_f64()
+                    .filter(|scale| scale.is_finite() && *scale > 0.0)
+                    .ok_or_else(|| {
+                        failure(
+                            "invalid_linetype_scale",
+                            "linetype_scale must be a finite number greater than zero",
+                        )
+                    })
+            })
+            .transpose()?;
+        let invisible = req
+            .get("invisible")
+            .map(|value| {
+                value
+                    .as_bool()
+                    .ok_or_else(|| failure("invalid_invisible", "invisible must be a Boolean"))
+            })
+            .transpose()?;
+        Ok(Self {
+            layer,
+            color,
+            linetype,
+            linetype_scale,
+            invisible,
+        })
+    }
+
+    fn apply(&self, edited: &mut document::EntityType) {
+        if let Some((name, handle)) = &self.layer {
+            let construction =
+                crate::scene::block_construction::is_construction(edited.common());
+            crate::scene::view::dispatch::apply_common_prop(edited, "layer", name);
+            if !construction && edited.common().layer == *name {
+                edited.common_mut().layer_handle = *handle;
+            }
+        }
+        if let Some(color) = self.color {
+            crate::scene::view::dispatch::apply_color(edited, color);
+        }
+        if let Some((name, handle)) = &self.linetype {
+            let construction =
+                crate::scene::block_construction::is_construction(edited.common());
+            crate::scene::view::dispatch::apply_common_prop(edited, "linetype", name);
+            if !construction {
+                edited.common_mut().linetype_handle = *handle;
+            }
+        }
+        if let Some(scale) = self.linetype_scale {
+            crate::scene::view::dispatch::apply_common_prop(
+                edited,
+                "linetype_scale",
+                &scale.to_string(),
+            );
+        }
+        if let Some(invisible) = self.invisible {
+            let current = edited.as_entity_mut().is_invisible();
+            if current != invisible {
+                crate::scene::view::dispatch::toggle_invisible(edited);
+            }
+        }
+    }
+}
+
+/// Refuses entities that are not on the layout the request names.
+fn require_in_layout(
+    document: &document::Document,
+    handles: &[document::Handle],
+    target_layout: &Option<(String, document::Handle)>,
+) -> Parsed<()> {
+    if let Some((layout_name, block_handle)) = target_layout {
+        for &handle in handles {
+            if document
+                .get_entity(handle)
+                .is_some_and(|e| e.common().owner_handle != *block_handle)
+            {
+                return Err(failure(
+                    "wrong_layout",
+                    format!(
+                        "Entity {:X} does not belong to layout '{layout_name}'",
+                        handle.value()
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The transform an action of `entities_transform` asks for.
+fn requested_transform(action: &str, req: &Value) -> Parsed<EntityTransform> {
+    Ok(match action {
+        "move" | "copy" => EntityTransform::Translate(glam::DVec3::new(
+            req["vector"][0].as_f64().unwrap_or(0.0),
+            req["vector"][1].as_f64().unwrap_or(0.0),
+            req["vector"][2].as_f64().unwrap_or(0.0),
+        )),
+        "rotate" => EntityTransform::Rotate {
+            center: glam::DVec3::new(
+                req["center"][0].as_f64().unwrap_or(0.0),
+                req["center"][1].as_f64().unwrap_or(0.0),
+                req["center"][2].as_f64().unwrap_or(0.0),
+            ),
+            axis: glam::DVec3::Z,
+            angle_rad: deg_field(req, "angle_deg"),
+        },
+        "scale" => {
+            let factor = req["factor"]
+                .as_f64()
+                .filter(|f| f.is_finite() && *f != 0.0)
+                .ok_or_else(|| {
+                    failure("invalid_factor", "scale needs a nonzero finite factor")
+                })?;
+            EntityTransform::Scale {
+                center: glam::DVec3::new(
+                    req["center"][0].as_f64().unwrap_or(0.0),
+                    req["center"][1].as_f64().unwrap_or(0.0),
+                    req["center"][2].as_f64().unwrap_or(0.0),
+                ),
+                factor,
+            }
+        }
+        "mirror" => {
+            let axis = req["axis"]
+                .as_array()
+                .filter(|v| v.len() == 2)
+                .ok_or_else(|| {
+                    failure("invalid_axis", "mirror needs axis:[[x1,y1],[x2,y2]]")
+                })?;
+            let end = |k: usize| {
+                axis[k]
+                    .as_array()
+                    .filter(|v| v.len() >= 2)
+                    .ok_or_else(|| {
+                        failure("invalid_axis", "mirror needs axis:[[x1,y1],[x2,y2]]")
+                    })
+            };
+            let (a, b) = (end(0)?, end(1)?);
+            let coord = |v: &[Value], k: usize| {
+                v[k].as_f64()
+                    .filter(|f| f.is_finite())
+                    .ok_or_else(|| failure("invalid_axis", "mirror axis points must be finite"))
+            };
+            let p1 = glam::DVec3::new(coord(a, 0)?, coord(a, 1)?, 0.0);
+            let p2 = glam::DVec3::new(coord(b, 0)?, coord(b, 1)?, 0.0);
+            if p1 == p2 {
+                return Err(failure(
+                    "invalid_axis",
+                    "mirror axis points must differ",
+                ));
+            }
+            EntityTransform::Mirror {
+                p1,
+                p2,
+                working_normal: glam::DVec3::Z,
+            }
+        }
+        other => {
+            return Err(failure(
+                "invalid_action",
+                format!(
+                    "Unknown transform action '{other}'. Use move, copy, rotate, scale, mirror or array"
+                ),
+            ))
+        }
+    })
+}
+
 impl OpenCADStudio {
     /// `entities_create` — build a batch of typed entities, auto-create the
     /// layers they name, and commit everything as one undoable step. All definitions are validated before the first
     /// entity is added, so the batch is all-or-nothing.
     pub(super) fn control_entities_create(&mut self, req: &Value) -> Result<Task<Message>, Value> {
-        let loaded_from_file: Option<Vec<Value>> =
-            if let Some(path_val) = req.get("entities_file").filter(|v| !v.is_null()) {
-                if req.get("entities").is_some_and(|v| !v.is_null()) {
-                    return Err(failure(
-                        "invalid_request",
-                        "Supply either entities or entities_file, not both",
-                    ));
-                }
-                let path = path_val
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty())
-                    .ok_or_else(|| {
-                        failure("invalid_request", "entities_file must be a non-empty string")
-                    })?;
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = path;
-                    return Err(failure(
-                        "unsupported",
-                        "entities_file is not supported on wasm32",
-                    ));
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let raw = std::fs::read_to_string(path).map_err(|e| {
-                        failure("read_failed", format!("Could not read entities_file '{path}': {e}"))
-                    })?;
-                    let parsed: Value = serde_json::from_str(&raw).map_err(|e| {
-                        failure("invalid_json", format!("Invalid JSON in entities_file '{path}': {e}"))
-                    })?;
-                    let arr = match parsed {
-                        Value::Array(arr) => arr,
-                        Value::Object(mut map) => map
-                            .remove("entities")
-                            .and_then(|v| match v {
-                                Value::Array(arr) => Some(arr),
-                                _ => None,
-                            })
-                            .ok_or_else(|| {
-                                failure(
-                                    "invalid_json",
-                                    format!("entities_file '{path}' must be a JSON array or an object with an 'entities' array"),
-                                )
-                            })?,
-                        _ => {
-                            return Err(failure(
-                                "invalid_json",
-                                format!("entities_file '{path}' must be a JSON array or an object with an 'entities' array"),
-                            ));
-                        }
-                    };
-                    if arr.is_empty() {
-                        return Err(failure(
-                            "entities_required",
-                            "entities_file must contain at least one entity definition",
-                        ));
-                    }
-                    Some(arr)
-                }
-            } else {
-                None
-            };
+        let loaded_from_file = entities_from_file(req)?;
         let list: &[Value] = match &loaded_from_file {
             Some(arr) => arr.as_slice(),
             None => req["entities"]
@@ -384,40 +618,7 @@ impl OpenCADStudio {
         let object = req
             .as_object()
             .ok_or_else(|| failure("invalid_request", "entities_set expects an object"))?;
-        for key in object.keys() {
-            if !matches!(
-                key.as_str(),
-                "handles"
-                    | "layer"
-                    | "color"
-                    | "linetype"
-                    | "linetype_scale"
-                    | "invisible"
-                    | "label"
-                    | "layout"
-                    | "op"
-                    | "request_id"
-                    | "document_id"
-                    | "revision"
-                    | "geometry_revision"
-                    | "camera_revision"
-                    | "selection"
-                    | "client_id"
-                    | "steps"
-                    | "protocol"
-                    | "session_id"
-                    | "token"
-                    | "active_only"
-                    // Batch binding resolution normally removes this key. The
-                    // core remains tolerant if a transport leaves it in place.
-                    | "bindings"
-            ) {
-                return Err(failure(
-                    "unknown_entity_field",
-                    format!("Unknown entities_set field '{key}'"),
-                ));
-            }
-        }
+        refuse_unknown_fields(object)?;
 
         let handles = hex_handles(req, "handles")?;
         let mut seen = std::collections::HashSet::with_capacity(handles.len());
@@ -440,37 +641,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
         let document = &self.tabs[i].scene.session.document;
-        let layer = req
-            .get("layer")
-            .map(|value| resolve_layer(document, value))
-            .transpose()?;
-        let color = req.get("color").map(parse_entities_set_color).transpose()?;
-        let linetype = req
-            .get("linetype")
-            .map(|value| resolve_linetype(document, value))
-            .transpose()?;
-        let linetype_scale = req
-            .get("linetype_scale")
-            .map(|value| {
-                value
-                    .as_f64()
-                    .filter(|scale| scale.is_finite() && *scale > 0.0)
-                    .ok_or_else(|| {
-                        failure(
-                            "invalid_linetype_scale",
-                            "linetype_scale must be a finite number greater than zero",
-                        )
-                    })
-            })
-            .transpose()?;
-        let invisible = req
-            .get("invisible")
-            .map(|value| {
-                value
-                    .as_bool()
-                    .ok_or_else(|| failure("invalid_invisible", "invisible must be a Boolean"))
-            })
-            .transpose()?;
+        let properties = CommonProperties::parse(document, req)?;
         let label = req
             .get("label")
             .map(|value| {
@@ -484,22 +655,7 @@ impl OpenCADStudio {
             .unwrap_or_else(|| "ENTITIESSET".to_string());
 
         require_existing(document, &handles)?;
-        if let Some((ref layout_name, block_handle)) = target_layout {
-            for &handle in &handles {
-                if document
-                    .get_entity(handle)
-                    .is_some_and(|e| e.common().owner_handle != block_handle)
-                {
-                    return Err(failure(
-                        "wrong_layout",
-                        format!(
-                            "Entity {:X} does not belong to layout '{layout_name}'",
-                            handle.value()
-                        ),
-                    ));
-                }
-            }
-        }
+        require_in_layout(document, &handles, &target_layout)?;
         for &handle in &handles {
             let scene = &self.tabs[i].scene;
             if scene.is_layer_locked(handle) {
@@ -521,42 +677,14 @@ impl OpenCADStudio {
 
         let mut updates = Vec::with_capacity(handles.len());
         for &handle in &handles {
-            let source = document
-                .get_entity(handle)
-                .expect("all entities_set handles were validated");
+            let source = document.get_entity(handle).ok_or_else(|| {
+                failure(
+                    "entity_absent",
+                    format!("Handles not found: {:X}", handle.value()),
+                )
+            })?;
             let mut edited = source.clone();
-            if let Some((name, handle)) = &layer {
-                let construction =
-                    crate::scene::block_construction::is_construction(edited.common());
-                crate::scene::view::dispatch::apply_common_prop(&mut edited, "layer", name);
-                if !construction && edited.common().layer == *name {
-                    edited.common_mut().layer_handle = *handle;
-                }
-            }
-            if let Some(color) = color {
-                crate::scene::view::dispatch::apply_color(&mut edited, color);
-            }
-            if let Some((name, handle)) = &linetype {
-                let construction =
-                    crate::scene::block_construction::is_construction(edited.common());
-                crate::scene::view::dispatch::apply_common_prop(&mut edited, "linetype", name);
-                if !construction {
-                    edited.common_mut().linetype_handle = *handle;
-                }
-            }
-            if let Some(scale) = linetype_scale {
-                crate::scene::view::dispatch::apply_common_prop(
-                    &mut edited,
-                    "linetype_scale",
-                    &scale.to_string(),
-                );
-            }
-            if let Some(invisible) = invisible {
-                let current = edited.as_entity_mut().is_invisible();
-                if current != invisible {
-                    crate::scene::view::dispatch::toggle_invisible(&mut edited);
-                }
-            }
+            properties.apply(&mut edited);
             if &edited != source {
                 updates.push(edited);
             }
@@ -767,23 +895,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let target_layout = super::sheets::optional_layout_target(&self.tabs[i].scene, req)?;
         require_existing(&self.tabs[i].scene.session.document, &handles)?;
-        if let Some((ref layout_name, block_handle)) = target_layout {
-            let document = &self.tabs[i].scene.session.document;
-            for &handle in &handles {
-                if document
-                    .get_entity(handle)
-                    .is_some_and(|e| e.common().owner_handle != block_handle)
-                {
-                    return Err(failure(
-                        "wrong_layout",
-                        format!(
-                            "Entity {:X} does not belong to layout '{layout_name}'",
-                            handle.value()
-                        ),
-                    ));
-                }
-            }
-        }
+        require_in_layout(&self.tabs[i].scene.session.document, &handles, &target_layout)?;
         if !matches!(
             action.as_str(),
             "move" | "copy" | "rotate" | "scale" | "mirror" | "array"
@@ -796,88 +908,10 @@ impl OpenCADStudio {
             ));
         }
 
-        let transform = |req: &Value| -> Parsed<EntityTransform> {
-            Ok(match action.as_str() {
-                "move" | "copy" => EntityTransform::Translate(glam::DVec3::new(
-                    req["vector"][0].as_f64().unwrap_or(0.0),
-                    req["vector"][1].as_f64().unwrap_or(0.0),
-                    req["vector"][2].as_f64().unwrap_or(0.0),
-                )),
-                "rotate" => EntityTransform::Rotate {
-                    center: glam::DVec3::new(
-                        req["center"][0].as_f64().unwrap_or(0.0),
-                        req["center"][1].as_f64().unwrap_or(0.0),
-                        req["center"][2].as_f64().unwrap_or(0.0),
-                    ),
-                    axis: glam::DVec3::Z,
-                    angle_rad: deg_field(req, "angle_deg"),
-                },
-                "scale" => {
-                    let factor = req["factor"]
-                        .as_f64()
-                        .filter(|f| f.is_finite() && *f != 0.0)
-                        .ok_or_else(|| {
-                            failure("invalid_factor", "scale needs a nonzero finite factor")
-                        })?;
-                    EntityTransform::Scale {
-                        center: glam::DVec3::new(
-                            req["center"][0].as_f64().unwrap_or(0.0),
-                            req["center"][1].as_f64().unwrap_or(0.0),
-                            req["center"][2].as_f64().unwrap_or(0.0),
-                        ),
-                        factor,
-                    }
-                }
-                "mirror" => {
-                    let axis = req["axis"]
-                        .as_array()
-                        .filter(|v| v.len() == 2)
-                        .ok_or_else(|| {
-                            failure("invalid_axis", "mirror needs axis:[[x1,y1],[x2,y2]]")
-                        })?;
-                    let end = |k: usize| {
-                        axis[k]
-                            .as_array()
-                            .filter(|v| v.len() >= 2)
-                            .ok_or_else(|| {
-                                failure("invalid_axis", "mirror needs axis:[[x1,y1],[x2,y2]]")
-                            })
-                    };
-                    let (a, b) = (end(0)?, end(1)?);
-                    let coord = |v: &[Value], k: usize| {
-                        v[k].as_f64()
-                            .filter(|f| f.is_finite())
-                            .ok_or_else(|| failure("invalid_axis", "mirror axis points must be finite"))
-                    };
-                    let p1 = glam::DVec3::new(coord(a, 0)?, coord(a, 1)?, 0.0);
-                    let p2 = glam::DVec3::new(coord(b, 0)?, coord(b, 1)?, 0.0);
-                    if p1 == p2 {
-                        return Err(failure(
-                            "invalid_axis",
-                            "mirror axis points must differ",
-                        ));
-                    }
-                    EntityTransform::Mirror {
-                        p1,
-                        p2,
-                        working_normal: glam::DVec3::Z,
-                    }
-                }
-                other => {
-                    return Err(failure(
-                        "invalid_action",
-                        format!(
-                            "Unknown transform action '{other}'. Use move, copy, rotate, scale, mirror or array"
-                        ),
-                    ))
-                }
-            })
-        };
-
         let probe = match action.as_str() {
             // Its copies stand where each is put.
             "array" => EntityTransform::Translate(glam::DVec3::ZERO),
-            _ => transform(req)?,
+            _ => requested_transform(&action, req)?,
         };
         // Report what the transform paths leave alone instead of counting
         // it as affected.
@@ -913,12 +947,12 @@ impl OpenCADStudio {
         };
         match action.as_str() {
             "move" | "rotate" | "scale" => {
-                let t = transform(req)?;
+                let t = requested_transform(&action, req)?;
                 scene.transform_entities(&handles, &t);
                 affected = movable;
             }
             "mirror" => {
-                let t = transform(req)?;
+                let t = requested_transform(&action, req)?;
                 if req["copy"].as_bool().unwrap_or(false) {
                     created = copy_in_target(scene, &t);
                 } else {
@@ -927,7 +961,7 @@ impl OpenCADStudio {
                 affected = movable;
             }
             "copy" => {
-                let t = transform(req)?;
+                let t = requested_transform(&action, req)?;
                 created = copy_in_target(scene, &t);
                 affected = movable;
             }

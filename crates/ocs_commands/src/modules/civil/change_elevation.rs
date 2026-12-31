@@ -408,9 +408,9 @@ fn levels(path: &Path, target: &Target) -> Result<Levels, String> {
             });
         }
     }
-    for k in 0..n {
+    for (k, at_end) in at_end.into_iter().enumerate() {
         let p = path.vertex(k);
-        let new = target.of(p[0], p[1], p[2]).or(at_end[k]);
+        let new = target.of(p[0], p[1], p[2]).or(at_end);
         match new {
             Some(_) => on += 1,
             None => off += 1,
@@ -568,7 +568,7 @@ fn feature_line(vertices: &[c3d::FeatureLineVertex], target: &Target) -> Result<
     }
     let mut out = Vec::with_capacity(vertices.len() + found.crossings.len());
     for (k, old) in vertices.iter().enumerate() {
-        let mut here = old.clone();
+        let mut here = *old;
         here.point.z = found.vertex[k];
         let mut inside: Vec<&Insert> = found.crossings.iter().filter(|i| i.k == k).collect();
         if inside.is_empty() {
@@ -734,7 +734,7 @@ enum Job {
     Skip(Why),
     Entity(Box<EntityType>),
     Feature(Vec<c3d::FeatureLineVertex>),
-    Cogo(c3d::CogoPoint),
+    Cogo(Box<c3d::CogoPoint>),
 }
 
 /// Everything the work needs, copied out of the drawing, so it can run away
@@ -805,7 +805,7 @@ pub fn prepare(doc: &document::Document, handles: &[Handle], way: &Way, locked: 
                 "AECC_COGO_POINT" => match a.cogo_point_number().and_then(|n| points.get(&n)) {
                     Some(p) => {
                         name = p.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| p.number.to_string());
-                        Job::Cogo(p.clone())
+                        Job::Cogo(Box::new(p.clone()))
                     }
                     None => Job::Skip(Why::Unsupported),
                 },

@@ -852,7 +852,7 @@ fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> El
     } else {
         kit::one_line(text(line))
     };
-    let mut head = row![
+    let head = row![
         dot,
         container(
             line.size(ui_text::UI)
@@ -864,40 +864,7 @@ fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> El
     ]
     .spacing(km::TOOL_GAP)
     .align_y(iced::Center);
-    if service_connected {
-        head = head.push(kit::text_button(
-            "New chat",
-            Some(m(AssistantMsg::NewChat)),
-            false,
-        ));
-    } else if mcp_mode {
-        if !p.items.is_empty() {
-            head = head.push(kit::text_button(
-                "Clear",
-                Some(m(AssistantMsg::NewChat)),
-                false,
-            ));
-        }
-    } else if !mcp.enabled {
-        head = head.push(kit::text_button(
-            "Enable MCP",
-            Some(Message::Control(ControlMsg::Toggle)),
-            false,
-        ));
-    } else {
-        head = head.push(kit::text_button(
-            "Copy setup",
-            Some(Message::Control(ControlMsg::CopySetup)),
-            false,
-        ));
-        if matches!(p.link, Link::Down(_) | Link::NoService) {
-            head = head.push(kit::text_button(
-                "Reconnect",
-                Some(m(AssistantMsg::Reconnect)),
-                false,
-            ));
-        }
-    }
+    let head = with_actions(head, p, mcp);
 
     let mut header = column![head].spacing(km::LINE * 2.0);
     if service_connected {
@@ -938,53 +905,7 @@ fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> El
     // Conversation / activity log.
     let mut log = column![].spacing(km::GRID_INSET_L).width(Fill);
     if p.items.is_empty() {
-        if service_connected {
-            log = log.push(
-                column![
-                    text("Tell me what to do in this drawing.")
-                        .size(ui_text::UI)
-                        .line_height(ui_text::line())
-                        .font(kit::SEMIBOLD),
-                    text("For example: “select all the doors”, “how many rooms are there?”, “move the selection 1 m right”, “zoom to the kitchen”.")
-                        .size(ui_text::UI)
-                        .line_height(ui_text::line())
-                        .style(muted_text),
-                    text("Every step I take appears here as a card and happens live in the drawing. Ctrl+Z undoes it like any edit.")
-                        .size(ui_text::UI)
-                        .line_height(ui_text::line())
-                        .style(muted_text),
-                ]
-                .spacing(km::TOOL_GAP),
-            );
-        } else if mcp_mode {
-            log = log.push(
-                column![
-                    text("External MCP client connected.")
-                        .size(ui_text::UI)
-                        .line_height(ui_text::line())
-                        .font(kit::SEMIBOLD),
-                    text("Actions your MCP client takes appear here live as cards. Ctrl+Z undoes any change like a normal edit.")
-                        .size(ui_text::UI)
-                        .line_height(ui_text::line())
-                        .style(muted_text),
-                ]
-                .spacing(km::TOOL_GAP),
-            );
-        } else {
-            log = log.push(
-                column![
-                    text("Connect an MCP client or assistant service.")
-                        .size(ui_text::UI)
-                        .line_height(ui_text::line())
-                        .font(kit::SEMIBOLD),
-                    text("Use Copy setup to connect any MCP client (Antigravity, Claude, Cursor, etc.) to this drawing, or start a local chat service on port 8766.")
-                        .size(ui_text::UI)
-                        .line_height(ui_text::line())
-                        .style(muted_text),
-                ]
-                .spacing(km::TOOL_GAP),
-            );
-        }
+        log = greeting(log, service_connected, mcp_mode);
     }
     for (i, item) in p.items.iter().enumerate() {
         log = log.push(item_view(i, item, theme));
@@ -1010,7 +931,120 @@ fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> El
     .height(Fill)
     .width(Fill);
 
-    let footer: Element<'a, Message> = if service_connected {
+    let footer = body_footer(p, service_connected, mcp_mode);
+
+    column![band(header), rule(), log, rule(), footer]
+        .height(Fill)
+        .into()
+}
+
+/// The header's buttons, by what the pallet is connected to.
+fn with_actions<'a>(
+    mut head: iced::widget::Row<'a, Message>,
+    p: &'a AssistantPalette,
+    mcp: McpStatus<'_>,
+) -> iced::widget::Row<'a, Message> {
+    let service_connected = p.link == Link::Connected;
+    let mcp_mode = !service_connected && mcp.connected;
+    if service_connected {
+        head = head.push(kit::text_button(
+            "New chat",
+            Some(m(AssistantMsg::NewChat)),
+            false,
+        ));
+    } else if mcp_mode {
+        if !p.items.is_empty() {
+            head = head.push(kit::text_button(
+                "Clear",
+                Some(m(AssistantMsg::NewChat)),
+                false,
+            ));
+        }
+    } else if !mcp.enabled {
+        head = head.push(kit::text_button(
+            "Enable MCP",
+            Some(Message::Control(ControlMsg::Toggle)),
+            false,
+        ));
+    } else {
+        head = head.push(kit::text_button(
+            "Copy setup",
+            Some(Message::Control(ControlMsg::CopySetup)),
+            false,
+        ));
+        if matches!(p.link, Link::Down(_) | Link::NoService) {
+            head = head.push(kit::text_button(
+                "Reconnect",
+                Some(m(AssistantMsg::Reconnect)),
+                false,
+            ));
+        }
+    }
+    head
+}
+
+/// What an empty log says.
+fn greeting(
+    mut log: iced::widget::Column<'_, Message>,
+    service_connected: bool,
+    mcp_mode: bool,
+) -> iced::widget::Column<'_, Message> {
+    if service_connected {
+        log = log.push(
+            column![
+                text("Tell me what to do in this drawing.")
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .font(kit::SEMIBOLD),
+                text("For example: “select all the doors”, “how many rooms are there?”, “move the selection 1 m right”, “zoom to the kitchen”.")
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .style(muted_text),
+                text("Every step I take appears here as a card and happens live in the drawing. Ctrl+Z undoes it like any edit.")
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .style(muted_text),
+            ]
+            .spacing(km::TOOL_GAP),
+        );
+    } else if mcp_mode {
+        log = log.push(
+            column![
+                text("External MCP client connected.")
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .font(kit::SEMIBOLD),
+                text("Actions your MCP client takes appear here live as cards. Ctrl+Z undoes any change like a normal edit.")
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .style(muted_text),
+            ]
+            .spacing(km::TOOL_GAP),
+        );
+    } else {
+        log = log.push(
+            column![
+                text("Connect an MCP client or assistant service.")
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .font(kit::SEMIBOLD),
+                text("Use Copy setup to connect any MCP client (Antigravity, Claude, Cursor, etc.) to this drawing, or start a local chat service on port 8766.")
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .style(muted_text),
+            ]
+            .spacing(km::TOOL_GAP),
+        );
+    }
+    log
+}
+
+fn body_footer(
+    p: &AssistantPalette,
+    service_connected: bool,
+    mcp_mode: bool,
+) -> Element<'_, Message> {
+    if service_connected {
         // Chips.
         let mut chips = row![].spacing(km::TOOL_GAP);
         for (i, (label, _)) in CHIPS.iter().enumerate() {
@@ -1076,11 +1110,7 @@ fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> El
             .spacing(km::TOOL_GAP)
             .align_y(iced::Center),
         )
-    };
-
-    column![band(header), rule(), log, rule(), footer]
-        .height(Fill)
-        .into()
+    }
 }
 
 fn item_view<'a>(i: usize, item: &'a Item, theme: &'a Theme) -> Element<'a, Message> {
@@ -1295,8 +1325,10 @@ mod tests {
 
     #[test]
     fn sending_needs_a_connection_and_is_refused_while_running() {
-        let mut p = AssistantPalette::default();
-        p.input = "select the windows".into();
+        let mut p = AssistantPalette {
+            input: "select the windows".into(),
+            ..Default::default()
+        };
         let _ = p.submit(None);
         assert!(matches!(p.items.last(), Some(Item::Error(_))));
         assert!(!p.running);

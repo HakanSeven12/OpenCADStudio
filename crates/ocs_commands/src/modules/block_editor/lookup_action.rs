@@ -170,7 +170,7 @@ mod tests {
                 point: DVec3::new(0., 0., 100.),
             }],
         );
-        command.scene_placement_mut().map(|c| c.set_point_pick_context(Some(perspective_context())));
+        if let Some(c) = command.scene_placement_mut() { c.set_point_pick_context(Some(perspective_context())); }
         let CmdResult::ReportError(error) = command.on_point(DVec3::new(0., 0., -100.)) else {
             panic!("a grip behind the eye is not a pick target");
         };
@@ -191,7 +191,7 @@ mod tests {
                 },
             ],
         );
-        command.scene_placement_mut().map(|c| c.set_point_pick_context(Some(perspective_context())));
+        if let Some(c) = command.scene_placement_mut() { c.set_point_pick_context(Some(perspective_context())); }
         let pick = command.on_point(DVec3::new(0., 0., -100.));
         assert!(
             matches!(
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn a_grip_pick_chooses_the_lookup_nearest_the_click() {
         let mut command = command();
-        command.scene_placement_mut().map(|c| c.set_point_pick_context(Some(context())));
+        if let Some(c) = command.scene_placement_mut() { c.set_point_pick_context(Some(context())); }
         // Both grips sit inside the aperture; the click is closer to the second.
         let near_second = command.on_point(DVec3::new(0.8, 0.8, 0.));
         assert!(matches!(
@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn a_pick_away_from_every_grip_keeps_the_prompt() {
         let mut command = command();
-        command.scene_placement_mut().map(|c| c.set_point_pick_context(Some(context())));
+        if let Some(c) = command.scene_placement_mut() { c.set_point_pick_context(Some(context())); }
         let CmdResult::ReportError(error) = command.on_point(DVec3::new(0., 9., 0.)) else {
             panic!("expected a refusal");
         };

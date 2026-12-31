@@ -40,6 +40,17 @@ pub enum ResidualView<'a> {
 }
 
 impl ResidualView<'_> {
+    /// The residual of an index below the length.
+    #[inline]
+    fn at(self, index: usize) -> [f32; 3] {
+        match self {
+            Self::Xyz(values) => values[index],
+            Self::Xy(values) => [values[index][0], values[index][1], 0.0],
+            Self::Zero(_) => [0.0; 3],
+            Self::UniformDot(v) => if index == 2 { [0.0; 3] } else { v },
+        }
+    }
+
     #[inline]
     pub fn get(self, index: usize) -> Option<[f32; 3]> {
         match self {
@@ -127,7 +138,8 @@ impl PointResiduals {
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = [f32; 3]> + '_ {
-        (0..self.len()).map(|i| self.get(i).expect("in range"))
+        let view = self.view();
+        (0..self.len()).map(move |i| view.at(i))
     }
 
     pub fn clear(&mut self) {

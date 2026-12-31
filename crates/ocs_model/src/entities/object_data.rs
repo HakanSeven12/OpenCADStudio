@@ -6,12 +6,20 @@
 //! entity geometry continues through the normal render pipeline.
 
 use document::objects::{
-    AssociativeData, BlockEvalValue, DynamicBlockData, ObjectType, SolidHistoryNodeBase,
-    SolidHistoryOperation,
+    AssociativeData, BlockAlignmentParameter, BlockBasePointAction, BlockBasePointParameter,
+    BlockEvalExpression, BlockEvalValue, BlockFlipGrip, BlockGrip,
+    BlockLinearConstraintParameter, BlockLinearParameter, BlockLookupAction, BlockMoveAction,
+    BlockOrientedGrip, BlockPointParameter, BlockPolarStretchAction, BlockRotationParameter,
+    BlockStretchAction, BlockVisibilityParameter, BlockXYParameter, DynamicBlockData,
+    ObjectType, SolidHistory, SolidHistoryNodeBase, SolidHistoryOperation,
 };
 use document::{Document, EntityType, Handle};
 
 use crate::entities::object::{PropSection, PropValue, Property};
+
+mod class_objects;
+
+use class_objects::{class_object_section, geo_data_section};
 
 #[derive(Debug, Clone, Default)]
 pub struct ObjectDataCache {
@@ -519,79 +527,23 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
         DynamicBlockData::Representation(value) => {
             format!("block {}; flags {}", handle_text(value.block), value.flags)
         }
-        DynamicBlockData::ProxyNode(value) => format!(
-            "node {}; parent {}; version {}.{}; value {}",
-            value.node_id,
-            value.parent_id,
-            value.major,
-            value.minor,
-            block_value_text(&value.value)
-        ),
+        DynamicBlockData::ProxyNode(value) => proxy_node_text(value),
         DynamicBlockData::GripLocationComponent(value) => format!(
             "grip type {}; expression {}; value {}",
             value.grip_type,
             value.expression,
             block_value_text(&value.eval.value)
         ),
-        DynamicBlockData::AlignmentGrip(value) | DynamicBlockData::LinearGrip(value) => format!(
-            "{} at {:.6},{:.6},{:.6}; orientation {:.6},{:.6},{:.6}; cycling {}",
-            value.grip.element.name,
-            value.grip.location.x,
-            value.grip.location.y,
-            value.grip.location.z,
-            value.orientation.x,
-            value.orientation.y,
-            value.orientation.z,
-            value.grip.insert_cycling
-        ),
-        DynamicBlockData::FlipGrip(value) => format!(
-            "{} at {:.6},{:.6},{:.6}; state {}; orientation {:.6},{:.6},{:.6}",
-            value.grip.element.name,
-            value.grip.location.x,
-            value.grip.location.y,
-            value.grip.location.z,
-            value.combined_state,
-            value.orientation.x,
-            value.orientation.y,
-            value.orientation.z
-        ),
+        DynamicBlockData::AlignmentGrip(value) | DynamicBlockData::LinearGrip(value) => oriented_grip_text(value),
+        DynamicBlockData::FlipGrip(value) => flip_grip_text(value),
         DynamicBlockData::LookupGrip(value)
         | DynamicBlockData::PolarGrip(value)
         | DynamicBlockData::RotationGrip(value)
         | DynamicBlockData::VisibilityGrip(value)
         | DynamicBlockData::XYGrip(value)
-        | DynamicBlockData::PropertiesTableGrip(value) => format!(
-            "{} at {:.6},{:.6},{:.6}; flags {}/{}; cycling {} weight {}",
-            value.element.name,
-            value.location.x,
-            value.location.y,
-            value.location.z,
-            value.flags_91,
-            value.flags_92,
-            value.insert_cycling,
-            value.insert_cycling_weight
-        ),
-        DynamicBlockData::AlignmentParameter(value) => format!(
-            "{}; perpendicular {}; base {:.6},{:.6},{:.6}; end {:.6},{:.6},{:.6}",
-            value.parameter.parameter.element.name,
-            value.align_perpendicular,
-            value.parameter.definition_base_point.x,
-            value.parameter.definition_base_point.y,
-            value.parameter.definition_base_point.z,
-            value.parameter.definition_end_point.x,
-            value.parameter.definition_end_point.y,
-            value.parameter.definition_end_point.z
-        ),
-        DynamicBlockData::BasePointParameter(value) => format!(
-            "{}; point {:.6},{:.6},{:.6}; base {:.6},{:.6},{:.6}",
-            value.parameter.parameter.element.name,
-            value.point.x,
-            value.point.y,
-            value.point.z,
-            value.base_point.x,
-            value.base_point.y,
-            value.base_point.z
-        ),
+        | DynamicBlockData::PropertiesTableGrip(value) => grip_text(value),
+        DynamicBlockData::AlignmentParameter(value) => alignment_parameter_text(value),
+        DynamicBlockData::BasePointParameter(value) => base_point_parameter_text(value),
         DynamicBlockData::FlipParameter(value) => format!(
             "{}; labels {}/{}; tooltip {}",
             value.parameter.parameter.element.name,
@@ -599,16 +551,7 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
             value.flipped_state_label,
             value.tooltip
         ),
-        DynamicBlockData::LinearParameter(value) => format!(
-            "{}; {} = {:.6}; range {:.6}..{:.6}; increment {:.6}; values {}",
-            value.parameter.parameter.element.name,
-            value.distance_name,
-            value.distance,
-            value.value_set.minimum,
-            value.value_set.maximum,
-            value.value_set.increment,
-            value.value_set.values.len()
-        ),
+        DynamicBlockData::LinearParameter(value) => linear_parameter_text(value),
         DynamicBlockData::PropertiesTable(value) => format!(
             "{}; fields {}",
             value.parameter.parameter.element.name,
@@ -621,14 +564,7 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
             value.index,
             value.lookup_description
         ),
-        DynamicBlockData::PointParameter(value) => format!(
-            "{}; {}; label at {:.6},{:.6},{:.6}",
-            value.parameter.parameter.element.name,
-            value.position_name,
-            value.definition_label_point.x,
-            value.definition_label_point.y,
-            value.definition_label_point.z
-        ),
+        DynamicBlockData::PointParameter(value) => point_parameter_text(value),
         DynamicBlockData::PolarParameter(value) => format!(
             "{}; angle {}; distance {}; offset {:.6}",
             value.parameter.parameter.element.name,
@@ -636,15 +572,7 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
             value.distance_name,
             value.offset
         ),
-        DynamicBlockData::RotationParameter(value) => format!(
-            "{}; {} = {:.6}; range {:.6}..{:.6}; values {}",
-            value.parameter.parameter.element.name,
-            value.angle_name,
-            value.angle,
-            value.value_set.minimum,
-            value.value_set.maximum,
-            value.value_set.values.len()
-        ),
+        DynamicBlockData::RotationParameter(value) => rotation_parameter_text(value),
         DynamicBlockData::UserParameter(value) => format!(
             "{}; expression {}; value {}; variable {}",
             value.parameter.parameter.element.name,
@@ -652,23 +580,8 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
             block_value_text(&value.value),
             handle_text(value.associated_variable)
         ),
-        DynamicBlockData::VisibilityParameter(value) => format!(
-            "{}; states {}; members {}; point {:.6},{:.6},{:.6}",
-            value.name,
-            value.states.len(),
-            value.all_blocks.len(),
-            value.def_point.x,
-            value.def_point.y,
-            value.def_point.z
-        ),
-        DynamicBlockData::XYParameter(value) => format!(
-            "{}; {} = {:.6}; {} = {:.6}",
-            value.parameter.parameter.element.name,
-            value.x_label,
-            value.x_value,
-            value.y_label,
-            value.y_value
-        ),
+        DynamicBlockData::VisibilityParameter(value) => visibility_parameter_text(value),
+        DynamicBlockData::XYParameter(value) => xy_parameter_text(value),
         DynamicBlockData::AngularConstraintParameter(value) => format!(
             "{} = {:.6}; dependency {}",
             value.expression_name,
@@ -685,12 +598,7 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
         DynamicBlockData::AlignedConstraintParameter(value)
         | DynamicBlockData::LinearConstraintParameter(value)
         | DynamicBlockData::HorizontalConstraintParameter(value)
-        | DynamicBlockData::VerticalConstraintParameter(value) => format!(
-            "{} = {:.6}; dependency {}",
-            value.expression_name,
-            value.value,
-            handle_text(value.constraint.dependency)
-        ),
+        | DynamicBlockData::VerticalConstraintParameter(value) => linear_constraint_parameter_text(value),
         DynamicBlockData::ParameterDependencyBody(value) => format!(
             "{}; dependency version {}; dimension version {}; class version {}",
             value.name,
@@ -698,14 +606,7 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
             value.dimension_base_version,
             value.class_version
         ),
-        DynamicBlockData::MoveAction(value) => format!(
-            "{}; dependencies {}; parameters {}; distance multiplier {:.6}; angle {:.6}",
-            value.action.element.name,
-            value.action.dependencies.len(),
-            value.action.action_ids.len(),
-            value.offsets.distance_multiplier,
-            value.offsets.angle_offset
-        ),
+        DynamicBlockData::MoveAction(value) => move_action_text(value),
         DynamicBlockData::FlipAction(value) => format!(
             "{}; dependencies {}; parameters {}; connections {}",
             value.action.element.name,
@@ -713,16 +614,7 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
             value.action.action_ids.len(),
             value.connections.len()
         ),
-        DynamicBlockData::RotateAction(value) | DynamicBlockData::ScaleAction(value) => format!(
-            "{}; dependencies {}; parameters {}; base {:.6},{:.6},{:.6}; dependent {}",
-            value.action.action.element.name,
-            value.action.action.dependencies.len(),
-            value.action.action.action_ids.len(),
-            value.action.base_point.x,
-            value.action.base_point.y,
-            value.action.base_point.z,
-            value.action.dependent
-        ),
+        DynamicBlockData::RotateAction(value) | DynamicBlockData::ScaleAction(value) => base_point_action_text(value),
         DynamicBlockData::ArrayAction(value) => format!(
             "{}; dependencies {}; columns offset {:.6}; rows offset {:.6}",
             value.action.element.name,
@@ -730,31 +622,9 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
             value.column_offset,
             value.row_offset
         ),
-        DynamicBlockData::LookupAction(value) => format!(
-            "{}; dependencies {}; table {}×{}; expressions {}; columns {}",
-            value.action.element.name,
-            value.action.dependencies.len(),
-            value.row_count,
-            value.column_count,
-            value.expressions.len(),
-            value.columns.len()
-        ),
-        DynamicBlockData::StretchAction(value) => format!(
-            "{}; dependencies {}; points {}; handles {}; codes {}",
-            value.action.element.name,
-            value.action.dependencies.len(),
-            value.points.len(),
-            value.handles.len(),
-            value.codes.len()
-        ),
-        DynamicBlockData::PolarStretchAction(value) => format!(
-            "{}; dependencies {}; points {}; handles {}; codes {}",
-            value.action.element.name,
-            value.action.dependencies.len(),
-            value.points.len(),
-            value.handles.len(),
-            value.codes.len()
-        ),
+        DynamicBlockData::LookupAction(value) => lookup_action_text(value),
+        DynamicBlockData::StretchAction(value) => stretch_action_text(value),
+        DynamicBlockData::PolarStretchAction(value) => polar_stretch_action_text(value),
         DynamicBlockData::EvaluationGraph(value) => format!(
             "first node {}; nodes {}; edges {}",
             value.first_node_id,
@@ -767,14 +637,7 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
             value.angle,
             handle_text(value.constraint.dependency)
         ),
-        DynamicBlockData::SolidHistory(value) => format!(
-            "version {}.{}; root {}; show {}; record {}",
-            value.major,
-            value.minor,
-            value.history_node_id,
-            value.show_history,
-            value.record_history
-        ),
+        DynamicBlockData::SolidHistory(value) => solid_history_text(value),
         DynamicBlockData::SolidHistoryNode(value) => history_operation_text(value),
         DynamicBlockData::AlignmentParameterEntity
         | DynamicBlockData::BasePointParameterEntity
@@ -791,6 +654,223 @@ fn dynamic_data_text(data: &DynamicBlockData) -> String {
         | DynamicBlockData::VisibilityGripEntity
         | DynamicBlockData::XYGripEntity => "Semantic entity marker".to_string(),
     }
+}
+
+fn proxy_node_text(value: &BlockEvalExpression) -> String {
+    format!(
+        "node {}; parent {}; version {}.{}; value {}",
+        value.node_id,
+        value.parent_id,
+        value.major,
+        value.minor,
+        block_value_text(&value.value)
+    )
+}
+
+fn oriented_grip_text(value: &BlockOrientedGrip) -> String {
+    format!(
+        "{} at {:.6},{:.6},{:.6}; orientation {:.6},{:.6},{:.6}; cycling {}",
+        value.grip.element.name,
+        value.grip.location.x,
+        value.grip.location.y,
+        value.grip.location.z,
+        value.orientation.x,
+        value.orientation.y,
+        value.orientation.z,
+        value.grip.insert_cycling
+    )
+}
+
+fn flip_grip_text(value: &BlockFlipGrip) -> String {
+    format!(
+        "{} at {:.6},{:.6},{:.6}; state {}; orientation {:.6},{:.6},{:.6}",
+        value.grip.element.name,
+        value.grip.location.x,
+        value.grip.location.y,
+        value.grip.location.z,
+        value.combined_state,
+        value.orientation.x,
+        value.orientation.y,
+        value.orientation.z
+    )
+}
+
+fn grip_text(value: &BlockGrip) -> String {
+    format!(
+        "{} at {:.6},{:.6},{:.6}; flags {}/{}; cycling {} weight {}",
+        value.element.name,
+        value.location.x,
+        value.location.y,
+        value.location.z,
+        value.flags_91,
+        value.flags_92,
+        value.insert_cycling,
+        value.insert_cycling_weight
+    )
+}
+
+fn alignment_parameter_text(value: &BlockAlignmentParameter) -> String {
+    format!(
+        "{}; perpendicular {}; base {:.6},{:.6},{:.6}; end {:.6},{:.6},{:.6}",
+        value.parameter.parameter.element.name,
+        value.align_perpendicular,
+        value.parameter.definition_base_point.x,
+        value.parameter.definition_base_point.y,
+        value.parameter.definition_base_point.z,
+        value.parameter.definition_end_point.x,
+        value.parameter.definition_end_point.y,
+        value.parameter.definition_end_point.z
+    )
+}
+
+fn base_point_parameter_text(value: &BlockBasePointParameter) -> String {
+    format!(
+        "{}; point {:.6},{:.6},{:.6}; base {:.6},{:.6},{:.6}",
+        value.parameter.parameter.element.name,
+        value.point.x,
+        value.point.y,
+        value.point.z,
+        value.base_point.x,
+        value.base_point.y,
+        value.base_point.z
+    )
+}
+
+fn linear_parameter_text(value: &BlockLinearParameter) -> String {
+    format!(
+        "{}; {} = {:.6}; range {:.6}..{:.6}; increment {:.6}; values {}",
+        value.parameter.parameter.element.name,
+        value.distance_name,
+        value.distance,
+        value.value_set.minimum,
+        value.value_set.maximum,
+        value.value_set.increment,
+        value.value_set.values.len()
+    )
+}
+
+fn point_parameter_text(value: &BlockPointParameter) -> String {
+    format!(
+        "{}; {}; label at {:.6},{:.6},{:.6}",
+        value.parameter.parameter.element.name,
+        value.position_name,
+        value.definition_label_point.x,
+        value.definition_label_point.y,
+        value.definition_label_point.z
+    )
+}
+
+fn rotation_parameter_text(value: &BlockRotationParameter) -> String {
+    format!(
+        "{}; {} = {:.6}; range {:.6}..{:.6}; values {}",
+        value.parameter.parameter.element.name,
+        value.angle_name,
+        value.angle,
+        value.value_set.minimum,
+        value.value_set.maximum,
+        value.value_set.values.len()
+    )
+}
+
+fn visibility_parameter_text(value: &BlockVisibilityParameter) -> String {
+    format!(
+        "{}; states {}; members {}; point {:.6},{:.6},{:.6}",
+        value.name,
+        value.states.len(),
+        value.all_blocks.len(),
+        value.def_point.x,
+        value.def_point.y,
+        value.def_point.z
+    )
+}
+
+fn xy_parameter_text(value: &BlockXYParameter) -> String {
+    format!(
+        "{}; {} = {:.6}; {} = {:.6}",
+        value.parameter.parameter.element.name,
+        value.x_label,
+        value.x_value,
+        value.y_label,
+        value.y_value
+    )
+}
+
+fn linear_constraint_parameter_text(value: &BlockLinearConstraintParameter) -> String {
+    format!(
+        "{} = {:.6}; dependency {}",
+        value.expression_name,
+        value.value,
+        handle_text(value.constraint.dependency)
+    )
+}
+
+fn move_action_text(value: &BlockMoveAction) -> String {
+    format!(
+        "{}; dependencies {}; parameters {}; distance multiplier {:.6}; angle {:.6}",
+        value.action.element.name,
+        value.action.dependencies.len(),
+        value.action.action_ids.len(),
+        value.offsets.distance_multiplier,
+        value.offsets.angle_offset
+    )
+}
+
+fn base_point_action_text(value: &BlockBasePointAction) -> String {
+    format!(
+        "{}; dependencies {}; parameters {}; base {:.6},{:.6},{:.6}; dependent {}",
+        value.action.action.element.name,
+        value.action.action.dependencies.len(),
+        value.action.action.action_ids.len(),
+        value.action.base_point.x,
+        value.action.base_point.y,
+        value.action.base_point.z,
+        value.action.dependent
+    )
+}
+
+fn lookup_action_text(value: &BlockLookupAction) -> String {
+    format!(
+        "{}; dependencies {}; table {}×{}; expressions {}; columns {}",
+        value.action.element.name,
+        value.action.dependencies.len(),
+        value.row_count,
+        value.column_count,
+        value.expressions.len(),
+        value.columns.len()
+    )
+}
+
+fn stretch_action_text(value: &BlockStretchAction) -> String {
+    format!(
+        "{}; dependencies {}; points {}; handles {}; codes {}",
+        value.action.element.name,
+        value.action.dependencies.len(),
+        value.points.len(),
+        value.handles.len(),
+        value.codes.len()
+    )
+}
+
+fn polar_stretch_action_text(value: &BlockPolarStretchAction) -> String {
+    format!(
+        "{}; dependencies {}; points {}; handles {}; codes {}",
+        value.action.element.name,
+        value.action.dependencies.len(),
+        value.points.len(),
+        value.handles.len(),
+        value.codes.len()
+    )
+}
+
+fn solid_history_text(value: &SolidHistory) -> String {
+    format!(
+        "version {}.{}; root {}; show {}; record {}",
+        value.major,
+        value.minor,
+        value.history_node_id,
+        value.show_history,
+        value.record_history
+    )
 }
 
 fn associative_data_text(data: &AssociativeData) -> String {
@@ -1029,1080 +1109,6 @@ where
     result
 }
 
-fn class_object_section(data: &document::objects::ClassObjectData) -> Option<PropSection> {
-    use document::objects::ClassObjectData;
-
-    let section = match data {
-        ClassObjectData::Empty => return None,
-        ClassObjectData::SpatialIndex(value) => PropSection {
-            title: "Spatial Index".to_string(),
-            props: vec![
-                ro(
-                    "Updated",
-                    format!(
-                        "Julian {}; {} ms",
-                        value.last_updated_julian_day,
-                        value.last_updated_milliseconds
-                    ),
-                ),
-                ro(
-                    "Extents",
-                    format!(
-                        "{:.6},{:.6},{:.6} → {:.6},{:.6},{:.6}",
-                        value.min_corner.x,
-                        value.min_corner.y,
-                        value.min_corner.z,
-                        value.max_corner.x,
-                        value.max_corner.y,
-                        value.max_corner.z
-                    ),
-                ),
-                ro("Indexed Objects", value.indexed_objects.len().to_string()),
-            ],
-        },
-        ClassObjectData::ObjectDataDictionary(value) => PropSection {
-            title: "Object Data Dictionary".to_string(),
-            props: vec![ro(
-                "Entries",
-                bounded_join(
-                    value
-                        .entries
-                        .iter()
-                        .map(|(name, handle)| format!("{name}: {}", handle_text(*handle))),
-                    64,
-                ),
-            )],
-        },
-        ClassObjectData::ObjectDataDescriptor(value) => PropSection {
-            title: "Object Data Descriptor".to_string(),
-            props: vec![
-                ro("Name", value.name.clone()),
-                ro("Kind", value.kind.to_string()),
-                ro("Payload", format!("{} bytes", value.payload.len())),
-            ],
-        },
-        ClassObjectData::ObjectDataRecord(value) => PropSection {
-            title: "Object Data Record".to_string(),
-            props: vec![
-                ro("Table", handle_text(value.table)),
-                ro("Payload", format!("{} bytes", value.payload.len())),
-            ],
-        },
-        ClassObjectData::VisualLispData(value) => {
-            use document::objects::VisualLispValue;
-            PropSection {
-                title: "AutoLISP Data".to_string(),
-                props: vec![
-                    ro("Text", value.text.clone()),
-                    ro(
-                        "Values",
-                        bounded_join(
-                            value.values.iter().map(|value| match value {
-                                VisualLispValue::Real(real) => real.to_string(),
-                                VisualLispValue::Object(handle) => handle_text(*handle),
-                            }),
-                            64,
-                        ),
-                    ),
-                ],
-            }
-        }
-        ClassObjectData::LayerFilter(value) => PropSection {
-            title: "Layer Filter".to_string(),
-            props: vec![ro("Names", bounded_join(value.names.iter().cloned(), 64))],
-        },
-        ClassObjectData::PartialViewingIndex(value) => PropSection {
-            title: "Partial Viewing Index".to_string(),
-            props: vec![
-                ro("Has Entries", value.has_entries.to_string()),
-                ro(
-                    "Entries",
-                    bounded_join(
-                        value.entries.iter().map(|entry| {
-                            format!(
-                                "{}: {:.4},{:.4},{:.4} → {:.4},{:.4},{:.4}",
-                                handle_text(entry.object),
-                                entry.extents_min.x,
-                                entry.extents_min.y,
-                                entry.extents_min.z,
-                                entry.extents_max.x,
-                                entry.extents_max.y,
-                                entry.extents_max.z
-                            )
-                        }),
-                        32,
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::VbaProject(value) => PropSection {
-            title: "VBA Project".to_string(),
-            props: vec![
-                ro(
-                    "Detached Records",
-                    format!(
-                        "{} leading / {} bytes; {} trailing / {} bytes",
-                        value.storage.leading_records.len(),
-                        value
-                            .storage
-                            .leading_records
-                            .iter()
-                            .map(|record| record.data.len())
-                            .sum::<usize>(),
-                        value.storage.trailing_records.len(),
-                        value
-                            .storage
-                            .trailing_records
-                            .iter()
-                            .map(|record| record.data.len())
-                            .sum::<usize>()
-                    ),
-                ),
-                ro(
-                    "Streams",
-                    value
-                        .storage
-                        .compound_file
-                        .as_ref()
-                        .map(|storage| storage.root.entries.len())
-                        .unwrap_or_default()
-                        .to_string(),
-                ),
-            ],
-        },
-        ClassObjectData::SectionManager(value) => PropSection {
-            title: "Section Manager".to_string(),
-            props: vec![
-                ro("Live", value.is_live.to_string()),
-                ro(
-                    "Sections",
-                    bounded_join(
-                        value.sections.iter().map(|handle| handle_text(*handle)),
-                        64,
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::SectionSettings(value) => PropSection {
-            title: "Section Settings".to_string(),
-            props: vec![
-                ro("Current Type", value.current_type.to_string()),
-                ro(
-                    "Types",
-                    bounded_join(
-                        value.types.iter().map(|setting| {
-                            let geometry = bounded_join(
-                                setting.geometry.iter().map(|geometry| {
-                                    format!(
-                                        "#{} flags {} layer '{}' linetype '{}' scale {:.4} weight {} transparency {}/{} hatch {} '{}' angle {:.4} spacing {:.4} scale {:.4} color {:?}",
-                                        geometry.index,
-                                        geometry.flags,
-                                        geometry.layer,
-                                        geometry.linetype,
-                                        geometry.linetype_scale,
-                                        geometry.lineweight,
-                                        geometry.face_transparency,
-                                        geometry.edge_transparency,
-                                        geometry.hatch_type,
-                                        geometry.hatch_pattern,
-                                        geometry.hatch_angle,
-                                        geometry.hatch_spacing,
-                                        geometry.hatch_scale,
-                                        geometry.color
-                                    )
-                                }),
-                                16,
-                            );
-                            format!(
-                                "type {} generation {} sources [{}] destination {} file '{}' geometry {} [{}]",
-                                setting.section_type,
-                                setting.generation,
-                                bounded_join(
-                                    setting.sources.iter().map(|handle| handle_text(*handle)),
-                                    32
-                                ),
-                                handle_text(setting.destination_block),
-                                setting.destination_file,
-                                setting.geometry.len(),
-                                geometry
-                            )
-                        }),
-                        16,
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::GradientBackground(value) => PropSection {
-            title: "Gradient Background".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro(
-                    "Colors",
-                    format!(
-                        "#{:06X} / #{:06X} / #{:06X}",
-                        value.color_top & 0x00FF_FFFF,
-                        value.color_middle & 0x00FF_FFFF,
-                        value.color_bottom & 0x00FF_FFFF
-                    ),
-                ),
-                ro(
-                    "Geometry",
-                    format!(
-                        "horizon {:.6}; height {:.6}; rotation {:.6}",
-                        value.horizon, value.height, value.rotation
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::GroundPlaneBackground(value) => PropSection {
-            title: "Ground Plane Background".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro(
-                    "Colors",
-                    format!(
-                        "sky #{:06X}/#{:06X}; underground #{:06X}/#{:06X}; near/far #{:06X}/#{:06X}",
-                        value.color_sky_zenith & 0x00FF_FFFF,
-                        value.color_sky_horizon & 0x00FF_FFFF,
-                        value.color_underground_horizon & 0x00FF_FFFF,
-                        value.color_underground_azimuth & 0x00FF_FFFF,
-                        value.color_near & 0x00FF_FFFF,
-                        value.color_far & 0x00FF_FFFF
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::IblBackground(value) => PropSection {
-            title: "Image Based Lighting Background".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro("Enabled", value.enabled.to_string()),
-                ro("Name", value.name.clone()),
-                ro("Rotation", format!("{:.6}", value.rotation)),
-                ro("Display Image", value.display_image.to_string()),
-                ro(
-                    "Secondary Background",
-                    handle_text(value.secondary_background),
-                ),
-            ],
-        },
-        ClassObjectData::ImageBackground(value) => PropSection {
-            title: "Image Background".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro("File", value.filename.clone()),
-                ro(
-                    "Display",
-                    format!(
-                        "fit {}; aspect {}; tile {}",
-                        value.fit_to_screen,
-                        value.maintain_aspect_ratio,
-                        value.use_tiling
-                    ),
-                ),
-                ro(
-                    "Offset / Scale",
-                    format!(
-                        "{:.6},{:.6} / {:.6},{:.6}",
-                        value.offset.x, value.offset.y, value.scale.x, value.scale.y
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::SkyLightBackground(value) => PropSection {
-            title: "Sky Light Background".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro("Sun", handle_text(value.sun)),
-            ],
-        },
-        ClassObjectData::SolidBackground(value) => PropSection {
-            title: "Solid Background".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro("Color", format!("#{:06X}", value.color & 0x00FF_FFFF)),
-            ],
-        },
-        ClassObjectData::RenderEntry(value) => PropSection {
-            title: "Render History Entry".to_string(),
-            props: vec![
-                ro("Image", value.image_filename.clone()),
-                ro(
-                    "Preset / View",
-                    format!("{} / {}", value.preset_name, value.view_name),
-                ),
-                ro("Size", format!("{}×{}", value.width, value.height)),
-                ro(
-                    "Started",
-                    format!(
-                        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
-                        value.start_year,
-                        value.start_month,
-                        value.start_day,
-                        value.start_hour,
-                        value.start_minute,
-                        value.start_second,
-                        value.start_millisecond
-                    ),
-                ),
-                ro(
-                    "Finished",
-                    format!(
-                        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
-                        value.end_year,
-                        value.end_month,
-                        value.end_day,
-                        value.end_hour,
-                        value.end_minute,
-                        value.end_second,
-                        value.end_millisecond
-                    ),
-                ),
-                ro(
-                    "Statistics",
-                    format!(
-                        "{:.4}s; {} memory; {} materials; {} lights; {} triangles; index {}",
-                        value.render_time,
-                        value.memory_amount,
-                        value.material_count,
-                        value.light_count,
-                        value.triangle_count,
-                        value.display_index
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::MotionPath(value) => PropSection {
-            title: "Motion Path".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro(
-                    "Camera / Target / View",
-                    format!(
-                        "{} / {} / {}",
-                        handle_text(value.camera_path),
-                        handle_text(value.target_path),
-                        handle_text(value.view)
-                    ),
-                ),
-                ro(
-                    "Playback",
-                    format!(
-                        "{} frames at {} fps; corner deceleration {}",
-                        value.frames, value.frame_rate, value.corner_deceleration
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::CurvePath(value) => PropSection {
-            title: "Curve Path".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro("Entity", handle_text(value.entity)),
-            ],
-        },
-        ClassObjectData::PointPath(value) => PropSection {
-            title: "Point Path".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro(
-                    "Point",
-                    format!("{:.8}, {:.8}, {:.8}", value.point.x, value.point.y, value.point.z),
-                ),
-            ],
-        },
-        ClassObjectData::TvDeviceProperties(value) => PropSection {
-            title: "Graphics Device Properties".to_string(),
-            props: vec![
-                ro("Flags", value.flags.to_string()),
-                ro("Max Regen Threads", value.max_regen_threads.to_string()),
-                ro(
-                    "Palette / Highlight",
-                    format!(
-                        "{} / {} / {}",
-                        value.use_lut_palette,
-                        value.alternate_highlight,
-                        value.alternate_highlight_color
-                    ),
-                ),
-                ro(
-                    "GPU",
-                    format!(
-                        "geometry shader {}; blending {}; AA {:.4}; reserved {:.4}",
-                        value.geometry_shader_usage,
-                        value.blending_mode,
-                        value.antialiasing_level,
-                        value.reserved_double
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::PointCloudDefinition(value)
-        | ClassObjectData::PointCloudDefinitionEx(value) => PropSection {
-            title: "Point Cloud Definition".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro("File", value.source_filename.clone()),
-                ro("Loaded", value.is_loaded.to_string()),
-                ro("Points", value.point_count.to_string()),
-                ro(
-                    "Extents",
-                    format!(
-                        "{:.6},{:.6},{:.6} → {:.6},{:.6},{:.6}",
-                        value.extents_min.x,
-                        value.extents_min.y,
-                        value.extents_min.z,
-                        value.extents_max.x,
-                        value.extents_max.y,
-                        value.extents_max.z
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::PointCloudDefinitionReactor(value)
-        | ClassObjectData::PointCloudDefinitionReactorEx(value) => PropSection {
-            title: "Point Cloud Reactor".to_string(),
-            props: vec![ro("Version", value.class_version.to_string())],
-        },
-        ClassObjectData::PointCloudColorMap(value) => PropSection {
-            title: "Point Cloud Color Map".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro(
-                    "Defaults",
-                    format!(
-                        "intensity '{}'; elevation '{}'; classification '{}'",
-                        value.default_intensity_scheme,
-                        value.default_elevation_scheme,
-                        value.default_classification_scheme
-                    ),
-                ),
-                ro(
-                    "Ramps",
-                    bounded_join(
-                        value.color_ramps.iter().map(|ramp| {
-                            format!("{} v{} ({} colours)", ramp.name, ramp.class_version, ramp.colors.len())
-                        }),
-                        32,
-                    ),
-                ),
-                ro(
-                    "Classification Ramps",
-                    bounded_join(
-                        value.classification_color_ramps.iter().map(|ramp| {
-                            format!("{} v{} ({} colours)", ramp.name, ramp.class_version, ramp.colors.len())
-                        }),
-                        32,
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::NavisworksModelDefinition(value) => PropSection {
-            title: "Coordination Model Definition".to_string(),
-            props: vec![
-                ro("Path", value.path.clone()),
-                ro(
-                    "State",
-                    format!(
-                        "flags {}; status {}; host visible {}",
-                        value.flags, value.status, value.host_drawing_visibility
-                    ),
-                ),
-                ro(
-                    "Extents",
-                    format!(
-                        "{:.6},{:.6},{:.6} → {:.6},{:.6},{:.6}",
-                        value.extents_min.x,
-                        value.extents_min.y,
-                        value.extents_min.z,
-                        value.extents_max.x,
-                        value.extents_max.y,
-                        value.extents_max.z
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::ContextDataManager(value) => PropSection {
-            title: "Context Data Manager".to_string(),
-            props: vec![
-                ro("Object Context", handle_text(value.object_context)),
-                ro(
-                    "Sub-Managers",
-                    bounded_join(
-                        value.sub_managers.iter().map(|manager| {
-                            format!(
-                                "{} [{}]",
-                                handle_text(manager.handle),
-                                bounded_join(
-                                    manager.entries.iter().map(|entry| format!(
-                                        "{}={}",
-                                        entry.name,
-                                        handle_text(entry.item)
-                                    )),
-                                    32
-                                )
-                            )
-                        }),
-                        32,
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::SunStudy(value) => PropSection {
-            title: "Sun Study".to_string(),
-            props: vec![
-                ro("Name", value.setup_name.clone()),
-                ro("Description", value.description.clone()),
-                ro(
-                    "Output",
-                    format!(
-                        "type {}; subset {} '{} / {}'; calendar {}; range {}",
-                        value.output_type,
-                        value.use_subset,
-                        value.sheet_set_name,
-                        value.sheet_subset_name,
-                        value.select_dates_from_calendar,
-                        value.select_range_of_dates
-                    ),
-                ),
-                ro(
-                    "Dates",
-                    bounded_join(
-                        value.dates.iter().map(|date| {
-                            format!("Julian {} @ {} ms", date.julian_day, date.milliseconds)
-                        }),
-                        64,
-                    ),
-                ),
-                ro(
-                    "Time",
-                    format!(
-                        "{}..{} every {}; active hours {}",
-                        value.start_time,
-                        value.end_time,
-                        value.interval,
-                        value.hours.iter().filter(|enabled| **enabled).count()
-                    ),
-                ),
-                ro(
-                    "Layout",
-                    format!(
-                        "shade {}; viewports {}; {}×{} spacing {:.6}; lock {}; labels {}",
-                        value.shade_plot_type,
-                        value.viewport_count,
-                        value.rows,
-                        value.columns,
-                        value.spacing,
-                        value.lock_viewports,
-                        value.label_viewports
-                    ),
-                ),
-                ro(
-                    "References",
-                    format!(
-                        "wizard {}; view {}; visual style {}; text style {}",
-                        handle_text(value.page_setup_wizard),
-                        handle_text(value.view),
-                        handle_text(value.visual_style),
-                        handle_text(value.text_style)
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::DataTable(value) => PropSection {
-            title: format!("Data Table · {}", value.name),
-            props: vec![
-                ro(
-                    "Shape",
-                    format!(
-                        "{} rows; {} columns; flags {}",
-                        value.row_count,
-                        value.columns.len(),
-                        value.flags
-                    ),
-                ),
-                ro(
-                    "Columns",
-                    bounded_join(
-                        value.columns.iter().map(|column| {
-                            format!(
-                                "{} type {} rows [{}]",
-                                column.name,
-                                column.value_type,
-                                bounded_join(
-                                    column.rows.iter().map(|cell| format!(
-                                        "{} | {:.8} | {}",
-                                        cell.integer,
-                                        cell.real,
-                                        preview_text(&cell.text, 128)
-                                    )),
-                                    32
-                                )
-                            )
-                        }),
-                        32,
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::DataLink(value) => PropSection {
-            title: "Data Link".to_string(),
-            props: vec![
-                ro("Adapter", value.data_adapter.clone()),
-                ro("Description", value.description.clone()),
-                ro("Tooltip", value.tooltip.clone()),
-                ro(
-                    "Connection",
-                    preview_text(&value.connection_string, 1024),
-                ),
-                ro(
-                    "Options",
-                    format!(
-                        "{} / update {}; flags {}; path {}; status {} '{}'",
-                        value.option,
-                        value.update_option,
-                        value.flags,
-                        value.path_option,
-                        value.status_flags,
-                        value.update_status
-                    ),
-                ),
-                ro(
-                    "Updated",
-                    format!(
-                        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
-                        value.year,
-                        value.month,
-                        value.day,
-                        value.hour,
-                        value.minute,
-                        value.second,
-                        value.millisecond
-                    ),
-                ),
-                ro("Owner", handle_text(value.hard_owner)),
-                ro(
-                    "Custom Data",
-                    bounded_join(
-                        value.custom_data.iter().map(|entry| {
-                            format!(
-                                "{}='{}'",
-                                handle_text(entry.target),
-                                preview_text(&entry.value, 256)
-                            )
-                        }),
-                        64,
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::PersistentSubentityManager(value) => PropSection {
-            title: "Persistent Subentity Manager".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro(
-                    "Reserved",
-                    format!("{}/{}", value.reserved_zero, value.reserved_two),
-                ),
-                ro(
-                    "Steps",
-                    format!(
-                        "{} declared; [{}]",
-                        value.associated_step_count,
-                        bounded_join(value.steps.iter().map(ToString::to_string), 128)
-                    ),
-                ),
-                ro(
-                    "Subentities",
-                    format!(
-                        "{} declared; [{}]",
-                        value.associated_subentity_count,
-                        bounded_join(value.subentities.iter().map(ToString::to_string), 128)
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::GeoMapImage(value) => PropSection {
-            title: "Geographic Map Image".to_string(),
-            props: vec![
-                ro("Version", value.class_version.to_string()),
-                ro(
-                    "Origin / Size",
-                    format!(
-                        "{:.8},{:.8},{:.8} / {:.4}×{:.4}",
-                        value.origin.x,
-                        value.origin.y,
-                        value.origin.z,
-                        value.image_size.x,
-                        value.image_size.y
-                    ),
-                ),
-                ro(
-                    "Display",
-                    format!(
-                        "properties {}; clip {}; brightness {}; contrast {}; fade {}",
-                        value.display_properties,
-                        value.clipping_enabled,
-                        value.brightness,
-                        value.contrast,
-                        value.fade
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::DetailViewStyle(value) => PropSection {
-            title: format!("Detail View Style · {}", value.base.display_name),
-            props: vec![
-                ro("Description", value.base.description.clone()),
-                ro(
-                    "State",
-                    format!(
-                        "base v{} flags {}; modified {}; v{} flags {}",
-                        value.base.class_version,
-                        value.base.flags,
-                        value.base.modified_for_recompute,
-                        value.class_version,
-                        value.flags
-                    ),
-                ),
-                ro(
-                    "Identifier",
-                    format!(
-                        "style {}; color {:?}; height {:.6}; excluded '{}'; offset {:.6}; placement {}",
-                        handle_text(value.identifier_style),
-                        value.identifier_color,
-                        value.identifier_height,
-                        value.identifier_excluded_characters,
-                        value.identifier_offset,
-                        value.identifier_placement
-                    ),
-                ),
-                ro(
-                    "Arrow / Boundary",
-                    format!(
-                        "symbol {} color {:?} size {:.6}; boundary {} weight {} color {:?}",
-                        handle_text(value.arrow_symbol),
-                        value.arrow_symbol_color,
-                        value.arrow_symbol_size,
-                        handle_text(value.boundary_linetype),
-                        value.boundary_lineweight,
-                        value.boundary_color
-                    ),
-                ),
-                ro(
-                    "View Label",
-                    format!(
-                        "style {} color {:?} height {:.6}; attachment {}; offset {:.6}; alignment {}; pattern '{}'",
-                        handle_text(value.view_label_text_style),
-                        value.view_label_text_color,
-                        value.view_label_text_height,
-                        value.view_label_attachment,
-                        value.view_label_offset,
-                        value.view_label_alignment,
-                        value.view_label_pattern
-                    ),
-                ),
-                ro(
-                    "Connection / Border",
-                    format!(
-                        "{} weight {} color {:?}; {} weight {} color {:?}; model edge {}",
-                        handle_text(value.connection_linetype),
-                        value.connection_lineweight,
-                        value.connection_color,
-                        handle_text(value.border_linetype),
-                        value.border_lineweight,
-                        value.border_color,
-                        value.model_edge
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::SectionViewStyle(value) => PropSection {
-            title: format!("Section View Style · {}", value.base.display_name),
-            props: vec![
-                ro("Description", value.base.description.clone()),
-                ro(
-                    "State",
-                    format!(
-                        "base v{} flags {}; modified {}; v{} flags {}; reserved {:?}",
-                        value.base.class_version,
-                        value.base.flags,
-                        value.base.modified_for_recompute,
-                        value.class_version,
-                        value.flags,
-                        value.reserved_flags
-                    ),
-                ),
-                ro(
-                    "Identifier / Arrows",
-                    format!(
-                        "style {} color {:?} height {:.6}; symbols {}/{} color {:?} size {:.6}; excluded '{}'; extension {:.6}",
-                        handle_text(value.identifier_style),
-                        value.identifier_color,
-                        value.identifier_height,
-                        handle_text(value.arrow_start_symbol),
-                        handle_text(value.arrow_end_symbol),
-                        value.arrow_symbol_color,
-                        value.arrow_symbol_size,
-                        value.identifier_excluded_characters,
-                        value.arrow_symbol_extension_length
-                    ),
-                ),
-                ro(
-                    "Plane / Bend",
-                    format!(
-                        "plane {} weight {} color {:?}; bend {} weight {} color {:?}; lengths {:.6}/{:.6}",
-                        handle_text(value.plane_linetype),
-                        value.plane_lineweight,
-                        value.plane_color,
-                        handle_text(value.bend_linetype),
-                        value.bend_lineweight,
-                        value.bend_color,
-                        value.bend_line_length,
-                        value.end_line_length
-                    ),
-                ),
-                ro(
-                    "View Label",
-                    format!(
-                        "style {} color {:?} height {:.6}; attachment {}; offset {:.6}; alignment {}; pattern '{}'",
-                        handle_text(value.view_label_text_style),
-                        value.view_label_text_color,
-                        value.view_label_text_height,
-                        value.view_label_attachment,
-                        value.view_label_offset,
-                        value.view_label_alignment,
-                        value.view_label_pattern
-                    ),
-                ),
-                ro(
-                    "Hatch",
-                    format!(
-                        "color {:?}; background {:?}; pattern '{}'; scale {:.6}; transparency {}; angles [{}]",
-                        value.hatch_color,
-                        value.hatch_background_color,
-                        value.hatch_pattern,
-                        value.hatch_scale,
-                        value.hatch_transparency,
-                        bounded_join(value.hatch_angles.iter().map(|angle| format!("{angle:.6}")), 64)
-                    ),
-                ),
-                ro(
-                    "Placement",
-                    format!(
-                        "identifier {} offset {:.6}; arrow {}; overshoot {:.6}",
-                        value.identifier_position,
-                        value.identifier_offset,
-                        value.arrow_position,
-                        value.end_line_overshoot
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::AcMeCommandHistory(value) => PropSection {
-            title: "Model Documentation Command History".to_string(),
-            props: vec![ro("Version", value.class_version.to_string())],
-        },
-        ClassObjectData::AcMeScope(value) => PropSection {
-            title: "Model Documentation Scope".to_string(),
-            props: vec![ro("Version", value.class_version.to_string())],
-        },
-        ClassObjectData::AcMeStateManager(value) => PropSection {
-            title: "Model Documentation State Manager".to_string(),
-            props: vec![ro("Version", value.class_version.to_string())],
-        },
-        ClassObjectData::CsacDocumentOptions(value) => PropSection {
-            title: "Model Documentation Options".to_string(),
-            props: vec![ro("Version", value.class_version.to_string())],
-        },
-        ClassObjectData::ViewRepSourceManager(value) => PropSection {
-            title: "View Representation Source Manager".to_string(),
-            props: vec![
-                ro("Has Source", value.has_source.to_string()),
-                ro("Source", handle_text(value.source)),
-                ro("Status", value.status.to_string()),
-            ],
-        },
-        ClassObjectData::ViewRepStandard(value) => PropSection {
-            title: "View Representation Standard".to_string(),
-            props: vec![ro("Values", format!("{:?}", value.values))],
-        },
-        ClassObjectData::ViewRepOrientationDefinition => PropSection {
-            title: "View Representation Orientation Definition".to_string(),
-            props: Vec::new(),
-        },
-        ClassObjectData::ViewRepOrientation(value) => PropSection {
-            title: "View Representation Orientation".to_string(),
-            props: vec![
-                ro(
-                    "Camera",
-                    format!("{:.8},{:.8},{:.8}", value.camera.x, value.camera.y, value.camera.z),
-                ),
-                ro(
-                    "Target",
-                    format!("{:.8},{:.8},{:.8}", value.target.x, value.target.y, value.target.z),
-                ),
-                ro(
-                    "Normal",
-                    format!("{:.8},{:.8},{:.8}", value.normal.x, value.normal.y, value.normal.z),
-                ),
-            ],
-        },
-        ClassObjectData::ViewRepSectionDefinition(value) => PropSection {
-            title: "View Representation Section Definition".to_string(),
-            props: vec![
-                ro("Version", value.version.to_string()),
-                ro("Depth", format!("{:.8}", value.section_depth)),
-                ro("Flags", format!("{:?}", value.flags)),
-            ],
-        },
-        ClassObjectData::ViewRepModelSpaceViewSelectionSet(value) => PropSection {
-            title: "View Representation Selection Set".to_string(),
-            props: vec![
-                ro("Version", value.version.to_string()),
-                ro(
-                    "Entities",
-                    bounded_join(
-                        value.entities.iter().map(|handle| handle_text(*handle)),
-                        128,
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::ViewRep(value) => PropSection {
-            title: format!("View Representation · {}", value.name),
-            props: vec![
-                ro(
-                    "Header",
-                    format!(
-                        "{:?}; scale {}; status {}; description '{}'",
-                        value.header_values, value.scale, value.header_status, value.description
-                    ),
-                ),
-                ro(
-                    "Source",
-                    format!(
-                        "id {}; enabled {}; version {}; model {}; guid {:08X}-{:04X}-{:04X}-{:?}",
-                        value.source_id,
-                        value.source_enabled,
-                        value.source_version,
-                        value.model_id,
-                        value.guid.data1,
-                        value.guid.data2,
-                        value.guid.data3,
-                        value.guid.data4
-                    ),
-                ),
-                ro(
-                    "Geometry",
-                    format!(
-                        "marker {}; transform v{} {:?}; database {}; geometry v{} marker {}; sketches {}",
-                        value.marker,
-                        value.transform_version,
-                        value.transform,
-                        value.database_id,
-                        value.geometry_version,
-                        value.geometry_marker,
-                        value.sketches.len()
-                    ),
-                ),
-                ro(
-                    "References",
-                    format!(
-                        "related {:?}; source manager {}; owned {:?}; optional {:?}; orientation {}; linked {:?}; style {}",
-                        value.related_objects.map(handle_text),
-                        handle_text(value.source_manager),
-                        value.owned_objects.map(handle_text),
-                        value.optional_objects.map(handle_text),
-                        handle_text(value.orientation),
-                        value.linked_views.map(handle_text),
-                        handle_text(value.style)
-                    ),
-                ),
-                ro(
-                    "Placement",
-                    format!(
-                        "{:.8},{:.8}; rotation {:.8}; active {}; projection {}",
-                        value.position.x,
-                        value.position.y,
-                        value.rotation,
-                        value.is_active,
-                        value.projection
-                    ),
-                ),
-                ro(
-                    "Actions / Parent",
-                    format!(
-                        "mode {}; action {}; has parent {}; parent {}; section paths {}",
-                        value.action_mode,
-                        value.action.map(handle_text).unwrap_or_else(|| "None".to_string()),
-                        value.has_parent,
-                        handle_text(value.parent),
-                        value.section_sketches.len()
-                    ),
-                ),
-                ro(
-                    "Tail / Block Path",
-                    format!(
-                        "version {}; state {}; id {}; path count {}; version {}; id {}; enabled {}; entries {}",
-                        value.tail_version,
-                        value.tail_state,
-                        value.tail_id,
-                        value.path_count,
-                        value.path_version,
-                        value.path_id,
-                        value.has_block_path,
-                        value.block_path.as_ref().map(|path| path.entries.len()).unwrap_or_default()
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::ViewRepModelSpaceSource(value) => PropSection {
-            title: "View Representation Model Source".to_string(),
-            props: vec![
-                ro(
-                    "Header",
-                    format!(
-                        "enabled {}; values {:?}; source v{} status {}; tail {:?}",
-                        value.enabled,
-                        value.header_values,
-                        value.source_version,
-                        value.source_status,
-                        value.tail_values
-                    ),
-                ),
-                ro("Transform", format!("{:?}", value.transform)),
-                ro(
-                    "References",
-                    format!(
-                        "model {}; references {:?}; orientation {}",
-                        handle_text(value.model),
-                        value.references.map(handle_text),
-                        handle_text(value.orientation)
-                    ),
-                ),
-                ro(
-                    "GUID",
-                    format!(
-                        "{:08X}-{:04X}-{:04X}-{:?}",
-                        value.guid.data1,
-                        value.guid.data2,
-                        value.guid.data3,
-                        value.guid.data4
-                    ),
-                ),
-            ],
-        },
-        ClassObjectData::LightList(_)
-        | ClassObjectData::Sun(_)
-        | ClassObjectData::RenderSettings(_)
-        | ClassObjectData::MentalRayRenderSettings(_)
-        | ClassObjectData::RapidRtRenderSettings(_)
-        | ClassObjectData::RenderEnvironment(_)
-        | ClassObjectData::RenderGlobal(_) => return None,
-    };
-    Some(section)
-}
 
 fn semantic_property_text(value: &document::objects::SemanticPropertyValue) -> String {
     use document::objects::SemanticPropertyValue;
@@ -2120,8 +1126,6 @@ fn semantic_property_text(value: &document::objects::SemanticPropertyValue) -> S
 }
 
 fn auxiliary_object_property(object: &ObjectType) -> Option<Property> {
-    use document::objects::DataObjectData;
-
     let (label, value) = match object {
         ObjectType::TableContent(table) => (
             format!("Table Content {}", handle_text(table.common.handle)),
@@ -2159,60 +1163,7 @@ fn auxiliary_object_property(object: &ObjectType) -> Option<Property> {
             ),
         ),
         ObjectType::DataObject(value) => {
-            let text = match &value.data {
-                DataObjectData::BreakPointRef => "break point reference".to_string(),
-                DataObjectData::BreakData(data) => format!(
-                    "v{} dimension {}; reserved {}; point references {}",
-                    data.version,
-                    handle_text(data.dimension_reference),
-                    handle_text(data.reserved_reference),
-                    data.point_references.len()
-                ),
-                DataObjectData::CellStyleMap(data) => {
-                    format!("{} named cell styles", data.cells.len())
-                }
-                DataObjectData::AcDsRecord => "AcDs record".to_string(),
-                DataObjectData::AcDsSchema => "AcDs schema".to_string(),
-                DataObjectData::Dummy => "dummy helper".to_string(),
-                DataObjectData::IdBuffer(data) => format!(
-                    "flags {}; objects [{}]",
-                    data.flags,
-                    bounded_join(
-                        data.object_ids.iter().map(|handle| handle_text(*handle)),
-                        128
-                    )
-                ),
-                DataObjectData::Index(data) => format!(
-                    "updated Julian {} @ {} ms",
-                    data.last_updated_julian_day, data.last_updated_milliseconds
-                ),
-                DataObjectData::LayerIndex(data) => format!(
-                    "updated Julian {} @ {} ms; entries [{}]",
-                    data.last_updated_julian_day,
-                    data.last_updated_milliseconds,
-                    bounded_join(
-                        data.entries.iter().map(|entry| format!(
-                            "{}: {} layers, buffer {}",
-                            entry.name,
-                            entry.layer_count,
-                            handle_text(entry.id_buffer)
-                        )),
-                        64
-                    )
-                ),
-                DataObjectData::LongTransaction => "long transaction".to_string(),
-                DataObjectData::ObjectPointer => "object pointer".to_string(),
-                DataObjectData::PartialViewingFilter(_) => {
-                    "partial viewing filter".to_string()
-                }
-                DataObjectData::TableGeometry(data) => format!(
-                    "{} rows × {} columns; {} cell geometry records; {} primitives",
-                    data.rows,
-                    data.columns,
-                    data.cells.len(),
-                    data.cells.iter().map(|cell| cell.geometry.len()).sum::<usize>()
-                ),
-            };
+            let text = data_object_text(&value.data);
             (
                 format!("{} {}", value.dxf_name(), handle_text(value.handle)),
                 format!("owner {}; {text}", handle_text(value.owner)),
@@ -2288,10 +1239,68 @@ fn auxiliary_object_property(object: &ObjectType) -> Option<Property> {
     Some(ro(label, value))
 }
 
+/// What a data object holds, in one line.
+fn data_object_text(data: &document::objects::DataObjectData) -> String {
+    use document::objects::DataObjectData;
+
+    match data {
+        DataObjectData::BreakPointRef => "break point reference".to_string(),
+        DataObjectData::BreakData(data) => format!(
+            "v{} dimension {}; reserved {}; point references {}",
+            data.version,
+            handle_text(data.dimension_reference),
+            handle_text(data.reserved_reference),
+            data.point_references.len()
+        ),
+        DataObjectData::CellStyleMap(data) => {
+            format!("{} named cell styles", data.cells.len())
+        }
+        DataObjectData::AcDsRecord => "AcDs record".to_string(),
+        DataObjectData::AcDsSchema => "AcDs schema".to_string(),
+        DataObjectData::Dummy => "dummy helper".to_string(),
+        DataObjectData::IdBuffer(data) => format!(
+            "flags {}; objects [{}]",
+            data.flags,
+            bounded_join(
+                data.object_ids.iter().map(|handle| handle_text(*handle)),
+                128
+            )
+        ),
+        DataObjectData::Index(data) => format!(
+            "updated Julian {} @ {} ms",
+            data.last_updated_julian_day, data.last_updated_milliseconds
+        ),
+        DataObjectData::LayerIndex(data) => format!(
+            "updated Julian {} @ {} ms; entries [{}]",
+            data.last_updated_julian_day,
+            data.last_updated_milliseconds,
+            bounded_join(
+                data.entries.iter().map(|entry| format!(
+                    "{}: {} layers, buffer {}",
+                    entry.name,
+                    entry.layer_count,
+                    handle_text(entry.id_buffer)
+                )),
+                64
+            )
+        ),
+        DataObjectData::LongTransaction => "long transaction".to_string(),
+        DataObjectData::ObjectPointer => "object pointer".to_string(),
+        DataObjectData::PartialViewingFilter(_) => {
+            "partial viewing filter".to_string()
+        }
+        DataObjectData::TableGeometry(data) => format!(
+            "{} rows × {} columns; {} cell geometry records; {} primitives",
+            data.rows,
+            data.columns,
+            data.cells.len(),
+            data.cells.iter().map(|cell| cell.geometry.len()).sum::<usize>()
+        ),
+    }
+}
+
 /// Drawing-level standard object data prepared on the file-open worker.
 fn build_document_sections(document: &Document) -> Vec<PropSection> {
-    use document::objects::ClassObjectData;
-
     let mut sections = vec![PropSection {
         title: "Drawing".to_string(),
         props: vec![
@@ -2307,89 +1316,7 @@ fn build_document_sections(document: &Document) -> Vec<PropSection> {
     objects.sort_by_key(|(handle, _)| handle.value());
     for (_, object) in objects {
         match object {
-            ObjectType::GeoData(value) => {
-                sections.push(PropSection {
-                    title: "Geographic Location".to_string(),
-                    props: vec![
-                        ro("Version", value.version.to_string()),
-                        ro("Coordinate Type", value.coordinate_type.to_string()),
-                        ro(
-                            "Design Point",
-                            format!(
-                                "{:.8}, {:.8}, {:.8}",
-                                value.design_point.x, value.design_point.y, value.design_point.z
-                            ),
-                        ),
-                        ro(
-                            "Reference Point",
-                            format!(
-                                "{:.8}, {:.8}, {:.8}",
-                                value.reference_point.x,
-                                value.reference_point.y,
-                                value.reference_point.z
-                            ),
-                        ),
-                        ro(
-                            "North",
-                            format!(
-                                "{:.8}, {:.8}",
-                                value.north_direction.x, value.north_direction.y
-                            ),
-                        ),
-                        ro(
-                            "Up",
-                            format!(
-                                "{:.8}, {:.8}, {:.8}",
-                                value.up_direction.x, value.up_direction.y, value.up_direction.z
-                            ),
-                        ),
-                        ro(
-                            "Units / Scale",
-                            format!(
-                                "horizontal {} × {:.12}; vertical {} × {:.12}; user {:.12}",
-                                value.horizontal_units,
-                                value.horizontal_unit_scale,
-                                value.vertical_units,
-                                value.vertical_unit_scale,
-                                value.user_scale_factor
-                            ),
-                        ),
-                        ro(
-                            "Sea Level",
-                            format!(
-                                "enabled {}; elevation {:.8}; radius {:.8}",
-                                value.sea_level_correction,
-                                value.sea_level_elevation,
-                                value.coordinate_projection_radius
-                            ),
-                        ),
-                        ro(
-                            "Coordinate System",
-                            preview_text(&value.coordinate_system_definition, 1024),
-                        ),
-                        ro("Datum", preview_text(&value.coordinate_system_datum, 512)),
-                        ro("WKT", preview_text(&value.coordinate_system_wkt, 1024)),
-                        ro(
-                            "Transformation Mesh",
-                            format!(
-                                "{} points; {} faces",
-                                value.mesh_points.len(),
-                                value.mesh_faces.len()
-                            ),
-                        ),
-                        ro(
-                            "Observation",
-                            format!(
-                                "{} → {}; coverage {}; RSS {}",
-                                value.observation_from_tag,
-                                value.observation_to_tag,
-                                value.observation_coverage_tag,
-                                value.geo_rss_tag
-                            ),
-                        ),
-                    ],
-                });
-            }
+            ObjectType::GeoData(value) => sections.push(geo_data_section(value)),
             ObjectType::RasterVariables(value) => {
                 sections.push(PropSection {
                     title: "Raster Settings".to_string(),
@@ -2407,325 +1334,51 @@ fn build_document_sections(document: &Document) -> Vec<PropSection> {
                     props: vec![ro("Display Frame", value.display_frame.to_string())],
                 });
             }
-            ObjectType::ClassObject(value) => match &value.data {
-                ClassObjectData::LightList(list) => {
-                    sections.push(PropSection {
-                        title: "Light List".to_string(),
-                        props: vec![
-                            ro("Version", list.class_version.to_string()),
-                            ro("Lights", list.lights.len().to_string()),
-                            ro(
-                                "Entries",
-                                bounded_join(
-                                    list.lights.iter().map(|light| {
-                                        format!("{}={}", light.name, handle_text(light.handle))
-                                    }),
-                                    64,
-                                ),
-                            ),
-                        ],
-                    });
-                }
-                ClassObjectData::Sun(sun) => {
-                    sections.push(PropSection {
-                        title: "Sun".to_string(),
-                        props: vec![
-                            ro("Version", sun.class_version.to_string()),
-                            ro("On", sun.is_on.to_string()),
-                            ro("Color", format!("{:?}", sun.color)),
-                            ro("Intensity", format!("{:.6}", sun.intensity)),
-                            ro(
-                                "Date / Time",
-                                format!(
-                                    "Julian {}; {} ms; DST {}",
-                                    sun.julian_day, sun.milliseconds, sun.is_daylight_savings_on
-                                ),
-                            ),
-                            ro(
-                                "Shadows",
-                                format!(
-                                    "enabled {}; type {}; map {}; softness {}",
-                                    sun.has_shadow,
-                                    sun.shadow_type,
-                                    sun.shadow_map_size,
-                                    sun.shadow_softness
-                                ),
-                            ),
-                        ],
-                    });
-                }
-                ClassObjectData::RenderSettings(settings) => {
-                    sections.push(PropSection {
-                        title: "Render Settings".to_string(),
-                        props: vec![
-                            ro("Version", settings.class_version.to_string()),
-                            ro("Name", settings.name.clone()),
-                            ro("Description", settings.description.clone()),
-                            ro(
-                                "Flags",
-                                format!(
-                                    "fog {}; fog background {}; backfaces {}; environment {}",
-                                    settings.fog_enabled,
-                                    settings.fog_background_enabled,
-                                    settings.backfaces_enabled,
-                                    settings.environment_image_enabled
-                                ),
-                            ),
-                            ro(
-                                "Environment Image",
-                                settings.environment_image_filename.clone(),
-                            ),
-                            ro(
-                                "Display",
-                                format!(
-                                    "index {}; predefined {}",
-                                    settings.display_index, settings.has_predefined
-                                ),
-                            ),
-                        ],
-                    });
-                }
-                ClassObjectData::MentalRayRenderSettings(settings) => {
-                    sections.push(PropSection {
-                        title: "Mental Ray".to_string(),
-                        props: vec![
-                            ro("Preset", settings.base.name.clone()),
-                            ro(
-                                "Version",
-                                format!(
-                                    "base {}; mental ray {}",
-                                    settings.base.class_version, settings.version
-                                ),
-                            ),
-                            ro(
-                                "Preset State",
-                                format!(
-                                    "description '{}'; display {}; predefined {}; fog {}/{}; backfaces {}; environment {} '{}'",
-                                    settings.base.description,
-                                    settings.base.display_index,
-                                    settings.base.has_predefined,
-                                    settings.base.fog_enabled,
-                                    settings.base.fog_background_enabled,
-                                    settings.base.backfaces_enabled,
-                                    settings.base.environment_image_enabled,
-                                    settings.base.environment_image_filename
-                                ),
-                            ),
-                            ro(
-                                "Sampling",
-                                format!(
-                                    "{}..{}; filter {} {:.4}×{:.4}; contrast {:?}",
-                                    settings.sampling_min,
-                                    settings.sampling_max,
-                                    settings.sampling_filter,
-                                    settings.sampling_filter_width,
-                                    settings.sampling_filter_height,
-                                    settings.sampling_contrast
-                                ),
-                            ),
-                            ro(
-                                "Ray Tracing",
-                                format!(
-                                    "{}; depth {:?}; shadows {} / maps {}",
-                                    settings.ray_tracing_enabled,
-                                    settings.ray_trace_depth,
-                                    settings.shadow_mode,
-                                    settings.shadow_maps_enabled
-                                ),
-                            ),
-                            ro(
-                                "Global Illumination",
-                                format!(
-                                    "{}; samples {}; radius {} {:.6}; photons {}; trace {:?}",
-                                    settings.global_illumination_enabled,
-                                    settings.global_illumination_sample_count,
-                                    settings.global_illumination_sample_radius_enabled,
-                                    settings.global_illumination_sample_radius,
-                                    settings.photons_per_light,
-                                    settings.photon_trace_depth
-                                ),
-                            ),
-                            ro(
-                                "Final Gather",
-                                format!(
-                                    "{}; rays {}; state {:?}; radius {:?}",
-                                    settings.final_gathering_enabled,
-                                    settings.final_gathering_ray_count,
-                                    settings.final_gathering_sample_radius_state,
-                                    settings.final_gathering_sample_radius
-                                ),
-                            ),
-                            ro(
-                                "Diagnostics",
-                                format!(
-                                    "mode {}; grid {} size {:.6}; photon {}; BSP {}; samples {}; luminance {:.6}",
-                                    settings.diagnostics_mode,
-                                    settings.diagnostics_grid_mode,
-                                    settings.diagnostics_grid_size,
-                                    settings.diagnostics_photon_mode,
-                                    settings.diagnostics_bsp_mode,
-                                    settings.diagnostics_samples_mode,
-                                    settings.light_luminance_scale
-                                ),
-                            ),
-                            ro(
-                                "Execution",
-                                format!(
-                                    "export {}; description '{}'; tile {} order {}; memory {}; energy {:.6}",
-                                    settings.export_mi_enabled,
-                                    settings.description,
-                                    settings.tile_size,
-                                    settings.tile_order,
-                                    settings.memory_limit,
-                                    settings.energy_multiplier
-                                ),
-                            ),
-                        ],
-                    });
-                }
-                ClassObjectData::RapidRtRenderSettings(settings) => {
-                    sections.push(PropSection {
-                        title: "Rapid RT".to_string(),
-                        props: vec![
-                            ro("Preset", settings.base.name.clone()),
-                            ro(
-                                "Version",
-                                format!(
-                                    "base {}; Rapid RT {}",
-                                    settings.base.class_version, settings.version
-                                ),
-                            ),
-                            ro(
-                                "Preset State",
-                                format!(
-                                    "description '{}'; display {}; predefined {}; fog {}/{}; backfaces {}; environment {} '{}'",
-                                    settings.base.description,
-                                    settings.base.display_index,
-                                    settings.base.has_predefined,
-                                    settings.base.fog_enabled,
-                                    settings.base.fog_background_enabled,
-                                    settings.base.backfaces_enabled,
-                                    settings.base.environment_image_enabled,
-                                    settings.base.environment_image_filename
-                                ),
-                            ),
-                            ro(
-                                "Target / Level / Time",
-                                format!(
-                                    "{} / {} / {}",
-                                    settings.render_target,
-                                    settings.render_level,
-                                    settings.render_time
-                                ),
-                            ),
-                            ro(
-                                "Lighting / Filter",
-                                format!(
-                                    "{} / {} {:.4}×{:.4}",
-                                    settings.lighting_model,
-                                    settings.filter_type,
-                                    settings.filter_width,
-                                    settings.filter_height
-                                ),
-                            ),
-                        ],
-                    });
-                }
-                ClassObjectData::RenderEnvironment(environment) => {
-                    sections.push(PropSection {
-                        title: "Render Environment".to_string(),
-                        props: vec![
-                            ro("Version", environment.class_version.to_string()),
-                            ro(
-                                "Fog",
-                                format!(
-                                    "{}; background {}; color {:?}; density {:.4}..{:.4}; distance {:.4}..{:.4}",
-                                    environment.fog_enabled,
-                                    environment.fog_background_enabled,
-                                    environment.fog_color,
-                                    environment.fog_density_near,
-                                    environment.fog_density_far,
-                                    environment.fog_distance_near,
-                                    environment.fog_distance_far
-                                ),
-                            ),
-                            ro(
-                                "Environment Image",
-                                format!(
-                                    "{} · {}",
-                                    environment.environment_image_enabled,
-                                    environment.environment_image_filename
-                                ),
-                            ),
-                        ],
-                    });
-                }
-                ClassObjectData::RenderGlobal(global) => {
-                    sections.push(PropSection {
-                        title: "Render Output".to_string(),
-                        props: vec![
-                            ro("Version", global.class_version.to_string()),
-                            ro(
-                                "Procedure / Destination",
-                                format!("{} / {}", global.procedure, global.destination),
-                            ),
-                            ro(
-                                "Image",
-                                format!(
-                                    "{}×{}; save {} · {}",
-                                    global.image_width,
-                                    global.image_height,
-                                    global.save_enabled,
-                                    global.save_filename
-                                ),
-                            ),
-                            ro(
-                                "Display",
-                                format!(
-                                    "predefined first {}; high-level info {}",
-                                    global.predefined_presets_first, global.high_level_info
-                                ),
-                            ),
-                        ],
-                    });
-                }
-                other => {
-                    if let Some(section) = class_object_section(other) {
-                        sections.push(section);
-                    }
-                }
-            },
+            ObjectType::ClassObject(value) => sections.extend(class_object_section(&value.data)),
             _ => {}
         }
     }
 
-    if !document.dgn_ls_definitions.is_empty() {
-        let mut definitions = document.dgn_ls_definitions.values().collect::<Vec<_>>();
-        definitions.sort_by_key(|definition| definition.handle.value());
-        let omitted = definitions.len().saturating_sub(128);
-        let mut props = definitions
-            .into_iter()
-            .take(128)
-            .map(|definition| {
-                ro(
-                    definition.name.clone(),
-                    format!(
-                        "handle {}; root {}; components {}",
-                        handle_text(definition.handle),
-                        handle_text(definition.root_component),
-                        document.dgn_ls_components.len()
-                    ),
-                )
-            })
-            .collect::<Vec<_>>();
-        if omitted != 0 {
-            props.push(ro("More Definitions", format!("{omitted} omitted")));
-        }
-        sections.push(PropSection {
-            title: "DGN Line Styles".to_string(),
-            props,
-        });
+    sections.extend(dgn_line_styles_section(document));
+    sections.extend(auxiliary_objects_section(document));
+    limit_repeated_sections(&mut sections);
+    sections
+}
+
+/// The DGN line styles the drawing holds.
+fn dgn_line_styles_section(document: &Document) -> Option<PropSection> {
+    if document.dgn_ls_definitions.is_empty() {
+        return None;
     }
+    let mut definitions = document.dgn_ls_definitions.values().collect::<Vec<_>>();
+    definitions.sort_by_key(|definition| definition.handle.value());
+    let omitted = definitions.len().saturating_sub(128);
+    let mut props = definitions
+        .into_iter()
+        .take(128)
+        .map(|definition| {
+            ro(
+                definition.name.clone(),
+                format!(
+                    "handle {}; root {}; components {}",
+                    handle_text(definition.handle),
+                    handle_text(definition.root_component),
+                    document.dgn_ls_components.len()
+                ),
+            )
+        })
+        .collect::<Vec<_>>();
+    if omitted != 0 {
+        props.push(ro("More Definitions", format!("{omitted} omitted")));
+    }
+    Some(PropSection {
+        title: "DGN Line Styles".to_string(),
+        props,
+    })
+}
+
+/// The standard objects that have no group of their own, one row each.
+fn auxiliary_objects_section(document: &Document) -> Option<PropSection> {
     let mut auxiliary = document
         .objects
         .values()
@@ -2740,12 +1393,17 @@ fn build_document_sections(document: &Document) -> Vec<PropSection> {
             format!("{auxiliary_omitted} omitted"),
         ));
     }
-    if !auxiliary.is_empty() {
-        sections.push(PropSection {
-            title: "Standard Object Data".to_string(),
-            props: auxiliary,
-        });
+    if auxiliary.is_empty() {
+        return None;
     }
+    Some(PropSection {
+        title: "Standard Object Data".to_string(),
+        props: auxiliary,
+    })
+}
+
+/// Keep the first four groups of each title and count the others.
+fn limit_repeated_sections(sections: &mut Vec<PropSection>) {
     let mut per_title = rustc_hash::FxHashMap::default();
     let mut omitted = rustc_hash::FxHashMap::default();
     sections.retain(|section| {
@@ -2772,5 +1430,4 @@ fn build_document_sections(document: &Document) -> Vec<PropSection> {
                 .collect(),
         });
     }
-    sections
 }

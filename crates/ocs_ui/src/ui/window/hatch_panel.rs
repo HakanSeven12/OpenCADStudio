@@ -326,87 +326,13 @@ pub fn view<'a>(
     max_height: f32,
     inherit: bool,
 ) -> Element<'a, Message> {
-    let tr = |key: &str| crate::i18n::loader().get_attr("hatch-panel", key);
-    let kinds = choices(&["solid", "gradient", "pattern", "user-defined"]);
-    let kind = form::labeled_pick_list(
-        tr("type").into(),
-        kinds.clone(),
-        kinds.get(kind_code(&settings.fill) as usize).cloned(),
-        |choice: Choice| Message::HatchPanel(HatchPanelMsg::Kind(choice.0)),
-        Length::Fill,
-    );
-    let mut fill = column![kind].spacing(7);
-    match &settings.fill {
-        HatchFill::Pattern(name) => {
-            fill = fill.push(pattern_field(tr("pattern"), name, drafts));
-        }
-        HatchFill::Gradient(gradient, invert) => {
-            let names: Vec<String> = GradientKind::CHOICES
-                .iter()
-                .map(|(kind, inverted)| kind.choice_label(*inverted).to_string())
-                .collect();
-            fill = fill.push(list(
-                tr("gradient"),
-                names,
-                gradient.choice_label(*invert).to_string(),
-                HatchPanelMsg::Gradient,
-            ));
-        }
-        _ => {}
-    }
+    let mut fill = type_rows(&settings, drafts);
     fill = fill.push(preview(&settings));
     // The colours are a section of their own, each beside a square of it.
-    let color_list = |key: &str,
-                      options: Vec<String>,
-                      selected: String,
-                      rgb: Option<(u8, u8, u8)>,
-                      on: fn(String) -> HatchPanelMsg| {
-        row![list(tr(key), options, selected, on), color_square(rgb)]
-            .spacing(6)
-            .align_y(iced::Center)
-    };
     fill = fill
         .push(form::hdivider(Length::Fill))
         .push(form::section_label(crate::t!("Colors").into_owned().into()));
-    if matches!(settings.fill, HatchFill::Gradient(..)) {
-        let stops: Vec<String> = COLORS[2..].iter().map(|c| c.to_string()).collect();
-        let [first, second] = settings.gradient_colors;
-        fill = fill
-            .push(color_list(
-                "color-1",
-                stops.clone(),
-                color_label(first),
-                first.rgb(),
-                HatchPanelMsg::GradientColor1,
-            ))
-            .push(color_list(
-                "color-2",
-                stops,
-                color_label(second),
-                second.rgb(),
-                HatchPanelMsg::GradientColor2,
-            ));
-    } else {
-        let mut colors = vec![current_label()];
-        colors.extend(COLORS.iter().map(|c| c.to_string()));
-        let mut backgrounds = vec![none_label()];
-        backgrounds.extend(COLORS.iter().map(|c| c.to_string()));
-        fill = fill
-            .push(color_list(
-                "color",
-                colors,
-                hatch_color_label(&settings, &defaults),
-                defaults.shown,
-                HatchPanelMsg::Color,
-            ))
-            .push(color_list(
-                "background",
-                backgrounds,
-                settings.background.map_or_else(none_label, color_label),
-                settings.background.and_then(|color| color.rgb()),
-                HatchPanelMsg::Background,
-            ));
-    }
+    fill = with_colors(fill, &settings, &defaults);
     let mut layer_names = vec![current_label()];
     layer_names.extend(layers);
     let layer = list(
@@ -447,6 +373,221 @@ pub fn view<'a>(
             .unwrap_or_else(|| number(settings.angle_deg)),
         HatchPanelMsg::Angle,
     ));
+    fill = with_pattern_size(fill, &settings, drafts, inherit);
+    let methods = method_rows(settings.method);
+    let island_row = island_row(island_code(settings.islands));
+    let check = |label: String, on: bool, msg: fn(bool) -> HatchPanelMsg| {
+        checkbox(on)
+            .label(label)
+            .text_size(11)
+            .size(14)
+            .on_toggle(move |value| Message::HatchPanel(msg(value)))
+    };
+    let gap = field(
+        tr("gap-tolerance"),
+        LENGTH,
+        drafts
+            .gap
+            .clone()
+            .unwrap_or_else(|| number(settings.gap_tolerance)),
+        HatchPanelMsg::Gap,
+    );
+    let draw_order = draw_order_list(settings.draw_order);
+    // Inherit Properties has a row of its own: with longer labels (es-ES
+    // "Heredar propiedades") the three buttons do not fit the panel's width
+    // and OK was squeezed to a sliver (#5639).
+    let buttons = footer_buttons(inherit);
+    let fields = column![
+        text(crate::tr!("hatch-panel", "title")).size(13),
+        fill,
+        form::hdivider(Length::Fill),
+        form::section_label(tr("boundaries").into()),
+        methods,
+        form::section_label(tr("islands").into()),
+        island_row,
+        form::hdivider(Length::Fill),
+        check(
+            tr("associative"),
+            settings.associative,
+            HatchPanelMsg::Associative
+        ),
+        check(tr("separate"), settings.separate, HatchPanelMsg::Separate),
+        check(
+            tr("keep-boundaries"),
+            settings.keep_boundaries,
+            HatchPanelMsg::KeepBoundaries
+        ),
+        check(
+            tr("annotative"),
+            settings.annotative,
+            HatchPanelMsg::Annotative
+        ),
+        gap,
+        draw_order,
+    ]
+    .spacing(7)
+    .padding(iced::Padding { right: 8.0, ..Default::default() });
+    // The settings scroll when the drawing area is too short for them (a
+    // raised UI scale); OK and Cancel stay below them, always on screen.
+    let fields = iced::widget::scrollable(fields)
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::new().width(4).scroller_width(4),
+        ))
+        .height(Length::Fluid(iced_core::length::Constraint::Max));
+    let body = column![fields, buttons]
+        .spacing(7)
+        .padding(10)
+        .width(Length::Fixed(WIDTH));
+    container(body)
+        .height(Length::Shrink.max(max_height.max(120.0)))
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().background.base.color)),
+            border: Border {
+                color: theme.palette().background.strong.color,
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            text_color: Some(theme.palette().background.base.text),
+            ..Default::default()
+        })
+        .into()
+}
+
+fn island_row(islands: u8) -> iced::widget::Row<'static, Message> {
+    row![
+        form_radio(tr("normal"), 0u8, Some(islands), |code| {
+            Message::HatchPanel(HatchPanelMsg::Islands(code))
+        }),
+        form_radio(tr("outer"), 1u8, Some(islands), |code| {
+            Message::HatchPanel(HatchPanelMsg::Islands(code))
+        }),
+        form_radio(tr("ignore"), 2u8, Some(islands), |code| {
+            Message::HatchPanel(HatchPanelMsg::Islands(code))
+        }),
+    ]
+    .spacing(10)
+}
+
+fn draw_order_list<'a>(draw_order: u8) -> Element<'a, Message> {
+    let orders = choices(&[
+        "order-none",
+        "order-back",
+        "order-front",
+        "order-behind",
+        "order-in-front",
+    ]);
+    form::labeled_pick_list(
+        tr("draw-order").into(),
+        orders.clone(),
+        orders.get(draw_order.min(4) as usize).cloned(),
+        |choice: Choice| Message::HatchPanel(HatchPanelMsg::DrawOrder(choice.0)),
+        Length::Fill,
+    )
+}
+
+fn tr(key: &str) -> String {
+    crate::i18n::loader().get_attr("hatch-panel", key)
+}
+
+/// The kind of fill, and the pattern or gradient it takes.
+fn type_rows<'a>(settings: &HatchSettings, drafts: &Drafts) -> iced::widget::Column<'a, Message> {
+    let kinds = choices(&["solid", "gradient", "pattern", "user-defined"]);
+    let kind = form::labeled_pick_list(
+        tr("type").into(),
+        kinds.clone(),
+        kinds.get(kind_code(&settings.fill) as usize).cloned(),
+        |choice: Choice| Message::HatchPanel(HatchPanelMsg::Kind(choice.0)),
+        Length::Fill,
+    );
+    let mut fill = column![kind].spacing(7);
+    match &settings.fill {
+        HatchFill::Pattern(name) => {
+            fill = fill.push(pattern_field(tr("pattern"), name, drafts));
+        }
+        HatchFill::Gradient(gradient, invert) => {
+            let names: Vec<String> = GradientKind::CHOICES
+                .iter()
+                .map(|(kind, inverted)| kind.choice_label(*inverted).to_string())
+                .collect();
+            fill = fill.push(list(
+                tr("gradient"),
+                names,
+                gradient.choice_label(*invert).to_string(),
+                HatchPanelMsg::Gradient,
+            ));
+        }
+        _ => {}
+    }
+    fill
+}
+
+fn color_list<'a>(
+    key: &str,
+    options: Vec<String>,
+    selected: String,
+    rgb: Option<(u8, u8, u8)>,
+    on: fn(String) -> HatchPanelMsg,
+) -> iced::widget::Row<'a, Message> {
+    row![list(tr(key), options, selected, on), color_square(rgb)]
+        .spacing(6)
+        .align_y(iced::Center)
+}
+
+/// `fill` with a gradient's stops, or the colour and the background.
+fn with_colors<'a>(
+    mut fill: iced::widget::Column<'a, Message>,
+    settings: &HatchSettings,
+    defaults: &Defaults,
+) -> iced::widget::Column<'a, Message> {
+    if matches!(settings.fill, HatchFill::Gradient(..)) {
+        let stops: Vec<String> = COLORS[2..].iter().map(|c| c.to_string()).collect();
+        let [first, second] = settings.gradient_colors;
+        fill = fill
+            .push(color_list(
+                "color-1",
+                stops.clone(),
+                color_label(first),
+                first.rgb(),
+                HatchPanelMsg::GradientColor1,
+            ))
+            .push(color_list(
+                "color-2",
+                stops,
+                color_label(second),
+                second.rgb(),
+                HatchPanelMsg::GradientColor2,
+            ));
+    } else {
+        let mut colors = vec![current_label()];
+        colors.extend(COLORS.iter().map(|c| c.to_string()));
+        let mut backgrounds = vec![none_label()];
+        backgrounds.extend(COLORS.iter().map(|c| c.to_string()));
+        fill = fill
+            .push(color_list(
+                "color",
+                colors,
+                hatch_color_label(settings, defaults),
+                defaults.shown,
+                HatchPanelMsg::Color,
+            ))
+            .push(color_list(
+                "background",
+                backgrounds,
+                settings.background.map_or_else(none_label, color_label),
+                settings.background.and_then(|color| color.rgb()),
+                HatchPanelMsg::Background,
+            ));
+    }
+    fill
+}
+
+/// `fill` with the scale or the line spacing, and the origin.
+fn with_pattern_size<'a>(
+    mut fill: iced::widget::Column<'a, Message>,
+    settings: &HatchSettings,
+    drafts: &Drafts,
+    inherit: bool,
+) -> iced::widget::Column<'a, Message> {
     match settings.fill {
         HatchFill::Pattern(_) => {
             fill = fill.push(field(
@@ -509,8 +650,12 @@ pub fn view<'a>(
             ));
         }
     }
-    let method = settings.method;
-    let methods = column![
+    fill
+}
+
+/// The ways to say what is hatched.
+fn method_rows<'a>(method: u8) -> iced::widget::Column<'a, Message> {
+    column![
         form_radio(tr("pick-points"), 0u8, Some(method), |m| {
             Message::HatchPanel(HatchPanelMsg::Method(m))
         }),
@@ -526,54 +671,11 @@ pub fn view<'a>(
             false
         ),
     ]
-    .spacing(4);
-    let islands = island_code(settings.islands);
-    let island_row = row![
-        form_radio(tr("normal"), 0u8, Some(islands), |code| {
-            Message::HatchPanel(HatchPanelMsg::Islands(code))
-        }),
-        form_radio(tr("outer"), 1u8, Some(islands), |code| {
-            Message::HatchPanel(HatchPanelMsg::Islands(code))
-        }),
-        form_radio(tr("ignore"), 2u8, Some(islands), |code| {
-            Message::HatchPanel(HatchPanelMsg::Islands(code))
-        }),
-    ]
-    .spacing(10);
-    let check = |label: String, on: bool, msg: fn(bool) -> HatchPanelMsg| {
-        checkbox(on)
-            .label(label)
-            .text_size(11)
-            .size(14)
-            .on_toggle(move |value| Message::HatchPanel(msg(value)))
-    };
-    let gap = field(
-        tr("gap-tolerance"),
-        LENGTH,
-        drafts
-            .gap
-            .clone()
-            .unwrap_or_else(|| number(settings.gap_tolerance)),
-        HatchPanelMsg::Gap,
-    );
-    let orders = choices(&[
-        "order-none",
-        "order-back",
-        "order-front",
-        "order-behind",
-        "order-in-front",
-    ]);
-    let draw_order = form::labeled_pick_list(
-        tr("draw-order").into(),
-        orders.clone(),
-        orders.get(settings.draw_order.min(4) as usize).cloned(),
-        |choice: Choice| Message::HatchPanel(HatchPanelMsg::DrawOrder(choice.0)),
-        Length::Fill,
-    );
-    // Inherit Properties has a row of its own: with longer labels (es-ES
-    // "Heredar propiedades") the three buttons do not fit the panel's width
-    // and OK was squeezed to a sliver (#5639).
-    let buttons = column![
+    .spacing(4)
+}
+
+fn footer_buttons<'a>(inherit: bool) -> iced::widget::Column<'a, Message> {
+    column![
         inherit.then(|| dialog_button(
             crate::tr!("hatch-panel", "inherit"),
             Message::HatchPanel(HatchPanelMsg::Inherit),
@@ -594,59 +696,5 @@ pub fn view<'a>(
         ]
         .spacing(6),
     ]
-    .spacing(6);
-    let fields = column![
-        text(crate::tr!("hatch-panel", "title")).size(13),
-        fill,
-        form::hdivider(Length::Fill),
-        form::section_label(tr("boundaries").into()),
-        methods,
-        form::section_label(tr("islands").into()),
-        island_row,
-        form::hdivider(Length::Fill),
-        check(
-            tr("associative"),
-            settings.associative,
-            HatchPanelMsg::Associative
-        ),
-        check(tr("separate"), settings.separate, HatchPanelMsg::Separate),
-        check(
-            tr("keep-boundaries"),
-            settings.keep_boundaries,
-            HatchPanelMsg::KeepBoundaries
-        ),
-        check(
-            tr("annotative"),
-            settings.annotative,
-            HatchPanelMsg::Annotative
-        ),
-        gap,
-        draw_order,
-    ]
-    .spacing(7)
-    .padding(iced::Padding { right: 8.0, ..Default::default() });
-    // The settings scroll when the drawing area is too short for them (a
-    // raised UI scale); OK and Cancel stay below them, always on screen.
-    let fields = iced::widget::scrollable(fields)
-        .direction(iced::widget::scrollable::Direction::Vertical(
-            iced::widget::scrollable::Scrollbar::new().width(4).scroller_width(4),
-        ))
-        .height(Length::Fluid(iced_core::length::Constraint::Max));
-    let body = column![fields, buttons]
-        .spacing(7)
-        .padding(10)
-        .width(Length::Fixed(WIDTH));
-    container(body)
-        .height(Length::Shrink.max(max_height.max(120.0)))
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.base.color)),
-            border: Border {
-                color: theme.palette().background.strong.color,
-                width: 1.0,
-                radius: 6.0.into(),
-            },
-            text_color: Some(theme.palette().background.base.text),
-            ..Default::default()
-        })
-        .into()
+    .spacing(6)
 }

@@ -673,7 +673,7 @@ impl OffsetCommand {
                 (!offsets.is_empty()).then(|| (entity.common().handle, offsets))
             })
             .collect();
-        let mut news: Vec<EntityType> = per_target
+        let news: Vec<EntityType> = per_target
             .iter()
             .flat_map(|(_, offsets)| offsets.iter().cloned())
             .collect();
@@ -704,10 +704,9 @@ impl OffsetCommand {
         if erase {
             return CmdResult::Edit(DocumentEdit::ReplaceManyContinue(per_target));
         }
-        if news.len() == 1 {
-            CmdResult::Edit(DocumentEdit::CommitEntity(news.pop().unwrap()))
-        } else {
-            CmdResult::Edit(DocumentEdit::CommitEntities(news))
+        match <[EntityType; 1]>::try_from(news) {
+            Ok([only]) => CmdResult::Edit(DocumentEdit::CommitEntity(only)),
+            Err(news) => CmdResult::Edit(DocumentEdit::CommitEntities(news)),
         }
     }
 }
@@ -1000,9 +999,7 @@ impl CadCommand for OffsetCommand {
                     return Some(CmdResult::NeedPoint);
                 }
                 // A typed coordinate is not a distance: it picks the side.
-                let Some(d) = crate::entities::common::parse_typed_length(&t) else {
-                    return None;
-                };
+                let d = crate::entities::common::parse_typed_length(&t)?;
                 let mag = d.abs().max(1e-9);
                 defaults::set_offset_dist(mag);
                 *locked = Some(mag);

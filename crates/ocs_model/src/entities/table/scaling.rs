@@ -179,10 +179,11 @@ pub(super) fn finish(table: &mut Table, t: &EntityTransform) {
         for margin in [
             &mut legacy.horizontal_cell_margin,
             &mut legacy.vertical_cell_margin,
-        ] {
-            if let Some(value) = margin {
-                *value *= factor;
-            }
+        ]
+        .into_iter()
+        .flatten()
+        {
+            *margin *= factor;
         }
         for height in &mut legacy.row_heights {
             *height *= factor;

@@ -263,9 +263,9 @@ fn normalize_closed_polyline(p: &mut document::entities::LwPolyline) {
         return;
     };
     let forward: Vec<_> = (0..count)
-        .map(|offset| p.vertices[(lowest + offset) % count].clone())
+        .map(|offset| p.vertices[(lowest + offset) % count])
         .collect();
-    let reversed: Vec<_> = std::iter::once(forward[0].clone())
+    let reversed: Vec<_> = std::iter::once(forward[0])
         .chain(forward[1..].iter().rev().cloned())
         .collect();
     let smaller = |a: &[document::entities::LwVertex], b: &[document::entities::LwVertex]| {
@@ -493,7 +493,7 @@ enum Outcome {
     /// `first` is redundant (an arc lying on a circle).
     DropFirst,
     /// `first` becomes the union and `second` is redundant.
-    Merge(EntityType),
+    Merge(Box<EntityType>),
 }
 
 fn compare(
@@ -541,7 +541,7 @@ fn compare(
             line.start =
                 document::types::Vector3::new(union.start[0], union.start[1], union.start[2]);
             line.end = document::types::Vector3::new(union.end[0], union.end[1], union.end[2]);
-            Some(Outcome::Merge(EntityType::Line(line)))
+            Some(Outcome::Merge(Box::new(EntityType::Line(line))))
         }
         (EntityType::Arc(l), EntityType::Arc(r)) => {
             // The supports already match within the tolerance; give both the
@@ -560,14 +560,14 @@ fn compare(
             ) {
                 return None;
             }
-            Some(Outcome::Merge(if union.full_circle {
+            Some(Outcome::Merge(Box::new(if union.full_circle {
                 EntityType::Circle(circle_of(l))
             } else {
                 let mut arc = l.clone();
                 arc.start_angle = union.start;
                 arc.end_angle = union.end;
                 EntityType::Arc(arc)
-            }))
+            })))
         }
         _ => None,
     }
@@ -638,7 +638,7 @@ pub fn run(
                     }
                     Outcome::Merge(entity) => {
                         entries[keep] = entry(&entity, s.ignore);
-                        items[keep].1 = entity;
+                        items[keep].1 = *entity;
                         changed.insert(items[keep].0);
                         removed.insert(items[drop].0);
                     }

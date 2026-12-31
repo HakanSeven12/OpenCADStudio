@@ -117,6 +117,12 @@ pub struct PointCloudColorMapCommand {
     picked: Option<document::EntityType>,
 }
 
+impl Default for PointCloudColorMapCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PointCloudColorMapCommand {
     pub fn new() -> Self {
         Self { picked: None }

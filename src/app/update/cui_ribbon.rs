@@ -157,7 +157,7 @@ impl OpenCADStudio {
         // Onto an entry of a split button's list: after it.
         if let Some(Part::Entry(path, index, entry)) = &part {
             let (path, index, entry) = (path.clone(), *index, *entry);
-            self.insert_split_entry(alias, &path, index, Some(entry), SplitEntry::Tool(tool));
+            self.insert_split_entry(alias, &path, index, Some(entry), SplitEntry::Tool(Box::new(tool)));
             return Task::none();
         }
         // Onto a split button: at the end of its list.
@@ -170,7 +170,7 @@ impl OpenCADStudio {
                 .is_some_and(|item| matches!(item, PanelItem::Split(_)));
             if flyout {
                 let (path, index) = (path.clone(), *index);
-                self.insert_split_entry(alias, &path, index, None, SplitEntry::Tool(tool));
+                self.insert_split_entry(alias, &path, index, None, SplitEntry::Tool(Box::new(tool)));
                 return Task::none();
             }
         }
@@ -309,14 +309,14 @@ impl OpenCADStudio {
 
     /// A message for the Ribbon tab's nodes: `Err` gives back one that is
     /// not theirs.
-    pub(super) fn update_cui_ribbon(&mut self, msg: Msg) -> Result<Task<Message>, Msg> {
+    pub(super) fn update_cui_ribbon(&mut self, msg: Msg) -> Result<Task<Message>, Box<Msg>> {
         match msg {
             Msg::Ribbon(edit) => Ok(self.ribbon_edit(edit)),
             Msg::Node(node) => {
                 if let Some(state) = self.cui_editor.as_mut() {
                     state.ribbon_pick = None;
                 }
-                Err(Msg::Node(node))
+                Err(Box::new(Msg::Node(node)))
             }
             Msg::AppendTool => {
                 let command = self
@@ -341,7 +341,7 @@ impl OpenCADStudio {
             Msg::LargeImage(text) => Ok(self.ribbon_edit(RibbonEdit::LargeImage(text))),
             Msg::Delete => Ok(self.ribbon_edit(RibbonEdit::Delete)),
             Msg::Move(up) => Ok(self.ribbon_edit(RibbonEdit::Move(up))),
-            msg => Err(msg),
+            msg => Err(Box::new(msg)),
         }
     }
 

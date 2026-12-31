@@ -1080,7 +1080,7 @@ pub fn write_drawing(
         host.begin_undo_group(label);
     }
     let mut handles = Vec::new();
-    let mut run = || -> Result<(), String> {
+    let run = || -> Result<(), String> {
         for (number, batch) in batches.into_iter().enumerate() {
             let mut items = Vec::with_capacity(batch.len());
             for (change, _) in &batch {

@@ -330,53 +330,7 @@ pub fn view<'a>(
         .style(well_style),
     );
 
-    let slide = iced::widget::slider(1..=100u8, s.threshold, |v| msg(ShxDialogMsg::Threshold(v)))
-        .height(16.0)
-        .width(Fill);
-    let step = |dir: i8| {
-        button(text(if dir < 0 { "\u{2212}" } else { "+" }).size(12))
-            .on_press(msg(ShxDialogMsg::Step(dir)))
-            .style(button_style(false))
-            .padding([2, 8])
-    };
-    let value = text_input("", &state.threshold_text)
-        .on_input(|v| msg(ShxDialogMsg::ThresholdText(v)))
-        .size(11)
-        .padding([3, 4])
-        .width(Length::Fixed(36.0))
-        .align_x(iced::alignment::Horizontal::Right)
-        .style(field_style);
-    let stepper = container(
-        row![step(-1), value, text("%").size(11), step(1)]
-            .spacing(4)
-            .align_y(iced::Center),
-    )
-    .padding(2)
-    .style(well_style);
-    let recognition_card = section(
-        crate::tr!("pdf-shx", "recognition"),
-        None,
-        column![
-            text(crate::tr!("pdf-shx", "threshold"))
-                .size(11)
-                .style(muted_style),
-            row![slide, stepper].spacing(10).align_y(iced::Center),
-            row![
-                toggler(s.best_font)
-                    .size(16.0)
-                    .on_toggle(|on| msg(ShxDialogMsg::BestFont(on))),
-                text(crate::tr!("pdf-shx", "best-font"))
-                    .size(12)
-                    .width(Fill),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-            text(crate::tr!("pdf-shx", "hint"))
-                .size(10)
-                .style(muted_style),
-        ]
-        .spacing(10),
-    );
+    let recognition_card = recognition_card(state);
 
     let defaults = button(
         text(crate::tr!("pdf-shx", "defaults"))
@@ -418,4 +372,55 @@ pub fn view<'a>(
     .padding([10, 12])
     .width(sizing.width)
     .into()
+}
+
+fn recognition_card(state: &ShxSettingsState) -> Element<'_, Message> {
+    let s = &state.settings;
+    let slide = iced::widget::slider(1..=100u8, s.threshold, |v| msg(ShxDialogMsg::Threshold(v)))
+        .height(16.0)
+        .width(Fill);
+    let step = |dir: i8| {
+        button(text(if dir < 0 { "\u{2212}" } else { "+" }).size(12))
+            .on_press(msg(ShxDialogMsg::Step(dir)))
+            .style(button_style(false))
+            .padding([2, 8])
+    };
+    let value = text_input("", &state.threshold_text)
+        .on_input(|v| msg(ShxDialogMsg::ThresholdText(v)))
+        .size(11)
+        .padding([3, 4])
+        .width(Length::Fixed(36.0))
+        .align_x(iced::alignment::Horizontal::Right)
+        .style(field_style);
+    let stepper = container(
+        row![step(-1), value, text("%").size(11), step(1)]
+            .spacing(4)
+            .align_y(iced::Center),
+    )
+    .padding(2)
+    .style(well_style);
+    section(
+        crate::tr!("pdf-shx", "recognition"),
+        None,
+        column![
+            text(crate::tr!("pdf-shx", "threshold"))
+                .size(11)
+                .style(muted_style),
+            row![slide, stepper].spacing(10).align_y(iced::Center),
+            row![
+                toggler(s.best_font)
+                    .size(16.0)
+                    .on_toggle(|on| msg(ShxDialogMsg::BestFont(on))),
+                text(crate::tr!("pdf-shx", "best-font"))
+                    .size(12)
+                    .width(Fill),
+            ]
+            .spacing(10)
+            .align_y(iced::Center),
+            text(crate::tr!("pdf-shx", "hint"))
+                .size(10)
+                .style(muted_style),
+        ]
+        .spacing(10),
+    )
 }

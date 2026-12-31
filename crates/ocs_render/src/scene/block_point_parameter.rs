@@ -52,15 +52,11 @@ pub fn placement_error(document: &Document, definition: Handle) -> Option<&'stat
 /// The next free position label, e.g. the `Position1` a placement prompt
 /// offers when no such label is taken.
 pub fn next_position_name(document: &Document, definition: Handle) -> String {
-    let existing = parameters(document, definition);
-    (1..)
-        .map(|number| format!("Position{number}"))
-        .find(|name| {
-            existing
-                .iter()
-                .all(|(_, parameter)| !parameter.position_name.eq_ignore_ascii_case(name))
-        })
-        .unwrap()
+    let names = parameters(document, definition)
+        .into_iter()
+        .map(|(_, parameter)| parameter.position_name.clone())
+        .collect::<Vec<_>>();
+    super::block_distance_parameter::unique_label(&names, "Position")
 }
 
 pub fn create(
@@ -159,7 +155,7 @@ pub fn create(
             )),
         );
     }
-    authoring::append(document, graph, slots, [parameter, grip, x, y]);
+    authoring::append(document, graph, slots, [parameter, grip, x, y])?;
     Ok(parameter)
 }
 

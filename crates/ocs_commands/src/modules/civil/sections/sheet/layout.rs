@@ -72,7 +72,8 @@ pub fn layout(cells: &[Cell], spec: &Spec, title: &str, date: &str, own_block: b
     }
 
     // Which cells go on which sheet, and where.
-    let mut placed: Vec<Vec<(usize, f64, f64)>> = vec![Vec::new()];
+    let mut placed: Vec<Vec<(usize, f64, f64)>> = Vec::new();
+    let mut on: Vec<(usize, f64, f64)> = Vec::new();
     let (mut col, mut cursor) = (0usize, top);
     for (k, c) in cells.iter().enumerate() {
         if cursor - c.height < y0 - 1e-9 {
@@ -80,13 +81,14 @@ pub fn layout(cells: &[Cell], spec: &Spec, title: &str, date: &str, own_block: b
             cursor = top;
             if col == spec.columns {
                 col = 0;
-                placed.push(Vec::new());
+                placed.push(std::mem::take(&mut on));
             }
         }
         let x = x0 + col as f64 * column + spec.centre;
-        placed.last_mut().expect("a sheet").push((k, x, cursor - c.height));
+        on.push((k, x, cursor - c.height));
         cursor -= c.height + t;
     }
+    placed.push(on);
 
     let count = placed.len();
     let total = spec.total.unwrap_or(spec.first + count - 1);

@@ -1078,7 +1078,7 @@ impl Hiding {
         } else {
             let middle = self.sight.middle.extend(0.0);
             let on_page: Vec<DVec3> = placed.iter().map(|at| at.with_z(0.0) - middle).collect();
-            let closure = flat.dash_closure.clone();
+            let closure = flat.dash_closure;
             set_lines(&mut flat, &on_page, None, None);
             flat.dash_closure = closure;
         }

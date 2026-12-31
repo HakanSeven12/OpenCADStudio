@@ -83,10 +83,13 @@ pub fn ensure_note_block(doc: &mut Document) -> String {
 /// The name a new note block takes: `REVIEWNOTE`, or the first of
 /// `REVIEWNOTE2`, `REVIEWNOTE3` ... that no block uses.
 pub fn free_block_name(doc: &Document) -> String {
-    std::iter::once(BLOCK_NAME.to_string())
-        .chain((2..).map(|n| format!("{BLOCK_NAME}{n}")))
-        .find(|name| doc.block_records.get(name).is_none())
-        .expect("a free block name")
+    let mut name = BLOCK_NAME.to_string();
+    let mut n = 1u64;
+    while doc.block_records.get(&name).is_some() {
+        n += 1;
+        name = format!("{BLOCK_NAME}{n}");
+    }
+    name
 }
 
 /// Marks the block definition `name` as the note block.
@@ -161,7 +164,7 @@ pub fn ensure_note_layer(doc: &mut Document) {
     layer.handle = doc.allocate_handle();
     layer.color = Color::from_index(2);
     layer.is_plottable = false;
-    doc.layers.add(layer).expect("new note layer");
+    doc.layers.add_or_replace(layer);
 }
 
 /// Whether `insert` places the note block.

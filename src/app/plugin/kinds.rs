@@ -371,7 +371,7 @@ pub(crate) fn recipe_field_fact(
                 known: true,
                 writable: param.writable,
                 sequence: param.sequence,
-                host_assigned: host_assigned,
+                host_assigned,
                 // A collection's own path is its row source: the rows are
                 // matched at the empty pointer.
                 row_source: param.sequence.then(|| param.path.to_owned()),
@@ -425,7 +425,7 @@ pub(crate) fn recipe_field_fact(
             && path.starts_with(&format!("{field_path}/"))
             && row_source
                 .as_deref()
-                .map_or(true, |listed| field_path.len() > listed.len())
+                .is_none_or(|listed| field_path.len() > listed.len())
         {
             row_source = Some(field_path.to_owned());
         }

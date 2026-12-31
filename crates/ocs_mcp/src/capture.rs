@@ -262,7 +262,6 @@ pub(crate) fn serve_tile_resource(
 /// camera moved and the on-screen command line counted as changed pixels —
 /// so it was removed rather than repaired, and a request that still asks for
 /// it is refused by name instead of quietly returning a plain capture.
-
 pub(crate) fn refuse_retired_capture_parameters(arguments: &Value) -> Result<(), String> {
     const RETIRED: [&str; 3] = ["diff", "diff_mode", "reset_diff_baseline"];
     match RETIRED.iter().find(|key| arguments.get(**key).is_some()) {

@@ -303,9 +303,9 @@ impl CadCommand for XLineCommand {
         match self.mode {
             XLineMode::Points | XLineMode::Bisect if self.base.is_none() => self.base = Some(pt),
             XLineMode::Bisect if self.reference.is_none() => {
-                if let Some(dir) = (pt - self.base.unwrap()).try_normalize() {
-                    self.reference = Some((self.base.unwrap(), dir));
-                }
+                self.reference = self
+                    .base
+                    .and_then(|base| Some((base, (pt - base).try_normalize()?)));
             }
             _ => {}
         }
@@ -686,7 +686,9 @@ mod tests {
             Vector3::new(0.0, 0.0, 0.0),
             Vector3::new(1.0, 0.0, 0.0),
         );
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(line)));
+        if let Some(c) = command.pick_injection_mut() {
+            c.inject_picked_entity(EntityType::Line(line));
+        }
         assert!(matches!(
             command.on_entity_pick(document::Handle::new(1), DVec3::ZERO),
             CmdResult::NeedPoint

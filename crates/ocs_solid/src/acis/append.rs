@@ -107,7 +107,7 @@ pub fn append(brep: &r::Brep, document: &mut SatDocument) -> Result<Written, Una
         surfaces.push((id, spline));
         // The face's side against its ACIS surface's normal: the shell's side is about the
         // surface its (u, v) are on, whose normal an analytic surface's need not share.
-        let side = face_shell[f].map_or(true, |(_, forward)| forward);
+        let side = face_shell[f].is_none_or(|(_, forward)| forward);
         senses.push(side == crate::geometry::form_agrees(face));
     }
 
@@ -120,7 +120,7 @@ pub fn append(brep: &r::Brep, document: &mut SatDocument) -> Result<Written, Una
     }
     let mut face_loops: Vec<Vec<Vec<Use>>> = Vec::with_capacity(brep.faces.len());
     for (f, face) in brep.faces.iter().enumerate() {
-        let side = face_shell[f].map_or(true, |(_, forward)| forward);
+        let side = face_shell[f].is_none_or(|(_, forward)| forward);
         let mut rings = Vec::new();
         for ring in &face.loops {
             let r::Loop::Edges { edges: uses } = ring else { continue };
@@ -158,10 +158,10 @@ pub fn append(brep: &r::Brep, document: &mut SatDocument) -> Result<Written, Una
                     u.pcurve
                         .as_ref()
                         .and_then(|pc| acis_pcurve(pc, edge_params[u.edge], u.forward))
-                        .and_then(|(degree, knots, controls, weights)| {
+                        .map(|(degree, knots, controls, weights)| {
                             let rational = weights.iter().any(|w| (w - 1.0).abs() > 1e-14);
                             let closed = controls.first() == controls.last();
-                            Some(document.add_pcurve(
+                            document.add_pcurve(
                                 rational,
                                 degree as i32,
                                 closed,
@@ -171,7 +171,7 @@ pub fn append(brep: &r::Brep, document: &mut SatDocument) -> Result<Written, Una
                                 0.0,
                                 surface_id,
                                 (0.0, 0.0),
-                            ))
+                            )
                         })
                         .unwrap_or(NULL)
                 } else {
@@ -537,7 +537,7 @@ fn acis_pcurve(pcurve: &r::Curve2, [low, high]: [f64; 2], forward: bool) -> Opti
     };
     let degree = degree(knots.len(), controls.len())?;
     let (t0, t1) = (knots[degree], knots[knots.len() - degree - 1]);
-    if !(t1 > t0) {
+    if t0.is_nan() || t1.is_nan() || t1 <= t0 {
         return None;
     }
     let (low, high) = if forward {

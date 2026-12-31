@@ -45,6 +45,9 @@ fn sampled(entity: &EntityType, steps: usize) -> Option<(Vec<DVec3>, bool)> {
     Some((points, closed))
 }
 
+/// Points, and the faces as the points of their corners.
+type PolygonMesh = (Vec<[f64; 3]>, Vec<Vec<usize>>);
+
 impl OpenCADStudio {
     fn surftab(&self, i: usize, second: bool) -> usize {
         let header = &self.tabs[i].scene.session.document.header;
@@ -277,7 +280,7 @@ impl OpenCADStudio {
 
     /// The faces of a mesh object as SMOOTHMESHCONVERT converts them: smoothed or the base
     /// faces, flat, and those in one plane merged when optimized.
-    fn converted_faces(&self, entity: &EntityType) -> Option<(Vec<[f64; 3]>, Vec<Vec<usize>>)> {
+    fn converted_faces(&self, entity: &EntityType) -> Option<PolygonMesh> {
         let mode = var("SMOOTHMESHCONVERT") as i32;
         let (points, faces) = match entity {
             EntityType::Mesh(mesh) if mode <= 1 => {
@@ -322,6 +325,142 @@ impl OpenCADStudio {
         if self.prefs.delete_objects != 0 && !handles.is_empty() {
             self.tabs[i].scene.erase_entities(handles);
         }
+    }
+
+    /// MESHCREASE and MESHUNCREASE.
+    fn crease_edges(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let value = (name == "MESHCREASE").then(|| {
+            let v = req.value("crease", mesh_edit::ALWAYS);
+            if v < 0.0 {
+                mesh_edit::ALWAYS
+            } else {
+                v
+            }
+        });
+        let mut changed = Vec::new();
+        for (h, mut mesh, points) in self.mesh_picks(i, req, 0) {
+            let edges: Vec<(usize, usize)> = points
+                .iter()
+                .filter_map(|&p| match value {
+                    Some(_) => mesh_edit::pick_part(&mesh, p).map(|part| mesh_edit::part_edges(&mesh, part)),
+                    None => mesh_edit::pick_edge(&mesh, p).map(|e| vec![e]),
+                })
+                .flatten()
+                .collect();
+            if mesh_edit::set_creases(&mut mesh, &edges, value) > 0 {
+                changed.push((h, mesh));
+            }
+        }
+        if changed.is_empty() {
+            return Err(crate::t!("No mesh edges changed.").into_owned());
+        }
+        self.push_undo_snapshot(i, name);
+        for (h, mesh) in changed {
+            self.put_mesh(i, h, mesh);
+        }
+        self.tabs[i].dirty = true;
+        Ok(String::new())
+    }
+
+    /// MESHSPLIT, MESHMERGE, MESHCOLLAPSE and MESHCAP.
+    fn edit_one_mesh(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let picks = self.mesh_picks(i, req, 0);
+        let [(h, mut mesh, points)] = <[_; 1]>::try_from(picks)
+            .map_err(|_| crate::t!("Select faces or edges of one mesh.").into_owned())?;
+        match name {
+            "MESHSPLIT" => {
+                let face = mesh_edit::pick_face(&mesh, points[0]).ok_or("no face")?;
+                let [from, to] = req.points[..] else {
+                    return Err(crate::t!("Specify two split points.").into_owned());
+                };
+                mesh_edit::split(&mut mesh, face, from, to).map_err(|e| crate::t!(e).into_owned())?;
+            }
+            "MESHMERGE" => {
+                let mut faces: Vec<usize> = points.iter().filter_map(|&p| mesh_edit::pick_face(&mesh, p)).collect();
+                faces.sort_unstable();
+                faces.dedup();
+                mesh_edit::merge(&mut mesh, &faces).map_err(|e| crate::t!(e).into_owned())?;
+            }
+            "MESHCOLLAPSE" => {
+                let part = mesh_edit::pick_part(&mesh, points[0]).ok_or("no face")?;
+                mesh_edit::collapse(&mut mesh, part);
+            }
+            _ => {
+                if mesh_edit::cap(&mut mesh, &points) == 0 {
+                    return Err(crate::t!("The edges bound no hole in the mesh.").into_owned());
+                }
+            }
+        }
+        self.push_undo_snapshot(i, name);
+        self.put_mesh(i, h, mesh);
+        self.tabs[i].dirty = true;
+        Ok(String::new())
+    }
+
+    /// CONVTOSOLID and CONVTOSURFACE.
+    fn convert_to_bodies(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        let name = req.command;
+        let solid = name == "CONVTOSOLID";
+        let mut made: Vec<(Handle, EntityType, Brep)> = Vec::new();
+        let mut open = 0;
+        for &h in &req.objects[0] {
+            let Some(entity) = self.tabs[i].scene.session.document.get_entity(h).cloned() else { continue };
+            let body = match &entity {
+                EntityType::Solid3D(_) | EntityType::Region(_) => self
+                    .surfacing_body(i, h)
+                    .and_then(|b| {
+                        let faces: Vec<u32> = (0..b.faces.len() as u32).collect();
+                        ocs_solid::model::face_sheet(&b, &faces)
+                    }),
+                _ => {
+                    let Some((points, faces)) = self.converted_faces(&entity) else { continue };
+                    if solid && !mesh_edit::closed(&faces) {
+                        open += 1;
+                        continue;
+                    }
+                    let faces = if mesh_edit::closed(&faces) { mesh_edit::outward(&points, faces) } else { faces };
+                    if solid {
+                        ocs_solid::model::faceted_solid(&points, &faces)
+                    } else {
+                        ocs_solid::model::faceted_sheet(&points, &faces)
+                    }
+                }
+            };
+            if let Some(body) = body {
+                made.push((h, entity, body));
+            }
+        }
+        if made.is_empty() {
+            return Err(if open > 0 {
+                crate::t!("The mesh is not closed: close its holes (MESHCAP) to make a solid.").into_owned()
+            } else {
+                crate::t!("No objects could be converted.").into_owned()
+            });
+        }
+        self.push_undo_snapshot(i, name);
+        let sources: Vec<Handle> = made.iter().map(|(h, _, _)| *h).collect();
+        let count = made.len();
+        for (_, entity, body) in made {
+            if solid {
+                self.add_converted_solid(body, &entity);
+            } else {
+                self.add_converted_surface(body, &entity);
+            }
+        }
+        self.erase_converted(i, &sources);
+        self.tabs[i].dirty = true;
+        let mut message = if solid {
+            crate::tf!("{count} object(s) converted to solids.").into_owned()
+        } else {
+            crate::tf!("{count} object(s) converted to surfaces.").into_owned()
+        };
+        if open > 0 {
+            message.push('\n');
+            message.push_str(&crate::tf!("{open} open mesh(es) were left as they are."));
+        }
+        Ok(message)
     }
 
     /// Carries out a mesh command.
@@ -409,37 +548,7 @@ impl OpenCADStudio {
                 Ok(String::new())
             }
             "MESHCREASE" | "MESHUNCREASE" => {
-                let value = (name == "MESHCREASE").then(|| {
-                    let v = req.value("crease", mesh_edit::ALWAYS);
-                    if v < 0.0 {
-                        mesh_edit::ALWAYS
-                    } else {
-                        v
-                    }
-                });
-                let mut changed = Vec::new();
-                for (h, mut mesh, points) in self.mesh_picks(i, req, 0) {
-                    let edges: Vec<(usize, usize)> = points
-                        .iter()
-                        .filter_map(|&p| match value {
-                            Some(_) => mesh_edit::pick_part(&mesh, p).map(|part| mesh_edit::part_edges(&mesh, part)),
-                            None => mesh_edit::pick_edge(&mesh, p).map(|e| vec![e]),
-                        })
-                        .flatten()
-                        .collect();
-                    if mesh_edit::set_creases(&mut mesh, &edges, value) > 0 {
-                        changed.push((h, mesh));
-                    }
-                }
-                if changed.is_empty() {
-                    return Err(crate::t!("No mesh edges changed.").into_owned());
-                }
-                self.push_undo_snapshot(i, name);
-                for (h, mesh) in changed {
-                    self.put_mesh(i, h, mesh);
-                }
-                self.tabs[i].dirty = true;
-                Ok(String::new())
+                self.crease_edges(i, req)
             }
             "MESHEXTRUDE" => {
                 let height = req.value("height", 1.0);
@@ -463,37 +572,7 @@ impl OpenCADStudio {
                 Ok(String::new())
             }
             "MESHSPLIT" | "MESHMERGE" | "MESHCOLLAPSE" | "MESHCAP" => {
-                let picks = self.mesh_picks(i, req, 0);
-                let [(h, mut mesh, points)] = <[_; 1]>::try_from(picks)
-                    .map_err(|_| crate::t!("Select faces or edges of one mesh.").into_owned())?;
-                match name {
-                    "MESHSPLIT" => {
-                        let face = mesh_edit::pick_face(&mesh, points[0]).ok_or("no face")?;
-                        let [from, to] = req.points[..] else {
-                            return Err(crate::t!("Specify two split points.").into_owned());
-                        };
-                        mesh_edit::split(&mut mesh, face, from, to).map_err(|e| crate::t!(e).into_owned())?;
-                    }
-                    "MESHMERGE" => {
-                        let mut faces: Vec<usize> = points.iter().filter_map(|&p| mesh_edit::pick_face(&mesh, p)).collect();
-                        faces.sort_unstable();
-                        faces.dedup();
-                        mesh_edit::merge(&mut mesh, &faces).map_err(|e| crate::t!(e).into_owned())?;
-                    }
-                    "MESHCOLLAPSE" => {
-                        let part = mesh_edit::pick_part(&mesh, points[0]).ok_or("no face")?;
-                        mesh_edit::collapse(&mut mesh, part);
-                    }
-                    _ => {
-                        if mesh_edit::cap(&mut mesh, &points) == 0 {
-                            return Err(crate::t!("The edges bound no hole in the mesh.").into_owned());
-                        }
-                    }
-                }
-                self.push_undo_snapshot(i, name);
-                self.put_mesh(i, h, mesh);
-                self.tabs[i].dirty = true;
-                Ok(String::new())
+                self.edit_one_mesh(i, req)
             }
             "MESHSPIN" => {
                 let (Some(&(h1, p1)), Some(&(h2, p2))) = (req.picks[0].first(), req.picks[1].first()) else {
@@ -511,65 +590,7 @@ impl OpenCADStudio {
                 Ok(String::new())
             }
             "CONVTOSOLID" | "CONVTOSURFACE" => {
-                let solid = name == "CONVTOSOLID";
-                let mut made: Vec<(Handle, EntityType, Brep)> = Vec::new();
-                let mut open = 0;
-                for &h in &req.objects[0] {
-                    let Some(entity) = self.tabs[i].scene.session.document.get_entity(h).cloned() else { continue };
-                    let body = match &entity {
-                        EntityType::Solid3D(_) | EntityType::Region(_) => self
-                            .surfacing_body(i, h)
-                            .and_then(|b| {
-                                let faces: Vec<u32> = (0..b.faces.len() as u32).collect();
-                                ocs_solid::model::face_sheet(&b, &faces)
-                            }),
-                        _ => {
-                            let Some((points, faces)) = self.converted_faces(&entity) else { continue };
-                            if solid && !mesh_edit::closed(&faces) {
-                                open += 1;
-                                continue;
-                            }
-                            let faces = if mesh_edit::closed(&faces) { mesh_edit::outward(&points, faces) } else { faces };
-                            if solid {
-                                ocs_solid::model::faceted_solid(&points, &faces)
-                            } else {
-                                ocs_solid::model::faceted_sheet(&points, &faces)
-                            }
-                        }
-                    };
-                    if let Some(body) = body {
-                        made.push((h, entity, body));
-                    }
-                }
-                if made.is_empty() {
-                    return Err(if open > 0 {
-                        crate::t!("The mesh is not closed: close its holes (MESHCAP) to make a solid.").into_owned()
-                    } else {
-                        crate::t!("No objects could be converted.").into_owned()
-                    });
-                }
-                self.push_undo_snapshot(i, name);
-                let sources: Vec<Handle> = made.iter().map(|(h, _, _)| *h).collect();
-                let count = made.len();
-                for (_, entity, body) in made {
-                    if solid {
-                        self.add_converted_solid(body, &entity);
-                    } else {
-                        self.add_converted_surface(body, &entity);
-                    }
-                }
-                self.erase_converted(i, &sources);
-                self.tabs[i].dirty = true;
-                let mut message = if solid {
-                    crate::tf!("{count} object(s) converted to solids.").into_owned()
-                } else {
-                    crate::tf!("{count} object(s) converted to surfaces.").into_owned()
-                };
-                if open > 0 {
-                    message.push('\n');
-                    message.push_str(&crate::tf!("{open} open mesh(es) were left as they are."));
-                }
-                Ok(message)
+                self.convert_to_bodies(i, req)
             }
             "REVSURF" | "RULESURF" | "TABSURF" | "EDGESURF" => {
                 let mesh = self.curve_mesh(i, req)?;

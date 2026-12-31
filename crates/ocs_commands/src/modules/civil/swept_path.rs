@@ -189,7 +189,7 @@ fn decode(record: &ExtendedDataRecord) -> Option<(String, String, Handle, Vehicl
         return None;
     };
     let reals: Vec<f64> = rest.iter().map(|v| if let XDataValue::Real(r) = v { Some(*r) } else { None }).collect::<Option<_>>()?;
-    let units: Vec<(Unit, f64)> = reals.chunks_exact(6).map(|r| (unit(r[0], r[1], r[2], r[3], r[4]), r[5])).collect();
+    let units: Vec<(Unit, f64)> = reals.as_chunks::<6>().0.iter().map(|r| (unit(r[0], r[1], r[2], r[3], r[4]), r[5])).collect();
     (units.len() == usize::try_from(*count).ok()? + 1).then_some(())?;
     let (lead, _) = units[0];
     let trailers = units[1..].to_vec();

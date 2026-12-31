@@ -71,6 +71,9 @@ pub struct PipelineResult {
     pub report: Report,
 }
 
+#[cfg(test)]
+pub use super::test_support::run;
+
 /// Run the whole chain on a cloud of points.
 ///
 /// The steps are: find the noise, take it out of the cloth, let the cloth find
@@ -79,13 +82,8 @@ pub struct PipelineResult {
 ///
 /// The points that hang below the cloud are found first and kept out of the
 /// cloth, because they would hold it down.
-pub fn run(points: Vec<Point>, settings: &PipelineSettings) -> PipelineResult {
-    // A watch that is never stopped always comes back with a result.
-    run_watched(points, settings, &Watch::never())
-        .expect("a run that nobody can stop always ends with a result")
-}
-
-/// [`run`], with progress and Cancel: None when the user stopped it.
+///
+/// Reports its progress to `watch`; None when the user stopped it.
 pub fn run_watched(
     points: Vec<Point>,
     settings: &PipelineSettings,

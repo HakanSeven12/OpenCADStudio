@@ -655,7 +655,7 @@ impl Picture {
             })
             .collect();
         let mut inside = false;
-        for triangle in indices.chunks_exact(3) {
+        for triangle in indices.as_chunks::<3>().0 {
             let corner = |k: usize| corners.get(triangle[k] as usize).copied().flatten();
             if let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) {
                 inside |= self.fill(a, b, c, number);

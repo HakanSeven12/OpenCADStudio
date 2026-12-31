@@ -170,8 +170,8 @@ fn source_edges(path: &Path) -> Option<super::Arc<Vec<graph::XrefEdge>>> {
     type EdgeCache = lru::LruCache<PathBuf, ((u64, SystemTime), Arc<Vec<graph::XrefEdge>>)>;
     static CACHE: OnceLock<Mutex<EdgeCache>> = OnceLock::new();
     let stamp = super::file_stamp(path.to_str()?)?;
-    let cache =
-        CACHE.get_or_init(|| Mutex::new(EdgeCache::new(std::num::NonZeroUsize::new(256).unwrap())));
+    const KEPT: std::num::NonZeroUsize = std::num::NonZeroUsize::MIN.saturating_add(255);
+    let cache = CACHE.get_or_init(|| Mutex::new(EdgeCache::new(KEPT)));
     if let Some((old, edges)) = cache.lock().ok()?.get(path) {
         if stamp == *old {
             return Some(Arc::clone(edges));

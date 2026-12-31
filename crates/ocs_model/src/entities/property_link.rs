@@ -141,7 +141,8 @@ pub fn links<'a>(doc: &'a Document, entity: &'a EntityType) -> impl Iterator<Ite
         !matches!(entity, EntityType::MText(_)) || !super::annotative::is_annotative(doc, entity)
     });
     data.unwrap_or_default()
-        .chunks_exact(3)
+        .as_chunks::<3>().0
+        .iter()
         .filter_map(move |row| {
             let [XDataValue::String(field), XDataValue::String(name), XDataValue::Real(value)] =
                 row

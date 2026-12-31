@@ -91,40 +91,9 @@ impl OpenCADStudio {
             Message::Pane(PaneMsg::Resized(ev)) => self.on_pane_resized(ev),
             Message::Pane(PaneMsg::Clicked(pane)) => self.on_pane_clicked(pane),
             Message::Pane(PaneMsg::Dragged(ev)) => self.on_pane_dragged(ev),
-            Message::Pane(PaneMsg::Move(idx, local)) => {
-                if self.colors.color_picker.is_some() {
-                    return Task::none();
-                }
-                let p = self.pane_canvas_point(idx, local);
-                // While dragging a pane, just track the cursor (no focus swap or
-                // snap) so the drop target reads cleanly.
-                if self.layout_ui.pane_move_from.is_some() {
-                    let mut sel = self.tabs[self.active_tab].scene.selection.borrow_mut();
-                    sel.input.last_move_pos = Some(p);
-                    sel.input.pointer_away = false;
-                    return Task::none();
-                }
-                self.focus_model_pane(idx);
-                self.on_pointer_move_coalesced(p)
-            }
-            Message::Viewport(ViewportMsg::HighlightToggle) => {
-                let on = !self.theme.model_space.viewport_hover_highlight;
-                self.theme.model_space.viewport_hover_highlight = on;
-                self.command_line
-                    .push_info(&format!("VPHIGHLIGHT = {}", on as u8));
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            Message::Viewport(ViewportMsg::HighlightOpacity(op)) => {
-                let op = op.min(100);
-                if op != self.theme.model_space.viewport_hover_opacity {
-                    self.theme.model_space.viewport_hover_opacity = op;
-                    // No echo: a wheel spin is many steps, and the chip's
-                    // tooltip and the outline itself show the value.
-                    self.persist_settings_if_changed();
-                }
-                Task::none()
-            }
+            Message::Pane(PaneMsg::Move(idx, local)) => self.on_pane_move(idx, local),
+            Message::Viewport(ViewportMsg::HighlightToggle) => self.on_viewport_highlight_toggle(),
+            Message::Viewport(ViewportMsg::HighlightOpacity(op)) => self.on_viewport_highlight_opacity(op),
             Message::Viewport(ViewportMsg::OutlineSwitchHover(on)) => {
                 self.outline_switch_hover = on;
                 Task::none()
@@ -134,38 +103,9 @@ impl OpenCADStudio {
                 self.layout_ui.pane_move_from = Some(self.tabs[i].scene.view_state.active_model_tile.get());
                 Task::none()
             }
-            Message::Pane(PaneMsg::PressAt(idx, local)) => {
-                self.layout_ui.pane_move_from = None;
-                self.focus_model_pane(idx);
-                self.follow_clicked_view(idx);
-                let position = self.pane_canvas_point(idx, local);
-                self.update(Message::Viewport(ViewportMsg::LeftPressAt(position)))
-            }
-            Message::Pane(PaneMsg::Press(idx)) => {
-                // A click-away into the drawing area re-syncs the active-row
-                // highlight against real focus before the pick runs.
-                // The press takes the focus from a Properties field: what was typed
-                // there is applied before the pick can change the selection.
-                let applied = Task::batch([self.rollover_press_beside(), self.commit_active_prop_field()]);
-                let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
-                // A fresh press ends any stale (un-dropped) pane move.
-                self.layout_ui.pane_move_from = None;
-                self.focus_model_pane(idx);
-                self.follow_clicked_view(idx);
-                Task::batch(vec![sweep, self.on_viewport_left_press()])
-            }
-            Message::Pane(PaneMsg::Release(idx)) => {
-                // Finishing a pane-move drag: swap the source pane with the one
-                // released over, instead of the normal release handling.
-                if let Some(from) = self.layout_ui.pane_move_from.take() {
-                    let i = self.active_tab;
-                    self.tabs[i].scene.swap_model_panes(from, idx);
-                    self.tabs[i].scene.epochs.camera_generation += 1;
-                    return Task::none();
-                }
-                self.focus_model_pane(idx);
-                self.on_viewport_left_release()
-            }
+            Message::Pane(PaneMsg::PressAt(idx, local)) => self.on_pane_press_at(idx, local),
+            Message::Pane(PaneMsg::Press(idx)) => self.on_pane_press(idx),
+            Message::Pane(PaneMsg::Release(idx)) => self.on_pane_release(idx),
             Message::Pane(PaneMsg::RightPress(idx)) => {
                 self.focus_model_pane(idx);
                 self.update(Message::Viewport(ViewportMsg::RightPress))
@@ -189,65 +129,7 @@ impl OpenCADStudio {
 
             Message::Viewport(
                 ViewportMsg::LeftPressAt(position) | ViewportMsg::LayoutPressAt { position, .. },
-            ) => {
-                let layout_press = match msg {
-                    Message::Viewport(ViewportMsg::LayoutPressAt { window_position, time, .. }) => {
-                        Some((window_position, time))
-                    }
-                    _ => None,
-                };
-                // Use the pointer location captured by the actual button
-                // event. The last hover can lag behind fast cursor motion,
-                // particularly while expensive OSNAP/OTRACK previews run.
-                self.snap_ui.snap_dwell = None;
-                // Clicking the drawing ends the walk list's claim on the arrow
-                // keys; the pallet stays open and keeps its selection.
-                self.layer_walk_lost_focus();
-                let tab = &self.tabs[self.active_tab];
-                // Ordinary selection does not consume a snapped point. Running
-                // ViewportMove here repeated the full snap/hover query at click
-                // time, even though the selection handlers pick from the exact
-                // screen position themselves. Keep command picks on the full
-                // path unless they use the existing lightweight point-pick path.
-                let plain_selection_press = tab.active_cmd.is_none()
-                    && tab.active_grip.is_none()
-                    && !tab.orbit_mode
-                    && !tab.pan_mode
-                    && !tab.zoom_dynamic_mode;
-                // A point command resolves snapping and Dynamic UCS from this
-                // exact press in on_viewport_left_release. Running a full move
-                // pass first would repeat the dense-scene snap before the click.
-                let press_move_started = crate::perf::enabled().then(Instant::now);
-                let (moved, cursor_path) = if plain_selection_press {
-                    self.set_cursor_for_press(position);
-                    (Task::none(), "selection-projection")
-                } else if self.command_picks_on_press()
-                    && tab.active_cmd.as_ref().is_some_and(|command| {
-                        !command.needs_entity_pick() && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
-                    })
-                    && tab.active_grip.is_none()
-                    && !tab.orbit_mode
-                    && !tab.pan_mode
-                    && !tab.zoom_dynamic_mode
-                {
-                    self.set_cursor_for_press(position);
-                    (Task::none(), "point-projection")
-                } else {
-                    (self.on_viewport_move(position), "full-move")
-                };
-                let press_move_ms = crate::perf::elapsed_ms(press_move_started);
-                if press_move_ms >= 1.0 {
-                    crate::perf_record!(
-                        "[perf] pointer-press-cursor path={cursor_path} total={press_move_ms:.1}ms"
-                    );
-                }
-                self.palettes.graphic_attributes.open_menu = None;
-                // The press takes the focus from a Properties field: what was typed
-                // there is applied before the pick can change the selection.
-                let applied = Task::batch([self.rollover_press_beside(), self.commit_active_prop_field()]);
-                let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
-                Task::batch(vec![moved, sweep, self.on_viewport_left_press_at(layout_press)])
-            }
+            ) => self.on_viewport_press_at(position, msg),
 
             Message::Viewport(ViewportMsg::LeftPress) => {
                 self.palettes.graphic_attributes.open_menu = None;
@@ -259,268 +141,421 @@ impl OpenCADStudio {
             }
 
             Message::Viewport(ViewportMsg::LeftRelease) => self.on_viewport_left_release(),
-            Message::Viewport(ViewportMsg::LeftReleaseCaptured) => {
-                // The press that closed a popup reached the viewport, its
-                // release did not: without this the held press turns every
-                // later move into a lasso that no click can end.
-                let i = self.active_tab;
-                let mut sel = self.tabs[i].scene.selection.borrow_mut();
-                if sel.input.left_down {
-                    sel.clear_left_selection_gesture();
-                    drop(sel);
-                    self.point_input.drag_move = None;
-                }
-                Task::none()
-            }
+            Message::Viewport(ViewportMsg::LeftReleaseCaptured) => self.on_viewport_left_release_captured(),
 
-            Message::Viewport(ViewportMsg::RightPress) => {
-                self.palettes.graphic_attributes.open_menu = None;
-                let i = self.active_tab;
-                self.tabs[i].measurement.dismiss_result();
-                self.ribbon.close_dropdown();
-                // Shift/Ctrl+RMB run what the CUI gives them (#3955): as OCS
-                // comes, the one-shot snap override menu at the cursor — a
-                // snap for just the next point (#337).
-                if self.keys.shift_down || self.keys.ctrl_down {
-                    if let Some(task) = self.run_mouse_button(crate::ui::cui::mouse::RIGHT) {
-                        return task;
-                    }
-                }
-                let mut sel = self.tabs[i].scene.selection.borrow_mut();
-                let Some(p) = sel.input.last_move_pos else {
-                    return Task::none();
-                };
-                sel.menu.close();
-                sel.input.right_down = true;
-                sel.input.right_press_pos = Some(p);
-                sel.input.right_press_time = Some(iced::time::Instant::now());
-                sel.input.right_last_pos = Some(p);
-                sel.input.right_dragging = false;
-                drop(sel);
-                // A press on a selected object may become a drag of the
-                // selection; the drop asks what to do with it (#4062).
-                self.point_input.drag_right = true;
-                self.point_input.drag_move = (self.tabs[i].active_cmd.is_none()
-                    && self.prefs.pick_first
-                    && !self.tabs[i].scene.session.selection_set.selected.is_empty()
-                    && self.selected_object_at(i, p))
-                .then_some((self.tabs[i].last_cursor_world, false));
-                Task::none()
-            }
+            Message::Viewport(ViewportMsg::RightPress) => self.on_viewport_right_button_press(),
 
-            Message::Viewport(ViewportMsg::RightRelease) => {
-                let i = self.active_tab;
-                let mut sel = self.tabs[i].scene.selection.borrow_mut();
-                let Some(click_pos) = sel.input.last_move_pos else {
-                    return Task::none();
-                };
-                if !sel.input.right_down {
-                    return Task::none();
-                }
-                let dropped = self.point_input.drag_right
-                    && matches!(self.point_input.drag_move, Some((_, true)));
-                if self.point_input.drag_right {
-                    self.point_input.drag_move = None;
-                }
-                if dropped {
-                    sel.input.right_down = false;
-                    sel.input.right_press_pos = None;
-                    sel.input.right_press_time = None;
-                    sel.input.right_last_pos = None;
-                    sel.input.right_dragging = false;
-                    // The release is MOVE's destination click; MOVE hands the
-                    // point back as the drop menu's request.
-                    sel.input.left_down = true;
-                    sel.input.left_dragging = false;
-                    sel.input.left_press_pos = None;
-                    drop(sel);
-                    return self.on_viewport_left_release();
-                }
-                let was_click = !sel.input.right_dragging;
-                // Moved further than a click's tremble.
-                let moved = sel.input.right_press_pos.is_some_and(|press| {
-                    let (dx, dy) = (click_pos.x - press.x, click_pos.y - press.y);
-                    dx * dx + dy * dy > 9.0
-                });
-                // How long the button was held, for the time-sensitive mode.
-                let held_ms = sel
-                    .input
-                    .right_press_time
-                    .map_or(0, |t| t.elapsed().as_millis() as i32);
-                sel.input.right_down = false;
-                sel.input.right_press_pos = None;
-                sel.input.right_press_time = None;
-                sel.input.right_last_pos = None;
-                sel.input.right_dragging = false;
-                sel.orbit.pivot = None;
-                if !was_click {
-                    return Task::none();
-                }
-                // A command name (or option keyword / value) typed into the
-                // command line but not yet entered runs on right-click, exactly
-                // as pressing Enter would. Route through CommandFinalize — the
-                // canonical Enter action — so the same MText / grip-popup guards
-                // apply and a non-empty line is forwarded to the submit path.
-                // Without this the typed text would be swallowed by the context
-                // menu (when idle) or the Enter cycle. Every other right-click
-                // behaviour below is unchanged and only applies when the command
-                // line is empty. Pending text always runs and resets the Enter
-                // cycle so the next right-click acts as Enter again.
-                if !self.command_line.input.trim().is_empty() {
-                    sel.input.right_click_entered = false;
-                    drop(sel);
-                    return self.update(Message::CommandLine(CommandLineMsg::Finalize));
-                }
-                // The Quad cursor menu, when it exists, owns the right-click
-                // like commercial solutions do (docs/quad-menu.md §3.4): the
-                // hovered default command launches, the Selection quad
-                // replaces the legacy menu on a selection, the No Selection
-                // quad appears in the void — and the legacy path below
-                // answers everything else (a command running keeps it
-                // entirely).
-                drop(sel);
-                // A command the user gave the plain right button goes in
-                // place of all that, after a click: a drag does nothing.
-                if !self.keys.shift_down && !self.keys.ctrl_down {
-                    let right = crate::ui::cui::mouse::RIGHT;
-                    if moved && self.mouse_button_runs(right) {
-                        return Task::none();
-                    }
-                    if let Some(task) = self.run_mouse_button(right) {
-                        return task;
-                    }
-                }
-                if self.prefs.quad && self.tabs[i].active_cmd.is_none() {
-                    // The takeover needs the press duration the time-sensitive
-                    // modes use below: a quick click launches, a hold opens
-                    // the No Selection quad (docs/quad-menu.md §3.4).
-                    if let Some(task) = self.quad_right_click_takeover(click_pos, held_ms) {
-                        return task;
-                    }
-                }
-                let mut sel = self.tabs[i].scene.selection.borrow_mut();
-                // A right-click. What it does is the user's choice (Options →
-                // User Preferences, SHORTCUTMENU in commercial solutions):
-                //  • Shortcut menu — always open the context menu, whose
-                //    default row (Enter / Repeat) sits under the pointer.
-                //  • Time-sensitive — a quick click is Enter while a command
-                //    runs (repeat the last command when idle); a held click
-                //    opens the menu.
-                //  • Enter first — while a command is active the first
-                //    right-click acts as Enter and a second consecutive one
-                //    opens the menu; idle always opens the menu. Any other
-                //    interaction — a left-click pick or a new command — resets
-                //    that cycle so the next right-click is Enter again.
-                let has_cmd = self.tabs[i].active_cmd.is_some();
-                let open_menu = match self.prefs.right_click_mode {
-                    super::super::settings::RightClickMode::ShortcutMenu => true,
-                    super::super::settings::RightClickMode::TimeSensitive => {
-                        held_ms >= self.prefs.right_click_hold_ms
-                    }
-                    super::super::settings::RightClickMode::EnterFirst => {
-                        !(has_cmd && !sel.input.right_click_entered)
-                    }
-                };
-                if !open_menu {
-                    sel.input.right_click_entered = true;
-                    drop(sel);
-                    // CommandFinalize is Enter during a command and "repeat
-                    // the last command" when idle — exactly the quick
-                    // right-click.
-                    return self.update(Message::CommandLine(CommandLineMsg::Finalize));
-                }
-                sel.input.right_click_entered = false;
-                sel.menu.open(click_pos);
-                drop(sel);
-                self.note_object_menus();
-                // The notifications above the command line go now, not
-                // while the menu is open (#334).
-                self.command_line.collapse_overlay_lines();
-                // Take the keyboard away from the command-line field so keys
-                // reach the menu through the global subscription; the field
-                // is re-focused when the menu closes.
-                self.unfocus_widgets()
-            }
+            Message::Viewport(ViewportMsg::RightRelease) => self.on_viewport_right_release(),
 
-            Message::Viewport(ViewportMsg::MiddlePress) => {
-                self.palettes.graphic_attributes.open_menu = None;
-                // MBUTTONPAN 0: the middle button runs what the CUI gives it
-                // instead of panning: as OCS comes, the snap override menu
-                // at the cursor. With Shift or Ctrl and nothing given, it
-                // navigates as ever.
-                if !self.prefs.mbutton_pan {
-                    if let Some(task) = self.run_mouse_button(crate::ui::cui::mouse::MIDDLE) {
-                        return task;
-                    }
-                    if !self.keys.shift_down && !self.keys.ctrl_down {
-                        return Task::none();
-                    }
-                }
-                let i = self.active_tab;
-                self.nav_resync_held();
-                self.nav_input.nav_held.middle = true;
-                self.nav_input.nav_drag_by_button = false;
-                self.nav_input.nav_middle_press = self.tabs[i].scene.selection.borrow().input.last_move_pos;
-                self.on_viewport_middle_press()
-            }
+            Message::Viewport(ViewportMsg::MiddlePress) => self.on_viewport_middle_button_press(),
 
-            Message::Viewport(ViewportMsg::MiddleRelease) => {
-                self.nav_input.nav_held.middle = false;
-                self.nav_input.nav_zoom_latched = false;
-                let i = self.active_tab;
-                // FreeCAD CAD: once the right button is down the orbit goes
-                // on without the middle one.
-                if self.nav_input.nav_claimed.right
-                    && self
-                        .prefs.navigation_style
-                        .action(
-                            self.nav_input.nav_held,
-                            self.keys.shift_down,
-                            self.keys.ctrl_down,
-                            self.keys.alt_down,
-                            true,
-                        )
-                        .is_some()
-                {
-                    self.nav_input.nav_drag_by_button = true;
-                    return Task::none();
-                }
-                let at = self.tabs[i].scene.selection.borrow().input.last_move_pos;
-                let click = matches!(
-                    (self.nav_input.nav_middle_press.take(), at),
-                    (Some(from), Some(at)) if (at.x - from.x).hypot(at.y - from.y) < 3.0
-                );
-                if click && self.prefs.navigation_style.middle_click_recenters() {
-                    if let Some(at) = at {
-                        self.nav_recenter_at(i, at);
-                    }
-                }
-                let mut sel = self.tabs[i].scene.selection.borrow_mut();
-                sel.input.middle_down = false;
-                sel.input.middle_last_pos = None;
-                // End of a Shift+MMB orbit — drop the captured pivot so the next
-                // gesture recomputes it against the current selection. (#229)
-                sel.orbit.pivot = None;
-                drop(sel);
-                self.arm_hover_after_navigation(i);
-                self.refresh_pointer_after_navigation(i)
-            }
+            Message::Viewport(ViewportMsg::MiddleRelease) => self.on_viewport_middle_release(),
 
             Message::Viewport(ViewportMsg::Scroll(delta)) => self.on_viewport_scroll(delta),
 
             Message::Viewport(ViewportMsg::Click(viewport)) => self.on_viewport_click(viewport),
 
-            Message::Viewport(ViewportMsg::SyncViewportAnnotationScale) => {
-                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    if tab.scene.sync_viewport_annotation_scale() {
-                        tab.dirty = true;
-                    }
-                }
-                Task::none()
-            }
+            Message::Viewport(ViewportMsg::SyncViewportAnnotationScale) => self.on_viewport_sync_viewport_annotation_scale(),
             // `update_inner` routes only Pane and Viewport messages here.
             other => unreachable!("update_pointer got {other:?}"),
         }
+    }
+
+    /// Viewport chip: switch the hovered-viewport outline (VPHIGHLIGHT).
+    fn on_viewport_highlight_toggle(&mut self) -> Task<Message> {
+        let on = !self.theme.model_space.viewport_hover_highlight;
+        self.theme.model_space.viewport_hover_highlight = on;
+        self.command_line
+            .push_info(&format!("VPHIGHLIGHT = {}", on as u8));
+        self.persist_settings_if_changed();
+        Task::none()
+    }
+
+    /// Viewport chip: wheel over the outline switch sets its strength
+    /// (VPHIGHLIGHTOPACITY, percent).
+    fn on_viewport_highlight_opacity(&mut self, op: u8) -> Task<Message> {
+        let op = op.min(100);
+        if op != self.theme.model_space.viewport_hover_opacity {
+            self.theme.model_space.viewport_hover_opacity = op;
+            // No echo: a wheel spin is many steps, and the chip's
+            // tooltip and the outline itself show the value.
+            self.persist_settings_if_changed();
+        }
+        Task::none()
+    }
+
+    /// Button-event position in pane-local coordinates.
+    fn on_pane_press_at(&mut self, idx: usize, local: iced::Point) -> Task<Message> {
+        self.layout_ui.pane_move_from = None;
+        self.focus_model_pane(idx);
+        self.follow_clicked_view(idx);
+        let position = self.pane_canvas_point(idx, local);
+        self.update(Message::Viewport(ViewportMsg::LeftPressAt(position)))
+    }
+
+    fn on_viewport_sync_viewport_annotation_scale(&mut self) -> Task<Message> {
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            if tab.scene.sync_viewport_annotation_scale() {
+                tab.dirty = true;
+            }
+        }
+        Task::none()
+    }
+
+    /// Per-pane mouse events. `usize` = the pane's tile index; the `Point` is
+    /// pane-local (offset to canvas coords + focus in the handler).
+    fn on_pane_move(&mut self, idx: usize, local: iced::Point) -> Task<Message> {
+        if self.colors.color_picker.is_some() {
+            return Task::none();
+        }
+        let p = self.pane_canvas_point(idx, local);
+        // While dragging a pane, just track the cursor (no focus swap or
+        // snap) so the drop target reads cleanly.
+        if self.layout_ui.pane_move_from.is_some() {
+            let mut sel = self.tabs[self.active_tab].scene.selection.borrow_mut();
+            sel.input.last_move_pos = Some(p);
+            sel.input.pointer_away = false;
+            return Task::none();
+        }
+        self.focus_model_pane(idx);
+        self.on_pointer_move_coalesced(p)
+    }
+
+    fn on_pane_press(&mut self, idx: usize) -> Task<Message> {
+        // A click-away into the drawing area re-syncs the active-row
+        // highlight against real focus before the pick runs.
+        // The press takes the focus from a Properties field: what was typed
+        // there is applied before the pick can change the selection.
+        let applied = Task::batch([self.rollover_press_beside(), self.commit_active_prop_field()]);
+        let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
+        // A fresh press ends any stale (un-dropped) pane move.
+        self.layout_ui.pane_move_from = None;
+        self.focus_model_pane(idx);
+        self.follow_clicked_view(idx);
+        Task::batch(vec![sweep, self.on_viewport_left_press()])
+    }
+
+    fn on_pane_release(&mut self, idx: usize) -> Task<Message> {
+        // Finishing a pane-move drag: swap the source pane with the one
+        // released over, instead of the normal release handling.
+        if let Some(from) = self.layout_ui.pane_move_from.take() {
+            let i = self.active_tab;
+            self.tabs[i].scene.swap_model_panes(from, idx);
+            self.tabs[i].scene.epochs.camera_generation += 1;
+            return Task::none();
+        }
+        self.focus_model_pane(idx);
+        self.on_viewport_left_release()
+    }
+
+    /// Position recorded by the pointer event itself, not the last hover.
+    fn on_viewport_press_at(&mut self, position: iced::Point, msg: Message) -> Task<Message> {
+        let layout_press = match msg {
+            Message::Viewport(ViewportMsg::LayoutPressAt { window_position, time, .. }) => {
+                Some((window_position, time))
+            }
+            _ => None,
+        };
+        // Use the pointer location captured by the actual button
+        // event. The last hover can lag behind fast cursor motion,
+        // particularly while expensive OSNAP/OTRACK previews run.
+        self.snap_ui.snap_dwell = None;
+        // Clicking the drawing ends the walk list's claim on the arrow
+        // keys; the pallet stays open and keeps its selection.
+        self.layer_walk_lost_focus();
+        let tab = &self.tabs[self.active_tab];
+        // Ordinary selection does not consume a snapped point. Running
+        // ViewportMove here repeated the full snap/hover query at click
+        // time, even though the selection handlers pick from the exact
+        // screen position themselves. Keep command picks on the full
+        // path unless they use the existing lightweight point-pick path.
+        let plain_selection_press = tab.active_cmd.is_none()
+            && tab.active_grip.is_none()
+            && !tab.orbit_mode
+            && !tab.pan_mode
+            && !tab.zoom_dynamic_mode;
+        // A point command resolves snapping and Dynamic UCS from this
+        // exact press in on_viewport_left_release. Running a full move
+        // pass first would repeat the dense-scene snap before the click.
+        let press_move_started = crate::perf::enabled().then(Instant::now);
+        let (moved, cursor_path) = if plain_selection_press {
+            self.set_cursor_for_press(position);
+            (Task::none(), "selection-projection")
+        } else if self.command_picks_on_press()
+            && tab.active_cmd.as_ref().is_some_and(|command| {
+                !command.needs_entity_pick() && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
+            })
+            && tab.active_grip.is_none()
+            && !tab.orbit_mode
+            && !tab.pan_mode
+            && !tab.zoom_dynamic_mode
+        {
+            self.set_cursor_for_press(position);
+            (Task::none(), "point-projection")
+        } else {
+            (self.on_viewport_move(position), "full-move")
+        };
+        let press_move_ms = crate::perf::elapsed_ms(press_move_started);
+        if press_move_ms >= 1.0 {
+            crate::perf_record!(
+                "[perf] pointer-press-cursor path={cursor_path} total={press_move_ms:.1}ms"
+            );
+        }
+        self.palettes.graphic_attributes.open_menu = None;
+        // The press takes the focus from a Properties field: what was typed
+        // there is applied before the pick can change the selection.
+        let applied = Task::batch([self.rollover_press_beside(), self.commit_active_prop_field()]);
+        let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
+        Task::batch(vec![moved, sweep, self.on_viewport_left_press_at(layout_press)])
+    }
+
+    /// A left release that a widget or popup captured before the viewport
+    /// saw it. Ends a viewport press it left armed.
+    fn on_viewport_left_release_captured(&mut self) -> Task<Message> {
+        // The press that closed a popup reached the viewport, its
+        // release did not: without this the held press turns every
+        // later move into a lasso that no click can end.
+        let i = self.active_tab;
+        let mut sel = self.tabs[i].scene.selection.borrow_mut();
+        if sel.input.left_down {
+            sel.clear_left_selection_gesture();
+            drop(sel);
+            self.point_input.drag_move = None;
+        }
+        Task::none()
+    }
+
+    fn on_viewport_right_button_press(&mut self) -> Task<Message> {
+        self.palettes.graphic_attributes.open_menu = None;
+        let i = self.active_tab;
+        self.tabs[i].measurement.dismiss_result();
+        self.ribbon.close_dropdown();
+        // Shift/Ctrl+RMB run what the CUI gives them (#3955): as OCS
+        // comes, the one-shot snap override menu at the cursor — a
+        // snap for just the next point (#337).
+        if self.keys.shift_down || self.keys.ctrl_down {
+            if let Some(task) = self.run_mouse_button(crate::ui::cui::mouse::RIGHT) {
+                return task;
+            }
+        }
+        let mut sel = self.tabs[i].scene.selection.borrow_mut();
+        let Some(p) = sel.input.last_move_pos else {
+            return Task::none();
+        };
+        sel.menu.close();
+        sel.input.right_down = true;
+        sel.input.right_press_pos = Some(p);
+        sel.input.right_press_time = Some(iced::time::Instant::now());
+        sel.input.right_last_pos = Some(p);
+        sel.input.right_dragging = false;
+        drop(sel);
+        // A press on a selected object may become a drag of the
+        // selection; the drop asks what to do with it (#4062).
+        self.point_input.drag_right = true;
+        self.point_input.drag_move = (self.tabs[i].active_cmd.is_none()
+            && self.prefs.pick_first
+            && !self.tabs[i].scene.session.selection_set.selected.is_empty()
+            && self.selected_object_at(i, p))
+        .then_some((self.tabs[i].last_cursor_world, false));
+        Task::none()
+    }
+
+    fn on_viewport_right_release(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        let mut sel = self.tabs[i].scene.selection.borrow_mut();
+        let Some(click_pos) = sel.input.last_move_pos else {
+            return Task::none();
+        };
+        if !sel.input.right_down {
+            return Task::none();
+        }
+        let dropped = self.point_input.drag_right
+            && matches!(self.point_input.drag_move, Some((_, true)));
+        if self.point_input.drag_right {
+            self.point_input.drag_move = None;
+        }
+        if dropped {
+            sel.input.right_down = false;
+            sel.input.right_press_pos = None;
+            sel.input.right_press_time = None;
+            sel.input.right_last_pos = None;
+            sel.input.right_dragging = false;
+            // The release is MOVE's destination click; MOVE hands the
+            // point back as the drop menu's request.
+            sel.input.left_down = true;
+            sel.input.left_dragging = false;
+            sel.input.left_press_pos = None;
+            drop(sel);
+            return self.on_viewport_left_release();
+        }
+        let was_click = !sel.input.right_dragging;
+        // Moved further than a click's tremble.
+        let moved = sel.input.right_press_pos.is_some_and(|press| {
+            let (dx, dy) = (click_pos.x - press.x, click_pos.y - press.y);
+            dx * dx + dy * dy > 9.0
+        });
+        // How long the button was held, for the time-sensitive mode.
+        let held_ms = sel
+            .input
+            .right_press_time
+            .map_or(0, |t| t.elapsed().as_millis() as i32);
+        sel.input.right_down = false;
+        sel.input.right_press_pos = None;
+        sel.input.right_press_time = None;
+        sel.input.right_last_pos = None;
+        sel.input.right_dragging = false;
+        sel.orbit.pivot = None;
+        if !was_click {
+            return Task::none();
+        }
+        // A command name (or option keyword / value) typed into the
+        // command line but not yet entered runs on right-click, exactly
+        // as pressing Enter would. Route through CommandFinalize — the
+        // canonical Enter action — so the same MText / grip-popup guards
+        // apply and a non-empty line is forwarded to the submit path.
+        // Without this the typed text would be swallowed by the context
+        // menu (when idle) or the Enter cycle. Every other right-click
+        // behaviour below is unchanged and only applies when the command
+        // line is empty. Pending text always runs and resets the Enter
+        // cycle so the next right-click acts as Enter again.
+        if !self.command_line.input.trim().is_empty() {
+            sel.input.right_click_entered = false;
+            drop(sel);
+            return self.update(Message::CommandLine(CommandLineMsg::Finalize));
+        }
+        // The Quad cursor menu, when it exists, owns the right-click
+        // like commercial solutions do (docs/quad-menu.md §3.4): the
+        // hovered default command launches, the Selection quad
+        // replaces the legacy menu on a selection, the No Selection
+        // quad appears in the void — and the legacy path below
+        // answers everything else (a command running keeps it
+        // entirely).
+        drop(sel);
+        // A command the user gave the plain right button goes in
+        // place of all that, after a click: a drag does nothing.
+        if !self.keys.shift_down && !self.keys.ctrl_down {
+            let right = crate::ui::cui::mouse::RIGHT;
+            if moved && self.mouse_button_runs(right) {
+                return Task::none();
+            }
+            if let Some(task) = self.run_mouse_button(right) {
+                return task;
+            }
+        }
+        if self.prefs.quad && self.tabs[i].active_cmd.is_none() {
+            // The takeover needs the press duration the time-sensitive
+            // modes use below: a quick click launches, a hold opens
+            // the No Selection quad (docs/quad-menu.md §3.4).
+            if let Some(task) = self.quad_right_click_takeover(click_pos, held_ms) {
+                return task;
+            }
+        }
+        let mut sel = self.tabs[i].scene.selection.borrow_mut();
+        // A right-click. What it does is the user's choice (Options →
+        // User Preferences, SHORTCUTMENU in commercial solutions):
+        //  • Shortcut menu — always open the context menu, whose
+        //    default row (Enter / Repeat) sits under the pointer.
+        //  • Time-sensitive — a quick click is Enter while a command
+        //    runs (repeat the last command when idle); a held click
+        //    opens the menu.
+        //  • Enter first — while a command is active the first
+        //    right-click acts as Enter and a second consecutive one
+        //    opens the menu; idle always opens the menu. Any other
+        //    interaction — a left-click pick or a new command — resets
+        //    that cycle so the next right-click is Enter again.
+        let has_cmd = self.tabs[i].active_cmd.is_some();
+        let open_menu = match self.prefs.right_click_mode {
+            super::super::settings::RightClickMode::ShortcutMenu => true,
+            super::super::settings::RightClickMode::TimeSensitive => {
+                held_ms >= self.prefs.right_click_hold_ms
+            }
+            super::super::settings::RightClickMode::EnterFirst => {
+                !(has_cmd && !sel.input.right_click_entered)
+            }
+        };
+        if !open_menu {
+            sel.input.right_click_entered = true;
+            drop(sel);
+            // CommandFinalize is Enter during a command and "repeat
+            // the last command" when idle — exactly the quick
+            // right-click.
+            return self.update(Message::CommandLine(CommandLineMsg::Finalize));
+        }
+        sel.input.right_click_entered = false;
+        sel.menu.open(click_pos);
+        drop(sel);
+        self.note_object_menus();
+        // The notifications above the command line go now, not
+        // while the menu is open (#334).
+        self.command_line.collapse_overlay_lines();
+        // Take the keyboard away from the command-line field so keys
+        // reach the menu through the global subscription; the field
+        // is re-focused when the menu closes.
+        self.unfocus_widgets()
+    }
+
+    fn on_viewport_middle_button_press(&mut self) -> Task<Message> {
+        self.palettes.graphic_attributes.open_menu = None;
+        // MBUTTONPAN 0: the middle button runs what the CUI gives it
+        // instead of panning: as OCS comes, the snap override menu
+        // at the cursor. With Shift or Ctrl and nothing given, it
+        // navigates as ever.
+        if !self.prefs.mbutton_pan {
+            if let Some(task) = self.run_mouse_button(crate::ui::cui::mouse::MIDDLE) {
+                return task;
+            }
+            if !self.keys.shift_down && !self.keys.ctrl_down {
+                return Task::none();
+            }
+        }
+        let i = self.active_tab;
+        self.nav_resync_held();
+        self.nav_input.nav_held.middle = true;
+        self.nav_input.nav_drag_by_button = false;
+        self.nav_input.nav_middle_press = self.tabs[i].scene.selection.borrow().input.last_move_pos;
+        self.on_viewport_middle_press()
+    }
+
+    fn on_viewport_middle_release(&mut self) -> Task<Message> {
+        self.nav_input.nav_held.middle = false;
+        self.nav_input.nav_zoom_latched = false;
+        let i = self.active_tab;
+        // FreeCAD CAD: once the right button is down the orbit goes
+        // on without the middle one.
+        if self.nav_input.nav_claimed.right
+            && self
+                .prefs.navigation_style
+                .action(
+                    self.nav_input.nav_held,
+                    self.keys.shift_down,
+                    self.keys.ctrl_down,
+                    self.keys.alt_down,
+                    true,
+                )
+                .is_some()
+        {
+            self.nav_input.nav_drag_by_button = true;
+            return Task::none();
+        }
+        let at = self.tabs[i].scene.selection.borrow().input.last_move_pos;
+        let click = matches!(
+            (self.nav_input.nav_middle_press.take(), at),
+            (Some(from), Some(at)) if (at.x - from.x).hypot(at.y - from.y) < 3.0
+        );
+        if click && self.prefs.navigation_style.middle_click_recenters() {
+            if let Some(at) = at {
+                self.nav_recenter_at(i, at);
+            }
+        }
+        let mut sel = self.tabs[i].scene.selection.borrow_mut();
+        sel.input.middle_down = false;
+        sel.input.middle_last_pos = None;
+        // End of a Shift+MMB orbit — drop the captured pivot so the next
+        // gesture recomputes it against the current selection. (#229)
+        sel.orbit.pivot = None;
+        drop(sel);
+        self.arm_hover_after_navigation(i);
+        self.refresh_pointer_after_navigation(i)
     }
 }
 

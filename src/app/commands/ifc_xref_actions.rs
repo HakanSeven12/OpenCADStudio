@@ -222,11 +222,10 @@ impl OpenCADStudio {
             && tab.edit_revision == revision
             && anchor.as_ref() == Some(&row)
             && self.ifc_review_scope == Some((tab_id, document_generation, ticket.id));
-        let block = self.ifc_row_block(&row);
-        if !valid || block.is_none() {
+        let Some(block) = self.ifc_row_block(&row).filter(|_| valid) else {
             self.ifc_inspections.finish(ticket.id);
             return self.select_ifc_reference_details();
-        }
+        };
         // Clone the document only for work that will really start. There is
         // one running inspection and at most one latest unstarted request.
         let doc = tab.scene.session.document.clone();
@@ -241,7 +240,7 @@ impl OpenCADStudio {
             "IFC source review",
             move || {
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    method_review::prepare(&doc, block.unwrap(), &base)
+                    method_review::prepare(&doc, block, &base)
                 }))
                 .unwrap_or_else(|_| {
                     Err("IFC inspection stopped unexpectedly. Check the source again.".into())
@@ -365,8 +364,12 @@ impl OpenCADStudio {
             if self.ifc_busy() {
                 return Task::none();
             }
-            let (_, _, _, _, review) = self.xref_ui.ifc_method_review.take().unwrap();
-            let state = self.xref_ui.xref_manager.ifc_details.as_mut().unwrap();
+            let Some(state) = self.xref_ui.xref_manager.ifc_details.as_mut() else {
+                return Task::none();
+            };
+            let Some((_, _, _, _, review)) = self.xref_ui.ifc_method_review.take() else {
+                return Task::none();
+            };
             state.loading = true;
             state.applying = true;
             state.error = None;

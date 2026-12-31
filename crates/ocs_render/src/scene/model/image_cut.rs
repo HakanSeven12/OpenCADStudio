@@ -101,7 +101,7 @@ fn inside_clip(triangles: &[ImageQuadVertex], clip: &Clip) -> Vec<ImageQuadVerte
     let mut shown = inside_outline(triangles, clip.outline(), |at| clip.place(at).truncate());
     for wall in clip.depth() {
         let mut within = Vec::with_capacity(shown.len());
-        for triangle in shown.chunks_exact(3) {
+        for triangle in shown.as_chunks::<3>().0 {
             let depth = |vertex: &ImageQuadVertex| {
                 wall.depth(split_sum(vertex.pos, vertex.pos_low).into())
             };
@@ -145,7 +145,7 @@ fn inside_outline(
             high(a) < low(b) || high(b) < low(a)
         })
     };
-    for triangle in triangles.chunks_exact(3) {
+    for triangle in triangles.as_chunks::<3>().0 {
         let covered = [0, 1, 2].map(|k| place(&triangle[k]));
         for piece in pieces.iter().filter(|piece| !apart(piece, &covered)) {
             let [a, b, c] = *piece;
@@ -243,7 +243,9 @@ mod tests {
             [x - E, y - N]
         };
         let area: f64 = shown
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|triangle| {
                 let [a, b, c] = [0, 1, 2].map(|k| DVec2::from(place(&triangle[k])));
                 (b - a).perp_dot(c - a).abs() / 2.0

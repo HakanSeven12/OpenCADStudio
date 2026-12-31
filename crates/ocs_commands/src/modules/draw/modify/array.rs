@@ -113,8 +113,8 @@ const SPACING_FACTOR: f64 = 1.5;
 /// borrows the spacing of its other side; a point gets [`FALLBACK_SPACING`].
 pub fn default_rect_spacing(width: f64, height: f64) -> (f64, f64) {
     let usable = |v: f64| v.is_finite() && v > 1e-9;
-    let col = usable(width).then(|| width * SPACING_FACTOR);
-    let row = usable(height).then(|| height * SPACING_FACTOR);
+    let col = usable(width).then_some(width * SPACING_FACTOR);
+    let row = usable(height).then_some(height * SPACING_FACTOR);
     match (row, col) {
         (Some(r), Some(c)) => (r, c),
         (Some(r), None) => (r, r),
@@ -498,7 +498,7 @@ impl CadCommand for ArrayRectCommand {
             return CmdResult::NeedPoint;
         }
         // Enter with empty input = use default for current step
-        self.on_text_input("").map_or(CmdResult::NeedPoint, |r| r)
+        self.on_text_input("").unwrap_or(CmdResult::NeedPoint)
     }
 
     fn on_escape(&mut self) -> CmdResult {
@@ -679,7 +679,7 @@ impl CadCommand for ArrayPolarCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        self.on_text_input("").map_or(CmdResult::NeedPoint, |r| r)
+        self.on_text_input("").unwrap_or(CmdResult::NeedPoint)
     }
 
     fn on_escape(&mut self) -> CmdResult {
@@ -849,7 +849,7 @@ impl ArrayPathCommand {
             return 1;
         };
         let length = curve.length();
-        if !(spacing > 0.0) || !length.is_finite() {
+        if spacing.is_nan() || spacing <= 0.0 || !length.is_finite() {
             return 1;
         }
         let along = (length / spacing + 1e-9).floor();
@@ -1117,7 +1117,7 @@ impl CadCommand for ArrayPathCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        self.on_text_input("").map_or(CmdResult::NeedPoint, |r| r)
+        self.on_text_input("").unwrap_or(CmdResult::NeedPoint)
     }
 
     fn on_escape(&mut self) -> CmdResult {
@@ -1429,7 +1429,7 @@ impl CadCommand for Array3DCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        self.on_text_input("").map_or(CmdResult::NeedPoint, |r| r)
+        self.on_text_input("").unwrap_or(CmdResult::NeedPoint)
     }
 
     fn on_escape(&mut self) -> CmdResult {

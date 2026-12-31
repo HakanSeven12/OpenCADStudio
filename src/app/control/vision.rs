@@ -92,12 +92,11 @@ pub(crate) fn draw_som_badge(
         if let Some(digit) = ch.to_digit(10) {
             let d = digit as usize;
             if d < 10 {
-                for r in 0..7 {
-                    let row_bits = DIGITS_5X7[d][r];
+                for (r, row_bits) in (0..).zip(DIGITS_5X7[d]) {
                     for c in 0..5 {
                         if (row_bits & (1 << (4 - c))) != 0 {
                             let px = cur_x + c;
-                            let py = cur_y + r as i32;
+                            let py = cur_y + r;
                             if px >= 0 && px < img_w && py >= 0 && py < img_h {
                                 image.put_pixel(px as u32, py as u32, text_col);
                             }
@@ -454,6 +453,418 @@ pub(crate) fn compute_grounding(
     }
 }
 
+/// The frame of a view straight from above that covers `vis_bounds`.
+fn flat_frame_info(vis_bounds: [f64; 4], img_w: f64, img_h: f64) -> CameraFrameInfo {
+    let [vis_min_x, vis_min_y, vis_max_x, vis_max_y] = vis_bounds;
+    let m00 = (vis_max_x - vis_min_x) / img_w;
+    let m11 = -(vis_max_y - vis_min_y) / img_h;
+    let pixel_to_world_matrix = [m00, 0.0, 0.0, m11, vis_min_x, vis_max_y];
+
+    let inv_m00 = if m00.abs() > 1e-18 { 1.0 / m00 } else { 0.0 };
+    let inv_m11 = if m11.abs() > 1e-18 { 1.0 / m11 } else { 0.0 };
+    let inv_tx = -vis_min_x * inv_m00;
+    let inv_ty = -vis_max_y * inv_m11;
+    let world_to_pixel_matrix = [inv_m00, 0.0, 0.0, inv_m11, inv_tx, inv_ty];
+
+    let cx = (vis_min_x + vis_max_x) * 0.5;
+    let cy = (vis_min_y + vis_max_y) * 0.5;
+    let ortho_size = (vis_max_y - vis_min_y).abs();
+    let distance = ortho_size.max(1.0);
+    CameraFrameInfo {
+        viewport_world_bounds: json!({
+            "min": [vis_min_x, vis_min_y],
+            "max": [vis_max_x, vis_max_y]
+        }),
+        camera: json!({
+            "eye": [cx, cy, distance],
+            "target": [cx, cy, 0.0],
+            "distance": distance,
+            "ortho_size": ortho_size,
+            "projection": "Orthographic",
+            "fov_y": 0.0
+        }),
+        target_plane: json!({
+            "normal": [0.0, 0.0, 1.0],
+            "origin": [cx, cy, 0.0]
+        }),
+        pixel_to_world_matrix,
+        world_to_pixel_matrix,
+    }
+}
+
+/// Reads the entities of a drawing for the grounding of an off-screen image.
+struct GroundingScan<'a> {
+    scene: &'a crate::scene::Scene,
+    space_names: rustc_hash::FxHashMap<document::Handle, String>,
+    selected: &'a rustc_hash::FxHashSet<document::Handle>,
+    require_plottable: bool,
+    img_w: f64,
+    img_h: f64,
+    world_to_pixel: [f64; 6],
+}
+
+impl GroundingScan<'_> {
+    fn to_pixel(&self, wx: f64, wy: f64) -> (f64, f64) {
+        let [w00, _, _, w11, wtx, wty] = self.world_to_pixel;
+        (w00 * wx + wtx, w11 * wy + wty)
+    }
+
+    /// The pixel of a point, when it falls on the image.
+    fn pixel_on_image(&self, wx: f64, wy: f64) -> Option<[i32; 2]> {
+        let (px_f, py_f) = self.to_pixel(wx, wy);
+        if !px_f.is_finite()
+            || !py_f.is_finite()
+            || !(0.0..=self.img_w).contains(&px_f)
+            || !(0.0..=self.img_h).contains(&py_f)
+        {
+            return None;
+        }
+        Some([clamp_screen_i32(px_f), clamp_screen_i32(py_f)])
+    }
+
+    /// The corners of the box around an entity, when it has a finite one.
+    fn entity_box(&self, entity: &document::EntityType) -> Option<(glam::DVec3, glam::DVec3)> {
+        let (b_min, b_max) =
+            crate::scene::convert::tess::entity_bounds_in(&self.scene.session.document, entity);
+        let (min, max) = (glam::DVec3::from(b_min), glam::DVec3::from(b_max));
+        (min.is_finite() && max.is_finite()).then_some((min, max))
+    }
+
+    /// The pixel and the pixel box of a box seen by `cam`.
+    fn place_by_camera(
+        &self,
+        cam: &crate::scene::view::camera::Camera,
+        min_dvec: glam::DVec3,
+        max_dvec: glam::DVec3,
+        center: glam::DVec3,
+    ) -> Option<([i32; 2], [i32; 4])> {
+        let vp_rect = iced::Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: self.img_w as f32,
+            height: self.img_h as f32,
+        };
+        let screen_pt = cam.project(center, vp_rect)?;
+        if !(0.0..=self.img_w as f32).contains(&screen_pt.x)
+            || !(0.0..=self.img_h as f32).contains(&screen_pt.y)
+        {
+            return None;
+        }
+        let px = screen_pt.x.round() as i32;
+        let py = screen_pt.y.round() as i32;
+        let (mut s_min_x, mut s_max_x, mut s_min_y, mut s_max_y) = (px, px, py, py);
+        if let (Some(p0), Some(p1)) = (cam.project(min_dvec, vp_rect), cam.project(max_dvec, vp_rect)) {
+            let x0 = p0.x.round() as i32;
+            let y0 = p0.y.round() as i32;
+            let x1 = p1.x.round() as i32;
+            let y1 = p1.y.round() as i32;
+            s_min_x = x0.min(x1);
+            s_max_x = x0.max(x1);
+            s_min_y = y0.min(y1);
+            s_max_y = y0.max(y1);
+        }
+        Some(([px, py], [s_min_x, s_min_y, s_max_x, s_max_y]))
+    }
+
+    /// The pixel and the pixel box of a box seen straight from above.
+    fn place_flat(
+        &self,
+        min_dvec: glam::DVec3,
+        max_dvec: glam::DVec3,
+        center: glam::DVec3,
+    ) -> Option<([i32; 2], [i32; 4])> {
+        let [px, py] = self.pixel_on_image(center.x, center.y)?;
+
+        let (x0_f, y0_f) = self.to_pixel(min_dvec.x, min_dvec.y);
+        let (x1_f, y1_f) = self.to_pixel(max_dvec.x, max_dvec.y);
+        let (s_min_x, s_max_x, s_min_y, s_max_y) =
+            if x0_f.is_finite() && y0_f.is_finite() && x1_f.is_finite() && y1_f.is_finite() {
+                let x0 = clamp_screen_i32(x0_f);
+                let y0 = clamp_screen_i32(y0_f);
+                let x1 = clamp_screen_i32(x1_f);
+                let y1 = clamp_screen_i32(y1_f);
+                (x0.min(x1), x0.max(x1), y0.min(y1), y0.max(y1))
+            } else {
+                (px, px, py, py)
+            };
+        Some(([px, py], [s_min_x, s_min_y, s_max_x, s_max_y]))
+    }
+
+    /// Lists the entities of the layout itself.
+    fn layout_entities(
+        &self,
+        layout_block: document::Handle,
+        is_model: bool,
+        camera_override: Option<&crate::scene::view::camera::Camera>,
+        candidates: &mut Vec<GroundingCandidate>,
+    ) {
+        let direct_scale = if is_model {
+            self.scene.displayed_annotation_scale_handle()
+        } else {
+            None
+        };
+        let layer_walk = self.scene.render_space_layer_walk(layout_block, None);
+        for entity in self.scene.session.document.entities() {
+            let handle = entity.common().handle;
+            if !self.scene.entity_belongs_to_block(handle, entity.common().owner_handle, layout_block) {
+                continue;
+            }
+            if matches!(
+                entity,
+                document::EntityType::Viewport(vp)
+                    if crate::scene::Scene::is_sheet_viewport(&self.scene.session.document, vp)
+            ) {
+                continue;
+            }
+            if !self.scene.entity_visible_for_offscreen(
+                entity,
+                self.require_plottable,
+                direct_scale,
+                layer_walk,
+                None,
+            ) {
+                continue;
+            }
+
+            let Some((min, max)) = self.entity_box(entity) else {
+                continue;
+            };
+            let center = (min + max) * 0.5;
+            let placed = match camera_override {
+                Some(cam) => self.place_by_camera(cam, min, max, center),
+                None => self.place_flat(min, max, center),
+            };
+            let Some((pixel, bounds)) = placed else {
+                continue;
+            };
+            candidates.push(make_candidate(
+                entity,
+                &self.space_names,
+                None,
+                pixel,
+                bounds,
+                [center.x, center.y, center.z],
+                self.selected.contains(&handle),
+            ));
+        }
+    }
+
+    /// Lists the model entities a paper-space viewport shows.
+    fn viewport_entities(
+        &self,
+        layout_block: document::Handle,
+        model_block: document::Handle,
+        vp_handle: document::Handle,
+        candidates: &mut Vec<GroundingCandidate>,
+    ) {
+        let scene = self.scene;
+        let Some(document::EntityType::Viewport(vp)) = scene.session.document.get_entity(vp_handle)
+        else {
+            return;
+        };
+        if vp.common.owner_handle != layout_block || !vp.is_on() {
+            return;
+        }
+        let Some(cam_frame) = scene.camera_for_viewport(vp_handle) else {
+            return;
+        };
+        let window = ViewportWindow::new(scene, vp, &cam_frame);
+        let vp_hidden = scene.viewport_hidden_handles(vp_handle);
+        let vp_scale = scene.viewport_scale_handle(vp_handle);
+
+        for entity in scene.session.document.entities() {
+            let handle = entity.common().handle;
+            if !scene.entity_belongs_to_block(handle, entity.common().owner_handle, model_block) {
+                continue;
+            }
+            if !scene.entity_visible_for_offscreen(
+                entity,
+                self.require_plottable,
+                vp_scale,
+                None,
+                Some(&vp_hidden),
+            ) {
+                continue;
+            }
+            let Some((min, max)) = self.entity_box(entity) else {
+                continue;
+            };
+            let center = (min + max) * 0.5;
+            let Some((pixel, bounds)) = self.place_through(&window, min, max, center) else {
+                continue;
+            };
+            candidates.push(make_candidate(
+                entity,
+                &self.space_names,
+                Some(vp_handle),
+                pixel,
+                bounds,
+                [center.x, center.y, center.z],
+                self.selected.contains(&handle),
+            ));
+        }
+    }
+
+    /// The pixel of a model box seen through a viewport and its pixel box, cut
+    /// at the sides of the viewport.
+    fn place_through(
+        &self,
+        window: &ViewportWindow,
+        min: glam::DVec3,
+        max: glam::DVec3,
+        center: glam::DVec3,
+    ) -> Option<([i32; 2], [i32; 4])> {
+        let (paper_x, paper_y) = window.to_paper(center)?;
+        if !window.shows(paper_x, paper_y) {
+            return None;
+        }
+        let [px, py] = self.pixel_on_image(paper_x, paper_y)?;
+
+        let mut corners: Option<[i32; 4]> = None;
+        for &cx in &[min.x, max.x] {
+            for &cy in &[min.y, max.y] {
+                for &cz in &[min.z, max.z] {
+                    let Some((qx, qy)) = window.to_paper(glam::DVec3::new(cx, cy, cz)) else {
+                        continue;
+                    };
+                    let (sx, sy) = self.to_pixel(qx, qy);
+                    if sx.is_finite() && sy.is_finite() {
+                        let ix = clamp_screen_i32(sx);
+                        let iy = clamp_screen_i32(sy);
+                        let [x0, y0, x1, y1] = corners.unwrap_or([ix, iy, ix, iy]);
+                        corners = Some([x0.min(ix), y0.min(iy), x1.max(ix), y1.max(iy)]);
+                    }
+                }
+            }
+        }
+        let Some([x0, y0, x1, y1]) = corners else {
+            return Some(([px, py], [px, py, px, py]));
+        };
+        let [vp_x0, vp_y0, vp_x1, vp_y1] = window.rect;
+        let (sx0, sy0) = self.to_pixel(vp_x0, vp_y1);
+        let (sx1, sy1) = self.to_pixel(vp_x1, vp_y0);
+        let vp_smin_x = clamp_screen_i32(sx0.min(sx1));
+        let vp_smax_x = clamp_screen_i32(sx0.max(sx1));
+        let vp_smin_y = clamp_screen_i32(sy0.min(sy1));
+        let vp_smax_y = clamp_screen_i32(sy0.max(sy1));
+        Some((
+            [px, py],
+            [
+                x0.max(vp_smin_x).min(vp_smax_x),
+                y0.max(vp_smin_y).min(vp_smax_y),
+                x1.max(vp_smin_x).min(vp_smax_x),
+                y1.max(vp_smin_y).min(vp_smax_y),
+            ],
+        ))
+    }
+}
+
+/// How a paper-space viewport shows the model on its sheet.
+struct ViewportWindow {
+    center: [f64; 2],
+    /// The sides on the sheet: left, bottom, right, top.
+    rect: [f64; 4],
+    /// The boundary of a clipped viewport.
+    clip_ring: Option<Vec<[f64; 2]>>,
+    target: glam::DVec3,
+    right: glam::DVec3,
+    up: glam::DVec3,
+    fwd: glam::DVec3,
+    scale: f64,
+    /// The distance of the camera, when the view is in perspective.
+    perspective: Option<f64>,
+    /// The clip planes, back and front.
+    depth_range: Option<(f64, f64)>,
+}
+
+impl ViewportWindow {
+    fn new(
+        scene: &crate::scene::Scene,
+        vp: &document::entities::Viewport,
+        cam_frame: &crate::scene::view::camera::Camera,
+    ) -> Self {
+        let view_height_eff = (cam_frame.ortho_size() * 2.0) as f64;
+        let front = vp.status.front_clipping && vp.status.front_clip_not_at_eye;
+        Self {
+            center: [vp.center.x, vp.center.y],
+            rect: [
+                vp.center.x - vp.width * 0.5,
+                vp.center.y - vp.height * 0.5,
+                vp.center.x + vp.width * 0.5,
+                vp.center.y + vp.height * 0.5,
+            ],
+            clip_ring: crate::entities::viewport::is_clipped(vp)
+                .then(|| {
+                    scene
+                        .clip_boundary_polygon(vp.clip_boundary_handle, vp.center.z as f32)
+                        .into_iter()
+                        .map(|[x, y, _]| [f64::from(x), f64::from(y)])
+                        .collect::<Vec<_>>()
+                })
+                .filter(|ring| ring.len() >= 3),
+            target: cam_frame.target,
+            right: (cam_frame.rotation * glam::Vec3::X).as_dvec3(),
+            up: (cam_frame.rotation * glam::Vec3::Y).as_dvec3(),
+            fwd: (cam_frame.rotation * glam::Vec3::Z).as_dvec3(),
+            scale: if view_height_eff > 1e-9 {
+                vp.height / view_height_eff
+            } else {
+                1.0
+            },
+            perspective: (vp.status.perspective && vp.lens_length > 1.0)
+                .then(|| (vp.view_height * vp.lens_length / 24.0).max(0.001)),
+            depth_range: (front || vp.status.back_clipping).then_some({
+                (
+                    if vp.status.back_clipping {
+                        vp.back_clip_z
+                    } else {
+                        f64::NEG_INFINITY
+                    },
+                    if front { vp.front_clip_z } else { f64::INFINITY },
+                )
+            }),
+        }
+    }
+
+    /// Where a model point lands on the sheet, unless a clip plane or the
+    /// camera leaves it out.
+    fn to_paper(&self, p: glam::DVec3) -> Option<(f64, f64)> {
+        let d = p - self.target;
+        if let Some((back, front_z)) = self.depth_range {
+            let z = d.dot(self.fwd);
+            if z < back || z > front_z {
+                return None;
+            }
+        }
+        let u = d.dot(self.right);
+        let v = d.dot(self.up);
+        let factor = if let Some(cam_dist) = self.perspective {
+            let fwd = cam_dist - d.dot(self.fwd);
+            if fwd <= 0.001 {
+                return None;
+            }
+            cam_dist / fwd
+        } else {
+            1.0
+        };
+        Some((
+            self.center[0] + u * factor * self.scale,
+            self.center[1] + v * factor * self.scale,
+        ))
+    }
+
+    /// Whether a point of the sheet lies inside the viewport.
+    fn shows(&self, x: f64, y: f64) -> bool {
+        let [x0, y0, x1, y1] = self.rect;
+        if !x.is_finite() || !y.is_finite() || x < x0 || x > x1 || y < y0 || y > y1 {
+            return false;
+        }
+        self.clip_ring
+            .as_ref()
+            .is_none_or(|ring| point_in_ring(x, y, ring))
+    }
+}
+
 /// Compute [`VisionGrounding`] for an offscreen render covering `vis_bounds`
 /// (or an arbitrary 3D/twisted `camera_override`) on `layout_block`, gating
 /// entities on visibility/plottability and projecting Model Space entities
@@ -481,41 +892,7 @@ pub(crate) fn compute_offscreen_grounding(
         };
         camera_frame_info(cam, vp_rect, image_width, image_height)
     } else {
-        let [vis_min_x, vis_min_y, vis_max_x, vis_max_y] = vis_bounds;
-        let m00 = (vis_max_x - vis_min_x) / img_w;
-        let m11 = -(vis_max_y - vis_min_y) / img_h;
-        let pixel_to_world_matrix = [m00, 0.0, 0.0, m11, vis_min_x, vis_max_y];
-
-        let inv_m00 = if m00.abs() > 1e-18 { 1.0 / m00 } else { 0.0 };
-        let inv_m11 = if m11.abs() > 1e-18 { 1.0 / m11 } else { 0.0 };
-        let inv_tx = -vis_min_x * inv_m00;
-        let inv_ty = -vis_max_y * inv_m11;
-        let world_to_pixel_matrix = [inv_m00, 0.0, 0.0, inv_m11, inv_tx, inv_ty];
-
-        let cx = (vis_min_x + vis_max_x) * 0.5;
-        let cy = (vis_min_y + vis_max_y) * 0.5;
-        let ortho_size = (vis_max_y - vis_min_y).abs();
-        let distance = ortho_size.max(1.0);
-        CameraFrameInfo {
-            viewport_world_bounds: json!({
-                "min": [vis_min_x, vis_min_y],
-                "max": [vis_max_x, vis_max_y]
-            }),
-            camera: json!({
-                "eye": [cx, cy, distance],
-                "target": [cx, cy, 0.0],
-                "distance": distance,
-                "ortho_size": ortho_size,
-                "projection": "Orthographic",
-                "fov_y": 0.0
-            }),
-            target_plane: json!({
-                "normal": [0.0, 0.0, 1.0],
-                "origin": [cx, cy, 0.0]
-            }),
-            pixel_to_world_matrix,
-            world_to_pixel_matrix,
-        }
+        flat_frame_info(vis_bounds, img_w, img_h)
     };
 
     let fallback_selected: rustc_hash::FxHashSet<document::Handle>;
@@ -526,300 +903,25 @@ pub(crate) fn compute_offscreen_grounding(
             &fallback_selected
         }
     };
-    let space_names = build_space_names(scene);
     let model_block = scene.model_space_block_handle();
     let is_model = layout_block == model_block;
-    let direct_scale = if is_model {
-        scene.displayed_annotation_scale_handle()
-    } else {
-        None
+    let scan = GroundingScan {
+        scene,
+        space_names: build_space_names(scene),
+        selected: selected_set,
+        require_plottable,
+        img_w,
+        img_h,
+        world_to_pixel: frame.world_to_pixel_matrix,
     };
-    let layer_walk = scene.render_space_layer_walk(layout_block, None);
-
-    let [w00, _, _, w11, wtx, wty] = frame.world_to_pixel_matrix;
-    let project_ortho_px = |wx: f64, wy: f64| -> (f64, f64) { (w00 * wx + wtx, w11 * wy + wty) };
-
     let mut candidates = Vec::new();
-    for entity in scene.session.document.entities() {
-        let handle = entity.common().handle;
-        if !scene.entity_belongs_to_block(handle, entity.common().owner_handle, layout_block) {
-            continue;
-        }
-        if matches!(
-            entity,
-            document::EntityType::Viewport(vp)
-                if crate::scene::Scene::is_sheet_viewport(&scene.session.document, vp)
-        ) {
-            continue;
-        }
-        if !scene.entity_visible_for_offscreen(
-            entity,
-            require_plottable,
-            direct_scale,
-            layer_walk,
-            None,
-        ) {
-            continue;
-        }
-
-        let (b_min, b_max) = crate::scene::convert::tess::entity_bounds_in(&scene.session.document, entity);
-        let min_dvec = glam::DVec3::from(b_min);
-        let max_dvec = glam::DVec3::from(b_max);
-        if !min_dvec.is_finite() || !max_dvec.is_finite() {
-            continue;
-        }
-
-        let center = (min_dvec + max_dvec) * 0.5;
-        if let Some(cam) = camera_override {
-            let vp_rect = iced::Rectangle {
-                x: 0.0,
-                y: 0.0,
-                width: img_w as f32,
-                height: img_h as f32,
-            };
-            let Some(screen_pt) = cam.project(center, vp_rect) else {
-                continue;
-            };
-            if !(0.0..=img_w as f32).contains(&screen_pt.x)
-                || !(0.0..=img_h as f32).contains(&screen_pt.y)
-            {
-                continue;
-            }
-            let px = screen_pt.x.round() as i32;
-            let py = screen_pt.y.round() as i32;
-            let (mut s_min_x, mut s_max_x, mut s_min_y, mut s_max_y) = (px, px, py, py);
-            if let (Some(p0), Some(p1)) = (cam.project(min_dvec, vp_rect), cam.project(max_dvec, vp_rect)) {
-                let x0 = p0.x.round() as i32;
-                let y0 = p0.y.round() as i32;
-                let x1 = p1.x.round() as i32;
-                let y1 = p1.y.round() as i32;
-                s_min_x = x0.min(x1);
-                s_max_x = x0.max(x1);
-                s_min_y = y0.min(y1);
-                s_max_y = y0.max(y1);
-            }
-            candidates.push(make_candidate(
-                entity,
-                &space_names,
-                None,
-                [px, py],
-                [s_min_x, s_min_y, s_max_x, s_max_y],
-                [center.x, center.y, center.z],
-                selected_set.contains(&handle),
-            ));
-        } else {
-            let (px_f, py_f) = project_ortho_px(center.x, center.y);
-            if !px_f.is_finite()
-                || !py_f.is_finite()
-                || !(0.0..=img_w).contains(&px_f)
-                || !(0.0..=img_h).contains(&py_f)
-            {
-                continue;
-            }
-            let px = clamp_screen_i32(px_f);
-            let py = clamp_screen_i32(py_f);
-
-            let (x0_f, y0_f) = project_ortho_px(min_dvec.x, min_dvec.y);
-            let (x1_f, y1_f) = project_ortho_px(max_dvec.x, max_dvec.y);
-            let (s_min_x, s_max_x, s_min_y, s_max_y) =
-                if x0_f.is_finite() && y0_f.is_finite() && x1_f.is_finite() && y1_f.is_finite() {
-                    let x0 = clamp_screen_i32(x0_f);
-                    let y0 = clamp_screen_i32(y0_f);
-                    let x1 = clamp_screen_i32(x1_f);
-                    let y1 = clamp_screen_i32(y1_f);
-                    (x0.min(x1), x0.max(x1), y0.min(y1), y0.max(y1))
-                } else {
-                    (px, px, py, py)
-                };
-
-            candidates.push(make_candidate(
-                entity,
-                &space_names,
-                None,
-                [px, py],
-                [s_min_x, s_min_y, s_max_x, s_max_y],
-                [center.x, center.y, center.z],
-                selected_set.contains(&handle),
-            ));
-        }
-    }
-
+    scan.layout_entities(layout_block, is_model, camera_override, &mut candidates);
     // In Paper Space, also project visible Model Space entities through each
     // active content viewport into paper-space pixel coordinates.
     if !is_model && camera_override.is_none() {
         let (_, _, vp_handles) = scene.paper_viewport_handles();
         for &vp_handle in vp_handles.iter() {
-            let Some(document::EntityType::Viewport(vp)) = scene.session.document.get_entity(vp_handle)
-            else {
-                continue;
-            };
-            if vp.common.owner_handle != layout_block || !vp.is_on() {
-                continue;
-            }
-            let Some(cam_frame) = scene.camera_for_viewport(vp_handle) else {
-                continue;
-            };
-            let view_height_eff = (cam_frame.ortho_size() * 2.0) as f64;
-            let vp_scale_factor = if view_height_eff > 1e-9 {
-                vp.height / view_height_eff
-            } else {
-                1.0
-            };
-            let view_right = (cam_frame.rotation * glam::Vec3::X).as_dvec3();
-            let view_up = (cam_frame.rotation * glam::Vec3::Y).as_dvec3();
-            let view_fwd = (cam_frame.rotation * glam::Vec3::Z).as_dvec3();
-            let use_persp = vp.status.perspective && vp.lens_length > 1.0;
-            let cam_dist = (vp.view_height * vp.lens_length / 24.0).max(0.001);
-
-            let (vp_x0, vp_x1) = (vp.center.x - vp.width * 0.5, vp.center.x + vp.width * 0.5);
-            let (vp_y0, vp_y1) = (vp.center.y - vp.height * 0.5, vp.center.y + vp.height * 0.5);
-            let (sx0, sy0) = project_ortho_px(vp_x0, vp_y1);
-            let (sx1, sy1) = project_ortho_px(vp_x1, vp_y0);
-            let vp_smin_x = clamp_screen_i32(sx0.min(sx1));
-            let vp_smax_x = clamp_screen_i32(sx0.max(sx1));
-            let vp_smin_y = clamp_screen_i32(sy0.min(sy1));
-            let vp_smax_y = clamp_screen_i32(sy0.max(sy1));
-
-            let clip_ring: Option<Vec<[f64; 2]>> = crate::entities::viewport::is_clipped(vp)
-                .then(|| {
-                    scene
-                        .clip_boundary_polygon(vp.clip_boundary_handle, vp.center.z as f32)
-                        .into_iter()
-                        .map(|[x, y, _]| [f64::from(x), f64::from(y)])
-                        .collect::<Vec<_>>()
-                })
-                .filter(|ring| ring.len() >= 3);
-            let front = vp.status.front_clipping && vp.status.front_clip_not_at_eye;
-            let depth_range = (front || vp.status.back_clipping).then_some({
-                (
-                    if vp.status.back_clipping {
-                        vp.back_clip_z
-                    } else {
-                        f64::NEG_INFINITY
-                    },
-                    if front { vp.front_clip_z } else { f64::INFINITY },
-                )
-            });
-
-            let vp_hidden = scene.viewport_hidden_handles(vp_handle);
-            let vp_scale = scene.viewport_scale_handle(vp_handle);
-
-            let project_wcs_to_paper = |p: glam::DVec3| -> Option<(f64, f64)> {
-                let d = p - cam_frame.target;
-                if let Some((back, front_z)) = depth_range {
-                    let z = d.dot(view_fwd);
-                    if z < back || z > front_z {
-                        return None;
-                    }
-                }
-                let u = d.dot(view_right);
-                let v = d.dot(view_up);
-                let factor = if use_persp {
-                    let fwd = cam_dist - d.dot(view_fwd);
-                    if fwd <= 0.001 {
-                        return None;
-                    }
-                    cam_dist / fwd
-                } else {
-                    1.0
-                };
-                Some((
-                    vp.center.x + u * factor * vp_scale_factor,
-                    vp.center.y + v * factor * vp_scale_factor,
-                ))
-            };
-
-            for entity in scene.session.document.entities() {
-                let handle = entity.common().handle;
-                if !scene.entity_belongs_to_block(handle, entity.common().owner_handle, model_block)
-                {
-                    continue;
-                }
-                if !scene.entity_visible_for_offscreen(
-                    entity,
-                    require_plottable,
-                    vp_scale,
-                    None,
-                    Some(&vp_hidden),
-                ) {
-                    continue;
-                }
-                let (b_min, b_max) =
-                    crate::scene::convert::tess::entity_bounds_in(&scene.session.document, entity);
-                let min_dvec = glam::DVec3::from(b_min);
-                let max_dvec = glam::DVec3::from(b_max);
-                if !min_dvec.is_finite() || !max_dvec.is_finite() {
-                    continue;
-                }
-                let center = (min_dvec + max_dvec) * 0.5;
-                let Some((paper_x, paper_y)) = project_wcs_to_paper(center) else {
-                    continue;
-                };
-                if !paper_x.is_finite()
-                    || !paper_y.is_finite()
-                    || paper_x < vp_x0
-                    || paper_x > vp_x1
-                    || paper_y < vp_y0
-                    || paper_y > vp_y1
-                {
-                    continue;
-                }
-                if let Some(ring) = &clip_ring {
-                    if !point_in_ring(paper_x, paper_y, ring) {
-                        continue;
-                    }
-                }
-                let (px_f, py_f) = project_ortho_px(paper_x, paper_y);
-                if !px_f.is_finite()
-                    || !py_f.is_finite()
-                    || !(0.0..=img_w).contains(&px_f)
-                    || !(0.0..=img_h).contains(&py_f)
-                {
-                    continue;
-                }
-                let px = clamp_screen_i32(px_f);
-                let py = clamp_screen_i32(py_f);
-
-                let (mut s_min_x, mut s_max_x, mut s_min_y, mut s_max_y) =
-                    (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
-                let mut any_corner = false;
-                for &cx in &[min_dvec.x, max_dvec.x] {
-                    for &cy in &[min_dvec.y, max_dvec.y] {
-                        for &cz in &[min_dvec.z, max_dvec.z] {
-                            if let Some((qx, qy)) = project_wcs_to_paper(glam::DVec3::new(cx, cy, cz)) {
-                                let (sx, sy) = project_ortho_px(qx, qy);
-                                if sx.is_finite() && sy.is_finite() {
-                                    let ix = clamp_screen_i32(sx);
-                                    let iy = clamp_screen_i32(sy);
-                                    s_min_x = s_min_x.min(ix);
-                                    s_max_x = s_max_x.max(ix);
-                                    s_min_y = s_min_y.min(iy);
-                                    s_max_y = s_max_y.max(iy);
-                                    any_corner = true;
-                                }
-                            }
-                        }
-                    }
-                }
-                if !any_corner {
-                    (s_min_x, s_max_x, s_min_y, s_max_y) = (px, px, py, py);
-                } else {
-                    s_min_x = s_min_x.max(vp_smin_x).min(vp_smax_x);
-                    s_max_x = s_max_x.max(vp_smin_x).min(vp_smax_x);
-                    s_min_y = s_min_y.max(vp_smin_y).min(vp_smax_y);
-                    s_max_y = s_max_y.max(vp_smin_y).min(vp_smax_y);
-                }
-
-                candidates.push(make_candidate(
-                    entity,
-                    &space_names,
-                    Some(vp_handle),
-                    [px, py],
-                    [s_min_x, s_min_y, s_max_x, s_max_y],
-                    [center.x, center.y, center.z],
-                    selected_set.contains(&handle),
-                ));
-            }
+            scan.viewport_entities(layout_block, model_block, vp_handle, &mut candidates);
         }
     }
 

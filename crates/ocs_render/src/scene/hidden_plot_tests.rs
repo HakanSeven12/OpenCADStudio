@@ -686,9 +686,9 @@ fn a_dashed_line_keeps_its_dashes_in_place() {
                 (stations[points.len()] - 16.0).abs() < 1e-3,
                 "{view:?}: {stations:?}"
             );
-            for i in 0..points.len() {
+            for (i, station) in stations[..points.len()].iter().enumerate() {
                 assert!(
-                    (f64::from(stations[i]) - point(wire, i).x).abs() < 1e-3,
+                    (f64::from(*station) - point(wire, i).x).abs() < 1e-3,
                     "{view:?}"
                 );
             }

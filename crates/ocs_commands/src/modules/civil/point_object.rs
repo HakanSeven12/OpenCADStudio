@@ -769,7 +769,7 @@ mod tests {
 
     fn picked(kind: Kind, at: f64) -> ObjectPointCommand {
         let mut c = ObjectPointCommand::new(kind);
-        c.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
+        if let Some(c) = c.pick_injection_mut() { c.inject_picked_entity(line()); }
         c.on_entity_pick(Handle::NULL, DVec3::new(at, 0.0, 0.0));
         c
     }

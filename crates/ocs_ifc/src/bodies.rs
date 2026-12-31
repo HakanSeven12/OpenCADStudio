@@ -202,7 +202,8 @@ mod native {
         let minus = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
         let size = |a: [f64; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
-        let mut edges: HashMap<([u32; 3], [u32; 3]), Vec<(usize, usize)>> = HashMap::new();
+        type Edge = ([u32; 3], [u32; 3]);
+        let mut edges: HashMap<Edge, Vec<(usize, usize)>> = HashMap::new();
         for (f, face) in faces.iter().enumerate() {
             for k in 0..3 {
                 // -0 and 0 are one place

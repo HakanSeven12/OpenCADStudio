@@ -18,4 +18,5 @@ pub use ocs_text::screen_palette;
 pub mod solid_mesh;
 pub mod tess_util;
 pub mod text_vertex;
+pub mod unit_context;
 pub mod wire_model;

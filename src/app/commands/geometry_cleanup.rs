@@ -53,11 +53,7 @@ thread_local! {
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_geometry_cleanup(
-        &mut self,
-        cmd: &str,
-        i: usize,
-    ) -> Option<Task<Message>> {
+    pub(super) fn dispatch_geometry_cleanup(&mut self, cmd: &str) -> Option<Task<Message>> {
         let cmd = cmd.trim();
         let (verb, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
         let verb = verb.to_ascii_uppercase();
@@ -75,37 +71,7 @@ impl OpenCADStudio {
             self.geometry_cleanup_sysvar(&verb, Some(rest).filter(|v| !v.is_empty()));
             return Some(Task::none());
         }
-        match verb.as_str() {
-            "GEOMETRYERRORREVIEWCLOSE" => {
-                self.geometry_cleanup_end_review(i);
-                Some(Task::none())
-            }
-            "GEOMETRYCLEANUPOPEN" => {
-                self.set_geometry_cleanup(true);
-                // Objects selected before the command are scanned at once.
-                let selected = self.tabs[i].scene.selected_handles_in_order();
-                if !selected.is_empty() {
-                    self.tabs[i].scene.session.deselect_all();
-                    self.geometry_cleanup_scan(i, selected, None, true);
-                }
-                Some(Task::none())
-            }
-            "GEOMETRYCLEANUPCLOSE" => {
-                self.set_geometry_cleanup(false);
-                Some(Task::none())
-            }
-            "_GEOMETRYCLEANUPSCAN" => {
-                let objects = rest
-                    .split(',')
-                    .filter_map(|text| u64::from_str_radix(text.trim(), 16).ok())
-                    .map(Handle::new)
-                    .collect();
-                self.tabs[i].scene.session.deselect_all();
-                self.geometry_cleanup_scan(i, objects, None, true);
-                Some(Task::none())
-            }
-            _ => None,
-        }
+        None
     }
 
     /// GEOMETRYCLEANUPSTATE is read-only; GEOMETRYCLEANUPZOOMPAN takes 0
@@ -807,29 +773,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match m {
             GeometryCleanupMsg::OpenSettings => {
-                let drawing = self.geometry_cleanup_drawing(i);
-                let later = self.geometry_cleanup_in_background(drawing.len());
-                let proposed = (!later).then(|| proposed(&drawing));
-                let palette = &mut self.palettes.geometry_cleanup;
-                palette.proposals += 1;
-                let id = palette.proposals;
-                let file = palette.settings_file.clone();
-                palette.dialog = Some(match &palette.settings {
-                    Some(settings) => SettingsDialog::new(settings, proposed, file),
-                    None => SettingsDialog::with_proposed(proposed, file),
-                });
-                self.active_modal = Some(crate::app::ModalKind::GeometryCleanupSettings);
-                if later {
-                    return crate::app::update::background_task(
-                        PROPOSE_TASK,
-                        move || self::proposed(&drawing),
-                        move |proposed| {
-                            Message::GeometryCleanup(GeometryCleanupMsg::SettingsProposed(
-                                id, proposed,
-                            ))
-                        },
-                    );
-                }
+                return self.open_geometry_cleanup_settings(i);
             }
             GeometryCleanupMsg::SettingsProposed(id, proposed) => {
                 let palette = &mut self.palettes.geometry_cleanup;
@@ -960,28 +904,63 @@ impl OpenCADStudio {
                 self.close_active_modal();
             }
             GeometryCleanupMsg::SettingsScan => {
-                let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_ref() else {
-                    return Task::none();
-                };
-                let Some(settings) = dialog.parsed() else {
-                    return Task::none();
-                };
-                let file = dialog.file.clone();
-                let tolerances = (settings.tolerances(), settings.angle_tolerances());
-                self.palettes.geometry_cleanup.settings = Some(settings);
-                self.palettes.geometry_cleanup.settings_file = file;
-                self.palettes.geometry_cleanup.dialog = None;
-                self.close_active_modal();
-                // Scan the objects of the palette's scan again, or all of
-                // model space when the palette has no scan of this drawing.
-                let objects = match self.geometry_cleanup_scan_here(i) {
-                    Some(scan) => scan.objects.clone(),
-                    None => cleanup::model_space_objects(&self.tabs[i].scene.session.document),
-                };
-                self.set_geometry_cleanup(true);
-                self.geometry_cleanup_scan(i, objects, Some(tolerances), true);
+                self.apply_geometry_cleanup_settings(i);
             }
             _ => {}
+        }
+        Task::none()
+    }
+
+    /// The Settings dialog's Scan: saves the settings, closes the dialog and
+    /// scans with them.
+    fn apply_geometry_cleanup_settings(&mut self, i: usize) {
+        let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_ref() else {
+            return;
+        };
+        let Some(settings) = dialog.parsed() else {
+            return;
+        };
+        let file = dialog.file.clone();
+        let tolerances = (settings.tolerances(), settings.angle_tolerances());
+        self.palettes.geometry_cleanup.settings = Some(settings);
+        self.palettes.geometry_cleanup.settings_file = file;
+        self.palettes.geometry_cleanup.dialog = None;
+        self.close_active_modal();
+        // Scan the objects of the palette's scan again, or all of
+        // model space when the palette has no scan of this drawing.
+        let objects = match self.geometry_cleanup_scan_here(i) {
+            Some(scan) => scan.objects.clone(),
+            None => cleanup::model_space_objects(&self.tabs[i].scene.session.document),
+        };
+        self.set_geometry_cleanup(true);
+        self.geometry_cleanup_scan(i, objects, Some(tolerances), true);
+    }
+
+    /// Opens the Settings dialog; a large drawing's tolerance is proposed off the
+    /// UI thread.
+    fn open_geometry_cleanup_settings(&mut self, i: usize) -> Task<Message> {
+        let drawing = self.geometry_cleanup_drawing(i);
+        let later = self.geometry_cleanup_in_background(drawing.len());
+        let proposed = (!later).then(|| proposed(&drawing));
+        let palette = &mut self.palettes.geometry_cleanup;
+        palette.proposals += 1;
+        let id = palette.proposals;
+        let file = palette.settings_file.clone();
+        palette.dialog = Some(match &palette.settings {
+            Some(settings) => SettingsDialog::new(settings, proposed, file),
+            None => SettingsDialog::with_proposed(proposed, file),
+        });
+        self.active_modal = Some(crate::app::ModalKind::GeometryCleanupSettings);
+        if later {
+            return crate::app::update::background_task(
+                PROPOSE_TASK,
+                move || self::proposed(&drawing),
+                move |proposed| {
+                    Message::GeometryCleanup(GeometryCleanupMsg::SettingsProposed(
+                        id, proposed,
+                    ))
+                },
+            );
         }
         Task::none()
     }
@@ -1304,7 +1283,40 @@ pub(super) fn scan_of(input: &ScanInput, stop: &AtomicBool) -> Option<ScanOutput
     })
 }
 
+// The variables of Geometry Cleanup.
 inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 360,
-    dispatch: |app, cmd, i| app.dispatch_geometry_cleanup(cmd, i),
+    dispatch: |app, cmd, _i| app.dispatch_geometry_cleanup(cmd),
+});
+
+inventory::submit!(super::AppCommandStart::new(&["GEOMETRYERRORREVIEWCLOSE"], |app, _, i| {
+    app.geometry_cleanup_end_review(i);
+    Some(Task::none())
+}));
+inventory::submit!(super::AppCommandStart::new(&["GEOMETRYCLEANUPOPEN"], |app, _, i| {
+    app.set_geometry_cleanup(true);
+    // Objects selected before the command are scanned at once.
+    let selected = app.tabs[i].scene.selected_handles_in_order();
+    if !selected.is_empty() {
+        app.tabs[i].scene.session.deselect_all();
+        app.geometry_cleanup_scan(i, selected, None, true);
+    }
+    Some(Task::none())
+}));
+inventory::submit!(super::AppCommandStart::new(&["GEOMETRYCLEANUPCLOSE"], |app, _, _| {
+    app.set_geometry_cleanup(false);
+    Some(Task::none())
+}));
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_GEOMETRYCLEANUPSCAN ",
+    start: |app, cmd, i| {
+        let objects = super::words_after_verb(cmd)
+            .split(',')
+            .filter_map(|text| u64::from_str_radix(text.trim(), 16).ok())
+            .map(Handle::new)
+            .collect();
+        app.tabs[i].scene.session.deselect_all();
+        app.geometry_cleanup_scan(i, objects, None, true);
+        Some(Task::none())
+    },
 });

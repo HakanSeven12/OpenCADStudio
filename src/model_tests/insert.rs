@@ -237,13 +237,10 @@ fn a_nested_insert_places_its_annotative_attribute_for_the_current_scale() {
     let attribute_x = |scale: Handle| {
         let cache = block_cache::BlockCache::build(
             &document,
-            1.0,
-            Some(scale),
-            true,
-            [0.0, 0.0, 0.0, 1.0],
-            None,
-            &Default::default(),
-            Default::default(),
+            block_cache::BlockBuild {
+                annotation_scale_handle: Some(scale),
+                ..block_cache::BlockBuild::new(&Default::default())
+            },
         );
         let style = render::InheritStyle {
             color: [1.0; 4],
@@ -257,25 +254,19 @@ fn a_nested_insert_places_its_annotative_attribute_for_the_current_scale() {
             &cache,
             &outer,
             Handle::new(0x40),
-            [1.0; 4],
-            7,
-            0.0,
-            [0.0; 8],
-            1.0,
-            style,
-            7,
-            true,
-            false,
-            1.0,
-            None,
-            None,
-            false,
-            [0.0, 0.0, 0.0, 1.0],
-            1.0,
-            BlockScalePolicy::FromInsert,
-            false,
-            1.0,
-            Default::default(),
+            &block_cache::InsertDraw::new(
+                crate::scene::convert::tess::BlockObjectStyle {
+                    color: [1.0; 4],
+                    aci: 7,
+                    pattern_length: 0.0,
+                    pattern: [0.0; 8],
+                    line_weight_px: 1.0,
+                    layer: style,
+                    layer_aci: 7,
+                    layer_plottable: true,
+                },
+                [0.0, 0.0, 0.0, 1.0],
+            ),
         )
         .expect("the block expands");
         wires
@@ -339,25 +330,26 @@ fn attmode_keeps_entity_and_attribute_visibility_independent() {
             &document,
             &insert,
             Handle::new(0x40),
-            false,
-            insert_color,
-            0.0,
-            [0.0; 8],
-            1.0,
-            render::InheritStyle {
-                color: insert_color,
-                pat_len: 0.0,
-                pat: [0.0; 8],
-                lw_px: 1.0,
-                off: false,
-            },
-            true,
-            [0.0, 0.0, 0.0, 1.0],
-            false,
-            1.0,
-            1.0,
+            &block_cache::InsertDraw::new(
+                crate::scene::convert::tess::BlockObjectStyle {
+                    color: insert_color,
+                    aci: 7,
+                    pattern_length: 0.0,
+                    pattern: [0.0; 8],
+                    line_weight_px: 1.0,
+                    layer: render::InheritStyle {
+                        color: insert_color,
+                        pat_len: 0.0,
+                        pat: [0.0; 8],
+                        lw_px: 1.0,
+                        off: false,
+                    },
+                    layer_aci: 7,
+                    layer_plottable: true,
+                },
+                [0.0, 0.0, 0.0, 1.0],
+            ),
             None,
-            Default::default(),
         );
 
         let mut geometry_xs = Vec::new();

@@ -254,10 +254,6 @@ fn kind(v: &Value) -> Result<DerivationKind, String> {
         _ => Err("Unknown snapshot derivation kind".into()),
     }
 }
-#[cfg(test)]
-fn jpresentation(p: &Presentation) -> Value {
-    json!({"tone":match p.tone{Tone::Normal=>"normal",Tone::Faint=>"faint"},"style":p.style})
-}
 fn presentation(v: &Value) -> Result<Presentation, String> {
     fields(v, &["tone", "style"])?;
     Ok(Presentation {
@@ -268,10 +264,6 @@ fn presentation(v: &Value) -> Result<Presentation, String> {
         },
         style: option(get(v, "style")?, string)?,
     })
-}
-#[cfg(test)]
-fn jcontributor(c: &ComparisonContributor) -> Value {
-    json!({"object":jkey(&c.object),"part":c.part.as_ref().map(jidentity),"material":c.material.as_ref().map(|m|json!({"source":jid(&m.source),"identity":jidentity(&m.identity)})),"kind":jkind(c.kind),"presentation":jpresentation(&c.presentation)})
 }
 fn contributor(v: &Value) -> Result<ComparisonContributor, String> {
     fields(v, &["object", "part", "material", "kind", "presentation"])?;
@@ -288,12 +280,6 @@ fn contributor(v: &Value) -> Result<ComparisonContributor, String> {
         kind: kind(get(v, "kind")?)?,
         presentation: presentation(get(v, "presentation")?)?,
     })
-}
-#[cfg(test)]
-fn jline(l: &ComparisonLine) -> Value {
-    let mut value = json!({"ends":l.ends_metres,"role":match l.role{ProjectionRole::Cut=>"cut",ProjectionRole::Projected=>"projected"},"contributors":null,"presentation":jpresentation(&l.presentation),"eligibility":jeligibility(&l.eligibility)});
-    value["contributors"] = Value::Array(l.contributors.iter().map(jcontributor).collect());
-    value
 }
 fn line(v: &Value) -> Result<ComparisonLine, String> {
     fields(
@@ -601,10 +587,7 @@ pub fn encode_packet(p: &SavedIfcXrefSnapshotV1) -> Result<Vec<u8>, String> {
     }
     let bytes = lines::encode(&payload, &p.view.lines)?;
     #[cfg(test)]
-    {
-        payload["view"]["lines"] = Value::Array(p.view.lines.iter().map(jline).collect());
-        assert_eq!(bytes, serde_json::to_vec(&payload).unwrap());
-    }
+    original::assert_matches_whole_payload(payload, &p.view.lines, &bytes);
     if bytes.len() > MAX_PACKET_BYTES {
         return Err("IFC snapshot exceeds 64 MiB".into());
     }
@@ -667,4 +650,31 @@ pub fn decode_packet(bytes: &[u8]) -> Result<SavedIfcXrefSnapshotV1, String> {
     };
     validate(&p)?;
     Ok(p)
+}
+
+/// The writer that built the lines as one JSON tree, which the streamed one
+/// must match byte for byte.
+#[cfg(test)]
+mod original {
+    use super::*;
+
+    fn jpresentation(p: &Presentation) -> Value {
+        json!({"tone":match p.tone{Tone::Normal=>"normal",Tone::Faint=>"faint"},"style":p.style})
+    }
+
+    fn jcontributor(c: &ComparisonContributor) -> Value {
+        json!({"object":jkey(&c.object),"part":c.part.as_ref().map(jidentity),"material":c.material.as_ref().map(|m|json!({"source":jid(&m.source),"identity":jidentity(&m.identity)})),"kind":jkind(c.kind),"presentation":jpresentation(&c.presentation)})
+    }
+
+    pub(super) fn jline(l: &ComparisonLine) -> Value {
+        let mut value = json!({"ends":l.ends_metres,"role":match l.role{ProjectionRole::Cut=>"cut",ProjectionRole::Projected=>"projected"},"contributors":null,"presentation":jpresentation(&l.presentation),"eligibility":jeligibility(&l.eligibility)});
+        value["contributors"] = Value::Array(l.contributors.iter().map(jcontributor).collect());
+        value
+    }
+
+    /// The streamed `bytes` are those of the payload built as one JSON tree.
+    pub(super) fn assert_matches_whole_payload(mut payload: Value, lines: &[ComparisonLine], bytes: &[u8]) {
+        payload["view"]["lines"] = Value::Array(lines.iter().map(jline).collect());
+        assert_eq!(bytes, serde_json::to_vec(&payload).unwrap());
+    }
 }

@@ -164,12 +164,10 @@ impl PolysolidCommand {
     }
 
     fn close(&mut self) -> CmdResult {
-        if self.vertices.len() < 3 {
+        let [first, _, .., last] = self.vertices[..] else {
             return CmdResult::NeedPoint;
-        }
+        };
         if self.step == Step::Arc {
-            let last = *self.vertices.last().unwrap();
-            let first = self.vertices[0];
             let bulge = compute_bulge(
                 self.plane.to_local(last).truncate(),
                 self.pending_direction

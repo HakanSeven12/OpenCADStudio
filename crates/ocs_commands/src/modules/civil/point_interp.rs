@@ -400,6 +400,131 @@ fn entity_ends(e: &EntityType) -> Option<(DVec2, DVec2)> {
     }
 }
 
+fn invalid_chars(typed: &str) -> CmdResult {
+    CmdResult::ReportError(crate::tf!("Invalid characters found in input string '{}'.", typed).into_owned())
+}
+
+impl InterpolatePointCommand {
+    /// The grade or slope typed, or the word for the other of the two.
+    fn grade_given(&mut self, typed: &str) -> CmdResult {
+        let word = typed.to_ascii_uppercase();
+        if matches!(word.as_str(), "G" | "GRADE" | "S" | "SLOPE") {
+            self.as_grade = word.starts_with('G');
+            return CmdResult::NeedPoint;
+        }
+        let v = if typed.is_empty() {
+            Some(0.0)
+        } else {
+            factor(typed)
+        };
+        let Some(v) = v else {
+            let first = if self.as_grade { crate::tf!("Invalid characters found in input string '{}'.", typed).into_owned() } else { t("Invalid input") };
+            return CmdResult::ReportError(format!("{first}\n{}", t("Requires numeric distance. Please try again.")));
+        };
+        let grade = if self.as_grade { v } else if v == 0.0 { 0.0 } else { 100.0 / v };
+        GRADE_FIRST.set(self.as_grade);
+        self.b.z = self.a.z + grade / 100.0 * self.horizontal();
+        self.by_grade = true;
+        self.control_given()
+    }
+
+    /// The answer to the value the command asks for; none for a typed point.
+    fn value_given(&mut self, value: Value, typed: &str, coordinate: bool) -> Option<CmdResult> {
+        if value == Value::Foot {
+            if coordinate {
+                return None;
+            }
+            // Measured: Enter asks for an object to take a new control
+            // line from; Esc there comes back here.
+            if typed.is_empty() {
+                self.entity_from_foot = true;
+                self.entity_cross = false;
+                self.step = Step::Entity;
+                return Some(CmdResult::NeedPoint);
+            }
+            return Some(CmdResult::ReportError(t("Point or option keyword required.")));
+        }
+        Some(match value {
+            Value::Count => match whole(typed) {
+                Some(n) if n > 0 => {
+                    self.count = n as u32;
+                    self.step = Step::Offset;
+                    CmdResult::NeedPoint
+                }
+                _ if typed.is_empty() || whole(typed).is_some() => {
+                    CmdResult::ReportError(t("A positive value is required"))
+                }
+                _ => CmdResult::ReportError(t(
+                    "'Generic Integer' validation error.  Please enter an integer.",
+                )),
+            },
+            Value::Distance => {
+                let d = if typed.is_empty() && !self.by_grade {
+                    Some(0.0)
+                } else {
+                    length(typed)
+                };
+                match d {
+                    Some(d) if d < 0.0 => CmdResult::ReportError(t("'Distance' validation error.  Please enter a positive value.")),
+                    Some(d) => {
+                        self.value = d;
+                        self.step = Step::Offset;
+                        CmdResult::NeedPoint
+                    }
+                    None if typed.is_empty() => CmdResult::NeedPoint,
+                    None => CmdResult::ReportError(t("Invalid input")),
+                }
+            }
+            Value::Elevation => {
+                let z = if typed.is_empty() {
+                    Some(0.0)
+                } else {
+                    length(typed)
+                };
+                match z {
+                    Some(z) => {
+                        self.value = z;
+                        self.step = Step::Offset;
+                        CmdResult::NeedPoint
+                    }
+                    None => CmdResult::ReportError(t("Invalid Input")),
+                }
+            }
+            Value::Spacing => {
+                let d = if typed.is_empty() {
+                    Some(self.spacing)
+                } else {
+                    length(typed)
+                };
+                match d {
+                    Some(d) => {
+                        self.spacing = d;
+                        self.step = Step::Offset;
+                        CmdResult::NeedPoint
+                    }
+                    None => CmdResult::ReportError(t("Invalid Input")),
+                }
+            }
+            Value::Step => {
+                let d = if typed.is_empty() {
+                    Some(self.rise_step)
+                } else {
+                    length(typed)
+                };
+                match d {
+                    Some(d) => {
+                        self.rise_step = d;
+                        self.step = Step::Offset;
+                        CmdResult::NeedPoint
+                    }
+                    None => invalid_chars(typed),
+                }
+            }
+            Value::Foot => CmdResult::NeedPoint,
+        })
+    }
+}
+
 impl CadCommand for InterpolatePointCommand {
     fn point_field(&self) -> Option<crate::command::PointField> {
         match self.step {
@@ -520,8 +645,6 @@ impl CadCommand for InterpolatePointCommand {
         let typed = text.trim();
         let coordinate = typed.contains(',') && typed.chars().any(|c| c.is_ascii_digit());
         let word = typed.to_ascii_uppercase();
-        let invalid_chars = || CmdResult::ReportError(crate::tf!("Invalid characters found in input string '{}'.", typed).into_owned());
-        let retry = t("Requires numeric distance. Please try again.");
         Some(match self.step.clone() {
             Step::PickPoint { .. } => {
                 if typed.is_empty() {
@@ -621,122 +744,14 @@ impl CadCommand for InterpolatePointCommand {
                         self.by_grade = false;
                         self.control_given()
                     }
-                    None => invalid_chars(),
+                    None => invalid_chars(typed),
                 }
             }
             Step::Grade => {
-                if matches!(word.as_str(), "G" | "GRADE" | "S" | "SLOPE") {
-                    self.as_grade = word.starts_with('G');
-                    return Some(CmdResult::NeedPoint);
-                }
-                let v = if typed.is_empty() {
-                    Some(0.0)
-                } else {
-                    factor(typed)
-                };
-                let Some(v) = v else {
-                    let first = if self.as_grade { crate::tf!("Invalid characters found in input string '{}'.", typed).into_owned() } else { t("Invalid input") };
-                    return Some(CmdResult::ReportError(format!("{first}\n{retry}")));
-                };
-                let grade = if self.as_grade { v } else if v == 0.0 { 0.0 } else { 100.0 / v };
-                GRADE_FIRST.set(self.as_grade);
-                self.b.z = self.a.z + grade / 100.0 * self.horizontal();
-                self.by_grade = true;
-                self.control_given()
+                self.grade_given(typed)
             }
             Step::Value(value) => {
-                if value == Value::Foot {
-                    if coordinate {
-                        return None;
-                    }
-                    // Measured: Enter asks for an object to take a new control
-                    // line from; Esc there comes back here.
-                    if typed.is_empty() {
-                        self.entity_from_foot = true;
-                        self.entity_cross = false;
-                        self.step = Step::Entity;
-                        return Some(CmdResult::NeedPoint);
-                    }
-                    return Some(CmdResult::ReportError(t("Point or option keyword required.")));
-                }
-                match value {
-                    Value::Count => match whole(typed) {
-                        Some(n) if n > 0 => {
-                            self.count = n as u32;
-                            self.step = Step::Offset;
-                            CmdResult::NeedPoint
-                        }
-                        _ if typed.is_empty() || whole(typed).is_some() => {
-                            CmdResult::ReportError(t("A positive value is required"))
-                        }
-                        _ => CmdResult::ReportError(t(
-                            "'Generic Integer' validation error.  Please enter an integer.",
-                        )),
-                    },
-                    Value::Distance => {
-                        let d = if typed.is_empty() && !self.by_grade {
-                            Some(0.0)
-                        } else {
-                            length(typed)
-                        };
-                        match d {
-                            Some(d) if d < 0.0 => CmdResult::ReportError(t("'Distance' validation error.  Please enter a positive value.")),
-                            Some(d) => {
-                                self.value = d;
-                                self.step = Step::Offset;
-                                CmdResult::NeedPoint
-                            }
-                            None if typed.is_empty() => CmdResult::NeedPoint,
-                            None => CmdResult::ReportError(t("Invalid input")),
-                        }
-                    }
-                    Value::Elevation => {
-                        let z = if typed.is_empty() {
-                            Some(0.0)
-                        } else {
-                            length(typed)
-                        };
-                        match z {
-                            Some(z) => {
-                                self.value = z;
-                                self.step = Step::Offset;
-                                CmdResult::NeedPoint
-                            }
-                            None => CmdResult::ReportError(t("Invalid Input")),
-                        }
-                    }
-                    Value::Spacing => {
-                        let d = if typed.is_empty() {
-                            Some(self.spacing)
-                        } else {
-                            length(typed)
-                        };
-                        match d {
-                            Some(d) => {
-                                self.spacing = d;
-                                self.step = Step::Offset;
-                                CmdResult::NeedPoint
-                            }
-                            None => CmdResult::ReportError(t("Invalid Input")),
-                        }
-                    }
-                    Value::Step => {
-                        let d = if typed.is_empty() {
-                            Some(self.rise_step)
-                        } else {
-                            length(typed)
-                        };
-                        match d {
-                            Some(d) => {
-                                self.rise_step = d;
-                                self.step = Step::Offset;
-                                CmdResult::NeedPoint
-                            }
-                            None => invalid_chars(),
-                        }
-                    }
-                    Value::Foot => CmdResult::NeedPoint,
-                }
+                return self.value_given(value, typed, coordinate);
             }
             Step::Offset | Step::CrossOffset => {
                 let o = if typed.is_empty() {
@@ -745,7 +760,7 @@ impl CadCommand for InterpolatePointCommand {
                     length(typed)
                 };
                 let Some(o) = o else {
-                    return Some(invalid_chars());
+                    return Some(invalid_chars(typed));
                 };
                 if self.step == Step::CrossOffset {
                     // Measured: parallel lines end the command silently.

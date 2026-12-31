@@ -244,20 +244,22 @@ fn principal_axes(mut matrix: [[f64; 3]; 3]) -> ([f64; 3], [f64; 9]) {
         }
         let angle = 0.5 * (2.0 * matrix[p][q]).atan2(matrix[q][q] - matrix[p][p]);
         let (sine, cosine) = angle.sin_cos();
-        for row in 0..3 {
-            let (mp, mq) = (matrix[row][p], matrix[row][q]);
-            matrix[row][p] = cosine * mp - sine * mq;
-            matrix[row][q] = sine * mp + cosine * mq;
+        for row in &mut matrix {
+            let (mp, mq) = (row[p], row[q]);
+            row[p] = cosine * mp - sine * mq;
+            row[q] = sine * mp + cosine * mq;
         }
-        for column in 0..3 {
-            let (mp, mq) = (matrix[p][column], matrix[q][column]);
-            matrix[p][column] = cosine * mp - sine * mq;
-            matrix[q][column] = sine * mp + cosine * mq;
+        // `p` is always before `q`.
+        let (above, below) = matrix.split_at_mut(q);
+        for (at_p, at_q) in above[p].iter_mut().zip(&mut below[0]) {
+            let (mp, mq) = (*at_p, *at_q);
+            *at_p = cosine * mp - sine * mq;
+            *at_q = sine * mp + cosine * mq;
         }
-        for row in 0..3 {
-            let (vp, vq) = (vectors[row][p], vectors[row][q]);
-            vectors[row][p] = cosine * vp - sine * vq;
-            vectors[row][q] = sine * vp + cosine * vq;
+        for row in &mut vectors {
+            let (vp, vq) = (row[p], row[q]);
+            row[p] = cosine * vp - sine * vq;
+            row[q] = sine * vp + cosine * vq;
         }
     }
     let mut axes: Vec<(f64, [f64; 3])> = (0..3)

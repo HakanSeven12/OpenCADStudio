@@ -92,6 +92,11 @@ impl SplineditCommand {
         self
     }
 
+    /// A copy of the picked spline's fit points.
+    fn fit_points(&self) -> Option<Vec<Vector3>> {
+        self.spline.as_ref().map(|spline| spline.fit_points.clone())
+    }
+
     fn convert_polyline(&mut self, precision: u8) -> CmdResult {
         let result = self.spline.as_ref().and_then(|source| {
             let curve = spatial_spline(source)?;
@@ -404,6 +409,143 @@ impl SplineditCommand {
     }
 }
 
+impl SplineditCommand {
+    /// An option of the main prompt.
+    fn options_text(&mut self, upper: &str) -> Option<CmdResult> {
+        match upper {
+            "F" | "FIT" if self.has_fit_data() => self.step = Step::FitOptions,
+            "P" | "POLYLINE" => self.step = Step::PolylinePrecision,
+            "J" | "JOIN" if !self.closed() => {
+                self.join_candidates.clear();
+                self.step = Step::Join;
+            }
+            "R" | "REFINE" => self.step = Step::Refine,
+            "M" | "MOVE" => {
+                self.step = Step::Move {
+                    index: 0,
+                    refine: false,
+                }
+            }
+            "X" | "EXIT" => return Some(CmdResult::Cancel),
+            "U" | "UNDO" => {
+                if let Some((handle, spline)) = self.history.pop() {
+                    self.handle = handle;
+                    self.spline = Some(spline);
+                    return Some(CmdResult::UndoDocument);
+                }
+            }
+            "C" | "CLOSE" | "O" | "OPEN" | "E" | "REVERSE" | "REV" => {
+                if (matches!(upper, "C" | "CLOSE") && self.closed())
+                    || (matches!(upper, "O" | "OPEN") && !self.closed())
+                {
+                    return Some(CmdResult::NeedPoint);
+                }
+                let mut spline = self.spline.clone()?;
+                let op = match upper {
+                    "C" | "CLOSE" => "__SPLINEDIT_CLOSE__",
+                    "O" | "OPEN" => "__SPLINEDIT_OPEN__",
+                    _ => "__SPLINEDIT_REVERSE__",
+                };
+                apply_to_spline(&mut spline, op);
+                if self.spline.as_ref() == Some(&spline) {
+                    return Some(CmdResult::NeedPoint);
+                }
+                return Some(self.replace(spline));
+            }
+            _ => {}
+        }
+        Some(CmdResult::NeedPoint)
+    }
+
+    /// The pick of the fit point to move, to delete, or to add another after.
+    fn pick_fit_point(&mut self, point: DVec3) -> CmdResult {
+        let Some(index) = self.picked_fit_point(point) else {
+            return CmdResult::NeedPoint;
+        };
+        match self.step {
+            Step::FitSelectMove => {
+                self.step = Step::FitMove { index };
+                CmdResult::NeedPoint
+            }
+            Step::FitAddPick => {
+                self.step = Step::FitAddNew {
+                    index: index + 1,
+                    first: index == 0,
+                };
+                CmdResult::NeedPoint
+            }
+            _ => {
+                let Some(mut points) = self.fit_points() else {
+                    return CmdResult::NeedPoint;
+                };
+                if points.len() <= 2 {
+                    self.step = Step::FitOptions;
+                    return CmdResult::ReportError(
+                        crate::t!("Cannot delete beyond this.").into_owned(),
+                    );
+                }
+                points.remove(index);
+                self.replace_fit_points(points)
+            }
+        }
+    }
+
+    /// Text while control vertex `index` is current: going to another vertex,
+    /// or the new weight of this one.
+    fn vertex_text(&mut self, index: usize, upper: &str) -> Option<CmdResult> {
+        let count = self.spline.as_ref().map_or(0, |s| s.control_points.len());
+        if count == 0 {
+            return Some(CmdResult::NeedPoint);
+        }
+        let next = match upper {
+            "N" | "NEXT" => Some((index + 1) % count),
+            "P" | "PREVIOUS" => Some((index + count - 1) % count),
+            _ => None,
+        };
+        if let Some(next) = next {
+            self.step = match self.step {
+                Step::Move { refine, .. } => Step::Move {
+                    index: next,
+                    refine,
+                },
+                _ => Step::Weight { index: next },
+            };
+        } else if matches!(upper, "S" | "SELECT") {
+            self.step = match self.step {
+                Step::Move { refine, .. } => Step::SelectVertex {
+                    weight: false,
+                    refine,
+                },
+                _ => Step::SelectVertex {
+                    weight: true,
+                    refine: true,
+                },
+            };
+        } else if matches!(upper, "X" | "EXIT") {
+            self.step = match self.step {
+                Step::Move { refine: false, .. } => Step::Options,
+                _ => Step::Refine,
+            };
+        } else if matches!(self.step, Step::Weight { .. }) {
+            if let Some(weight) = crate::entities::entry::parse_entry(
+                upper,
+                crate::entities::entry::EntryKind::Scalar,
+            )
+            .ok()
+            .filter(|weight| *weight > 0.0)
+            {
+                let mut spline = self.spline.clone()?;
+                spline.weights.resize(count, 1.0);
+                spline.weights[index] = weight;
+                spline.flags.rational = weights_are_rational(&spline.weights);
+                clear_fit_method(&mut spline);
+                return Some(self.replace(spline));
+            }
+        }
+        Some(CmdResult::NeedPoint)
+    }
+}
+
 impl CadCommand for SplineditCommand {
     fn name(&self) -> &'static str {
         "SPLINEDIT"
@@ -550,48 +692,7 @@ impl CadCommand for SplineditCommand {
         match self.step {
             // The object prompt has no options: the word may name an object.
             Step::SelectSpline => return None,
-            Step::Options => match upper.as_str() {
-                "F" | "FIT" if self.has_fit_data() => self.step = Step::FitOptions,
-                "P" | "POLYLINE" => self.step = Step::PolylinePrecision,
-                "J" | "JOIN" if !self.closed() => {
-                    self.join_candidates.clear();
-                    self.step = Step::Join;
-                }
-                "R" | "REFINE" => self.step = Step::Refine,
-                "M" | "MOVE" => {
-                    self.step = Step::Move {
-                        index: 0,
-                        refine: false,
-                    }
-                }
-                "X" | "EXIT" => return Some(CmdResult::Cancel),
-                "U" | "UNDO" => {
-                    if let Some((handle, spline)) = self.history.pop() {
-                        self.handle = handle;
-                        self.spline = Some(spline);
-                        return Some(CmdResult::UndoDocument);
-                    }
-                }
-                "C" | "CLOSE" | "O" | "OPEN" | "E" | "REVERSE" | "REV" => {
-                    if (matches!(upper.as_str(), "C" | "CLOSE") && self.closed())
-                        || (matches!(upper.as_str(), "O" | "OPEN") && !self.closed())
-                    {
-                        return Some(CmdResult::NeedPoint);
-                    }
-                    let mut spline = self.spline.clone()?;
-                    let op = match upper.as_str() {
-                        "C" | "CLOSE" => "__SPLINEDIT_CLOSE__",
-                        "O" | "OPEN" => "__SPLINEDIT_OPEN__",
-                        _ => "__SPLINEDIT_REVERSE__",
-                    };
-                    apply_to_spline(&mut spline, op);
-                    if self.spline.as_ref() == Some(&spline) {
-                        return Some(CmdResult::NeedPoint);
-                    }
-                    return Some(self.replace(spline));
-                }
-                _ => {}
-            },
+            Step::Options => return self.options_text(&upper),
             Step::FitOptions => match upper.as_str() {
                 "A" | "ADD" => self.step = Step::FitAddPick,
                 "D" | "DELETE" => self.step = Step::FitDelete,
@@ -689,55 +790,7 @@ impl CadCommand for SplineditCommand {
                 }
             }
             Step::Move { index, .. } | Step::Weight { index } => {
-                let count = self.spline.as_ref().map_or(0, |s| s.control_points.len());
-                if count == 0 {
-                    return Some(CmdResult::NeedPoint);
-                }
-                let next = match upper.as_str() {
-                    "N" | "NEXT" => Some((index + 1) % count),
-                    "P" | "PREVIOUS" => Some((index + count - 1) % count),
-                    _ => None,
-                };
-                if let Some(next) = next {
-                    self.step = match self.step {
-                        Step::Move { refine, .. } => Step::Move {
-                            index: next,
-                            refine,
-                        },
-                        _ => Step::Weight { index: next },
-                    };
-                } else if matches!(upper.as_str(), "S" | "SELECT") {
-                    self.step = match self.step {
-                        Step::Move { refine, .. } => Step::SelectVertex {
-                            weight: false,
-                            refine,
-                        },
-                        _ => Step::SelectVertex {
-                            weight: true,
-                            refine: true,
-                        },
-                    };
-                } else if matches!(upper.as_str(), "X" | "EXIT") {
-                    self.step = match self.step {
-                        Step::Move { refine: false, .. } => Step::Options,
-                        _ => Step::Refine,
-                    };
-                } else if matches!(self.step, Step::Weight { .. }) {
-                    if let Some(weight) = crate::entities::entry::parse_entry(
-                        &upper,
-                        crate::entities::entry::EntryKind::Scalar,
-                    )
-                    .ok()
-                    .filter(|weight| *weight > 0.0)
-                    {
-                        let mut spline = self.spline.clone()?;
-                        spline.weights.resize(count, 1.0);
-                        spline.weights[index] = weight;
-                        spline.flags.rational = weights_are_rational(&spline.weights);
-                        clear_fit_method(&mut spline);
-                        return Some(self.replace(spline));
-                    }
-                }
+                return self.vertex_text(index, &upper);
             }
             _ => {}
         }
@@ -748,44 +801,18 @@ impl CadCommand for SplineditCommand {
             return CmdResult::NeedPoint;
         }
         match self.step {
-            Step::FitSelectMove | Step::FitDelete | Step::FitAddPick => {
-                let Some(index) = self.picked_fit_point(point) else {
+            Step::FitSelectMove | Step::FitDelete | Step::FitAddPick => self.pick_fit_point(point),
+            Step::FitTangentStart | Step::FitTangentEnd { .. } => {
+                let first = matches!(self.step, Step::FitTangentStart);
+                let Some(endpoint) = self.spline.as_ref().and_then(|source| {
+                    if first {
+                        source.fit_points.first()
+                    } else {
+                        source.fit_points.last()
+                    }
+                }) else {
                     return CmdResult::NeedPoint;
                 };
-                match self.step {
-                    Step::FitSelectMove => {
-                        self.step = Step::FitMove { index };
-                        CmdResult::NeedPoint
-                    }
-                    Step::FitAddPick => {
-                        self.step = Step::FitAddNew {
-                            index: index + 1,
-                            first: index == 0,
-                        };
-                        CmdResult::NeedPoint
-                    }
-                    _ => {
-                        let mut points = self.spline.as_ref().unwrap().fit_points.clone();
-                        if points.len() <= 2 {
-                            self.step = Step::FitOptions;
-                            return CmdResult::ReportError(
-                                crate::t!("Cannot delete beyond this.").into_owned(),
-                            );
-                        }
-                        points.remove(index);
-                        self.replace_fit_points(points)
-                    }
-                }
-            }
-            Step::FitTangentStart | Step::FitTangentEnd { .. } => {
-                let source = self.spline.as_ref().unwrap();
-                let first = matches!(self.step, Step::FitTangentStart);
-                let endpoint = if first {
-                    source.fit_points.first()
-                } else {
-                    source.fit_points.last()
-                }
-                .unwrap();
                 let endpoint = DVec3::new(endpoint.x, endpoint.y, endpoint.z);
                 let direction = point - endpoint;
                 let Some(direction) = direction.try_normalize() else {
@@ -801,7 +828,9 @@ impl CadCommand for SplineditCommand {
                 }
             }
             Step::FitMove { index } => {
-                let mut points = self.spline.as_ref().unwrap().fit_points.clone();
+                let Some(mut points) = self.fit_points() else {
+                    return CmdResult::NeedPoint;
+                };
                 let Some(vertex) = points.get_mut(index) else {
                     return CmdResult::NeedPoint;
                 };
@@ -809,7 +838,9 @@ impl CadCommand for SplineditCommand {
                 self.replace_fit_points(points)
             }
             Step::FitAddNew { index, .. } => {
-                let mut points = self.spline.as_ref().unwrap().fit_points.clone();
+                let Some(mut points) = self.fit_points() else {
+                    return CmdResult::NeedPoint;
+                };
                 if index > points.len() {
                     return CmdResult::NeedPoint;
                 }
@@ -1234,7 +1265,9 @@ mod tests {
 
     fn selected_command(spline: Spline) -> SplineditCommand {
         let mut command = SplineditCommand::new();
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Spline(Box::new(spline))));
+        if let Some(c) = command.pick_injection_mut() {
+            c.inject_picked_entity(EntityType::Spline(Box::new(spline)));
+        }
         command.on_entity_pick(Handle::new(7), DVec3::ZERO);
         command
     }
@@ -1406,7 +1439,9 @@ mod tests {
         spline.common.handle = handle;
         spline.flags.planar = true;
         let mut command = SplineditCommand::new().with_delete_source(false);
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Spline(Box::new(spline))));
+        if let Some(c) = command.pick_injection_mut() {
+            c.inject_picked_entity(EntityType::Spline(Box::new(spline)));
+        }
         command.on_entity_pick(handle, DVec3::ZERO);
         let CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, additions)) = command.convert_polyline(10) else {
             panic!("expected a polyline conversion");

@@ -575,13 +575,12 @@ pub(super) fn georeferenced_pages_in(
     .into_iter()
     .map(|(page, entity)| (page, plane.place_entity(entity)))
     .collect::<Vec<_>>();
-    let placements = placements_in(context, path, &pages);
-    if placements.iter().any(Option::is_none) {
-        return None;
-    }
+    let placements = placements_in(context, path, &pages)
+        .into_iter()
+        .collect::<Option<Vec<_>>>()?;
     for ((_, entity), placement) in pages.iter_mut().zip(placements) {
         if let document::EntityType::Underlay(underlay) = entity {
-            apply_geo_placement(underlay, placement.expect("checked above"));
+            apply_geo_placement(underlay, placement);
         }
     }
     Some(pages)
@@ -712,15 +711,14 @@ fn embedded_raster(
         .enumerate()
     {
         let mut next = BTreeMap::new();
-        let mut pixels = row.chunks_exact(4).enumerate().peekable();
+        let mut pixels = row.as_chunks::<4>().0.iter().enumerate().peekable();
         while let Some((left, pixel)) = pixels.next() {
             let mut right = left + 1;
             while pixels.next_if(|(_, p)| *p == pixel).is_some() {
                 right += 1;
             }
-            if pixel[3] != 0 {
-                let rgba: [u8; 4] = pixel.try_into().unwrap();
-                let key = (left, right, rgba);
+            if let &[r, g, b, alpha @ 1..=255] = pixel {
+                let key = (left, right, [r, g, b, alpha]);
                 let top = active.remove(&key).unwrap_or(y);
                 next.insert(key, top);
                 if solids.len() + active.len() + next.len() > MAX_REGIONS {
@@ -1855,7 +1853,7 @@ mod pdfimport_tests {
                         panic!("unexpected picture reference")
                     }
                     EntityType::Solid(solid) if solid.common.layer.ends_with("_Images") => {
-                        colors.push(solid.common.color.clone());
+                        colors.push(solid.common.color);
                         if solid.common.color
                             == (document::types::Color::Rgb {
                                 r: 255,

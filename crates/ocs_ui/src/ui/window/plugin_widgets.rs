@@ -149,7 +149,7 @@ fn render_level<'a>(
         // Loaded children render under the row when expanded (host-local).
         if expanded {
             if let WidgetChildren::Loaded(children) = &row.children {
-                if depth + 1 <= MAX_RENDER_DEPTH {
+                if depth < MAX_RENDER_DEPTH {
                     let indent =
                         container(render_level(surface, ui, children, depth + 1, owner, panel))
                             .padding(iced::Padding {

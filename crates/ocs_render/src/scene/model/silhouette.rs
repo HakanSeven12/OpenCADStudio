@@ -106,7 +106,7 @@ pub fn thin_outline(points: Vec<[f64; 3]>, cell: f64) -> Vec<[f64; 3]> {
     let at = |p: [f64; 3]| p.map(|v| (v / cell).round() as i64);
     let mut seen = rustc_hash::FxHashSet::default();
     let mut out = Vec::new();
-    for ends in points.chunks_exact(2) {
+    for ends in points.as_chunks::<2>().0 {
         let (a, b) = (at(ends[0]), at(ends[1]));
         if a != b && seen.insert(if a < b { (a, b) } else { (b, a) }) {
             out.extend_from_slice(ends);
@@ -114,6 +114,12 @@ pub fn thin_outline(points: Vec<[f64; 3]>, cell: f64) -> Vec<[f64; 3]> {
     }
     out
 }
+
+/// A side between two flat triangles: its group and its rounded ends.
+type SideKey = (u32, [i64; 3], [i64; 3]);
+
+/// A segment of the outline and the smooth triangle it runs through.
+pub type OutlinePiece = ([[f64; 3]; 2], Option<[[f64; 3]; 3]>);
 
 impl SilhouetteSource {
     /// The outline source of a mesh whose triangle `t` lies on face `groups[t]`: a side is only
@@ -123,7 +129,8 @@ impl SilhouetteSource {
         let precision = (scale * f64::EPSILON * 1024.0).max(1e-12);
         let origin = positions.first().copied().unwrap_or([0.0; 3]);
         let key = |p: [f64; 3]| [0, 1, 2].map(|k| ((p[k] - origin[k]) / precision).round() as i64);
-        let mut open: HashMap<(u32, [i64; 3], [i64; 3]), ([f64; 3], [[f64; 3]; 2])> = HashMap::new();
+        // The normal and the ends of each side met once.
+        let mut open: HashMap<SideKey, ([f64; 3], [[f64; 3]; 2])> = HashMap::new();
         let mut out = SilhouetteSource {
             precision,
             ..Self::default()
@@ -233,7 +240,7 @@ impl SilhouetteSource {
 
     /// The outline seen along `view`, each segment with the smooth triangle
     /// it runs through (`None` for a side between two flat triangles).
-    pub fn outline_pieces(&self, view: [f64; 3]) -> Vec<([[f64; 3]; 2], Option<[[f64; 3]; 3]>)> {
+    pub fn outline_pieces(&self, view: [f64; 3]) -> Vec<OutlinePiece> {
         let Some(view) = unit(view) else {
             return Vec::new();
         };
@@ -393,7 +400,9 @@ mod tests {
             let far = |from: &[[f64; 3]], to: &[[f64; 3]]| {
                 from.iter()
                     .map(|p| {
-                        to.chunks_exact(2)
+                        to.as_chunks::<2>()
+                            .0
+                            .iter()
                             .map(|s| {
                                 let d = sub(s[1], s[0]);
                                 let t = (dot(sub(*p, s[0]), d) / dot(d, d).max(1e-30)).clamp(0.0, 1.0);

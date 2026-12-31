@@ -720,7 +720,7 @@ fn a_plot_waits_for_a_cloud_that_is_being_read() {
         .join("survey.dwg")
         .to_string_lossy()
         .into_owned();
-    let mut ask = |app: &mut OpenCADStudio, op: &str| {
+    let ask = |app: &mut OpenCADStudio, op: &str| {
         let done = app.automation_op(&serde_json::json!({"op": op, "path": path}).to_string());
         assert_eq!(done["ok"], true, "{op}: {done}");
     };
@@ -757,7 +757,7 @@ fn a_plot_has_the_points_that_a_large_cloud_left_out() {
     run(&mut app, "VIEW TOP");
     let covered = |app: &OpenCADStudio| {
         let content = app.extents_plot_job().expect("a page").content;
-        let pixels = content.images[0].image.pixels.chunks_exact(4);
+        let pixels = content.images[0].image.pixels.as_chunks::<4>().0.iter();
         pixels.filter(|pixel| pixel[3] > 0).count()
     };
     let whole = covered(&app);

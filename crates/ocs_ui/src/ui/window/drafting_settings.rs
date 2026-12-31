@@ -354,14 +354,6 @@ pub fn view_window<'a>(
     close_confirm: bool,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
-    let toggle = |value: bool, label: Cow<'a, str>, message: Message| {
-        row![
-            checkbox(value).on_toggle(move |_| message.clone()).size(15),
-            text(label).size(12),
-        ]
-        .spacing(7)
-        .align_y(iced::Center)
-    };
 
     // ── Pages ──────────────────────────────────────────────────────────────
     // One page per former tab, in a rail like Options.
@@ -389,571 +381,25 @@ pub fn view_window<'a>(
     };
 
     // ── Tab 1: Snap and Grid ─────────────────────────────────────────────
-    let snap_and_grid_view = {
-        // Left Column: Snap settings
-        let snap_on_toggle = toggle(
-            state.snap_on,
-            crate::t!("Snap On (F9)"),
-            Message::Drafting(DraftingMsg::SettingsToggleSnap),
-        );
-
-        let snap_spacing_group = group(
-            crate::t!("Snap spacing"),
-            column![
-                row![
-                    text(crate::t!("Snap X spacing:")).size(11).width(120),
-                    pl::number_field(
-                        "10",
-                        &state.snap_x_input,
-                        crate::entities::entry::LENGTH,
-                        100,
-                        |v0| Message::Drafting(DraftingMsg::SettingsSnapXChanged(v0)),
-                    ),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                row![
-                    text(crate::t!("Snap Y spacing:")).size(11).width(120),
-                    pl::number_field(
-                        "10",
-                        &state.snap_y_input,
-                        crate::entities::entry::LENGTH,
-                        100,
-                        |v0| Message::Drafting(DraftingMsg::SettingsSnapYChanged(v0)),
-                    ),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                row![
-                    checkbox(state.snap_equal)
-                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleEqualSnap))
-                        .size(14),
-                    text(crate::t!("Equal X and Y spacing")).size(11),
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-            ]
-            .spacing(6),
-        );
-
-        let mut iso_planes = row![].spacing(4);
-        for plane in IsoPlane::ALL {
-            iso_planes = iso_planes.push(
-                button(text(crate::t!(plane.label())).size(11))
-                    .on_press(Message::Drafting(DraftingMsg::SettingsSetIsoPlane(plane)))
-                    .style(if state.isometric && state.iso_plane == plane {
-                        button::primary
-                    } else {
-                        button::secondary
-                    })
-                    .padding([4, 10]),
-            );
-        }
-
-        let snap_type_group = group(
-            crate::t!("Snap type"),
-            column![
-                toggle(
-                    state.isometric,
-                    crate::t!("Enable isometric drafting"),
-                    Message::Drafting(DraftingMsg::SettingsToggleIsometric),
-                ),
-                iso_planes,
-                text(crate::t!("F5 cycles Left, Top, and Right."))
-                    .size(crate::ui::style::text::UI_SMALL),
-                Space::new().height(4),
-                row![
-                    text(crate::t!(
-                        "Rotation: %{angle}°",
-                        angle = state.snap_angle_deg
-                    ))
-                    .size(11),
-                    button(text(crate::t!("Reset rotation")).size(10))
-                        .on_press(Message::Drafting(DraftingMsg::SettingsResetRotation))
-                        .style(pl::secondary_style)
-                        .padding([3, 8]),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-            ]
-            .spacing(6),
-        );
-
-        let left_col = column![snap_on_toggle, snap_spacing_group, snap_type_group]
-            .spacing(10)
-            .width(Fill);
-
-        // Right Column: Grid settings
-        let grid_on_toggle = toggle(
-            state.grid_on,
-            crate::t!("Grid On (F7)"),
-            Message::Drafting(DraftingMsg::SettingsToggleGrid),
-        );
-
-        let grid_spacing_group = group(
-            crate::t!("Grid spacing"),
-            column![
-                row![
-                    text(crate::t!("Grid X spacing:")).size(11).width(120),
-                    pl::number_field(
-                        "10",
-                        &state.grid_x_input,
-                        crate::entities::entry::LENGTH,
-                        100,
-                        |v0| Message::Drafting(DraftingMsg::SettingsGridXChanged(v0)),
-                    ),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                row![
-                    text(crate::t!("Grid Y spacing:")).size(11).width(120),
-                    pl::number_field(
-                        "10",
-                        &state.grid_y_input,
-                        crate::entities::entry::LENGTH,
-                        100,
-                        |v0| Message::Drafting(DraftingMsg::SettingsGridYChanged(v0)),
-                    ),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                row![
-                    text(crate::t!("Major line every:")).size(11).width(120),
-                    pl::number_field(
-                        "5",
-                        &state.grid_major_input,
-                        crate::entities::entry::EntryKind::Count,
-                        100,
-                        |v0| Message::Drafting(DraftingMsg::SettingsGridMajorChanged(v0)),
-                    ),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-            ]
-            .spacing(6),
-        );
-
-        let grid_behavior_group = group(
-            crate::t!("Grid behavior"),
-            column![
-                row![
-                    checkbox(state.grid_adaptive)
-                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleAdaptiveGrid))
-                        .size(14),
-                    text(crate::t!("Adaptive grid")).size(11),
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-                row![
-                    checkbox(state.grid_beyond_limits)
-                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleBeyondLimits))
-                        .size(14),
-                    text(crate::t!("Display grid beyond Limits")).size(11),
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-                row![
-                    checkbox(state.grid_axes)
-                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleGridAxes))
-                        .size(14),
-                    text(crate::t!("Display grid axis lines")).size(11),
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-            ]
-            .spacing(6),
-        );
-
-        let right_col = column![grid_on_toggle, grid_spacing_group, grid_behavior_group]
-            .spacing(10)
-            .width(Fill);
-
-        row![left_col, right_col].spacing(16).width(Fill)
-    };
+    let snap_and_grid_view = snap_and_grid_page(state);
 
     // ── Tab 2: Polar Tracking ────────────────────────────────────────────
-    let polar_tracking_view = {
-        let polar_on_toggle = toggle(
-            state.polar_on,
-            crate::t!("Polar Tracking On (F10)"),
-            Message::Drafting(DraftingMsg::SettingsTogglePolar),
-        );
-
-        let ortho_on_toggle = toggle(
-            state.ortho_on,
-            crate::t!("Ortho mode (F8)"),
-            Message::Drafting(DraftingMsg::SettingsToggleOrtho),
-        );
-
-        let polar_angle_group = group(
-            crate::t!("Polar Angle Settings"),
-            column![
-                row![
-                    text(crate::t!("Increment angle:")).size(11).width(130),
-                    text(format!("{:.1}°", state.polar_increment_deg)).size(11),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                text(crate::t!("Polar angle measurement:")).size(11),
-                toggle(
-                    !state.polar_relative,
-                    crate::t!("Absolute"),
-                    Message::Drafting(DraftingMsg::SettingsPolarRelative(false)),
-                ),
-                toggle(
-                    state.polar_relative,
-                    crate::t!("Relative to last segment"),
-                    Message::Drafting(DraftingMsg::SettingsPolarRelative(true)),
-                ),
-                text(crate::t!(
-                    "Polar Tracking guides cursor movement along specified angles. Ortho mode constrains movement to orthogonal axes."
-                ))
-                .size(crate::ui::style::text::UI_SMALL)
-                .style(|theme: &Theme| text::Style {
-                    color: Some(crate::ui::style::readable::muted_text(theme)),
-                }),
-            ]
-            .spacing(6),
-        );
-
-        column![
-            polar_on_toggle,
-            ortho_on_toggle,
-            Space::new().height(4),
-            polar_angle_group,
-        ]
-        .spacing(10)
-        .width(Fill)
-    };
+    let polar_tracking_view = polar_tracking_page(state);
 
     // ── Tab 3: Object Snap ───────────────────────────────────────────────
-    let object_snap_view = {
-        let osnap_on_toggle = toggle(
-            state.osnap_on,
-            crate::t!("Object Snap On (F3)"),
-            Message::Drafting(DraftingMsg::SettingsToggleOsnap),
-        );
-
-        let otrack_on_toggle = toggle(
-            state.otrack_on,
-            crate::t!("Object Snap Tracking On (F11)"),
-            Message::Drafting(DraftingMsg::SettingsToggleOtrack),
-        );
-
-        let action_buttons = row![
-            button(text(crate::t!("Select All")).size(crate::ui::style::text::UI_SMALL))
-                .on_press(Message::Drafting(DraftingMsg::SettingsSnapSelectAll))
-                .style(pl::secondary_style)
-                .padding([4, 10]),
-            button(text(crate::t!("Clear All")).size(crate::ui::style::text::UI_SMALL))
-                .on_press(Message::Drafting(DraftingMsg::SettingsSnapClearAll))
-                .style(pl::secondary_style)
-                .padding([4, 10]),
-        ]
-        .spacing(8);
-
-        // Each mode shows the marker drawn when it snaps.
-        let snap_mode_row = |snap_type: SnapType, label: &'static str| {
-            row![
-                checkbox(state.snap_modes.contains(&snap_type))
-                    .on_toggle(move |_| Message::Drafting(DraftingMsg::SettingsToggleSnapMode(snap_type)))
-                    .size(14),
-                container(crate::ui::icons::themed_success::<Message>(
-                    crate::ui::icons::osnap(snap_type),
-                    13.0,
-                ))
-                .width(16)
-                .align_x(iced::Center),
-                text(crate::t!(label)).size(11),
-            ]
-            .spacing(7)
-            .align_y(iced::Center)
-        };
-
-        // Two columns of snap modes:
-        let total = ALL_SNAP_MODES.len();
-        let mid = total.div_ceil(2);
-        let (first_half, second_half) = ALL_SNAP_MODES.split_at(mid);
-
-        let mut col1 = column![].spacing(6).width(Fill);
-        for &(snap_type, _, label) in first_half {
-            col1 = col1.push(snap_mode_row(snap_type, label));
-        }
-
-        let mut col2 = column![].spacing(6).width(Fill);
-        for &(snap_type, _, label) in second_half {
-            col2 = col2.push(snap_mode_row(snap_type, label));
-        }
-
-        let snap_modes_group = group(
-            crate::t!("Object Snap modes"),
-            row![col1, col2].spacing(20).width(Fill),
-        );
-
-        column![
-            row![osnap_on_toggle, Space::new().width(24), otrack_on_toggle].align_y(iced::Center),
-            row![
-                text(crate::t!("OSNAP capture radius (pixels)")).size(11),
-                pl::number_field(
-                    "25",
-                    &state.osnap_aperture_input,
-                    crate::entities::entry::EntryKind::Scalar,
-                    70,
-                    |v0| Message::Drafting(DraftingMsg::SettingsOsnapApertureChanged(v0)),
-                ),
-                // The accepted range, so a refused value is not a surprise (#2167).
-                text(format!(
-                    "{}–{}",
-                    crate::snap::MIN_OSNAP_RADIUS_PX,
-                    crate::snap::MAX_OSNAP_RADIUS_PX
-                ))
-                .size(11),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-            action_buttons,
-            Space::new().height(4),
-            snap_modes_group,
-        ]
-        .spacing(10)
-        .width(Fill)
-    };
+    let object_snap_view = object_snap_page(state);
 
     // ── Tab 4: 3D Object Snap ────────────────────────────────────────────
-    let object_snap_3d_view = {
-        let osnap3d_toggle = toggle(
-            state.osnap3d_on,
-            crate::t!("3D Object Snap On (F4)"),
-            Message::Drafting(DraftingMsg::SettingsToggle3dOsnap),
-        );
-
-        // Implemented 3D modes follow the same checkbox pattern as the
-        // Object Snap tab, driven by ALL_3D_SNAP_MODES.
-        let mut modes_col = column![].spacing(6);
-        for &(snap_type, _, label) in ALL_3D_SNAP_MODES {
-            let is_checked = state.snap3d_modes.contains(&snap_type);
-            modes_col = modes_col.push(
-                row![
-                    checkbox(is_checked)
-                        .on_toggle(move |_| Message::Drafting(DraftingMsg::SettingsToggleSnapMode3d(snap_type)))
-                        .size(14),
-                    text(crate::t!(label)).size(11),
-                ]
-                .spacing(7)
-                .align_y(iced::Center),
-            );
-        }
-
-        if state.snap3d_modes.contains(&SnapType::CloudNode) {
-            let classes = &state.cloud_classes_input;
-            modes_col = modes_col.push(
-                row![
-                    text(crate::t!("Only cloud points of these classes (all when empty)")).size(11),
-                    iced::widget::text_input("2, 6", classes)
-                        .on_input(|v| Message::Drafting(DraftingMsg::SettingsCloudClassesChanged(v)))
-                        .size(11)
-                        .width(90),
-                ]
-                .push(
-                    parse_classes(classes)
-                        .is_none()
-                        .then(|| text(crate::t!("Class numbers from 0 to 255, such as 2, 6")).size(11)),
-                )
-                .spacing(7)
-                .align_y(iced::Center),
-            );
-        }
-
-        let modes_group = group(crate::t!("3D Object Snap modes"), modes_col);
-
-        column![osnap3d_toggle, Space::new().height(4), modes_group]
-            .spacing(10)
-            .width(Fill)
-    };
+    let object_snap_3d_view = object_snap_3d_page(state);
 
     // ── Tab 5: Dynamic Input ─────────────────────────────────────────────
-    let dynamic_input_view = {
-        let dyn_input_toggle = toggle(
-            state.dyn_input_on,
-            crate::t!("Dynamic Input (F12)"),
-            Message::Drafting(DraftingMsg::SettingsToggleDynInput),
-        );
-
-        let prefs = state.dyn_prefs;
-        let choice = |on: bool, label: &'static str, next: DynInputPrefs| {
-            row![
-                checkbox(on)
-                    .size(14)
-                    .on_toggle(move |_| Message::Drafting(DraftingMsg::SettingsDynPrefs(next))),
-                text(crate::t!(label)).size(11),
-            ]
-            .spacing(7)
-            .align_y(iced::Center)
-        };
-        let pointer_group = group(
-            crate::t!("Pointer Input"),
-            column![
-                choice(
-                    prefs.pointer,
-                    "Enable Pointer Input",
-                    DynInputPrefs {
-                        pointer: !prefs.pointer,
-                        ..prefs
-                    },
-                ),
-                text(crate::t!("Format for second or next points")).size(11),
-                choice(
-                    !prefs.cartesian,
-                    "Polar format",
-                    DynInputPrefs {
-                        cartesian: false,
-                        ..prefs
-                    },
-                ),
-                choice(
-                    prefs.cartesian,
-                    "Cartesian format",
-                    DynInputPrefs {
-                        cartesian: true,
-                        ..prefs
-                    },
-                ),
-                choice(
-                    !prefs.absolute,
-                    "Relative coordinates",
-                    DynInputPrefs {
-                        absolute: false,
-                        ..prefs
-                    },
-                ),
-                choice(
-                    prefs.absolute,
-                    "Absolute coordinates",
-                    DynInputPrefs {
-                        absolute: true,
-                        ..prefs
-                    },
-                ),
-                text(crate::t!("Show coordinate tooltips")).size(11),
-                choice(
-                    prefs.on_type,
-                    "As soon as I type coordinate data",
-                    DynInputPrefs {
-                        on_type: true,
-                        ..prefs
-                    },
-                ),
-                choice(
-                    !prefs.on_type,
-                    "When a command asks for a point",
-                    DynInputPrefs {
-                        on_type: false,
-                        ..prefs
-                    },
-                ),
-            ]
-            .spacing(6),
-        );
-
-        let grip_dimension = |bit: u8, label: &'static str| {
-            choice(
-                prefs.grip_dimensions & bit != 0,
-                label,
-                DynInputPrefs {
-                    grip_dimensions: prefs.grip_dimensions ^ bit,
-                    ..prefs
-                },
-            )
-        };
-        let grip_visible = |count: u8, label: &'static str| {
-            choice(
-                prefs.grip_visible == count,
-                label,
-                DynInputPrefs {
-                    grip_visible: count,
-                    ..prefs
-                },
-            )
-        };
-        let dimension_group = group(
-            crate::t!("Dimension Input"),
-            column![
-                choice(
-                    prefs.dimension,
-                    "Enable Dimension Input where possible",
-                    DynInputPrefs {
-                        dimension: !prefs.dimension,
-                        ..prefs
-                    },
-                ),
-                text(crate::t!("When a grip is stretched, show")).size(11),
-                grip_dimension(1, "Resulting Dimension"),
-                grip_dimension(2, "Length Change"),
-                grip_dimension(4, "Absolute Angle"),
-                grip_dimension(8, "Angle Change"),
-                grip_dimension(16, "Arc Radius"),
-                text(crate::t!("Dimensions shown")).size(11),
-                grip_visible(0, "One at a time"),
-                grip_visible(1, "Two at a time"),
-                grip_visible(2, "All at once"),
-            ]
-            .spacing(6),
-        );
-
-        let prompt_group = group(
-            crate::t!("Dynamic Prompts"),
-            column![choice(
-                prefs.prompt,
-                "Show command prompting and command input near crosshairs",
-                DynInputPrefs {
-                    prompt: !prefs.prompt,
-                    ..prefs
-                },
-            )]
-            .spacing(6),
-        );
-
-        column![
-            dyn_input_toggle,
-            Space::new().height(4),
-            pointer_group,
-            dimension_group,
-            prompt_group,
-        ]
-        .spacing(10)
-        .width(Fill)
-    };
+    let dynamic_input_view = dynamic_input_page(state);
 
     // ── Tab 6: Quick Properties ──────────────────────────────────────────
     let quick_properties_view = quick_properties_page(state);
 
     // ── Tab 7: Selection Cycling ─────────────────────────────────────────
-    let selection_cycling_view = {
-        let sel_cycling_toggle = toggle(
-            state.selection_cycling_on,
-            crate::t!("Allow selection cycling"),
-            Message::Drafting(DraftingMsg::SettingsToggleSelCycling),
-        );
-
-        let cycling_group = group(
-            crate::t!("Display Selection Cycling List Box"),
-            column![row![
-                checkbox(state.selection_cycling_list)
-                    .size(14)
-                    .on_toggle_maybe(state.selection_cycling_on.then_some(|_| {
-                        Message::Drafting(DraftingMsg::SettingsToggleSelCyclingList)
-                    })),
-                text(crate::t!("Display selection candidate list box on click")).size(11),
-            ]
-            .spacing(7)
-            .align_y(iced::Center),]
-            .spacing(6),
-        );
-
-        column![sel_cycling_toggle, Space::new().height(4), cycling_group,]
-            .spacing(10)
-            .width(Fill)
-    };
+    let selection_cycling_view = selection_cycling_page(state);
 
     // ── Active Tab Content ───────────────────────────────────────────────
     let tab_content: Element<'a, Message> = match state.active_tab {
@@ -962,7 +408,7 @@ pub fn view_window<'a>(
         DraftingSettingsTab::ObjectSnap => object_snap_view.into(),
         DraftingSettingsTab::ObjectSnap3D => object_snap_3d_view.into(),
         DraftingSettingsTab::DynamicInput => dynamic_input_view.into(),
-        DraftingSettingsTab::QuickProperties => quick_properties_view.into(),
+        DraftingSettingsTab::QuickProperties => quick_properties_view,
         DraftingSettingsTab::SelectionCycling => selection_cycling_view.into(),
     };
 
@@ -1009,6 +455,591 @@ pub fn view_window<'a>(
         Message::Drafting(DraftingMsg::SettingsCloseDiscard),
         Message::Drafting(DraftingMsg::SettingsCloseKeep),
     )
+}
+
+fn snap_and_grid_page(state: &DraftingSettingsState) -> iced::widget::Row<'_, Message> {
+    // Left Column: Snap settings
+    let snap_on_toggle = toggle(
+        state.snap_on,
+        crate::t!("Snap On (F9)"),
+        Message::Drafting(DraftingMsg::SettingsToggleSnap),
+    );
+
+    let snap_spacing_group = snap_spacing_card(state);
+
+    let mut iso_planes = row![].spacing(4);
+    for plane in IsoPlane::ALL {
+        iso_planes = iso_planes.push(
+            button(text(crate::t!(plane.label())).size(11))
+                .on_press(Message::Drafting(DraftingMsg::SettingsSetIsoPlane(plane)))
+                .style(if state.isometric && state.iso_plane == plane {
+                    button::primary
+                } else {
+                    button::secondary
+                })
+                .padding([4, 10]),
+        );
+    }
+
+    let snap_type_group = group(
+        crate::t!("Snap type"),
+        column![
+            toggle(
+                state.isometric,
+                crate::t!("Enable isometric drafting"),
+                Message::Drafting(DraftingMsg::SettingsToggleIsometric),
+            ),
+            iso_planes,
+            text(crate::t!("F5 cycles Left, Top, and Right."))
+                .size(crate::ui::style::text::UI_SMALL),
+            Space::new().height(4),
+            row![
+                text(crate::t!(
+                    "Rotation: %{angle}°",
+                    angle = state.snap_angle_deg
+                ))
+                .size(11),
+                button(text(crate::t!("Reset rotation")).size(10))
+                    .on_press(Message::Drafting(DraftingMsg::SettingsResetRotation))
+                    .style(pl::secondary_style)
+                    .padding([3, 8]),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+        ]
+        .spacing(6),
+    );
+
+    let left_col = column![snap_on_toggle, snap_spacing_group, snap_type_group]
+        .spacing(10)
+        .width(Fill);
+
+    // Right Column: Grid settings
+    let grid_on_toggle = toggle(
+        state.grid_on,
+        crate::t!("Grid On (F7)"),
+        Message::Drafting(DraftingMsg::SettingsToggleGrid),
+    );
+
+    let grid_spacing_group = grid_spacing_card(state);
+
+    let grid_behavior_group = group(
+        crate::t!("Grid behavior"),
+        column![
+            row![
+                checkbox(state.grid_adaptive)
+                    .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleAdaptiveGrid))
+                    .size(14),
+                text(crate::t!("Adaptive grid")).size(11),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+            row![
+                checkbox(state.grid_beyond_limits)
+                    .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleBeyondLimits))
+                    .size(14),
+                text(crate::t!("Display grid beyond Limits")).size(11),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+            row![
+                checkbox(state.grid_axes)
+                    .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleGridAxes))
+                    .size(14),
+                text(crate::t!("Display grid axis lines")).size(11),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        ]
+        .spacing(6),
+    );
+
+    let right_col = column![grid_on_toggle, grid_spacing_group, grid_behavior_group]
+        .spacing(10)
+        .width(Fill);
+
+    row![left_col, right_col].spacing(16).width(Fill)
+}
+
+fn dynamic_input_page(state: &DraftingSettingsState) -> iced::widget::Column<'_, Message> {
+    let dyn_input_toggle = toggle(
+        state.dyn_input_on,
+        crate::t!("Dynamic Input (F12)"),
+        Message::Drafting(DraftingMsg::SettingsToggleDynInput),
+    );
+
+    let prefs = state.dyn_prefs;
+    let pointer_group = pointer_input_card(prefs);
+
+    let grip_dimension = |bit: u8, label: &'static str| {
+        dyn_choice(
+            prefs.grip_dimensions & bit != 0,
+            label,
+            DynInputPrefs {
+                grip_dimensions: prefs.grip_dimensions ^ bit,
+                ..prefs
+            },
+        )
+    };
+    let grip_visible = |count: u8, label: &'static str| {
+        dyn_choice(
+            prefs.grip_visible == count,
+            label,
+            DynInputPrefs {
+                grip_visible: count,
+                ..prefs
+            },
+        )
+    };
+    let dimension_group = group(
+        crate::t!("Dimension Input"),
+        column![
+            dyn_choice(
+                prefs.dimension,
+                "Enable Dimension Input where possible",
+                DynInputPrefs {
+                    dimension: !prefs.dimension,
+                    ..prefs
+                },
+            ),
+            text(crate::t!("When a grip is stretched, show")).size(11),
+            grip_dimension(1, "Resulting Dimension"),
+            grip_dimension(2, "Length Change"),
+            grip_dimension(4, "Absolute Angle"),
+            grip_dimension(8, "Angle Change"),
+            grip_dimension(16, "Arc Radius"),
+            text(crate::t!("Dimensions shown")).size(11),
+            grip_visible(0, "One at a time"),
+            grip_visible(1, "Two at a time"),
+            grip_visible(2, "All at once"),
+        ]
+        .spacing(6),
+    );
+
+    let prompt_group = group(
+        crate::t!("Dynamic Prompts"),
+        column![dyn_choice(
+            prefs.prompt,
+            "Show command prompting and command input near crosshairs",
+            DynInputPrefs {
+                prompt: !prefs.prompt,
+                ..prefs
+            },
+        )]
+        .spacing(6),
+    );
+
+    column![
+        dyn_input_toggle,
+        Space::new().height(4),
+        pointer_group,
+        dimension_group,
+        prompt_group,
+    ]
+    .spacing(10)
+    .width(Fill)
+}
+
+fn toggle(value: bool, label: Cow<'_, str>, message: Message) -> iced::widget::Row<'_, Message> {
+    row![
+        checkbox(value).on_toggle(move |_| message.clone()).size(15),
+        text(label).size(12),
+    ]
+    .spacing(7)
+    .align_y(iced::Center)
+}
+
+fn snap_spacing_card(state: &DraftingSettingsState) -> Element<'_, Message> {
+    group(
+        crate::t!("Snap spacing"),
+        column![
+            row![
+                text(crate::t!("Snap X spacing:")).size(11).width(120),
+                pl::number_field(
+                    "10",
+                    &state.snap_x_input,
+                    crate::entities::entry::LENGTH,
+                    100,
+                    |v0| Message::Drafting(DraftingMsg::SettingsSnapXChanged(v0)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            row![
+                text(crate::t!("Snap Y spacing:")).size(11).width(120),
+                pl::number_field(
+                    "10",
+                    &state.snap_y_input,
+                    crate::entities::entry::LENGTH,
+                    100,
+                    |v0| Message::Drafting(DraftingMsg::SettingsSnapYChanged(v0)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            row![
+                checkbox(state.snap_equal)
+                    .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleEqualSnap))
+                    .size(14),
+                text(crate::t!("Equal X and Y spacing")).size(11),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        ]
+        .spacing(6),
+    )
+}
+
+fn grid_spacing_card(state: &DraftingSettingsState) -> Element<'_, Message> {
+    group(
+        crate::t!("Grid spacing"),
+        column![
+            row![
+                text(crate::t!("Grid X spacing:")).size(11).width(120),
+                pl::number_field(
+                    "10",
+                    &state.grid_x_input,
+                    crate::entities::entry::LENGTH,
+                    100,
+                    |v0| Message::Drafting(DraftingMsg::SettingsGridXChanged(v0)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            row![
+                text(crate::t!("Grid Y spacing:")).size(11).width(120),
+                pl::number_field(
+                    "10",
+                    &state.grid_y_input,
+                    crate::entities::entry::LENGTH,
+                    100,
+                    |v0| Message::Drafting(DraftingMsg::SettingsGridYChanged(v0)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            row![
+                text(crate::t!("Major line every:")).size(11).width(120),
+                pl::number_field(
+                    "5",
+                    &state.grid_major_input,
+                    crate::entities::entry::EntryKind::Count,
+                    100,
+                    |v0| Message::Drafting(DraftingMsg::SettingsGridMajorChanged(v0)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+        ]
+        .spacing(6),
+    )
+}
+
+fn polar_tracking_page(state: &DraftingSettingsState) -> iced::widget::Column<'_, Message> {
+    let polar_on_toggle = toggle(
+        state.polar_on,
+        crate::t!("Polar Tracking On (F10)"),
+        Message::Drafting(DraftingMsg::SettingsTogglePolar),
+    );
+
+    let ortho_on_toggle = toggle(
+        state.ortho_on,
+        crate::t!("Ortho mode (F8)"),
+        Message::Drafting(DraftingMsg::SettingsToggleOrtho),
+    );
+
+    let polar_angle_group = group(
+        crate::t!("Polar Angle Settings"),
+        column![
+            row![
+                text(crate::t!("Increment angle:")).size(11).width(130),
+                text(format!("{:.1}°", state.polar_increment_deg)).size(11),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            text(crate::t!("Polar angle measurement:")).size(11),
+            toggle(
+                !state.polar_relative,
+                crate::t!("Absolute"),
+                Message::Drafting(DraftingMsg::SettingsPolarRelative(false)),
+            ),
+            toggle(
+                state.polar_relative,
+                crate::t!("Relative to last segment"),
+                Message::Drafting(DraftingMsg::SettingsPolarRelative(true)),
+            ),
+            text(crate::t!(
+                "Polar Tracking guides cursor movement along specified angles. Ortho mode constrains movement to orthogonal axes."
+            ))
+            .size(crate::ui::style::text::UI_SMALL)
+            .style(|theme: &Theme| text::Style {
+                color: Some(crate::ui::style::readable::muted_text(theme)),
+            }),
+        ]
+        .spacing(6),
+    );
+
+    column![
+        polar_on_toggle,
+        ortho_on_toggle,
+        Space::new().height(4),
+        polar_angle_group,
+    ]
+    .spacing(10)
+    .width(Fill)
+}
+
+fn object_snap_page(state: &DraftingSettingsState) -> iced::widget::Column<'_, Message> {
+    let osnap_on_toggle = toggle(
+        state.osnap_on,
+        crate::t!("Object Snap On (F3)"),
+        Message::Drafting(DraftingMsg::SettingsToggleOsnap),
+    );
+
+    let otrack_on_toggle = toggle(
+        state.otrack_on,
+        crate::t!("Object Snap Tracking On (F11)"),
+        Message::Drafting(DraftingMsg::SettingsToggleOtrack),
+    );
+
+    let action_buttons = row![
+        button(text(crate::t!("Select All")).size(crate::ui::style::text::UI_SMALL))
+            .on_press(Message::Drafting(DraftingMsg::SettingsSnapSelectAll))
+            .style(pl::secondary_style)
+            .padding([4, 10]),
+        button(text(crate::t!("Clear All")).size(crate::ui::style::text::UI_SMALL))
+            .on_press(Message::Drafting(DraftingMsg::SettingsSnapClearAll))
+            .style(pl::secondary_style)
+            .padding([4, 10]),
+    ]
+    .spacing(8);
+
+    // Each mode shows the marker drawn when it snaps.
+    let snap_mode_row = |snap_type: SnapType, label: &'static str| {
+        row![
+            checkbox(state.snap_modes.contains(&snap_type))
+                .on_toggle(move |_| Message::Drafting(DraftingMsg::SettingsToggleSnapMode(snap_type)))
+                .size(14),
+            container(crate::ui::icons::themed_success::<Message>(
+                crate::ui::icons::osnap(snap_type),
+                13.0,
+            ))
+            .width(16)
+            .align_x(iced::Center),
+            text(crate::t!(label)).size(11),
+        ]
+        .spacing(7)
+        .align_y(iced::Center)
+    };
+
+    // Two columns of snap modes:
+    let total = ALL_SNAP_MODES.len();
+    let mid = total.div_ceil(2);
+    let (first_half, second_half) = ALL_SNAP_MODES.split_at(mid);
+
+    let mut col1 = column![].spacing(6).width(Fill);
+    for &(snap_type, _, label) in first_half {
+        col1 = col1.push(snap_mode_row(snap_type, label));
+    }
+
+    let mut col2 = column![].spacing(6).width(Fill);
+    for &(snap_type, _, label) in second_half {
+        col2 = col2.push(snap_mode_row(snap_type, label));
+    }
+
+    let snap_modes_group = group(
+        crate::t!("Object Snap modes"),
+        row![col1, col2].spacing(20).width(Fill),
+    );
+
+    column![
+        row![osnap_on_toggle, Space::new().width(24), otrack_on_toggle].align_y(iced::Center),
+        row![
+            text(crate::t!("OSNAP capture radius (pixels)")).size(11),
+            pl::number_field(
+                "25",
+                &state.osnap_aperture_input,
+                crate::entities::entry::EntryKind::Scalar,
+                70,
+                |v0| Message::Drafting(DraftingMsg::SettingsOsnapApertureChanged(v0)),
+            ),
+            // The accepted range, so a refused value is not a surprise (#2167).
+            text(format!(
+                "{}–{}",
+                crate::snap::MIN_OSNAP_RADIUS_PX,
+                crate::snap::MAX_OSNAP_RADIUS_PX
+            ))
+            .size(11),
+        ]
+        .spacing(10)
+        .align_y(iced::Center),
+        action_buttons,
+        Space::new().height(4),
+        snap_modes_group,
+    ]
+    .spacing(10)
+    .width(Fill)
+}
+
+fn object_snap_3d_page(state: &DraftingSettingsState) -> iced::widget::Column<'_, Message> {
+    let osnap3d_toggle = toggle(
+        state.osnap3d_on,
+        crate::t!("3D Object Snap On (F4)"),
+        Message::Drafting(DraftingMsg::SettingsToggle3dOsnap),
+    );
+
+    // Implemented 3D modes follow the same checkbox pattern as the
+    // Object Snap tab, driven by ALL_3D_SNAP_MODES.
+    let mut modes_col = column![].spacing(6);
+    for &(snap_type, _, label) in ALL_3D_SNAP_MODES {
+        let is_checked = state.snap3d_modes.contains(&snap_type);
+        modes_col = modes_col.push(
+            row![
+                checkbox(is_checked)
+                    .on_toggle(move |_| Message::Drafting(DraftingMsg::SettingsToggleSnapMode3d(snap_type)))
+                    .size(14),
+                text(crate::t!(label)).size(11),
+            ]
+            .spacing(7)
+            .align_y(iced::Center),
+        );
+    }
+
+    if state.snap3d_modes.contains(&SnapType::CloudNode) {
+        let classes = &state.cloud_classes_input;
+        modes_col = modes_col.push(
+            row![
+                text(crate::t!("Only cloud points of these classes (all when empty)")).size(11),
+                iced::widget::text_input("2, 6", classes)
+                    .on_input(|v| Message::Drafting(DraftingMsg::SettingsCloudClassesChanged(v)))
+                    .size(11)
+                    .width(90),
+            ]
+            .push(
+                parse_classes(classes)
+                    .is_none()
+                    .then(|| text(crate::t!("Class numbers from 0 to 255, such as 2, 6")).size(11)),
+            )
+            .spacing(7)
+            .align_y(iced::Center),
+        );
+    }
+
+    let modes_group = group(crate::t!("3D Object Snap modes"), modes_col);
+
+    column![osnap3d_toggle, Space::new().height(4), modes_group]
+        .spacing(10)
+        .width(Fill)
+}
+
+fn pointer_input_card<'a>(prefs: DynInputPrefs) -> Element<'a, Message> {
+    group(
+        crate::t!("Pointer Input"),
+        column![
+            dyn_choice(
+                prefs.pointer,
+                "Enable Pointer Input",
+                DynInputPrefs {
+                    pointer: !prefs.pointer,
+                    ..prefs
+                },
+            ),
+            text(crate::t!("Format for second or next points")).size(11),
+            dyn_choice(
+                !prefs.cartesian,
+                "Polar format",
+                DynInputPrefs {
+                    cartesian: false,
+                    ..prefs
+                },
+            ),
+            dyn_choice(
+                prefs.cartesian,
+                "Cartesian format",
+                DynInputPrefs {
+                    cartesian: true,
+                    ..prefs
+                },
+            ),
+            dyn_choice(
+                !prefs.absolute,
+                "Relative coordinates",
+                DynInputPrefs {
+                    absolute: false,
+                    ..prefs
+                },
+            ),
+            dyn_choice(
+                prefs.absolute,
+                "Absolute coordinates",
+                DynInputPrefs {
+                    absolute: true,
+                    ..prefs
+                },
+            ),
+            text(crate::t!("Show coordinate tooltips")).size(11),
+            dyn_choice(
+                prefs.on_type,
+                "As soon as I type coordinate data",
+                DynInputPrefs {
+                    on_type: true,
+                    ..prefs
+                },
+            ),
+            dyn_choice(
+                !prefs.on_type,
+                "When a command asks for a point",
+                DynInputPrefs {
+                    on_type: false,
+                    ..prefs
+                },
+            ),
+        ]
+        .spacing(6),
+    )
+}
+
+/// One of the dynamic input settings; the check mark applies `next`.
+fn dyn_choice<'a>(
+    on: bool,
+    label: &'static str,
+    next: DynInputPrefs,
+) -> iced::widget::Row<'a, Message> {
+    row![
+        checkbox(on)
+            .size(14)
+            .on_toggle(move |_| Message::Drafting(DraftingMsg::SettingsDynPrefs(next))),
+        text(crate::t!(label)).size(11),
+    ]
+    .spacing(7)
+    .align_y(iced::Center)
+}
+
+fn selection_cycling_page(state: &DraftingSettingsState) -> iced::widget::Column<'_, Message> {
+    let sel_cycling_toggle = toggle(
+        state.selection_cycling_on,
+        crate::t!("Allow selection cycling"),
+        Message::Drafting(DraftingMsg::SettingsToggleSelCycling),
+    );
+
+    let cycling_group = group(
+        crate::t!("Display Selection Cycling List Box"),
+        column![row![
+            checkbox(state.selection_cycling_list)
+                .size(14)
+                .on_toggle_maybe(state.selection_cycling_on.then_some(|_| {
+                    Message::Drafting(DraftingMsg::SettingsToggleSelCyclingList)
+                })),
+            text(crate::t!("Display selection candidate list box on click")).size(11),
+        ]
+        .spacing(7)
+        .align_y(iced::Center),]
+        .spacing(6),
+    );
+
+    column![sel_cycling_toggle, Space::new().height(4), cycling_group,]
+        .spacing(10)
+        .width(Fill)
 }
 
 /// The Drafting Settings dialog: the messages it sends the application.

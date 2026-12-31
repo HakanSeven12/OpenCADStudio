@@ -212,12 +212,14 @@ mod drawing_properties_loss {
     ) -> Task<Message> {
         app.queue_native_save(
             0,
-            path.to_path_buf(),
-            version,
-            SavePurpose::SaveAs,
-            SaveContinuation::None,
-            false,
-            false,
+            crate::app::NativeSave {
+                path: path.to_path_buf(),
+                version,
+                purpose: SavePurpose::SaveAs,
+                continuation: SaveContinuation::None,
+                set_current_path: false,
+                check_external_change: false,
+            },
         )
     }
 
@@ -365,12 +367,14 @@ mod drawing_properties_loss {
         let mut app = app_with_properties();
         let _ = app.queue_native_save(
             0,
-            path.clone(),
-            document::DxfVersion::AC1015,
-            SavePurpose::Manual,
-            SaveContinuation::None,
-            false,
-            false,
+            crate::app::NativeSave {
+                path: path.clone(),
+                version: document::DxfVersion::AC1015,
+                purpose: SavePurpose::Manual,
+                continuation: SaveContinuation::None,
+                set_current_path: false,
+                check_external_change: false,
+            },
         );
         assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
         assert!(!path.exists());
@@ -384,12 +388,14 @@ mod drawing_properties_loss {
         let mut app = app_with_properties();
         let task = app.queue_native_save(
             0,
-            path.clone(),
-            document::DxfVersion::AC1015,
-            SavePurpose::Autosave,
-            SaveContinuation::None,
-            false,
-            false,
+            crate::app::NativeSave {
+                path: path.clone(),
+                version: document::DxfVersion::AC1015,
+                purpose: SavePurpose::Autosave,
+                continuation: SaveContinuation::None,
+                set_current_path: false,
+                check_external_change: false,
+            },
         );
         let _ = run(task);
         assert_eq!(app.active_modal, None);

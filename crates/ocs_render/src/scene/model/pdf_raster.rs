@@ -312,7 +312,7 @@ pub fn rasterize_bytes_pages(bytes: Arc<Vec<u8>>, dpi: f32, max_pages: usize) ->
 }
 
 fn unpremultiply(pixels: &mut [u8]) {
-    for px in pixels.chunks_exact_mut(4) {
+    for px in pixels.as_chunks_mut::<4>().0 {
         let a = px[3] as u32;
         if a != 0 && a != 255 {
             for c in &mut px[..3] {
@@ -499,7 +499,7 @@ pub fn adjusted_pixels_uncached(raster: &PdfPage, adjust: PageAdjust) -> Arc<Vec
 }
 
 fn adjust_in_place(pixels: &mut [u8], adjust: &PageAdjust) {
-    for px in pixels.chunks_exact_mut(4) {
+    for px in pixels.as_chunks_mut::<4>().0 {
         if px[3] == 0 {
             continue;
         }

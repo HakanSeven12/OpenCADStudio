@@ -298,7 +298,9 @@ fn font_family(font: &[u8]) -> Option<String> {
             // Windows: UTF-16 big endian.
             3 | 0 => {
                 let units: Vec<u16> = raw
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|c| u16::from_be_bytes([c[0], c[1]]))
                     .collect();
                 return Some(String::from_utf16_lossy(&units));
@@ -382,6 +384,14 @@ mod w2d {
             let v = i32::from_le_bytes(self.b.get(self.i..self.i + 4)?.try_into().ok()?);
             self.i += 4;
             Some(v)
+        }
+        /// An offset from the point before: 32-bit when `wide`, else 16-bit.
+        fn offset(&mut self, wide: bool) -> Option<(f64, f64)> {
+            Some(if wide {
+                (self.i32()? as f64, self.i32()? as f64)
+            } else {
+                (self.i16()? as f64, self.i16()? as f64)
+            })
         }
         fn count(&mut self) -> Option<usize> {
             match self.u8()? {
@@ -534,7 +544,7 @@ mod w2d {
         /// The image's size and its pixels as RGBA, rows from the top;
         /// `None` when the format is not drawn or the pixels are not all
         /// there.
-        fn pixels(&self) -> Option<(u32, u32, Vec<u8>)> {
+        fn pixels(&self) -> Option<Pixels> {
             let mut r = Reader { b: self.rest, i: 0 };
             let size = usize::try_from(r.i32()?).ok()?;
             let data = self.rest.get(r.i..r.i.checked_add(size)?)?;
@@ -547,7 +557,9 @@ mod w2d {
                 Self::RGB => {
                     let data = data.get(..count * 3)?;
                     let pixels = data
-                        .chunks_exact(3)
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
                         .flat_map(|p| [p[0], p[1], p[2], 255])
                         .collect();
                     Some((size.0, size.1, pixels))
@@ -556,7 +568,9 @@ mod w2d {
                 Self::RGBA => {
                     let data = data.get(..count * 4)?;
                     let pixels = data
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .flat_map(|p| [p[2], p[1], p[0], p[3]])
                         .collect();
                     Some((size.0, size.1, pixels))
@@ -569,7 +583,7 @@ mod w2d {
     }
 
     /// A picture file's size and pixels as RGBA, rows from the top.
-    fn decoded(data: &[u8], format: image::ImageFormat) -> Option<(u32, u32, Vec<u8>)> {
+    fn decoded(data: &[u8], format: image::ImageFormat) -> Option<Pixels> {
         let reader = || image::ImageReader::with_format(std::io::Cursor::new(data), format);
         let (width, height) = reader().into_dimensions().ok()?;
         let count = (width as usize).checked_mul(height as usize)?;
@@ -585,328 +599,400 @@ mod w2d {
     /// text and its raster images.
     pub type Drawn = (Vec<Path>, Option<[f64; 4]>, Vec<Text>, Vec<SheetImage>);
 
+    /// The font text is drawn in, in graphics units.
+    #[derive(Clone)]
+    struct Font {
+        family: String,
+        em: f64,
+        /// Radians.
+        rotation: f64,
+        width: f64,
+    }
+
+    /// A path in graphics units: its colour, weight and whether it shows. A
+    /// weight under zero fills it.
+    type RawPath = (Vec<SubPath>, [u8; 3], f64, bool);
+
+    /// A decoded picture: its size and its pixels.
+    pub type Pixels = (u32, u32, Vec<u8>);
+
+    /// A stream being read, with what it has set and drawn so far.
+    struct Stream<'a> {
+        r: Reader<'a>,
+        font: Font,
+        texts: Vec<(String, [f64; 2], Font, [u8; 3])>,
+        units: Units,
+        view: Option<[f64; 4]>,
+        /// The contours of the viewports: where the sheet's geometry is drawn.
+        /// The view is only the rectangle to show first, and may hold less.
+        drawn: Option<[f64; 4]>,
+        color: [u8; 3],
+        weight: f64,
+        visible: bool,
+        at: [f64; 2],
+        raw: Vec<RawPath>,
+        /// The images: how many paths the stream held before each, its
+        /// corners, its size and its pixels.
+        pictures: Vec<(usize, [[f64; 2]; 2], Pixels)>,
+    }
+
+    /// Moves `at` by an offset and gives where it is then.
+    fn rel(at: &mut [f64; 2], dx: f64, dy: f64) -> [f64; 2] {
+        at[0] += dx;
+        at[1] += dy;
+        *at
+    }
+
     pub fn read(b: &[u8]) -> Option<Drawn> {
-        let mut r = Reader { b, i: 0 };
-        // The current font: family, em height (graphics units), rotation
-        // (radians) and width scale.
-        let mut font = (String::from("Arial"), 0.0f64, 0.0f64, 1.0f64);
-        let mut texts: Vec<(String, [f64; 2], (String, f64, f64, f64), [u8; 3])> = Vec::new();
-        let mut units = Units::identity();
-        let mut view: Option<[f64; 4]> = None;
-        // The contours of the viewports: where the sheet's geometry is drawn.
-        // The view is only the rectangle to show first, and may hold less.
-        let mut drawn: Option<[f64; 4]> = None;
-        let mut color = [0u8, 0, 0];
-        let mut weight = 0.0f64;
-        let mut visible = true;
-        let mut at = [0f64; 2];
-        let mut raw: Vec<(Vec<SubPath>, [u8; 3], f64, bool)> = Vec::new();
-        // The images: how many paths the stream held before each, its
-        // corners, its size and its pixels.
-        let mut pictures: Vec<(usize, [[f64; 2]; 2], (u32, u32, Vec<u8>))> = Vec::new();
-        let rel = |at: &mut [f64; 2], dx: f64, dy: f64| {
-            at[0] += dx;
-            at[1] += dy;
-            *at
+        let mut stream = Stream {
+            r: Reader { b, i: 0 },
+            font: Font {
+                family: String::from("Arial"),
+                em: 0.0,
+                rotation: 0.0,
+                width: 1.0,
+            },
+            texts: Vec::new(),
+            units: Units::identity(),
+            view: None,
+            drawn: None,
+            color: [0, 0, 0],
+            weight: 0.0,
+            visible: true,
+            at: [0.0; 2],
+            raw: Vec::new(),
+            pictures: Vec::new(),
         };
-        while r.i < b.len() {
-            let op = b[r.i];
+        while let Some(&op) = b.get(stream.r.i) {
+            if !stream.play(op)? {
+                break;
+            }
+        }
+        Some(stream.finish())
+    }
+
+    impl Stream<'_> {
+        /// Plays the operation `op` that the stream is at. False when it cannot
+        /// be read past.
+        fn play(&mut self, op: u8) -> Option<bool> {
             match op {
-                b' ' | b'\t' | b'\r' | b'\n' => r.i += 1,
-                b'(' => {
-                    let (name, body) = r.extended()?;
-                    match name.as_str() {
-                        "Units" => units = units_of(body).unwrap_or(units),
-                        "View" => view = rect_of(&points_of(body)).or(view),
-                        "Viewport" => {
-                            let contour = rect_of(&points_of(body));
-                            if view.is_none() {
-                                view = contour;
-                                if let Some(u) = units_of(body) {
-                                    units = u;
-                                }
-                            }
-                            drawn = union(drawn, contour);
-                        }
-                        "Color" => {
-                            let v = super::numbers(&String::from_utf8_lossy(body));
-                            if v.len() >= 3 {
-                                color = [v[0] as u8, v[1] as u8, v[2] as u8];
-                            }
-                        }
-                        // "(FontExtension 'logfont name' 'canonical name')"
-                        "FontExtension" => {
-                            let body = String::from_utf8_lossy(body);
-                            if let Some(name) = body.split('\'').nth(1).filter(|n| !n.is_empty()) {
-                                font.0 = name.to_string();
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                b'{' => {
-                    r.i += 1;
-                    let size = r.i32()?;
-                    let end = r.i.checked_add(size.max(0) as usize)?;
-                    if let Some(block) = b.get(r.i..end).and_then(ImageBlock::of) {
-                        // The corners are relative like every other point,
-                        // and what follows goes on from the second one.
-                        let low = rel(&mut at, block.low[0], block.low[1]);
-                        let high = rel(&mut at, block.high[0], block.high[1]);
-                        if let Some(pixels) = block.pixels().filter(|_| visible) {
-                            pictures.push((raw.len(), [low, high], pixels));
-                        }
-                    }
-                    r.i = end;
-                }
+                b' ' | b'\t' | b'\r' | b'\n' => self.r.i += 1,
+                b'(' => self.extended()?,
+                b'{' => self.image()?,
                 b'O' => {
                     // Set origin: the absolute point later relative
                     // coordinates continue from (plot-optimized streams
                     // start each drawing with it).
-                    r.i += 1;
-                    at = [r.i32()? as f64, r.i32()? as f64];
+                    self.r.i += 1;
+                    self.at = [self.r.i32()? as f64, self.r.i32()? as f64];
                 }
                 b'V' => {
-                    visible = true;
-                    r.i += 1;
+                    self.visible = true;
+                    self.r.i += 1;
                 }
                 b'v' => {
-                    visible = false;
-                    r.i += 1;
+                    self.visible = false;
+                    self.r.i += 1;
                 }
                 b'c' => {
-                    r.i += 1;
-                    color = default_color(r.u8()?);
+                    self.r.i += 1;
+                    self.color = default_color(self.r.u8()?);
                 }
                 0x03 => {
-                    r.i += 1;
-                    let (cr, cg, cb, _ca) = (r.u8()?, r.u8()?, r.u8()?, r.u8()?);
-                    color = [cr, cg, cb];
+                    self.r.i += 1;
+                    let (cr, cg, cb) = (self.r.u8()?, self.r.u8()?, self.r.u8()?);
+                    self.r.u8()?; // alpha
+                    self.color = [cr, cg, cb];
                 }
                 0x17 => {
-                    r.i += 1;
-                    weight = r.i32()? as f64;
+                    self.r.i += 1;
+                    self.weight = self.r.i32()? as f64;
                 }
                 0x0C | b'l' => {
-                    r.i += 1;
-                    let wide = op == b'l';
-                    let mut pb = PathBuilder::default();
-                    for k in 0..2 {
-                        let (dx, dy) = if wide {
-                            (r.i32()? as f64, r.i32()? as f64)
-                        } else {
-                            (r.i16()? as f64, r.i16()? as f64)
-                        };
-                        let p = rel(&mut at, dx, dy);
-                        if k == 0 {
-                            pb.move_to(p)
-                        } else {
-                            pb.line_to(p)
-                        }
-                    }
-                    raw.push((pb.finish(), color, weight, visible));
+                    self.r.i += 1;
+                    self.polyline(2, op == b'l')?;
                 }
                 0x10 | b'p' => {
-                    r.i += 1;
-                    let wide = op == b'p';
-                    let n = r.count()?;
-                    let mut pb = PathBuilder::default();
-                    for k in 0..n {
-                        let (dx, dy) = if wide {
-                            (r.i32()? as f64, r.i32()? as f64)
-                        } else {
-                            (r.i16()? as f64, r.i16()? as f64)
-                        };
-                        let p = rel(&mut at, dx, dy);
-                        if k == 0 {
-                            pb.move_to(p)
-                        } else {
-                            pb.line_to(p)
-                        }
-                    }
-                    raw.push((pb.finish(), color, weight, visible));
+                    self.r.i += 1;
+                    let n = self.r.count()?;
+                    self.polyline(n, op == b'p')?;
                 }
-                0x14 | b't' => {
-                    r.i += 1;
-                    let wide = op == b't';
-                    let n = r.count()?;
-                    let mut pts = Vec::with_capacity(n);
-                    for _ in 0..n {
-                        let (dx, dy) = if wide {
-                            (r.i32()? as f64, r.i32()? as f64)
-                        } else {
-                            (r.i16()? as f64, r.i16()? as f64)
-                        };
-                        pts.push(rel(&mut at, dx, dy));
-                    }
-                    // A triangle strip: each point closes a triangle with the
-                    // two before it.
-                    let subpaths = pts
-                        .windows(3)
-                        .map(|t| SubPath {
-                            segments: vec![
-                                Segment::Line(t[0], t[1]),
-                                Segment::Line(t[1], t[2]),
-                                Segment::Line(t[2], t[0]),
-                            ],
-                            closed: true,
-                        })
-                        .collect();
-                    raw.push((subpaths, color, -1.0, visible));
-                }
-                0x92 => {
-                    // Circle or circular arc: relative centre, radius, start
-                    // and end in 1/65536 turns (an end of 0 is a full turn).
-                    r.i += 1;
-                    let c = rel(&mut at, r.i32()? as f64, r.i32()? as f64);
-                    let radius = r.i32()? as f64;
-                    let (s, e) = (r.u16()? as f64, r.u16()? as f64);
-                    let turn = std::f64::consts::TAU / 65536.0;
-                    let start = s * turn;
-                    let mut sweep = (e - s) * turn;
-                    if e == 0.0 && s == 0.0 || sweep == 0.0 {
-                        sweep = std::f64::consts::TAU;
-                    } else if sweep < 0.0 {
-                        sweep += std::f64::consts::TAU;
-                    }
-                    raw.push((
-                        arc_path(c, radius, radius, 0.0, start, sweep),
-                        color,
-                        weight,
-                        visible,
-                    ));
-                }
-                b'e' | b'E' => {
-                    // Ellipse: relative centre, major and minor radius, start
-                    // and end (1/65536 turns) and tilt.
-                    r.i += 1;
-                    let c = rel(&mut at, r.i32()? as f64, r.i32()? as f64);
-                    let (major, minor) = (r.i32()? as f64, r.i32()? as f64);
-                    let (s, e, tilt) = (r.u16()? as f64, r.u16()? as f64, r.u16()? as f64);
-                    let turn = std::f64::consts::TAU / 65536.0;
-                    let mut sweep = (e - s) * turn;
-                    if sweep <= 0.0 {
-                        sweep += std::f64::consts::TAU;
-                    }
-                    let fill = op == b'E';
-                    raw.push((
-                        arc_path(c, major, minor, tilt * turn, s * turn, sweep),
-                        color,
-                        if fill { -1.0 } else { weight },
-                        visible,
-                    ));
-                }
-                0x06 => {
-                    // Font: a field mask, then the fields it names in order.
-                    r.i += 1;
-                    let mask = r.u16()?;
-                    if mask & !0x07fe != 0 {
-                        // A font name field (or one unknown here) — its
-                        // encoding is not read, so stop.
-                        break;
-                    }
-                    for bit in 1..11 {
-                        if mask & (1 << bit) == 0 {
-                            continue;
-                        }
-                        match 1u16 << bit {
-                            // charset, pitch, family, style
-                            0x0002 | 0x0004 | 0x0008 | 0x0010 => {
-                                r.u8()?;
-                            }
-                            0x0020 => font.1 = r.i32()? as f64,
-                            0x0040 => font.2 = r.u16()? as f64 * std::f64::consts::TAU / 65536.0,
-                            0x0080 => font.3 = r.u16()? as f64 / 1024.0,
-                            // oblique, spacing
-                            0x0100 | 0x0200 => {
-                                r.u16()?;
-                            }
-                            _ => {
-                                r.i32()?;
-                            }
-                        }
-                    }
-                }
-                b'x' => {
-                    // Text at a relative position. Stroke-font text is also
-                    // plotted as outlines with the text itself hidden, so only
-                    // visible text is kept.
-                    r.i += 1;
-                    let p = rel(&mut at, r.i32()? as f64, r.i32()? as f64);
-                    let s = read_string(&mut r)?;
-                    if visible && font.1 > 0.0 && !s.trim().is_empty() {
-                        texts.push((s, p, font.clone(), color));
-                    }
-                }
-                _ => break,
+                0x14 | b't' => self.triangles(op == b't')?,
+                0x92 => self.arc()?,
+                b'e' | b'E' => self.ellipse(op == b'E')?,
+                0x06 => return self.set_font(),
+                b'x' => self.text()?,
+                _ => return Some(false),
             }
+            Some(true)
         }
-        let images = pictures
-            .into_iter()
-            .filter_map(|(before, [low, high], (width, height, pixels))| {
-                let (a, b) = (units.model(low), units.model(high));
-                let rect = [
+
+        /// An extended operation, by its name in brackets.
+        fn extended(&mut self) -> Option<()> {
+            let (name, body) = self.r.extended()?;
+            match name.as_str() {
+                "Units" => self.units = units_of(body).unwrap_or(self.units),
+                "View" => self.view = rect_of(&points_of(body)).or(self.view),
+                "Viewport" => {
+                    let contour = rect_of(&points_of(body));
+                    if self.view.is_none() {
+                        self.view = contour;
+                        if let Some(u) = units_of(body) {
+                            self.units = u;
+                        }
+                    }
+                    self.drawn = union(self.drawn, contour);
+                }
+                "Color" => {
+                    let v = super::numbers(&String::from_utf8_lossy(body));
+                    if v.len() >= 3 {
+                        self.color = [v[0] as u8, v[1] as u8, v[2] as u8];
+                    }
+                }
+                // "(FontExtension 'logfont name' 'canonical name')"
+                "FontExtension" => {
+                    let body = String::from_utf8_lossy(body);
+                    if let Some(name) = body.split('\'').nth(1).filter(|n| !n.is_empty()) {
+                        self.font.family = name.to_string();
+                    }
+                }
+                _ => {}
+            }
+            Some(())
+        }
+
+        fn image(&mut self) -> Option<()> {
+            self.r.i += 1;
+            let size = self.r.i32()?;
+            let end = self.r.i.checked_add(size.max(0) as usize)?;
+            if let Some(block) = self.r.b.get(self.r.i..end).and_then(ImageBlock::of) {
+                // The corners are relative like every other point,
+                // and what follows goes on from the second one.
+                let low = rel(&mut self.at, block.low[0], block.low[1]);
+                let high = rel(&mut self.at, block.high[0], block.high[1]);
+                if let Some(pixels) = block.pixels().filter(|_| self.visible) {
+                    self.pictures.push((self.raw.len(), [low, high], pixels));
+                }
+            }
+            self.r.i = end;
+            Some(())
+        }
+
+        /// A line through `n` relative points.
+        fn polyline(&mut self, n: usize, wide: bool) -> Option<()> {
+            let mut pb = PathBuilder::default();
+            for k in 0..n {
+                let (dx, dy) = self.r.offset(wide)?;
+                let p = rel(&mut self.at, dx, dy);
+                if k == 0 {
+                    pb.move_to(p)
+                } else {
+                    pb.line_to(p)
+                }
+            }
+            self.raw
+                .push((pb.finish(), self.color, self.weight, self.visible));
+            Some(())
+        }
+
+        fn triangles(&mut self, wide: bool) -> Option<()> {
+            self.r.i += 1;
+            let n = self.r.count()?;
+            let mut pts = Vec::with_capacity(n);
+            for _ in 0..n {
+                let (dx, dy) = self.r.offset(wide)?;
+                pts.push(rel(&mut self.at, dx, dy));
+            }
+            // A triangle strip: each point closes a triangle with the
+            // two before it.
+            let subpaths = pts
+                .windows(3)
+                .map(|t| SubPath {
+                    segments: vec![
+                        Segment::Line(t[0], t[1]),
+                        Segment::Line(t[1], t[2]),
+                        Segment::Line(t[2], t[0]),
+                    ],
+                    closed: true,
+                })
+                .collect();
+            self.raw.push((subpaths, self.color, -1.0, self.visible));
+            Some(())
+        }
+
+        fn arc(&mut self) -> Option<()> {
+            // Circle or circular arc: relative centre, radius, start
+            // and end in 1/65536 turns (an end of 0 is a full turn).
+            self.r.i += 1;
+            let c = rel(&mut self.at, self.r.i32()? as f64, self.r.i32()? as f64);
+            let radius = self.r.i32()? as f64;
+            let (s, e) = (self.r.u16()? as f64, self.r.u16()? as f64);
+            let turn = std::f64::consts::TAU / 65536.0;
+            let start = s * turn;
+            let mut sweep = (e - s) * turn;
+            if e == 0.0 && s == 0.0 || sweep == 0.0 {
+                sweep = std::f64::consts::TAU;
+            } else if sweep < 0.0 {
+                sweep += std::f64::consts::TAU;
+            }
+            self.raw.push((
+                arc_path(c, radius, radius, 0.0, start, sweep),
+                self.color,
+                self.weight,
+                self.visible,
+            ));
+            Some(())
+        }
+
+        fn ellipse(&mut self, fill: bool) -> Option<()> {
+            // Ellipse: relative centre, major and minor radius, start
+            // and end (1/65536 turns) and tilt.
+            self.r.i += 1;
+            let c = rel(&mut self.at, self.r.i32()? as f64, self.r.i32()? as f64);
+            let (major, minor) = (self.r.i32()? as f64, self.r.i32()? as f64);
+            let (s, e, tilt) = (self.r.u16()? as f64, self.r.u16()? as f64, self.r.u16()? as f64);
+            let turn = std::f64::consts::TAU / 65536.0;
+            let mut sweep = (e - s) * turn;
+            if sweep <= 0.0 {
+                sweep += std::f64::consts::TAU;
+            }
+            self.raw.push((
+                arc_path(c, major, minor, tilt * turn, s * turn, sweep),
+                self.color,
+                if fill { -1.0 } else { self.weight },
+                self.visible,
+            ));
+            Some(())
+        }
+
+        /// Font: a field mask, then the fields it names in order. False for a
+        /// field that is not read.
+        fn set_font(&mut self) -> Option<bool> {
+            self.r.i += 1;
+            let mask = self.r.u16()?;
+            if mask & !0x07fe != 0 {
+                // A font name field (or one unknown here) — its
+                // encoding is not read, so stop.
+                return Some(false);
+            }
+            for bit in 1..11 {
+                if mask & (1 << bit) == 0 {
+                    continue;
+                }
+                match 1u16 << bit {
+                    // charset, pitch, family, style
+                    0x0002 | 0x0004 | 0x0008 | 0x0010 => {
+                        self.r.u8()?;
+                    }
+                    0x0020 => self.font.em = self.r.i32()? as f64,
+                    0x0040 => {
+                        self.font.rotation =
+                            self.r.u16()? as f64 * std::f64::consts::TAU / 65536.0
+                    }
+                    0x0080 => self.font.width = self.r.u16()? as f64 / 1024.0,
+                    // oblique, spacing
+                    0x0100 | 0x0200 => {
+                        self.r.u16()?;
+                    }
+                    _ => {
+                        self.r.i32()?;
+                    }
+                }
+            }
+            Some(true)
+        }
+
+        fn text(&mut self) -> Option<()> {
+            // Text at a relative position. Stroke-font text is also
+            // plotted as outlines with the text itself hidden, so only
+            // visible text is kept.
+            self.r.i += 1;
+            let p = rel(&mut self.at, self.r.i32()? as f64, self.r.i32()? as f64);
+            let s = read_string(&mut self.r)?;
+            if self.visible && self.font.em > 0.0 && !s.trim().is_empty() {
+                self.texts.push((s, p, self.font.clone(), self.color));
+            }
+            Some(())
+        }
+
+        /// What the whole stream draws, in model units.
+        fn finish(self) -> Drawn {
+            let Self {
+                texts,
+                units,
+                view,
+                drawn,
+                raw,
+                pictures,
+                ..
+            } = self;
+            let images = pictures
+                .into_iter()
+                .filter_map(|(before, [low, high], (width, height, pixels))| {
+                    let (a, b) = (units.model(low), units.model(high));
+                    let rect = [
+                        a[0].min(b[0]),
+                        a[1].min(b[1]),
+                        a[0].max(b[0]),
+                        a[1].max(b[1]),
+                    ];
+                    (rect[0] < rect[2] && rect[1] < rect[3]).then(|| SheetImage {
+                        rect,
+                        width,
+                        height,
+                        pixels: std::sync::Arc::new(pixels),
+                        // Paths drawn while nothing shows are not kept.
+                        after: raw[..before].iter().filter(|path| path.3).count(),
+                    })
+                })
+                .collect();
+            let paths = raw
+                .into_iter()
+                .filter(|(_, _, _, visible)| *visible)
+                .map(|(subpaths, color, weight, _)| {
+                    let subpaths = subpaths
+                        .into_iter()
+                        .map(|sp| map_subpath(sp, |p| units.model(p)))
+                        .collect();
+                    if weight < 0.0 {
+                        Path {
+                            subpaths,
+                            stroke: None,
+                            fill: Some(color),
+                        }
+                    } else {
+                        Path {
+                            subpaths,
+                            stroke: Some((color, units.length(weight))),
+                            fill: None,
+                        }
+                    }
+                })
+                .collect();
+            let view = union(view, drawn).map(|v| {
+                let a = units.model([v[0], v[1]]);
+                let b = units.model([v[2], v[3]]);
+                [
                     a[0].min(b[0]),
                     a[1].min(b[1]),
                     a[0].max(b[0]),
                     a[1].max(b[1]),
-                ];
-                (rect[0] < rect[2] && rect[1] < rect[3]).then(|| SheetImage {
-                    rect,
-                    width,
-                    height,
-                    pixels: std::sync::Arc::new(pixels),
-                    // Paths drawn while nothing shows are not kept.
-                    after: raw[..before].iter().filter(|path| path.3).count(),
+                ]
+            });
+            let texts = texts
+                .into_iter()
+                .map(|(text, p, font, color)| Text {
+                    text,
+                    origin: units.model(p),
+                    height: units.length(font.em) * CAP_PER_EM,
+                    width_factor: font.width,
+                    rotation: font.rotation,
+                    color,
+                    font: font.family,
                 })
-            })
-            .collect();
-        let paths = raw
-            .into_iter()
-            .filter(|(_, _, _, visible)| *visible)
-            .map(|(subpaths, color, weight, _)| {
-                let subpaths = subpaths
-                    .into_iter()
-                    .map(|sp| map_subpath(sp, |p| units.model(p)))
-                    .collect();
-                if weight < 0.0 {
-                    Path {
-                        subpaths,
-                        stroke: None,
-                        fill: Some(color),
-                    }
-                } else {
-                    Path {
-                        subpaths,
-                        stroke: Some((color, units.length(weight))),
-                        fill: None,
-                    }
-                }
-            })
-            .collect();
-        let view = union(view, drawn).map(|v| {
-            let a = units.model([v[0], v[1]]);
-            let b = units.model([v[2], v[3]]);
-            [
-                a[0].min(b[0]),
-                a[1].min(b[1]),
-                a[0].max(b[0]),
-                a[1].max(b[1]),
-            ]
-        });
-        let texts = texts
-            .into_iter()
-            .map(|(text, p, (family, em, rotation, width), color)| Text {
-                text,
-                origin: units.model(p),
-                height: units.length(em) * CAP_PER_EM,
-                width_factor: width,
-                rotation,
-                color,
-                font: family,
-            })
-            .collect();
-        Some((paths, view, texts, images))
+                .collect();
+            (paths, view, texts, images)
+        }
     }
 
     /// A W2D string: quoted ASCII; between braces, a 32-bit count of
@@ -928,7 +1014,9 @@ mod w2d {
             let n = r.count()?;
             let units: Vec<u16> =
                 r.b.get(r.i..r.i + n * 2)?
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|c| u16::from_le_bytes([c[0], c[1]]))
                     .collect();
             r.i += n * 2;
@@ -951,7 +1039,9 @@ mod w2d {
                 return None;
             }
             let units: Vec<u16> = r.b[r.i..end]
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
             r.i = end + 1;
@@ -1035,13 +1125,16 @@ mod xps {
         Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
     }
 
+    /// A page's paths and text, and the plotted view.
+    pub type Page = (Vec<Path>, Option<[f64; 4]>, Vec<Text>);
+
     /// The fixed page's paths and text in model units, and the plotted view.
     pub fn read(
         page: &[u8],
         w2x: Option<&[u8]>,
         entry: &SheetEntry,
         family: &dyn Fn(&str) -> Option<String>,
-    ) -> Option<(Vec<Path>, Option<[f64; 4]>, Vec<Text>)> {
+    ) -> Option<Page> {
         let mut units = Units::identity();
         let mut view_log = None;
         if let Some(w2x) = w2x.and_then(|b| std::str::from_utf8(b).ok()) {
@@ -1196,8 +1289,8 @@ mod xps {
         }
     }
 
-    /// The path mini-language: M L H V C Q S A Z and their relative forms.
-    fn parse_data(data: &str) -> Vec<SubPath> {
+    /// The commands and numbers of the path mini-language.
+    fn tokens(data: &str) -> Vec<Tok> {
         let mut toks: Vec<Tok> = Vec::new();
         let bytes = data.as_bytes();
         let mut i = 0;
@@ -1235,6 +1328,12 @@ mod xps {
                 i += 1;
             }
         }
+        toks
+    }
+
+    /// The path mini-language: M L H V C Q S A Z and their relative forms.
+    fn parse_data(data: &str) -> Vec<SubPath> {
+        let toks = tokens(data);
         let mut pb = PathBuilder::default();
         let mut cmd = 'M';
         let mut k = 0;

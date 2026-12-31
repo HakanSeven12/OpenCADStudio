@@ -1,5 +1,7 @@
 //! Inspect a reference, then optionally hide the picked layer or unload its owner.
 use crate::app::xref_pick::XrefPickInfo;
+use super::keynotes::first_word;
+use super::{AppCommandPrefix, AppCommandStart};
 use crate::app::{Message, OpenCADStudio};
 use crate::command::result::DocumentEdit;
 use crate::command::{CadCommand, CmdOption, CmdResult, EntityPickOptions, InputKind};
@@ -107,7 +109,7 @@ impl CadCommand for XlaActionCommand {
                 .to_owned()
         };
         // The last button is always the non-mutating default (Cancel or No).
-        let default = &options.last().unwrap().label;
+        let default = options.last().map_or("", |option| option.label.as_str());
         format!("{subject} [{choices}] <{default}>")
     }
 
@@ -206,61 +208,6 @@ impl OpenCADStudio {
         self.start_xla_command(i, Box::new(action))
     }
 
-    fn dispatch_xlayer(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let (verb, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
-        let verb_upper = verb.to_ascii_uppercase();
-        let bare_upper = verb_upper.trim_start_matches(['_', '.']);
-        match verb_upper.as_str() {
-            "_XLAPICK" => {
-                let parts: Vec<&str> = rest.split_whitespace().collect();
-                if parts.len() != 4 {
-                    self.command_line.set_step_options(Vec::new());
-                    return Some(Task::none());
-                }
-                let Ok(raw_h) = u64::from_str_radix(parts[0], 16) else {
-                    self.command_line.set_step_options(Vec::new());
-                    return Some(Task::none());
-                };
-                let (Ok(x), Ok(y), Ok(z)) = (
-                    parts[1].parse::<f64>(),
-                    parts[2].parse::<f64>(),
-                    parts[3].parse::<f64>(),
-                ) else {
-                    self.command_line.set_step_options(Vec::new());
-                    return Some(Task::none());
-                };
-                let handle = Handle::new(raw_h);
-                let pt = DVec3::new(x, y, z);
-                let info = self.resolve_xref_at_handle_point(i, handle, pt);
-                Some(self.start_xla_action(i, info))
-            }
-            "_XLAPICKPT" => {
-                let parts: Vec<&str> = rest.split_whitespace().collect();
-                if parts.len() != 3 {
-                    self.command_line.set_step_options(Vec::new());
-                    return Some(Task::none());
-                }
-                let (Ok(x), Ok(y), Ok(z)) = (
-                    parts[0].parse::<f64>(),
-                    parts[1].parse::<f64>(),
-                    parts[2].parse::<f64>(),
-                ) else {
-                    self.command_line.set_step_options(Vec::new());
-                    return Some(Task::none());
-                };
-                let info = self.resolve_xref_at_world_point(i, DVec3::new(x, y, z));
-                Some(self.start_xla_action(i, info))
-            }
-            _ => match bare_upper {
-                "XLA" | "XLAYER" => {
-                    self.tabs[i].last_cmd = Some("XLA".to_string());
-                    Some(self.start_xla_command(i, Box::new(XlaPickCommand)))
-                }
-                _ => None,
-            },
-        }
-    }
-
     pub(in crate::app) fn report_xref_pick_info(&mut self, info: &XrefPickInfo) {
         let mut msg = if info.is_nested {
             match &info.parent_xref_name {
@@ -290,10 +237,64 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["XLA", "XLAYER"],
 });
 
-inventory::submit!(crate::app::commands::AppCommandFamily {
-    order: 332,
-    dispatch: |app, cmd, i| app.dispatch_xlayer(cmd, i),
-});
+fn start_xlayer(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].last_cmd = Some("XLA".to_string());
+    Some(app.start_xla_command(i, Box::new(XlaPickCommand)))
+}
+
+inventory::submit!(AppCommandStart::new(&["XLA", "XLAYER"], start_xlayer));
+inventory::submit!(AppCommandPrefix { prefix: "XLA ", start: start_xlayer });
+inventory::submit!(AppCommandPrefix { prefix: "XLAYER ", start: start_xlayer });
+
+/// `_XLAPICK <handle> <x> <y> <z>`: the object picked and where.
+fn xlayer_pick(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = first_word(command_text).1;
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.len() != 4 {
+        app.command_line.set_step_options(Vec::new());
+        return Some(Task::none());
+    }
+    let Ok(raw_h) = u64::from_str_radix(parts[0], 16) else {
+        app.command_line.set_step_options(Vec::new());
+        return Some(Task::none());
+    };
+    let (Ok(x), Ok(y), Ok(z)) = (
+        parts[1].parse::<f64>(),
+        parts[2].parse::<f64>(),
+        parts[3].parse::<f64>(),
+    ) else {
+        app.command_line.set_step_options(Vec::new());
+        return Some(Task::none());
+    };
+    let handle = Handle::new(raw_h);
+    let pt = DVec3::new(x, y, z);
+    let info = app.resolve_xref_at_handle_point(i, handle, pt);
+    Some(app.start_xla_action(i, info))
+}
+
+inventory::submit!(AppCommandPrefix { prefix: "_XLAPICK ", start: xlayer_pick });
+
+/// `_XLAPICKPT <x> <y> <z>`: a point picked on no object.
+fn xlayer_pick_point(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = first_word(command_text).1;
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.len() != 3 {
+        app.command_line.set_step_options(Vec::new());
+        return Some(Task::none());
+    }
+    let (Ok(x), Ok(y), Ok(z)) = (
+        parts[0].parse::<f64>(),
+        parts[1].parse::<f64>(),
+        parts[2].parse::<f64>(),
+    ) else {
+        app.command_line.set_step_options(Vec::new());
+        return Some(Task::none());
+    };
+    let info = app.resolve_xref_at_world_point(i, DVec3::new(x, y, z));
+    Some(app.start_xla_action(i, info))
+}
+
+inventory::submit!(AppCommandPrefix { prefix: "_XLAPICKPT ", start: xlayer_pick_point });
 
 #[cfg(test)]
 mod tests {

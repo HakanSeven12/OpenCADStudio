@@ -349,20 +349,14 @@ pub fn extract_circle_instance_from_geom_indexed(
     let pat0 = [pattern[0], pattern[1], pattern[2], pattern[3]];
     let pat1 = [pattern[4], pattern[5], pattern[6], pattern[7]];
 
-    let (start_width, end_width) = if !wire.taper_widths.is_empty() {
-        if wire.taper_widths.len() >= 2 && wire.tangent_geoms.len() == 1 {
-            (wire.taper_widths[0], *wire.taper_widths.last().unwrap())
-        } else if wire.taper_widths.len() > geom_index {
-            let sw = wire.taper_widths[geom_index];
-            let ew = wire.taper_widths.get(geom_index + 1).copied().unwrap_or(sw);
-            (sw, ew)
-        } else {
-            (wire.world_width, wire.world_width)
-        }
-    } else if wire.world_width > 0.0 {
-        (wire.world_width, wire.world_width)
-    } else {
-        (0.0, 0.0)
+    let (start_width, end_width) = match wire.taper_widths.as_slice() {
+        [] if wire.world_width > 0.0 => (wire.world_width, wire.world_width),
+        [] => (0.0, 0.0),
+        [first, .., last] if wire.tangent_geoms.len() == 1 => (*first, *last),
+        widths => match widths.get(geom_index) {
+            Some(&sw) => (sw, widths.get(geom_index + 1).copied().unwrap_or(sw)),
+            None => (wire.world_width, wire.world_width),
+        },
     };
 
     let (color, bg_rule) = super::wire_gpu::bg_rule_of(wire, wire.color);
@@ -642,7 +636,7 @@ mod tests {
         // Crossing ±π with a normal sweep normalizes to positive ea > sa.
         let (sa, ea) = normalize_arc_angles(3.0, -3.0).expect("branch-cut arc");
         let sweep = ea - sa;
-        assert!(sa >= 0.0 && sa < std::f32::consts::TAU);
+        assert!((0.0..std::f32::consts::TAU).contains(&sa));
         assert!(
             (sweep as f64 - (std::f64::consts::TAU - 6.0)).abs() < 1e-5,
             "unexpected sweep: {sweep}"

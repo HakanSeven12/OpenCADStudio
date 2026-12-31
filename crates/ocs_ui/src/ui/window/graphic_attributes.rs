@@ -189,10 +189,11 @@ impl GraphicAttributesState {
         // identifies both the tab and the state of its drawing.
         let key = scene.epochs.geometry_epoch;
         let mut cache = self.fill_index.borrow_mut();
-        if cache.as_ref().is_none_or(|(cached, _)| *cached != key) {
-            *cache = Some((key, FillIndex::build(&scene.session.document)));
+        if cache.as_ref().is_some_and(|(cached, _)| *cached != key) {
+            *cache = None;
         }
-        let index = &cache.as_ref().expect("fill index was just built").1;
+        let (_, index) =
+            cache.get_or_insert_with(|| (key, FillIndex::build(&scene.session.document)));
         (
             index.fill_handles(&scene.session.document, selected),
             index.current(&scene.session.document, selected),
@@ -1328,29 +1329,7 @@ pub fn view<'a>(
                 .and_then(|hatch| Scene::hatch_model_from_dxf(hatch, [1.0; 4]))
                 .map(|model| crate::ui::properties::compact_hatch_pattern_preview(model.pattern))
                 .unwrap_or_else(|| Space::new().width(Fill).height(Fill).into());
-            let flyout = state.hatch_editor.as_ref().map(|editor| {
-                let picker = crate::ui::properties::hatch_pattern_picker_content(
-                    &editor.search,
-                    editor.focus,
-                    hatch.map_or("", |hatch| hatch.pattern.name.as_str()),
-                    crate::ui::properties::PatternPickerMessages {
-                        search_id: "graphic-hatch-pattern-search",
-                        on_search: |search| msg(GraphicAttributesMsg::HatchPatternSearch(search)),
-                        on_confirm: msg(GraphicAttributesMsg::HatchPatternConfirm),
-                        on_focus: |index| msg(GraphicAttributesMsg::HatchPatternFocus(index)),
-                        on_changed: |name| msg(GraphicAttributesMsg::HatchPattern(name)),
-                    },
-                );
-                let popup = container(picker)
-                    .padding(km::line())
-                    .style(crate::ui::kit::menu::frame_style);
-                Flyout {
-                    content: popup.into(),
-                    width: HATCH_FLYOUT_W,
-                    height: HATCH_FLYOUT_H,
-                    on_dismiss: Some(msg(GraphicAttributesMsg::HatchEditorClose)),
-                }
-            });
+            let flyout = state.hatch_editor.as_ref().map(|editor| hatch_flyout(editor, hatch));
             let open = state.hatch_editor.is_some();
             body = body.push(preview_row(
                 preview,
@@ -1368,24 +1347,7 @@ pub fn view<'a>(
         GraphicAttribute::Gradient => {
             if let Some(hatch) = top_fill_hatch(document, &fill_handles, draw_depth, current) {
                 let preview = state.gradient_preview(hatch);
-                let preview = if gradients_vary(document, &fill_handles) {
-                    iced::widget::stack![
-                        preview,
-                        container(
-                            text("*VARIES*")
-                                .size(crate::ui::style::text::UI_SMALL)
-                                .line_height(crate::ui::style::text::line())
-                        )
-                        .width(Fill)
-                        .height(Fill)
-                        .align_x(iced::Left)
-                        .align_y(iced::Center)
-                        .padding([0.0, km::CELL_PAD_X]),
-                    ]
-                    .into()
-                } else {
-                    preview
-                };
+                let preview = varies_over(preview, document, &fill_handles);
                 // No dismiss: the editor has its own Cancel / OK and stays up
                 // while its colour window is open.
                 let flyout = state.gradient_editor.as_ref().map(|editor| Flyout {
@@ -1446,4 +1408,55 @@ pub fn view<'a>(
         kit::scroll_area(body.spacing(km::TOOL_GAP)),
         width,
     )
+}
+
+/// The pattern picker hanging off the hatch preview.
+fn hatch_flyout<'a>(editor: &'a HatchEditorState, hatch: Option<&Hatch>) -> Flyout<'a> {
+    let picker = crate::ui::properties::hatch_pattern_picker_content(
+        &editor.search,
+        editor.focus,
+        hatch.map_or("", |hatch| hatch.pattern.name.as_str()),
+        crate::ui::properties::PatternPickerMessages {
+            search_id: "graphic-hatch-pattern-search",
+            on_search: |search| msg(GraphicAttributesMsg::HatchPatternSearch(search)),
+            on_confirm: msg(GraphicAttributesMsg::HatchPatternConfirm),
+            on_focus: |index| msg(GraphicAttributesMsg::HatchPatternFocus(index)),
+            on_changed: |name| msg(GraphicAttributesMsg::HatchPattern(name)),
+        },
+    );
+    let popup = container(picker)
+        .padding(km::line())
+        .style(crate::ui::kit::menu::frame_style);
+    Flyout {
+        content: popup.into(),
+        width: HATCH_FLYOUT_W,
+        height: HATCH_FLYOUT_H,
+        on_dismiss: Some(msg(GraphicAttributesMsg::HatchEditorClose)),
+    }
+}
+
+/// `preview`, marked when the picked gradients differ.
+fn varies_over<'a>(
+    preview: Element<'a, Message>,
+    document: &Document,
+    fills: &[Handle],
+) -> Element<'a, Message> {
+    if gradients_vary(document, fills) {
+        iced::widget::stack![
+            preview,
+            container(
+                text("*VARIES*")
+                    .size(crate::ui::style::text::UI_SMALL)
+                    .line_height(crate::ui::style::text::line())
+            )
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::Left)
+            .align_y(iced::Center)
+            .padding([0.0, km::CELL_PAD_X]),
+        ]
+        .into()
+    } else {
+        preview
+    }
 }

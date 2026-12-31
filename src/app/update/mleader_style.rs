@@ -569,39 +569,8 @@ impl OpenCADStudio {
                 self.load_mleaderstyle_bufs(i);
             }
             MlsMsg::SetCurrent => self.mleader_style_set_current(),
-            MlsMsg::New => {
-                if let Some(refused) = self.mls_apply_before_leaving() {
-                    return refused;
-                }
-                let start = self.style_dialogs.mleaderstyle_selected.clone();
-                let annotative = self.mleaderstyle_ref(i).is_some_and(|s| s.is_annotative);
-                self.style_dialogs.mls.create = Some(CreateDraft {
-                    name: crate::i18n::plain(crate::tr!("mleader-style", "copy-of", name = start.clone())),
-                    start_with: start,
-                    annotative,
-                    name_edited: false,
-                });
-                let id = iced::widget::Id::new("mls-new-name");
-                return Task::batch([
-                    iced::widget::operation::focus(id.clone()),
-                    iced::widget::operation::select_all(id),
-                ]);
-            }
-            MlsMsg::CreateStart(start) => {
-                let annotative = self.tabs[i].scene.session.document.objects.values().any(|o| {
-                    matches!(o, ObjectType::MultiLeaderStyle(s)
-                        if s.name.eq_ignore_ascii_case(&start) && s.is_annotative)
-                });
-                if let Some(draft) = self.style_dialogs.mls.create.as_mut() {
-                    // Until the name is typed, the copy follows the style it
-                    // starts from: its name and its annotative setting.
-                    if !draft.name_edited {
-                        draft.name = crate::i18n::plain(crate::tr!("mleader-style", "copy-of", name = start.clone()));
-                        draft.annotative = annotative;
-                    }
-                    draft.start_with = start;
-                }
-            }
+            MlsMsg::New => return self.on_mleader_style_new(i),
+            MlsMsg::CreateStart(start) => return self.on_mleader_style_create_start(start, i),
             MlsMsg::CreateContinue => return self.mleader_style_create(),
             MlsMsg::NoticeClose => {
                 self.style_dialogs.mls.notice = None;
@@ -613,22 +582,7 @@ impl OpenCADStudio {
                     ]);
                 }
             }
-            MlsMsg::Modify => {
-                if let Some(style) = self.mleaderstyle_ref(i).cloned() {
-                    self.style_dialogs.mls.modify = Some(Modify {
-                        handle: style.handle,
-                        previous_selected: style.name.clone(),
-                        tab: 0,
-                        max_points_on: style.max_leader_points > 0,
-                        first_angle_on: style.first_segment_angle != 0.0,
-                        second_angle_on: style.second_segment_angle != 0.0,
-                        scale_to_layout: style.scale_factor == 0.0 && !style.is_annotative,
-                        backup: Some(style),
-                        dirty: false,
-                    });
-                    self.load_mleaderstyle_bufs(i);
-                }
-            }
+            MlsMsg::Modify => return self.on_mleader_style_modify(i),
             MlsMsg::Delete => {
                 let name = self.style_dialogs.mleaderstyle_selected.clone();
                 let doc = &self.tabs[i].scene.session.document;
@@ -638,20 +592,7 @@ impl OpenCADStudio {
                     self.style_dialogs.mls.delete_ask = Some(name);
                 }
             }
-            MlsMsg::DeleteAnswer(yes) => {
-                if let Some(name) = self.style_dialogs.mls.delete_ask.take() {
-                    if yes && self.remove_style_storage(StyleKind::MLeader, &name) {
-                        let mut names = self.mleader_style_names();
-                        names.sort_by_key(|n| n.to_lowercase());
-                        self.style_dialogs.mleaderstyle_selected = names
-                            .into_iter()
-                            .next()
-                            .unwrap_or_else(|| "Standard".to_string());
-                        self.after_style_change(StyleKind::MLeader);
-                        self.load_mleaderstyle_bufs(i);
-                    }
-                }
-            }
+            MlsMsg::DeleteAnswer(yes) => return self.on_mleader_style_delete_answer(yes, i),
             MlsMsg::Help => {
                 let help = if self.style_dialogs.mls.modify.is_some() {
                     crate::tr!("mleader-style", "help-modify")
@@ -736,26 +677,7 @@ impl OpenCADStudio {
                     return self.on_mleader_style_set_handle(field, name);
                 }
             }
-            MlsMsg::DefaultText => {
-                // The window waits while the multi-line editor collects the text.
-                let initial = self.mleader_style_dialog.mls_default_text.clone();
-                let height =
-                    non_negative("text_height", &self.mleader_style_dialog.mls_text_height)
-                        .filter(|h| *h > 0.0)
-                        .unwrap_or(2.5);
-                self.mleader_style_dialog.mls_color_open = None;
-                self.active_modal = None;
-                if let Ok(mut text) = EDITOR_TEXT.with(|value| *value).lock() {
-                    *text = None;
-                }
-                self.tabs[i].active_cmd = Some(Box::new(MleaderStyleTextCommand));
-                let pos = self.tabs[i].scene.view_state.camera.borrow().target;
-                return self.apply_cmd_result(crate::command::CmdResult::Request(HostRequest::SuspendForMTextInput {
-                    pos,
-                    initial,
-                    height,
-                }));
-            }
+            MlsMsg::DefaultText => return self.on_mleader_style_default_text(i),
             MlsMsg::TextStyles => return self.mleader_style_open_text_styles(),
             MlsMsg::Ok => return self.mleader_style_ok(),
             MlsMsg::Cancel => self.mleader_style_cancel_modify(),
@@ -763,6 +685,97 @@ impl OpenCADStudio {
             _ => {}
         }
         Task::none()
+    }
+
+    fn on_mleader_style_new(&mut self, i: usize) -> Task<Message> {
+        if let Some(refused) = self.mls_apply_before_leaving() {
+            return refused;
+        }
+        let start = self.style_dialogs.mleaderstyle_selected.clone();
+        let annotative = self.mleaderstyle_ref(i).is_some_and(|s| s.is_annotative);
+        self.style_dialogs.mls.create = Some(CreateDraft {
+            name: crate::i18n::plain(crate::tr!("mleader-style", "copy-of", name = start.clone())),
+            start_with: start,
+            annotative,
+            name_edited: false,
+        });
+        let id = iced::widget::Id::new("mls-new-name");
+        Task::batch([
+            iced::widget::operation::focus(id.clone()),
+            iced::widget::operation::select_all(id),
+        ])
+    }
+
+    fn on_mleader_style_create_start(&mut self, start: String, i: usize) -> Task<Message> {
+        let annotative = self.tabs[i].scene.session.document.objects.values().any(|o| {
+            matches!(o, ObjectType::MultiLeaderStyle(s)
+                if s.name.eq_ignore_ascii_case(&start) && s.is_annotative)
+        });
+        if let Some(draft) = self.style_dialogs.mls.create.as_mut() {
+            // Until the name is typed, the copy follows the style it
+            // starts from: its name and its annotative setting.
+            if !draft.name_edited {
+                draft.name = crate::i18n::plain(crate::tr!("mleader-style", "copy-of", name = start.clone()));
+                draft.annotative = annotative;
+            }
+            draft.start_with = start;
+        }
+        Task::none()
+    }
+
+    fn on_mleader_style_modify(&mut self, i: usize) -> Task<Message> {
+        if let Some(style) = self.mleaderstyle_ref(i).cloned() {
+            self.style_dialogs.mls.modify = Some(Modify {
+                handle: style.handle,
+                previous_selected: style.name.clone(),
+                tab: 0,
+                max_points_on: style.max_leader_points > 0,
+                first_angle_on: style.first_segment_angle != 0.0,
+                second_angle_on: style.second_segment_angle != 0.0,
+                scale_to_layout: style.scale_factor == 0.0 && !style.is_annotative,
+                backup: Some(style),
+                dirty: false,
+            });
+            self.load_mleaderstyle_bufs(i);
+        }
+        Task::none()
+    }
+
+    fn on_mleader_style_delete_answer(&mut self, yes: bool, i: usize) -> Task<Message> {
+        if let Some(name) = self.style_dialogs.mls.delete_ask.take() {
+            if yes && self.remove_style_storage(StyleKind::MLeader, &name) {
+                let mut names = self.mleader_style_names();
+                names.sort_by_key(|n| n.to_lowercase());
+                self.style_dialogs.mleaderstyle_selected = names
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| "Standard".to_string());
+                self.after_style_change(StyleKind::MLeader);
+                self.load_mleaderstyle_bufs(i);
+            }
+        }
+        Task::none()
+    }
+
+    fn on_mleader_style_default_text(&mut self, i: usize) -> Task<Message> {
+        // The window waits while the multi-line editor collects the text.
+        let initial = self.mleader_style_dialog.mls_default_text.clone();
+        let height =
+            non_negative("text_height", &self.mleader_style_dialog.mls_text_height)
+                .filter(|h| *h > 0.0)
+                .unwrap_or(2.5);
+        self.mleader_style_dialog.mls_color_open = None;
+        self.active_modal = None;
+        if let Ok(mut text) = EDITOR_TEXT.with(|value| *value).lock() {
+            *text = None;
+        }
+        self.tabs[i].active_cmd = Some(Box::new(MleaderStyleTextCommand));
+        let pos = self.tabs[i].scene.view_state.camera.borrow().target;
+        self.apply_cmd_result(crate::command::CmdResult::Request(HostRequest::SuspendForMTextInput {
+            pos,
+            initial,
+            height,
+        }))
     }
 
     /// Load Linetypes ends: the ticked linetypes the drawing lacks are

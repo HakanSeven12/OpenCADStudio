@@ -40,7 +40,9 @@ impl SourceIndex<'_> {
             if late_settings {
                 let logical_end = next_break
                     .and_then(|t| t.visible.as_ref())
-                    .map_or(self.visible_len.unwrap(), |v| v.start);
+                    .map(|v| v.start)
+                    .or(self.visible_len)
+                    .ok_or(EditError::UnknownStructure)?;
                 let target = next_break.map_or(self.tail_boundary(), |t| t.raw.start);
                 let only_settings = self
                     .tokens
@@ -76,7 +78,8 @@ impl SourceIndex<'_> {
         } else if !inserted.is_empty() {
             patches.push((at..at, inserted));
         }
-        let expected = self.visible_len.unwrap() - (range.end - range.start) + added;
+        let visible = self.visible_len.ok_or(EditError::UnknownStructure)?;
+        let expected = visible - (range.end - range.start) + added;
         let mut raw = apply_patches(self.raw, patches.clone())?;
         if SourceIndex::new(&raw).visible_len != Some(expected) {
             // A numeric/hex/caret adjacency can extend an existing control.
@@ -243,7 +246,7 @@ impl SourceIndex<'_> {
             ));
         }
         let raw = apply_patches(self.raw, patches)?;
-        self.certify(&raw, self.visible_len.unwrap())?;
+        self.certify(&raw, self.visible_len.ok_or(EditError::UnknownStructure)?)?;
         Ok(raw)
     }
 

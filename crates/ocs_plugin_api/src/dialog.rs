@@ -2120,7 +2120,7 @@ pub struct PanelKpi {
 /// `cell_errors` and `kpis`. The v7 `UpdatePanel` request keeps its bare
 /// value map — its bytes never changed — and the new request is appended at
 /// the enum's tail, so an older plugin's payloads decode unchanged.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UpdatePanelValues {
     pub values: HashMap<String, DialogValue>,
     /// Field-level reasons of the op a cell commit ran; shown with the
@@ -2150,16 +2150,6 @@ where
         )));
     }
     Ok(entries)
-}
-
-impl Default for UpdatePanelValues {
-    fn default() -> Self {
-        Self {
-            values: HashMap::new(),
-            cell_errors: Vec::new(),
-            kpis: Vec::new(),
-        }
-    }
 }
 
 impl UpdatePanelValues {

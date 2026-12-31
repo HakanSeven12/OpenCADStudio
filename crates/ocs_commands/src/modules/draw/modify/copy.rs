@@ -116,7 +116,7 @@ impl CopyCommand {
 /// is more copies than an array may hold.
 fn measure_offsets(delta: DVec3, distance: f64) -> Option<Vec<DVec3>> {
     let length = delta.length();
-    if !(distance > 0.0) || length < f64::EPSILON {
+    if distance.is_nan() || distance <= 0.0 || length < f64::EPSILON {
         return Some(Vec::new());
     }
     // Tolerate the rounding of a point picked exactly on a multiple.

@@ -1,6 +1,48 @@
 use super::*;
 use crate::command::CadCommand;
 
+/// What MATCHPROP copies through extended data.
+struct MatchedXdata {
+    /// `None` when the source is not a hatch, `Some(None)` for a hatch without
+    /// a background colour.
+    hatch_background: Option<Option<Vec<document::xdata::XDataValue>>>,
+    /// The dimension-style overrides of a dimension or leader.
+    dimension_style: Option<Vec<(i16, document::xdata::XDataValue)>>,
+}
+
+impl MatchedXdata {
+    fn of(source: Option<&document::EntityType>) -> Self {
+        // This application record is the hatch background colour.
+        // Keep the outer Option to distinguish "source is not a
+        // hatch" from "source hatch has no background".
+        let hatch_background =
+            match source {
+                Some(document::EntityType::Hatch(h)) => Some(
+                    h.common
+                        .extended_data
+                        .get_record("HATCHBACKGROUNDCOLOR")
+                        .map(|r| r.values.clone()),
+                ),
+                _ => None,
+            };
+        // Dimension-style overrides ride the ACAD record, identified
+        // by a leading DSTYLE string. Matching replicates that payload
+        // (or clears the destination when the source has none).
+        let dimension_style = source
+            .filter(|e| {
+                matches!(
+                    e,
+                    document::EntityType::Dimension(_) | document::EntityType::Leader(_)
+                )
+            })
+            .map(|e| crate::entities::dim_override::pairs(&e.common().extended_data));
+        Self {
+            hatch_background,
+            dimension_style,
+        }
+    }
+}
+
 impl OpenCADStudio {
     pub(super) fn handle_match_entity_layer(&mut self, dest: Vec<Handle>, to: crate::command::result::LayerSource, copy: bool) {
         let i = self.active_tab;
@@ -94,31 +136,7 @@ impl OpenCADStudio {
         // The command stays active after each apply so more targets
         // can keep being picked; Enter / Esc ends it (#362).
         let source = self.tabs[i].scene.session.document.get_entity_arc(src);
-        // This application record is the hatch background colour.
-        // Keep the outer Option to distinguish "source is not a
-        // hatch" from "source hatch has no background".
-        let hatch_background_xdata: Option<Option<Vec<document::xdata::XDataValue>>> =
-            match source.as_deref() {
-                Some(document::EntityType::Hatch(h)) => Some(
-                    h.common
-                        .extended_data
-                        .get_record("HATCHBACKGROUNDCOLOR")
-                        .map(|r| r.values.clone()),
-                ),
-                _ => None,
-            };
-        // Dimension-style overrides ride the ACAD record, identified
-        // by a leading DSTYLE string. Matching replicates that payload
-        // (or clears the destination when the source has none).
-        let dstyle_xdata: Option<Vec<(i16, document::xdata::XDataValue)>> = source
-            .as_deref()
-            .filter(|e| {
-                matches!(
-                    e,
-                    document::EntityType::Dimension(_) | document::EntityType::Leader(_)
-                )
-            })
-            .map(|e| crate::entities::dim_override::pairs(&e.common().extended_data));
+        let xdata = MatchedXdata::of(source.as_deref());
 
         if source.is_some() {
             // Entity-level transfer lives in the shared kernel so headless
@@ -132,86 +150,7 @@ impl OpenCADStudio {
             let appearance_only = entity_undo
                 && match_opts.0 & !(MatchOpts::COLOR | MatchOpts::LINEWEIGHT) == 0;
             self.apply_property_batch(i, "MATCHPROP".into(), &dest, entity_undo, appearance_only, |app, handle| {
-                let mut is_hatch = false;
-                if let Some(se) = source.as_deref() {
-                    if let Some(e) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
-                        is_hatch = matches!(e, document::EntityType::Hatch(_));
-                        crate::entities::match_props::match_properties_kernel(se, e, &match_opts);
-                    }
-                    // A dimension or text onto a multileader: style, height
-                    // and arrow resolve through the document.
-                    let doc = &app.tabs[i].scene.session.document;
-                    if let Some(matched) = doc.get_entity(handle).and_then(|e| {
-                        crate::entities::match_props::match_annotation_onto_mleader(
-                            se,
-                            e,
-                            doc,
-                            &match_opts,
-                        )
-                    }) {
-                        if let Some(e) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
-                            *e = matched;
-                        }
-                    }
-                    let of_leaders = matches!(se, document::EntityType::MultiLeader(_));
-                    if of_leaders && match_opts.has(MatchOpts::MLEADER) {
-                        let document = &mut app.tabs[i].scene.session.document;
-                        crate::entities::multileader_text::settle_in(document, handle);
-                        crate::entities::multileader_block::settle_at_each_scale(document, handle);
-                    }
-                    // The justification moves the anchor points with it, so
-                    // it is measured against the document after the kernel.
-                    let doc = &app.tabs[i].scene.session.document;
-                    if let Some(matched) = doc.get_entity(handle).and_then(|e| {
-                        crate::modules::annotate::text_edit::match_text_justification(
-                            se,
-                            e,
-                            doc,
-                            &match_opts,
-                        )
-                    }) {
-                        if let Some(e) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
-                            *e = matched;
-                        }
-                    }
-                }
-                if is_hatch && match_opts.has(MatchOpts::HATCH) {
-                    if let Some(values) = &hatch_background_xdata {
-                        crate::scene::view::dispatch::set_entity_xdata(
-                            &mut app.tabs[i].scene.session.document,
-                            handle,
-                            "HATCHBACKGROUNDCOLOR",
-                            values.clone(),
-                        );
-                    }
-                }
-                // Dim-style overrides follow the style for dimension /
-                // leader destinations — through set_entity_xdata so no
-                // stale raw record survives. Caller-side: needs `&mut Document`.
-                // (Collapsed: the old outer `dstyle_xdata.is_some() || dst-is-dim`
-                // gate is subsumed — the replace only ever ran when both dst
-                // and src are dim/leader.)
-                if match_opts.has(MatchOpts::DIM)
-                    && matches!(
-                        app.tabs[i].scene.session.document.get_entity(handle),
-                        Some(document::EntityType::Dimension(_) | document::EntityType::Leader(_))
-                    )
-                    && matches!(
-                        source.as_deref(),
-                        Some(document::EntityType::Dimension(_) | document::EntityType::Leader(_))
-                    )
-                {
-                    crate::entities::dim_override::replace(
-                        &mut app.tabs[i].scene.session.document,
-                        handle,
-                        dstyle_xdata.clone().unwrap_or_default(),
-                    );
-                }
-                // A centre line is rebuilt on its own sources with the
-                // source's extensions (centre marks are done in the kernel).
-                if match_opts.has(MatchOpts::CENTER) {
-                    app.tabs[i].scene.match_centerline_extensions(src, handle);
-                }
+                app.match_properties_onto(i, src, source.as_deref(), handle, &xdata, &match_opts);
             });
             self.command_line
                 .push_info(crate::tf!("Properties matched to {} object(s).", dest.len()).as_ref());
@@ -232,5 +171,99 @@ impl OpenCADStudio {
             self.tabs[i].scene.clear_preview_wire();
         }
         None
+    }
+
+    /// Give object `handle` what MATCHPROP carries over from `source`, the
+    /// object `src`.
+    fn match_properties_onto(
+        &mut self,
+        i: usize,
+        src: Handle,
+        source: Option<&document::EntityType>,
+        handle: Handle,
+        xdata: &MatchedXdata,
+        match_opts: &crate::entities::match_props::MatchOpts,
+    ) {
+        use crate::entities::match_props::MatchOpts;
+        let mut is_hatch = false;
+        if let Some(se) = source {
+            if let Some(e) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
+                is_hatch = matches!(e, document::EntityType::Hatch(_));
+                crate::entities::match_props::match_properties_kernel(se, e, match_opts);
+            }
+            // A dimension or text onto a multileader: style, height
+            // and arrow resolve through the document.
+            let doc = &self.tabs[i].scene.session.document;
+            if let Some(matched) = doc.get_entity(handle).and_then(|e| {
+                crate::entities::match_props::match_annotation_onto_mleader(
+                    se,
+                    e,
+                    doc,
+                    match_opts,
+                )
+            }) {
+                if let Some(e) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
+                    *e = matched;
+                }
+            }
+            let of_leaders = matches!(se, document::EntityType::MultiLeader(_));
+            if of_leaders && match_opts.has(MatchOpts::MLEADER) {
+                let document = &mut self.tabs[i].scene.session.document;
+                crate::entities::multileader_text::settle_in(document, handle);
+                crate::entities::multileader_block::settle_at_each_scale(document, handle);
+            }
+            // The justification moves the anchor points with it, so
+            // it is measured against the document after the kernel.
+            let doc = &self.tabs[i].scene.session.document;
+            if let Some(matched) = doc.get_entity(handle).and_then(|e| {
+                crate::modules::annotate::text_edit::match_text_justification(
+                    se,
+                    e,
+                    doc,
+                    match_opts,
+                )
+            }) {
+                if let Some(e) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
+                    *e = matched;
+                }
+            }
+        }
+        if is_hatch && match_opts.has(MatchOpts::HATCH) {
+            if let Some(values) = &xdata.hatch_background {
+                crate::scene::view::dispatch::set_entity_xdata(
+                    &mut self.tabs[i].scene.session.document,
+                    handle,
+                    "HATCHBACKGROUNDCOLOR",
+                    values.clone(),
+                );
+            }
+        }
+        // Dim-style overrides follow the style for dimension /
+        // leader destinations — through set_entity_xdata so no
+        // stale raw record survives. Caller-side: needs `&mut Document`.
+        // (Collapsed: the old outer `dstyle_xdata.is_some() || dst-is-dim`
+        // gate is subsumed — the replace only ever ran when both dst
+        // and src are dim/leader.)
+        if match_opts.has(MatchOpts::DIM)
+            && matches!(
+                self.tabs[i].scene.session.document.get_entity(handle),
+                Some(document::EntityType::Dimension(_) | document::EntityType::Leader(_))
+            )
+            && matches!(
+                source,
+                Some(document::EntityType::Dimension(_) | document::EntityType::Leader(_))
+            )
+        {
+            crate::entities::dim_override::replace(
+                &mut self.tabs[i].scene.session.document,
+                handle,
+                xdata.dimension_style.clone().unwrap_or_default(),
+            );
+        }
+        // A centre line is rebuilt on its own sources with the
+        // source's extensions (centre marks are done in the kernel).
+        if match_opts.has(MatchOpts::CENTER) {
+            self.tabs[i].scene.match_centerline_extensions(src, handle);
+        }
     }
 }

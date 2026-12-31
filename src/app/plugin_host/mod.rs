@@ -343,6 +343,9 @@ impl<'a> HostSession<'a> {
 pub(in crate::app) fn read_plugin_embed_picture(
     path: &str,
 ) -> Result<crate::io::ole_embed::EmbeddedImage, String> {
+    if !crate::servers::allowed(path) {
+        return Err(self::entities::server_refusal(path));
+    }
     crate::io::ole_embed::EmbeddedImage::from_file(std::path::Path::new(path))
 }
 

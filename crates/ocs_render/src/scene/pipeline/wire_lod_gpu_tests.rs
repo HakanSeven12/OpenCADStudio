@@ -3,7 +3,7 @@
 //! from the arena until the level is built again. Run alone:
 //! `cargo test -p ocs_render --lib wire_lod_gpu -- --ignored --test-threads=1`.
 
-use super::wire_arena::PersistentWireArena;
+use super::wire_arena::{ArenaPatch, PersistentWireArena};
 use super::wire_gpu::WireConst;
 use super::wire_lod::{view_step, LevelPool, Now};
 use crate::scene::model::wire_model::WireModel;
@@ -178,11 +178,13 @@ fn an_edited_object_is_drawn_from_the_arena_until_its_level_is_built_again() {
         [(handle, vec![&wires[5]])].into_iter().collect();
     assert!(arena.patch(
         &queue,
-        &[(handle, crate::scene::ChangeKind::Modified)],
-        &runs,
-        false,
-        false,
-        &depths,
+        ArenaPatch {
+            changes: &[(handle, crate::scene::ChangeKind::Modified)],
+            runs: &runs,
+            new_handles_are_suffix: false,
+            preserve_hidden: false,
+            depth_map: &depths,
+        },
         &mut None,
     ));
     let after = arena.wire_gpus_visible_lod(Some(step), NOW, view_rot, eye, 800, 600, None);
@@ -254,11 +256,13 @@ fn a_level_built_before_an_edit_blanks_what_the_edit_changed() {
         [(handle, vec![&wires[5]])].into_iter().collect();
     assert!(arena.patch(
         &queue,
-        &[(handle, crate::scene::ChangeKind::Modified)],
-        &runs,
-        false,
-        false,
-        &depths,
+        ArenaPatch {
+            changes: &[(handle, crate::scene::ChangeKind::Modified)],
+            runs: &runs,
+            new_handles_are_suffix: false,
+            preserve_hidden: false,
+            depth_map: &depths,
+        },
         &mut None,
     ));
     for (id, level) in built {
@@ -359,22 +363,26 @@ fn a_level_built_before_an_object_moved_and_went_draws_none_of_it() {
         [(handle, vec![&wires[5]])].into_iter().collect();
     assert!(arena.patch(
         &queue,
-        &[(handle, crate::scene::ChangeKind::Modified)],
-        &runs,
-        false,
-        false,
-        &depths,
+        ArenaPatch {
+            changes: &[(handle, crate::scene::ChangeKind::Modified)],
+            runs: &runs,
+            new_handles_are_suffix: false,
+            preserve_hidden: false,
+            depth_map: &depths,
+        },
         &mut None,
     ));
     // ...and is erased.
     let none: rustc_hash::FxHashMap<document::Handle, Vec<&WireModel>> = Default::default();
     assert!(arena.patch(
         &queue,
-        &[(handle, crate::scene::ChangeKind::Removed)],
-        &none,
-        false,
-        false,
-        &depths,
+        ArenaPatch {
+            changes: &[(handle, crate::scene::ChangeKind::Removed)],
+            runs: &none,
+            new_handles_are_suffix: false,
+            preserve_hidden: false,
+            depth_map: &depths,
+        },
         &mut None,
     ));
     for (id, level) in built {

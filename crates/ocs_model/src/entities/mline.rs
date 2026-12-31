@@ -97,7 +97,7 @@ pub fn rebuild_mline_geometry(mline: &mut MLine) -> bool {
         })
     };
 
-    for index in 0..count {
+    for (index, &corner) in flat.iter().enumerate().take(count) {
         let before = direction_before(index);
         let after = direction_after(index);
         let Some(direction) = after.or(before) else {
@@ -105,15 +105,15 @@ pub fn rebuild_mline_geometry(mline: &mut MLine) -> bool {
         };
         let miter = match (before, after) {
             (Some(before), Some(after)) => {
-                let first_offset = flat[index] + before.perpendicular();
-                let second_offset = flat[index] + after.perpendicular();
+                let first_offset = corner + before.perpendicular();
+                let second_offset = corner + after.perpendicular();
                 line_line(
                     first_offset.to_array(),
                     before.to_array(),
                     second_offset.to_array(),
                     after.to_array(),
                 )
-                .and_then(|(at, _)| (first_offset + before * at - flat[index]).normalize())
+                .and_then(|(at, _)| (first_offset + before * at - corner).normalize())
                 .unwrap_or_else(|| after.perpendicular())
             }
             (Some(direction), None) | (None, Some(direction)) => direction.perpendicular(),
@@ -591,55 +591,123 @@ fn mline_lines_resolved(
         MLineJustification::Zero => 0.0,
     };
 
-    let scale = m.scale_factor;
     let closed = m.flags.contains(MLineFlags::CLOSED);
-    let n = m.vertices.len();
 
-    // parameter[0] stores the element distance along the miter.
-    let elem_off = |vi: usize, ei: usize| -> f64 {
-        m.vertices[vi]
-            .segments
-            .get(ei)
-            .and_then(|sg| sg.parameters.first().copied())
-            .unwrap_or_else(|| {
-                (elems[ei].0 + shift) * scale / mline_miter_factor(&m.vertices[vi], m.normal)
-            })
-    };
-    let off_pt = |vi: usize, d: f64| -> [f64; 3] {
-        let v = &m.vertices[vi];
-        (ocs_geom::space::Vec3::new(v.position.x, v.position.y, v.position.z)
-            + ocs_geom::space::Vec3::new(v.miter.x, v.miter.y, v.miter.z) * d)
-            .to_array()
-    };
-    let endpoint_pt = |vi: usize, ei: usize| -> [f64; 3] {
-        let point = off_pt(vi, elem_off(vi, ei));
-        if closed || (vi != 0 && vi + 1 != n) {
-            return point;
-        }
-        let Some(style) = style else {
-            return point;
-        };
-        adjusted_mline_endpoint(m, style, vi, point)
+    let layout = ElementLayout {
+        m,
+        style,
+        elems: &elems,
+        shift,
+        closed,
     };
 
     let mut out: Vec<MLineLine> = Vec::with_capacity(elems.len() + 2);
     for (ei, (_, color, linetype)) in elems.iter().enumerate() {
+        let pts = layout.element_points(ei);
+        if pts.len() < 2 {
+            continue;
+        }
+        out.push(MLineLine {
+            points: pts,
+            color: *color,
+            linetype: linetype.clone(),
+        });
+    }
+
+    // Style-defined joints and end caps.
+    if let Some(s) = style {
+        if s.flags.display_joints {
+            layout.push_joints(&mut out);
+        }
+        if !closed && m.vertices.len() >= 2 {
+            layout.push_caps(s, &mut out);
+        }
+    }
+
+    out
+}
+
+/// Where the elements of a multiline run.
+struct ElementLayout<'a> {
+    m: &'a MLine,
+    style: Option<&'a document::objects::MLineStyle>,
+    /// Offset, colour and linetype of each element.
+    elems: &'a [(f64, document::types::Color, String)],
+    /// Added to every offset for the justification.
+    shift: f64,
+    closed: bool,
+}
+
+impl ElementLayout<'_> {
+    /// The distance of element `ei` at vertex `vi`: parameter[0] stores it
+    /// along the miter.
+    fn elem_off(&self, vi: usize, ei: usize) -> f64 {
+        let scale = self.m.scale_factor;
+        self.m.vertices[vi]
+            .segments
+            .get(ei)
+            .and_then(|sg| sg.parameters.first().copied())
+            .unwrap_or_else(|| {
+                (self.elems[ei].0 + self.shift) * scale / mline_miter_factor(&self.m.vertices[vi], self.m.normal)
+            })
+    }
+
+    /// The point at distance `d` along the miter of vertex `vi`.
+    fn off_pt(&self, vi: usize, d: f64) -> [f64; 3] {
+        let v = &self.m.vertices[vi];
+        (ocs_geom::space::Vec3::new(v.position.x, v.position.y, v.position.z)
+            + ocs_geom::space::Vec3::new(v.miter.x, v.miter.y, v.miter.z) * d)
+            .to_array()
+    }
+
+    /// Where element `ei` ends at vertex `vi`, after the cap angle of an open end.
+    fn endpoint_pt(&self, vi: usize, ei: usize) -> [f64; 3] {
+        let n = self.m.vertices.len();
+        let point = self.off_pt(vi, self.elem_off(vi, ei));
+        if self.closed || (vi != 0 && vi + 1 != n) {
+            return point;
+        }
+        let Some(style) = self.style else {
+            return point;
+        };
+        adjusted_mline_endpoint(self.m, style, vi, point)
+    }
+
+    /// The points of the outermost elements at vertex `vi`.
+    fn outer_points(&self, vi: usize, endpoint: bool) -> Option<([f64; 3], [f64; 3])> {
+        let mut order: Vec<usize> = (0..self.elems.len()).collect();
+        order.sort_by(|a, b| self.elem_off(vi, *a).total_cmp(&self.elem_off(vi, *b)));
+        let first = *order.first()?;
+        let last = *order.last()?;
+        let point = |ei| {
+            if endpoint {
+                self.endpoint_pt(vi, ei)
+            } else {
+                self.off_pt(vi, self.elem_off(vi, ei))
+            }
+        };
+        Some((point(first), point(last)))
+    }
+
+    /// The drawn runs of element `ei`, NaN between them.
+    fn element_points(&self, ei: usize) -> Vec<[f64; 3]> {
+        let n = self.m.vertices.len();
         let mut pts: Vec<[f64; 3]> = Vec::new();
         // Parameters store the start offset, then alternating drawn and gap lengths.
-        let seg_count = if closed { n } else { n.saturating_sub(1) };
+        let seg_count = if self.closed { n } else { n.saturating_sub(1) };
         let mut pen_at_end = false;
         for k in 0..seg_count {
             let vi = k;
             let wi = (k + 1) % n;
-            let a = if !closed && vi == 0 {
-                endpoint_pt(vi, ei)
+            let a = if !self.closed && vi == 0 {
+                self.endpoint_pt(vi, ei)
             } else {
-                off_pt(vi, elem_off(vi, ei))
+                self.off_pt(vi, self.elem_off(vi, ei))
             };
-            let b = if !closed && wi + 1 == n {
-                endpoint_pt(wi, ei)
+            let b = if !self.closed && wi + 1 == n {
+                self.endpoint_pt(wi, ei)
             } else {
-                off_pt(wi, elem_off(wi, ei))
+                self.off_pt(wi, self.elem_off(wi, ei))
             };
             let a = ocs_geom::space::Vec3::from(a);
             let b = ocs_geom::space::Vec3::from(b);
@@ -649,7 +717,7 @@ fn mline_lines_resolved(
                 continue;
             };
             let at = |t: f64| (a + direction * t).to_array();
-            let parameters: &[f64] = m.vertices[vi]
+            let parameters: &[f64] = self.m.vertices[vi]
                 .segments
                 .get(ei)
                 .map(|segment| segment.parameters.as_slice())
@@ -667,119 +735,101 @@ fn mline_lines_resolved(
             }
             pen_at_end = runs.last().is_some_and(|(_, t1)| (len - t1).abs() <= 1e-9);
         }
-        if pts.len() < 2 {
-            continue;
-        }
-        out.push(MLineLine {
-            points: pts,
-            color: *color,
-            linetype: linetype.clone(),
-        });
+        pts
     }
 
-    // Style-defined joints and end caps.
-    if let Some(s) = style {
-        let outer_points = |vi: usize, endpoint: bool| -> Option<([f64; 3], [f64; 3])> {
-            let mut order: Vec<usize> = (0..elems.len()).collect();
-            order.sort_by(|a, b| elem_off(vi, *a).total_cmp(&elem_off(vi, *b)));
-            let first = *order.first()?;
-            let last = *order.last()?;
-            let point = |ei| {
-                if endpoint {
-                    endpoint_pt(vi, ei)
-                } else {
-                    off_pt(vi, elem_off(vi, ei))
-                }
-            };
-            Some((point(first), point(last)))
+    /// The line across the elements at every joint.
+    fn push_joints(&self, out: &mut Vec<MLineLine>) {
+        use document::types::Color;
+
+        let n = self.m.vertices.len();
+        let vertices: Box<dyn Iterator<Item = usize>> = if self.closed {
+            Box::new(0..n)
+        } else {
+            Box::new(1..n.saturating_sub(1))
         };
-
-        if s.flags.display_joints {
-            let vertices: Box<dyn Iterator<Item = usize>> = if closed {
-                Box::new(0..n)
-            } else {
-                Box::new(1..n.saturating_sub(1))
-            };
-            for vi in vertices {
-                if let Some((a, b)) = outer_points(vi, false) {
-                    out.push(MLineLine {
-                        points: vec![a, b],
-                        color: Color::ByLayer,
-                        linetype: "ByLayer".to_string(),
-                    });
-                }
-            }
-        }
-
-        if !closed && n >= 2 {
-            let start_suppressed = m.flags.contains(MLineFlags::NO_START_CAPS);
-            let end_suppressed = m.flags.contains(MLineFlags::NO_END_CAPS);
-            for (vi, start, suppressed, square, inner, round) in [
-                (
-                    0,
-                    true,
-                    start_suppressed,
-                    s.flags.start_square_cap,
-                    s.flags.start_inner_arcs_cap,
-                    s.flags.start_round_cap,
-                ),
-                (
-                    n - 1,
-                    false,
-                    end_suppressed,
-                    s.flags.end_square_cap,
-                    s.flags.end_inner_arcs_cap,
-                    s.flags.end_round_cap,
-                ),
-            ] {
-                if suppressed {
-                    continue;
-                }
-                let Some((a, b)) = outer_points(vi, true) else {
-                    continue;
-                };
-                if square {
-                    out.push(MLineLine {
-                        points: vec![a, b],
-                        color: Color::ByLayer,
-                        linetype: "ByLayer".to_string(),
-                    });
-                }
-                let direction = [
-                    m.vertices[vi].direction.x,
-                    m.vertices[vi].direction.y,
-                    m.vertices[vi].direction.z,
-                ];
-                if round {
-                    out.push(MLineLine {
-                        points: semicircle_cap(a, b, direction, start),
-                        color: Color::ByLayer,
-                        linetype: "ByLayer".to_string(),
-                    });
-                }
-                if inner && elems.len() > 2 {
-                    let mut order: Vec<usize> = (0..elems.len()).collect();
-                    order.sort_by(|left, right| {
-                        elem_off(vi, *left).total_cmp(&elem_off(vi, *right))
-                    });
-                    for pair in order.windows(2) {
-                        out.push(MLineLine {
-                            points: semicircle_cap(
-                                endpoint_pt(vi, pair[0]),
-                                endpoint_pt(vi, pair[1]),
-                                direction,
-                                start,
-                            ),
-                            color: Color::ByLayer,
-                            linetype: "ByLayer".to_string(),
-                        });
-                    }
-                }
+        for vi in vertices {
+            if let Some((a, b)) = self.outer_points(vi, false) {
+                out.push(MLineLine {
+                    points: vec![a, b],
+                    color: Color::ByLayer,
+                    linetype: "ByLayer".to_string(),
+                });
             }
         }
     }
 
-    out
+    /// The caps the style draws over the two open ends.
+    fn push_caps(&self, s: &document::objects::MLineStyle, out: &mut Vec<MLineLine>) {
+        use document::entities::MLineFlags;
+        use document::types::Color;
+
+        let n = self.m.vertices.len();
+        let start_suppressed = self.m.flags.contains(MLineFlags::NO_START_CAPS);
+        let end_suppressed = self.m.flags.contains(MLineFlags::NO_END_CAPS);
+        for (vi, start, suppressed, square, inner, round) in [
+            (
+                0,
+                true,
+                start_suppressed,
+                s.flags.start_square_cap,
+                s.flags.start_inner_arcs_cap,
+                s.flags.start_round_cap,
+            ),
+            (
+                n - 1,
+                false,
+                end_suppressed,
+                s.flags.end_square_cap,
+                s.flags.end_inner_arcs_cap,
+                s.flags.end_round_cap,
+            ),
+        ] {
+            if suppressed {
+                continue;
+            }
+            let Some((a, b)) = self.outer_points(vi, true) else {
+                continue;
+            };
+            if square {
+                out.push(MLineLine {
+                    points: vec![a, b],
+                    color: Color::ByLayer,
+                    linetype: "ByLayer".to_string(),
+                });
+            }
+            let direction = [
+                self.m.vertices[vi].direction.x,
+                self.m.vertices[vi].direction.y,
+                self.m.vertices[vi].direction.z,
+            ];
+            if round {
+                out.push(MLineLine {
+                    points: semicircle_cap(a, b, direction, start),
+                    color: Color::ByLayer,
+                    linetype: "ByLayer".to_string(),
+                });
+            }
+            if inner && self.elems.len() > 2 {
+                let mut order: Vec<usize> = (0..self.elems.len()).collect();
+                order.sort_by(|left, right| {
+                    self.elem_off(vi, *left).total_cmp(&self.elem_off(vi, *right))
+                });
+                for pair in order.windows(2) {
+                    out.push(MLineLine {
+                        points: semicircle_cap(
+                            self.endpoint_pt(vi, pair[0]),
+                            self.endpoint_pt(vi, pair[1]),
+                            direction,
+                            start,
+                        ),
+                        color: Color::ByLayer,
+                        linetype: "ByLayer".to_string(),
+                    });
+                }
+            }
+        }
+    }
 }
 
 fn semicircle_cap(
@@ -1057,184 +1107,193 @@ impl Grippable for MLine {
         use crate::entities::object::GripMenuAction as A;
         let n = self.vertices.len();
         match action {
-            A::AddVertex if grip_id < n => {
-                let insert = if grip_id + 1 < n {
-                    grip_id + 1
-                } else if self.is_closed() {
-                    n
-                } else {
-                    return;
-                };
-                let next = (grip_id + 1) % n;
-                let v0 = &self.vertices[grip_id];
-                let v1 = &self.vertices[next];
-                let mut new_v = v0.clone();
-                new_v.position.x = (v0.position.x + v1.position.x) * 0.5;
-                new_v.position.y = (v0.position.y + v1.position.y) * 0.5;
-                new_v.position.z = (v0.position.z + v1.position.z) * 0.5;
-                let point =
-                    ocs_geom::space::Vec3::new(new_v.position.x, new_v.position.y, new_v.position.z);
-                let source: Option<Vec<_>> = (0..self.style_element_count)
-                    .map(|element| {
-                        let endpoints = mline_element_endpoints(self, grip_id, element)?;
-                        let direction = endpoints.1 - endpoints.0;
-                        let length = direction.length();
-                        let split = (point - endpoints.0)
-                            .dot(direction.normalize()?)
-                            .clamp(0.0, length);
-                        Some((
-                            self.vertices[grip_id].segments.get(element)?.clone(),
-                            length,
-                            split,
-                        ))
-                    })
-                    .collect();
-                let Some(source) = source else {
-                    return;
-                };
-                self.vertices.insert(insert, new_v);
-                let offsets = mline_perpendicular_offsets(self);
-                if !rebuild_mline_geometry(self) {
-                    return;
-                }
-                restore_mline_offsets(self, &offsets);
-                for (element, (source, source_length, split)) in source.into_iter().enumerate() {
-                    let Some(first) = mline_element_endpoints(self, grip_id, element) else {
-                        continue;
-                    };
-                    let Some(second) = mline_element_endpoints(self, insert, element) else {
-                        continue;
-                    };
-                    let first_length = first.0.distance(first.1);
-                    let second_length = second.0.distance(second.1);
-                    let drawn = mline_drawn_ranges(&source.parameters, source_length);
-                    let cuts = mline_cut_ranges(&source.area_fill_parameters, source_length);
-                    let first_drawn = remap_mline_ranges(&drawn, 0.0, split, first_length);
-                    let second_drawn =
-                        remap_mline_ranges(&drawn, split, source_length, second_length);
-                    let first_cuts = remap_mline_ranges(&cuts, 0.0, split, first_length);
-                    let second_cuts =
-                        remap_mline_ranges(&cuts, split, source_length, second_length);
-                    let first = &mut self.vertices[grip_id].segments[element];
-                    store_mline_drawn_ranges(&mut first.parameters, first_length, &first_drawn);
-                    store_mline_cut_ranges(
-                        &mut first.area_fill_parameters,
-                        first_length,
-                        &first_cuts,
-                    );
-                    let second = &mut self.vertices[insert].segments[element];
-                    store_mline_drawn_ranges(&mut second.parameters, second_length, &second_drawn);
-                    store_mline_cut_ranges(
-                        &mut second.area_fill_parameters,
-                        second_length,
-                        &second_cuts,
-                    );
-                }
-            }
-            A::RemoveVertex if grip_id < n && n > 2 && (!self.is_closed() || n > 3) => {
-                let merge = self.is_closed() || (grip_id > 0 && grip_id + 1 < n);
-                let previous = if grip_id == 0 { n - 1 } else { grip_id - 1 };
-                let source = merge.then(|| {
-                    let first = snapshot_mline_segment(self, previous)?;
-                    let second = snapshot_mline_segment(self, grip_id)?;
-                    Some((first, second))
-                });
-                let source = match source {
-                    Some(Some(source)) => Some(source),
-                    Some(None) => return,
-                    None => None,
-                };
-                let mut peripheral = Vec::new();
-                let candidates = if self.is_closed() {
-                    vec![((previous + n - 1) % n, false), ((grip_id + 1) % n, true)]
-                } else {
-                    let mut candidates = Vec::new();
-                    if grip_id >= 2 {
-                        candidates.push((grip_id - 2, false));
-                    }
-                    if grip_id + 2 < n {
-                        candidates.push((grip_id + 1, true));
-                    }
-                    candidates
-                };
-                for (segment, moved_start) in candidates {
-                    if (merge && (segment == previous || segment == grip_id))
-                        || peripheral
-                            .iter()
-                            .any(|(existing, _, _)| *existing == segment)
-                    {
-                        continue;
-                    }
-                    if let Some(snapshot) = snapshot_mline_segment(self, segment) {
-                        let target = if segment > grip_id {
-                            segment - 1
-                        } else {
-                            segment
-                        };
-                        peripheral.push((target, moved_start, snapshot));
-                    }
-                }
-                let mut offsets = mline_perpendicular_offsets(self);
-                self.vertices.remove(grip_id);
-                offsets.remove(grip_id);
-                if !rebuild_mline_geometry(self) {
-                    return;
-                }
-                restore_mline_offsets(self, &offsets);
-                for (segment, moved_start, snapshot) in peripheral {
-                    restore_shifted_mline_segment(self, segment, snapshot, moved_start);
-                }
-                if let Some((first, second)) = source {
-                    let previous = if grip_id == 0 {
-                        self.vertices.len() - 1
-                    } else {
-                        grip_id - 1
-                    };
-                    for (element, ((first, first_length), (second, second_length))) in
-                        first.into_iter().zip(second).enumerate()
-                    {
-                        let Some(endpoints) = mline_element_endpoints(self, previous, element)
-                        else {
-                            continue;
-                        };
-                        let target_length = endpoints.0.distance(endpoints.1);
-                        let total = first_length + second_length;
-                        let mut drawn = mline_drawn_ranges(&first.parameters, first_length);
-                        drawn.extend(
-                            mline_drawn_ranges(&second.parameters, second_length)
-                                .into_iter()
-                                .map(|range| (range.0 + first_length, range.1 + first_length)),
-                        );
-                        let mut cuts = mline_cut_ranges(&first.area_fill_parameters, first_length);
-                        cuts.extend(
-                            mline_cut_ranges(&second.area_fill_parameters, second_length)
-                                .into_iter()
-                                .map(|range| (range.0 + first_length, range.1 + first_length)),
-                        );
-                        let drawn = merge_mline_ranges(remap_mline_ranges(
-                            &drawn,
-                            0.0,
-                            total,
-                            target_length,
-                        ));
-                        let cuts = merge_mline_ranges(remap_mline_ranges(
-                            &cuts,
-                            0.0,
-                            total,
-                            target_length,
-                        ));
-                        let target = &mut self.vertices[previous].segments[element];
-                        store_mline_drawn_ranges(&mut target.parameters, target_length, &drawn);
-                        store_mline_cut_ranges(
-                            &mut target.area_fill_parameters,
-                            target_length,
-                            &cuts,
-                        );
-                    }
-                }
-            }
+            A::AddVertex if grip_id < n => add_grip_vertex(self, grip_id),
+            A::RemoveVertex if grip_id < n && n > 2 && (!self.is_closed() || n > 3) => remove_grip_vertex(self, grip_id),
             _ => {}
         }
+    }
+}
+
+/// Remove vertex `grip_id`, the cuts and gaps of the segments round it kept.
+fn remove_grip_vertex(mline: &mut MLine, grip_id: usize) {
+    let n = mline.vertices.len();
+    let merge = mline.is_closed() || (grip_id > 0 && grip_id + 1 < n);
+    let previous = if grip_id == 0 { n - 1 } else { grip_id - 1 };
+    let source = merge.then(|| {
+        let first = snapshot_mline_segment(mline, previous)?;
+        let second = snapshot_mline_segment(mline, grip_id)?;
+        Some((first, second))
+    });
+    let source = match source {
+        Some(Some(source)) => Some(source),
+        Some(None) => return,
+        None => None,
+    };
+    let mut peripheral = Vec::new();
+    let candidates = if mline.is_closed() {
+        vec![((previous + n - 1) % n, false), ((grip_id + 1) % n, true)]
+    } else {
+        let mut candidates = Vec::new();
+        if grip_id >= 2 {
+            candidates.push((grip_id - 2, false));
+        }
+        if grip_id + 2 < n {
+            candidates.push((grip_id + 1, true));
+        }
+        candidates
+    };
+    for (segment, moved_start) in candidates {
+        if (merge && (segment == previous || segment == grip_id))
+            || peripheral
+                .iter()
+                .any(|(existing, _, _)| *existing == segment)
+        {
+            continue;
+        }
+        if let Some(snapshot) = snapshot_mline_segment(mline, segment) {
+            let target = if segment > grip_id {
+                segment - 1
+            } else {
+                segment
+            };
+            peripheral.push((target, moved_start, snapshot));
+        }
+    }
+    let mut offsets = mline_perpendicular_offsets(mline);
+    mline.vertices.remove(grip_id);
+    offsets.remove(grip_id);
+    if !rebuild_mline_geometry(mline) {
+        return;
+    }
+    restore_mline_offsets(mline, &offsets);
+    for (segment, moved_start, snapshot) in peripheral {
+        restore_shifted_mline_segment(mline, segment, snapshot, moved_start);
+    }
+    if let Some((first, second)) = source {
+        let previous = if grip_id == 0 {
+            mline.vertices.len() - 1
+        } else {
+            grip_id - 1
+        };
+        for (element, ((first, first_length), (second, second_length))) in
+            first.into_iter().zip(second).enumerate()
+        {
+            let Some(endpoints) = mline_element_endpoints(mline, previous, element)
+            else {
+                continue;
+            };
+            let target_length = endpoints.0.distance(endpoints.1);
+            let total = first_length + second_length;
+            let mut drawn = mline_drawn_ranges(&first.parameters, first_length);
+            drawn.extend(
+                mline_drawn_ranges(&second.parameters, second_length)
+                    .into_iter()
+                    .map(|range| (range.0 + first_length, range.1 + first_length)),
+            );
+            let mut cuts = mline_cut_ranges(&first.area_fill_parameters, first_length);
+            cuts.extend(
+                mline_cut_ranges(&second.area_fill_parameters, second_length)
+                    .into_iter()
+                    .map(|range| (range.0 + first_length, range.1 + first_length)),
+            );
+            let drawn = merge_mline_ranges(remap_mline_ranges(
+                &drawn,
+                0.0,
+                total,
+                target_length,
+            ));
+            let cuts = merge_mline_ranges(remap_mline_ranges(
+                &cuts,
+                0.0,
+                total,
+                target_length,
+            ));
+            let target = &mut mline.vertices[previous].segments[element];
+            store_mline_drawn_ranges(&mut target.parameters, target_length, &drawn);
+            store_mline_cut_ranges(
+                &mut target.area_fill_parameters,
+                target_length,
+                &cuts,
+            );
+        }
+    }
+}
+
+/// Add a vertex halfway along the segment after `grip_id`, the cuts and gaps of
+/// the segment kept where they were.
+fn add_grip_vertex(mline: &mut MLine, grip_id: usize) {
+    let n = mline.vertices.len();
+    let insert = if grip_id + 1 < n {
+        grip_id + 1
+    } else if mline.is_closed() {
+        n
+    } else {
+        return;
+    };
+    let next = (grip_id + 1) % n;
+    let v0 = &mline.vertices[grip_id];
+    let v1 = &mline.vertices[next];
+    let mut new_v = v0.clone();
+    new_v.position.x = (v0.position.x + v1.position.x) * 0.5;
+    new_v.position.y = (v0.position.y + v1.position.y) * 0.5;
+    new_v.position.z = (v0.position.z + v1.position.z) * 0.5;
+    let point =
+        ocs_geom::space::Vec3::new(new_v.position.x, new_v.position.y, new_v.position.z);
+    let source: Option<Vec<_>> = (0..mline.style_element_count)
+        .map(|element| {
+            let endpoints = mline_element_endpoints(mline, grip_id, element)?;
+            let direction = endpoints.1 - endpoints.0;
+            let length = direction.length();
+            let split = (point - endpoints.0)
+                .dot(direction.normalize()?)
+                .clamp(0.0, length);
+            Some((
+                mline.vertices[grip_id].segments.get(element)?.clone(),
+                length,
+                split,
+            ))
+        })
+        .collect();
+    let Some(source) = source else {
+        return;
+    };
+    mline.vertices.insert(insert, new_v);
+    let offsets = mline_perpendicular_offsets(mline);
+    if !rebuild_mline_geometry(mline) {
+        return;
+    }
+    restore_mline_offsets(mline, &offsets);
+    for (element, (source, source_length, split)) in source.into_iter().enumerate() {
+        let Some(first) = mline_element_endpoints(mline, grip_id, element) else {
+            continue;
+        };
+        let Some(second) = mline_element_endpoints(mline, insert, element) else {
+            continue;
+        };
+        let first_length = first.0.distance(first.1);
+        let second_length = second.0.distance(second.1);
+        let drawn = mline_drawn_ranges(&source.parameters, source_length);
+        let cuts = mline_cut_ranges(&source.area_fill_parameters, source_length);
+        let first_drawn = remap_mline_ranges(&drawn, 0.0, split, first_length);
+        let second_drawn =
+            remap_mline_ranges(&drawn, split, source_length, second_length);
+        let first_cuts = remap_mline_ranges(&cuts, 0.0, split, first_length);
+        let second_cuts =
+            remap_mline_ranges(&cuts, split, source_length, second_length);
+        let first = &mut mline.vertices[grip_id].segments[element];
+        store_mline_drawn_ranges(&mut first.parameters, first_length, &first_drawn);
+        store_mline_cut_ranges(
+            &mut first.area_fill_parameters,
+            first_length,
+            &first_cuts,
+        );
+        let second = &mut mline.vertices[insert].segments[element];
+        store_mline_drawn_ranges(&mut second.parameters, second_length, &second_drawn);
+        store_mline_cut_ranges(
+            &mut second.area_fill_parameters,
+            second_length,
+            &second_cuts,
+        );
     }
 }
 
@@ -1373,13 +1432,9 @@ fn mline_perpendicular_offsets(mline: &MLine) -> Vec<Vec<Option<f64>>> {
 }
 
 fn restore_mline_offsets(mline: &mut MLine, offsets: &[Vec<Option<f64>>]) {
-    for index in 0..mline.vertices.len().min(offsets.len()) {
+    for (index, offsets) in offsets.iter().enumerate().take(mline.vertices.len()) {
         let factor = mline_vertex_factor(mline, index);
-        for (segment, offset) in mline.vertices[index]
-            .segments
-            .iter_mut()
-            .zip(&offsets[index])
-        {
+        for (segment, offset) in mline.vertices[index].segments.iter_mut().zip(offsets) {
             if let Some(offset) = offset {
                 if let Some(first) = segment.parameters.first_mut() {
                     *first = *offset / factor;

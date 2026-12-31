@@ -716,7 +716,7 @@ fn mip_texel([a, b, c, d]: [[u8; 4]; 4]) -> [u8; 4] {
             |i: usize| ((a[i] as u16 + b[i] as u16 + c[i] as u16 + d[i] as u16 + 2) / 4) as u8;
         [avg(0), avg(1), avg(2), a[3]]
     } else {
-        [a, b, c, d].into_iter().max_by_key(|px| px[3]).unwrap()
+        [b, c, d].into_iter().fold(a, |best, px| if px[3] >= best[3] { px } else { best })
     }
 }
 
@@ -774,7 +774,7 @@ fn tile_vertices(
         (1, y.content_end as f32 / model.height as f32, -1.0),
     ];
     let mut inside = Vec::new();
-    for triangle in shown.chunks_exact(3) {
+    for triangle in shown.as_chunks::<3>().0 {
         let mut polygon = triangle.to_vec();
         for (axis, boundary, inward) in bounds {
             polygon = keep_side(&polygon, |vertex| {
@@ -1102,37 +1102,37 @@ mod tests {
         release_tile_cache();
         assert_eq!(tile_cache_len(), 0);
     }
-}
 
-/// Exercise the real GPU cache with two views holding the same raster.
-#[test]
-#[ignore = "requires a GPU adapter"]
-fn only_the_last_view_releases_a_large_raster_tile() {
-    use iced::futures::executor::block_on;
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-        .expect("GPU adapter");
-    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits: adapter.limits(),
-        ..Default::default()
-    }))
-    .expect("GPU device");
-    let image = ImageModel::from_rgba_rect(
-        vec![0; 2048 * 1024 * 4],
-        2048,
-        1024,
-        [0., 0., 2., 1.],
-    )
-    .unwrap();
-    release_tile_cache();
-    let get = || tile_texture(&device, &queue, &image, [0, 0, 2048, 1024], 0, "test");
-    let a = get();
-    let b = get();
-    assert!(Arc::ptr_eq(&a, &b));
-    let alive = Arc::downgrade(&a);
-    drop(a);
-    assert!(alive.upgrade().is_some());
-    drop(b);
-    assert!(alive.upgrade().is_none());
-    release_tile_cache();
+    /// Exercise the real GPU cache with two views holding the same raster.
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn only_the_last_view_releases_a_large_raster_tile() {
+        use iced::futures::executor::block_on;
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("GPU adapter");
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .expect("GPU device");
+        let image = ImageModel::from_rgba_rect(
+            vec![0; 2048 * 1024 * 4],
+            2048,
+            1024,
+            [0., 0., 2., 1.],
+        )
+        .unwrap();
+        release_tile_cache();
+        let get = || tile_texture(&device, &queue, &image, [0, 0, 2048, 1024], 0, "test");
+        let a = get();
+        let b = get();
+        assert!(Arc::ptr_eq(&a, &b));
+        let alive = Arc::downgrade(&a);
+        drop(a);
+        assert!(alive.upgrade().is_some());
+        drop(b);
+        assert!(alive.upgrade().is_none());
+        release_tile_cache();
+    }
 }

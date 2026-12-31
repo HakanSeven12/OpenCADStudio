@@ -307,10 +307,9 @@ pub fn nesting_chain(
         return chain;
     };
     for _ in 0..16 {
-        let level = chain
-            .last()
-            .expect("chain starts with the top level")
-            .clone();
+        let Some(level) = chain.last().cloned() else {
+            break;
+        };
         let nearest = level_hits(document, &level)
             .into_iter()
             .filter_map(|(h, paths)| paths_distance(&paths, point).map(|d| (h, d)))
@@ -883,11 +882,9 @@ pub fn inverse_placement(t: &document::types::Transform) -> Option<document::typ
     let r = linear.m;
     let tr = [m[0][3], m[1][3], m[2][3]];
     let mut out = Matrix4::identity();
-    for row in 0..3 {
-        for col in 0..3 {
-            out.m[row][col] = r[row][col];
-        }
-        out.m[row][3] = -(r[row][0] * tr[0] + r[row][1] * tr[1] + r[row][2] * tr[2]);
+    for (out_row, r_row) in out.m.iter_mut().zip(&r) {
+        out_row[..3].copy_from_slice(r_row);
+        out_row[3] = -(r_row[0] * tr[0] + r_row[1] * tr[1] + r_row[2] * tr[2]);
     }
     Some(document::types::Transform::from_matrix(out))
 }

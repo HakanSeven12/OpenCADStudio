@@ -610,9 +610,6 @@ impl OpenCADStudio {
         channel: crate::command::VpOverrideChannel,
         value: &str,
     ) {
-        use crate::command::VpOverrideChannel;
-        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
-
         let i = self.active_tab;
         let layer_handles = self.layers_named(layer);
         if layer_handles.is_empty() {
@@ -627,26 +624,7 @@ impl OpenCADStudio {
 
         // Validate once before starting undo: all values must parse before
         // anything is written.
-        let valid = match channel {
-            VpOverrideChannel::Color => parse_override_color(value)
-                .and_then(|color| crate::scene::view::render::pack_layer_override_color(&color))
-                .is_some(),
-            VpOverrideChannel::Linetype => self.tabs[i]
-                .scene
-                .session.document
-                .line_types
-                .iter()
-                .any(|lt| lt.name.eq_ignore_ascii_case(value)),
-            VpOverrideChannel::Alpha => value
-                .trim_end_matches('%')
-                .trim()
-                .parse::<f64>()
-                .map(|p| (0.0..=90.0).contains(&p))
-                .unwrap_or(false),
-            VpOverrideChannel::Lineweight => {
-                crate::ui::window::attman_dialog::parse_lineweight(value).is_some()
-            }
-        };
+        let valid = self.vp_override_value_is_valid(i, channel, value);
         if !valid {
             self.command_line.push_error(
                 crate::tf!(
@@ -664,66 +642,7 @@ impl OpenCADStudio {
             .iter()
             .flat_map(|target| layer_handles.iter().map(move |layer| (target, *layer)));
         for (target_handle, layer_handle) in pairs {
-            let ok = match channel {
-                VpOverrideChannel::Color => {
-                    let Some(color) = parse_override_color(value) else {
-                        continue;
-                    };
-                    let Some(packed) = crate::scene::view::render::pack_layer_override_color(&color)
-                    else {
-                        continue;
-                    };
-                    self.tabs[i].scene.session.document.set_layer_viewport_override(
-                        layer_handle,
-                        Kind::LayerViewportColorOverride,
-                        *target_handle,
-                        Value::Int32(packed),
-                    )
-                }
-                VpOverrideChannel::Linetype => {
-                    let Some(line_type) = self
-                        .tabs[i]
-                        .scene
-                        .session.document
-                        .line_types
-                        .iter()
-                        .find(|lt| lt.name.eq_ignore_ascii_case(value))
-                        .map(|lt| lt.handle)
-                    else {
-                        continue;
-                    };
-                    self.tabs[i].scene.session.document.set_layer_viewport_override(
-                        layer_handle,
-                        Kind::LayerViewportLinetypeOverride,
-                        *target_handle,
-                        Value::Handle(line_type),
-                    )
-                }
-                VpOverrideChannel::Lineweight => {
-                    let Some(line_weight) =
-                        crate::ui::window::attman_dialog::parse_lineweight(value)
-                    else {
-                        continue;
-                    };
-                    self.tabs[i].scene.session.document.set_layer_viewport_override(
-                        layer_handle,
-                        Kind::LayerViewportLineweightOverride,
-                        *target_handle,
-                        Value::Int32(line_weight.value() as i32),
-                    )
-                }
-                VpOverrideChannel::Alpha => {
-                    let percent = value.trim_end_matches('%').trim().parse::<f64>().unwrap_or(0.0);
-                    let alpha = (percent * 2.55).round() as u32;
-                    let packed = 0x0200_0000u32 | (255 - alpha);
-                    self.tabs[i].scene.session.document.set_layer_viewport_override(
-                        layer_handle,
-                        Kind::LayerViewportAlphaOverride,
-                        *target_handle,
-                        Value::Int32(packed as i32),
-                    )
-                }
-            };
+            let ok = self.write_vp_layer_override(i, channel, value, layer_handle, *target_handle);
             if ok {
                 changed.insert(*target_handle);
             }
@@ -752,6 +671,110 @@ impl OpenCADStudio {
             self.command_line.push_info(
                 crate::tf!("VPLAYER: override written for {changed} viewport(s).").as_ref(),
             );
+        }
+    }
+
+    /// Whether `value` can be written to `channel` of a layer in a viewport.
+    fn vp_override_value_is_valid(
+        &self,
+        i: usize,
+        channel: crate::command::VpOverrideChannel,
+        value: &str,
+    ) -> bool {
+        use crate::command::VpOverrideChannel;
+        match channel {
+            VpOverrideChannel::Color => parse_override_color(value)
+                .and_then(|color| crate::scene::view::render::pack_layer_override_color(&color))
+                .is_some(),
+            VpOverrideChannel::Linetype => self.tabs[i]
+                .scene
+                .session.document
+                .line_types
+                .iter()
+                .any(|lt| lt.name.eq_ignore_ascii_case(value)),
+            VpOverrideChannel::Alpha => value
+                .trim_end_matches('%')
+                .trim()
+                .parse::<f64>()
+                .map(|p| (0.0..=90.0).contains(&p))
+                .unwrap_or(false),
+            VpOverrideChannel::Lineweight => {
+                crate::ui::window::attman_dialog::parse_lineweight(value).is_some()
+            }
+        }
+    }
+
+    /// Write `value` to `channel` of `layer` in viewport `target`; `true` when
+    /// the drawing took it.
+    fn write_vp_layer_override(
+        &mut self,
+        i: usize,
+        channel: crate::command::VpOverrideChannel,
+        value: &str,
+        layer: Handle,
+        target: Handle,
+    ) -> bool {
+        use crate::command::VpOverrideChannel;
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+        match channel {
+            VpOverrideChannel::Color => {
+                let Some(color) = parse_override_color(value) else {
+                    return false;
+                };
+                let Some(packed) = crate::scene::view::render::pack_layer_override_color(&color)
+                else {
+                    return false;
+                };
+                self.tabs[i].scene.session.document.set_layer_viewport_override(
+                    layer,
+                    Kind::LayerViewportColorOverride,
+                    target,
+                    Value::Int32(packed),
+                )
+            }
+            VpOverrideChannel::Linetype => {
+                let Some(line_type) = self
+                    .tabs[i]
+                    .scene
+                    .session.document
+                    .line_types
+                    .iter()
+                    .find(|lt| lt.name.eq_ignore_ascii_case(value))
+                    .map(|lt| lt.handle)
+                else {
+                    return false;
+                };
+                self.tabs[i].scene.session.document.set_layer_viewport_override(
+                    layer,
+                    Kind::LayerViewportLinetypeOverride,
+                    target,
+                    Value::Handle(line_type),
+                )
+            }
+            VpOverrideChannel::Lineweight => {
+                let Some(line_weight) =
+                    crate::ui::window::attman_dialog::parse_lineweight(value)
+                else {
+                    return false;
+                };
+                self.tabs[i].scene.session.document.set_layer_viewport_override(
+                    layer,
+                    Kind::LayerViewportLineweightOverride,
+                    target,
+                    Value::Int32(line_weight.value() as i32),
+                )
+            }
+            VpOverrideChannel::Alpha => {
+                let percent = value.trim_end_matches('%').trim().parse::<f64>().unwrap_or(0.0);
+                let alpha = (percent * 2.55).round() as u32;
+                let packed = 0x0200_0000u32 | (255 - alpha);
+                self.tabs[i].scene.session.document.set_layer_viewport_override(
+                    layer,
+                    Kind::LayerViewportAlphaOverride,
+                    target,
+                    Value::Int32(packed as i32),
+                )
+            }
         }
     }
 

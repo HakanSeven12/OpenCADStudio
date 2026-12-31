@@ -953,7 +953,7 @@ impl Camera {
     /// fixed up direction.
     pub fn trackball(&mut self, delta_x: f32, delta_y: f32) {
         let length = delta_x.hypot(delta_y);
-        if !(length > 1e-6) || !length.is_finite() {
+        if length <= 1e-6 || !length.is_finite() {
             return;
         }
         let axis = Vec3::new(-delta_y, -delta_x, 0.0) / length;
@@ -1416,8 +1416,7 @@ mod rte_tests {
             width: 1600.0,
             height: 900.0,
         };
-        let mut at_origin = Camera::default();
-        at_origin.target = glam::DVec3::ZERO;
+        let at_origin = Camera { target: glam::DVec3::ZERO, ..Camera::default() };
 
         let mut at_utm = at_origin.clone();
         at_utm.target = glam::DVec3::new(639_792.184_2, 4_517_057.531_7, 12.5);
@@ -1440,9 +1439,11 @@ mod rte_tests {
     #[test]
     fn the_basis_matches_what_two_positions_gave_where_they_were_exact() {
         for (yaw, pitch) in [(0.0, 1.2), (0.7, 0.3), (-2.1, -0.9)] {
-            let mut camera = Camera::default();
-            camera.target = glam::DVec3::ZERO;
-            camera.rotation = Quat::from_rotation_z(yaw) * Quat::from_rotation_x(pitch);
+            let camera = Camera {
+                target: glam::DVec3::ZERO,
+                rotation: Quat::from_rotation_z(yaw) * Quat::from_rotation_x(pitch),
+                ..Camera::default()
+            };
             let up_dir = camera.rotation * Vec3::Y;
 
             let mut old = look_at_mat4(camera.eye().as_vec3(), camera.target.as_vec3(), up_dir);

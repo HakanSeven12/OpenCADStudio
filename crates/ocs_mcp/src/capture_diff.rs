@@ -271,7 +271,7 @@ pub(crate) fn compare_cached_captures(
             regions.push((r_count, r_min_x, r_min_y, r_max_x, r_max_y));
         }
     }
-    regions.sort_by(|a, b| b.0.cmp(&a.0));
+    regions.sort_by_key(|region| std::cmp::Reverse(region.0));
     let total_regions = regions.len();
     let changed_regions: Vec<Value> = regions
         .into_iter()

@@ -361,6 +361,9 @@ pub struct TdsImportState {
     pub scene: std::sync::Arc<crate::io::tds_import::TdsScene>,
 }
 
+/// A mesh's material and its diffuse colour.
+pub type MeshMaterial = (String, Option<[u8; 3]>);
+
 /// A 3D Studio import set to ask: the meshes with several materials still to
 /// ask about, in the order the import processes them, and the answer being
 /// given for the first one.
@@ -370,7 +373,7 @@ pub struct TdsMaterialState {
     pub request: crate::modules::insert::tds_import::TdsImportRequest,
     /// Each mesh and its materials (with their diffuse colour), last
     /// assigned first.
-    pub queue: Vec<(String, Vec<(String, Option<[u8; 3]>)>)>,
+    pub queue: Vec<(String, Vec<MeshMaterial>)>,
     /// 0 split by material, 1 first material, 2 a chosen one; the choice
     /// made for one mesh is offered for the next.
     pub choice: usize,
@@ -666,7 +669,29 @@ pub fn view_import_file<'a>(
     let groups = row![].push(left).push(rule).push(solid).spacing(12);
     let selected = &FORMATS[state.format];
     let reason = unsupported_reason(selected.support);
-    let formats = card(
+    let formats = format_card(state, sizing, groups, reason.as_deref());
+    let ok = reason.is_none().then(|| msg(ImportDialogMsg::ImportOk));
+    column![
+        card(t!("File").into_owned(), file),
+        formats,
+        footer("import", t!("Import"), ok),
+    ]
+    .spacing(10)
+    .padding([10, 12])
+    .width(sizing.width)
+    .height(sizing.height)
+    .into()
+}
+
+/// The formats, the search field, and what the picked one supports.
+fn format_card<'a>(
+    state: &'a ImportFileState,
+    sizing: crate::ui::modal::ModalSizing,
+    groups: iced::widget::Row<'a, Message>,
+    reason: Option<&str>,
+) -> Element<'a, Message> {
+    let selected = &FORMATS[state.format];
+    card(
         format!("{} · {}", t!("Format"), FORMATS.len()),
         column![
             row![
@@ -693,7 +718,7 @@ pub fn view_import_file<'a>(
             // The rows that come and go above take their room from the lists,
             // not from the buttons at the bottom.
             container(groups).height(if sizing.height == Fill { Fill } else { Length::Fixed(360.0) }),
-            text(match &reason {
+            text(match reason {
                 Some(r) => format!("{}: {r}", selected.name),
                 None => String::new(),
             })
@@ -701,18 +726,7 @@ pub fn view_import_file<'a>(
             .style(|_: &Theme| text::Style { color: Some(AMBER) }),
         ]
         .spacing(8),
-    );
-    let ok = reason.is_none().then(|| msg(ImportDialogMsg::ImportOk));
-    column![
-        card(t!("File").into_owned(), file),
-        formats,
-        footer("import", t!("Import"), ok),
-    ]
-    .spacing(10)
-    .padding([10, 12])
-    .width(sizing.width)
-    .height(sizing.height)
-    .into()
+    )
 }
 
 /// One choice out of a few, as buttons stacked one above the other.
@@ -746,38 +760,7 @@ pub fn view_tds_import<'a>(
     state: &'a TdsImportState,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
-    let top = container(
-        row![
-            container(text(file_name(&state.path)).size(12))
-                .padding([4, 10])
-                .style(|theme: &Theme| container::Style {
-                    border: Border {
-                        width: 1.0,
-                        radius: 12.0.into(),
-                        color: theme.palette().primary.base.color,
-                    },
-                    ..Default::default()
-                }),
-            text(crate::tr!(
-                "import-3ds",
-                "summary",
-                objects = (state.objects.len().saturating_sub(1) as i64),
-                materials = (state.materials as i64)
-            ))
-            .size(11)
-            .style(muted_style)
-            .width(Fill),
-            button(text(crate::tr!("import-3ds", "change")).size(11))
-                .on_press(msg(ImportDialogMsg::TdsChange))
-                .style(button::text)
-                .padding([4, 6]),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-    )
-    .padding([8, 12])
-    .width(Fill)
-    .style(crate::ui::window::pdf_dialogs::card_style);
+    let top = tds_header(state);
 
     let kinds = ["", "Mesh", "Light", "Camera", "Global"];
     let mut filters = row![].spacing(4).align_y(iced::Center);
@@ -797,59 +780,7 @@ pub fn view_tds_import<'a>(
             msg(ImportDialogMsg::TdsFilter(k)),
         ));
     }
-    let search = state.search.trim().to_lowercase();
-    let mut rows = column![row![
-        Space::new().width(Length::Fixed(22.0)),
-        text(crate::tr!("import-3ds", "name"))
-            .size(11)
-            .style(muted_style)
-            .width(Fill),
-        text(crate::tr!("import-3ds", "type"))
-            .size(11)
-            .style(muted_style)
-            .width(Length::Fixed(150.0)),
-    ]]
-    .spacing(2);
-    for (k, (name, kind, materials)) in state.objects.iter().enumerate() {
-        let global = *kind == "Global";
-        if state.filter != 0 && kinds[state.filter] != *kind {
-            continue;
-        }
-        if !search.is_empty() && !name.to_lowercase().contains(&search) {
-            continue;
-        }
-        let shown_name = if global {
-            crate::tr!("import-3ds", "global")
-        } else {
-            name.clone()
-        };
-        let shown_kind = if global {
-            String::new()
-        } else if *kind == "Mesh" {
-            format!(
-                "{} · {}",
-                tds_kind(kind),
-                crate::tr!("import-3ds", "materials", n = (*materials as i64))
-            )
-        } else {
-            tds_kind(kind)
-        };
-        let on = state.checked.get(k).copied().unwrap_or(false);
-        rows = rows.push(
-            row![
-                iced::widget::checkbox(on)
-                    .on_toggle(move |v| msg(ImportDialogMsg::TdsCheck(k, v)))
-                    .size(14),
-                text(shown_name).size(12).width(Fill),
-                text(shown_kind)
-                    .size(11)
-                    .style(muted_style)
-                    .width(Length::Fixed(150.0)),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        );
-    }
+    let rows = tds_object_rows(state, kinds);
     let objects = card(
         crate::tr!("import-3ds", "objects"),
         column![
@@ -970,6 +901,103 @@ pub fn view_tds_import<'a>(
     .into()
 }
 
+fn tds_header(state: &TdsImportState) -> Element<'_, Message> {
+    container(
+        row![
+            container(text(file_name(&state.path)).size(12))
+                .padding([4, 10])
+                .style(|theme: &Theme| container::Style {
+                    border: Border {
+                        width: 1.0,
+                        radius: 12.0.into(),
+                        color: theme.palette().primary.base.color,
+                    },
+                    ..Default::default()
+                }),
+            text(crate::tr!(
+                "import-3ds",
+                "summary",
+                objects = (state.objects.len().saturating_sub(1) as i64),
+                materials = (state.materials as i64)
+            ))
+            .size(11)
+            .style(muted_style)
+            .width(Fill),
+            button(text(crate::tr!("import-3ds", "change")).size(11))
+                .on_press(msg(ImportDialogMsg::TdsChange))
+                .style(button::text)
+                .padding([4, 6]),
+        ]
+        .spacing(10)
+        .align_y(iced::Center),
+    )
+    .padding([8, 12])
+    .width(Fill)
+    .style(crate::ui::window::pdf_dialogs::card_style)
+        .into()
+}
+
+/// The objects the filter and the search let through.
+fn tds_object_rows<'a>(
+    state: &'a TdsImportState,
+    kinds: [&str; 5],
+) -> iced::widget::Column<'a, Message> {
+    let search = state.search.trim().to_lowercase();
+    let mut rows = column![row![
+        Space::new().width(Length::Fixed(22.0)),
+        text(crate::tr!("import-3ds", "name"))
+            .size(11)
+            .style(muted_style)
+            .width(Fill),
+        text(crate::tr!("import-3ds", "type"))
+            .size(11)
+            .style(muted_style)
+            .width(Length::Fixed(150.0)),
+    ]]
+    .spacing(2);
+    for (k, (name, kind, materials)) in state.objects.iter().enumerate() {
+        let global = *kind == "Global";
+        if state.filter != 0 && kinds[state.filter] != *kind {
+            continue;
+        }
+        if !search.is_empty() && !name.to_lowercase().contains(&search) {
+            continue;
+        }
+        let shown_name = if global {
+            crate::tr!("import-3ds", "global")
+        } else {
+            name.clone()
+        };
+        let shown_kind = if global {
+            String::new()
+        } else if *kind == "Mesh" {
+            format!(
+                "{} · {}",
+                tds_kind(kind),
+                crate::tr!("import-3ds", "materials", n = (*materials as i64))
+            )
+        } else {
+            tds_kind(kind)
+        };
+        let on = state.checked.get(k).copied().unwrap_or(false);
+        rows = rows.push(
+            row![
+                iced::widget::checkbox(on)
+                    .on_toggle(move |v| msg(ImportDialogMsg::TdsCheck(k, v)))
+                    .size(14),
+                text(shown_name).size(12).width(Fill),
+                text(shown_kind)
+                    .size(11)
+                    .style(muted_style)
+                    .width(Length::Fixed(150.0)),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+        );
+    }
+    rows
+}
+
 fn material_swatch<'a>(color: Option<[u8; 3]>) -> Element<'a, Message> {
     let [r, g, b] = color.unwrap_or([0x80; 3]);
     container(Space::new().width(10).height(10))
@@ -1059,60 +1087,7 @@ pub fn view_tds_material<'a>(
     .width(Fill)
     .style(crate::ui::window::pdf_dialogs::card_style);
 
-    let choosing = state.choice == 2;
-    let chosen = state.material.checked_sub(1).and_then(|k| materials.get(k));
-    let head_label = |entry: Option<&(String, Option<[u8; 3]>)>| -> Element<'a, Message> {
-        match entry {
-            Some((material, color)) => {
-                row![material_swatch(*color), text(material.clone()).size(12)]
-                    .spacing(6)
-                    .align_y(iced::Center)
-                    .into()
-            }
-            None if choosing => text(crate::tr!("import-3ds-alert", "none")).size(12).into(),
-            None => text(crate::tr!("import-3ds-alert", "none"))
-                .size(12)
-                .style(muted_style)
-                .into(),
-        }
-    };
-    let head = button(
-        row![
-            head_label(if choosing { chosen } else { None }),
-            Space::new().width(Fill),
-            crate::ui::icons::themed_arrow_toggle(state.list_open, 9.0),
-        ]
-        .align_y(iced::Center),
-    )
-    .on_press_maybe(choosing.then(|| msg(ImportDialogMsg::TdsMatList(!state.list_open))))
-    .style(button_style(false))
-    .padding([4, 8])
-    .width(Fill);
-    let field: Element<'a, Message> = if choosing && state.list_open {
-        let mut list = column![].spacing(1);
-        for k in 0..=materials.len() {
-            list = list.push(
-                button(head_label(k.checked_sub(1).and_then(|j| materials.get(j))))
-                    .on_press(msg(ImportDialogMsg::TdsMatPick(k)))
-                    .style(crate::ui::kit::dropdown_row_style)
-                    .padding([4, 8])
-                    .width(Fill),
-            );
-        }
-        iced_aw::DropDown::new(
-            head,
-            container(list)
-                .style(crate::ui::kit::menu::frame_style)
-                .padding(2),
-            true,
-        )
-        .alignment(iced_aw::drop_down::Alignment::Bottom)
-        .offset(2.0)
-        .on_dismiss(msg(ImportDialogMsg::TdsMatList(false)))
-        .into()
-    } else {
-        head.into()
-    };
+    let field = tds_material_field(state, materials);
     let note = match state.choice {
         0 => crate::tr!("import-3ds-alert", "note-split"),
         1 => crate::tr!("import-3ds-alert", "note-first"),
@@ -1182,6 +1157,67 @@ pub fn view_tds_material<'a>(
     .padding([10, 12])
     .width(sizing.width)
     .into()
+}
+
+/// The picked material; its list opens under it.
+fn tds_material_field<'a>(
+    state: &'a TdsMaterialState,
+    materials: &'a [(String, Option<[u8; 3]>)],
+) -> Element<'a, Message> {
+    let choosing = state.choice == 2;
+    let chosen = state.material.checked_sub(1).and_then(|k| materials.get(k));
+    let head_label = |entry: Option<&(String, Option<[u8; 3]>)>| -> Element<'a, Message> {
+        match entry {
+            Some((material, color)) => {
+                row![material_swatch(*color), text(material.clone()).size(12)]
+                    .spacing(6)
+                    .align_y(iced::Center)
+                    .into()
+            }
+            None if choosing => text(crate::tr!("import-3ds-alert", "none")).size(12).into(),
+            None => text(crate::tr!("import-3ds-alert", "none"))
+                .size(12)
+                .style(muted_style)
+                .into(),
+        }
+    };
+    let head = button(
+        row![
+            head_label(if choosing { chosen } else { None }),
+            Space::new().width(Fill),
+            crate::ui::icons::themed_arrow_toggle(state.list_open, 9.0),
+        ]
+        .align_y(iced::Center),
+    )
+    .on_press_maybe(choosing.then(|| msg(ImportDialogMsg::TdsMatList(!state.list_open))))
+    .style(button_style(false))
+    .padding([4, 8])
+    .width(Fill);
+    if choosing && state.list_open {
+        let mut list = column![].spacing(1);
+        for k in 0..=materials.len() {
+            list = list.push(
+                button(head_label(k.checked_sub(1).and_then(|j| materials.get(j))))
+                    .on_press(msg(ImportDialogMsg::TdsMatPick(k)))
+                    .style(crate::ui::kit::dropdown_row_style)
+                    .padding([4, 8])
+                    .width(Fill),
+            );
+        }
+        iced_aw::DropDown::new(
+            head,
+            container(list)
+                .style(crate::ui::kit::menu::frame_style)
+                .padding(2),
+            true,
+        )
+        .alignment(iced_aw::drop_down::Alignment::Bottom)
+        .offset(2.0)
+        .on_dismiss(msg(ImportDialogMsg::TdsMatList(false)))
+        .into()
+    } else {
+        head.into()
+    }
 }
 
 /// The round amber warning mark the warning windows lead with.
@@ -1274,39 +1310,7 @@ pub fn view_dgn_import<'a>(
     state: &'a DgnImportState,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
-    let top = container(
-        row![
-            container(text(file_name(&state.path)).size(12))
-                .padding([4, 10])
-                .style(|theme: &Theme| container::Style {
-                    border: Border {
-                        width: 1.0,
-                        radius: 12.0.into(),
-                        color: theme.palette().primary.base.color,
-                    },
-                    ..Default::default()
-                }),
-            text(format!(
-                "{} · {} · {}",
-                short_path(&state.path),
-                state.version,
-                crate::tf!("{n} model(s)", n = state.models.len())
-            ))
-            .size(11)
-            .style(muted_style)
-            .width(Fill)
-            .wrapping(iced::advanced::text::Wrapping::None),
-            button(text(t!("Change file...")).size(11))
-                .on_press(msg(ImportDialogMsg::DgnChange))
-                .style(button::text)
-                .padding([4, 6]),
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-    )
-    .padding([8, 12])
-    .width(Fill)
-    .style(crate::ui::window::pdf_dialogs::card_style);
+    let top = dgn_header(state);
 
     let tiles = state.models.iter().enumerate().map(|(k, m)| {
         let chosen = k == state.model;
@@ -1343,38 +1347,7 @@ pub fn view_dgn_import<'a>(
         )
         .height(Length::Fixed(118.0)),
     );
-    let current = state.current_drawing;
-    let target = card(
-        t!("Target").into_owned(),
-        column![
-            segmented(vec![
-                (
-                    t!("New Drawing").into_owned(),
-                    !current,
-                    Some(msg(ImportDialogMsg::DgnCurrent(false)))
-                ),
-                (
-                    t!("Current Drawing").into_owned(),
-                    current,
-                    Some(msg(ImportDialogMsg::DgnCurrent(true)))
-                ),
-            ]),
-            text(t!("On name conflict")).size(10).style(muted_style),
-            segmented(vec![
-                (
-                    t!("Add prefix to dependent definitions").into_owned(),
-                    current && state.prefix_duplicates,
-                    current.then(|| msg(ImportDialogMsg::DgnPrefix(true)))
-                ),
-                (
-                    t!("Ignore duplicate names").into_owned(),
-                    current && !state.prefix_duplicates,
-                    current.then(|| msg(ImportDialogMsg::DgnPrefix(false)))
-                ),
-            ]),
-        ]
-        .spacing(6),
-    );
+    let target = dgn_target_card(state);
     let unit = |name: &str| {
         let word = crate::modules::insert::dgn_import::unit_display(name);
         if word.is_empty() {
@@ -1401,7 +1374,6 @@ pub fn view_dgn_import<'a>(
             ]
             .spacing(8),
         )
-        .into()
     } else {
         Space::new().height(0).into()
     };
@@ -1431,9 +1403,110 @@ pub fn view_dgn_import<'a>(
         ]
         .spacing(8),
     );
+    let references = dgn_references_card(state);
+    let mapping = dgn_mapping_card(state);
+    let intrinsic = sizing.width == crate::ui::modal::ModalSizing::INTRINSIC.width;
+    let body = row![
+        scrollable(column![model, target, units, code_page_card, references].spacing(10))
+            .width(Length::FillPortion(3)),
+        container(mapping).width(Length::FillPortion(2)),
+    ]
+    .spacing(10)
+    // The measurement pass takes the dialog's natural height; the laid-out
+    // pass then pins the footer and lets the cards scroll through whatever
+    // height the window leaves, so the Ok/Cancel labels are never clipped.
+    .height(if intrinsic {
+        Length::Fixed(540.0)
+    } else {
+        Length::Fill
+    });
+    column![
+        top,
+        body,
+        footer("dgn", t!("Import"), Some(msg(ImportDialogMsg::DgnOk))),
+    ]
+    .spacing(10)
+    .padding([10, 12])
+    .width(sizing.width)
+    .into()
+}
+
+fn dgn_header(state: &DgnImportState) -> Element<'_, Message> {
+    container(
+        row![
+            container(text(file_name(&state.path)).size(12))
+                .padding([4, 10])
+                .style(|theme: &Theme| container::Style {
+                    border: Border {
+                        width: 1.0,
+                        radius: 12.0.into(),
+                        color: theme.palette().primary.base.color,
+                    },
+                    ..Default::default()
+                }),
+            text(format!(
+                "{} · {} · {}",
+                short_path(&state.path),
+                state.version,
+                crate::tf!("{n} model(s)", n = state.models.len())
+            ))
+            .size(11)
+            .style(muted_style)
+            .width(Fill)
+            .wrapping(iced::advanced::text::Wrapping::None),
+            button(text(t!("Change file...")).size(11))
+                .on_press(msg(ImportDialogMsg::DgnChange))
+                .style(button::text)
+                .padding([4, 6]),
+        ]
+        .spacing(10)
+        .align_y(iced::Center),
+    )
+    .padding([8, 12])
+    .width(Fill)
+    .style(crate::ui::window::pdf_dialogs::card_style)
+        .into()
+}
+
+fn dgn_target_card(state: &DgnImportState) -> Element<'_, Message> {
+    let current = state.current_drawing;
+    card(
+        t!("Target").into_owned(),
+        column![
+            segmented(vec![
+                (
+                    t!("New Drawing").into_owned(),
+                    !current,
+                    Some(msg(ImportDialogMsg::DgnCurrent(false)))
+                ),
+                (
+                    t!("Current Drawing").into_owned(),
+                    current,
+                    Some(msg(ImportDialogMsg::DgnCurrent(true)))
+                ),
+            ]),
+            text(t!("On name conflict")).size(10).style(muted_style),
+            segmented(vec![
+                (
+                    t!("Add prefix to dependent definitions").into_owned(),
+                    current && state.prefix_duplicates,
+                    current.then(|| msg(ImportDialogMsg::DgnPrefix(true)))
+                ),
+                (
+                    t!("Ignore duplicate names").into_owned(),
+                    current && !state.prefix_duplicates,
+                    current.then(|| msg(ImportDialogMsg::DgnPrefix(false)))
+                ),
+            ]),
+        ]
+        .spacing(6),
+    )
+}
+
+fn dgn_references_card(state: &DgnImportState) -> Element<'_, Message> {
     use crate::modules::insert::dgn_import::{ExistingReference as E, ReferenceMode as R};
     let translate = state.references == R::Translate;
-    let references = card(
+    card(
         t!("External DGN references").into_owned(),
         column![
             segmented(vec![
@@ -1474,7 +1547,10 @@ pub fn view_dgn_import<'a>(
             ),
         ]
         .spacing(6),
-    );
+    )
+}
+
+fn dgn_mapping_card(state: &DgnImportState) -> Element<'_, Message> {
     let tabs = [t!("Layer"), t!("Linetype"), t!("Lineweight"), t!("Color")];
     let mut table = column![row![
         text("DGN").size(11).style(muted_style).width(Fill),
@@ -1491,7 +1567,7 @@ pub fn view_dgn_import<'a>(
             text(dwg.clone()).size(11).width(Fill),
         ]);
     }
-    let mapping = card(
+    card(
         t!("Property mapping").into_owned(),
         column![
             row![chip(
@@ -1522,31 +1598,7 @@ pub fn view_dgn_import<'a>(
             .style(muted_style),
         ]
         .spacing(8),
-    );
-    let intrinsic = sizing.width == crate::ui::modal::ModalSizing::INTRINSIC.width;
-    let body = row![
-        scrollable(column![model, target, units, code_page_card, references].spacing(10))
-            .width(Length::FillPortion(3)),
-        container(mapping).width(Length::FillPortion(2)),
-    ]
-    .spacing(10)
-    // The measurement pass takes the dialog's natural height; the laid-out
-    // pass then pins the footer and lets the cards scroll through whatever
-    // height the window leaves, so the Ok/Cancel labels are never clipped.
-    .height(if intrinsic {
-        Length::Fixed(540.0)
-    } else {
-        Length::Fill
-    });
-    column![
-        top,
-        body,
-        footer("dgn", t!("Import"), Some(msg(ImportDialogMsg::DgnOk))),
-    ]
-    .spacing(10)
-    .padding([10, 12])
-    .width(sizing.width)
-    .into()
+    )
 }
 
 #[cfg(test)]

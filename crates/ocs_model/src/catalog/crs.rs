@@ -139,7 +139,7 @@ impl CrsDefinition {
     /// Preserve the authored operation in WKT while putting the standard
     /// MapGuide XML expected by GEODATA v2 into `coordinate_system_definition`
     /// when an EPSG authority is known. `from_geodata` reads the XML alias.
-    fn geodata_definition(&self) -> String {
+    fn geodata_definition(&self, wkt: &str) -> String {
         match self.code {
             Some(code) => format_geodata_xml(
                 code,
@@ -148,10 +148,7 @@ impl CrsDefinition {
                 &self.axis(),
                 self.units(),
             ),
-            None => self
-                .wkt
-                .clone()
-                .expect("from_parts requires WKT metadata for a non-EPSG definition"),
+            None => wkt.to_string(),
         }
     }
 
@@ -165,7 +162,7 @@ impl CrsDefinition {
         geo.coordinate_type = if self.is_geographic() { 3 } else { 2 };
         // Version 1 persists its separate WKT field; versions 2/3 persist the
         // XML/id definition instead. Keep both views consistent in memory.
-        geo.coordinate_system_definition = self.geodata_definition();
+        geo.coordinate_system_definition = self.geodata_definition(wkt);
         geo.coordinate_system_wkt = wkt.clone();
         Ok(())
     }
@@ -178,9 +175,9 @@ impl CrsDefinition {
         insertion_units: i16,
     ) -> Result<(), String> {
         self.apply_to_geodata(geo)?;
-        let valid = crate::entities::units::insunits_to_mm(insertion_units).is_some()
+        let valid = crate::catalog::units::insunits_to_mm(insertion_units).is_some()
             && (1..=24).contains(&insertion_units);
-        geo.horizontal_unit_scale = crate::entities::units::insunits_to_mm(insertion_units)
+        geo.horizontal_unit_scale = crate::catalog::units::insunits_to_mm(insertion_units)
             .map(|millimetres| millimetres / 1_000.0)
             .unwrap_or(1.0);
         geo.vertical_unit_scale = geo.horizontal_unit_scale;
@@ -518,7 +515,7 @@ fn mapguide_xml_epsg_code(input: &str) -> Option<u16> {
     let _ = lower.find("</alias")?;
     let close_offset = lower[alias_start..].find("</alias>")? + alias_start + "</alias>".len() - 1;
     let alias = &input[alias_start..=close_offset];
-    if xml_attribute(alias, "type")?.to_ascii_lowercase() != "coordinatesystem" {
+    if !xml_attribute(alias, "type")?.eq_ignore_ascii_case("coordinatesystem") {
         return None;
     }
     let lower_alias = alias.to_ascii_lowercase();
@@ -730,8 +727,10 @@ mod tests {
         close(crs.to_meter(), 1.0, 1e-12);
         assert!(crs.wkt().unwrap().contains("AUTHORITY[\"EPSG\",\"5514\"]"));
 
-        let mut geo = GeoData::default();
-        geo.coordinate_system_definition = "stale XML".to_string();
+        let mut geo = GeoData {
+            coordinate_system_definition: "stale XML".to_string(),
+            ..Default::default()
+        };
         geo.north_direction.x = 0.5;
         crs.apply_to_geodata(&mut geo).unwrap();
         assert_eq!(geo.coordinate_type, 2);

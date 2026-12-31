@@ -31,7 +31,7 @@ impl Tin {
     /// border).
     pub fn contours(&self, interval: f64) -> Vec<(f64, Vec<Vector3>)> {
         use std::collections::HashMap;
-        if !(interval > 0.0) {
+        if interval.is_nan() || interval <= 0.0 {
             return Vec::new();
         }
         type Edge = (usize, usize);

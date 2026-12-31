@@ -58,20 +58,34 @@ impl AssociateCommand {
             context: None,
         }
     }
+    /// The action being associated.
+    fn chosen_action(&self) -> Option<&Candidate> {
+        self.action.and_then(|index| self.candidates.get(index))
+    }
+    /// The parameter it gets.
+    fn chosen_parameter(&self) -> Option<&Parameter> {
+        self.parameter.and_then(|index| self.parameters.get(index))
+    }
     fn finish(&self, key_point: Option<XyKeyPoint>) -> CmdResult {
-        let action = &self.candidates[self.action.unwrap()];
+        // One of the two is still to be picked: ask for it.
+        let (Some(action), Some(parameter)) = (self.chosen_action(), self.chosen_parameter())
+        else {
+            return CmdResult::NeedPoint;
+        };
         CmdResult::Edit(DocumentEdit::AssociateBlockAction {
             document: self.document,
             definition: self.definition,
             action: action.handle,
             expected: Box::new(action.expected.clone()),
-            parameter: self.parameters[self.parameter.unwrap()].handle,
+            parameter: parameter.handle,
             key_point,
         })
     }
     fn choose_parameter(&mut self, index: usize, clicked_key: Option<XyKeyPoint>) -> CmdResult {
         self.parameter = Some(index);
-        let kind = self.candidates[self.action.unwrap()].kind;
+        let Some(kind) = self.chosen_action().map(|action| action.kind) else {
+            return CmdResult::NeedPoint;
+        };
         if matches!(kind, Kind::Move | Kind::Stretch | Kind::PolarStretch)
             && !self.parameters[index].point
         {
@@ -98,7 +112,7 @@ impl CadCommand for AssociateCommand {
             "BASSOCIATE  Select an unassociated action marker or enter its name:"
         } else if self.parameter.is_none() {
             "BASSOCIATE  Select a compatible parameter key point or enter its name:"
-        } else if self.parameters[self.parameter.unwrap()].xy {
+        } else if self.chosen_parameter().is_some_and(|p| p.xy) {
             "BASSOCIATE  Parameter key point [Base/X/Y/End] <End>:"
         } else {
             "BASSOCIATE  Parameter key point [Base/End] <End>:"
@@ -119,7 +133,7 @@ impl CadCommand for AssociateCommand {
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let text = text.trim();
-        if self.action.is_none() {
+        let Some(kind) = self.chosen_action().map(|action| action.kind) else {
             let matches = self
                 .candidates
                 .iter()
@@ -136,9 +150,8 @@ impl CadCommand for AssociateCommand {
                         .into_owned(),
                 )
             });
-        }
+        };
         if self.parameter.is_none() {
-            let kind = self.candidates[self.action.unwrap()].kind;
             let matches = self
                 .parameters
                 .iter()
@@ -155,11 +168,12 @@ impl CadCommand for AssociateCommand {
                 )
             });
         }
+        let xy = self.chosen_parameter().is_some_and(|p| p.xy);
         let key = match text.to_ascii_uppercase().as_str() {
             "BASE" | "B" => Some(XyKeyPoint::Base),
             "END" | "E" => Some(XyKeyPoint::End),
-            "X" if self.parameters[self.parameter.unwrap()].xy => Some(XyKeyPoint::X),
-            "Y" if self.parameters[self.parameter.unwrap()].xy => Some(XyKeyPoint::Y),
+            "X" if xy => Some(XyKeyPoint::X),
+            "Y" if xy => Some(XyKeyPoint::Y),
             _ => None,
         };
         Some(key.map(|key| self.finish(Some(key))).unwrap_or_else(|| {
@@ -181,7 +195,7 @@ impl CadCommand for AssociateCommand {
                 crate::t!("Enter an action or parameter name.").into_owned(),
             );
         };
-        if self.action.is_none() {
+        let Some(kind) = self.chosen_action().map(|action| action.kind) else {
             let chosen = crate::scene::view::projection::nearest_in_aperture(
                 context.view,
                 context.eye,
@@ -199,8 +213,7 @@ impl CadCommand for AssociateCommand {
                     crate::t!("Pick an unassociated action marker.").into_owned(),
                 )
             };
-        }
-        let kind = self.candidates[self.action.unwrap()].kind;
+        };
         let chosen = crate::scene::view::projection::nearest_in_aperture(
             context.view,
             context.eye,

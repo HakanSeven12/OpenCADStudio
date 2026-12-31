@@ -14,13 +14,25 @@ pub mod area;
 pub mod areas;
 pub mod arrangement;
 pub mod band;
+#[cfg(test)]
+mod constraint_inference_tests;
+#[cfg(test)]
+mod drive_tests;
+#[cfg(test)]
+mod polyline_edit_tests;
+#[cfg(test)]
+mod band_tests;
 mod boundary_recovery;
 pub mod clip;
 pub mod centerline;
 pub mod cleanup;
 pub mod containment;
 pub mod construct;
+#[cfg(test)]
+mod construct_tests;
 pub mod constrained;
+#[cfg(test)]
+mod constrained_tests;
 pub mod constraint_inference;
 pub mod cross;
 pub mod curve;

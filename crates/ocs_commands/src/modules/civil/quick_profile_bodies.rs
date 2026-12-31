@@ -21,7 +21,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 /// One outline: points at (chainage, level), closed when it comes round to
@@ -280,9 +280,20 @@ struct Loaded {
 
 type Stamp = (u64, Option<SystemTime>);
 
-static MODELS: Mutex<Option<HashMap<PathBuf, (Stamp, Arc<Loaded>)>>> = Mutex::new(None);
+/// The files read, by their paths, with what they were when read.
+type Models = Option<HashMap<PathBuf, (Stamp, Arc<Loaded>)>>;
+
+static MODELS: Mutex<Models> = Mutex::new(None);
+
+fn models() -> MutexGuard<'static, Models> {
+    MODELS.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn stamp(path: &Path) -> Option<Stamp> {
+    // The path comes from a reference of the drawing.
+    if !crate::servers::allowed(&path.to_string_lossy()) {
+        return None;
+    }
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.len(), meta.modified().ok()))
 }
@@ -290,7 +301,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
 /// The model of the IFC file at `path`, read once while it is unchanged.
 fn loaded(path: &Path) -> Result<Arc<Loaded>, String> {
     let now = stamp(path).ok_or_else(|| "missing".to_string())?;
-    if let Some((was, model)) = MODELS.lock().unwrap().as_ref().and_then(|m| m.get(path)) {
+    if let Some((was, model)) = models().as_ref().and_then(|m| m.get(path)) {
         if *was == now {
             return Ok(model.clone());
         }
@@ -310,18 +321,18 @@ fn loaded(path: &Path) -> Result<Arc<Loaded>, String> {
         }
     }
     let loaded = Arc::new(Loaded { model, labels });
-    MODELS.lock().unwrap().get_or_insert_with(HashMap::new).insert(path.to_path_buf(), (now, loaded.clone()));
+    models().get_or_insert_with(HashMap::new).insert(path.to_path_buf(), (now, loaded.clone()));
     Ok(loaded)
 }
 
 /// Lets the files go: no pallet needs them.
 pub fn release() {
-    *MODELS.lock().unwrap() = None;
+    *models() = None;
 }
 
 /// How many files are kept.
 pub fn kept() -> usize {
-    MODELS.lock().unwrap().as_ref().map_or(0, HashMap::len)
+    models().as_ref().map_or(0, HashMap::len)
 }
 
 /// `IfcFlowSegment` as "Flow segment".

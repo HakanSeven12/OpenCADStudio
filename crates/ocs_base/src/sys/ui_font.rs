@@ -370,8 +370,8 @@ pub fn parse_pango(desc: &str) -> Option<ParsedFont> {
     let mut italic = false;
     // Style words trail the family; consume them from the end so a family
     // that merely contains one ("Bold Sans Display") keeps its leading words.
-    while words.len() > 1 {
-        let word = words.last().unwrap().to_ascii_lowercase();
+    while let [_, .., last] = words[..] {
+        let word = last.to_ascii_lowercase();
         if let Some(w) = pango_weight(&word) {
             weight = w;
         } else if word == "italic" || word == "oblique" {

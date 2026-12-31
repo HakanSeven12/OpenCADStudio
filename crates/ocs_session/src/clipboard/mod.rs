@@ -4,6 +4,8 @@
 pub mod anonymous;
 pub mod kernel;
 
+use std::collections::BTreeSet;
+
 use ocs_model::entities::arch::{Carried, Table};
 
 /// Table records the clipboard entities depend on, snapshotted from the source
@@ -163,6 +165,327 @@ pub struct ClipExtObjects {
     )>,
 }
 
+/// The names of the table records a copy needs.
+#[derive(Default)]
+struct RecordNames {
+    layers: BTreeSet<String>,
+    linetypes: BTreeSet<String>,
+    text_styles: BTreeSet<String>,
+    dim_styles: BTreeSet<String>,
+}
+
+impl RecordNames {
+    /// Add the layer, linetype and style `e` names.
+    fn note(&mut self, e: &document::EntityType) {
+        use document::EntityType;
+        let c = e.common();
+        if !c.layer.is_empty() {
+            self.layers.insert(c.layer.clone());
+        }
+        if !is_special(&c.linetype) && !c.linetype.eq_ignore_ascii_case("Continuous") {
+            self.linetypes.insert(c.linetype.clone());
+        }
+        match e {
+            EntityType::Text(t) if !t.style.is_empty() => {
+                self.text_styles.insert(t.style.clone());
+            }
+            EntityType::MText(t) if !t.style.is_empty() => {
+                self.text_styles.insert(t.style.clone());
+            }
+            EntityType::AttributeEntity(a) if !a.text_style.is_empty() => {
+                self.text_styles.insert(a.text_style.clone());
+            }
+            EntityType::AttributeDefinition(a) if !a.text_style.is_empty() => {
+                self.text_styles.insert(a.text_style.clone());
+            }
+            EntityType::Dimension(d) if !d.base().style_name.is_empty() => {
+                self.dim_styles.insert(d.base().style_name.clone());
+            }
+            EntityType::Leader(l) if !l.dimension_style.is_empty() => {
+                self.dim_styles.insert(l.dimension_style.clone());
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether `n` stands for no linetype record of its own.
+fn is_special(n: &str) -> bool {
+    n.is_empty() || n.eq_ignore_ascii_case("ByLayer") || n.eq_ignore_ascii_case("ByBlock")
+}
+
+/// The multileader styles the copied multileaders use. The text styles and
+/// linetypes these and the multileaders name by handle are added to `names`.
+fn capture_mleader_styles(
+    doc: &document::Document,
+    entities: &[document::EntityType],
+    blocks: &[BlockDef],
+    names: &mut RecordNames,
+) -> Vec<document::objects::MultiLeaderStyle> {
+    use document::EntityType;
+    let mut mleader_styles = Vec::new();
+    for entity in entities
+        .iter()
+        .chain(blocks.iter().flat_map(|d| d.entities.iter()))
+    {
+        let EntityType::MultiLeader(m) = entity else {
+            continue;
+        };
+        let mut m = m.clone();
+        if let Some(document::objects::ObjectType::MultiLeaderStyle(style)) =
+            m.style_handle.and_then(|h| doc.objects.get(&h))
+        {
+            if !mleader_styles
+                .iter()
+                .any(|s: &document::objects::MultiLeaderStyle| s.handle == style.handle)
+            {
+                mleader_styles.push(*(style.clone()));
+            }
+        }
+        for h in kernel::mleader_handles(&mut m)
+            .into_iter()
+            .filter_map(|h| *h)
+            .chain(mleader_styles.iter().flat_map(|s| {
+                [
+                    s.text_style_handle,
+                    s.line_type_handle,
+                    s.arrowhead_handle,
+                    s.block_content_handle,
+                ]
+                .into_iter()
+                .flatten()
+            }))
+        {
+            // Blocks come through `capture_blocks`; the paste maps all by name.
+            if let Some(t) = doc.text_styles.iter().find(|t| t.handle == h) {
+                names.text_styles.insert(t.name.clone());
+            } else if let Some(t) = doc.line_types.iter().find(|t| t.handle == h) {
+                names.linetypes.insert(t.name.clone());
+            }
+        }
+    }
+    mleader_styles
+}
+
+/// A dimension style names its text style, linetypes and arrow blocks by
+/// handle: bring the records along (the arrow blocks come with the captured
+/// blocks) and remember their names for the paste.
+fn capture_dim_style_refs(
+    doc: &document::Document,
+    names: &mut RecordNames,
+) -> rustc_hash::FxHashMap<document::Handle, String> {
+    let mut dim_style_refs = rustc_hash::FxHashMap::default();
+    for style in names.dim_styles.iter().filter_map(|n| doc.dim_styles.get(n)) {
+        let text = style.dimtxsty_handle;
+        if let Some(t) = doc
+            .text_styles
+            .iter()
+            .find(|t| !text.is_null() && t.handle == text)
+        {
+            names.text_styles.insert(t.name.clone());
+            dim_style_refs.insert(text, t.name.clone());
+        }
+        for h in [
+            style.dimltex_handle,
+            style.dimltex1_handle,
+            style.dimltex2_handle,
+        ] {
+            let Some(lt) = doc
+                .line_types
+                .iter()
+                .find(|lt| !h.is_null() && lt.handle == h)
+            else {
+                continue;
+            };
+            if !is_special(&lt.name) && !lt.name.eq_ignore_ascii_case("Continuous") {
+                names.linetypes.insert(lt.name.clone());
+            }
+            dim_style_refs.insert(h, lt.name.clone());
+        }
+        for h in kernel::dim_style_blocks(style) {
+            if let Some(r) = doc
+                .block_records
+                .iter()
+                .find(|r| !h.is_null() && r.handle == h)
+            {
+                dim_style_refs.insert(h, r.name.clone());
+            }
+        }
+    }
+    dim_style_refs
+}
+
+/// Groups fully contained in the top-level selection. Groups reference
+/// top-level entities (not block internals), so match against `entities`
+/// only. Mirrors the in-drawing `copy_complete_groups` membership test.
+fn capture_groups(
+    doc: &document::Document,
+    entities: &[document::EntityType],
+) -> Vec<document::objects::Group> {
+    let copied_handles: rustc_hash::FxHashSet<document::Handle> =
+        entities.iter().map(|e| e.common().handle).collect();
+    doc.objects
+        .values()
+        .filter_map(|obj| match obj {
+            document::objects::ObjectType::Group(g)
+                if !g.entities.is_empty()
+                    && g.entities.iter().all(|h| copied_handles.contains(h)) =>
+            {
+                Some(g.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// APPIDs named by the copied XDATA, verbatim EED (by handle) and structured
+/// records (by name) alike, block members and attributes included.
+fn capture_app_ids(
+    doc: &document::Document,
+    entities: &[document::EntityType],
+    blocks: &[BlockDef],
+) -> Vec<document::tables::AppId> {
+    use document::EntityType;
+    let mut app_handles = rustc_hash::FxHashSet::default();
+    let mut app_names = rustc_hash::FxHashSet::default();
+    let mut note_apps = |xdata: &document::xdata::ExtendedData| {
+        app_handles.extend(xdata.raw_dwg_eed.iter().map(|(app, _)| *app));
+        app_names.extend(xdata.records().iter().map(|r| r.application_name.clone()));
+    };
+    for e in entities
+        .iter()
+        .chain(blocks.iter().flat_map(|d| d.entities.iter()))
+    {
+        note_apps(&e.common().extended_data);
+        if let EntityType::Insert(insert) = e {
+            for attribute in &insert.attributes {
+                note_apps(&attribute.common.extended_data);
+            }
+        }
+        for xdata in crate::entities::doc_edit::subentity_xdata(e) {
+            note_apps(xdata);
+        }
+    }
+    doc.app_ids
+        .iter()
+        .filter(|a| app_handles.contains(&a.handle.value()) || app_names.contains(&a.name))
+        .cloned()
+        .collect()
+}
+
+/// The text and shape-file styles the segments of `linetypes` point to.
+fn capture_linetype_styles(
+    doc: &document::Document,
+    linetypes: &[document::tables::LineType],
+) -> Vec<document::tables::TextStyle> {
+    let mut linetype_styles: Vec<document::tables::TextStyle> = Vec::new();
+    for complex in linetypes
+        .iter()
+        .flat_map(|lt| lt.elements.iter())
+        .filter_map(|element| element.complex.as_ref())
+    {
+        if complex.style_handle.is_null()
+            || linetype_styles
+                .iter()
+                .any(|s| s.handle == complex.style_handle)
+        {
+            continue;
+        }
+        if let Some(style) = doc
+            .text_styles
+            .iter()
+            .find(|s| s.handle == complex.style_handle)
+        {
+            linetype_styles.push(style.clone());
+        }
+    }
+    linetype_styles
+}
+
+/// The definitions the copied raster images point to.
+fn capture_image_definitions(
+    doc: &document::Document,
+    entities: &[document::EntityType],
+    blocks: &[BlockDef],
+) -> Vec<document::objects::ImageDefinition> {
+    use document::EntityType;
+    let mut image_definitions: Vec<document::objects::ImageDefinition> = Vec::new();
+    for e in entities
+        .iter()
+        .chain(blocks.iter().flat_map(|d| d.entities.iter()))
+    {
+        let EntityType::RasterImage(image) = e else {
+            continue;
+        };
+        let Some(handle) = image.definition_handle.filter(|h| !h.is_null()) else {
+            continue;
+        };
+        if image_definitions.iter().any(|d| d.handle == handle) {
+            continue;
+        }
+        if let Some(document::objects::ObjectType::ImageDefinition(definition)) =
+            doc.objects.get(&handle)
+        {
+            let mut definition = definition.clone();
+            definition.handle = handle;
+            image_definitions.push(definition);
+        }
+    }
+    image_definitions
+}
+
+/// The materials the copied objects, or single faces of them, name.
+fn capture_materials(
+    doc: &document::Document,
+    entities: &[document::EntityType],
+    blocks: &[BlockDef],
+) -> Vec<document::objects::Material> {
+    let named: BTreeSet<document::Handle> = entities
+        .iter()
+        .chain(blocks.iter().flat_map(|d| d.entities.iter()))
+        .flat_map(|e| {
+            let faces = crate::entities::acis_import::materials_named(e);
+            e.common().material_handle.into_iter().chain(faces)
+        })
+        .collect();
+    named
+        .iter()
+        .filter_map(|handle| match doc.objects.get(handle)? {
+            document::objects::ObjectType::Material(material) => {
+                let mut material = (**material).clone();
+                material.handle = *handle;
+                Some(material)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The layers the copied viewports freeze, with their names.
+fn capture_frozen_layers(
+    doc: &document::Document,
+    entities: &[document::EntityType],
+) -> Vec<(document::Handle, String)> {
+    use document::EntityType;
+    let frozen: rustc_hash::FxHashSet<document::Handle> = entities
+        .iter()
+        .filter_map(|entity| match entity {
+            EntityType::Viewport(viewport) => Some(viewport.frozen_layers.iter().copied()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    if frozen.is_empty() {
+        Vec::new()
+    } else {
+        doc.layers
+            .iter()
+            .filter(|layer| frozen.contains(&layer.handle))
+            .map(|layer| (layer.handle, layer.name.clone()))
+            .collect()
+    }
+}
+
 impl ClipboardDeps {
     /// Snapshot the records `entities` reference that exist in `doc`.
     pub fn capture(doc: &document::Document, entities: &[document::EntityType]) -> Self {
@@ -191,16 +514,7 @@ impl ClipboardDeps {
         all_layers: bool,
     ) -> Self {
         use document::EntityType;
-        use std::collections::BTreeSet;
-        let (mut layers, mut ltypes, mut tstyles, mut dstyles) = (
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeSet::new(),
-        );
-        let is_special = |n: &str| {
-            n.is_empty() || n.eq_ignore_ascii_case("ByLayer") || n.eq_ignore_ascii_case("ByBlock")
-        };
+        let mut names = RecordNames::default();
         // Scan the copied entities AND the entities inside every captured
         // block definition, so a block-internal object's layer / linetype /
         // style is recreated too — not just the top-level selection's.
@@ -216,148 +530,41 @@ impl ClipboardDeps {
         if !shown.is_empty() {
             blocks = Self::capture_blocks(doc, entities, &shown);
         }
-        for (table, names) in [
-            (Table::Layer, &mut layers),
-            (Table::Linetype, &mut ltypes),
-            (Table::TextStyle, &mut tstyles),
-            (Table::DimStyle, &mut dstyles),
+        for (table, used) in [
+            (Table::Layer, &mut names.layers),
+            (Table::Linetype, &mut names.linetypes),
+            (Table::TextStyle, &mut names.text_styles),
+            (Table::DimStyle, &mut names.dim_styles),
         ] {
-            names.extend(toolset.names(table).filter(|n| !is_special(n)).map(str::to_string));
+            used.extend(toolset.names(table).filter(|n| !is_special(n)).map(str::to_string));
         }
         let block_entities = blocks.iter().flat_map(|d| d.entities.iter());
         for e in entities.iter().chain(block_entities) {
-            let c = e.common();
-            if !c.layer.is_empty() {
-                layers.insert(c.layer.clone());
-            }
-            if !is_special(&c.linetype) && !c.linetype.eq_ignore_ascii_case("Continuous") {
-                ltypes.insert(c.linetype.clone());
-            }
-            match e {
-                EntityType::Text(t) if !t.style.is_empty() => {
-                    tstyles.insert(t.style.clone());
-                }
-                EntityType::MText(t) if !t.style.is_empty() => {
-                    tstyles.insert(t.style.clone());
-                }
-                EntityType::AttributeEntity(a) if !a.text_style.is_empty() => {
-                    tstyles.insert(a.text_style.clone());
-                }
-                EntityType::AttributeDefinition(a) if !a.text_style.is_empty() => {
-                    tstyles.insert(a.text_style.clone());
-                }
-                EntityType::Dimension(d) if !d.base().style_name.is_empty() => {
-                    dstyles.insert(d.base().style_name.clone());
-                }
-                EntityType::Leader(l) if !l.dimension_style.is_empty() => {
-                    dstyles.insert(l.dimension_style.clone());
-                }
-                _ => {}
-            }
+            names.note(e);
         }
         if all_layers {
             for layer in doc.layers.iter() {
                 if !layer.flags.xref_dependent && !layer.name.contains('|') {
-                    layers.insert(layer.name.clone());
+                    names.layers.insert(layer.name.clone());
                 }
             }
         }
         let viewport_overrides = crate::copy_fixups::capture_viewport_overrides(doc, entities);
-        ltypes.extend(
+        names.linetypes.extend(
             viewport_overrides
                 .iter()
                 .filter_map(|one| one.linetype.clone())
                 .filter(|name| !is_special(name) && !name.eq_ignore_ascii_case("Continuous")),
         );
         // A layer brings its linetype: what is drawn ByLayer shows it.
-        for layer in layers.iter().filter_map(|n| doc.layers.get(n)) {
+        for layer in names.layers.iter().filter_map(|n| doc.layers.get(n)) {
             if !is_special(&layer.line_type) && !layer.line_type.eq_ignore_ascii_case("Continuous")
             {
-                ltypes.insert(layer.line_type.clone());
+                names.linetypes.insert(layer.line_type.clone());
             }
         }
-        // A dimension style names its text style, linetypes and arrow blocks
-        // by handle: bring the records along (the arrow blocks come with the
-        // captured blocks) and remember their names for the paste.
-        let mut dim_style_refs = rustc_hash::FxHashMap::default();
-        let mut mleader_styles = Vec::new();
-        for entity in entities
-            .iter()
-            .chain(blocks.iter().flat_map(|d| d.entities.iter()))
-        {
-            let EntityType::MultiLeader(m) = entity else {
-                continue;
-            };
-            let mut m = m.clone();
-            if let Some(document::objects::ObjectType::MultiLeaderStyle(style)) =
-                m.style_handle.and_then(|h| doc.objects.get(&h))
-            {
-                if !mleader_styles
-                    .iter()
-                    .any(|s: &document::objects::MultiLeaderStyle| s.handle == style.handle)
-                {
-                    mleader_styles.push(*(style.clone()));
-                }
-            }
-            for h in kernel::mleader_handles(&mut m)
-                .into_iter()
-                .filter_map(|h| *h)
-                .chain(mleader_styles.iter().flat_map(|s| {
-                    [
-                        s.text_style_handle,
-                        s.line_type_handle,
-                        s.arrowhead_handle,
-                        s.block_content_handle,
-                    ]
-                    .into_iter()
-                    .flatten()
-                }))
-            {
-                // Blocks come through `capture_blocks`; the paste maps all by name.
-                if let Some(t) = doc.text_styles.iter().find(|t| t.handle == h) {
-                    tstyles.insert(t.name.clone());
-                } else if let Some(t) = doc.line_types.iter().find(|t| t.handle == h) {
-                    ltypes.insert(t.name.clone());
-                }
-            }
-        }
-        for style in dstyles.iter().filter_map(|n| doc.dim_styles.get(n)) {
-            let text = style.dimtxsty_handle;
-            if let Some(t) = doc
-                .text_styles
-                .iter()
-                .find(|t| !text.is_null() && t.handle == text)
-            {
-                tstyles.insert(t.name.clone());
-                dim_style_refs.insert(text, t.name.clone());
-            }
-            for h in [
-                style.dimltex_handle,
-                style.dimltex1_handle,
-                style.dimltex2_handle,
-            ] {
-                let Some(lt) = doc
-                    .line_types
-                    .iter()
-                    .find(|lt| !h.is_null() && lt.handle == h)
-                else {
-                    continue;
-                };
-                if !is_special(&lt.name) && !lt.name.eq_ignore_ascii_case("Continuous") {
-                    ltypes.insert(lt.name.clone());
-                }
-                dim_style_refs.insert(h, lt.name.clone());
-            }
-            for h in kernel::dim_style_blocks(style) {
-                if let Some(r) = doc
-                    .block_records
-                    .iter()
-                    .find(|r| !h.is_null() && r.handle == h)
-                {
-                    dim_style_refs.insert(h, r.name.clone());
-                }
-            }
-        }
+        let mleader_styles = capture_mleader_styles(doc, entities, &blocks, &mut names);
+        let dim_style_refs = capture_dim_style_refs(doc, &mut names);
 
         // Baked `*D` blocks for copied dimensions (top-level and inside captured
         // blocks), so a pasted dimension can be given its own transformed block
@@ -380,146 +587,23 @@ impl ClipboardDeps {
             .filter_map(|n| Self::snapshot_block(doc, n))
             .collect();
 
-        // Groups fully contained in the top-level selection. Groups reference
-        // top-level entities (not block internals), so match against `entities`
-        // only. Mirrors the in-drawing `copy_complete_groups` membership test.
-        let copied_handles: rustc_hash::FxHashSet<document::Handle> =
-            entities.iter().map(|e| e.common().handle).collect();
-        let groups: Vec<document::objects::Group> = doc
-            .objects
-            .values()
-            .filter_map(|obj| match obj {
-                document::objects::ObjectType::Group(g)
-                    if !g.entities.is_empty()
-                        && g.entities.iter().all(|h| copied_handles.contains(h)) =>
-                {
-                    Some(g.clone())
-                }
-                _ => None,
-            })
-            .collect();
-
-        // APPIDs named by the copied XDATA, verbatim EED (by handle) and
-        // structured records (by name) alike, block members and attributes
-        // included.
-        let mut app_handles = rustc_hash::FxHashSet::default();
-        let mut app_names = rustc_hash::FxHashSet::default();
-        let mut note_apps = |xdata: &document::xdata::ExtendedData| {
-            app_handles.extend(xdata.raw_dwg_eed.iter().map(|(app, _)| *app));
-            app_names.extend(xdata.records().iter().map(|r| r.application_name.clone()));
-        };
-        for e in entities
-            .iter()
-            .chain(blocks.iter().flat_map(|d| d.entities.iter()))
-        {
-            note_apps(&e.common().extended_data);
-            if let EntityType::Insert(insert) = e {
-                for attribute in &insert.attributes {
-                    note_apps(&attribute.common.extended_data);
-                }
-            }
-            for xdata in crate::entities::doc_edit::subentity_xdata(e) {
-                note_apps(xdata);
-            }
-        }
-        let app_ids = doc
-            .app_ids
-            .iter()
-            .filter(|a| app_handles.contains(&a.handle.value()) || app_names.contains(&a.name))
-            .cloned()
-            .collect();
-
-        let linetypes: Vec<document::tables::LineType> = ltypes
+        let groups = capture_groups(doc, entities);
+        let app_ids = capture_app_ids(doc, entities, &blocks);
+        let linetypes: Vec<document::tables::LineType> = names
+            .linetypes
             .iter()
             .filter_map(|n| doc.line_types.get(n).cloned())
             .collect();
-        let mut linetype_styles: Vec<document::tables::TextStyle> = Vec::new();
-        for complex in linetypes
-            .iter()
-            .flat_map(|lt| lt.elements.iter())
-            .filter_map(|element| element.complex.as_ref())
-        {
-            if complex.style_handle.is_null()
-                || linetype_styles
-                    .iter()
-                    .any(|s| s.handle == complex.style_handle)
-            {
-                continue;
-            }
-            if let Some(style) = doc
-                .text_styles
-                .iter()
-                .find(|s| s.handle == complex.style_handle)
-            {
-                linetype_styles.push(style.clone());
-            }
-        }
-
-        let mut image_definitions: Vec<document::objects::ImageDefinition> = Vec::new();
-        for e in entities
-            .iter()
-            .chain(blocks.iter().flat_map(|d| d.entities.iter()))
-        {
-            let EntityType::RasterImage(image) = e else {
-                continue;
-            };
-            let Some(handle) = image.definition_handle.filter(|h| !h.is_null()) else {
-                continue;
-            };
-            if image_definitions.iter().any(|d| d.handle == handle) {
-                continue;
-            }
-            if let Some(document::objects::ObjectType::ImageDefinition(definition)) =
-                doc.objects.get(&handle)
-            {
-                let mut definition = definition.clone();
-                definition.handle = handle;
-                image_definitions.push(definition);
-            }
-        }
-
-        let named: BTreeSet<document::Handle> = entities
-            .iter()
-            .chain(blocks.iter().flat_map(|d| d.entities.iter()))
-            .flat_map(|e| {
-                let faces = crate::entities::acis_import::materials_named(e);
-                e.common().material_handle.into_iter().chain(faces)
-            })
-            .collect();
-        let materials = named
-            .iter()
-            .filter_map(|handle| match doc.objects.get(handle)? {
-                document::objects::ObjectType::Material(material) => {
-                    let mut material = (**material).clone();
-                    material.handle = *handle;
-                    Some(material)
-                }
-                _ => None,
-            })
-            .collect();
-
-        let frozen: rustc_hash::FxHashSet<document::Handle> = entities
-            .iter()
-            .filter_map(|entity| match entity {
-                EntityType::Viewport(viewport) => Some(viewport.frozen_layers.iter().copied()),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        let frozen_layers = if frozen.is_empty() {
-            Vec::new()
-        } else {
-            doc.layers
-                .iter()
-                .filter(|layer| frozen.contains(&layer.handle))
-                .map(|layer| (layer.handle, layer.name.clone()))
-                .collect()
-        };
+        let linetype_styles = capture_linetype_styles(doc, &linetypes);
+        let image_definitions = capture_image_definitions(doc, entities, &blocks);
+        let materials = capture_materials(doc, entities, &blocks);
+        let frozen_layers = capture_frozen_layers(doc, entities);
 
         ClipboardDeps {
             frozen_layers,
             viewport_overrides,
-            layers: layers
+            layers: names
+                .layers
                 .iter()
                 .filter_map(|n| doc.layers.get(n).cloned())
                 .collect(),
@@ -527,11 +611,13 @@ impl ClipboardDeps {
             linetype_styles,
             image_definitions,
             materials,
-            text_styles: tstyles
+            text_styles: names
+                .text_styles
                 .iter()
                 .filter_map(|n| doc.text_styles.get(n).cloned())
                 .collect(),
-            dim_styles: dstyles
+            dim_styles: names
+                .dim_styles
                 .iter()
                 .filter_map(|n| doc.dim_styles.get(n).cloned())
                 .collect(),

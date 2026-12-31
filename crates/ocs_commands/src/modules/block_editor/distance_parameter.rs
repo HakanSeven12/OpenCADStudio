@@ -114,72 +114,12 @@ impl DistanceParameterCommand {
         self.vertical_label_default = vertical;
         self
     }
-    fn accept(&mut self, text: Option<&str>) -> CmdResult {
-        let asking = self.asking.expect("an option question is open");
+    fn accept(&mut self, asking: Asking, text: Option<&str>) -> CmdResult {
         if matches!(
             asking,
             Asking::DistanceLabel | Asking::AngleLabel | Asking::VerticalLabel
         ) {
-            let value = text.unwrap_or("").trim();
-            match asking {
-                Asking::DistanceLabel if self.kind == Kind::XY => {
-                    if !value.is_empty()
-                        && !value.eq_ignore_ascii_case(&self.horizontal_label_default)
-                    {
-                        self.options.horizontal_label = Some(value.to_owned());
-                    }
-                    self.asking = Some(Asking::VerticalLabel);
-                }
-                Asking::DistanceLabel => {
-                    if !value.is_empty() && value != self.distance_label_default {
-                        self.options.distance_label = Some(value.to_owned());
-                    }
-                    // Only a Polar parameter asks for an angle label as well.
-                    self.asking = (self.kind == Kind::Polar).then_some(Asking::AngleLabel);
-                }
-                Asking::VerticalLabel => {
-                    let horizontal = self
-                        .options
-                        .horizontal_label
-                        .as_deref()
-                        .unwrap_or(&self.horizontal_label_default);
-                    let resolved = if value.is_empty() {
-                        self.vertical_label_default.as_str()
-                    } else {
-                        value
-                    };
-                    if resolved.eq_ignore_ascii_case(horizontal) {
-                        return CmdResult::ReportError(
-                            crate::t!("The horizontal and vertical labels must differ.")
-                                .into_owned(),
-                        );
-                    }
-                    if !value.is_empty()
-                        && !value.eq_ignore_ascii_case(&self.vertical_label_default)
-                    {
-                        self.options.vertical_label = Some(value.to_owned());
-                    }
-                    self.asking = None;
-                }
-                Asking::AngleLabel => {
-                    let distance = self
-                        .options
-                        .distance_label
-                        .as_deref()
-                        .unwrap_or(&self.distance_label_default);
-                    if value.eq_ignore_ascii_case(distance) {
-                        return CmdResult::ReportError(
-                            crate::t!("The distance and angle labels must differ.").into_owned(),
-                        );
-                    }
-                    if !value.is_empty() && value != self.angle_label_default {
-                        self.options.angle_label = Some(value.to_owned());
-                    }
-                    self.asking = None;
-                }
-                _ => unreachable!(),
-            }
-            return CmdResult::NeedPoint;
+            return self.accept_label(asking, text);
         }
         if asking == Asking::Name {
             let value = text.unwrap_or("").trim();
@@ -198,245 +138,37 @@ impl DistanceParameterCommand {
             return CmdResult::NeedPoint;
         }
         if asking == Asking::Base {
-            match text
-                .map(str::trim)
-                .unwrap_or("")
-                .to_ascii_uppercase()
-                .as_str()
-            {
-                "" | "S" | "STARTPOINT" => {
-                    self.options.base_location = Some(BaseLocation::Startpoint)
-                }
-                "M" | "MIDPOINT" => {
-                    self.options.base_location = Some(BaseLocation::Midpoint);
-                }
-                _ => {
-                    return CmdResult::ReportError(
-                        crate::t!("Invalid option keyword.").into_owned(),
-                    )
-                }
-            }
-            self.asking = None;
-            return CmdResult::NeedPoint;
-        }
-        if asking == Asking::ValueSetType {
-            match text
-                .map(str::trim)
-                .unwrap_or("")
-                .to_ascii_uppercase()
-                .as_str()
-            {
-                "" | "N" | "NONE" => {
-                    self.options.value_set = Some(ValueSet::None);
-                    self.asking = self.after_distance_set();
-                }
-                "I" | "INCREMENT" => {
-                    self.options.value_set = None;
-                    self.increment = None;
-                    self.minimum = None;
-                    self.asking = Some(Asking::ValueSetIncrement);
-                }
-                "L" | "LIST" => {
-                    self.options.value_set = None;
-                    self.asking = Some(Asking::ValueSetList);
-                }
-                _ => {
-                    return CmdResult::ReportError(
-                        crate::t!("Invalid option keyword.").into_owned(),
-                    )
-                }
-            }
-            return CmdResult::NeedPoint;
+            return self.accept_base(text);
         }
         if matches!(
             asking,
-            Asking::ValueSetIncrement
+            Asking::ValueSetType
+                | Asking::ValueSetIncrement
                 | Asking::ValueSetMinimum
                 | Asking::ValueSetMaximum
                 | Asking::ValueSetList
         ) {
-            let answer = text.unwrap_or("").trim();
-            if asking == Asking::ValueSetList {
-                let values = typed_lengths(answer);
-                let Some(values) = values else {
-                    return CmdResult::ReportError(
-                        crate::t!("Requires numeric value.").into_owned(),
-                    );
-                };
-                self.options.value_set = Some(ValueSet::List(values));
-                self.asking = self.after_distance_set();
-                return CmdResult::NeedPoint;
-            }
-            let number = crate::entities::common::parse_typed_length(answer);
-            let Some(number) = number else {
-                return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
-            };
-            match asking {
-                Asking::ValueSetIncrement => {
-                    self.increment = Some(number);
-                    self.asking = Some(Asking::ValueSetMinimum);
-                }
-                Asking::ValueSetMinimum => {
-                    self.minimum = Some(number);
-                    self.asking = Some(Asking::ValueSetMaximum);
-                }
-                Asking::ValueSetMaximum => {
-                    self.options.value_set = Some(ValueSet::Increment {
-                        increment: self.increment.expect("the increment was answered"),
-                        minimum: self.minimum.expect("the minimum was answered"),
-                        maximum: number,
-                    });
-                    self.asking = self.after_distance_set();
-                }
-                _ => unreachable!(),
-            }
-            return CmdResult::NeedPoint;
-        }
-        if asking == Asking::AngleValueSetType {
-            match text
-                .map(str::trim)
-                .unwrap_or("")
-                .to_ascii_uppercase()
-                .as_str()
-            {
-                "" | "N" | "NONE" => {
-                    self.options.angle_value_set = Some(ValueSet::None);
-                    self.asking = None;
-                }
-                "I" | "INCREMENT" => {
-                    self.options.angle_value_set = None;
-                    self.angle_increment = None;
-                    self.angle_minimum = None;
-                    self.asking = Some(Asking::AngleValueSetIncrement);
-                }
-                "L" | "LIST" => {
-                    self.options.angle_value_set = None;
-                    self.asking = Some(Asking::AngleValueSetList);
-                }
-                _ => {
-                    return CmdResult::ReportError(
-                        crate::t!("Invalid option keyword.").into_owned(),
-                    )
-                }
-            }
-            return CmdResult::NeedPoint;
+            return self.accept_value_set(asking, text);
         }
         if matches!(
             asking,
-            Asking::AngleValueSetIncrement
+            Asking::AngleValueSetType
+                | Asking::AngleValueSetIncrement
                 | Asking::AngleValueSetMinimum
                 | Asking::AngleValueSetMaximum
                 | Asking::AngleValueSetList
         ) {
-            let answer = text.unwrap_or("").trim();
-            if asking == Asking::AngleValueSetList {
-                let values = typed_angles(answer);
-                let Some(values) = values else {
-                    return CmdResult::ReportError(
-                        crate::t!("Requires numeric value.").into_owned(),
-                    );
-                };
-                self.options.angle_value_set = Some(ValueSet::List(values));
-                self.asking = None;
-                return CmdResult::NeedPoint;
-            }
-            let number = crate::entities::common::parse_typed_angle(answer);
-            let Some(number) = number else {
-                return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
-            };
-            match asking {
-                Asking::AngleValueSetIncrement => {
-                    self.angle_increment = Some(number);
-                    self.asking = Some(Asking::AngleValueSetMinimum);
-                }
-                Asking::AngleValueSetMinimum => {
-                    self.angle_minimum = Some(number);
-                    self.asking = Some(Asking::AngleValueSetMaximum);
-                }
-                Asking::AngleValueSetMaximum => {
-                    self.options.angle_value_set = Some(ValueSet::Increment {
-                        increment: self.angle_increment.expect("the increment was answered"),
-                        minimum: self.angle_minimum.expect("the minimum was answered"),
-                        maximum: number,
-                    });
-                    self.asking = None;
-                }
-                _ => unreachable!(),
-            }
-            return CmdResult::NeedPoint;
-        }
-        if asking == Asking::VerticalValueSetType {
-            match text
-                .map(str::trim)
-                .unwrap_or("")
-                .to_ascii_uppercase()
-                .as_str()
-            {
-                "" | "N" | "NONE" => {
-                    self.options.vertical_value_set = Some(ValueSet::None);
-                    self.asking = None;
-                }
-                "I" | "INCREMENT" => {
-                    self.options.vertical_value_set = None;
-                    self.increment = None;
-                    self.minimum = None;
-                    self.asking = Some(Asking::VerticalValueSetIncrement);
-                }
-                "L" | "LIST" => {
-                    self.options.vertical_value_set = None;
-                    self.asking = Some(Asking::VerticalValueSetList);
-                }
-                _ => {
-                    return CmdResult::ReportError(
-                        crate::t!("Invalid option keyword.").into_owned(),
-                    )
-                }
-            }
-            return CmdResult::NeedPoint;
+            return self.accept_angle_value_set(asking, text);
         }
         if matches!(
             asking,
-            Asking::VerticalValueSetIncrement
+            Asking::VerticalValueSetType
+                | Asking::VerticalValueSetIncrement
                 | Asking::VerticalValueSetMinimum
                 | Asking::VerticalValueSetMaximum
                 | Asking::VerticalValueSetList
         ) {
-            let answer = text.unwrap_or("").trim();
-            if asking == Asking::VerticalValueSetList {
-                let values = typed_lengths(answer);
-                let Some(values) = values else {
-                    return CmdResult::ReportError(
-                        crate::t!("Requires numeric value.").into_owned(),
-                    );
-                };
-                self.options.vertical_value_set = Some(ValueSet::List(values));
-                self.asking = None;
-                return CmdResult::NeedPoint;
-            }
-            let number = crate::entities::common::parse_typed_length(answer);
-            let Some(number) = number else {
-                return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
-            };
-            match asking {
-                Asking::VerticalValueSetIncrement => {
-                    self.increment = Some(number);
-                    self.asking = Some(Asking::VerticalValueSetMinimum);
-                }
-                Asking::VerticalValueSetMinimum => {
-                    self.minimum = Some(number);
-                    self.asking = Some(Asking::VerticalValueSetMaximum);
-                }
-                Asking::VerticalValueSetMaximum => {
-                    self.options.vertical_value_set = Some(ValueSet::Increment {
-                        increment: self.increment.expect("the increment was answered"),
-                        minimum: self.minimum.expect("the minimum was answered"),
-                        maximum: number,
-                    });
-                    self.asking = None;
-                }
-                _ => unreachable!(),
-            }
-            return CmdResult::NeedPoint;
+            return self.accept_vertical_value_set(asking, text);
         }
         let value = match text.map(str::trim) {
             None | Some("") => asking.default_answer(),
@@ -474,6 +206,312 @@ impl DistanceParameterCommand {
             }
         }
         self.asking = None;
+        CmdResult::NeedPoint
+    }
+    /// The answer to one of the label questions.
+    fn accept_label(&mut self, asking: Asking, text: Option<&str>) -> CmdResult {
+        let value = text.unwrap_or("").trim();
+        match asking {
+            Asking::DistanceLabel if self.kind == Kind::XY => {
+                if !value.is_empty()
+                    && !value.eq_ignore_ascii_case(&self.horizontal_label_default)
+                {
+                    self.options.horizontal_label = Some(value.to_owned());
+                }
+                self.asking = Some(Asking::VerticalLabel);
+            }
+            Asking::DistanceLabel => {
+                if !value.is_empty() && value != self.distance_label_default {
+                    self.options.distance_label = Some(value.to_owned());
+                }
+                // Only a Polar parameter asks for an angle label as well.
+                self.asking = (self.kind == Kind::Polar).then_some(Asking::AngleLabel);
+            }
+            Asking::VerticalLabel => {
+                let horizontal = self
+                    .options
+                    .horizontal_label
+                    .as_deref()
+                    .unwrap_or(&self.horizontal_label_default);
+                let resolved = if value.is_empty() {
+                    self.vertical_label_default.as_str()
+                } else {
+                    value
+                };
+                if resolved.eq_ignore_ascii_case(horizontal) {
+                    return CmdResult::ReportError(
+                        crate::t!("The horizontal and vertical labels must differ.")
+                            .into_owned(),
+                    );
+                }
+                if !value.is_empty()
+                    && !value.eq_ignore_ascii_case(&self.vertical_label_default)
+                {
+                    self.options.vertical_label = Some(value.to_owned());
+                }
+                self.asking = None;
+            }
+            Asking::AngleLabel => {
+                let distance = self
+                    .options
+                    .distance_label
+                    .as_deref()
+                    .unwrap_or(&self.distance_label_default);
+                if value.eq_ignore_ascii_case(distance) {
+                    return CmdResult::ReportError(
+                        crate::t!("The distance and angle labels must differ.").into_owned(),
+                    );
+                }
+                if !value.is_empty() && value != self.angle_label_default {
+                    self.options.angle_label = Some(value.to_owned());
+                }
+                self.asking = None;
+            }
+            _ => unreachable!(),
+        }
+        CmdResult::NeedPoint
+    }
+    /// The answer to the base location question.
+    fn accept_base(&mut self, text: Option<&str>) -> CmdResult {
+        match text
+            .map(str::trim)
+            .unwrap_or("")
+            .to_ascii_uppercase()
+            .as_str()
+        {
+            "" | "S" | "STARTPOINT" => {
+                self.options.base_location = Some(BaseLocation::Startpoint)
+            }
+            "M" | "MIDPOINT" => {
+                self.options.base_location = Some(BaseLocation::Midpoint);
+            }
+            _ => {
+                return CmdResult::ReportError(
+                    crate::t!("Invalid option keyword.").into_owned(),
+                )
+            }
+        }
+        self.asking = None;
+        CmdResult::NeedPoint
+    }
+    /// The answer to a question about the distance (or horizontal) value set.
+    fn accept_value_set(&mut self, asking: Asking, text: Option<&str>) -> CmdResult {
+        if asking == Asking::ValueSetType {
+            match text
+                .map(str::trim)
+                .unwrap_or("")
+                .to_ascii_uppercase()
+                .as_str()
+            {
+                "" | "N" | "NONE" => {
+                    self.options.value_set = Some(ValueSet::None);
+                    self.asking = self.after_distance_set();
+                }
+                "I" | "INCREMENT" => {
+                    self.options.value_set = None;
+                    self.increment = None;
+                    self.minimum = None;
+                    self.asking = Some(Asking::ValueSetIncrement);
+                }
+                "L" | "LIST" => {
+                    self.options.value_set = None;
+                    self.asking = Some(Asking::ValueSetList);
+                }
+                _ => {
+                    return CmdResult::ReportError(
+                        crate::t!("Invalid option keyword.").into_owned(),
+                    )
+                }
+            }
+            return CmdResult::NeedPoint;
+        }
+        let answer = text.unwrap_or("").trim();
+        if asking == Asking::ValueSetList {
+            let values = typed_lengths(answer);
+            let Some(values) = values else {
+                return CmdResult::ReportError(
+                    crate::t!("Requires numeric value.").into_owned(),
+                );
+            };
+            self.options.value_set = Some(ValueSet::List(values));
+            self.asking = self.after_distance_set();
+            return CmdResult::NeedPoint;
+        }
+        let number = crate::entities::common::parse_typed_length(answer);
+        let Some(number) = number else {
+            return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
+        };
+        match asking {
+            Asking::ValueSetIncrement => {
+                self.increment = Some(number);
+                self.asking = Some(Asking::ValueSetMinimum);
+            }
+            Asking::ValueSetMinimum => {
+                self.minimum = Some(number);
+                self.asking = Some(Asking::ValueSetMaximum);
+            }
+            Asking::ValueSetMaximum => {
+                let (Some(increment), Some(minimum)) = (self.increment, self.minimum) else {
+                    // An earlier answer is missing: ask from the first again.
+                    self.asking = Some(Asking::ValueSetIncrement);
+                    return CmdResult::NeedPoint;
+                };
+                self.options.value_set = Some(ValueSet::Increment {
+                    increment,
+                    minimum,
+                    maximum: number,
+                });
+                self.asking = self.after_distance_set();
+            }
+            _ => unreachable!(),
+        }
+        CmdResult::NeedPoint
+    }
+    /// The answer to a question about the angle value set.
+    fn accept_angle_value_set(&mut self, asking: Asking, text: Option<&str>) -> CmdResult {
+        if asking == Asking::AngleValueSetType {
+            match text
+                .map(str::trim)
+                .unwrap_or("")
+                .to_ascii_uppercase()
+                .as_str()
+            {
+                "" | "N" | "NONE" => {
+                    self.options.angle_value_set = Some(ValueSet::None);
+                    self.asking = None;
+                }
+                "I" | "INCREMENT" => {
+                    self.options.angle_value_set = None;
+                    self.angle_increment = None;
+                    self.angle_minimum = None;
+                    self.asking = Some(Asking::AngleValueSetIncrement);
+                }
+                "L" | "LIST" => {
+                    self.options.angle_value_set = None;
+                    self.asking = Some(Asking::AngleValueSetList);
+                }
+                _ => {
+                    return CmdResult::ReportError(
+                        crate::t!("Invalid option keyword.").into_owned(),
+                    )
+                }
+            }
+            return CmdResult::NeedPoint;
+        }
+        let answer = text.unwrap_or("").trim();
+        if asking == Asking::AngleValueSetList {
+            let values = typed_angles(answer);
+            let Some(values) = values else {
+                return CmdResult::ReportError(
+                    crate::t!("Requires numeric value.").into_owned(),
+                );
+            };
+            self.options.angle_value_set = Some(ValueSet::List(values));
+            self.asking = None;
+            return CmdResult::NeedPoint;
+        }
+        let number = crate::entities::common::parse_typed_angle(answer);
+        let Some(number) = number else {
+            return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
+        };
+        match asking {
+            Asking::AngleValueSetIncrement => {
+                self.angle_increment = Some(number);
+                self.asking = Some(Asking::AngleValueSetMinimum);
+            }
+            Asking::AngleValueSetMinimum => {
+                self.angle_minimum = Some(number);
+                self.asking = Some(Asking::AngleValueSetMaximum);
+            }
+            Asking::AngleValueSetMaximum => {
+                let (Some(increment), Some(minimum)) = (self.angle_increment, self.angle_minimum)
+                else {
+                    // An earlier answer is missing: ask from the first again.
+                    self.asking = Some(Asking::AngleValueSetIncrement);
+                    return CmdResult::NeedPoint;
+                };
+                self.options.angle_value_set = Some(ValueSet::Increment {
+                    increment,
+                    minimum,
+                    maximum: number,
+                });
+                self.asking = None;
+            }
+            _ => unreachable!(),
+        }
+        CmdResult::NeedPoint
+    }
+    /// The answer to a question about the vertical value set.
+    fn accept_vertical_value_set(&mut self, asking: Asking, text: Option<&str>) -> CmdResult {
+        if asking == Asking::VerticalValueSetType {
+            match text
+                .map(str::trim)
+                .unwrap_or("")
+                .to_ascii_uppercase()
+                .as_str()
+            {
+                "" | "N" | "NONE" => {
+                    self.options.vertical_value_set = Some(ValueSet::None);
+                    self.asking = None;
+                }
+                "I" | "INCREMENT" => {
+                    self.options.vertical_value_set = None;
+                    self.increment = None;
+                    self.minimum = None;
+                    self.asking = Some(Asking::VerticalValueSetIncrement);
+                }
+                "L" | "LIST" => {
+                    self.options.vertical_value_set = None;
+                    self.asking = Some(Asking::VerticalValueSetList);
+                }
+                _ => {
+                    return CmdResult::ReportError(
+                        crate::t!("Invalid option keyword.").into_owned(),
+                    )
+                }
+            }
+            return CmdResult::NeedPoint;
+        }
+        let answer = text.unwrap_or("").trim();
+        if asking == Asking::VerticalValueSetList {
+            let values = typed_lengths(answer);
+            let Some(values) = values else {
+                return CmdResult::ReportError(
+                    crate::t!("Requires numeric value.").into_owned(),
+                );
+            };
+            self.options.vertical_value_set = Some(ValueSet::List(values));
+            self.asking = None;
+            return CmdResult::NeedPoint;
+        }
+        let number = crate::entities::common::parse_typed_length(answer);
+        let Some(number) = number else {
+            return CmdResult::ReportError(crate::t!("Requires numeric value.").into_owned());
+        };
+        match asking {
+            Asking::VerticalValueSetIncrement => {
+                self.increment = Some(number);
+                self.asking = Some(Asking::VerticalValueSetMinimum);
+            }
+            Asking::VerticalValueSetMinimum => {
+                self.minimum = Some(number);
+                self.asking = Some(Asking::VerticalValueSetMaximum);
+            }
+            Asking::VerticalValueSetMaximum => {
+                let (Some(increment), Some(minimum)) = (self.increment, self.minimum) else {
+                    // An earlier answer is missing: ask from the first again.
+                    self.asking = Some(Asking::VerticalValueSetIncrement);
+                    return CmdResult::NeedPoint;
+                };
+                self.options.vertical_value_set = Some(ValueSet::Increment {
+                    increment,
+                    minimum,
+                    maximum: number,
+                });
+                self.asking = None;
+            }
+            _ => unreachable!(),
+        }
         CmdResult::NeedPoint
     }
     /// A Linear parameter asks for its native grip count once its label is
@@ -565,12 +603,16 @@ impl DistanceParameterCommand {
         matches!(self.kind, Kind::Linear | Kind::Polar | Kind::XY)
     }
     fn finish(&self, label: DVec3, grips: Option<usize>) -> CmdResult {
+        // A point is still to be picked: ask for it.
+        let (Some(base), Some(end)) = (self.base, self.end) else {
+            return CmdResult::NeedPoint;
+        };
         CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter {
             document_id: self.document_id,
             definition: self.definition,
             kind: self.kind,
-            base: self.base.unwrap(),
-            end: self.end.unwrap(),
+            base,
+            end,
             label,
             grips,
             options: self.options.clone(),
@@ -578,8 +620,11 @@ impl DistanceParameterCommand {
     }
     fn commit_grips(&self, grips: usize) -> CmdResult {
         let label = match self.kind {
-            Kind::Linear => self.label.unwrap(),
-            _ => self.end.unwrap(),
+            Kind::Linear => self.label,
+            _ => self.end,
+        };
+        let Some(label) = label else {
+            return CmdResult::NeedPoint;
         };
         self.finish(label, Some(grips))
     }
@@ -684,8 +729,8 @@ impl CadCommand for DistanceParameterCommand {
         self.finish(point, None)
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.asking.is_some() {
-            return Some(self.accept(Some(text)));
+        if let Some(asking) = self.asking {
+            return Some(self.accept(asking, Some(text)));
         }
         if self.base.is_none() {
             let asking = match text.trim().to_ascii_uppercase().as_str() {
@@ -837,8 +882,8 @@ impl CadCommand for DistanceParameterCommand {
             .collect()
     }
     fn on_enter(&mut self) -> CmdResult {
-        if self.asking.is_some() {
-            return self.accept(None);
+        if let Some(asking) = self.asking {
+            return self.accept(asking, None);
         }
         if self.asking_grips() {
             let grips = if self.kind == Kind::Linear { 2 } else { 1 };
@@ -1821,17 +1866,14 @@ mod typed_unit_tests {
     fn value_sets_read_lengths_and_angles() {
         in_units(4, || {
             let mut command = DistanceParameterCommand::new(0, Handle::new(1), Kind::Linear);
-            command.asking = Some(Asking::ValueSetIncrement);
-            let _ = command.accept(Some("1cm"));
+            let _ = command.accept(Asking::ValueSetIncrement, Some("1cm"));
             assert_eq!(command.increment, Some(10.0));
-            command.asking = Some(Asking::ValueSetList);
-            let _ = command.accept(Some("1cm, 2cm+5mm"));
+            let _ = command.accept(Asking::ValueSetList, Some("1cm, 2cm+5mm"));
             assert_eq!(
                 command.options.value_set,
                 Some(ValueSet::List(vec![10.0, 25.0]))
             );
-            command.asking = Some(Asking::AngleValueSetList);
-            let _ = command.accept(Some("30, 50g"));
+            let _ = command.accept(Asking::AngleValueSetList, Some("30, 50g"));
             let Some(ValueSet::List(angles)) = command.options.angle_value_set.clone() else {
                 panic!("expected an angle list");
             };

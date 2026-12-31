@@ -2,6 +2,9 @@
 use super::plot_hiding::{Hiding, Sight};
 use super::*;
 
+mod sheet_view;
+mod sheet_fills;
+
 /// The sagitta a plotted curve may keep, as a fraction of its viewport's
 /// larger paper side: about 0.006 mm on a 600 mm viewport, below what a
 /// 1200 DPI printer resolves.
@@ -89,7 +92,7 @@ pub(super) fn hollow_solids_seen_aslant(wires: &mut [WireModel], toward_eye: gla
         };
         let corners: Vec<_> = wire.fill_tris.iter().enumerate().map(corner).collect();
         let sides = || {
-            let triangles = corners.chunks_exact(3);
+            let triangles = corners.as_chunks::<3>().0.iter();
             triangles.flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]])
         };
         // The side two triangles share is inside. Either may name it first.
@@ -116,6 +119,15 @@ pub(super) fn hollow_solids_seen_aslant(wires: &mut [WireModel], toward_eye: gla
         wire.fill_tris_low.clear();
     }
 }
+
+/// The model's fills as a plot shows them: pattern and fill wires with their
+/// draw depth, hatches, masks and pictures.
+pub type PlotFills = (
+    Vec<(WireModel, f32)>,
+    Vec<HatchModel>,
+    Vec<HatchModel>,
+    Vec<PlotImage>,
+);
 
 impl Scene {
     /// Collect model-space wires projected into paper space for all (or one specific)
@@ -159,654 +171,6 @@ impl Scene {
         shade: Option<document::entities::ViewportRenderMode>,
     ) -> Vec<WireModel> {
         self.content_wires(&[&viewport_of_the_tab(camera)], Some(camera), true, shade)
-    }
-
-    /// The model as each of `viewports` shows it. `tab` is the camera of the Model
-    /// tab, which plots as one viewport with no edges and the model at its size.
-    fn content_wires(
-        &self,
-        viewports: &[&document::entities::Viewport],
-        tab: Option<&view::camera::Camera>,
-        plot: bool,
-        shade: Option<document::entities::ViewportRenderMode>,
-    ) -> Vec<WireModel> {
-        let mut result = Vec::new();
-
-        for &vp in viewports {
-            let vp_handle = vp.common.handle;
-            // The Model tab has no viewport of its own.
-            let viewport = tab.is_none().then_some(vp_handle);
-
-            // ── Fast path: return cached projected wires ──────────────────
-            if !plot {
-                let cache = self.caches.paper_projected_cache.borrow();
-                if let Some((cached_epoch, ref wires)) = cache.get(&vp_handle) {
-                    if *cached_epoch == self.epochs.geometry_epoch {
-                        result.extend_from_slice(wires);
-                        continue;
-                    }
-                }
-            }
-
-            // ── Cache miss: compute projection ────────────────────────────
-
-            // Use camera_for_viewport so the axes match the GPU renderer exactly.
-            let cam_frame = match tab.cloned().or_else(|| self.camera_for_viewport(vp_handle)) {
-                Some(c) => c,
-                None => continue,
-            };
-            let view_right = cam_frame.rotation * glam::Vec3::X;
-            let view_up = cam_frame.rotation * glam::Vec3::Y;
-
-            // Scale (paper units per model unit) comes straight from the camera
-            // the GPU uses: the model height shown is `2 * ortho_size`, mapped
-            // onto `vp.height` of paper. `camera_for_viewport` already made the
-            // saved-view-vs-auto-fit decision (with the twist-correct overlap
-            // test), so deriving scale from it keeps the CPU projection (used
-            // for hit-test / snap / fit) locked to the GPU render — no second,
-            // independently-computed scale that could disagree under a twist.
-            let view_height_eff = (cam_frame.ortho_size() * 2.0) as f64;
-            let scale = if tab.is_none() && view_height_eff > 1e-9 {
-                (vp.height / view_height_eff) as f32
-            } else {
-                1.0
-            };
-
-            let pcx = vp.center.x as f32;
-            let pcy = vp.center.y as f32;
-            let pcz = vp.center.z as f32;
-            let hw = (vp.width / 2.0) as f32;
-            let hh = (vp.height / 2.0) as f32;
-
-            let vp_x0 = pcx - hw;
-            let vp_x1 = pcx + hw;
-            let vp_y0 = pcy - hh;
-            let vp_y1 = pcy + hh;
-
-            let plot_clip = if plot && crate::entities::viewport::is_clipped(vp) {
-                let ring = self.clip_boundary_polygon(vp.clip_boundary_handle, pcz);
-                (ring.len() >= 3).then(|| {
-                    ring.into_iter()
-                        .map(|[x, y, _]| [x.into(), y.into()])
-                        .collect::<std::sync::Arc<[[f64; 2]]>>()
-                })
-            } else {
-                None
-            };
-
-            let border: std::sync::Arc<[[f64; 2]]> =
-                [[vp_x0, vp_y0], [vp_x1, vp_y0], [vp_x1, vp_y1], [vp_x0, vp_y1]]
-                    .map(|corner| corner.map(f64::from))
-                    .into();
-
-            // Wire patterns stay in their base model units. Projection
-            // normally scales them with the geometry; PSLTSCALE instead
-            // keeps dash sizes constant in paper units (the on-screen path
-            // applies the same factor through its viewport uniform).
-            let dash_scale = if self.session.document.header.paper_space_linetype_scaling {
-                1.0
-            } else {
-                scale
-            };
-
-            // ── Use cached tessellation (model_wires_for_viewport_arc) ────
-            // This eliminates the per-frame tessellate_one() loop that was here
-            // previously; tessellation is now O(1) on navigation frames.
-            let model_wires = self.wires_in_view(&cam_frame, viewport, plot);
-            let mut model_wires = crate::scene::model::instance_model::expand_stubs(&model_wires);
-            if plot {
-                let meshes = self.meshes_in_view(vp, &cam_frame, viewport);
-                let sight = sight_of(vp, &cam_frame, f64::from(scale), tab.is_some());
-                let hiding = self.hiding_in(sight, &meshes, &model_wires, shade).map(|mut hiding| {
-                    hiding.window = page_outline(plot_clip.as_ref().unwrap_or(&border), tab.is_some());
-                    hiding.pattern_scale = match tab {
-                        Some(_) => self.model_pattern_scale(),
-                        None => f64::from(dash_scale),
-                    };
-                    hiding
-                });
-                let faces = model_wires.to_mut();
-                let mesh_wires =
-                    self.mesh_wires_behind(&meshes, faces, sight, viewport, shade, hiding.as_ref());
-                // Curves are resampled for what this viewport can show: a
-                // sagitta of PLOT_SAGITTA_OF_VIEWPORT of its paper size, in
-                // model units. Independent of the paper unit (mm or inch).
-                // The scale of a plot of the Model tab is not known here.
-                let max_sagitta = (tab.is_none() && scale > 0.0)
-                    .then(|| PLOT_SAGITTA_OF_VIEWPORT * vp.width.max(vp.height) / f64::from(scale));
-                for wire in model_wires.to_mut() {
-                    wire.resample_plot_curve(max_sagitta);
-                }
-                hollow_solids_seen_aslant(model_wires.to_mut(), cam_frame.rotation * glam::Vec3::Z);
-                if let Some(hiding) = &hiding {
-                    hiding.cut_wires(model_wires.to_mut(), &self.session.document);
-                }
-                model_wires.to_mut().extend(mesh_wires);
-            }
-
-            // ── Project and clip wires into viewport ──────────────────────
-            // camera_dist: how far the camera is from the target plane.
-            let use_perspective = vp.status.perspective && vp.lens_length > 1.0;
-            let camera_dist = if use_perspective {
-                (vp.view_height as f32 * vp.lens_length as f32 / 24.0).max(0.001)
-            } else {
-                0.0
-            };
-
-            let mut projected: Vec<WireModel> = Vec::new();
-
-            // Precompute precision-stable WCS-space projection inputs in
-            // f64. The previous f32 inner loop suffered catastrophic
-            // cancellation on UTM-scale drawings: `(wire_offset_rel -
-            // target_offset_rel).dot(view_right) - view_center` is a
-            // small paper offset computed by subtracting two values at
-            // ~5e6 magnitude — f32 ULP there is ~0.5 m, so paper output
-            // jittered by cm even when the actual model was clean.
-            //
-            // Do everything WCS-relative in f64; cast to f32 only at the
-            // final paper position.
-            // Display centre = the camera's target, in WCS. `camera_for_viewport`
-            // already folded view_center through the (twisted) view basis and
-            // applied the empty-WCS auto-fit, so taking its target keeps the CPU
-            // projection identical to the GPU renderer under any twist.
-            let display_center_x = cam_frame.target.x + [0.0_f64; 3][0];
-            let display_center_y = cam_frame.target.y + [0.0_f64; 3][1];
-            let display_center_z = cam_frame.target.z + [0.0_f64; 3][2];
-            let view_right_d = (
-                view_right.x as f64,
-                view_right.y as f64,
-                view_right.z as f64,
-            );
-            let view_up_d = (view_up.x as f64, view_up.y as f64, view_up.z as f64);
-            let view_fwd = cam_frame.rotation * glam::Vec3::Z;
-            let view_fwd_d = (view_fwd.x as f64, view_fwd.y as f64, view_fwd.z as f64);
-            let camera_dist_d = camera_dist as f64;
-            let scale_d = scale as f64;
-            let pcx_d = pcx as f64;
-            let pcy_d = pcy as f64;
-            // Project one ABSOLUTE-WCS model point (f64) onto the paper sheet.
-            // Shared by the polyline points, snap points and key vertices so the
-            // hit-test / snap geometry lands in the same paper frame the wire is
-            // drawn in — otherwise snaps and the click-AABB stay in model (UTM)
-            // space and the cursor never reaches them.
-            let proj_abs_f64 = |ax: f64, ay: f64, az: f64| -> [f64; 3] {
-                let mp_x = ax - display_center_x;
-                let mp_y = ay - display_center_y;
-                let mp_z = az - display_center_z;
-                let u = mp_x * view_right_d.0 + mp_y * view_right_d.1 + mp_z * view_right_d.2;
-                let v = mp_x * view_up_d.0 + mp_y * view_up_d.1 + mp_z * view_up_d.2;
-                if use_perspective {
-                    let d_vd = mp_x * view_fwd_d.0 + mp_y * view_fwd_d.1 + mp_z * view_fwd_d.2;
-                    let fwd = camera_dist_d - d_vd;
-                    if fwd <= 0.001 {
-                        return [f64::NAN; 3];
-                    }
-                    let factor = camera_dist_d / fwd;
-                    [
-                        pcx_d + u * factor * scale_d,
-                        pcy_d + v * factor * scale_d,
-                        f64::from(pcz),
-                    ]
-                } else {
-                    [pcx_d + u * scale_d, pcy_d + v * scale_d, f64::from(pcz)]
-                }
-            };
-            let proj_abs = |ax: f64, ay: f64, az: f64| proj_abs_f64(ax, ay, az).map(|v| v as f32);
-            let in_vp = |x: f32, y: f32| x >= vp_x0 && x <= vp_x1 && y >= vp_y0 && y <= vp_y1;
-            // DVIEW Clip: depth toward the eye from the target, kept between
-            // the back and front planes the viewport switches on — the cut the
-            // screen makes with its near/far planes.
-            let depth_of = |p: glam::DVec3| {
-                (p.x - display_center_x) * view_fwd_d.0
-                    + (p.y - display_center_y) * view_fwd_d.1
-                    + (p.z - display_center_z) * view_fwd_d.2
-            };
-            let [back, front] = depths_in_sight(vp, use_perspective.then_some(camera_dist_d));
-            let out_of_depth = |(at, depth): &(glam::DVec3, f64)| {
-                at.is_finite() && (*depth < back || *depth > front)
-            };
-            let on_page = |at: glam::DVec3| match at.is_finite() {
-                true => proj_abs(at.x, at.y, at.z),
-                false => [f32::NAN; 3],
-            };
-
-            for wire in model_wires.iter() {
-                let marker_view_height = wire.point_marker.as_deref().map_or(view_height_eff, |marker| {
-                    if !use_perspective {
-                        return view_height_eff;
-                    }
-                    let relative = marker.origin
-                        - glam::DVec3::new(display_center_x, display_center_y, display_center_z);
-                    let depth = relative.x * view_fwd_d.0
-                        + relative.y * view_fwd_d.1
-                        + relative.z * view_fwd_d.2;
-                    view_height_eff * (camera_dist_d - depth).max(0.001) / camera_dist_d.max(0.001)
-                });
-                let placed: Vec<(glam::DVec3, f64)> = wire
-                    .points
-                    .iter()
-                    .enumerate()
-                    .map(|(pi, &[mx, my, mz])| {
-                        if mx.is_nan() || my.is_nan() || mz.is_nan() {
-                            return (glam::DVec3::NAN, 0.0);
-                        }
-                        let point = wire.point_world(pi, marker_view_height);
-                        (point, depth_of(point))
-                    })
-                    .collect();
-                let depth_clipped = placed.iter().any(out_of_depth);
-                let projected_pts: Vec<[f32; 3]> = match depth_clipped {
-                    true => {
-                        let cut = clip_polyline_to_depth(&placed, back, front);
-                        cut.into_iter().map(on_page).collect()
-                    }
-                    false => placed.iter().map(|(at, _)| on_page(*at)).collect(),
-                };
-
-                // SDF glyph quads ride `text_verts` in absolute WCS, so they need
-                // the same projection the points get — a bare clone leaves the
-                // text at model (UTM) coordinates while its own dimension lines
-                // move to the sheet, putting the glyphs kilometres off the page
-                // (issue #385 for layout plots). A glyph can't be split at the
-                // viewport border: the screen culls it on the quad's centroid,
-                // a plot keeps every glyph that reaches into the viewport and
-                // has the wire clipped to the border.
-                let mut overhangs = false;
-                let mut projected_text = if wire.text_verts.is_empty() {
-                    Vec::new()
-                } else {
-                    model::wire_model::map_text_verts(&wire.text_verts, |x, y, z| {
-                        let p = proj_abs(x, y, z);
-                        (p[0] as f64, p[1] as f64, p[2] as f64)
-                    })
-                    .chunks_exact(4)
-                    .filter(|quad| {
-                        if plot {
-                            let corner = |v: &crate::scene::pipeline::text_gpu::TextVertex| {
-                                [v.pos[0] + v.pos_low[0], v.pos[1] + v.pos_low[1]]
-                            };
-                            let (min, max) = quad.iter().map(corner).fold(
-                                ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]),
-                                |(min, max), [x, y]| {
-                                    ([min[0].min(x), min[1].min(y)], [max[0].max(x), max[1].max(y)])
-                                },
-                            );
-                            let shown = quad.iter().flat_map(corner).all(f32::is_finite)
-                                && min[0] < vp_x1
-                                && max[0] > vp_x0
-                                && min[1] < vp_y1
-                                && max[1] > vp_y0;
-                            overhangs |= shown
-                                && (min[0] < vp_x0
-                                    || max[0] > vp_x1
-                                    || min[1] < vp_y0
-                                    || max[1] > vp_y1);
-                            return shown;
-                        }
-                        let (sx, sy) = quad.iter().fold((0.0f32, 0.0f32), |(ax, ay), v| {
-                            (ax + v.pos[0] + v.pos_low[0], ay + v.pos[1] + v.pos_low[1])
-                        });
-                        let (cx, cy) = (sx / 4.0, sy / 4.0);
-                        cx.is_finite() && cy.is_finite() && in_vp(cx, cy)
-                    })
-                    .flatten()
-                    .copied()
-                    .collect::<Vec<_>>()
-                };
-
-                // Fills (2-D solids, wide and thickened polyline bands, 3-D
-                // faces) project triangle by triangle and are clipped to the
-                // viewport; the clipped convex polygon is re-fanned.
-                let mut projected_fill: Vec<[f32; 3]> = Vec::new();
-                for (ti, tri) in wire.fill_tris.chunks_exact(3).enumerate() {
-                    let corners = [0, 1, 2].map(|k| {
-                        let low = wire.fill_tris_low.get(ti * 3 + k).copied();
-                        let low = low.unwrap_or([0.0; 3]);
-                        let at = std::array::from_fn(|i| f64::from(tri[k][i]) + f64::from(low[i]));
-                        let at = glam::DVec3::from_array(at);
-                        (at, depth_of(at))
-                    });
-                    let flat = |at: glam::DVec3| {
-                        let [x, y, _] = on_page(at);
-                        [x, y]
-                    };
-                    let clip =
-                        |ring: &[[f32; 2]]| clip_polygon_to_rect(ring, vp_x0, vp_y0, vp_x1, vp_y1);
-                    let clipped = if corners.iter().any(out_of_depth) {
-                        let cut = clip_polygon_to_depth(&corners, back, front);
-                        if cut.len() < 3 {
-                            continue;
-                        }
-                        clip(&cut.into_iter().map(flat).collect::<Vec<_>>())
-                    } else {
-                        let corners = corners.map(|(at, _)| flat(at));
-                        if corners.iter().flatten().any(|v| !v.is_finite()) {
-                            continue;
-                        }
-                        clip(&corners)
-                    };
-                    for k in 1..clipped.len().saturating_sub(1) {
-                        for p in [clipped[0], clipped[k], clipped[k + 1]] {
-                            projected_fill.push([p[0], p[1], pcz]);
-                        }
-                    }
-                }
-
-                // A band is as wide as its drawing says, so on a plot it is cut
-                // half its width past the border, where the end of the cut no
-                // longer shows.
-                let half_width = if plot && wire.world_width > 0.0 {
-                    let widest = wire.taper_widths.iter().copied().fold(wire.world_width, f32::max);
-                    widest * scale * 0.5
-                } else {
-                    0.0
-                };
-                let reach = half_width.max(1.0);
-
-                // Fast AABB pre-reject.
-                let any_near = projected_pts.iter().any(|&[x, y, _]| {
-                    x.is_finite()
-                        && y.is_finite()
-                        && x >= vp_x0 - reach
-                        && x <= vp_x1 + reach
-                        && y >= vp_y0 - reach
-                        && y <= vp_y1 + reach
-                });
-                let (min_x, max_x, min_y, max_y) =
-                    projected_pts.iter().filter(|p| p[0].is_finite()).fold(
-                        (
-                            f32::INFINITY,
-                            f32::NEG_INFINITY,
-                            f32::INFINITY,
-                            f32::NEG_INFINITY,
-                        ),
-                        |(mnx, mxx, mny, mxy), &[x, y, _]| {
-                            (mnx.min(x), mxx.max(x), mny.min(y), mxy.max(y))
-                        },
-                    );
-                let aabb_hits = max_x >= vp_x0 - half_width
-                    && min_x <= vp_x1 + half_width
-                    && max_y >= vp_y0 - half_width
-                    && min_y <= vp_y1 + half_width;
-                overhangs |= half_width > 0.0
-                    && (min_x - half_width < vp_x0
-                        || max_x + half_width > vp_x1
-                        || min_y - half_width < vp_y0
-                        || max_y + half_width > vp_y1);
-                // A text-only wire (TEXT / MTEXT carry no stroke `points` since
-                // text went SDF-only) has nothing to pre-reject on, so gate both
-                // rejections on the glyphs too or it never reaches the sheet.
-                if !any_near && !aabb_hits && projected_text.is_empty() && projected_fill.is_empty()
-                {
-                    continue;
-                }
-
-                let stationed = !depth_clipped && wire.pattern_stations.len() > wire.points.len();
-                let source_length = stationed.then(|| wire.pattern_stations[wire.points.len()]);
-                let (clipped, mut clipped_stations) = clip_polyline_to_rect(
-                    &projected_pts,
-                    stationed.then(|| &wire.pattern_stations[..wire.points.len()]),
-                    vp_x0 - half_width,
-                    vp_y0 - half_width,
-                    vp_x1 + half_width,
-                    vp_y1 + half_width,
-                    pcz,
-                );
-                if clipped.is_empty() && projected_text.is_empty() && projected_fill.is_empty() {
-                    continue;
-                }
-
-                // Paper-space AABB of the clipped polyline — the cloned model
-                // (UTM) AABB would make click_hit's screen-projected pre-reject
-                // discard the wire (box selection has no pre-reject, which is why
-                // it kept working while picking didn't).
-                let mut pmnx = f32::INFINITY;
-                let mut pmny = f32::INFINITY;
-                let mut pmxx = f32::NEG_INFINITY;
-                let mut pmxy = f32::NEG_INFINITY;
-                for &[x, y, _] in clipped.iter().filter(|p| p[0].is_finite()) {
-                    pmnx = pmnx.min(x);
-                    pmny = pmny.min(y);
-                    pmxx = pmxx.max(x);
-                    pmxy = pmxy.max(y);
-                }
-                // Glyphs and fills count towards the paper AABB as well — a
-                // text-only wire would otherwise stay UNBOUNDED and never pick.
-                let glyphs = projected_text
-                    .iter()
-                    .map(|v| (v.pos[0] + v.pos_low[0], v.pos[1] + v.pos_low[1]));
-                for (x, y) in glyphs.chain(projected_fill.iter().map(|p| (p[0], p[1]))) {
-                    if x.is_finite() && y.is_finite() {
-                        pmnx = pmnx.min(x);
-                        pmny = pmny.min(y);
-                        pmxx = pmxx.max(x);
-                        pmxy = pmxy.max(y);
-                    }
-                }
-
-                // Project snap points + key vertices into the same paper frame,
-                // keeping only those inside the viewport rect, so endpoint /
-                // midpoint / centre snaps land on the visible sheet geometry
-                // instead of the model's UTM coordinates.
-                let snap_pts: Vec<(glam::DVec3, model::wire_model::SnapHint)> = wire
-                    .iter_snap_points()
-                    .filter_map(|(w, h)| {
-                        let p = proj_abs(w.x, w.y, w.z);
-                        (p[0].is_finite() && in_vp(p[0], p[1]))
-                            .then(|| (glam::DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64), h))
-                    })
-                    .collect();
-                let key_vertices: Vec<[f64; 3]> = wire
-                    .key_vertices
-                    .iter()
-                    .filter_map(|&[kx, ky, kz]| {
-                        let p = proj_abs(kx, ky, kz);
-                        (p[0].is_finite() && in_vp(p[0], p[1]))
-                            .then(|| [p[0] as f64, p[1] as f64, p[2] as f64])
-                    })
-                    .collect();
-
-                let page_bg = match tab {
-                    Some(_) => self.current_bg(),
-                    None => self.view_state.paper_bg_color,
-                };
-                let adapted = view::render::adapt_to_bg(wire.color, page_bg);
-                // Glyphs carry their own colour: use the same screen-only
-                // dimming as wires, preserving source RGBA when plotting.
-                for v in &mut projected_text {
-                    let [tr, tg, tb, ta] = view::render::adapt_to_bg(v.color, page_bg);
-                    v.color = super::viewport_color::projected_color([tr, tg, tb, ta], plot);
-                }
-                let mut out = wire.clone();
-                out.points = clipped.into();
-                // A wide polyline's band width is a geometric width in model
-                // units; the points were just projected into paper units, so
-                // the band (and any per-point taper) must follow the same
-                // scale or the PDF / print exporter strokes a 15-unit bus bar
-                // as 15 mm of paper. Negative values are fixed pixel widths
-                // and zero means "use the lineweight" — both stay as they are.
-                let taper_widths = if out.world_width > 0.0 {
-                    out.world_width = wire.world_width * scale;
-                    if wire.taper_widths.len() == projected_pts.len() {
-                        // Cut like the stations, so a cut end has the width the
-                        // band has there.
-                        let (_, mut widths) = clip_polyline_to_rect(
-                            &projected_pts,
-                            Some(&wire.taper_widths),
-                            vp_x0 - half_width,
-                            vp_y0 - half_width,
-                            vp_x1 + half_width,
-                            vp_y1 + half_width,
-                            pcz,
-                        );
-                        widths.iter_mut().for_each(|w| *w *= scale);
-                        widths
-                    } else {
-                        // Without a width per point the band is constant.
-                        Vec::new()
-                    }
-                } else {
-                    wire.taper_widths.clone()
-                };
-                if out.points.len() != wire.points.len() {
-                    out.dash_closure = crate::scene::model::wire_model::DashClosure::Open;
-                }
-                let pattern_stations = if let Some(source_length) = source_length {
-                    for station in &mut clipped_stations {
-                        *station *= scale;
-                    }
-                    clipped_stations.push(source_length * scale);
-                    clipped_stations
-                } else {
-                    Vec::new()
-                };
-                // Searchable runs ride the same projection through the shared
-                // helper, then cull by
-                // run-rect overlap — a run straddling the viewport edge is
-                // kept, where origin-only culling would drop visible text.
-                let mut searchable_text = wire.searchable_text.clone();
-                if !searchable_text.is_empty() {
-                    crate::scene::model::wire_model::map_searchable_runs(
-                        &mut searchable_text,
-                        &|p| proj_abs_f64(p[0], p[1], p[2]),
-                    );
-                    searchable_text.retain(|run| {
-                        run.origin.iter().all(|v| v.is_finite())
-                            && crate::scene::model::wire_model::run_rect_overlap(
-                                [run.origin[0], run.origin[1]],
-                                run.rotation,
-                                run.adv_width as f64,
-                                run.height as f64,
-                                [vp_x0 as f64, vp_y0 as f64, vp_x1 as f64, vp_y1 as f64],
-                            )
-                    });
-                }
-                // Paper coordinates are small sheet units — no relative-to-eye
-                // residual is needed, and keeping the model wire's points_low
-                // here would add a model-scale offset to the paper points.
-                out.points_low = Default::default();
-                out.point_marker = None;
-                out.node_snap_from_dot = false;
-                out.key_vertices = key_vertices;
-                // Tangent geometry is in model space and can't be trivially
-                // re-expressed in paper coords — drop it (no tangent snap on
-                // projected viewport content) rather than snap to UTM.
-                out.tangent_from_points = false;
-                // Same for thickness walls: `points` above were projected and
-                // clipped into paper coords, and the clone's wall triangles are
-                // still model-space. Left in place they would hit-test at a
-                // model-scale offset — a stray catch somewhere out on the sheet.
-                // Drop them: an extruded entity inside a floating viewport stays
-                // selectable by its edges, which do get projected.
-                let prev_extras = wire.geom.extras.as_deref();
-                out.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
-                    snap_pts,
-                    tangent_geoms: Vec::new(),
-                    // A text that a face hides in part comes with what shows of it.
-                    plot_clip: wire
-                        .plot_clip
-                        .clone()
-                        .or_else(|| plot_clip.clone())
-                        .or_else(|| overhangs.then(|| border.clone())),
-                    fill_tris: projected_fill,
-                    fill_tris_low: Vec::new(),
-                    pick_tris: Vec::new(),
-                    pick_tris_low: Vec::new(),
-                    taper_widths,
-                    pattern_stations,
-                    text_verts: projected_text,
-                    text_by_layer: prev_extras.map_or_else(Vec::new, |e| e.text_by_layer.clone()),
-                    searchable_text,
-                    strokes_by_layer: prev_extras.is_some_and(|e| e.strokes_by_layer),
-                    element_linetype: prev_extras.and_then(|e| e.element_linetype.clone()),
-                    element_color: prev_extras.and_then(|e| e.element_color),
-                    solid_normal: prev_extras.and_then(|e| e.solid_normal),
-                }
-                .into_optional();
-                out.aabb = if pmnx.is_finite() {
-                    [pmnx, pmny, pmxx, pmxy]
-                } else {
-                    WireModel::UNBOUNDED_AABB
-                };
-                out.color = super::viewport_color::projected_color(adapted, plot);
-                out.line_weight_px = wire.line_weight_px;
-                out.set_dash_pattern(
-                    wire.pattern_length() * dash_scale,
-                    wire.pattern().map(|v| v * dash_scale),
-                );
-                let changed = out.points.len() != projected_pts.len()
-                    || out.points.iter().zip(&projected_pts).any(|(a, b)| {
-                        // Pen-ups are equal; a NaN is not.
-                        a[0].to_bits() != b[0].to_bits() || a[1].to_bits() != b[1].to_bits()
-                    });
-                if plot && changed && out.pattern_length() > 1e-6 && !out.points.is_empty() {
-                    // The pattern was laid out on the whole line: what the
-                    // viewport shows of it keeps its dashes where they were.
-                    let tapers = wire.taper_widths.len() == projected_pts.len();
-                    let mut whole = WireModel::solid(String::new(), projected_pts, wire.color, false);
-                    if out.world_width > 0.0 && tapers {
-                        let widths = wire.taper_widths.iter().map(|width| width * scale);
-                        whole.taper_widths = widths.collect();
-                    }
-                    whole.set_dash_pattern(out.pattern_length(), out.pattern());
-                    whole.plinegen = wire.plinegen;
-                    whole.world_width = out.world_width;
-                    whole.dash_from_start = wire.dash_from_start;
-                    if !depth_clipped {
-                        whole.dash_closure = wire.dash_closure;
-                    }
-                    if let Some(source_length) = source_length {
-                        whole.pattern_stations = wire.pattern_stations[..wire.points.len()]
-                            .iter()
-                            .chain([&source_length])
-                            .map(|station| station * scale)
-                            .collect();
-                    }
-                    let rect = [vp_x0, vp_y0, vp_x1, vp_y1];
-                    let mut pieces = clipped_dash_pieces(&whole, rect, pcz).into_iter();
-                    if let Some(first) = pieces.next() {
-                        out.points = first.points.into();
-                        out.pattern_stations = first.stations;
-                        out.plinegen = true;
-                        out.dash_closure = Default::default();
-                        out.taper_widths = first.widths;
-                    }
-                    let mut piece = out.clone();
-                    piece.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
-                        plot_clip: plot_clip.clone(),
-                        strokes_by_layer: out.strokes_by_layer,
-                        element_linetype: out.element_linetype.clone(),
-                        element_color: out.element_color,
-                        solid_normal: out.solid_normal,
-                        ..Default::default()
-                    }
-                    .into_optional();
-                    piece.key_vertices = Vec::new();
-                    projected.push(out);
-                    for part in pieces {
-                        let mut piece = piece.clone();
-                        piece.points = part.points.into();
-                        piece.pattern_stations = part.stations;
-                        if !part.widths.is_empty() {
-                            piece.taper_widths = part.widths;
-                        }
-                        projected.push(piece);
-                    }
-                    continue;
-                }
-                projected.push(out);
-            }
-
-            // Store in cache, then extend result.
-            if !plot {
-                self.caches.paper_projected_cache
-                    .borrow_mut()
-                    .insert(vp_handle, (self.epochs.geometry_epoch, projected.clone()));
-            }
-            result.extend(projected);
-        }
-
-        result
     }
 
     /// The lines of the model as `camera` shows them, through `viewport` or, without
@@ -913,12 +277,7 @@ impl Scene {
     /// needs the equivalent paper-space geometry explicitly.
     pub fn viewport_plot_fills(
         &self,
-    ) -> (
-        Vec<(WireModel, f32)>,
-        Vec<HatchModel>,
-        Vec<HatchModel>,
-        Vec<PlotImage>,
-    ) {
+    ) -> PlotFills {
         self.viewport_plot_fills_skipping(None, &[])
     }
 
@@ -929,12 +288,7 @@ impl Scene {
         &self,
         render_mode_override: Option<document::entities::ViewportRenderMode>,
         skip: &[Handle],
-    ) -> (
-        Vec<(WireModel, f32)>,
-        Vec<HatchModel>,
-        Vec<HatchModel>,
-        Vec<PlotImage>,
-    ) {
+    ) -> PlotFills {
         use document::entities::Viewport;
 
         if self.session.current_layout == "Model" {
@@ -963,326 +317,9 @@ impl Scene {
         &self,
         camera: &view::camera::Camera,
         render_mode_override: Option<document::entities::ViewportRenderMode>,
-    ) -> (
-        Vec<(WireModel, f32)>,
-        Vec<HatchModel>,
-        Vec<HatchModel>,
-        Vec<PlotImage>,
-    ) {
+    ) -> PlotFills {
         let mode = render_mode_override.unwrap_or_else(|| self.active_model_tile_render_mode());
         self.content_fills(&[&viewport_of_the_tab(camera)], Some(camera), Some(mode))
-    }
-
-    /// The fills of the model as each of `viewports` shows them, or the Model tab
-    /// as its camera `tab` does.
-    fn content_fills(
-        &self,
-        viewports: &[&document::entities::Viewport],
-        tab: Option<&view::camera::Camera>,
-        render_mode_override: Option<document::entities::ViewportRenderMode>,
-    ) -> (
-        Vec<(WireModel, f32)>,
-        Vec<HatchModel>,
-        Vec<HatchModel>,
-        Vec<PlotImage>,
-    ) {
-        use model::hatch_model::HatchPattern;
-
-        let model_block = self.model_space_block_handle();
-        let mut pattern_wires = Vec::new();
-        let mut projected_hatches = Vec::new();
-        let mut projected_wipeouts = Vec::new();
-        let mut projected_images = Vec::new();
-
-        for &viewport in viewports {
-            let camera = tab.cloned();
-            let Some(camera) = camera.or_else(|| self.camera_for_viewport(viewport.common.handle))
-            else {
-                continue;
-            };
-            let view_right = camera.rotation * glam::Vec3::X;
-            let view_up = camera.rotation * glam::Vec3::Y;
-            let view_forward = camera.rotation * glam::Vec3::Z;
-            let view_height = (camera.ortho_size() * 2.0) as f64;
-            let viewport_scale = if tab.is_none() && view_height > 1e-9 {
-                viewport.height / view_height
-            } else {
-                1.0
-            };
-            let center_x = viewport.center.x;
-            let center_y = viewport.center.y;
-            let half_w = viewport.width * 0.5;
-            let half_h = viewport.height * 0.5;
-            let (xmin, ymin, xmax, ymax) = (
-                (center_x - half_w) as f32,
-                (center_y - half_h) as f32,
-                (center_x + half_w) as f32,
-                (center_y + half_h) as f32,
-            );
-            let perspective = viewport.status.perspective && viewport.lens_length > 1.0;
-            let camera_distance = if perspective {
-                (viewport.view_height * viewport.lens_length / 24.0).max(0.001)
-            } else {
-                0.0
-            };
-            let project_3d = |point: [f64; 3]| -> Option<[f32; 2]> {
-                let delta = glam::DVec3::from(point) - camera.target;
-                let u = delta.dot(view_right.as_dvec3());
-                let v = delta.dot(view_up.as_dvec3());
-                let factor = if perspective {
-                    let depth = camera_distance - delta.dot(view_forward.as_dvec3());
-                    if depth <= 0.001 {
-                        return None;
-                    }
-                    camera_distance / depth
-                } else {
-                    1.0
-                };
-                Some([
-                    (center_x + u * factor * viewport_scale) as f32,
-                    (center_y + v * factor * viewport_scale) as f32,
-                ])
-            };
-            // Of a line or a ring that goes past the eye, the part before it.
-            let nearest = camera_distance * (1.0 - NEAREST_IN_SIGHT);
-            let depth_of = |at: glam::DVec3| (at - camera.target).dot(view_forward.as_dvec3());
-            let with_depth = |at: &[f64; 3]| {
-                let at = glam::DVec3::from(*at);
-                (at, depth_of(at))
-            };
-            let in_sight = |ring: Vec<[f64; 3]>| {
-                let placed: Vec<_> = ring.iter().map(with_depth).collect();
-                if !perspective || placed.iter().all(|(_, depth)| *depth <= nearest) {
-                    return ring;
-                }
-                let cut = clip_polygon_to_depth(&placed, f64::NEG_INFINITY, nearest);
-                cut.into_iter().map(Into::into).collect()
-            };
-
-            let mode = render_mode_override.unwrap_or(viewport_plot_mode(viewport));
-            let flags = view::render::render_mode_flags(mode);
-            let hiding = flags.mesh_fill.then(|| {
-                let through = tab.is_none().then_some(viewport.common.handle);
-                let sight = sight_of(viewport, &camera, viewport_scale, tab.is_some());
-                let wires = self.wires_in_view(&camera, through, true);
-                let meshes = self.meshes_in_view(viewport, &camera, through);
-                self.hiding_in(sight, &meshes, &wires, Some(mode))
-            });
-            let hiding = hiding.flatten();
-
-            let frozen: rustc_hash::FxHashSet<Handle> =
-                viewport.frozen_layers.iter().copied().collect();
-            // The Model tab has no edges to cut at.
-            let mut viewport_clips = match tab {
-                Some(_) => Vec::new(),
-                None => vec![vec![
-                    [xmin as f64, ymin as f64],
-                    [xmax as f64, ymin as f64],
-                    [xmax as f64, ymax as f64],
-                    [xmin as f64, ymax as f64],
-                ]],
-            };
-            // The outline of a viewport that is not a rectangle, which cuts its
-            // fills, masks and pictures as it cuts its lines.
-            let outline = crate::entities::viewport::is_clipped(viewport)
-                .then(|| {
-                    self.clip_boundary_polygon(viewport.clip_boundary_handle, viewport.center.z as f32)
-                })
-                .filter(|ring| ring.len() >= 3)
-                .map(|ring| {
-                    ring.into_iter()
-                        .map(|[x, y, _]| [x, y])
-                        .collect::<std::sync::Arc<[[f32; 2]]>>()
-                });
-            if let Some(outline) = &outline {
-                viewport_clips.push(
-                    outline
-                        .iter()
-                        .map(|p| [p[0] as f64, p[1] as f64])
-                        .collect(),
-                );
-            }
-            let sheet_clip = SheetClip {
-                rect: [xmin, ymin, xmax, ymax],
-                outline: outline.as_deref(),
-            };
-            let images = match tab {
-                Some(_) => self.paper_plot_images(),
-                None => self.placed_images(
-                    model_block,
-                    Some(&frozen),
-                    self.viewport_scale_handle(viewport.common.handle),
-                    self.annotation_all_visible(),
-                    Some(viewport.common.handle),
-                    true,
-                ),
-            };
-            let images = images.into_iter().filter_map(|mut plot| match &hiding {
-                Some(hiding) => hiding.cut_image(&mut plot.image).then_some(plot),
-                None => Some(plot),
-            });
-            for mut plot in images {
-                // The outline of a block cuts straight down: seen at an angle, it
-                // is where it meets the plane of the picture. Where that has no
-                // place on the sheet (the picture stands upright, or the outline
-                // goes past the eye) the picture itself is cut.
-                for outline in std::mem::take(&mut plot.clips) {
-                    let on_sheet = |point| project_3d(point).map(|at| at.map(f64::from));
-                    let placed = plot.image.outline_on_plane(&outline);
-                    match placed.and_then(|ring| ring.into_iter().map(on_sheet).collect()) {
-                        Some(ring) => plot.clips.push(ring),
-                        None => plot.image.cut_by(&outline),
-                    }
-                }
-                if plot.image.verts.is_empty() {
-                    continue;
-                }
-                let mut valid = true;
-                let mut project_point = |high: &mut [f32; 3], low: &mut [f32; 3]| {
-                    let point = std::array::from_fn(|i| high[i] as f64 + low[i] as f64);
-                    if let Some([x, y]) = project_3d(point) {
-                        *high = [x, y, 0.0];
-                        *low = [0.0; 3];
-                    } else {
-                        valid = false;
-                    }
-                };
-                for (high, low) in plot
-                    .image
-                    .corners
-                    .iter_mut()
-                    .zip(&mut plot.image.corners_low)
-                {
-                    project_point(high, low);
-                }
-                for vertex in &mut plot.image.verts {
-                    project_point(&mut vertex.pos, &mut vertex.pos_low);
-                }
-                if !valid {
-                    continue;
-                }
-                if [(0, xmin, xmax), (1, ymin, ymax)]
-                    .iter()
-                    .any(|&(axis, min, max)| {
-                        plot.image.verts.iter().all(|v| v.pos[axis] < min)
-                            || plot.image.verts.iter().all(|v| v.pos[axis] > max)
-                    })
-                {
-                    continue;
-                }
-                plot.clips.extend(viewport_clips.iter().cloned());
-                projected_images.push(plot);
-            }
-            let hatches = match tab {
-                Some(_) => Arc::unwrap_or_clone(self.paper_plot_hatches()),
-                None => self.plot_hatches_for_block(
-                    model_block,
-                    Some(&frozen),
-                    self.viewport_scale_handle(viewport.common.handle),
-                    self.annotation_all_visible(),
-                    Some(viewport.common.handle),
-                ),
-            };
-            for hatch in hatches {
-                if matches!(&hatch.pattern, HatchPattern::Pattern(_)) {
-                    let mut points = Vec::new();
-                    let mut aabb = [
-                        f32::INFINITY,
-                        f32::INFINITY,
-                        f32::NEG_INFINITY,
-                        f32::NEG_INFINITY,
-                    ];
-                    let strokes = hatch.pattern_strokes_in_space().into_iter();
-                    let strokes = strokes.flat_map(|stroke| match &hiding {
-                        Some(hiding) => hiding.line_parts(stroke),
-                        None => vec![stroke],
-                    });
-                    for mut stroke in strokes {
-                        let ends = [with_depth(&stroke[0]), with_depth(&stroke[1])];
-                        if perspective && ends.iter().any(|(_, depth)| *depth > nearest) {
-                            let cut = clip_polyline_to_depth(&ends, f64::NEG_INFINITY, nearest);
-                            let [a, b] = cut[..] else {
-                                continue;
-                            };
-                            stroke = [a.into(), b.into()];
-                        }
-                        let [a, b] = stroke;
-                        let (Some(a), Some(b)) = (project_3d(a), project_3d(b)) else {
-                            continue;
-                        };
-                        let Some((ax, ay, bx, by)) =
-                            cs_clip(a[0], a[1], b[0], b[1], xmin, ymin, xmax, ymax)
-                        else {
-                            continue;
-                        };
-                        if !points.is_empty() {
-                            points.push([f32::NAN, f32::NAN, f32::NAN]);
-                        }
-                        points.push([ax, ay, viewport.center.z as f32]);
-                        points.push([bx, by, viewport.center.z as f32]);
-                        aabb[0] = aabb[0].min(ax).min(bx);
-                        aabb[1] = aabb[1].min(ay).min(by);
-                        aabb[2] = aabb[2].max(ax).max(bx);
-                        aabb[3] = aabb[3].max(ay).max(by);
-                    }
-                    if !points.is_empty() {
-                        let mut wire = WireModel::solid(
-                            hatch
-                                .entity
-                                .map(|handle| handle.value().to_string())
-                                .unwrap_or_else(|| "viewport_hatch_pattern".to_string()),
-                            points,
-                            hatch.color,
-                            false,
-                        );
-                        wire.set_effective_layer(hatch.effective_layer.clone());
-                        wire.aci = hatch.aci;
-                        wire.line_weight_px = hatch.line_weight_px;
-                        wire.aabb = aabb;
-                        wire.plot_clip = outline
-                            .as_deref()
-                            .map(|ring| ring.iter().map(|at| at.map(f64::from)).collect());
-                        pattern_wires.push((wire, hatch.draw_depth));
-                    }
-                    continue;
-                }
-                // Hidden draws no solid and no gradient fills, as on the screen.
-                if flags.hidden_line {
-                    continue;
-                }
-                let before = hiding.as_ref().map_or_else(Vec::new, |hiding| hiding.before_fill(&hatch));
-                if let Some(hatch) =
-                    project_plot_fill(hatch, &project_3d, &in_sight, &sheet_clip, &before)
-                {
-                    projected_hatches.push(hatch);
-                }
-            }
-
-            let wipeouts = match tab {
-                Some(_) => Arc::unwrap_or_clone(self.paper_plot_wipeouts()),
-                None => self.plot_wipeouts_for_block(
-                    model_block,
-                    Some(&frozen),
-                    self.viewport_scale_handle(viewport.common.handle),
-                    self.annotation_all_visible(),
-                ),
-            };
-            for wipeout in wipeouts {
-                let before = hiding.as_ref().map_or_else(Vec::new, |hiding| hiding.before_fill(&wipeout));
-                if let Some(wipeout) =
-                    project_plot_fill(wipeout, &project_3d, &in_sight, &sheet_clip, &before)
-                {
-                    projected_wipeouts.push(wipeout);
-                }
-            }
-        }
-
-        (
-            pattern_wires,
-            projected_hatches,
-            projected_wipeouts,
-            projected_images,
-        )
     }
 
     /// A content viewport's clip boundary, projected into that viewport's
@@ -1507,13 +544,13 @@ fn mesh_set_edges(
     let mut segment = |a: [f64; 3], b: [f64; 3]| emit(place(a), place(b), None);
     let (edges, edges_low) = set.geometry_edges();
     if let Some(cut) = set.cut().filter(|_| painted) {
-        for (i, pair) in cut.border.chunks_exact(2).enumerate() {
+        for (i, pair) in cut.border.as_chunks::<2>().0.iter().enumerate() {
             let end = |k: usize| ds(pair[k], cut.border_low.get(2 * i + k));
             segment(end(0), end(1));
         }
     }
     if set.has_edges() {
-        for (i, pair) in edges.chunks_exact(2).enumerate() {
+        for (i, pair) in edges.as_chunks::<2>().0.iter().enumerate() {
             let a = ds(pair[0], edges_low.get(2 * i));
             let b = ds(pair[1], edges_low.get(2 * i + 1));
             segment(a, b);
@@ -1525,7 +562,7 @@ fn mesh_set_edges(
         };
         match edgeless {
             EdgelessMesh::Triangles => {
-                for tri in mesh.indices.chunks_exact(3) {
+                for tri in mesh.indices.as_chunks::<3>().0 {
                     for k in 0..3 {
                         segment(vertex(tri[k]), vertex(tri[(k + 1) % 3]));
                     }
@@ -1675,7 +712,7 @@ pub(super) fn mesh_feature_edges(
     // Each edge's first two faces and how many faces share it.
     let mut edges: rustc_hash::FxHashMap<(usize, usize), ([EdgeSide; 2], u32)> =
         rustc_hash::FxHashMap::default();
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let corners = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
         if corners.iter().any(|&i| i >= placed.len()) {
             continue;
@@ -2139,11 +1176,11 @@ fn clip_polygon_to_rect(
 ) -> Vec<[f32; 2]> {
     let mut output = polygon.to_vec();
     for (edge, value) in [(0u8, xmin), (1, xmax), (2, ymin), (3, ymax)] {
-        if output.is_empty() {
-            break;
-        }
         let input = std::mem::take(&mut output);
-        let mut previous = *input.last().unwrap();
+        let Some(&last) = input.last() else {
+            break;
+        };
+        let mut previous = last;
         let mut previous_inside = polygon_edge_inside(previous, edge, value);
         for current in input {
             let current_inside = polygon_edge_inside(current, edge, value);
@@ -2194,17 +1231,12 @@ fn polygon_edge_intersection(start: [f32; 2], end: [f32; 2], edge: u8, value: f3
 // ── Cohen-Sutherland line clipping ───────────────────────────────────────
 
 /// Clip a single segment (x0,y0)→(x1,y1) against the axis-aligned rectangle
-/// [xmin,xmax]×[ymin,ymax].  Returns the clipped endpoints or `None` if the
+/// [xmin,xmax]×[ymin,ymax], given as its left, bottom, right and top edge.  Returns the clipped endpoints or `None` if the
 /// segment is entirely outside.
 fn cs_clip(
-    mut x0: f32,
-    mut y0: f32,
-    mut x1: f32,
-    mut y1: f32,
-    xmin: f32,
-    ymin: f32,
-    xmax: f32,
-    ymax: f32,
+    [mut x0, mut y0]: [f32; 2],
+    [mut x1, mut y1]: [f32; 2],
+    [xmin, ymin, xmax, ymax]: [f32; 4],
 ) -> Option<(f32, f32, f32, f32)> {
     const LEFT: u8 = 1;
     const RIGHT: u8 = 2;
@@ -2437,7 +1469,7 @@ fn clip_polyline_to_rect(
         for j in 0..seg.len() - 1 {
             let [x0, y0, _] = seg[j];
             let [x1, y1, _] = seg[j + 1];
-            match cs_clip(x0, y0, x1, y1, xmin, ymin, xmax, ymax) {
+            match cs_clip([x0, y0], [x1, y1], [xmin, ymin, xmax, ymax]) {
                 None => {
                     pen_down = false;
                 }

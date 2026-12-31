@@ -65,8 +65,8 @@ impl MeshMetrics {
                 .translated(delta),
             );
         } else {
-            for axis in 0..3 {
-                self.centroid[axis] += delta[axis];
+            for (at, by) in self.centroid.iter_mut().zip(delta) {
+                *at += by;
             }
         }
     }
@@ -331,7 +331,9 @@ pub fn build_mesh_triangle_bvh(mesh: &MeshModel) -> parry3d_f64::partitioning::B
     };
     let leaves = mesh
         .indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .enumerate()
         .filter_map(|(tri_idx, tri)| {
             let a = vert(tri[0] as usize)?;
@@ -399,7 +401,9 @@ fn compute_mesh_metrics(lods: &[MeshModel]) -> MeshMetrics {
         .collect();
     let triangles: Vec<[usize; 3]> = mesh
         .indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|t| [t[0] as usize, t[1] as usize, t[2] as usize])
         .collect();
     let surface = super::mass::surface_properties(&positions, &triangles);
@@ -718,7 +722,7 @@ pub fn simplified_lods(mesh: &MeshModel) -> Vec<DisplayLod> {
     };
     let mut groups: Vec<(usize, Vec<u32>)> = Vec::new();
     let mut slot = rustc_hash::FxHashMap::default();
-    for (t, triangle) in mesh.indices.chunks_exact(3).enumerate() {
+    for (t, triangle) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         let at = *slot.entry(key(t)).or_insert_with(|| {
             groups.push((t, Vec::new()));
             groups.len() - 1
@@ -746,8 +750,8 @@ pub fn simplified_lods(mesh: &MeshModel) -> Vec<DisplayLod> {
             );
             let count = kept.len() / 3;
             lod.indices
-                .extend(kept.chunks_exact(3).flat_map(|triangle| {
-                    unweld(&[triangle[0], triangle[1], triangle[2]].map(|d| dense[d as usize]))
+                .extend(kept.as_chunks::<3>().0.iter().flat_map(|triangle| {
+                    unweld(&triangle.map(|d| dense[d as usize]))
                 }));
             if materials {
                 lod.triangle_material_handles
@@ -962,7 +966,9 @@ mod lod_tests {
     /// `off` measures a point's distance from it.
     fn worst(mesh: &MeshModel, indices: &[u32], off: impl Fn(glam::DVec3) -> f64) -> f64 {
         indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| {
                 let p = |i: u32| glam::DVec3::from(mesh.verts[i as usize].map(f64::from));
                 off((p(t[0]) + p(t[1]) + p(t[2])) / 3.0)
@@ -1058,7 +1064,9 @@ mod lod_tests {
         let red = Some([1.0, 0.0, 0.0, 1.0]);
         mesh.triangle_colors = mesh
             .indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| (mesh.verts[t[0] as usize][0] > 0.0).then_some(red).flatten())
             .collect();
         let lods = simplified_lods(&mesh);
@@ -1079,7 +1087,7 @@ mod lod_tests {
             assert!(pixels < 1.5, "{error} vs {base}: {pixels} px");
             // Every triangle keeps its group's colour: no red triangle
             // wholly on the uncoloured side, nor the other way round.
-            for (t, colour) in lod.indices.chunks_exact(3).zip(&lod.triangle_colors) {
+            for (t, colour) in lod.indices.as_chunks::<3>().0.iter().zip(&lod.triangle_colors) {
                 let xs = [t[0], t[1], t[2]].map(|i| mesh.verts[i as usize][0]);
                 if colour.is_some() {
                     assert!(xs.iter().any(|x| *x > 0.0), "{xs:?}");

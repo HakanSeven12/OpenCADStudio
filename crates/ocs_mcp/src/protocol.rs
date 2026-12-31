@@ -140,9 +140,6 @@ pub(crate) fn with_bridge_identity(mut value: Value) -> Value {
     value
 }
 
-/// Sha256 hex digest of the canonical [`tool_definitions`] JSON.
-
-
 pub(crate) fn modern_request(params: &Value) -> bool {
     params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str()
         == Some(MODERN_PROTOCOL_VERSION)

@@ -6,7 +6,7 @@ use super::{
 };
 use iced_runtime::futures::futures::channel::oneshot;
 use ocs_ifc::preview::web::{Reply, Request};
-use std::collections::HashMap;
+use std::collections::{hash_map::Entry, HashMap};
 use std::sync::Arc;
 
 type ResultBytes = Result<Vec<u8>, String>;
@@ -137,10 +137,11 @@ impl Session {
     ) -> impl std::future::Future<Output = Result<Reply, String>> + 'static {
         let rx = CLIENTS.with(|clients| {
             let mut clients = clients.borrow_mut();
-            if let std::collections::hash_map::Entry::Vacant(slot) = clients.entry(self.0) {
-                slot.insert(Client::new()?);
-            }
-            clients.get_mut(&self.0).unwrap().send(request, bytes)
+            let client = match clients.entry(self.0) {
+                Entry::Occupied(slot) => slot.into_mut(),
+                Entry::Vacant(slot) => slot.insert(Client::new()?),
+            };
+            client.send(request, bytes)
         });
         async move {
             let data = rx?.await.map_err(|_| "IFC preparation cancelled")??;

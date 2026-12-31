@@ -228,72 +228,56 @@ pub fn same_shape(recorded: &[[f32; 3]], now: &[[f32; 3]], magnitude: f32) -> bo
         .all(|(a, b)| close(a[0], b[0]) && close(a[1], b[1]) && close(a[2], b[2]))
 }
 
-/// Decide how a reference's changed contribution is written over its old one.
-pub fn plan_reference(
-    old: Option<&HandleSlots>,
+/// Every instance of a reference drawn as nothing.
+fn hidden_edits(old: &HandleSlots) -> Vec<Edit> {
+    let mut edits =
+        Vec::with_capacity(old.blocks.len() + old.circles.len() + old.ellipses.len());
+    // Lines drawn together share their copies' instances: each is hidden
+    // once.
+    let mut hidden = rustc_hash::FxHashSet::default();
+    edits.extend(
+        old.blocks
+            .iter()
+            .filter(|slot| hidden.insert((slot.chunk, slot.index)))
+            .map(|slot| Edit::Block {
+                chunk: slot.chunk,
+                index: slot.index,
+                value: hidden_block(),
+            }),
+    );
+    edits.extend(
+        old.circles
+            .iter()
+            .map(|slot| Edit::HideCircle { index: slot.index }),
+    );
+    edits.extend(
+        old.ellipses
+            .iter()
+            .map(|slot| Edit::HideEllipse { index: slot.index }),
+    );
+    edits
+}
+
+/// The slots of one shape.
+struct ShapeSlots {
+    group: u32,
+    slots: Vec<usize>,
+    /// The first slot not yet taken.
+    next: usize,
+}
+
+/// The slots of each shape, in the order the upload recorded them: line by
+/// line, each line copy by copy. Lines drawn together share their copies'
+/// instances (`BlockArenaBuilder::extend_last`), so the k-th placement of a
+/// shape takes the k-th slot of that shape: then every line of a copy
+/// writes that copy into the instance they share. Any other assignment
+/// would draw the same, were it not for that sharing.
+/// `None` when a placement finds no slot of its shape and look.
+fn slots_for_placements(
+    old: &HandleSlots,
     new: &Contribution<'_>,
     shapes: &[Vec<[f32; 3]>],
-) -> Outcome {
-    let Some(old) = old.filter(|old| !old.is_empty()) else {
-        // Nothing recorded: only fine while nothing is contributed now.
-        return if new.is_empty() {
-            Outcome::Unchanged
-        } else {
-            Outcome::Rebuild("a reference gained analytical instances")
-        };
-    };
-    if new.is_empty() {
-        // Hidden or erased: keep the slots so that showing it again lands on
-        // the same instances.
-        let mut edits =
-            Vec::with_capacity(old.blocks.len() + old.circles.len() + old.ellipses.len());
-        // Lines drawn together share their copies' instances: each is hidden
-        // once.
-        let mut hidden = rustc_hash::FxHashSet::default();
-        edits.extend(
-            old.blocks
-                .iter()
-                .filter(|slot| hidden.insert((slot.chunk, slot.index)))
-                .map(|slot| Edit::Block {
-                    chunk: slot.chunk,
-                    index: slot.index,
-                    value: hidden_block(),
-                }),
-        );
-        edits.extend(
-            old.circles
-                .iter()
-                .map(|slot| Edit::HideCircle { index: slot.index }),
-        );
-        edits.extend(
-            old.ellipses
-                .iter()
-                .map(|slot| Edit::HideEllipse { index: slot.index }),
-        );
-        return Outcome::Edits(edits);
-    }
-    if old.blocks.len() != new.blocks.len() {
-        return Outcome::Rebuild("the number of block placements changed");
-    }
-    if old.circles.len() != new.circles.len() {
-        return Outcome::Rebuild("the number of circles changed");
-    }
-    if old.ellipses.len() != new.ellipses.len() {
-        return Outcome::Rebuild("the number of ellipses changed");
-    }
-    let mut edits = Vec::with_capacity(new.blocks.len() + new.circles.len() + new.ellipses.len());
-    // The slots of each shape, in the order the upload recorded them: line by
-    // line, each line copy by copy. Lines drawn together share their copies'
-    // instances (`BlockArenaBuilder::extend_last`), so the k-th placement of a
-    // shape takes the k-th slot of that shape: then every line of a copy
-    // writes that copy into the instance they share. Any other assignment
-    // would draw the same, were it not for that sharing.
-    struct ShapeSlots {
-        group: u32,
-        slots: Vec<usize>,
-        /// The first slot not yet taken.
-        next: usize,
-    }
+) -> Option<Vec<usize>> {
     let mut by_shape: Vec<ShapeSlots> = Vec::new();
     let mut shape_of: FxHashMap<u32, usize> = FxHashMap::default();
     for (index, slot) in old.blocks.iter().enumerate() {
@@ -370,28 +354,9 @@ pub fn plan_reference(
                     continue;
                 }
                 if crate::perf::enabled() {
-                    let slot = &old.blocks[position];
-                    let shape = shapes.get(slot.group as usize);
-                    let first = shape.and_then(|shape| {
-                        shape.iter().zip(&block.points).position(|(a, b)| {
-                            (0..3).any(|axis| (a[axis] - b[axis]).abs() > 1.0e-4)
-                        })
-                    });
-                    crate::perf_record!(
-                        "[perf] analytic-shape position={} recorded={:?} now={} magnitude={:.1} \
-look_equal={} kind_equal={} first_difference={:?} recorded_point={:?} now_point={:?}",
-                        position,
-                        shape.map(|shape| shape.len()),
-                        block.points.len(),
-                        block.magnitude,
-                        slot.style == block.style,
-                        slot.mesh_edge == block.mesh_edge,
-                        first,
-                        first.and_then(|i| shape.map(|shape| shape[i])),
-                        first.map(|i| block.points[i]),
-                    );
+                    record_shape_mismatch(position, &old.blocks[position], block, shapes);
                 }
-                return Outcome::Rebuild("no free slot has this placement's shape and look");
+                return None;
             };
             used[index] = true;
             taken[position] = Some(index);
@@ -402,13 +367,80 @@ look_equal={} kind_equal={} first_difference={:?} recorded_point={:?} now_point=
             hint = (k + 1) % by_shape.len();
         }
     }
+    taken.into_iter().collect()
+}
+
+/// Say in the performance log why the placement at `position` fits no slot.
+fn record_shape_mismatch(
+    position: usize,
+    slot: &BlockSlot,
+    block: &NewBlock,
+    shapes: &[Vec<[f32; 3]>],
+) {
+    let shape = shapes.get(slot.group as usize);
+    let first = shape.and_then(|shape| {
+        shape.iter().zip(&block.points).position(|(a, b)| {
+            (0..3).any(|axis| (a[axis] - b[axis]).abs() > 1.0e-4)
+        })
+    });
+    crate::perf_record!(
+        "[perf] analytic-shape position={} recorded={:?} now={} magnitude={:.1} \
+look_equal={} kind_equal={} first_difference={:?} recorded_point={:?} now_point={:?}",
+        position,
+        shape.map(|shape| shape.len()),
+        block.points.len(),
+        block.magnitude,
+        slot.style == block.style,
+        slot.mesh_edge == block.mesh_edge,
+        first,
+        first.and_then(|i| shape.map(|shape| shape[i])),
+        first.map(|i| block.points[i]),
+    );
+}
+
+/// The slots of each draw order, the first one last.
+fn free_slots(slots: &[CurveSlot]) -> FxHashMap<u32, Vec<usize>> {
+    let mut free: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
+    for (index, slot) in slots.iter().enumerate().rev() {
+        free.entry(slot.depth_bits).or_default().push(index);
+    }
+    free
+}
+
+/// Decide how a reference's changed contribution is written over its old one.
+pub fn plan_reference(
+    old: Option<&HandleSlots>,
+    new: &Contribution<'_>,
+    shapes: &[Vec<[f32; 3]>],
+) -> Outcome {
+    let Some(old) = old.filter(|old| !old.is_empty()) else {
+        // Nothing recorded: only fine while nothing is contributed now.
+        return if new.is_empty() {
+            Outcome::Unchanged
+        } else {
+            Outcome::Rebuild("a reference gained analytical instances")
+        };
+    };
+    if new.is_empty() {
+        return Outcome::Edits(hidden_edits(old));
+    }
+    if old.blocks.len() != new.blocks.len() {
+        return Outcome::Rebuild("the number of block placements changed");
+    }
+    if old.circles.len() != new.circles.len() {
+        return Outcome::Rebuild("the number of circles changed");
+    }
+    if old.ellipses.len() != new.ellipses.len() {
+        return Outcome::Rebuild("the number of ellipses changed");
+    }
+    let mut edits = Vec::with_capacity(new.blocks.len() + new.circles.len() + new.ellipses.len());
+    let Some(taken) = slots_for_placements(old, new, shapes) else {
+        return Outcome::Rebuild("no free slot has this placement's shape and look");
+    };
     // What each instance is given, so that one shared by several lines is
     // written once, and only when they agree.
     let mut given: FxHashMap<(u32, u32), BlockWireInstance> = FxHashMap::default();
     for (block, index) in new.blocks.iter().zip(taken) {
-        let Some(index) = index else {
-            return Outcome::Rebuild("no free slot has this placement's shape and look");
-        };
         let slot = &old.blocks[index];
         // The slot's records carry their group's rank; a placement of another
         // rank keeps the difference in its base.
@@ -436,13 +468,6 @@ look_equal={} kind_equal={} first_difference={:?} recorded_point={:?} now_point=
     }
     // Circles and ellipses are written whole, so any free slot of the same
     // draw order (which keeps the buffer sorted) will do.
-    let free_slots = |slots: &[CurveSlot]| {
-        let mut free: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
-        for (index, slot) in slots.iter().enumerate().rev() {
-            free.entry(slot.depth_bits).or_default().push(index);
-        }
-        free
-    };
     let mut free = free_slots(&old.circles);
     for circle in new.circles {
         let Some(index) = free

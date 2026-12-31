@@ -28,26 +28,13 @@ const BULLET: char = '\u{b7}';
 const BULLET_CODE: &str = "{\\fSymbol|b0|i0|c2|p18;\u{b7}\t}";
 const EMPTY_BULLET_GROUP: &str = "{\\fSymbol|b0|i0|c2|p18;}";
 
-thread_local! {
-    /// Allow Bullets and Lists (the user's setting).
-    static ALLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+/// Allow Bullets and Lists (the user's setting).
+fn lists_allowed() -> bool {
+    super::prefs::prefs().allow_lists
 }
-thread_local! {
-    /// Allow Auto Bullets and Numbering (the user's setting).
-    static ALLOW_AUTO: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-}
-
-pub(crate) fn lists_allowed() -> bool {
-    ALLOW.get()
-}
-pub(crate) fn set_lists_allowed(on: bool) {
-    ALLOW.set(on);
-}
-pub(crate) fn auto_lists_allowed() -> bool {
-    ALLOW_AUTO.get()
-}
-pub(crate) fn set_auto_lists_allowed(on: bool) {
-    ALLOW_AUTO.set(on);
+/// Allow Auto Bullets and Numbering (the user's setting).
+fn auto_lists_allowed() -> bool {
+    super::prefs::prefs().allow_auto_lists
 }
 
 /// The letters of item `number` (1 = a), past z as aa, ab, ….
@@ -655,15 +642,13 @@ fn renumber_from(raw: String, n: usize) -> Result<String, EditError> {
         return renumber(raw);
     };
     let mut raw = raw;
-    let mut number = item.number + 1;
-    for k in n + 1..all.len() {
+    for (number, k) in (item.number + 1..).zip(n + 1..all.len()) {
         let Some(next) = paragraphs(&raw)[k].item().filter(|i| i.kind == item.kind) else {
             break;
         };
         if next.number != number {
             raw = make_item(&raw, k, next.kind, number, next.style)?;
         }
-        number += 1;
     }
     Ok(raw)
 }

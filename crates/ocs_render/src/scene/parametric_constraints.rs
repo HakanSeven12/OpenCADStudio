@@ -240,6 +240,180 @@ fn has_override(
     }
 }
 
+/// What a dynamic dimension shows after a solve.
+struct DynamicDimensionUpdate {
+    dimension: Handle,
+    text: String,
+    /// Where the solve left the two constraint points.
+    points: Option<(Vector3, Vector3)>,
+    angle_points: Option<Vec<Vector3>>,
+    /// The centre and radius of the measured circle.
+    radial: Option<(glam::DVec3, f64)>,
+}
+
+impl DynamicDimensionUpdate {
+    /// Bring `dimension` in step; false when it already was.
+    fn apply(self, dimension: &mut document::entities::Dimension) -> bool {
+        let mut changed = false;
+        if let Some((first, second)) = self.points {
+            if dynamic_dimension_follow_points(dimension, first, second) {
+                changed = true;
+            }
+        }
+        if let Some(angle_points) = self.angle_points {
+            if dynamic_dimension_follow_angle(dimension, &angle_points) {
+                changed = true;
+            }
+        }
+        if let Some((center, radius)) = self.radial {
+            if dynamic_dimension_follow_radial(dimension, center, radius) {
+                changed = true;
+            }
+        }
+        if dimension.base().user_text.as_deref() != Some(self.text.as_str()) {
+            crate::entities::dimension::set_dimension_text_override(
+                dimension.base_mut(),
+                Some(self.text),
+            );
+            changed = true;
+        }
+        changed
+    }
+}
+
+/// A piece of geometry relations are inferred from.
+struct InferenceSource {
+    handle: Handle,
+    primitive: ocs_geom::geom2d::ParametricPrimitive,
+    whole: ParametricRef,
+    endpoints: [ParametricRef; 2],
+}
+
+/// The solver's inference settings for `settings`.
+fn inference_settings(
+    settings: &crate::scene::auto_constrain::AutoConstrainSettings,
+) -> ocs_geom::geom2d::InferenceSettings {
+    use ocs_geom::geom2d::{InferenceKind, InferenceSettings};
+    use crate::scene::auto_constrain::AutoConstraintKind as Auto;
+    let kind = |kind| match kind {
+        Auto::Coincident => InferenceKind::Coincident,
+        Auto::Collinear => InferenceKind::Collinear,
+        Auto::Parallel => InferenceKind::Parallel,
+        Auto::Perpendicular => InferenceKind::Perpendicular,
+        Auto::Tangent => InferenceKind::Tangent,
+        Auto::Concentric => InferenceKind::Concentric,
+        Auto::Horizontal => InferenceKind::Horizontal,
+        Auto::Vertical => InferenceKind::Vertical,
+        Auto::Equal => InferenceKind::Equal,
+    };
+    InferenceSettings {
+        priority: settings
+            .priority
+            .iter()
+            .copied()
+            .filter(|candidate| settings.enabled.contains(candidate))
+            .map(kind)
+            .collect(),
+        distance_tolerance: settings.distance_tolerance,
+        angle_tolerance_radians: settings.angle_tolerance_deg.to_radians(),
+        tangent_must_share_point: settings.tangent_must_share_point,
+        perpendicular_must_intersect: settings.perpendicular_must_intersect,
+    }
+}
+
+/// `relation` between `sources` as a constraint.
+fn inferred_relation(
+    sources: &[InferenceSource],
+    relation: ocs_geom::geom2d::InferredConstraint,
+) -> (ConstraintKind, Vec<ParametricRef>) {
+    use ocs_geom::geom2d::{ConstraintEndpoint, InferredConstraint};
+    let marker = |endpoint| match endpoint {
+        ConstraintEndpoint::Start => 0usize,
+        ConstraintEndpoint::End => 1usize,
+    };
+    match relation {
+        InferredConstraint::Coincident {
+            first,
+            first_endpoint,
+            second,
+            second_endpoint,
+        } => (
+            ConstraintKind::Coincident,
+            vec![
+                sources[first].endpoints[marker(first_endpoint)],
+                sources[second].endpoints[marker(second_endpoint)],
+            ],
+        ),
+        InferredConstraint::Collinear { first, second } => (
+            ConstraintKind::Colinear,
+            vec![sources[first].whole, sources[second].whole],
+        ),
+        InferredConstraint::Concentric { first, second } => (
+            ConstraintKind::Concentric,
+            vec![
+                ParametricRef::center(sources[first].handle),
+                ParametricRef::center(sources[second].handle),
+            ],
+        ),
+        InferredConstraint::Parallel { first, second } => (
+            ConstraintKind::Parallel,
+            vec![sources[first].whole, sources[second].whole],
+        ),
+        InferredConstraint::Perpendicular { first, second } => (
+            ConstraintKind::Perpendicular,
+            vec![sources[first].whole, sources[second].whole],
+        ),
+        InferredConstraint::Horizontal { entity } => {
+            (ConstraintKind::Horizontal, vec![sources[entity].whole])
+        }
+        InferredConstraint::Vertical { entity } => {
+            (ConstraintKind::Vertical, vec![sources[entity].whole])
+        }
+        InferredConstraint::Tangent { first, second } => (
+            ConstraintKind::Tangent,
+            vec![sources[first].whole, sources[second].whole],
+        ),
+        InferredConstraint::Equal { first, second } => (
+            ConstraintKind::Equal,
+            vec![sources[first].whole, sources[second].whole],
+        ),
+    }
+}
+
+/// A glyph on the canvas: its constraint, anchor, outward direction, label,
+/// whether the constraint is in conflict, and its hover points.
+pub type GlyphPlacement = (
+    ConstraintId,
+    iced::Point,
+    [f32; 2],
+    String,
+    bool,
+    Vec<iced::Point>,
+);
+
+/// How the world shows on the canvas the glyphs are placed on.
+struct GlyphView {
+    view_rot: glam::Mat4,
+    eye: glam::DVec3,
+    bounds: iced::Rectangle,
+}
+
+impl GlyphView {
+    /// `point` in the view, before its place on the canvas is added.
+    fn project(&self, point: Vector3) -> Option<glam::Vec2> {
+        crate::scene::pick::grip::project_rte(
+            glam::DVec3::new(point.x, point.y, point.z),
+            self.view_rot,
+            self.eye,
+            self.bounds,
+        )
+    }
+
+    fn on_canvas(&self, point: glam::Vec2) -> iced::Point {
+        iced::Point::new(self.bounds.x + point.x, self.bounds.y + point.y)
+    }
+}
+
 impl super::Scene {
     /// Expand through enabled constraints. Whole-object translations follow
     /// point connections; grip previews include curve relations as well.
@@ -272,126 +446,23 @@ impl super::Scene {
     /// origins to where the solve left the constraint points.
     pub fn refresh_dynamic_dimension_texts(&mut self) {
         use crate::entities::common::{set_unit_context, unit_context, UnitContext};
-        let format = self.parametrics.constraint_name_format;
         // The text is stored in this drawing, so it takes this drawing's
         // units, also when another drawing is the one on screen.
         let thread_units = unit_context();
         set_unit_context(UnitContext::from_header(&self.session.document.header));
-        let mut updates: Vec<(
-            Handle,
-            String,
-            Option<(Vector3, Vector3)>,
-            Option<Vec<Vector3>>,
-            Option<(glam::DVec3, f64)>,
-        )> = Vec::new();
+        let mut updates = Vec::new();
         // A reference (driven) constraint's parameter follows the geometry.
         let mut followed: Vec<(String, f64)> = Vec::new();
         for set in &self.session.parametric_constraints {
-            let model_table = set.local_parameters.is_empty();
-            let table = if model_table {
-                &self.session.named_parameters
-            } else {
-                &set.local_parameters
-            };
             for (id, dimension) in &set.dimensions {
                 let Some(constraint) = set.get(*id) else {
                     continue;
                 };
-                let world = |reference: &ParametricRef| {
-                    let entity = self.session.document.get_entity(reference.entity)?;
-                    resolve_point(entity, reference.marker?)
-                };
-                let points = match constraint.refs.as_slice() {
-                    [first, second, ..] => world(first).zip(world(second)),
-                    _ => None,
-                };
-                let reference = !constraint.enabled;
-                let angular = matches!(
-                    constraint.kind,
-                    ConstraintKind::Angle | ConstraintKind::Angle3Point
-                );
-                let radial = matches!(
-                    constraint.kind,
-                    ConstraintKind::Radius | ConstraintKind::Diameter
-                );
-                let radial_now = radial
-                    .then(|| radial_geometry(&self.session.document, constraint))
-                    .flatten();
-                let radial_measured = radial_now.map(|(_, radius)| {
-                    if constraint.kind == ConstraintKind::Diameter {
-                        radius * 2.0
-                    } else {
-                        radius
-                    }
-                });
-                let measured = points.filter(|_| !angular).map(|(first, second)| {
-                    let delta = second - first;
-                    let axis = match self
-                        .session.document
-                        .get_entity(*dimension)
-                        .and_then(crate::entities::dimension::as_dimension)
-                    {
-                        Some(document::entities::Dimension::Linear(linear)) => {
-                            Some((linear.rotation.cos(), linear.rotation.sin()))
-                        }
-                        _ => None,
-                    };
-                    match (constraint.kind, axis) {
-                        (ConstraintKind::DistanceX, _) => delta.x.abs(),
-                        (ConstraintKind::DistanceY, _) => delta.y.abs(),
-                        (ConstraintKind::DistanceDirected, Some((ax, ay))) => {
-                            (delta.x * ax + delta.y * ay).abs()
-                        }
-                        _ => delta.length(),
-                    }
-                });
-                let measured = radial_measured.or(measured);
-                let (name, value, source) = match &constraint.driving_param {
-                    Some(DrivingValue::Named(name)) => {
-                        let value = match (reference, measured) {
-                            (true, Some(measured)) => {
-                                if model_table {
-                                    followed.push((name.clone(), measured));
-                                }
-                                measured
-                            }
-                            _ => table.resolve(name).unwrap_or(f64::NAN),
-                        };
-                        let source = (!reference)
-                            .then(|| table.get(name).map(|parameter| parameter.source.clone()))
-                            .flatten();
-                        (name.clone(), value, source)
-                    }
-                    Some(DrivingValue::Literal(value)) => (String::new(), *value, None),
-                    None => continue,
-                };
-                let annotational = self.dimension_is_annotational(*dimension);
-                let decimals = angular.then(|| {
-                    let style = match self.session.document.get_entity(*dimension) {
-                        Some(document::EntityType::Dimension(d)) => d.base().style_name.clone(),
-                        _ => String::new(),
-                    };
-                    angle_decimals(&self.session.document, Some(&style))
-                });
-                let angle_points = angular
-                    .then(|| angular_follow_points(&self.session.document, constraint))
-                    .flatten();
-                updates.push((
+                updates.extend(self.dynamic_dimension_update(
+                    set,
+                    constraint,
                     *dimension,
-                    dynamic_dimension_text(
-                        &name,
-                        value,
-                        format,
-                        reference,
-                        source.as_deref(),
-                        annotational,
-                        decimals,
-                    ),
-                    // A radial dimension follows its own circle, not a pair
-                    // of constraint points.
-                    points.filter(|_| !radial),
-                    angle_points,
-                    radial_now,
+                    &mut followed,
                 ));
             }
         }
@@ -406,42 +477,133 @@ impl super::Scene {
         // One update for all of them: each update's bump runs this refresh
         // again, so updating one by one nested a bump per dimension (#4135).
         let mut changed_dimensions = Vec::new();
-        for (handle, text, points, angle_points, radial) in updates {
+        for update in updates {
             let Some(document::EntityType::Dimension(mut dimension)) =
-                self.session.document.get_entity(handle).cloned()
+                self.session.document.get_entity(update.dimension).cloned()
             else {
                 continue;
             };
-            let mut changed = false;
-            if let Some((first, second)) = points {
-                if dynamic_dimension_follow_points(&mut dimension, first, second) {
-                    changed = true;
-                }
-            }
-            if let Some(angle_points) = angle_points {
-                if dynamic_dimension_follow_angle(&mut dimension, &angle_points) {
-                    changed = true;
-                }
-            }
-            if let Some((center, radius)) = radial {
-                if dynamic_dimension_follow_radial(&mut dimension, center, radius) {
-                    changed = true;
-                }
-            }
-            if dimension.base().user_text.as_deref() != Some(text.as_str()) {
-                crate::entities::dimension::set_dimension_text_override(
-                    dimension.base_mut(),
-                    Some(text),
-                );
-                changed = true;
-            }
-            if changed {
+            if update.apply(&mut dimension) {
                 changed_dimensions.push(document::EntityType::Dimension(dimension));
             }
         }
         if !changed_dimensions.is_empty() {
             self.update_entities(changed_dimensions);
         }
+    }
+
+    /// What the dynamic `dimension` of `constraint` shows now. A measured
+    /// reference parameter of the drawing's table is added to `followed`.
+    fn dynamic_dimension_update(
+        &self,
+        set: &ParametricConstraintSet,
+        constraint: &ParametricConstraint,
+        dimension: Handle,
+        followed: &mut Vec<(String, f64)>,
+    ) -> Option<DynamicDimensionUpdate> {
+        let model_table = set.local_parameters.is_empty();
+        let table = if model_table {
+            &self.session.named_parameters
+        } else {
+            &set.local_parameters
+        };
+        let world = |reference: &ParametricRef| {
+            let entity = self.session.document.get_entity(reference.entity)?;
+            resolve_point(entity, reference.marker?)
+        };
+        let points = match constraint.refs.as_slice() {
+            [first, second, ..] => world(first).zip(world(second)),
+            _ => None,
+        };
+        let reference = !constraint.enabled;
+        let angular = matches!(
+            constraint.kind,
+            ConstraintKind::Angle | ConstraintKind::Angle3Point
+        );
+        let radial = matches!(
+            constraint.kind,
+            ConstraintKind::Radius | ConstraintKind::Diameter
+        );
+        let radial_now = radial
+            .then(|| radial_geometry(&self.session.document, constraint))
+            .flatten();
+        let radial_measured = radial_now.map(|(_, radius)| {
+            if constraint.kind == ConstraintKind::Diameter {
+                radius * 2.0
+            } else {
+                radius
+            }
+        });
+        let measured = points.filter(|_| !angular).map(|(first, second)| {
+            let delta = second - first;
+            let axis = match self
+                .session.document
+                .get_entity(dimension)
+                .and_then(crate::entities::dimension::as_dimension)
+            {
+                Some(document::entities::Dimension::Linear(linear)) => {
+                    Some((linear.rotation.cos(), linear.rotation.sin()))
+                }
+                _ => None,
+            };
+            match (constraint.kind, axis) {
+                (ConstraintKind::DistanceX, _) => delta.x.abs(),
+                (ConstraintKind::DistanceY, _) => delta.y.abs(),
+                (ConstraintKind::DistanceDirected, Some((ax, ay))) => {
+                    (delta.x * ax + delta.y * ay).abs()
+                }
+                _ => delta.length(),
+            }
+        });
+        let measured = radial_measured.or(measured);
+        let (name, value, source) = match &constraint.driving_param {
+            Some(DrivingValue::Named(name)) => {
+                let value = match (reference, measured) {
+                    (true, Some(measured)) => {
+                        if model_table {
+                            followed.push((name.clone(), measured));
+                        }
+                        measured
+                    }
+                    _ => table.resolve(name).unwrap_or(f64::NAN),
+                };
+                let source = (!reference)
+                    .then(|| table.get(name).map(|parameter| parameter.source.clone()))
+                    .flatten();
+                (name.clone(), value, source)
+            }
+            Some(DrivingValue::Literal(value)) => (String::new(), *value, None),
+            None => return None,
+        };
+        let annotational = self.dimension_is_annotational(dimension);
+        let decimals = angular.then(|| {
+            let style = match self.session.document.get_entity(dimension) {
+                Some(document::EntityType::Dimension(d)) => d.base().style_name.clone(),
+                _ => String::new(),
+            };
+            angle_decimals(&self.session.document, Some(&style))
+        });
+        let angle_points = angular
+            .then(|| angular_follow_points(&self.session.document, constraint))
+            .flatten();
+        let text = dynamic_dimension_text(
+            &name,
+            value,
+            self.parametrics.constraint_name_format,
+            reference,
+            source.as_deref(),
+            annotational,
+            decimals,
+        );
+        Some(DynamicDimensionUpdate {
+            dimension,
+            text,
+            // A radial dimension follows its own circle, not a pair
+            // of constraint points.
+            points: points.filter(|_| !radial),
+            angle_points,
+            radial: radial_now,
+        })
     }
 
     pub fn should_display_parametric_constraint(
@@ -970,20 +1132,45 @@ impl super::Scene {
         handles: &[Handle],
         settings: &crate::scene::auto_constrain::AutoConstrainSettings,
     ) -> Vec<(ConstraintKind, Vec<ParametricRef>)> {
-        use ocs_geom::geom2d::{
-            infer_constraints_with_settings, Arc, Circle, ConstraintEndpoint, InferenceKind,
-            InferenceSettings, InferredConstraint, Line, ParametricPrimitive,
-        };
-        struct Source {
-            handle: Handle,
-            primitive: ParametricPrimitive,
-            whole: ParametricRef,
-            endpoints: [ParametricRef; 2],
+        use ocs_geom::geom2d::{infer_constraints_with_settings, InferredConstraint};
+        let sources = self.inference_sources(handles);
+        let primitives: Vec<_> = sources.iter().map(|source| source.primitive).collect();
+        let inference_settings = inference_settings(settings);
+        let mut mapped: Vec<_> = infer_constraints_with_settings(&primitives, &inference_settings)
+            .into_iter()
+            .filter(|relation| {
+                !matches!(relation, InferredConstraint::Coincident { first, second, .. }
+                        if sources[*first].handle == sources[*second].handle)
+            })
+            .map(|relation| inferred_relation(&sources, relation))
+            .collect();
+        if let Some(existing) = self.parametric_constraint_set(scope) {
+            mapped.retain(|(kind, refs)| {
+                !existing.constraints.iter().any(|constraint| {
+                    constraint.kind == *kind
+                        && (constraint.refs == *refs
+                            || (constraint.refs.len() == 2
+                                && refs.len() == 2
+                                && constraint.refs[0] == refs[1]
+                                && constraint.refs[1] == refs[0]))
+                })
+            });
         }
+        mapped.retain(|(kind, refs)| {
+            self.validate_parametric_constraint(*kind, refs, None)
+                .is_ok()
+        });
+        mapped
+    }
+
+    /// The lines, circles and arcs of `handles`, a polyline by its straight
+    /// segments.
+    fn inference_sources(&self, handles: &[Handle]) -> Vec<InferenceSource> {
+        use ocs_geom::geom2d::{Arc, Circle, Line, ParametricPrimitive};
         let mut sources = Vec::new();
         for handle in handles {
             match self.session.document.get_entity(*handle) {
-                Some(document::EntityType::Line(line)) => sources.push(Source {
+                Some(document::EntityType::Line(line)) => sources.push(InferenceSource {
                     handle: *handle,
                     primitive: ParametricPrimitive::Line(Line {
                         start: [line.start.x, line.start.y],
@@ -995,7 +1182,7 @@ impl super::Scene {
                         ParametricRef::point(*handle, 1),
                     ],
                 }),
-                Some(document::EntityType::Circle(circle)) => sources.push(Source {
+                Some(document::EntityType::Circle(circle)) => sources.push(InferenceSource {
                     handle: *handle,
                     primitive: ParametricPrimitive::Circle(Circle {
                         centre: [circle.center.x, circle.center.y],
@@ -1007,7 +1194,7 @@ impl super::Scene {
                         ParametricRef::center(*handle),
                     ],
                 }),
-                Some(document::EntityType::Arc(arc)) => sources.push(Source {
+                Some(document::EntityType::Arc(arc)) => sources.push(InferenceSource {
                     handle: *handle,
                     primitive: ParametricPrimitive::Arc(Arc {
                         centre: [arc.center.x, arc.center.y],
@@ -1036,7 +1223,7 @@ impl super::Scene {
                         }
                         let a = world.vertices[index].location;
                         let b = world.vertices[next % count].location;
-                        sources.push(Source {
+                        sources.push(InferenceSource {
                             handle: *handle,
                             primitive: ParametricPrimitive::Line(Line {
                                 start: [a.x, a.y],
@@ -1062,7 +1249,7 @@ impl super::Scene {
                         }
                         let a = polyline.vertices[index].location;
                         let b = polyline.vertices[next % count].location;
-                        sources.push(Source {
+                        sources.push(InferenceSource {
                             handle: *handle,
                             primitive: ParametricPrimitive::Line(Line {
                                 start: [a.x, a.y],
@@ -1079,107 +1266,7 @@ impl super::Scene {
                 _ => continue,
             }
         }
-        let primitives: Vec<_> = sources.iter().map(|source| source.primitive).collect();
-        let marker = |endpoint| match endpoint {
-            ConstraintEndpoint::Start => 0usize,
-            ConstraintEndpoint::End => 1usize,
-        };
-        use crate::scene::auto_constrain::AutoConstraintKind as Auto;
-        let kind = |kind| match kind {
-            Auto::Coincident => InferenceKind::Coincident,
-            Auto::Collinear => InferenceKind::Collinear,
-            Auto::Parallel => InferenceKind::Parallel,
-            Auto::Perpendicular => InferenceKind::Perpendicular,
-            Auto::Tangent => InferenceKind::Tangent,
-            Auto::Concentric => InferenceKind::Concentric,
-            Auto::Horizontal => InferenceKind::Horizontal,
-            Auto::Vertical => InferenceKind::Vertical,
-            Auto::Equal => InferenceKind::Equal,
-        };
-        let inference_settings = InferenceSettings {
-            priority: settings
-                .priority
-                .iter()
-                .copied()
-                .filter(|candidate| settings.enabled.contains(candidate))
-                .map(kind)
-                .collect(),
-            distance_tolerance: settings.distance_tolerance,
-            angle_tolerance_radians: settings.angle_tolerance_deg.to_radians(),
-            tangent_must_share_point: settings.tangent_must_share_point,
-            perpendicular_must_intersect: settings.perpendicular_must_intersect,
-        };
-        let mut mapped: Vec<_> = infer_constraints_with_settings(&primitives, &inference_settings)
-            .into_iter()
-            .filter(|relation| {
-                !matches!(relation, InferredConstraint::Coincident { first, second, .. }
-                        if sources[*first].handle == sources[*second].handle)
-            })
-            .map(|relation| match relation {
-                InferredConstraint::Coincident {
-                    first,
-                    first_endpoint,
-                    second,
-                    second_endpoint,
-                } => (
-                    ConstraintKind::Coincident,
-                    vec![
-                        sources[first].endpoints[marker(first_endpoint)],
-                        sources[second].endpoints[marker(second_endpoint)],
-                    ],
-                ),
-                InferredConstraint::Collinear { first, second } => (
-                    ConstraintKind::Colinear,
-                    vec![sources[first].whole, sources[second].whole],
-                ),
-                InferredConstraint::Concentric { first, second } => (
-                    ConstraintKind::Concentric,
-                    vec![
-                        ParametricRef::center(sources[first].handle),
-                        ParametricRef::center(sources[second].handle),
-                    ],
-                ),
-                InferredConstraint::Parallel { first, second } => (
-                    ConstraintKind::Parallel,
-                    vec![sources[first].whole, sources[second].whole],
-                ),
-                InferredConstraint::Perpendicular { first, second } => (
-                    ConstraintKind::Perpendicular,
-                    vec![sources[first].whole, sources[second].whole],
-                ),
-                InferredConstraint::Horizontal { entity } => {
-                    (ConstraintKind::Horizontal, vec![sources[entity].whole])
-                }
-                InferredConstraint::Vertical { entity } => {
-                    (ConstraintKind::Vertical, vec![sources[entity].whole])
-                }
-                InferredConstraint::Tangent { first, second } => (
-                    ConstraintKind::Tangent,
-                    vec![sources[first].whole, sources[second].whole],
-                ),
-                InferredConstraint::Equal { first, second } => (
-                    ConstraintKind::Equal,
-                    vec![sources[first].whole, sources[second].whole],
-                ),
-            })
-            .collect();
-        if let Some(existing) = self.parametric_constraint_set(scope) {
-            mapped.retain(|(kind, refs)| {
-                !existing.constraints.iter().any(|constraint| {
-                    constraint.kind == *kind
-                        && (constraint.refs == *refs
-                            || (constraint.refs.len() == 2
-                                && refs.len() == 2
-                                && constraint.refs[0] == refs[1]
-                                && constraint.refs[1] == refs[0]))
-                })
-            });
-        }
-        mapped.retain(|(kind, refs)| {
-            self.validate_parametric_constraint(*kind, refs, None)
-                .is_ok()
-        });
-        mapped
+        sources
     }
 
     /// Infer only endpoint/vertex coincidences from the selected objects.
@@ -1262,17 +1349,15 @@ impl super::Scene {
         &mut self,
         scope: ParametricScope,
     ) -> &mut ParametricConstraintSet {
-        if let Some(index) = self
-            .session.parametric_constraints
+        let sets = &mut self.session.parametric_constraints;
+        let index = sets
             .iter()
             .position(|s| s.scope == scope)
-        {
-            &mut self.session.parametric_constraints[index]
-        } else {
-            self.session.parametric_constraints
-                .push(ParametricConstraintSet::new(scope));
-            self.session.parametric_constraints.last_mut().expect("just pushed")
-        }
+            .unwrap_or_else(|| {
+                sets.push(ParametricConstraintSet::new(scope));
+                sets.len() - 1
+            });
+        &mut sets[index]
     }
 
     /// Screen-projected parametric-constraint glyph placements for `scope`:
@@ -1295,31 +1380,14 @@ impl super::Scene {
         show_values: bool,
         display_mode: i16,
         bar_mode: i16,
-    ) -> Vec<(
-        ConstraintId,
-        iced::Point,
-        [f32; 2],
-        String,
-        bool,
-        Vec<iced::Point>,
-    )> {
+    ) -> Vec<GlyphPlacement> {
         let Some(set) = self.parametric_constraint_set(scope) else {
             return Vec::new();
         };
         if set.constraints.is_empty() {
             return Vec::new();
         }
-        let edit_frame = self.viewport_edit_frame(vp_size);
-        let bounds = match &edit_frame {
-            Some((_, full)) => *full,
-            None => self.active_model_tile_bounds(vp_size.0, vp_size.1),
-        };
-        let (view_rot, eye) = if let Some((cam, _)) = &edit_frame {
-            (cam.view_proj_rte(bounds), cam.eye())
-        } else {
-            let cam = self.view_state.camera.borrow();
-            (cam.view_proj_rte(bounds), cam.eye())
-        };
+        let view = self.glyph_view(vp_size);
         let mut placements = set
             .constraints
             .iter()
@@ -1339,79 +1407,7 @@ impl super::Scene {
                     bar_mode,
                 )
             })
-            .flat_map(|c| {
-                let is_conflicting = set.conflicts.iter().any(|(id, _)| *id == c.id);
-                let base_label = if c.kind == ConstraintKind::Fixed {
-                    fixed_glyph_label(c).to_string()
-                } else if c.kind == ConstraintKind::Vertical {
-                    vertical_glyph_label(c).to_string()
-                } else if show_values {
-                    glyph_label(c)
-                } else {
-                    c.kind.glyph_symbol().to_string()
-                };
-                let hover_points: Vec<iced::Point> = constraint_hover_points(&self.session.document, c)
-                    .into_iter()
-                    .filter_map(|hover_point| {
-                        let projected = crate::scene::pick::grip::project_rte(
-                            glam::DVec3::new(hover_point.x, hover_point.y, hover_point.z),
-                            view_rot,
-                            eye,
-                            bounds,
-                        )?;
-                        let point =
-                            iced::Point::new(bounds.x + projected.x, bounds.y + projected.y);
-                        (point.x.is_finite() && point.y.is_finite()).then_some(point)
-                    })
-                    .collect();
-                glyph_placements(&self.session.document, c)
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(index, (anchor, outward))| {
-                        let label = if c.kind == ConstraintKind::Symmetric {
-                            if index == 2 {
-                                "S│".to_string()
-                            } else if c.refs.get(index).is_some_and(|reference| {
-                                reference.marker.is_some() && reference.segment_index().is_none()
-                            }) {
-                                "S•".to_string()
-                            } else {
-                                "S◇".to_string()
-                            }
-                        } else {
-                            base_label.clone()
-                        };
-                        let screen = crate::scene::pick::grip::project_rte(
-                            glam::DVec3::new(anchor.x, anchor.y, anchor.z),
-                            view_rot,
-                            eye,
-                            bounds,
-                        )?;
-                        let outward_screen = crate::scene::pick::grip::project_rte(
-                            glam::DVec3::new(
-                                anchor.x + outward.x,
-                                anchor.y + outward.y,
-                                anchor.z + outward.z,
-                            ),
-                            view_rot,
-                            eye,
-                            bounds,
-                        )?;
-                        let direction = (outward_screen - screen).normalize_or(glam::Vec2::NEG_Y);
-                        let point = iced::Point::new(bounds.x + screen.x, bounds.y + screen.y);
-                        point.x.is_finite().then(|| {
-                            (
-                                c.id,
-                                point,
-                                direction.to_array(),
-                                label,
-                                is_conflicting,
-                                hover_points.clone(),
-                            )
-                        })
-                    })
-                    .collect::<Vec<_>>()
-            })
+            .flat_map(|c| self.glyph_placements_of(set, c, &view, show_values))
             .collect::<Vec<_>>();
         // The reference marks an object once for Equal however many
         // relations of that kind it carries; the stacked duplicates only
@@ -1433,56 +1429,133 @@ impl super::Scene {
         // A dynamic dimension carries the reference's lock mark at the
         // start of its text instead of a constraint bar.
         for (id, dimension) in &set.dimensions {
-            let Some(constraint) = set.get(*id) else {
-                continue;
-            };
-            if !constraint.enabled || self.entity_temporarily_hidden(*dimension) {
-                continue;
-            }
-            let Some(document::EntityType::Dimension(entity)) =
-                self.session.document.get_entity(*dimension)
-            else {
-                continue;
-            };
-            let Some((anchor, outward)) = crate::entities::dimension::dynamic_dimension_lock_anchor(
-                &self.session.document,
-                entity,
-                self.display_settings.annotation_scale as f64,
-            ) else {
-                continue;
-            };
-            let project = |point: Vector3| {
-                crate::scene::pick::grip::project_rte(
-                    glam::DVec3::new(point.x, point.y, point.z),
-                    view_rot,
-                    eye,
-                    bounds,
-                )
-            };
-            let (Some(screen), Some(outward_screen)) = (
-                project(anchor),
-                project(Vector3::new(
+            placements.extend(self.dynamic_dimension_glyph(set, *id, *dimension, &view));
+        }
+        placements
+    }
+
+    /// How the world shows on a canvas of `vp_size`, through the edited
+    /// viewport or the active model tile.
+    fn glyph_view(&self, vp_size: (f32, f32)) -> GlyphView {
+        let edit_frame = self.viewport_edit_frame(vp_size);
+        let bounds = match &edit_frame {
+            Some((_, full)) => *full,
+            None => self.active_model_tile_bounds(vp_size.0, vp_size.1),
+        };
+        let (view_rot, eye) = if let Some((cam, _)) = &edit_frame {
+            (cam.view_proj_rte(bounds), cam.eye())
+        } else {
+            let cam = self.view_state.camera.borrow();
+            (cam.view_proj_rte(bounds), cam.eye())
+        };
+        GlyphView { view_rot, eye, bounds }
+    }
+
+    /// The bars of the constraint `c`, one per object it marks.
+    fn glyph_placements_of(
+        &self,
+        set: &ParametricConstraintSet,
+        c: &ParametricConstraint,
+        view: &GlyphView,
+        show_values: bool,
+    ) -> Vec<GlyphPlacement> {
+        let is_conflicting = set.conflicts.iter().any(|(id, _)| *id == c.id);
+        let base_label = if c.kind == ConstraintKind::Fixed {
+            fixed_glyph_label(c).to_string()
+        } else if c.kind == ConstraintKind::Vertical {
+            vertical_glyph_label(c).to_string()
+        } else if show_values {
+            glyph_label(c)
+        } else {
+            c.kind.glyph_symbol().to_string()
+        };
+        let hover_points: Vec<iced::Point> = constraint_hover_points(&self.session.document, c)
+            .into_iter()
+            .filter_map(|hover_point| {
+                let point = view.on_canvas(view.project(hover_point)?);
+                (point.x.is_finite() && point.y.is_finite()).then_some(point)
+            })
+            .collect();
+        glyph_placements(&self.session.document, c)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, (anchor, outward))| {
+                let label = if c.kind == ConstraintKind::Symmetric {
+                    if index == 2 {
+                        "S│".to_string()
+                    } else if c.refs.get(index).is_some_and(|reference| {
+                        reference.marker.is_some() && reference.segment_index().is_none()
+                    }) {
+                        "S•".to_string()
+                    } else {
+                        "S◇".to_string()
+                    }
+                } else {
+                    base_label.clone()
+                };
+                let screen = view.project(anchor)?;
+                let outward_screen = view.project(Vector3::new(
                     anchor.x + outward.x,
                     anchor.y + outward.y,
                     anchor.z + outward.z,
-                )),
-            ) else {
-                continue;
-            };
-            let direction = (outward_screen - screen).normalize_or(glam::Vec2::NEG_X);
-            let point = iced::Point::new(bounds.x + screen.x, bounds.y + screen.y);
-            if point.x.is_finite() && point.y.is_finite() {
-                placements.push((
-                    *id,
-                    point,
-                    direction.to_array(),
-                    DYNAMIC_DIMENSION_GLYPH.to_string(),
-                    false,
-                    Vec::new(),
-                ));
-            }
+                ))?;
+                let direction = (outward_screen - screen).normalize_or(glam::Vec2::NEG_Y);
+                let point = view.on_canvas(screen);
+                point.x.is_finite().then(|| {
+                    (
+                        c.id,
+                        point,
+                        direction.to_array(),
+                        label,
+                        is_conflicting,
+                        hover_points.clone(),
+                    )
+                })
+            })
+            .collect::<Vec<_>>()
+    }
+
+    /// The lock mark of the dynamic `dimension` that shows the constraint
+    /// `id`.
+    fn dynamic_dimension_glyph(
+        &self,
+        set: &ParametricConstraintSet,
+        id: ConstraintId,
+        dimension: Handle,
+        view: &GlyphView,
+    ) -> Option<GlyphPlacement> {
+        let constraint = set.get(id)?;
+        if !constraint.enabled || self.entity_temporarily_hidden(dimension) {
+            return None;
         }
-        placements
+        let Some(document::EntityType::Dimension(entity)) =
+            self.session.document.get_entity(dimension)
+        else {
+            return None;
+        };
+        let (anchor, outward) = crate::entities::dimension::dynamic_dimension_lock_anchor(
+            &self.session.document,
+            entity,
+            self.display_settings.annotation_scale as f64,
+        )?;
+        let screen = view.project(anchor)?;
+        let outward_screen = view.project(Vector3::new(
+            anchor.x + outward.x,
+            anchor.y + outward.y,
+            anchor.z + outward.z,
+        ))?;
+        let direction = (outward_screen - screen).normalize_or(glam::Vec2::NEG_X);
+        let point = view.on_canvas(screen);
+        (point.x.is_finite() && point.y.is_finite()).then(|| {
+            (
+                id,
+                point,
+                direction.to_array(),
+                DYNAMIC_DIMENSION_GLYPH.to_string(),
+                false,
+                Vec::new(),
+            )
+        })
     }
 
     /// Hit-tests screen point `p` (same coordinate space as `p_full` in the
@@ -1673,13 +1746,7 @@ impl super::Scene {
         if handle_map.is_empty() {
             return;
         }
-        let mut to_add: Vec<(
-            usize,
-            ConstraintKind,
-            Vec<ParametricRef>,
-            Option<DrivingValue>,
-            Option<Vector3>,
-        )> = Vec::new();
+        let mut to_add = Vec::new();
         for (scope_index, set) in self.session.parametric_constraints.iter().enumerate() {
             for c in &set.constraints {
                 if !c.enabled || !c.refs.iter().all(|r| handle_map.contains_key(&r.entity)) {
@@ -1708,12 +1775,11 @@ impl super::Scene {
         let mut touched: Vec<Handle> = Vec::new();
         for (scope_index, kind, refs, driving_param, axis_direction) in to_add {
             touched.extend(refs.iter().map(|r| r.entity));
-            self.session.parametric_constraints[scope_index].add(kind, refs, driving_param);
-            self.session.parametric_constraints[scope_index]
-                .constraints
-                .last_mut()
-                .expect("the copied constraint was just added")
-                .axis_direction = axis_direction;
+            let set = &mut self.session.parametric_constraints[scope_index];
+            set.add(kind, refs, driving_param);
+            if let Some(added) = set.constraints.last_mut() {
+                added.axis_direction = axis_direction;
+            }
         }
         touched.sort();
         touched.dedup();
@@ -1768,1249 +1834,10 @@ pub struct ParameterUsage {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn h(v: u64) -> Handle {
-        Handle::new(v)
-    }
-
-    /// A dynamic dimension keeps its text at one size on screen: the view's
-    /// zoom rewrites its size overrides. A picture stored for it (creating a
-    /// dimensional constraint and a save both store one) was drawn at the
-    /// earlier size, so it must not draw the dimension after the zoom, or the
-    /// text keeps the old size while the lock mark is placed for the new one.
-    #[test]
-    fn a_zoom_drops_the_picture_of_a_dynamic_dimension() {
-        use crate::entities::dim_override as ov;
-        let mut scene = super::super::Scene::new();
-        let mut line = document::entities::Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(100.0, 0.0, 0.0),
-        );
-        line.common.handle = h(1);
-        scene
-            .session.document
-            .add_entity(document::EntityType::Line(line))
-            .unwrap();
-        let dimension = crate::entities::dimension::build::linear::linear_dimension_entity(
-            glam::DVec3::new(0.0, 0.0, 0.0),
-            glam::DVec3::new(100.0, 0.0, 0.0),
-            glam::DVec3::new(50.0, 20.0, 0.0),
-            glam::DVec3::X,
-            None,
-        );
-        let mut dimension = match dimension {
-            document::EntityType::Dimension(dimension) => dimension,
-            _ => panic!("the builder must return a dimension"),
-        };
-        dimension.base_mut().common.handle = h(2);
-        dimension.base_mut().common.layer = DYNAMIC_DIMENSION_LAYER.to_string();
-        scene
-            .session.document
-            .add_entity(document::EntityType::Dimension(dimension))
-            .unwrap();
-        let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
-        let id = set.add(
-            ConstraintKind::DistanceX,
-            vec![ParametricRef::point(h(1), 0), ParametricRef::point(h(1), 1)],
-            Some(DrivingValue::Named("d1".to_string())),
-        );
-        set.dimensions.insert(id, h(2));
-        scene.refresh_dynamic_dimension_texts();
-
-        // (override scale, drawn from a picture, the picture's text height)
-        let state = |scene: &super::super::Scene| {
-            let entity = scene.session.document.get_entity(h(2)).expect("the dimension");
-            let base = crate::entities::dimension::as_dimension(entity)
-                .expect("a dimension")
-                .base();
-            let scale = ov::real(&base.common.extended_data, ov::DIMSCALE).expect("a scale");
-            let from_picture =
-                crate::entities::block_ref::entity_render_block_uses(&scene.session.document, entity, 1.0)
-                    .iter()
-                    .any(|block_use| block_use.active);
-            let picture_text = scene
-                .session.document
-                .block_records
-                .get(base.block_name.trim())
-                .and_then(|record| {
-                    record.entity_handles.iter().find_map(|handle| {
-                        match scene.session.document.get_entity(*handle) {
-                            Some(document::EntityType::Text(text)) => Some(text.height),
-                            Some(document::EntityType::MText(text)) => Some(text.height),
-                            _ => None,
-                        }
-                    })
-                });
-            (scale, from_picture, picture_text)
-        };
-        let zoom = |scene: &mut super::super::Scene, world_per_pixel: f32| {
-            scene.view_state.last_world_per_pixel.set(world_per_pixel);
-            scene.epochs.camera_generation += 1;
-            scene.refresh_dynamic_dimension_scales(false);
-        };
-
-        zoom(&mut scene, 0.1);
-        crate::scene::explode::bake_dimension_blocks(&mut scene.session.document);
-        let (scale, from_picture, picture_text) = state(&scene);
-        assert!(from_picture, "a stored picture draws the dimension");
-        let picture_text = picture_text.expect("the picture holds the text");
-        // 12 px at 0.1 units per pixel.
-        assert!(
-            (picture_text - 1.2).abs() < 1e-6,
-            "picture text {picture_text}"
-        );
-
-        // The same view again: nothing changed, the picture stays.
-        zoom(&mut scene, 0.1);
-        let (same_scale, from_picture, _) = state(&scene);
-        assert!((same_scale - scale).abs() < 1e-9);
-        assert!(from_picture, "an unchanged view keeps the picture");
-
-        // Zoomed out five times: the override follows, the picture does not.
-        zoom(&mut scene, 0.5);
-        let (zoomed_scale, from_picture, _) = state(&scene);
-        assert!(
-            (zoomed_scale / scale - 5.0).abs() < 1e-6,
-            "scale {scale} -> {zoomed_scale}"
-        );
-        assert!(
-            !from_picture,
-            "the picture drawn for the earlier view must not draw the dimension"
-        );
-
-        // A picture stored now is drawn at the size of this view.
-        crate::scene::explode::bake_dimension_blocks(&mut scene.session.document);
-        let (_, from_picture, picture_text) = state(&scene);
-        assert!(from_picture);
-        let picture_text = picture_text.expect("the picture holds the text");
-        assert!(
-            (picture_text - 6.0).abs() < 1e-5,
-            "picture text {picture_text}"
-        );
-    }
-
-    /// The label a dynamic constraint shows is this function's output, and
-    /// nothing else in the suite reads it: pin every form the name-format
-    /// variable and the constraint's own state can select.
-    #[test]
-    fn the_dynamic_label_shows_the_name_and_value_the_format_variable_selects() {
-        // Name and value, with the value's trailing zeros dropped.
-        assert_eq!(
-            dynamic_dimension_text("d9", 80.0, 2, false, None, false, None),
-            "d9=80"
-        );
-        assert_eq!(
-            dynamic_dimension_text("d1", 111.80339887498948, 2, false, None, false, None),
-            "d1=111.8034"
-        );
-        // A whole hundred keeps its digits: trimming zeros stops at the point.
-        assert_eq!(
-            dynamic_dimension_text("d1", 100.0, 2, false, None, false, None),
-            "d1=100"
-        );
-        // A zero span shows a zero.
-        assert_eq!(
-            dynamic_dimension_text("d1", 0.0, 2, false, None, false, None),
-            "d1=0"
-        );
-        // An angle shows at angular precision, within one turn.
-        assert_eq!(
-            dynamic_dimension_text("ang1", 370.0, 2, false, None, false, Some(0)),
-            "ang1=10"
-        );
-        // The name alone, and the value alone.
-        assert_eq!(
-            dynamic_dimension_text("d1", 40.0, 0, false, None, false, None),
-            "d1"
-        );
-        assert_eq!(
-            dynamic_dimension_text("d1", 40.0, 1, false, None, false, None),
-            "40"
-        );
-    }
-
-    /// A reference constraint, a formula and an annotational dimension each
-    /// wear their own form of the same label.
-    #[test]
-    fn the_dynamic_label_marks_a_reference_a_formula_and_an_annotational_dimension() {
-        // A reference (driven) constraint's label sits in parentheses.
-        assert_eq!(
-            dynamic_dimension_text("d1", 40.0, 2, true, None, false, None),
-            "(d1=40)"
-        );
-        // A parameter defined by a formula shows the formula.
-        assert_eq!(
-            dynamic_dimension_text("len", 200.0, 2, false, Some("d1*2"), false, None),
-            "fx: len=d1*2"
-        );
-        // A number typed as the expression is a value, not a formula.
-        assert_eq!(
-            dynamic_dimension_text("d1", 40.0, 2, false, Some("40.5"), false, None),
-            "d1=40"
-        );
-        // An annotational dimension keeps four decimals.
-        assert_eq!(
-            dynamic_dimension_text("d1", 100.0, 2, false, None, true, None),
-            "d1=100.0000"
-        );
-    }
-
-    /// A reference constraint's label is the span its geometry has now, and
-    /// the post-edit path rebuilds it from the constraint's own references
-    /// rather than from the dimension entity's stored points.
-    #[test]
-    fn a_reference_label_shows_the_span_the_geometry_now_has() {
-        let mut scene = super::super::Scene::new();
-        scene.parametrics.constraint_name_format = 2;
-        // Off-axis, so the span after the move reads 100 only vertically;
-        // across X it is 60.
-        let mut line = document::entities::Line::from_points(
-            Vector3::new(700.0, 200.0, 0.0),
-            Vector3::new(740.0, 240.0, 0.0),
-        );
-        line.common.handle = h(1);
-        scene
-            .session.document
-            .add_entity(document::EntityType::Line(line))
-            .unwrap();
-        let dimension = crate::entities::dimension::build::linear::linear_dimension_entity(
-            glam::DVec3::new(700.0, 200.0, 0.0),
-            glam::DVec3::new(740.0, 240.0, 0.0),
-            glam::DVec3::new(740.0, 260.0, 0.0),
-            glam::DVec3::Y,
-            None,
-        );
-        let mut dimension = match dimension {
-            document::EntityType::Dimension(dimension) => dimension,
-            _ => panic!("the builder must return a dimension"),
-        };
-        dimension.base_mut().common.handle = h(2);
-        // The layer the editor puts a dynamic dimension on; anywhere else it
-        // reads as annotational and prints four decimals.
-        dimension.base_mut().common.layer = DYNAMIC_DIMENSION_LAYER.to_string();
-        scene
-            .session.document
-            .add_entity(document::EntityType::Dimension(dimension))
-            .unwrap();
-        let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
-        let id = set.add(
-            ConstraintKind::DistanceY,
-            vec![ParametricRef::point(h(1), 0), ParametricRef::point(h(1), 1)],
-            Some(DrivingValue::Named("d1".to_string())),
-        );
-        // A reference (driven) constraint follows the geometry it measures.
-        set.constraints
-            .iter_mut()
-            .find(|constraint| constraint.id == id)
-            .expect("the constraint was just added")
-            .enabled = false;
-        set.dimensions.insert(id, h(2));
-
-        scene.refresh_dynamic_dimension_texts();
-        let label = |scene: &super::super::Scene| {
-            scene
-                .session.document
-                .get_entity(h(2))
-                .and_then(crate::entities::dimension::as_dimension)
-                .expect("the dimension is still there")
-                .base()
-                .user_text
-                .clone()
-                .expect("the routine writes the label")
-        };
-        let before = label(&scene);
-        assert_eq!(before, "(d1=40)");
-
-        let mut moved = scene
-            .session.document
-            .get_entity(h(1))
-            .cloned()
-            .expect("the line is there");
-        match &mut moved {
-            document::EntityType::Line(line) => line.end = Vector3::new(760.0, 300.0, 0.0),
-            other => panic!("the entity under the drag must be the line, found {other:?}"),
-        }
-        // The edit path itself rewrites the label; no second call needed.
-        scene.update_entity(moved);
-        let after = label(&scene);
-        assert_eq!(after, "(d1=100)");
-    }
-
-    #[test]
-    fn glyph_placement_points_away_from_its_geometry() {
-        let mut document = document::Document::new();
-        let mut line = document::entities::Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(10.0, 0.0, 0.0),
-        );
-        line.common.handle = h(1);
-        document
-            .add_entity(document::EntityType::Line(line))
-            .unwrap();
-        let mut circle = document::entities::Circle::from_center_radius(Vector3::ZERO, 5.0);
-        circle.common.handle = h(2);
-        document
-            .add_entity(document::EntityType::Circle(circle))
-            .unwrap();
-        let mut polyline = document::entities::LwPolyline::from_points(vec![
-            document::types::Vector2::new(0.0, 0.0),
-            document::types::Vector2::new(10.0, 0.0),
-        ]);
-        polyline.common.handle = h(3);
-        document
-            .add_entity(document::EntityType::LwPolyline(polyline))
-            .unwrap();
-
-        let constraint = |reference| ParametricConstraint {
-            id: 0,
-            kind: ConstraintKind::Fixed,
-            refs: vec![reference],
-            driving_param: None,
-            enabled: true,
-            native_origin: None,
-            rigid_points: Vec::new(),
-            distance_direction_type: 0,
-            distance_direction: None,
-            axis_direction: None,
-            angle_sector: angle_sector::PARALLEL_COUNTERCLOCKWISE,
-        };
-        let (anchor, direction) =
-            glyph_placement(&document, &constraint(ParametricRef::whole(h(1)))).unwrap();
-        assert_eq!(anchor, Vector3::new(5.0, 0.0, 0.0));
-        assert_eq!(direction, Vector3::new(0.0, 10.0, 0.0));
-        let (anchor, direction) =
-            glyph_placement(&document, &constraint(ParametricRef::point(h(1), 0))).unwrap();
-        assert_eq!(anchor, Vector3::ZERO);
-        assert_eq!(direction, Vector3::new(-5.0, 0.0, 0.0));
-        let (anchor, direction) =
-            glyph_placement(&document, &constraint(ParametricRef::center(h(2)))).unwrap();
-        assert_eq!(anchor, Vector3::new(5.0, 0.0, 0.0));
-        assert_eq!(direction, Vector3::new(5.0, 0.0, 0.0));
-        let (anchor, direction) =
-            glyph_placement(&document, &constraint(ParametricRef::segment(h(3), 0))).unwrap();
-        assert_eq!(anchor, Vector3::new(5.0, 0.0, 0.0));
-        assert_eq!(direction, Vector3::new(0.0, 10.0, 0.0));
-
-        let mut tangent_line = document::entities::Line::from_points(
-            Vector3::new(-10.0, 5.0, 0.0),
-            Vector3::new(10.0, 5.0, 0.0),
-        );
-        tangent_line.common.handle = h(4);
-        document
-            .add_entity(document::EntityType::Line(tangent_line))
-            .unwrap();
-        let relation = |id, kind, refs| ParametricConstraint {
-            id,
-            kind,
-            refs,
-            driving_param: None,
-            enabled: true,
-            native_origin: None,
-            rigid_points: Vec::new(),
-            distance_direction_type: 0,
-            distance_direction: None,
-            axis_direction: None,
-            angle_sector: angle_sector::PARALLEL_COUNTERCLOCKWISE,
-        };
-        let tangent = relation(
-            1,
-            ConstraintKind::Tangent,
-            vec![ParametricRef::whole(h(4)), ParametricRef::whole(h(2))],
-        );
-        assert_eq!(
-            glyph_placement(&document, &tangent).unwrap().0,
-            Vector3::new(0.0, 5.0, 0.0)
-        );
-
-        let mut rectangle = document::entities::LwPolyline::from_points(vec![
-            document::types::Vector2::new(0.0, 0.0),
-            document::types::Vector2::new(4.0, 0.0),
-            document::types::Vector2::new(4.0, 2.0),
-            document::types::Vector2::new(0.0, 2.0),
-        ]);
-        rectangle.common.handle = h(5);
-        rectangle.is_closed = true;
-        document
-            .add_entity(document::EntityType::LwPolyline(rectangle))
-            .unwrap();
-        let parallel = glyph_placements(
-            &document,
-            &relation(
-                2,
-                ConstraintKind::Parallel,
-                vec![
-                    ParametricRef::segment(h(5), 0),
-                    ParametricRef::segment(h(5), 2),
-                ],
-            ),
-        );
-        assert_eq!(parallel.len(), 2);
-        assert_eq!(parallel[0].0, Vector3::new(2.0, 0.0, 0.0));
-        assert_eq!(parallel[1].0, Vector3::new(2.0, 2.0, 0.0));
-        let perpendicular = relation(
-            3,
-            ConstraintKind::Perpendicular,
-            vec![
-                ParametricRef::segment(h(5), 3),
-                ParametricRef::segment(h(5), 2),
-            ],
-        );
-        assert_eq!(
-            glyph_placement(&document, &perpendicular).unwrap().0,
-            Vector3::new(0.0, 2.0, 0.0)
-        );
-    }
-
-    #[test]
-    fn polyline_constraint_hover_builds_only_the_referenced_segment() {
-        let mut scene = super::super::Scene::new();
-        let handle = scene.add_entity(document::EntityType::LwPolyline(
-            document::entities::LwPolyline::from_points(vec![
-                document::types::Vector2::new(0.0, 0.0),
-                document::types::Vector2::new(4.0, 0.0),
-                document::types::Vector2::new(4.0, 2.0),
-            ]),
-        ));
-
-        scene.set_constraint_hover_highlights(&[ParametricRef::segment(handle, 1)]);
-
-        assert!(scene.highlights.constraint_hover_highlights.is_empty());
-        assert_eq!(scene.highlights.constraint_hover_wires.len(), 1);
-        let wire = &scene.highlights.constraint_hover_wires[0];
-        let points: Vec<_> = wire
-            .points
-            .iter()
-            .zip(wire.points_low.iter())
-            .map(|(high, low)| {
-                [
-                    high[0] as f64 + low[0] as f64,
-                    high[1] as f64 + low[1] as f64,
-                    high[2] as f64 + low[2] as f64,
-                ]
-            })
-            .collect();
-        assert_eq!(points, vec![[4.0, 0.0, 0.0], [4.0, 2.0, 0.0]]);
-    }
-
-    #[test]
-    fn add_assigns_increasing_ids_and_get_finds_them() {
-        let mut set = ParametricConstraintSet::new(ParametricScope::ModelSpace);
-        let a = set.add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(h(1))],
-            None,
-        );
-        let b = set.add(
-            ConstraintKind::Distance,
-            vec![ParametricRef::whole(h(1))],
-            Some(DrivingValue::Literal(25.0)),
-        );
-        assert_ne!(a, b);
-        assert_eq!(set.get(a).unwrap().kind, ConstraintKind::Horizontal);
-        assert_eq!(
-            set.get(b).unwrap().driving_param,
-            Some(DrivingValue::Literal(25.0))
-        );
-    }
-
-    #[test]
-    fn remove_drops_only_the_matching_id() {
-        let mut set = ParametricConstraintSet::new(ParametricScope::ModelSpace);
-        let a = set.add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(h(1))],
-            None,
-        );
-        let b = set.add(
-            ConstraintKind::Vertical,
-            vec![ParametricRef::whole(h(2))],
-            None,
-        );
-        assert!(set.remove(a));
-        assert!(
-            !set.remove(a),
-            "removing twice should report nothing removed the second time"
-        );
-        assert!(set.get(a).is_none());
-        assert!(set.get(b).is_some());
-    }
-
-    #[test]
-    fn constraints_touching_finds_entity_regardless_of_marker() {
-        let mut set = ParametricConstraintSet::new(ParametricScope::ModelSpace);
-        set.add(
-            ConstraintKind::Coincident,
-            vec![ParametricRef::point(h(1), 0), ParametricRef::point(h(2), 1)],
-            None,
-        );
-        set.add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(h(3))],
-            None,
-        );
-
-        let touching_1: Vec<_> = set.constraints_touching(h(1)).collect();
-        assert_eq!(touching_1.len(), 1);
-        let touching_3: Vec<_> = set.constraints_touching(h(3)).collect();
-        assert_eq!(touching_3.len(), 1);
-        assert_eq!(set.constraints_touching(h(99)).count(), 0);
-    }
-
-    #[test]
-    fn constraints_touching_skips_disabled() {
-        let mut set = ParametricConstraintSet::new(ParametricScope::ModelSpace);
-        let id = set.add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(h(1))],
-            None,
-        );
-        set.constraints
-            .iter_mut()
-            .find(|c| c.id == id)
-            .unwrap()
-            .enabled = false;
-        assert_eq!(set.constraints_touching(h(1)).count(), 0);
-    }
-
-    #[test]
-    fn constraints_referencing_counts_disabled_and_each_constraint_once() {
-        let mut set = ParametricConstraintSet::new(ParametricScope::ModelSpace);
-        let id = set.add(
-            ConstraintKind::Coincident,
-            vec![ParametricRef::whole(h(1)), ParametricRef::whole(h(1))],
-            None,
-        );
-        set.constraints
-            .iter_mut()
-            .find(|c| c.id == id)
-            .unwrap()
-            .enabled = false;
-        // One constraint may name an entity on both sides of a third ref.
-        set.add(
-            ConstraintKind::DistanceDirected,
-            vec![
-                ParametricRef::whole(h(1)),
-                ParametricRef::whole(h(2)),
-                ParametricRef::whole(h(1)),
-            ],
-            None,
-        );
-        let kinds: Vec<_> = set
-            .constraints_referencing(h(1))
-            .map(|constraint| constraint.kind)
-            .collect();
-        assert_eq!(
-            kinds,
-            vec![ConstraintKind::Coincident, ConstraintKind::DistanceDirected]
-        );
-        assert_eq!(set.constraints_touching(h(1)).count(), 1);
-    }
-
-    #[test]
-    fn cloned_set_rebuilds_touch_index_after_refs_rewrite() {
-        let mut set = ParametricConstraintSet::new(ParametricScope::ModelSpace);
-        set.add(
-            ConstraintKind::Coincident,
-            vec![ParametricRef::point(h(1), 0), ParametricRef::point(h(2), 1)],
-            None,
-        );
-        // Populate the reverse index on the original.
-        assert_eq!(set.constraints_touching(h(2)).count(), 1);
-
-        // Save Block As (app/block_editor.rs) clones live sets, rewrites
-        // refs[].entity in place (constraint count unchanged), then installs
-        // the clone as the live set.
-        let mut clone = set.clone();
-        for constraint in &mut clone.constraints {
-            for reference in &mut constraint.refs {
-                if reference.entity == h(2) {
-                    reference.entity = h(9);
-                }
-            }
-        }
-
-        assert_eq!(clone.constraints_touching(h(9)).count(), 1);
-        assert_eq!(
-            clone.constraints_touching(h(2)).count(),
-            0,
-            "the clone must not answer for the pre-rewrite handle"
-        );
-        // The original's index is untouched by the clone's rewrite.
-        assert_eq!(set.constraints_touching(h(2)).count(), 1);
-        assert_eq!(set.constraints_touching(h(9)).count(), 0);
-    }
-
-    #[test]
-    fn connected_handles_cache_misses_on_enabled_swap_of_equal_count() {
-        let mut set = ParametricConstraintSet::new(ParametricScope::ModelSpace);
-        let a = set.add(
-            ConstraintKind::Coincident,
-            vec![ParametricRef::point(h(1), 0), ParametricRef::point(h(2), 0)],
-            None,
-        );
-        let b = set.add(
-            ConstraintKind::Coincident,
-            vec![ParametricRef::point(h(3), 0), ParametricRef::point(h(4), 0)],
-            None,
-        );
-        set.constraints
-            .iter_mut()
-            .find(|c| c.id == b)
-            .unwrap()
-            .enabled = false;
-
-        assert_eq!(
-            set.connected_handles(&[h(1)], true),
-            vec![h(1), h(2)],
-            "baseline: only constraint A reaches from the seed"
-        );
-
-        // Properties-panel toggles between drags: disable A, enable B — same
-        // enabled count, different reachable component. The memo must miss.
-        set.constraints
-            .iter_mut()
-            .find(|c| c.id == a)
-            .unwrap()
-            .enabled = false;
-        set.constraints
-            .iter_mut()
-            .find(|c| c.id == b)
-            .unwrap()
-            .enabled = true;
-
-        assert_eq!(
-            set.connected_handles(&[h(1)], true),
-            vec![h(1)],
-            "equal-count enable swap must recompute, not serve the stale component"
-        );
-    }
-
-    #[test]
-    fn remove_all_touching_drops_every_constraint_referencing_the_entity() {
-        let mut set = ParametricConstraintSet::new(ParametricScope::ModelSpace);
-        let coincident = set.add(
-            ConstraintKind::Coincident,
-            vec![ParametricRef::point(h(1), 0), ParametricRef::point(h(2), 1)],
-            None,
-        );
-        let horizontal_other = set.add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(h(3))],
-            None,
-        );
-
-        let removed = set.remove_all_touching(h(1));
-        assert_eq!(removed, vec![coincident]);
-        assert!(set.get(coincident).is_none());
-        assert!(
-            set.get(horizontal_other).is_some(),
-            "unrelated entity's constraint must survive"
-        );
-    }
-
-    #[test]
-    fn glyph_hit_test_entries_matches_precomputed_boxes() {
-        let mut scene = super::super::Scene::new();
-        let scope = ParametricScope::ModelSpace;
-        let line = scene.add_entity(document::EntityType::Line(
-            document::entities::Line::from_points(
-                Vector3::new(-1.0, 0.0, 0.0),
-                Vector3::new(1.0, 0.0, 0.0),
-            ),
-        ));
-        scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-        let id = scene.parametric_constraint_set_mut(scope).add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(line)],
-            None,
-        );
-        scene.note_parametric_constraint_applied(scope, id, 3);
-        let vp = (800.0_f32, 600.0_f32);
-        let entries = scene.cached_glyph_placements(scope, vp, true, 3, 4095);
-        assert!(!entries.is_empty(), "fixture must yield glyphs");
-        // A click at the centre of the precomputed box must hit that entry,
-        // using the cached layout only (no offset recompute).
-        let centre = iced::Point::new(
-            entries[0].top_left.x + entries[0].size.width * 0.5,
-            entries[0].top_left.y + entries[0].size.height * 0.5,
-        );
-        assert_eq!(super::glyph_hit_test_entries(&entries, centre), Some(0));
-        // Far away from every box must miss.
-        assert_eq!(
-            super::glyph_hit_test_entries(&entries, iced::Point::new(-5000.0, -5000.0)),
-            None
-        );
-        // `constraint_glyph_hit` must agree with the cached entries (it reuses
-        // the cache rather than recomputing placements).
-        assert_eq!(
-            scene.constraint_glyph_hit(scope, vp, true, 3, 4095, centre),
-            Some(entries[0].id)
-        );
-    }
-
-    #[test]
-    fn cached_glyph_placements_hit_returns_same_arc() {
-        let mut scene = super::super::Scene::new();
-        let scope = ParametricScope::ModelSpace;
-        let line = scene.add_entity(document::EntityType::Line(
-            document::entities::Line::from_points(
-                Vector3::new(-1.0, 0.0, 0.0),
-                Vector3::new(1.0, 0.0, 0.0),
-            ),
-        ));
-        scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-        let id = scene.parametric_constraint_set_mut(scope).add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(line)],
-            None,
-        );
-        scene.note_parametric_constraint_applied(scope, id, 3);
-        let vp = (800.0_f32, 600.0_f32);
-        let first = scene.cached_glyph_placements(scope, vp, true, 3, 4095);
-        let second = scene.cached_glyph_placements(scope, vp, true, 3, 4095);
-        assert!(
-            !first.is_empty(),
-            "fixture must yield at least one glyph placement"
-        );
-        assert!(
-            std::sync::Arc::ptr_eq(&first, &second),
-            "identical key inputs must return the same cached Arc"
-        );
-    }
-
-    #[test]
-    fn cached_glyph_placements_invalidated_by_metadata_edit() {
-        let mut scene = super::super::Scene::new();
-        let scope = ParametricScope::ModelSpace;
-        let line = scene.add_entity(document::EntityType::Line(
-            document::entities::Line::from_points(
-                Vector3::new(-1.0, 0.0, 0.0),
-                Vector3::new(1.0, 0.0, 0.0),
-            ),
-        ));
-        scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-        let id = scene.parametric_constraint_set_mut(scope).add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(line)],
-            None,
-        );
-        scene.note_parametric_constraint_applied(scope, id, 3);
-        let vp = (800.0_f32, 600.0_f32);
-        let before = scene.cached_glyph_placements(scope, vp, true, 3, 4095);
-        assert!(
-            !before.is_empty(),
-            "fixture must yield at least one glyph placement"
-        );
-        // NOTE: no production set_enabled/toggle_enabled method exists (grep:
-        // `enabled` is only written in `add()`, DWG import, and tests), so the
-        // metadata edit goes through the REAL production Scene-level toggle
-        // used by draw/update paths — hiding the geometric constraint — which
-        // Task 2 must wire to an epoch bump. Not a direct field write.
-        scene.set_parametric_constraint_visibility(scope, None, false, false);
-        let after = scene.cached_glyph_placements(scope, vp, true, 3, 4095);
-        assert!(
-            !std::sync::Arc::ptr_eq(&before, &after),
-            "metadata edit must invalidate the cache (new Arc)"
-        );
-        assert!(
-            after.is_empty(),
-            "output must reflect the edit: hidden constraint yields no glyphs"
-        );
-        // A selection change must also miss when `display_mode & 2 != 0`
-        // (sel_sig is part of the key): restore, warm, then reselect.
-        scene.set_parametric_constraint_visibility(scope, None, false, true);
-        let restored = scene.cached_glyph_placements(scope, vp, true, 3, 4095);
-        assert!(
-            !restored.is_empty(),
-            "restored constraint must yield glyphs again"
-        );
-        let reselected_warm = scene.cached_glyph_placements(scope, vp, true, 3, 4095);
-        assert!(
-            std::sync::Arc::ptr_eq(&restored, &reselected_warm),
-            "identical key inputs must return the same cached Arc"
-        );
-        scene.session.selection_set.selected.insert(line);
-        let reselected = scene.cached_glyph_placements(scope, vp, true, 3, 4095);
-        assert!(
-            !std::sync::Arc::ptr_eq(&reselected_warm, &reselected),
-            "selection change must invalidate the cache (new Arc)"
-        );
-    }
-
-    #[test]
-    /// The center grip drives the center; the start, end and midpoint grips
-    /// reshape the arc, so they drive the whole curve and a paired Equal or
-    /// Symmetric follows the new radius and sweep.
-    fn arc_grips_drive_center_or_the_whole_arc() {
-        let handle = h(8);
-        let arc = document::EntityType::Arc(document::entities::Arc::from_coords(
-            0.0,
-            0.0,
-            0.0,
-            5.0,
-            0.0,
-            std::f64::consts::PI,
-        ));
-
-        assert_eq!(
-            grip_solve_anchor_refs(&arc, handle, 0),
-            vec![ParametricRef::center(handle)]
-        );
-        for grip in 1..=3 {
-            assert_eq!(
-                grip_solve_anchor_refs(&arc, handle, grip),
-                vec![ParametricRef::whole(handle)],
-                "grip {grip}"
-            );
-        }
-        assert_eq!(grip_solve_anchor_refs(&arc, handle, 4), Vec::new());
-    }
-
-    #[test]
-    fn parameter_usage_finds_every_constraint_driven_by_the_named_parameter() {
-        let mut scene = super::super::Scene::new();
-        scene
-            .parametric_constraint_set_mut(ParametricScope::ModelSpace)
-            .add(
-                ConstraintKind::Distance,
-                vec![ParametricRef::point(h(1), 0), ParametricRef::point(h(1), 1)],
-                Some(DrivingValue::Named("gap".to_string())),
-            );
-        scene
-            .parametric_constraint_set_mut(ParametricScope::ModelSpace)
-            .add(
-                ConstraintKind::Radius,
-                vec![ParametricRef::whole(h(2))],
-                Some(DrivingValue::Named("gap".to_string())),
-            );
-        // Unrelated: a literal-driven constraint and one driven by a
-        // different name must not show up.
-        scene
-            .parametric_constraint_set_mut(ParametricScope::ModelSpace)
-            .add(
-                ConstraintKind::Radius,
-                vec![ParametricRef::whole(h(3))],
-                Some(DrivingValue::Literal(5.0)),
-            );
-        scene
-            .parametric_constraint_set_mut(ParametricScope::ModelSpace)
-            .add(
-                ConstraintKind::Distance,
-                vec![ParametricRef::point(h(4), 0), ParametricRef::point(h(4), 1)],
-                Some(DrivingValue::Named("other".to_string())),
-            );
-
-        let usage = scene.parameter_usage("gap");
-        assert_eq!(
-            usage.len(),
-            2,
-            "exactly the two constraints driven by 'gap', got {usage:?}"
-        );
-        assert!(usage
-            .iter()
-            .any(|u| u.kind == ConstraintKind::Distance && u.entities == vec![h(1)]));
-        assert!(usage
-            .iter()
-            .any(|u| u.kind == ConstraintKind::Radius && u.entities == vec![h(2)]));
-
-        assert_eq!(scene.parameter_usage("nonexistent").len(), 0);
-    }
-
-    #[test]
-    fn parameter_usage_searches_every_scope_not_just_model_space() {
-        let mut scene = super::super::Scene::new();
-        let block = h(99);
-        scene
-            .parametric_constraint_set_mut(ParametricScope::Block(block))
-            .add(
-                ConstraintKind::Radius,
-                vec![ParametricRef::whole(h(1))],
-                Some(DrivingValue::Named("r".to_string())),
-            );
-        let usage = scene.parameter_usage("r");
-        assert_eq!(usage.len(), 1);
-        assert_eq!(usage[0].scope, ParametricScope::Block(block));
-    }
-
-    #[test]
-    fn parameter_usage_deduplicates_an_entity_referenced_by_two_markers() {
-        let mut scene = super::super::Scene::new();
-        // A Distance constraint whose two points are both on the same
-        // entity (e.g. a line's own start and end) must list that entity
-        // once, not twice.
-        scene
-            .parametric_constraint_set_mut(ParametricScope::ModelSpace)
-            .add(
-                ConstraintKind::Distance,
-                vec![ParametricRef::point(h(1), 0), ParametricRef::point(h(1), 1)],
-                Some(DrivingValue::Named("len".to_string())),
-            );
-        let usage = scene.parameter_usage("len");
-        assert_eq!(usage.len(), 1);
-        assert_eq!(usage[0].entities, vec![h(1)]);
-    }
-
-    #[test]
-    fn automatic_inference_maps_relations_and_skips_existing_constraints() {
-        let mut scene = super::super::Scene::new();
-        let first = scene.add_entity(document::EntityType::Line(
-            document::entities::Line::from_points(
-                Vector3::new(0.0, 0.0, 0.0),
-                Vector3::new(5.0, 0.0, 0.0),
-            ),
-        ));
-        let second = scene.add_entity(document::EntityType::Line(
-            document::entities::Line::from_points(
-                Vector3::new(5.0, 0.0, 0.0),
-                Vector3::new(10.0, 0.0, 0.0),
-            ),
-        ));
-        scene
-            .parametric_constraint_set_mut(ParametricScope::ModelSpace)
-            .add(
-                ConstraintKind::Horizontal,
-                vec![ParametricRef::whole(first)],
-                None,
-            );
-
-        let inferred = scene.inferred_parametric_constraints(
-            ParametricScope::ModelSpace,
-            &[first, second],
-            &crate::scene::auto_constrain::AutoConstrainSettings::default(),
-        );
-
-        assert!(!inferred.iter().any(|(kind, refs)| {
-            *kind == ConstraintKind::Horizontal && *refs == [ParametricRef::whole(first)]
-        }));
-        assert!(inferred.iter().any(|(kind, refs)| {
-            *kind == ConstraintKind::Horizontal && *refs == [ParametricRef::whole(second)]
-        }));
-        assert!(inferred
-            .iter()
-            .any(|(kind, _)| *kind == ConstraintKind::Coincident));
-        assert!(!inferred
-            .iter()
-            .any(|(kind, _)| *kind == ConstraintKind::Colinear));
-    }
-
-    #[test]
-    fn visibility_toggles_geometric_and_dimensional_independently() {
-        let mut scene = super::super::Scene::new();
-        let line = scene.add_entity(document::EntityType::Line(
-            document::entities::Line::from_points(
-                Vector3::new(0.0, 0.0, 0.0),
-                Vector3::new(5.0, 0.0, 0.0),
-            ),
-        ));
-        let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
-        let geometric = set.add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(line)],
-            None,
-        );
-        let dimensional = set.add(
-            ConstraintKind::Distance,
-            vec![ParametricRef::point(line, 0), ParametricRef::point(line, 1)],
-            Some(DrivingValue::Literal(5.0)),
-        );
-
-        assert_eq!(
-            scene.set_parametric_constraint_visibility(
-                ParametricScope::ModelSpace,
-                None,
-                false,
-                false,
-            ),
-            1
-        );
-        assert!(!scene.is_parametric_constraint_visible(ParametricScope::ModelSpace, geometric));
-        assert!(scene.is_parametric_constraint_visible(ParametricScope::ModelSpace, dimensional));
-    }
-
-    #[test]
-    fn constraint_display_distinguishes_loaded_created_and_explicit_visibility() {
-        let mut scene = super::super::Scene::new();
-        let scope = ParametricScope::ModelSpace;
-        let id = scene.parametric_constraint_set_mut(scope).add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(h(1))],
-            None,
-        );
-        assert!(!scene.should_display_parametric_constraint(
-            scope,
-            id,
-            ConstraintKind::Horizontal,
-            false,
-            3,
-            4095
-        ));
-        assert!(scene.should_display_parametric_constraint(
-            scope,
-            id,
-            ConstraintKind::Horizontal,
-            true,
-            2,
-            4095
-        ));
-        assert!(!scene.should_display_parametric_constraint(
-            scope,
-            id,
-            ConstraintKind::Horizontal,
-            true,
-            1,
-            4095
-        ));
-        scene.note_parametric_constraint_applied(scope, id, 1);
-        assert!(scene.should_display_parametric_constraint(
-            scope,
-            id,
-            ConstraintKind::Horizontal,
-            false,
-            0,
-            4095
-        ));
-        scene.set_parametric_constraint_visibility(scope, None, false, false);
-        assert!(!scene.should_display_parametric_constraint(
-            scope,
-            id,
-            ConstraintKind::Horizontal,
-            true,
-            3,
-            4095
-        ));
-        scene.set_parametric_constraint_visibility(scope, None, false, true);
-        assert!(scene.should_display_parametric_constraint(
-            scope,
-            id,
-            ConstraintKind::Horizontal,
-            false,
-            0,
-            4095
-        ));
-        scene.note_parametric_constraint_applied(scope, id, 0);
-        assert!(!scene.should_display_parametric_constraint(
-            scope,
-            id,
-            ConstraintKind::Horizontal,
-            false,
-            3,
-            4095
-        ));
-        assert!(scene.should_display_parametric_constraint(
-            scope,
-            id,
-            ConstraintKind::Horizontal,
-            true,
-            2,
-            4095
-        ));
-    }
-
-    #[test]
-    fn hidden_constraint_stays_hidden_when_related_entity_is_selected() {
-        let mut scene = super::super::Scene::new();
-        let scope = ParametricScope::ModelSpace;
-        let id = scene.parametric_constraint_set_mut(scope).add(
-            ConstraintKind::Horizontal,
-            vec![ParametricRef::whole(h(1))],
-            None,
-        );
-        scene.parametrics.hidden_parametric_constraints.insert((scope, id));
-
-        assert!(!scene.should_display_parametric_constraint(
-            scope,
-            id,
-            ConstraintKind::Horizontal,
-            true,
-            2,
-            4095
-        ));
-    }
-
-    #[test]
-    fn hover_geometry_keeps_a_bulged_polyline_segment_curved() {
-        let mut document = document::Document::new();
-        let mut polyline = document::entities::LwPolyline::new();
-        polyline.common.handle = h(1);
-        polyline.vertices = vec![
-            document::entities::LwVertex::with_bulge(document::types::Vector2::new(0.0, 0.0), 1.0),
-            document::entities::LwVertex::from_coords(10.0, 0.0),
-        ];
-        document
-            .add_entity(document::EntityType::LwPolyline(polyline))
-            .unwrap();
-
-        assert!(matches!(
-            constraint_reference_curve_xy(&document, ParametricRef::segment(h(1), 0)),
-            Some(ocs_geom::geom2d::Curve::Arc(_))
-        ));
-    }
-
-    #[test]
-    fn curve_pick_uses_the_bulged_segment_instead_of_its_chord() {
-        let mut scene = super::super::Scene::new();
-        let mut polyline = document::entities::LwPolyline::new();
-        polyline.vertices = vec![
-            document::entities::LwVertex::with_bulge(document::types::Vector2::new(0.0, 0.0), 1.0),
-            document::entities::LwVertex::from_coords(10.0, 0.0),
-            document::entities::LwVertex::from_coords(0.0, -4.0),
-        ];
-        let handle = scene.add_entity(document::EntityType::LwPolyline(polyline));
-
-        assert_eq!(
-            parametric_curve_ref_for_pick(
-                &scene.session.document,
-                ParametricScope::ModelSpace,
-                handle,
-                Vector3::new(5.0, -5.0, 0.0),
-            ),
-            Some(ParametricRef::segment(handle, 0))
-        );
-    }
-
-    #[test]
-    fn move_expansion_follows_only_coincident_relations() {
-        let mut scene = super::super::Scene::new();
-        let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
-        set.add(
-            ConstraintKind::Coincident,
-            vec![ParametricRef::point(h(1), 0), ParametricRef::point(h(2), 0)],
-            None,
-        );
-        set.add(
-            ConstraintKind::PointOnCurve,
-            vec![ParametricRef::point(h(2), 0), ParametricRef::whole(h(3))],
-            None,
-        );
-        set.add(
-            ConstraintKind::Parallel,
-            vec![ParametricRef::whole(h(3)), ParametricRef::whole(h(4))],
-            None,
-        );
-
-        assert_eq!(
-            scene.parametric_connected_handles(ParametricScope::ModelSpace, &[h(1)], false),
-            vec![h(1), h(2), h(3)]
-        );
-    }
-
-    #[test]
-    fn duplicating_an_axis_constraint_keeps_its_direction() {
-        let mut scene = super::super::Scene::new();
-        let line = |y| {
-            document::EntityType::Line(document::entities::Line::from_points(
-                Vector3::new(0.0, y, 0.0),
-                Vector3::new(4.0, y + 1.0, 0.0),
-            ))
-        };
-        let source = scene.add_entity(line(0.0));
-        let copied = scene.add_entity(line(10.0));
-        let direction = Vector3::new(3.0, 4.0, 0.0);
-        scene
-            .parametric_constraint_set_mut(ParametricScope::ModelSpace)
-            .add_axis_constraint(
-                ConstraintKind::Horizontal,
-                vec![ParametricRef::whole(source)],
-                direction,
-            );
-        let mut handle_map = rustc_hash::FxHashMap::default();
-        handle_map.insert(source, copied);
-
-        scene.duplicate_parametric_constraints_for(&handle_map);
-
-        let constraints = &scene
-            .parametric_constraint_set(ParametricScope::ModelSpace)
-            .unwrap()
-            .constraints;
-        assert_eq!(constraints.len(), 2);
-        assert_eq!(constraints[1].refs, vec![ParametricRef::whole(copied)]);
-        assert_eq!(constraints[1].axis_direction, Some(direction.normalize()));
-    }
-}
+mod tests;
 
 #[cfg(test)]
-mod two_lines_placement_tests {
-    use super::two_lines_placement;
-    use glam::DVec3;
-
-    fn p(x: f64, y: f64) -> DVec3 {
-        DVec3::new(x, y, 0.0)
-    }
-
-    fn close(a: DVec3, b: DVec3) -> bool {
-        (a - b).length() < 1.0e-2
-    }
-
-    // Measured on the reference: first line (200,0)-(300,0) picked at its
-    // midpoint, the second line as listed, and where it ended up.
-    #[test]
-    fn follows_the_reference_measurements() {
-        let first = [p(200.0, 0.0), p(300.0, 0.0)];
-        let pick = p(250.0, 0.0);
-        let cases = [
-            (
-                [p(0.0, 0.0), p(100.0, 50.0)],
-                [p(0.0, -111.803), p(111.803, -111.803)],
-            ),
-            (
-                [p(0.0, 40.0), p(100.0, 90.0)],
-                [p(0.0, 147.58), p(111.803, 147.58)],
-            ),
-            (
-                [p(100.0, 0.0), p(200.0, 50.0)],
-                [p(100.0, -67.08), p(211.803, -67.08)],
-            ),
-            (
-                [p(-100.0, 0.0), p(0.0, 50.0)],
-                [p(-100.0, -156.52), p(11.803, -156.52)],
-            ),
-            (
-                [p(0.0, 0.0), p(200.0, 100.0)],
-                [p(0.0, -111.8), p(223.607, -111.8)],
-            ),
-            (
-                [p(0.0, 0.0), p(79.0569, 79.0569)],
-                [p(0.0, -176.78), p(111.803, -176.78)],
-            ),
-            (
-                [p(0.0, 0.0), p(100.0, -50.0)],
-                [p(0.0, -111.8), p(111.803, -111.8)],
-            ),
-            (
-                [p(100.0, 50.0), p(0.0, 0.0)],
-                [p(100.0, 111.8), p(-11.803, 111.8)],
-            ),
-            (
-                [p(0.0, 20.0), p(100.0, 70.0)],
-                [p(0.0, 129.69), p(111.803, 129.69)],
-            ),
-        ];
-        for (second, expected) in cases {
-            let placed = two_lines_placement(first, pick, second).expect("a placement");
-            assert!(
-                close(placed[0], expected[0]) && close(placed[1], expected[1]),
-                "{second:?} -> {placed:?}, expected {expected:?}"
-            );
-        }
-        // The first line picked near its end: the distance grows with it.
-        let placed =
-            two_lines_placement(first, p(290.0, 0.0), [p(0.0, 0.0), p(100.0, 50.0)]).unwrap();
-        assert!(close(placed[0], p(0.0, -129.69)));
-        // A slanted first line: the second line's start keeps its place along it.
-        let placed = two_lines_placement(
-            [p(500.0, 300.0), p(600.0, 350.0)],
-            p(550.0, 325.0),
-            [p(400.0, 300.0), p(500.0, 300.0)],
-        )
-        .unwrap();
-        assert!(
-            close(placed[0], p(408.82, 282.36)) && close(placed[1], p(498.26, 327.08)),
-            "{placed:?}"
-        );
-    }
-}
+mod two_lines_placement_tests;
 
 
 /// Where preparing a save's copy of the drawing spends its time (PERF only).

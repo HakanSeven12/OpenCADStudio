@@ -203,57 +203,7 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     let table = &draft.edited;
     let cols = table.columns.len();
     let rows = table.row_count.max(0) as usize;
-    let mut headings = row![text(" ").width(28)].spacing(6);
-    for (index, column) in table.columns.iter().enumerate() {
-        let name = if column.lookup_property {
-            state
-                .properties
-                .iter()
-                .find(|p| p.column.lookup_property && p.column.node_id == column.node_id)
-                .map(|p| p.label.clone())
-                .unwrap_or_else(|| crate::t!("Lookup value").into_owned())
-        } else {
-            state
-                .properties
-                .iter()
-                .find(|p| {
-                    p.column.node_id == column.node_id
-                        && p.column.connection_name == column.connection_name
-                })
-                .map(|p| p.label.clone())
-                .unwrap_or_else(|| crate::t!("Input property").into_owned())
-        };
-        let mut header = column![text(name).size(13)];
-        if column.lookup_property {
-            header = header.push(
-                row![
-                    checkbox(column.writable).on_toggle(move |v| send(Action::Reverse(index, v))),
-                    text(crate::t!("Reverse lookup").into_owned()).size(11)
-                ]
-                .spacing(4),
-            );
-            if column.node_id
-                != draft
-                    .original_parameter
-                    .parameter
-                    .parameter
-                    .element
-                    .eval
-                    .node_id
-            {
-                header = header.push(
-                    button(text(crate::t!("Remove").into_owned()).size(11))
-                        .on_press(send(Action::RemoveProperty(index))),
-                );
-            }
-        } else {
-            header = header.push(
-                button(text(crate::t!("Remove").into_owned()).size(11))
-                    .on_press(send(Action::RemoveProperty(index))),
-            );
-        }
-        headings = headings.push(container(header.spacing(4)).width(160));
-    }
+    let headings = column_headings(state);
     let mut grid = column![headings].spacing(7);
     for row_index in 0..rows {
         let mut cells = row![text((row_index + 1).to_string()).width(28)].spacing(6);
@@ -388,4 +338,63 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
         Message::BlockWindows(BlockWindowsMsg::Lookup(Action::DiscardClose)),
         Message::BlockWindows(BlockWindowsMsg::Lookup(Action::KeepEditing)),
     )
+}
+
+/// Each column's name with its reverse lookup and Remove.
+fn column_headings(state: &State) -> iced::widget::Row<'_, Message> {
+    let send = |a| Message::BlockWindows(BlockWindowsMsg::Lookup(a));
+    let draft = &state.drafts[state.selected];
+    let table = &draft.edited;
+    let mut headings = row![text(" ").width(28)].spacing(6);
+    for (index, column) in table.columns.iter().enumerate() {
+        let name = if column.lookup_property {
+            state
+                .properties
+                .iter()
+                .find(|p| p.column.lookup_property && p.column.node_id == column.node_id)
+                .map(|p| p.label.clone())
+                .unwrap_or_else(|| crate::t!("Lookup value").into_owned())
+        } else {
+            state
+                .properties
+                .iter()
+                .find(|p| {
+                    p.column.node_id == column.node_id
+                        && p.column.connection_name == column.connection_name
+                })
+                .map(|p| p.label.clone())
+                .unwrap_or_else(|| crate::t!("Input property").into_owned())
+        };
+        let mut header = column![text(name).size(13)];
+        if column.lookup_property {
+            header = header.push(
+                row![
+                    checkbox(column.writable).on_toggle(move |v| send(Action::Reverse(index, v))),
+                    text(crate::t!("Reverse lookup").into_owned()).size(11)
+                ]
+                .spacing(4),
+            );
+            if column.node_id
+                != draft
+                    .original_parameter
+                    .parameter
+                    .parameter
+                    .element
+                    .eval
+                    .node_id
+            {
+                header = header.push(
+                    button(text(crate::t!("Remove").into_owned()).size(11))
+                        .on_press(send(Action::RemoveProperty(index))),
+                );
+            }
+        } else {
+            header = header.push(
+                button(text(crate::t!("Remove").into_owned()).size(11))
+                    .on_press(send(Action::RemoveProperty(index))),
+            );
+        }
+        headings = headings.push(container(header.spacing(4)).width(160));
+    }
+    headings
 }

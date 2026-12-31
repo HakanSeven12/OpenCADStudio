@@ -22,49 +22,6 @@ pub(super) fn virtual_rows<'a>(
     .into()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use iced::advanced::text;
-    use iced::widget::text_input;
-
-    #[test]
-    fn focused_editor_follows_its_layer_when_the_window_moves() {
-        type InputState = text_input::State<<Renderer as text::Renderer>::Paragraph>;
-        let inputs = |keys: [&'static str; 2]| {
-            keyed_rows(
-                keys.into_iter()
-                    .map(|name| (name, text_input("", name).into())),
-            )
-        };
-        let mut first = inputs(["A", "B"]);
-        let mut tree = Tree::new(first.as_widget());
-        tree.diff(first.as_widget_mut());
-        tree.children[1].state.downcast_mut::<InputState>().focus();
-        let mut next = inputs(["B", "C"]);
-        tree.diff(next.as_widget_mut());
-        assert!(
-            tree.children[0]
-                .state
-                .downcast_ref::<InputState>()
-                .is_focused()
-        );
-        assert!(
-            !tree.children[1]
-                .state
-                .downcast_ref::<InputState>()
-                .is_focused()
-        );
-        let mut last = inputs(["C", "D"]);
-        tree.diff(last.as_widget_mut());
-        assert!(
-            tree.children
-                .iter()
-                .all(|c| !c.state.downcast_ref::<InputState>().is_focused())
-        );
-    }
-}
-
 /// Keep focused fields, open menus and mouse presses with the layer that owns
 /// them, even when scrolling swaps two equal-sized windows of rows.
 pub(super) fn keyed_rows<'a>(
@@ -169,5 +126,48 @@ impl Widget<Message, Theme, Renderer> for LayerRows<'_> {
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         self.column
             .overlay(tree, layout, renderer, viewport, translation)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::text;
+    use iced::widget::text_input;
+
+    #[test]
+    fn focused_editor_follows_its_layer_when_the_window_moves() {
+        type InputState = text_input::State<<Renderer as text::Renderer>::Paragraph>;
+        let inputs = |keys: [&'static str; 2]| {
+            keyed_rows(
+                keys.into_iter()
+                    .map(|name| (name, text_input("", name).into())),
+            )
+        };
+        let mut first = inputs(["A", "B"]);
+        let mut tree = Tree::new(first.as_widget());
+        tree.diff(first.as_widget_mut());
+        tree.children[1].state.downcast_mut::<InputState>().focus();
+        let mut next = inputs(["B", "C"]);
+        tree.diff(next.as_widget_mut());
+        assert!(
+            tree.children[0]
+                .state
+                .downcast_ref::<InputState>()
+                .is_focused()
+        );
+        assert!(
+            !tree.children[1]
+                .state
+                .downcast_ref::<InputState>()
+                .is_focused()
+        );
+        let mut last = inputs(["C", "D"]);
+        tree.diff(last.as_widget_mut());
+        assert!(
+            tree.children
+                .iter()
+                .all(|c| !c.state.downcast_ref::<InputState>().is_focused())
+        );
     }
 }

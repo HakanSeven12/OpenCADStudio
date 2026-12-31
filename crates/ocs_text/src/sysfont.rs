@@ -1202,7 +1202,7 @@ pub fn plain_family() -> Option<String> {
         &["Arial", "Liberation Sans", "Helvetica", "DejaVu Sans", "Noto Sans", "Roboto"];
     let families = families_snapshot();
     let installed = |name: &&str| families.iter().find(|f| f.eq_ignore_ascii_case(name));
-    PLAIN.iter().find_map(|name| installed(name)).cloned()
+    PLAIN.iter().find_map(installed).cloned()
 }
 
 /// Separator between a family and the face of it a [`styled_family`] name
@@ -1962,7 +1962,7 @@ mod tests {
             strings.extend(encoded);
         }
         table.extend(strings);
-        while out.len() % 4 != 0 {
+        while !out.len().is_multiple_of(4) {
             out.push(0);
         }
         let name = record(b"name");

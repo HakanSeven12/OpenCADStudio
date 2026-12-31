@@ -113,15 +113,22 @@ fn body_models(body: &Brep, scale: f64, _solid: bool) -> Lifted<Vec<m::Body>> {
     }
 }
 
-/// A display mesh as planar faces: positions welded, coplanar neighbouring
-/// triangles merged into one face bounded by its outline and holes. A closed
-/// mesh is a solid, an open one a shell model. `None` when it has no
-/// triangles.
-fn mesh_body(mesh: &MeshModel, scale: f64) -> Option<m::Body> {
-    struct Tri {
-        v: [usize; 3],
-        n: [f64; 3],
-    }
+/// One triangle: its vertices, as indices of the welded points, and its normal.
+struct Tri {
+    v: [usize; 3],
+    n: [f64; 3],
+}
+
+/// The triangles of a mesh with its positions welded.
+struct WeldedMesh {
+    points: Vec<[f64; 3]>,
+    tris: Vec<Tri>,
+    /// The spacing of the grid that the positions were welded on.
+    grid: f64,
+}
+
+/// Welds the positions of `mesh`. `None` when it has no triangles.
+fn welded_mesh(mesh: &MeshModel, scale: f64) -> Option<WeldedMesh> {
     let verts = &mesh.verts;
     let normals = &mesh.normals;
     let idx = &mesh.indices;
@@ -196,6 +203,68 @@ fn mesh_body(mesh: &MeshModel, scale: f64) -> Option<m::Body> {
     if tris.is_empty() {
         return None;
     }
+    Some(WeldedMesh { points, tris, grid })
+}
+
+/// The triangles that form one planar face each, as indices of `tris`.
+fn coplanar_groups(tris: &[Tri], points: &[[f64; 3]], grid: f64) -> Vec<Vec<usize>> {
+    // Coplanar neighbours are one face, as a modeller writes a box's six
+    // faces rather than its twelve triangles: triangles that share an edge
+    // and lie on one plane are grouped, and each group is written bounded by
+    // its outline and holes.
+    let mut by_edge: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (t, tri) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (tri.v[k], tri.v[(k + 1) % 3]);
+            by_edge.entry((a.min(b), a.max(b))).or_default().push(t);
+        }
+    }
+    let mut parent: Vec<usize> = (0..tris.len()).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let offset = |tri: &Tri| {
+        let p = points[tri.v[0]];
+        tri.n[0] * p[0] + tri.n[1] * p[1] + tri.n[2] * p[2]
+    };
+    let mut shared: Vec<_> = by_edge.values().filter(|users| users.len() == 2).collect();
+    shared.sort();
+    for users in shared {
+        let (a, b) = (&tris[users[0]], &tris[users[1]]);
+        let facing = a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2];
+        if facing > 1.0 - 1e-9 && (offset(a) - offset(b)).abs() <= grid * 1e3 {
+            let (ra, rb) = (root(&mut parent, users[0]), root(&mut parent, users[1]));
+            if ra != rb {
+                parent[ra.max(rb)] = ra.min(rb);
+            }
+        }
+    }
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    // Root -> index into `groups`, so grouping a large mesh stays linear.
+    let mut group_of_root: HashMap<usize, usize> = HashMap::new();
+    for t in 0..tris.len() {
+        let r = root(&mut parent, t);
+        match group_of_root.get(&r) {
+            Some(&index) => groups[index].push(t),
+            None => {
+                group_of_root.insert(r, groups.len());
+                groups.push(vec![t]);
+            }
+        }
+    }
+    groups
+}
+
+/// A display mesh as planar faces: positions welded, coplanar neighbouring
+/// triangles merged into one face bounded by its outline and holes. A closed
+/// mesh is a solid, an open one a shell model. `None` when it has no
+/// triangles.
+fn mesh_body(mesh: &MeshModel, scale: f64) -> Option<m::Body> {
+    let WeldedMesh { points, tris, grid } = welded_mesh(mesh, scale)?;
 
     // One line edge per vertex pair, running from the lower index, and how
     // many faces use it.
@@ -280,55 +349,7 @@ fn mesh_body(mesh: &MeshModel, scale: f64) -> Option<m::Body> {
         });
     };
 
-    // Coplanar neighbours are one face, as a modeller writes a box's six
-    // faces rather than its twelve triangles: triangles that share an edge
-    // and lie on one plane are grouped, and each group is written bounded by
-    // its outline and holes.
-    let mut by_edge: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
-    for (t, tri) in tris.iter().enumerate() {
-        for k in 0..3 {
-            let (a, b) = (tri.v[k], tri.v[(k + 1) % 3]);
-            by_edge.entry((a.min(b), a.max(b))).or_default().push(t);
-        }
-    }
-    let mut parent: Vec<usize> = (0..tris.len()).collect();
-    fn root(parent: &mut [usize], mut i: usize) -> usize {
-        while parent[i] != i {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        i
-    }
-    let offset = |tri: &Tri| {
-        let p = points[tri.v[0]];
-        tri.n[0] * p[0] + tri.n[1] * p[1] + tri.n[2] * p[2]
-    };
-    let mut shared: Vec<_> = by_edge.values().filter(|users| users.len() == 2).collect();
-    shared.sort();
-    for users in shared {
-        let (a, b) = (&tris[users[0]], &tris[users[1]]);
-        let facing = a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2];
-        if facing > 1.0 - 1e-9 && (offset(a) - offset(b)).abs() <= grid * 1e3 {
-            let (ra, rb) = (root(&mut parent, users[0]), root(&mut parent, users[1]));
-            if ra != rb {
-                parent[ra.max(rb)] = ra.min(rb);
-            }
-        }
-    }
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    // Root -> index into `groups`, so grouping a large mesh stays linear.
-    let mut group_of_root: HashMap<usize, usize> = HashMap::new();
-    for t in 0..tris.len() {
-        let r = root(&mut parent, t);
-        match group_of_root.get(&r) {
-            Some(&index) => groups[index].push(t),
-            None => {
-                group_of_root.insert(r, groups.len());
-                groups.push(vec![t]);
-            }
-        }
-    }
-    for members in &groups {
+    for members in &coplanar_groups(&tris, &points, grid) {
         let n = tris[members[0]].n;
         match outline(members.iter().map(|&t| tris[t].v), &points, n) {
             Some(rings) => add_face(&rings, n),

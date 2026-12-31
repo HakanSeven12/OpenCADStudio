@@ -123,19 +123,19 @@ fn root_key(normalized: &str) -> String {
     if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
         return lower[..2].to_string();
     }
-    if lower.starts_with("//") {
-        let mut parts = lower[2..].split('/').filter(|s| !s.is_empty());
+    if let Some(rest) = lower.strip_prefix("//") {
+        let mut parts = rest.split('/').filter(|s| !s.is_empty());
         if let (Some(server), Some(share)) = (parts.next(), parts.next()) {
             return format!("//{server}/{share}");
         }
         return lower;
     }
-    if lower.starts_with('/') {
+    if let Some(rest) = lower.strip_prefix('/') {
         // A Flatpak document portal folder (`/run/user/<uid>/doc/<id>`)
         // holds one file the sandbox was granted for this session: a path
         // relative to it (`../../../../host/var/home/...`, #4709) leads
         // nowhere once the drawing is opened again, so it is a root of its own.
-        let parts: Vec<&str> = lower[1..].split('/').take(5).collect();
+        let parts: Vec<&str> = rest.split('/').take(5).collect();
         if let ["run", "user", _, "doc", id] = parts.as_slice() {
             return format!("/run/user/{}/doc/{id}", parts[2]);
         }

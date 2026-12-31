@@ -256,6 +256,9 @@ fn hatch_buffer_cost(hatch: &HatchModel) -> [u64; 7] {
 /// A hatch fill as triangles: local vertices and indices into them.
 type FillMesh = std::sync::Arc<(Vec<[f32; 2]>, Vec<u32>)>;
 
+/// A boundary and its triangles.
+type HeldMesh = (std::sync::Arc<Vec<[f32; 2]>>, FillMesh);
+
 /// Triangulated fills kept between uploads. A fill depends only on its
 /// boundary, and a hatch that an edit did not touch keeps the very same
 /// boundary allocation, so the allocation's identity finds its triangles
@@ -263,16 +266,386 @@ type FillMesh = std::sync::Arc<(Vec<[f32; 2]>, Vec<u32>)>;
 /// ever naming a different one.
 #[derive(Default)]
 pub(super) struct FillMeshCache {
-    entries: rustc_hash::FxHashMap<usize, (std::sync::Arc<Vec<[f32; 2]>>, FillMesh)>,
+    entries: rustc_hash::FxHashMap<usize, HeldMesh>,
     touched: rustc_hash::FxHashSet<usize>,
 }
 
 impl FillMeshCache {
+    /// The triangles of each group's source, and how many had to be made.
+    /// Triangulating every unique source is the bulk of a rebuild and each
+    /// fill is independent, so run them in parallel; the ordered collect
+    /// keeps the meshes aligned with `groups`.
+    fn meshes_of(&mut self, groups: &[Vec<&HatchModel>]) -> (Vec<FillMesh>, usize) {
+        let keys: Vec<usize> = groups
+            .iter()
+            .map(|group| std::sync::Arc::as_ptr(&group[0].boundary) as usize)
+            .collect();
+        let missing: Vec<usize> = (0..groups.len())
+            .filter(|&index| !self.entries.contains_key(&keys[index]))
+            .collect();
+        let computed: Vec<(usize, FillMesh)> = {
+            use crate::par::prelude::*;
+            missing
+                .par_iter()
+                .map(|&index| {
+                    let mut mesh = groups[index][0].drawn_mesh();
+                    super::dot_ready_mesh(&mut mesh.1);
+                    (index, std::sync::Arc::new(mesh))
+                })
+                .collect()
+        };
+        let triangulated = computed.len();
+        for (index, mesh) in computed {
+            self.entries.insert(
+                keys[index],
+                (std::sync::Arc::clone(&groups[index][0].boundary), mesh),
+            );
+        }
+        let meshes = keys
+            .iter()
+            .map(|key| {
+                self.touched.insert(*key);
+                std::sync::Arc::clone(&self.entries[key].1)
+            })
+            .collect();
+        (meshes, triangulated)
+    }
+
     /// Drop what the upload just finished did not use.
     pub(super) fn finish(&mut self) {
         let touched = std::mem::take(&mut self.touched);
         self.entries.retain(|key, _| touched.contains(key));
     }
+}
+
+/// The fills that share a source, single ones first.
+fn groups_by_source(hatches: &[HatchModel]) -> Vec<Vec<&HatchModel>> {
+    let mut slots = rustc_hash::FxHashMap::default();
+    let mut groups: Vec<Vec<&HatchModel>> = Vec::new();
+    for (index, hatch) in hatches.iter().enumerate() {
+        let key = hatch
+            .render_instance
+            .map(|instance| (true, instance.source_id))
+            .unwrap_or((false, index as u64));
+        let slot = *slots.entry(key).or_insert_with(|| {
+            let slot = groups.len();
+            groups.push(Vec::new());
+            slot
+        });
+        groups[slot].push(hatch);
+    }
+    groups.sort_by_key(|group| std::cmp::Reverse(group.len() == 1));
+    groups
+}
+
+/// The pattern lines of every fill of a chunk.
+#[derive(Default)]
+struct PatternTables {
+    families: Vec<LineFamilyGpu>,
+    dashes: Vec<f32>,
+}
+
+impl PatternTables {
+    /// Empty fallbacks — storage buffers can't be zero-sized.
+    fn never_empty(mut self) -> Self {
+        if self.families.is_empty() {
+            self.families.push(LineFamilyGpu::default_filler());
+        }
+        if self.dashes.is_empty() {
+            self.dashes.push(0.0);
+        }
+        self
+    }
+}
+
+/// The record of a group's source; its pattern lines go into `tables`.
+fn hatch_instance(
+    group: &[&HatchModel],
+    mesh: &FillMesh,
+    tables: &mut PatternTables,
+) -> HatchInstance {
+    let h = group[0];
+    let has_mesh = !mesh.0.is_empty() && !mesh.1.is_empty();
+    let family_offset = tables.families.len() as u32;
+    let mut family_count = 0u32;
+
+    let mut gradient = GradientShape { colors: [h.color, [0.0; 4]], ..Default::default() };
+    match &h.pattern {
+        HatchPattern::Solid => gradient.mode = 1,
+        HatchPattern::Gradient { .. } => gradient = GradientShape::of(h),
+        HatchPattern::Pattern(fams) => {
+            for fam in fams {
+                let dash_offset = tables.dashes.len() as u32;
+                for &d in &fam.dashes {
+                    tables.dashes.push(d);
+                }
+                let n_dashes = tables.dashes.len() as u32 - dash_offset;
+                // PAT local frame: perpendicular spacing and
+                // along-line phase.
+                let perp_step = fam.dy;
+                let along_step = fam.dx;
+                // Under a pixel too: `display_lineweight` in the
+                // shader keeps one pixel after the layout's scale (#3470).
+                let line_width = h.line_weight_px.max(0.0);
+                let period: f32 = fam.dashes.iter().map(|d| d.abs()).sum();
+                tables.families.push(LineFamilyGpu {
+                    cos_a: fam.angle_deg.to_radians().cos(),
+                    sin_a: fam.angle_deg.to_radians().sin(),
+                    x0: fam.x0,
+                    y0: fam.y0,
+                    dx: fam.dx,
+                    dy: fam.dy,
+                    perp_step,
+                    along_step,
+                    line_width,
+                    period: if n_dashes > 0 { period } else { 0.0 },
+                    n_dashes,
+                    dash_offset,
+                });
+                family_count += 1;
+            }
+        }
+    }
+    let GradientShape { mode, shape, across, colors: [color, color2] } = gradient;
+
+    let bounds = boundary_box(h);
+    let (wo_hi, wo_lo) = split_origin_ds(h.world_origin);
+    HatchInstance {
+        color,
+        color2,
+        // Empty / all-NaN — skip but keep the slot so indices
+        // stay in lockstep with the input list (visibility=0).
+        aabb: bounds.unwrap_or([0.0; 4]),
+        world_origin: wo_hi,
+        world_origin_low: wo_lo,
+        gradient: shape,
+        angle_offset: h.angle_offset,
+        scale: h.scale.max(1e-6),
+        mode,
+        visible: u32::from(has_mesh && bounds.is_some()),
+        family_offset,
+        family_count,
+        draw_depth: if group.len() == 1 { h.draw_depth } else { 0.0 },
+        gradient_across: across,
+    }
+}
+
+/// Boundary AABB in local space (matches the corner quad
+/// emitted by the vertex shader). The verts are already in
+/// `world_origin`-relative coords (see scene/mod.rs hatch
+/// packing), so this AABB lives in that frame.
+/// `None` without a finite point.
+fn boundary_box(h: &HatchModel) -> Option<[f32; 4]> {
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for &[x, y] in h.boundary.iter() {
+        if x.is_finite() && y.is_finite() {
+            if x < min_x {
+                min_x = x;
+            }
+            if y < min_y {
+                min_y = y;
+            }
+            if x > max_x {
+                max_x = x;
+            }
+            if y > max_y {
+                max_y = y;
+            }
+        }
+    }
+    min_x.is_finite().then_some([min_x, min_y, max_x, max_y])
+}
+
+/// Vertices, indices, and each mesh's range of the indices.
+type JoinedMeshes = (Vec<HatchVertex>, Vec<u32>, Vec<std::ops::Range<u32>>);
+
+/// Every mesh in one vertex and one index list; `None` when they outgrow
+/// 32-bit indices.
+fn join_meshes(groups: &[Vec<&HatchModel>], meshes: &[FillMesh]) -> Option<JoinedMeshes> {
+    let mut verts = Vec::new();
+    let mut indices = Vec::new();
+    let mut mesh_ranges = Vec::with_capacity(meshes.len());
+    for (instance_index, mesh) in meshes.iter().enumerate() {
+        let (points, mesh_indices) = &**mesh;
+        let place = groups[instance_index][0].drawn_placement();
+        let Ok(base) = u32::try_from(verts.len()) else {
+            return None;
+        };
+        let Ok(start) = u32::try_from(indices.len()) else {
+            return None;
+        };
+        verts.extend(points.iter().enumerate().map(|(local, &pattern_xy)| {
+            let (local_xy, z) = place(pattern_xy);
+            HatchVertex {
+                local_xy,
+                instance_index: instance_index as u32
+                    | super::dot_corner(local as u32, mesh_indices) << super::DOT_CORNER_SHIFT,
+                z,
+                pattern_xy,
+            }
+        }));
+        for &index in mesh_indices {
+            let index = base.checked_add(index)?;
+            indices.push(index);
+        }
+        let Ok(end) = u32::try_from(indices.len()) else {
+            return None;
+        };
+        mesh_ranges.push(start..end);
+    }
+    Some((verts, indices, mesh_ranges))
+}
+
+/// Where the sources of a chunk are drawn.
+struct PlacedSources {
+    placements: Vec<HatchPlacement>,
+    /// Index range and placement range of each draw.
+    draws: Vec<(std::ops::Range<u32>, std::ops::Range<u32>)>,
+    instance_aabbs: Vec<[f64; 4]>,
+    instance_sizes: Vec<[f64; 4]>,
+}
+
+/// The `unique_source_count` sources drawn once share one draw; each other
+/// source is drawn at every placement of its group.
+fn place_sources(
+    groups: &[Vec<&HatchModel>],
+    unique_source_count: usize,
+    instances: &[HatchInstance],
+    mesh_ranges: &[std::ops::Range<u32>],
+) -> PlacedSources {
+    let mut placements = Vec::new();
+    let mut draws = Vec::with_capacity(groups.len());
+    let mut instance_aabbs = Vec::new();
+    let mut instance_sizes = Vec::new();
+    if unique_source_count > 0 {
+        placements.push(HatchPlacement {
+            translation: [0.0; 2],
+            translation_low: [0.0; 2],
+            draw_depth: 0.0,
+            visible: 1,
+            translation_z: 0.0,
+        });
+        let end = mesh_ranges[unique_source_count - 1].end;
+        if end > 0 {
+            draws.push((0..end, 0..1));
+        }
+        let mut union = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for inst in instances.iter().take(unique_source_count) {
+            let aabb = world_aabb(inst, [0.0; 2]);
+            union[0] = union[0].min(aabb[0]);
+            union[1] = union[1].min(aabb[1]);
+            union[2] = union[2].max(aabb[2]);
+            union[3] = union[3].max(aabb[3]);
+        }
+        instance_aabbs.push(union);
+        instance_sizes.push(OFF_GROUND_AABB);
+    }
+    for (source_index, group) in groups.iter().enumerate().skip(unique_source_count) {
+        let source = group[0];
+        let (level, on_ground) = (source.lies_level(), source.lies_on_ground());
+        let base = source
+            .render_instance
+            .map_or([0.0; 3], |instance| instance.translation);
+        let placement_start = placements.len() as u32;
+        for hatch in group {
+            let translation = hatch
+                .render_instance
+                .map_or([0.0; 3], |instance| instance.translation);
+            let delta = [translation[0] - base[0], translation[1] - base[1]];
+            let delta_z = translation[2] - base[2];
+            let high = [delta[0] as f32, delta[1] as f32];
+            placements.push(HatchPlacement {
+                translation: high,
+                translation_low: [
+                    (delta[0] - high[0] as f64) as f32,
+                    (delta[1] - high[1] as f64) as f32,
+                ],
+                draw_depth: hatch.draw_depth,
+                visible: 1,
+                translation_z: delta_z as f32,
+            });
+            instance_sizes.push(if level {
+                world_aabb(&instances[source_index], delta)
+            } else {
+                OFF_GROUND_AABB
+            });
+            instance_aabbs.push(if on_ground && delta_z == 0.0 {
+                world_aabb(&instances[source_index], delta)
+            } else {
+                OFF_GROUND_AABB
+            });
+        }
+        if !mesh_ranges[source_index].is_empty() {
+            draws.push((
+                mesh_ranges[source_index].clone(),
+                placement_start..placements.len() as u32,
+            ));
+        }
+    }
+    PlacedSources { placements, draws, instance_aabbs, instance_sizes }
+}
+
+/// The box of each source that `lies` holds for.
+fn source_boxes(
+    instances: &[HatchInstance],
+    groups: &[Vec<&HatchModel>],
+    lies: fn(&HatchModel) -> bool,
+) -> Vec<[f64; 4]> {
+    instances
+        .iter()
+        .zip(groups)
+        .map(|(inst, group)| {
+            if lies(group[0]) {
+                world_aabb(inst, [0.0; 2])
+            } else {
+                OFF_GROUND_AABB
+            }
+        })
+        .collect()
+}
+
+/// Whether the device takes buffers of these byte sizes.
+fn chunk_fits(device: &wgpu::Device, buffers: [usize; 3], storages: [usize; 4]) -> bool {
+    let limits = device.limits();
+    buffers.iter().all(|&bytes| bytes as u64 <= limits.max_buffer_size)
+        && storages.iter().all(|&bytes| bytes as u64 <= limits.max_storage_buffer_binding_size)
+}
+
+fn fill_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    [instances, families, dashes, visibility]: [&wgpu::Buffer; 4],
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("hatch.bg"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: instances.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: families.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: dashes.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: visibility.as_entire_binding(),
+            },
+        ],
+    })
 }
 
 impl StorageHatchBatch {
@@ -328,317 +701,47 @@ impl StorageHatchBatch {
         hatches: &[HatchModel],
         cache: &mut FillMeshCache,
     ) -> Option<Self> {
-        let mut instances: Vec<HatchInstance> = Vec::with_capacity(hatches.len());
-        let mut families: Vec<LineFamilyGpu> = Vec::new();
-        let mut dashes: Vec<f32> = Vec::new();
-        let mut meshes = Vec::with_capacity(hatches.len());
-        let mut slots = rustc_hash::FxHashMap::default();
-        let mut groups: Vec<Vec<&HatchModel>> = Vec::new();
-        for (index, hatch) in hatches.iter().enumerate() {
-            let key = hatch
-                .render_instance
-                .map(|instance| (true, instance.source_id))
-                .unwrap_or((false, index as u64));
-            let slot = *slots.entry(key).or_insert_with(|| {
-                let slot = groups.len();
-                groups.push(Vec::new());
-                slot
-            });
-            groups[slot].push(hatch);
-        }
-        groups.sort_by_key(|group| std::cmp::Reverse(group.len() == 1));
+        let groups = groups_by_source(hatches);
         let unique_source_count = groups.iter().take_while(|group| group.len() == 1).count();
 
-        // Triangulating every unique source is the bulk of a rebuild and each
-        // fill is independent, so run them in parallel; the ordered collect
-        // keeps the meshes aligned with `groups`.
         let chunk_started = crate::perf::enabled().then(std::time::Instant::now);
-        let keys: Vec<usize> = groups
-            .iter()
-            .map(|group| std::sync::Arc::as_ptr(&group[0].boundary) as usize)
-            .collect();
-        let missing: Vec<usize> = (0..groups.len())
-            .filter(|&index| !cache.entries.contains_key(&keys[index]))
-            .collect();
-        let computed: Vec<(usize, FillMesh)> = {
-            use crate::par::prelude::*;
-            missing
-                .par_iter()
-                .map(|&index| {
-                    let mut mesh = groups[index][0].drawn_mesh();
-                    super::dot_ready_mesh(&mut mesh.1);
-                    (index, std::sync::Arc::new(mesh))
-                })
-                .collect()
-        };
-        let triangulated = computed.len();
-        for (index, mesh) in computed {
-            cache.entries.insert(
-                keys[index],
-                (std::sync::Arc::clone(&groups[index][0].boundary), mesh),
-            );
-        }
-        let fill_meshes: Vec<FillMesh> = keys
-            .iter()
-            .map(|key| {
-                cache.touched.insert(*key);
-                std::sync::Arc::clone(&cache.entries[key].1)
-            })
-            .collect();
+        let (meshes, triangulated) = cache.meshes_of(&groups);
         let meshes_ms = chunk_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);
-        for (group_index, group) in groups.iter().enumerate() {
-            let h = group[0];
-            let mesh = &fill_meshes[group_index];
-            let has_mesh = !mesh.0.is_empty() && !mesh.1.is_empty();
-            meshes.push(std::sync::Arc::clone(mesh));
-            let family_offset = families.len() as u32;
-            let mut family_count = 0u32;
+        let mut tables = PatternTables::default();
+        let instances: Vec<HatchInstance> = groups
+            .iter()
+            .zip(&meshes)
+            .map(|(group, mesh)| hatch_instance(group, mesh, &mut tables))
+            .collect();
+        let PatternTables { families, dashes } = tables.never_empty();
 
-            let mut gradient = GradientShape { colors: [h.color, [0.0; 4]], ..Default::default() };
-            match &h.pattern {
-                HatchPattern::Solid => gradient.mode = 1,
-                HatchPattern::Gradient { .. } => gradient = GradientShape::of(h),
-                HatchPattern::Pattern(fams) => {
-                    for fam in fams {
-                        let dash_offset = dashes.len() as u32;
-                        for &d in &fam.dashes {
-                            dashes.push(d);
-                        }
-                        let n_dashes = dashes.len() as u32 - dash_offset;
-                        // PAT local frame: perpendicular spacing and
-                        // along-line phase.
-                        let perp_step = fam.dy;
-                        let along_step = fam.dx;
-                        // Under a pixel too: `display_lineweight` in the
-                        // shader keeps one pixel after the layout's scale (#3470).
-                        let line_width = h.line_weight_px.max(0.0);
-                        let period: f32 = fam.dashes.iter().map(|d| d.abs()).sum();
-                        families.push(LineFamilyGpu {
-                            cos_a: fam.angle_deg.to_radians().cos(),
-                            sin_a: fam.angle_deg.to_radians().sin(),
-                            x0: fam.x0,
-                            y0: fam.y0,
-                            dx: fam.dx,
-                            dy: fam.dy,
-                            perp_step,
-                            along_step,
-                            line_width,
-                            period: if n_dashes > 0 { period } else { 0.0 },
-                            n_dashes,
-                            dash_offset,
-                        });
-                        family_count += 1;
-                    }
-                }
-            }
-            let GradientShape { mode, shape, across, colors: [color, color2] } = gradient;
-
-            // Boundary AABB in local space (matches the corner quad
-            // emitted by the vertex shader). The verts are already in
-            // `world_origin`-relative coords (see scene/mod.rs hatch
-            // packing), so this AABB lives in that frame.
-            let mut min_x = f32::INFINITY;
-            let mut min_y = f32::INFINITY;
-            let mut max_x = f32::NEG_INFINITY;
-            let mut max_y = f32::NEG_INFINITY;
-            for &[x, y] in h.boundary.iter() {
-                if x.is_finite() && y.is_finite() {
-                    if x < min_x {
-                        min_x = x;
-                    }
-                    if y < min_y {
-                        min_y = y;
-                    }
-                    if x > max_x {
-                        max_x = x;
-                    }
-                    if y > max_y {
-                        max_y = y;
-                    }
-                }
-            }
-            if !min_x.is_finite() {
-                // Empty / all-NaN — skip but keep the slot so indices
-                // stay in lockstep with the input list (visibility=0).
-                let (wo_hi, wo_lo) = split_origin_ds(h.world_origin);
-                instances.push(HatchInstance {
-                    color,
-                    color2,
-                    aabb: [0.0, 0.0, 0.0, 0.0],
-                    world_origin: wo_hi,
-                    world_origin_low: wo_lo,
-                    gradient: shape,
-                    angle_offset: h.angle_offset,
-                    scale: h.scale.max(1e-6),
-                    mode,
-                    visible: 0,
-                    family_offset,
-                    family_count,
-                    draw_depth: if group.len() == 1 { h.draw_depth } else { 0.0 },
-                    gradient_across: across,
-                });
-                continue;
-            }
-
-            let (wo_hi, wo_lo) = split_origin_ds(h.world_origin);
-            instances.push(HatchInstance {
-                color,
-                color2,
-                aabb: [min_x, min_y, max_x, max_y],
-                world_origin: wo_hi,
-                world_origin_low: wo_lo,
-                gradient: shape,
-                angle_offset: h.angle_offset,
-                scale: h.scale.max(1e-6),
-                mode,
-                visible: u32::from(has_mesh),
-                family_offset,
-                family_count,
-                draw_depth: if group.len() == 1 { h.draw_depth } else { 0.0 },
-                gradient_across: across,
-            });
-        }
-        // Empty fallbacks — storage buffers can't be zero-sized.
-        if families.is_empty() {
-            families.push(LineFamilyGpu::default_filler());
-        }
-        if dashes.is_empty() {
-            dashes.push(0.0);
-        }
-
-        let on_ground: Vec<bool> = groups.iter().map(|group| group[0].lies_on_ground()).collect();
-        let level: Vec<bool> = groups.iter().map(|group| group[0].lies_level()).collect();
         // The top bits of each vertex's instance index tag its fill's dot
         // corners (`dot_corner`).
         if meshes.len() >= 1 << super::DOT_CORNER_SHIFT {
             return None;
         }
-        let mut verts = Vec::new();
-        let mut indices = Vec::new();
-        let mut mesh_ranges = Vec::with_capacity(meshes.len());
-        for (instance_index, mesh) in meshes.iter().enumerate() {
-            let (points, mesh_indices) = &**mesh;
-            let place = groups[instance_index][0].drawn_placement();
-            let Ok(base) = u32::try_from(verts.len()) else {
-                return None;
-            };
-            let Ok(start) = u32::try_from(indices.len()) else {
-                return None;
-            };
-            verts.extend(points.iter().enumerate().map(|(local, &pattern_xy)| {
-                let (local_xy, z) = place(pattern_xy);
-                HatchVertex {
-                    local_xy,
-                    instance_index: instance_index as u32
-                        | super::dot_corner(local as u32, mesh_indices) << super::DOT_CORNER_SHIFT,
-                    z,
-                    pattern_xy,
-                }
-            }));
-            for &index in mesh_indices {
-                let Some(index) = base.checked_add(index) else {
-                    return None;
-                };
-                indices.push(index);
-            }
-            let Ok(end) = u32::try_from(indices.len()) else {
-                return None;
-            };
-            mesh_ranges.push(start..end);
-        }
+        let (verts, indices, mesh_ranges) = join_meshes(&groups, &meshes)?;
         if indices.is_empty() {
             return None;
         }
-        let mut placements = Vec::new();
-        let mut draws = Vec::with_capacity(groups.len());
-        let mut instance_aabbs = Vec::new();
-        let mut instance_sizes = Vec::new();
-        if unique_source_count > 0 {
-            placements.push(HatchPlacement {
-                translation: [0.0; 2],
-                translation_low: [0.0; 2],
-                draw_depth: 0.0,
-                visible: 1,
-                translation_z: 0.0,
-            });
-            let end = mesh_ranges[unique_source_count - 1].end;
-            if end > 0 {
-                draws.push((0..end, 0..1));
-            }
-            let mut union = [
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-            ];
-            for inst in instances.iter().take(unique_source_count) {
-                let aabb = world_aabb(inst, [0.0; 2]);
-                union[0] = union[0].min(aabb[0]);
-                union[1] = union[1].min(aabb[1]);
-                union[2] = union[2].max(aabb[2]);
-                union[3] = union[3].max(aabb[3]);
-            }
-            instance_aabbs.push(union);
-            instance_sizes.push(OFF_GROUND_AABB);
-        }
-        for (source_index, group) in groups.iter().enumerate().skip(unique_source_count) {
-            let source = group[0];
-            let base = source
-                .render_instance
-                .map_or([0.0; 3], |instance| instance.translation);
-            let placement_start = placements.len() as u32;
-            for hatch in group {
-                let translation = hatch
-                    .render_instance
-                    .map_or([0.0; 3], |instance| instance.translation);
-                let delta = [translation[0] - base[0], translation[1] - base[1]];
-                let delta_z = translation[2] - base[2];
-                let high = [delta[0] as f32, delta[1] as f32];
-                placements.push(HatchPlacement {
-                    translation: high,
-                    translation_low: [
-                        (delta[0] - high[0] as f64) as f32,
-                        (delta[1] - high[1] as f64) as f32,
-                    ],
-                    draw_depth: hatch.draw_depth,
-                    visible: 1,
-                    translation_z: delta_z as f32,
-                });
-                instance_sizes.push(if level[source_index] {
-                    world_aabb(&instances[source_index], delta)
-                } else {
-                    OFF_GROUND_AABB
-                });
-                instance_aabbs.push(if on_ground[source_index] && delta_z == 0.0 {
-                    world_aabb(&instances[source_index], delta)
-                } else {
-                    OFF_GROUND_AABB
-                });
-            }
-            if !mesh_ranges[source_index].is_empty() {
-                draws.push((
-                    mesh_ranges[source_index].clone(),
-                    placement_start..placements.len() as u32,
-                ));
-            }
-        }
+        let PlacedSources { placements, draws, instance_aabbs, instance_sizes } =
+            place_sources(&groups, unique_source_count, &instances, &mesh_ranges);
 
         let visibility: Vec<u32> = instances.iter().map(|instance| instance.visible).collect();
-        let limits = device.limits();
-        let buffer_fits = |count: usize, stride: usize| {
-            (count as u64).saturating_mul(stride as u64) <= limits.max_buffer_size
-        };
-        let storage_fits = |count: usize, stride: usize| {
-            (count as u64).saturating_mul(stride as u64) <= limits.max_storage_buffer_binding_size
-        };
-        if !buffer_fits(verts.len(), std::mem::size_of::<HatchVertex>())
-            || !buffer_fits(indices.len(), std::mem::size_of::<u32>())
-            || !buffer_fits(placements.len(), std::mem::size_of::<HatchPlacement>())
-            || !storage_fits(instances.len(), std::mem::size_of::<HatchInstance>())
-            || !storage_fits(families.len(), std::mem::size_of::<LineFamilyGpu>())
-            || !storage_fits(dashes.len(), std::mem::size_of::<f32>())
-            || !storage_fits(visibility.len(), std::mem::size_of::<u32>())
-        {
+        if !chunk_fits(
+            device,
+            [
+                std::mem::size_of_val(verts.as_slice()),
+                std::mem::size_of_val(indices.as_slice()),
+                std::mem::size_of_val(placements.as_slice()),
+            ],
+            [
+                std::mem::size_of_val(instances.as_slice()),
+                std::mem::size_of_val(families.as_slice()),
+                std::mem::size_of_val(dashes.as_slice()),
+                std::mem::size_of_val(visibility.as_slice()),
+            ],
+        ) {
             return None;
         }
 
@@ -694,50 +797,13 @@ impl StorageHatchBatch {
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         );
 
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("hatch.bg"),
-            layout: bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: instance_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: family_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: dash_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: visibility_buffer.as_entire_binding(),
-                },
-            ],
-        });
-        let source_aabbs = instances
-            .iter()
-            .zip(&on_ground)
-            .map(|(inst, &on_ground)| {
-                if on_ground {
-                    world_aabb(inst, [0.0; 2])
-                } else {
-                    OFF_GROUND_AABB
-                }
-            })
-            .collect();
-        let source_sizes = instances
-            .iter()
-            .zip(&level)
-            .map(|(inst, &level)| {
-                if level {
-                    world_aabb(inst, [0.0; 2])
-                } else {
-                    OFF_GROUND_AABB
-                }
-            })
-            .collect();
+        let bind_group = fill_bind_group(
+            device,
+            bgl,
+            [&instance_buffer, &family_buffer, &dash_buffer, &visibility_buffer],
+        );
+        let source_aabbs = source_boxes(&instances, &groups, HatchModel::lies_on_ground);
+        let source_sizes = source_boxes(&instances, &groups, HatchModel::lies_level);
 
         if let Some(started) = chunk_started {
             crate::perf_record!(
@@ -771,8 +837,6 @@ impl StorageHatchBatch {
         })
     }
 
-    /// Push the CPU `visibility` slice to GPU. Call when any
-    /// element changes (typically per-frame from compute_hatch_lod).
     /// The same fills for another viewport: geometry, instance, family and
     /// dash buffers are shared; the per-view placement and visibility flags
     /// (written by that view's LOD pass) get buffers of its own.
@@ -796,28 +860,11 @@ impl StorageHatchBatch {
             &self.source_visibility,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         );
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("hatch.bg"),
-            layout: bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.instance_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.family_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.dash_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: visibility_buffer.as_entire_binding(),
-                },
-            ],
-        });
+        let bind_group = fill_bind_group(
+            device,
+            bgl,
+            [&self.instance_buffer, &self.family_buffer, &self.dash_buffer, &visibility_buffer],
+        );
         Self {
             vertex_buffer: self.vertex_buffer.clone(),
             index_buffer: self.index_buffer.clone(),
@@ -839,6 +886,8 @@ impl StorageHatchBatch {
         }
     }
 
+    /// Push the CPU `visibility` slice to GPU. Call when any
+    /// element changes (typically per-frame from compute_hatch_lod).
     pub(super) fn upload_visibility(&self, queue: &wgpu::Queue) {
         queue.write_buffer(
             &self.placement_buffer,

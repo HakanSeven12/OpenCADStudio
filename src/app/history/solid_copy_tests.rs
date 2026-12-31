@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 fn records(app: &OpenCADStudio) -> BTreeSet<Handle> {
     let document = &app.tabs[app.active_tab].scene.session.document;
-    document.objects.iter().map(|(handle, _)| *handle).collect()
+    document.objects.keys().copied().collect()
 }
 
 #[test]

@@ -12,7 +12,7 @@ use crate::ui::dock::{self, Chrome, PanelId};
 use crate::ui::kit;
 use crate::ui::style::{chrome, kit_metrics as km};
 use crate::ui::window::block_palette::{BlockPreview, preview_canvas};
-use iced::widget::{Space, button, checkbox, column, container, pick_list, row, text};
+use iced::widget::{Row, Space, button, checkbox, column, container, pick_list, row, text};
 use iced::{Background, Element, Fill, Length, Theme};
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
@@ -280,12 +280,6 @@ pub fn view<'a>(
     let has_selection = !selected.is_empty();
 
     let available_blocks = user_block_names(doc);
-    let chosen_block = state
-        .selected_drawing_block
-        .as_ref()
-        .filter(|name| available_blocks.iter().any(|b| b == *name))
-        .cloned()
-        .or_else(|| available_blocks.first().cloned());
 
     // Top controls: filter + add from selection + add from current drawing
     let search_bar = kit::search_field(
@@ -305,59 +299,10 @@ pub fn view<'a>(
         kit::TipPosition::Bottom,
     );
 
-    let add_drawing_row: Element<'a, Message> = if available_blocks.is_empty() {
-        Space::new().height(0).into()
-    } else {
-        let picker = pick_list(chosen_block.clone(), available_blocks, |name: &String| {
-            name.clone()
-        })
-        .on_select(|name| tm(ToolPalettesMsg::SelectDrawingBlock(name)))
-        .text_size(crate::ui::style::text::UI)
-        .padding(kit::BOX_PAD)
-        .style(kit::pick_list_style)
-        .menu_style(kit::pick_menu_style)
-        .width(Fill);
-
-        let add_btn = kit::tool_button(
-            kit::tool_icon(crate::ui::icons::PLUS),
-            crate::t!("Add").into_owned(),
-            chosen_block.map(|n| tm(ToolPalettesMsg::AddDrawingBlock(n))),
-            false,
-        );
-
-        row![
-            picker,
-            container(add_btn).id("tool-palettes-add-drawing-block")
-        ]
-        .spacing(km::TOOL_GAP)
-        .align_y(iced::Center)
-        .into()
-    };
+    let add_drawing_row = add_drawing_row(state, available_blocks);
 
     // Palette tab management bar (new palette input + button)
-    let new_tab_row = row![
-        kit::search_field(
-            &crate::tr!("tool-palettes", "new-palette"),
-            &state.new_palette_name,
-            |s| tm(ToolPalettesMsg::NewPaletteNameChanged(s)),
-        )
-        .on_submit(tm(ToolPalettesMsg::NewPalette)),
-        kit::tool_button(
-            kit::tool_icon(crate::ui::icons::PLUS),
-            crate::tr!("tool-palettes", "new-palette"),
-            Some(tm(ToolPalettesMsg::NewPalette)),
-            false,
-        ),
-        kit::tool_button(
-            kit::tool_icon(crate::ui::icons::MINUS),
-            crate::t!("Delete").into_owned(),
-            (state.palettes.len() > 1)
-                .then_some(tm(ToolPalettesMsg::DeletePalette(state.active_palette))),
-            false,
-        ),
-    ]
-    .spacing(km::TOOL_GAP)
-    .align_y(iced::Center);
+    let new_tab_row = new_tab_row(state);
 
     // Tool list for the active palette
     let pattern = state.search.trim();
@@ -373,92 +318,7 @@ pub fn view<'a>(
         {
             continue;
         }
-        let is_placing = state.placing.as_deref() == Some(tool.name.as_str());
-        let wires = tool.preview.wires().unwrap_or_default();
-        let thumb: Element<'a, Message> = container(preview_canvas(wires, THUMB_H))
-            .width(Length::Fixed(THUMB_W))
-            .height(Length::Fixed(THUMB_H))
-            .into();
-
-        let mut badges = Vec::new();
-        if tool.dynamic {
-            badges.push(crate::tr!("tool-palettes", "dynamic-badge"));
-        }
-        if tool.annotative {
-            badges.push(crate::tr!("tool-palettes", "annotative-badge"));
-        }
-        if !tool.layer.is_empty() {
-            badges.push(tool.layer.clone());
-        }
-        let kind = if tool.command.is_empty() { &tool.name } else { &tool.command };
-        let subtitle = if badges.is_empty() {
-            kind.clone()
-        } else {
-            format!("{kind} ({})", badges.join(", "))
-        };
-
-        let main_btn = button(
-            row![
-                thumb,
-                column![
-                    kit::value_text(tool.label.clone(), false),
-                    text(subtitle)
-                        .size(crate::ui::style::text::UI_SMALL)
-                        .line_height(crate::ui::style::text::line())
-                        .style(|theme: &Theme| text::Style {
-                            color: Some(chrome::muted(theme)),
-                        }),
-                ]
-                .width(Fill),
-            ]
-            .spacing(km::TOOL_GAP)
-            .align_y(iced::Center),
-        )
-        .on_press(tm(ToolPalettesMsg::InsertTool(idx)))
-        .padding(km::TOOL_GAP)
-        .width(Fill)
-        .style(move |theme: &Theme, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: if is_placing {
-                    Some(Background::Color(chrome::row_selected(theme)))
-                } else if hovered {
-                    Some(Background::Color(chrome::hover(theme)))
-                } else {
-                    None
-                },
-                text_color: chrome::text(theme),
-                ..Default::default()
-            }
-        });
-
-        let small = |label: &'static str, message: Option<Message>| {
-            button(container(text(label).size(crate::ui::style::text::UI)).center(Fill))
-                .on_press_maybe(message)
-                // Tab stops on the tool itself, not on the buttons beside it.
-                .focusable(false)
-                .width(km::BAR_BUTTON)
-                .height(km::BAR_BUTTON)
-                .padding(0)
-                .style(kit::flat_button_style(false))
-        };
-        let up_btn = small(
-            "↑",
-            (idx > 0).then_some(tm(ToolPalettesMsg::MoveToolUp(idx))),
-        );
-        let down_btn = small(
-            "↓",
-            (idx + 1 < total_tools).then_some(tm(ToolPalettesMsg::MoveToolDown(idx))),
-        );
-        let del_btn = small("×", Some(tm(ToolPalettesMsg::RemoveTool(idx))));
-
-        let row_el = container(
-            row![main_btn, up_btn, down_btn, del_btn]
-                .spacing(km::line())
-                .align_y(iced::Center),
-        )
-        .id(format!("tool-palette-item-{idx}"))
-        .into();
+        let row_el = tool_row(state, idx, tool, total_tools);
 
         tool_rows.push(row_el);
     }
@@ -497,37 +357,7 @@ pub fn view<'a>(
             None,
         )
     };
-    // The selected tool's layer: the current one, or one of the drawing's.
-    let tool_section: Element<'a, Message> = match state
-        .selected_tool
-        .and_then(|idx| active_tab.tools.get(idx).map(|tool| (idx, tool)))
-    {
-        Some((idx, tool)) => {
-            let current = crate::tr!("tool-palettes", "use-current");
-            let mut layers: Vec<String> = doc.layers.iter().map(|layer| layer.name.clone()).collect();
-            layers.sort_by_key(|name| name.to_ascii_lowercase());
-            if !tool.layer.is_empty() && !layers.iter().any(|name| name.eq_ignore_ascii_case(&tool.layer)) {
-                layers.push(tool.layer.clone());
-            }
-            let chosen = if tool.layer.is_empty() { current.clone() } else { tool.layer.clone() };
-            let options: Vec<String> = std::iter::once(current.clone()).chain(layers).collect();
-            let picker = pick_list(Some(chosen), options, |name: &String| name.clone())
-                .on_select(move |name| {
-                    tm(ToolPalettesMsg::SetToolLayer(idx, if name == current { String::new() } else { name }))
-                })
-                .text_size(crate::ui::style::text::UI)
-                .padding(kit::BOX_PAD)
-                .style(kit::pick_list_style)
-                .menu_style(kit::pick_menu_style)
-                .width(Fill);
-            column![
-                kit::section_bar(tool.label.clone(), Vec::new()),
-                kit::row_view(kit::name_text(crate::t!("Layer").into_owned()), picker.into(), false, None),
-            ]
-            .into()
-        }
-        None => Space::new().height(0).into(),
-    };
+    let tool_section = layer_section(state, doc);
     let options_footer = container(column![
         tool_section,
         kit::section_bar(crate::t!("Options").into_owned(), Vec::new()),
@@ -569,6 +399,209 @@ pub fn view<'a>(
         body,
         width,
     )
+}
+
+/// The drawing's blocks and the button that adds the chosen one; an empty line
+/// in a drawing without blocks.
+fn add_drawing_row<'a>(
+    state: &'a ToolPalettesState,
+    available_blocks: Vec<String>,
+) -> Element<'a, Message> {
+    let chosen_block = state
+        .selected_drawing_block
+        .as_ref()
+        .filter(|name| available_blocks.iter().any(|b| b == *name))
+        .cloned()
+        .or_else(|| available_blocks.first().cloned());
+    if available_blocks.is_empty() {
+        Space::new().height(0).into()
+    } else {
+        let picker = pick_list(chosen_block.clone(), available_blocks, |name: &String| {
+            name.clone()
+        })
+        .on_select(|name| tm(ToolPalettesMsg::SelectDrawingBlock(name)))
+        .text_size(crate::ui::style::text::UI)
+        .padding(kit::BOX_PAD)
+        .style(kit::pick_list_style)
+        .menu_style(kit::pick_menu_style)
+        .width(Fill);
+
+        let add_btn = kit::tool_button(
+            kit::tool_icon(crate::ui::icons::PLUS),
+            crate::t!("Add").into_owned(),
+            chosen_block.map(|n| tm(ToolPalettesMsg::AddDrawingBlock(n))),
+            false,
+        );
+
+        row![
+            picker,
+            container(add_btn).id("tool-palettes-add-drawing-block")
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center)
+        .into()
+    }
+}
+
+/// The palettes themselves: a new one by name, and the current one deleted.
+fn new_tab_row<'a>(state: &'a ToolPalettesState) -> Row<'a, Message> {
+    row![
+        kit::search_field(
+            &crate::tr!("tool-palettes", "new-palette"),
+            &state.new_palette_name,
+            |s| tm(ToolPalettesMsg::NewPaletteNameChanged(s)),
+        )
+        .on_submit(tm(ToolPalettesMsg::NewPalette)),
+        kit::tool_button(
+            kit::tool_icon(crate::ui::icons::PLUS),
+            crate::tr!("tool-palettes", "new-palette"),
+            Some(tm(ToolPalettesMsg::NewPalette)),
+            false,
+        ),
+        kit::tool_button(
+            kit::tool_icon(crate::ui::icons::MINUS),
+            crate::t!("Delete").into_owned(),
+            (state.palettes.len() > 1)
+                .then_some(tm(ToolPalettesMsg::DeletePalette(state.active_palette))),
+            false,
+        ),
+    ]
+    .spacing(km::TOOL_GAP)
+    .align_y(iced::Center)
+}
+
+/// A tool of the palette: its picture and name insert it, the buttons beside
+/// them move it up or down or take it away.
+fn tool_row<'a>(
+    state: &'a ToolPalettesState,
+    idx: usize,
+    tool: &'a BlockTool,
+    total_tools: usize,
+) -> Element<'a, Message> {
+    let is_placing = state.placing.as_deref() == Some(tool.name.as_str());
+    let wires = tool.preview.wires().unwrap_or_default();
+    let thumb: Element<'a, Message> = container(preview_canvas(wires, THUMB_H))
+        .width(Length::Fixed(THUMB_W))
+        .height(Length::Fixed(THUMB_H))
+        .into();
+
+    let mut badges = Vec::new();
+    if tool.dynamic {
+        badges.push(crate::tr!("tool-palettes", "dynamic-badge"));
+    }
+    if tool.annotative {
+        badges.push(crate::tr!("tool-palettes", "annotative-badge"));
+    }
+    if !tool.layer.is_empty() {
+        badges.push(tool.layer.clone());
+    }
+    let kind = if tool.command.is_empty() { &tool.name } else { &tool.command };
+    let subtitle = if badges.is_empty() {
+        kind.clone()
+    } else {
+        format!("{kind} ({})", badges.join(", "))
+    };
+
+    let main_btn = button(
+        row![
+            thumb,
+            column![
+                kit::value_text(tool.label.clone(), false),
+                text(subtitle)
+                    .size(crate::ui::style::text::UI_SMALL)
+                    .line_height(crate::ui::style::text::line())
+                    .style(|theme: &Theme| text::Style {
+                        color: Some(chrome::muted(theme)),
+                    }),
+            ]
+            .width(Fill),
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center),
+    )
+    .on_press(tm(ToolPalettesMsg::InsertTool(idx)))
+    .padding(km::TOOL_GAP)
+    .width(Fill)
+    .style(move |theme: &Theme, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: if is_placing {
+                Some(Background::Color(chrome::row_selected(theme)))
+            } else if hovered {
+                Some(Background::Color(chrome::hover(theme)))
+            } else {
+                None
+            },
+            text_color: chrome::text(theme),
+            ..Default::default()
+        }
+    });
+
+    let small = |label: &'static str, message: Option<Message>| {
+        button(container(text(label).size(crate::ui::style::text::UI)).center(Fill))
+            .on_press_maybe(message)
+            // Tab stops on the tool itself, not on the buttons beside it.
+            .focusable(false)
+            .width(km::BAR_BUTTON)
+            .height(km::BAR_BUTTON)
+            .padding(0)
+            .style(kit::flat_button_style(false))
+    };
+    let up_btn = small(
+        "↑",
+        (idx > 0).then_some(tm(ToolPalettesMsg::MoveToolUp(idx))),
+    );
+    let down_btn = small(
+        "↓",
+        (idx + 1 < total_tools).then_some(tm(ToolPalettesMsg::MoveToolDown(idx))),
+    );
+    let del_btn = small("×", Some(tm(ToolPalettesMsg::RemoveTool(idx))));
+
+    container(
+        row![main_btn, up_btn, down_btn, del_btn]
+            .spacing(km::line())
+            .align_y(iced::Center),
+    )
+    .id(format!("tool-palette-item-{idx}"))
+    .into()
+}
+
+/// The selected tool's layer: the current one, or one of the drawing's.
+fn layer_section<'a>(
+    state: &'a ToolPalettesState,
+    doc: &document::Document,
+) -> Element<'a, Message> {
+    let active_tab = state.active_tab();
+    match state
+        .selected_tool
+        .and_then(|idx| active_tab.tools.get(idx).map(|tool| (idx, tool)))
+    {
+        Some((idx, tool)) => {
+            let current = crate::tr!("tool-palettes", "use-current");
+            let mut layers: Vec<String> = doc.layers.iter().map(|layer| layer.name.clone()).collect();
+            layers.sort_by_key(|name| name.to_ascii_lowercase());
+            if !tool.layer.is_empty() && !layers.iter().any(|name| name.eq_ignore_ascii_case(&tool.layer)) {
+                layers.push(tool.layer.clone());
+            }
+            let chosen = if tool.layer.is_empty() { current.clone() } else { tool.layer.clone() };
+            let options: Vec<String> = std::iter::once(current.clone()).chain(layers).collect();
+            let picker = pick_list(Some(chosen), options, |name: &String| name.clone())
+                .on_select(move |name| {
+                    tm(ToolPalettesMsg::SetToolLayer(idx, if name == current { String::new() } else { name }))
+                })
+                .text_size(crate::ui::style::text::UI)
+                .padding(kit::BOX_PAD)
+                .style(kit::pick_list_style)
+                .menu_style(kit::pick_menu_style)
+                .width(Fill);
+            column![
+                kit::section_bar(tool.label.clone(), Vec::new()),
+                kit::row_view(kit::name_text(crate::t!("Layer").into_owned()), picker.into(), false, None),
+            ]
+            .into()
+        }
+        None => Space::new().height(0).into(),
+    }
 }
 
 /// What a tool palettes message asks of the application around the pallet.

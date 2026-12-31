@@ -40,7 +40,7 @@ fn candidates(doc: &document::Document) -> Vec<Candidate> {
             Some(Candidate { label: name.clone(), key: name.clone(), title: name, handle: e.common().handle })
         })
         .collect();
-    lines.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
+    lines.sort_by_key(|a| a.label.to_lowercase());
     for e in doc.entities() {
         if let EntityType::Polyline3D(p) = e {
             let hex = format!("{:X}", p.common.handle.value());

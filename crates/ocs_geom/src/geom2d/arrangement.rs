@@ -112,7 +112,7 @@ pub fn bounded_faces(segments: &[Line], tolerance: Tolerance) -> Vec<Vec<[f64; 2
 // index the segments by cell if very large drawings make it matter.
 pub fn gap_bridges(segments: &[Line], gap: f64, tolerance: Tolerance) -> Vec<Line> {
     let weld = tolerance.linear();
-    if !(gap > weld) || !gap.is_finite() {
+    if !gap.is_finite() || gap <= weld {
         return Vec::new();
     }
     type Grid = HashMap<(i64, i64), Vec<usize>>;
@@ -130,7 +130,7 @@ pub fn gap_bridges(segments: &[Line], gap: f64, tolerance: Tolerance) -> Vec<Lin
     // Segment end `k` is `segments[k / 2]`, its start when `k` is even.
     let end = |k: usize| {
         let segment = segments[k / 2];
-        if k % 2 == 0 {
+        if k.is_multiple_of(2) {
             segment.start
         } else {
             segment.end

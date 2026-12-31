@@ -202,64 +202,6 @@ pub(crate) fn rename_layer_group(document: &mut Document, old: &str, new: &str) 
     true
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn groups_round_trip_through_the_layer_dictionary() {
-        let mut document = Document::new();
-        let zero = document.layers.get("0").unwrap().handle;
-        assert!(layer_groups(&document).is_empty());
-        store_layer_group(&mut document, "Walls", &[zero]);
-        store_layer_group(&mut document, "Doors", &[]);
-        let groups = layer_groups(&document);
-        assert_eq!(groups.len(), 2);
-        assert_eq!(
-            groups[0],
-            LayerGroup {
-                name: "Walls".into(),
-                layers: vec![zero]
-            }
-        );
-        // The same name updates in place under its key.
-        store_layer_group(&mut document, "walls", &[]);
-        assert!(layer_groups(&document)[0].layers.is_empty());
-        assert!(rename_layer_group(&mut document, "Doors", "Openings"));
-        assert!(delete_layer_group(&mut document, "Walls"));
-        let names: Vec<_> = layer_groups(&document)
-            .into_iter()
-            .map(|g| g.name)
-            .collect();
-        assert_eq!(names, ["Openings"]);
-    }
-
-    #[test]
-    fn groups_survive_dwg_and_dxf() {
-        let mut document = Document::new();
-        let zero = document.layers.get("0").unwrap().handle;
-        store_layer_group(&mut document, "Walls", &[zero]);
-        let dwg = document::DwgWriter::write_to_vec(&document).unwrap();
-        let from_dwg = document::DwgReader::from_stream(std::io::Cursor::new(dwg))
-            .read()
-            .unwrap();
-        let dxf = document::DxfWriter::new(&document).write_to_vec().unwrap();
-        let from_dxf = document::DxfReader::from_reader(std::io::Cursor::new(dxf))
-            .unwrap()
-            .read()
-            .unwrap();
-        for reopened in [from_dwg, from_dxf] {
-            assert_eq!(
-                layer_groups(&reopened),
-                [LayerGroup {
-                    name: "Walls".into(),
-                    layers: vec![zero]
-                }]
-            );
-        }
-    }
-}
-
 use super::{Message, OpenCADStudio};
 use iced::Task;
 
@@ -428,5 +370,63 @@ impl OpenCADStudio {
         };
         self.command_line.push_output(&report);
         Some(Task::none())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn groups_round_trip_through_the_layer_dictionary() {
+        let mut document = Document::new();
+        let zero = document.layers.get("0").unwrap().handle;
+        assert!(layer_groups(&document).is_empty());
+        store_layer_group(&mut document, "Walls", &[zero]);
+        store_layer_group(&mut document, "Doors", &[]);
+        let groups = layer_groups(&document);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(
+            groups[0],
+            LayerGroup {
+                name: "Walls".into(),
+                layers: vec![zero]
+            }
+        );
+        // The same name updates in place under its key.
+        store_layer_group(&mut document, "walls", &[]);
+        assert!(layer_groups(&document)[0].layers.is_empty());
+        assert!(rename_layer_group(&mut document, "Doors", "Openings"));
+        assert!(delete_layer_group(&mut document, "Walls"));
+        let names: Vec<_> = layer_groups(&document)
+            .into_iter()
+            .map(|g| g.name)
+            .collect();
+        assert_eq!(names, ["Openings"]);
+    }
+
+    #[test]
+    fn groups_survive_dwg_and_dxf() {
+        let mut document = Document::new();
+        let zero = document.layers.get("0").unwrap().handle;
+        store_layer_group(&mut document, "Walls", &[zero]);
+        let dwg = document::DwgWriter::write_to_vec(&document).unwrap();
+        let from_dwg = document::DwgReader::from_stream(std::io::Cursor::new(dwg))
+            .read()
+            .unwrap();
+        let dxf = document::DxfWriter::new(&document).write_to_vec().unwrap();
+        let from_dxf = document::DxfReader::from_reader(std::io::Cursor::new(dxf))
+            .unwrap()
+            .read()
+            .unwrap();
+        for reopened in [from_dwg, from_dxf] {
+            assert_eq!(
+                layer_groups(&reopened),
+                [LayerGroup {
+                    name: "Walls".into(),
+                    layers: vec![zero]
+                }]
+            );
+        }
     }
 }

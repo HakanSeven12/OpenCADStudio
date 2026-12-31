@@ -296,78 +296,7 @@ impl Session {
         if src_root.is_null() {
             return None;
         }
-        // Walk every object reachable through dictionary entries and
-        // xdictionary links, in discovery order (root first). An object owned
-        // by a sibling's tree is ref'd, never re-cloned here — the sibling's
-        // own pass fills its preallocated handle.
-        let mut order: Vec<Handle> = Vec::new();
-        let mut index = rustc_hash::FxHashMap::default();
-        // A dimension's DIMASSOC names the source dimension and its
-        // geometry: the copy gets its own from `copy_dimension_associations`
-        // (or none), so the source's is neither cloned nor listed.
-        let mut dimension_associations = rustc_hash::FxHashSet::default();
-        let mut stack = vec![src_root];
-        while let Some(h) = stack.pop() {
-            if index.contains_key(&h) {
-                continue;
-            }
-            if owner_of.get(&h).is_some_and(|&o| o != src_owner) {
-                continue;
-            }
-            let Some(obj) = doc.objects.get(&h) else {
-                if h == src_root {
-                    return None;
-                }
-                continue;
-            };
-            if h != src_root
-                && matches!(
-                    obj,
-                    document::objects::ObjectType::Associative(object)
-                        if matches!(
-                            object.data,
-                            document::objects::AssociativeData::DimensionAssociation(_)
-                        )
-                )
-            {
-                dimension_associations.insert(h);
-                continue;
-            }
-            index.insert(h, order.len());
-            order.push(h);
-            match obj {
-                document::objects::ObjectType::Dictionary(d) => {
-                    for (_, child) in &d.entries {
-                        stack.push(*child);
-                    }
-                    if let Some(xd) = d.xdictionary_handle {
-                        stack.push(xd);
-                    }
-                }
-                document::objects::ObjectType::XRecord(x) => {
-                    if let Some(xd) = x.xdictionary_handle {
-                        stack.push(xd);
-                    }
-                }
-                // A text field's nested fields belong to the same tree.
-                document::objects::ObjectType::Field(f) => {
-                    stack.extend(f.child_fields.iter().copied());
-                }
-                document::objects::ObjectType::ObjectContextData(c) => {
-                    if let Some(xd) = c.xdictionary_handle {
-                        stack.push(xd);
-                    }
-                    if let document::objects::ObjectContextKind::MTextAttribute(attr) = &c.kind {
-                        if let Some(embedded) = &attr.context {
-                            if let Some(xd) = embedded.xdictionary_handle {
-                                stack.push(xd);
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
+        let (order, dimension_associations) = xdict_tree(doc, src_owner, src_root, owner_of)?;
         // Clone and remap onto fresh handles; insert only once the whole tree
         // is built so a mid-walk failure leaves the document untouched. An
         // object shared across the copy set lands on its preallocated handle.
@@ -396,97 +325,12 @@ impl Session {
             let new_h = remap[&h];
             let obj = doc.objects.get(&h)?;
             let mut obj = obj.clone();
-            match &mut obj {
-                document::objects::ObjectType::Dictionary(d) => {
-                    d.handle = new_h;
-                    d.owner = rewrite(d.owner);
-                    d.entries
-                        .retain(|(_, child)| !dimension_associations.contains(child));
-                    for (_, child) in &mut d.entries {
-                        *child = rewrite(*child);
-                    }
-                    d.xdictionary_handle = d.xdictionary_handle.map(rewrite);
-                    for r in &mut d.reactors {
-                        *r = rewrite(*r);
-                    }
+            rewrite_xdict_object(&mut obj, new_h, &rewrite, &dimension_associations);
+            // A dynamic reference's AcDbRepData naming its definition.
+            if matches!(obj, document::objects::ObjectType::DynamicBlock(_)) {
+                if let Some(&definition) = doc.block_representations.get(&h) {
+                    representations.push((new_h, definition));
                 }
-                document::objects::ObjectType::XRecord(x) => {
-                    x.handle = new_h;
-                    x.owner = rewrite(x.owner);
-                    x.xdictionary_handle = x.xdictionary_handle.map(rewrite);
-                    for r in &mut x.reactors {
-                        *r = rewrite(*r);
-                    }
-                    for entry in &mut x.entries {
-                        if let document::objects::XRecordValue::Handle(h) = &mut entry.value {
-                            *h = rewrite(*h);
-                        }
-                    }
-                    for entry in &mut x.object_references {
-                        entry.handle = rewrite(entry.handle);
-                    }
-                    // The raw DWG stream describes the source's object bytes;
-                    // the clone regenerates its own from the remapped entries.
-                    x.raw_dwg_data = None;
-                    x.raw_dwg_handle_bits = 0;
-                    x.raw_dwg_version = None;
-                    x.preserve_object_reference_stream = false;
-                }
-                // A dynamic reference's AcDbRepData naming its definition.
-                document::objects::ObjectType::DynamicBlock(b) => {
-                    b.handle = new_h;
-                    b.owner = rewrite(b.owner);
-                    for r in &mut b.reactors {
-                        *r = rewrite(*r);
-                    }
-                    if let Some(&definition) = doc.block_representations.get(&h) {
-                        representations.push((new_h, definition));
-                    }
-                }
-                // A FIELD under ACAD_FIELD: the copy evaluates its own field
-                // tree, so its handle, owner and nested fields are remapped.
-                document::objects::ObjectType::Field(f) => {
-                    f.handle = new_h;
-                    f.owner = rewrite(f.owner);
-                    for child in &mut f.child_fields {
-                        *child = rewrite(*child);
-                    }
-                    for r in &mut f.referenced_objects {
-                        *r = rewrite(*r);
-                    }
-                }
-                // Per-scale annotation context leaf under ACDB_ANNOTATIONSCALES:
-                // remap its handle, owner, reactors and nested xdictionary links
-                // while keeping its document-level `scale` handle intact.
-                document::objects::ObjectType::ObjectContextData(c) => {
-                    c.handle = new_h;
-                    c.owner_handle = rewrite(c.owner_handle);
-                    c.xdictionary_handle = c.xdictionary_handle.map(rewrite);
-                    for r in &mut c.reactors {
-                        *r = rewrite(*r);
-                    }
-                    if let document::objects::ObjectContextKind::MTextAttribute(attr) = &mut c.kind {
-                        if let Some(embedded) = &mut attr.context {
-                            embedded.owner_handle = rewrite(embedded.owner_handle);
-                            embedded.xdictionary_handle =
-                                embedded.xdictionary_handle.map(rewrite);
-                            for r in &mut embedded.reactors {
-                                *r = rewrite(*r);
-                            }
-                        }
-                    }
-                }
-                // A property set: its values stay, `property_sets::adopt_copies`
-                // gives it its object once the copy lists it.
-                document::objects::ObjectType::Aec(record) | document::objects::ObjectType::Arch(record) => {
-                    record.handle = new_h;
-                    record.owner = rewrite(record.owner);
-                    record.xdictionary_handle = record.xdictionary_handle.map(rewrite);
-                    for r in &mut record.reactors {
-                        *r = rewrite(*r);
-                    }
-                }
-                _ => {}
             }
             clones.push((new_h, obj));
         }
@@ -611,12 +455,209 @@ impl Session {
     }
 }
 
+/// Every object reachable from `src_root` through dictionary entries and
+/// xdictionary links, in discovery order (root first), and the dimension
+/// associations left out of it. `None` when the root is missing.
+fn xdict_tree(
+    doc: &Document,
+    src_owner: Handle,
+    src_root: Handle,
+    owner_of: &rustc_hash::FxHashMap<Handle, Handle>,
+) -> Option<(Vec<Handle>, rustc_hash::FxHashSet<Handle>)> {
+    // An object owned by a sibling's tree is ref'd, never re-cloned here —
+    // the sibling's own pass fills its preallocated handle.
+    let mut order: Vec<Handle> = Vec::new();
+    let mut index = rustc_hash::FxHashMap::default();
+    // A dimension's DIMASSOC names the source dimension and its
+    // geometry: the copy gets its own from `copy_dimension_associations`
+    // (or none), so the source's is neither cloned nor listed.
+    let mut dimension_associations = rustc_hash::FxHashSet::default();
+    let mut stack = vec![src_root];
+    while let Some(h) = stack.pop() {
+        if index.contains_key(&h) {
+            continue;
+        }
+        if owner_of.get(&h).is_some_and(|&o| o != src_owner) {
+            continue;
+        }
+        let Some(obj) = doc.objects.get(&h) else {
+            if h == src_root {
+                return None;
+            }
+            continue;
+        };
+        if h != src_root
+            && matches!(
+                obj,
+                document::objects::ObjectType::Associative(object)
+                    if matches!(
+                        object.data,
+                        document::objects::AssociativeData::DimensionAssociation(_)
+                    )
+            )
+        {
+            dimension_associations.insert(h);
+            continue;
+        }
+        index.insert(h, order.len());
+        order.push(h);
+        match obj {
+            document::objects::ObjectType::Dictionary(d) => {
+                for (_, child) in &d.entries {
+                    stack.push(*child);
+                }
+                if let Some(xd) = d.xdictionary_handle {
+                    stack.push(xd);
+                }
+            }
+            document::objects::ObjectType::XRecord(x) => {
+                if let Some(xd) = x.xdictionary_handle {
+                    stack.push(xd);
+                }
+            }
+            // A text field's nested fields belong to the same tree.
+            document::objects::ObjectType::Field(f) => {
+                stack.extend(f.child_fields.iter().copied());
+            }
+            document::objects::ObjectType::ObjectContextData(c) => {
+                if let Some(xd) = c.xdictionary_handle {
+                    stack.push(xd);
+                }
+                if let document::objects::ObjectContextKind::MTextAttribute(attr) = &c.kind {
+                    if let Some(embedded) = &attr.context {
+                        if let Some(xd) = embedded.xdictionary_handle {
+                            stack.push(xd);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Some((order, dimension_associations))
+}
+
+/// Give a cloned object of an extension-dictionary tree its handle `new_h`,
+/// and carry the handles it holds through `rewrite`.
+fn rewrite_xdict_object(
+    obj: &mut document::objects::ObjectType,
+    new_h: Handle,
+    rewrite: &impl Fn(Handle) -> Handle,
+    dimension_associations: &rustc_hash::FxHashSet<Handle>,
+) {
+    match obj {
+        document::objects::ObjectType::Dictionary(d) => {
+            d.handle = new_h;
+            d.owner = rewrite(d.owner);
+            d.entries
+                .retain(|(_, child)| !dimension_associations.contains(child));
+            for (_, child) in &mut d.entries {
+                *child = rewrite(*child);
+            }
+            d.xdictionary_handle = d.xdictionary_handle.map(rewrite);
+            for r in &mut d.reactors {
+                *r = rewrite(*r);
+            }
+        }
+        document::objects::ObjectType::XRecord(x) => {
+            x.handle = new_h;
+            x.owner = rewrite(x.owner);
+            x.xdictionary_handle = x.xdictionary_handle.map(rewrite);
+            for r in &mut x.reactors {
+                *r = rewrite(*r);
+            }
+            for entry in &mut x.entries {
+                if let document::objects::XRecordValue::Handle(h) = &mut entry.value {
+                    *h = rewrite(*h);
+                }
+            }
+            for entry in &mut x.object_references {
+                entry.handle = rewrite(entry.handle);
+            }
+            // The raw DWG stream describes the source's object bytes;
+            // the clone regenerates its own from the remapped entries.
+            x.raw_dwg_data = None;
+            x.raw_dwg_handle_bits = 0;
+            x.raw_dwg_version = None;
+            x.preserve_object_reference_stream = false;
+        }
+        document::objects::ObjectType::DynamicBlock(b) => {
+            b.handle = new_h;
+            b.owner = rewrite(b.owner);
+            for r in &mut b.reactors {
+                *r = rewrite(*r);
+            }
+        }
+        // A FIELD under ACAD_FIELD: the copy evaluates its own field
+        // tree, so its handle, owner and nested fields are remapped.
+        document::objects::ObjectType::Field(f) => {
+            f.handle = new_h;
+            f.owner = rewrite(f.owner);
+            for child in &mut f.child_fields {
+                *child = rewrite(*child);
+            }
+            for r in &mut f.referenced_objects {
+                *r = rewrite(*r);
+            }
+        }
+        // Per-scale annotation context leaf under ACDB_ANNOTATIONSCALES:
+        // remap its handle, owner, reactors and nested xdictionary links
+        // while keeping its document-level `scale` handle intact.
+        document::objects::ObjectType::ObjectContextData(c) => {
+            c.handle = new_h;
+            c.owner_handle = rewrite(c.owner_handle);
+            c.xdictionary_handle = c.xdictionary_handle.map(rewrite);
+            for r in &mut c.reactors {
+                *r = rewrite(*r);
+            }
+            if let document::objects::ObjectContextKind::MTextAttribute(attr) = &mut c.kind {
+                if let Some(embedded) = &mut attr.context {
+                    embedded.owner_handle = rewrite(embedded.owner_handle);
+                    embedded.xdictionary_handle =
+                        embedded.xdictionary_handle.map(rewrite);
+                    for r in &mut embedded.reactors {
+                        *r = rewrite(*r);
+                    }
+                }
+            }
+        }
+        // A property set: its values stay, `property_sets::adopt_copies`
+        // gives it its object once the copy lists it.
+        document::objects::ObjectType::Aec(record) | document::objects::ObjectType::Arch(record) => {
+            record.handle = new_h;
+            record.owner = rewrite(record.owner);
+            record.xdictionary_handle = record.xdictionary_handle.map(rewrite);
+            for r in &mut record.reactors {
+                *r = rewrite(*r);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// What [`Session::copy_entity_records`] made: each source with its copy in
 /// drawing order (a null copy when the record did not land), and the map
 /// from every landed source to its copy.
 pub struct CopiedRecords {
     pub copies: Vec<(Handle, Handle)>,
     pub handle_map: rustc_hash::FxHashMap<Handle, Handle>,
+}
+
+/// One entity to copy, read before the drawing changes.
+struct CopySource {
+    handle: Handle,
+    entity: EntityType,
+    annotation_scales: Vec<Handle>,
+    /// The root of its extension dictionary.
+    xdictionary: Option<Handle>,
+}
+
+/// The handles that one COPY gives the extension-dictionary objects it clones,
+/// see [`Session::prepare_xdict_copies`], and the clones made so far.
+struct XdictCopies {
+    cross: rustc_hash::FxHashMap<Handle, Handle>,
+    owner_of: rustc_hash::FxHashMap<Handle, Handle>,
+    created: Vec<Handle>,
 }
 
 /// What `document` draws an entity by, lowest first: its place in a
@@ -647,12 +688,10 @@ pub fn in_drawing_order(document: &Document, handles: &[Handle]) -> Vec<Handle> 
 }
 
 impl Session {
-    /// COPY's document side: copy `sources` (already cleared as copyable)
-    /// through `t` in their drawing order — records, extension dictionaries,
-    /// annotation contexts, a dimension's own `*D` block, table fields, and
-    /// the reactors, clips and leader links that point at the copies.
-    pub fn copy_entity_records(&mut self, sources: &[Handle], t: &EntityTransform) -> CopiedRecords {
-        let clones: Vec<(Handle, EntityType, Vec<Handle>, Option<Handle>)> = sources
+    /// The entities of `sources` as COPY clones them, in the order the
+    /// drawing draws them.
+    fn copy_sources(&self, sources: &[Handle]) -> Vec<CopySource> {
+        let mut clones: Vec<CopySource> = sources
             .iter()
             .filter_map(|&h| {
                 let entity = self.document.get_entity(h)?.clone();
@@ -672,7 +711,12 @@ impl Session {
                 // per-scale representations from the base entity. (#700)
                 let src_xdict = entity.common().xdictionary_handle;
 
-                Some((h, entity, annotation_scales, src_xdict))
+                Some(CopySource {
+                    handle: h,
+                    entity,
+                    annotation_scales,
+                    xdictionary: src_xdict,
+                })
             })
             .collect();
         // A copy's effective drawing key follows its creation order, so the
@@ -681,8 +725,161 @@ impl Session {
         // stays in front — or copying several overlapping objects reorders
         // them.
         let order = drawing_order(&self.document);
-        let mut clones = clones;
-        clones.sort_by_key(|(source, ..)| order(*source));
+        clones.sort_by_key(|source| order(source.handle));
+        clones
+    }
+
+    /// Records every FIELDLIST as it is now, for undo to put back.
+    fn record_field_lists_before(&mut self) {
+        let lists: Vec<(Handle, document::objects::ObjectType)> = self
+            .document
+            .objects
+            .iter()
+            .filter(|(_, object)| {
+                matches!(object, document::objects::ObjectType::FieldList(_))
+            })
+            .map(|(handle, object)| (*handle, object.clone()))
+            .collect();
+        for (handle, before) in lists {
+            self.record_undo_object_before(handle, Some(before));
+        }
+    }
+
+    /// A dimension draws from its baked `*D` block; give the copy its own
+    /// transformed block so it lands at the copy position rather than
+    /// rendering on top of the source. (#161)
+    fn copy_dimension_picture(
+        &mut self,
+        entity: &mut EntityType,
+        placement: Option<&EntityTransform>,
+        t: &EntityTransform,
+    ) {
+        if let EntityType::Dimension(d) = &*entity {
+            let bn = d.base().block_name.clone();
+            if !bn.trim().is_empty() {
+                if let Some(new_bn) = self.clone_transformed_block(&bn, placement, t) {
+                    // Delta-undo: a copied dimension adds a fresh anonymous
+                    // *D block record — non-entity state a pure-entity delta
+                    // can't restore. Poison so the app keeps a full snapshot.
+                    self.poison_undo_recording();
+                    if let EntityType::Dimension(d) = entity {
+                        d.base_mut().block_name = new_bn;
+                    }
+                }
+            }
+        }
+    }
+
+    /// A copied table evaluates its own fields, not the source's.
+    fn copy_table_fields(&mut self, src_handle: Handle, h: Handle) {
+        let fields = match self.document.get_entity(src_handle) {
+            Some(EntityType::Table(table)) => {
+                crate::table_fields::table_fields(&self.document, table)
+            }
+            _ => Vec::new(),
+        };
+        if !fields.is_empty() {
+            crate::table_fields::adopt_table_fields(
+                &mut self.document,
+                h,
+                src_handle,
+                &fields,
+            );
+        }
+    }
+
+    /// Deep-clone the extension-dictionary tree of `src_handle` for its copy
+    /// `h`, so edits on the copy never touch the source. A dangling or missing
+    /// root leaves the copy without one — never shared. Returns whether the
+    /// copy got its tree.
+    fn copy_entity_xdict(
+        &mut self,
+        src_handle: Handle,
+        src_root: Handle,
+        h: Handle,
+        xdicts: &mut XdictCopies,
+        t: &EntityTransform,
+    ) -> bool {
+        let Some(new_root) = Self::clone_xdict_tree(
+            &mut self.document,
+            src_handle,
+            src_root,
+            h,
+            &xdicts.cross,
+            &xdicts.owner_of,
+            &mut xdicts.created,
+        ) else {
+            return false;
+        };
+        if let Some(clone) = self.document.get_entity_mut(h) {
+            clone.common_mut().xdictionary_handle = Some(new_root);
+        }
+        // Carry every cloned annotation-scale leaf through `t`
+        // while preserving each scale's own placement/scale.
+        crate::annotative::transform_annotation_contexts(&mut self.document, h, t);
+        // The cloned tree lives in document.objects — outside
+        // a pure-entity delta; keep undo on the full snapshot.
+        self.poison_undo_recording();
+        true
+    }
+
+    /// Give the attributes of the copied reference `h` their own extension
+    /// dictionaries: each is an attribute's index with the source attribute
+    /// and its tree's root.
+    fn copy_attribute_xdicts(
+        &mut self,
+        h: Handle,
+        attribute_xdicts: Vec<(usize, Handle, Handle)>,
+        source_attributes: &[document::entities::AttributeEntity],
+        xdicts: &mut XdictCopies,
+        t: &EntityTransform,
+    ) {
+        let mut copied_context_sources = Vec::new();
+        for (k, src_attribute, src_root) in attribute_xdicts {
+            let Some(new_attribute) = (match self.document.get_entity(h) {
+                Some(EntityType::Insert(ins)) => {
+                    ins.attributes.get(k).map(|a| a.common.handle)
+                }
+                _ => None,
+            }) else {
+                continue;
+            };
+            let Some(new_root) = Self::clone_xdict_tree(
+                &mut self.document,
+                src_attribute,
+                src_root,
+                new_attribute,
+                &xdicts.cross,
+                &xdicts.owner_of,
+                &mut xdicts.created,
+            ) else {
+                continue;
+            };
+            if let Some(EntityType::Insert(ins)) = self.document.get_entity_mut(h) {
+                ins.attributes[k].common.xdictionary_handle = Some(new_root);
+            }
+            if let Some(source) = source_attributes.get(k) {
+                let mut source = source.clone();
+                source.common.xdictionary_handle = Some(new_root);
+                copied_context_sources.push(source);
+            }
+            self.poison_undo_recording();
+        }
+        if !copied_context_sources.is_empty() {
+            crate::annotative::transform_insert_attribute_contexts(
+                &mut self.document,
+                &copied_context_sources,
+                t,
+            );
+        }
+    }
+
+    /// COPY's document side: copy `sources` (already cleared as copyable)
+    /// through `t` in their drawing order — records, extension dictionaries,
+    /// annotation contexts, a dimension's own `*D` block, table fields, and
+    /// the reactors, clips and leader links that point at the copies.
+    pub fn copy_entity_records(&mut self, sources: &[Handle], t: &EntityTransform) -> CopiedRecords {
+        let clones = self.copy_sources(sources);
         // MIRRTEXT also governs the copy path (default MIRROR keeps the source
         // and adds a mirrored copy): keep the copied text right-reading when the
         // header flag is off.
@@ -703,26 +900,25 @@ impl Session {
         // with the walker below regardless of selection order.
         let roots = clones
             .iter()
-            .map(|(h, _, _, root)| (*h, *root))
+            .map(|source| (source.handle, source.xdictionary))
             .collect::<Vec<_>>();
         let (cross, owner_of) = self.prepare_xdict_copies(&roots);
+        let mut xdicts = XdictCopies {
+            cross,
+            owner_of,
+            created: Vec::new(),
+        };
         // A copied field joins the FIELDLIST; undo puts the list back.
         if self.is_recording_undo() && roots.iter().any(|(_, root)| root.is_some()) {
-            let lists: Vec<(Handle, document::objects::ObjectType)> = self
-                .document
-                .objects
-                .iter()
-                .filter(|(_, object)| {
-                    matches!(object, document::objects::ObjectType::FieldList(_))
-                })
-                .map(|(handle, object)| (*handle, object.clone()))
-                .collect();
-            for (handle, before) in lists {
-                self.record_undo_object_before(handle, Some(before));
-            }
+            self.record_field_lists_before();
         }
-        let mut created_objects = Vec::new();
-        for (src_handle, mut entity, annotation_scales, src_xdict) in clones {
+        for source in clones {
+            let CopySource {
+                handle: src_handle,
+                mut entity,
+                annotation_scales,
+                xdictionary: src_xdict,
+            } = source;
             let source_attributes = match &entity {
                 EntityType::Insert(insert) => insert.attributes.clone(),
                 _ => Vec::new(),
@@ -748,24 +944,7 @@ impl Session {
             if mirror_true {
                 mirror_true_text_flags(&mut entity);
             }
-            // A dimension draws from its baked `*D` block; give the copy its own
-            // transformed block so it lands at the copy position rather than
-            // rendering on top of the source. (#161)
-            if let EntityType::Dimension(d) = &entity {
-                let bn = d.base().block_name.clone();
-                if !bn.trim().is_empty() {
-                    let placement = picture_placement.as_ref();
-                    if let Some(new_bn) = self.clone_transformed_block(&bn, placement, t) {
-                        // Delta-undo: a copied dimension adds a fresh anonymous
-                        // *D block record — non-entity state a pure-entity delta
-                        // can't restore. Poison so the app keeps a full snapshot.
-                        self.poison_undo_recording();
-                        if let EntityType::Dimension(d) = &mut entity {
-                            d.base_mut().block_name = new_bn;
-                        }
-                    }
-                }
-            }
+            self.copy_dimension_picture(&mut entity, picture_placement.as_ref(), t);
             // An attribute's own extension dictionary (a field ATTRIB keeps
             // its FIELD there) is cloned for the copy like the entity's; the
             // source handles are read before the attributes get new ones.
@@ -792,89 +971,11 @@ impl Session {
             let h = self.document.add_entity(entity).unwrap_or(Handle::NULL);
             if !h.is_null() {
                 crate::attributes::adopt_attributes(&mut self.document, h);
-                // A copied table evaluates its own fields, not the source's.
-                let fields = match self.document.get_entity(src_handle) {
-                    Some(EntityType::Table(table)) => {
-                        crate::table_fields::table_fields(&self.document, table)
-                    }
-                    _ => Vec::new(),
-                };
-                if !fields.is_empty() {
-                    crate::table_fields::adopt_table_fields(
-                        &mut self.document,
-                        h,
-                        src_handle,
-                        &fields,
-                    );
-                }
-                // Deep-clone the extension-dictionary tree so edits on the
-                // copy never touch the source. A dangling or missing root
-                // leaves the copy without one — never shared.
-                let mut cloned_xdict = false;
-                if let Some(src_root) = src_xdict {
-                    if let Some(new_root) = Self::clone_xdict_tree(
-                        &mut self.document,
-                        src_handle,
-                        src_root,
-                        h,
-                        &cross,
-                        &owner_of,
-                        &mut created_objects,
-                    ) {
-                        if let Some(clone) = self.document.get_entity_mut(h) {
-                            clone.common_mut().xdictionary_handle = Some(new_root);
-                        }
-                        cloned_xdict = true;
-                        // Carry every cloned annotation-scale leaf through `t`
-                        // while preserving each scale's own placement/scale.
-                        crate::annotative::transform_annotation_contexts(
-                            &mut self.document,
-                            h,
-                            t,
-                        );
-                        // The cloned tree lives in document.objects — outside
-                        // a pure-entity delta; keep undo on the full snapshot.
-                        self.poison_undo_recording();
-                    }
-                }
-                let mut copied_context_sources = Vec::new();
-                for (k, src_attribute, src_root) in attribute_xdicts {
-                    let Some(new_attribute) = (match self.document.get_entity(h) {
-                        Some(EntityType::Insert(ins)) => {
-                            ins.attributes.get(k).map(|a| a.common.handle)
-                        }
-                        _ => None,
-                    }) else {
-                        continue;
-                    };
-                    let Some(new_root) = Self::clone_xdict_tree(
-                        &mut self.document,
-                        src_attribute,
-                        src_root,
-                        new_attribute,
-                        &cross,
-                        &owner_of,
-                        &mut created_objects,
-                    ) else {
-                        continue;
-                    };
-                    if let Some(EntityType::Insert(ins)) = self.document.get_entity_mut(h) {
-                        ins.attributes[k].common.xdictionary_handle = Some(new_root);
-                    }
-                    if let Some(source) = source_attributes.get(k) {
-                        let mut source = source.clone();
-                        source.common.xdictionary_handle = Some(new_root);
-                        copied_context_sources.push(source);
-                    }
-                    self.poison_undo_recording();
-                }
-                if !copied_context_sources.is_empty() {
-                    crate::annotative::transform_insert_attribute_contexts(
-                        &mut self.document,
-                        &copied_context_sources,
-                        t,
-                    );
-                }
+                self.copy_table_fields(src_handle, h);
+                let cloned_xdict = src_xdict.is_some_and(|src_root| {
+                    self.copy_entity_xdict(src_handle, src_root, h, &mut xdicts, t)
+                });
+                self.copy_attribute_xdicts(h, attribute_xdicts, &source_attributes, &mut xdicts, t);
                 if !cloned_xdict && !annotation_scales.is_empty() {
                     for scale_handle in annotation_scales {
                         crate::annotative::create_annotation_context(
@@ -911,7 +1012,7 @@ impl Session {
         );
         // A tree cloned in one pass can hold refs to sibling copied entities;
         // only once every copy exists can those resolve.
-        remap_copied_xdict_cross_refs(&mut self.document, &handle_map, &created_objects);
+        remap_copied_xdict_cross_refs(&mut self.document, &handle_map, &xdicts.created);
         crate::entities::property_sets::adopt_copies(&mut self.document, handle_map.values().copied());
         CopiedRecords { copies, handle_map }
     }

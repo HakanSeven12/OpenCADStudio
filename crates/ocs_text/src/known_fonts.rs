@@ -100,8 +100,8 @@ fn read(data: &[u8]) -> Option<Table> {
         Some(head)
     }
     fn numbers(rest: &mut &[u8], count: usize) -> Option<Vec<u16>> {
-        let bytes = take(rest, 2 * count)?.chunks_exact(2);
-        Some(bytes.map(|b| u16::from_le_bytes([b[0], b[1]])).collect())
+        let bytes = take(rest, 2 * count)?.as_chunks::<2>().0;
+        Some(bytes.iter().map(|b| u16::from_le_bytes(*b)).collect())
     }
     fn text(rest: &mut &[u8]) -> Option<String> {
         let len = usize::from(take(rest, 1)?[0]);
@@ -131,10 +131,8 @@ fn read(data: &[u8]) -> Option<Table> {
         files.insert(text(&mut rest)?, text(&mut rest)?);
     }
     let rows = usize::from(one(&mut rest)?);
-    let units = take(&mut rest, 4 * rows)?.chunks_exact(4);
-    let units = units
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .collect();
+    let units = take(&mut rest, 4 * rows)?.as_chunks::<4>().0;
+    let units = units.iter().map(|b| f32::from_le_bytes(*b)).collect();
     let cells = rows * count;
     let advances = numbers(&mut rest, cells)?;
     let mut blanks = || Some(take(&mut rest, cells)?.iter().map(|b| *b as i8).collect());
@@ -780,7 +778,7 @@ mod tests {
         for (ch, line) in (' '..='~').zip(data.lines()) {
             let (room, points) = line.as_bytes()[8..].split_at(2);
             let [from, to] = [room[0], room[1]].map(f32::from);
-            let points = points.chunks_exact(2).filter(|point| *point != b" R");
+            let points = points.as_chunks::<2>().0.iter().filter(|point| *point != b" R");
             let points = points.map(|point| (f32::from(point[0]) - from) / 21.0);
             let ends = [
                 points.clone().fold(f32::INFINITY, f32::min),

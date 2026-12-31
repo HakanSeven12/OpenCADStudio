@@ -310,68 +310,6 @@ pub fn text_on_dim_line(
     )
 }
 
-pub fn text_on_single_arrow_dim_line(
-    first: Vector3,
-    second: Vector3,
-    defpt: Vector3,
-    ax: f64,
-    ay: f64,
-    perp_off: f64,
-    text_width: f64,
-    arrow: f64,
-    dimtix: bool,
-    dimatfit: i16,
-    tad: i16,
-) -> Vector3 {
-    let (mut nx, mut ny) = (ax, ay);
-    if nx < 0.0 || (nx == 0.0 && ny < 0.0) {
-        nx = -nx;
-        ny = -ny;
-    }
-    let (perpendicular_x, perpendicular_y) = (-ny, nx);
-    let perpendicular_sign = match tad {
-        4 => -1.0,
-        2 => {
-            let offset =
-                (defpt.x - first.x) * perpendicular_x + (defpt.y - first.y) * perpendicular_y;
-            if offset >= 0.0 {
-                1.0
-            } else {
-                -1.0
-            }
-        }
-        _ => 1.0,
-    };
-    let first_along = (first.x - defpt.x) * ax + (first.y - defpt.y) * ay;
-    let second_along = (second.x - defpt.x) * ax + (second.y - defpt.y) * ay;
-    let low = first_along.min(second_along);
-    let high = first_along.max(second_along);
-    let available = high - low;
-    let insufficient = text_width + arrow > available;
-    let text_outside = !dimtix
-        && insufficient
-        && match dimatfit {
-            0 | 2 => true,
-            1 | 3 => text_width > available,
-            _ => text_width > available,
-        };
-    let along = if text_outside {
-        let outward = if second_along >= first_along {
-            1.0
-        } else {
-            -1.0
-        };
-        second_along + outward * (2.0 * arrow + text_width * 0.5)
-    } else {
-        (first_along + second_along) * 0.5
-    };
-    Vector3::new(
-        defpt.x + ax * along + perpendicular_x * perp_off * perpendicular_sign,
-        defpt.y + ay * along + perpendicular_y * perp_off * perpendicular_sign,
-        defpt.z,
-    )
-}
-
 /// The stored text middle point (group 11) applies to automatic and hand-placed
 /// text alike. A regenerated dimension keeps any non-zero point; only a cleared
 /// point is placed from the style.

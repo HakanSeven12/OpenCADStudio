@@ -209,7 +209,7 @@ fn in_draw_order(src: &Document, handles: &[document::Handle]) -> Vec<document::
             (key, index, handle)
         })
         .collect();
-    keyed.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    keyed.sort_by_key(|a| (a.0, a.1));
     keyed.into_iter().map(|(_, _, handle)| handle).collect()
 }
 

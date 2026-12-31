@@ -230,7 +230,7 @@ fn a_typed_hatch_pattern_wins_over_the_pattern_of_a_selected_hatch() {
     let command = app.tabs[i].active_cmd.as_mut().expect("HATCH runs");
     let mut settings = command.hatch_panel().and_then(|c| c.hatch_settings()).expect("HATCH has panel settings");
     settings.fill = HatchFill::Pattern("ANSI37".to_string());
-    command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
+    if let Some(c) = command.hatch_panel_mut() { c.set_hatch_settings(settings) }
     let _ = app.feed_command(StepInput::Point(DVec3::new(5.0, 5.0, 0.0)));
     if app.tabs[i].active_cmd.is_some() {
         let _ = app.feed_command(StepInput::Enter);

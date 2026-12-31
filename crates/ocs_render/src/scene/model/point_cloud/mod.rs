@@ -357,7 +357,7 @@ fn lookup(path: &Path, modified: SystemTime) -> Option<Option<Arc<CloudPoints>>>
 /// This reads the file when the cache does not have it: call it off the UI
 /// thread. The drawing uses [`cached`], which never reads.
 pub fn load(path: &Path) -> Option<Arc<CloudPoints>> {
-    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    let modified = modified_time(path)?;
     match lookup(path, modified) {
         Some(None) if stopped_reads().contains_key(path) => {}
         Some(hit) => return hit,
@@ -396,7 +396,7 @@ impl PendingRead {
     /// read needs the workers itself.
     pub async fn cloud(self, path: PathBuf) -> Option<Arc<CloudPoints>> {
         let cloud = self.0.await.ok()??;
-        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        let modified = modified_time(&path);
         (cloud.modified == modified).then_some(cloud)
     }
 }
@@ -470,7 +470,7 @@ pub fn cached(path: &Path) -> Option<Arc<CloudPoints>> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+        let modified = modified_time(path)?;
         if let Some(hit) = lookup(path, modified) {
             return hit;
         }
@@ -566,7 +566,7 @@ fn request_with(path: PathBuf, reader: fn(&Path)) {
 #[cfg(not(target_arch = "wasm32"))]
 /// The worker's read: through the cache, then held for the drawing.
 fn read_and_hold(path: &Path) {
-    let Ok(modified) = std::fs::metadata(path).and_then(|m| m.modified()) else {
+    let Some(modified) = modified_time(path) else {
         return;
     };
     let cloud = match lookup(path, modified) {
@@ -581,7 +581,7 @@ fn read_and_hold(path: &Path) {
 #[cfg(not(target_arch = "wasm32"))]
 /// A file version whose read panicked: remembered as a file that failed.
 fn remember_failure(path: &Path) {
-    if let Ok(modified) = std::fs::metadata(path).and_then(|m| m.modified()) {
+    if let Some(modified) = modified_time(path) {
         let cost = cloud_cost(path, &None);
         cloud_cache().insert_with_budget(
             path.to_path_buf(),
@@ -639,7 +639,13 @@ pub fn is_las(path: &Path) -> bool {
     is("las") || is("laz")
 }
 
-/// The identity of a cloud read now.
+/// When the file `path` was last changed; None when it is not found.
+fn modified_time(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// The identity of a cloud read now, or of colours, normals or classes found for
+/// one: another number each time.
 fn next_id() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -986,7 +992,7 @@ fn crops_of(data: &PointCloudExData) -> Vec<&PointCloudExCrop> {
 /// when the unassigned points are hidden.
 fn skipped_of(cloud: &CloudPoints, hidden: &[String]) -> Vec<std::ops::Range<usize>> {
     if hidden.iter().any(|h| h == UNASSIGNED_OFF) {
-        vec![0..cloud.positions.len()]
+        std::iter::once(0..cloud.positions.len()).collect()
     } else {
         cloud
             .scan_ranges
@@ -1129,6 +1135,32 @@ impl Painter<'_> {
             Stylization::Scan => self.scan_color(i),
         })
     }
+
+    /// Point `i`, which lies at `w`, as it is drawn; `None` for a point its
+    /// colour scheme hides.
+    fn instance(&self, i: usize, w: Vector3) -> Option<PointInstance> {
+        let axes = &self.axes;
+        let [r, g, b] = self.color(i, w.z)?;
+        let color = [r, g, b, 255];
+        let pos = [w.x as f32, w.y as f32, w.z as f32];
+        let mut normal = self.cloud.normals.get(i).map_or([0; 4], |n| {
+            let v =
+                axes[0] * f64::from(n[0]) + axes[1] * f64::from(n[1]) + axes[2] * f64::from(n[2]);
+            let v = v / v.length().max(1e-12);
+            [v.x, v.y, v.z, 0.0].map(|c| (c * 127.0).round() as i8)
+        });
+        normal[3] = self.found.and_then(|found| found.values.get(i)).map_or(0, |class| *class as i8);
+        Some(PointInstance {
+            pos,
+            pos_low: [
+                (w.x - pos[0] as f64) as f32,
+                (w.y - pos[1] as f64) as f32,
+                (w.z - pos[2] as f64) as f32,
+            ],
+            color,
+            normal,
+        })
+    }
 }
 
 /// The elevations an elevation ramp runs over: the fixed range when one is
@@ -1155,6 +1187,22 @@ fn heights(cloud: &CloudPoints, height: impl Fn(&[f64; 3]) -> f64 + Sync) -> (f6
     parts.into_iter().fold(none, |a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
+/// The value that `document` has for the point cloud setting `name`.
+fn shown(document: &Document, name: &str) -> i64 {
+    setting(name).map_or(0, |s| setting_value(document, s))
+}
+
+/// The points shown: POINTCLOUDDENSITY per cent of POINTCLOUDPOINTMAX,
+/// in tenths by POINTCLOUDLOD, every n-th point of a larger cloud. The
+/// n counts only the points the crops and scans leave, so a crop shows
+/// its part denser (#4705).
+fn most_shown(document: &Document) -> usize {
+    (shown(document, "POINTCLOUDPOINTMAX") * shown(document, "POINTCLOUDDENSITY") / 100
+        * shown(document, "POINTCLOUDLOD")
+        / 10)
+        .max(1) as usize
+}
+
 /// The points `data` shows, placed through its origin and axes and then
 /// `transform` (a block instance), with its crops applied and the `hidden`
 /// scans left out. With a `focus`, the points in view take most of the
@@ -1173,15 +1221,7 @@ pub fn placed(
     let cloud = cached(&source)?;
     let found = classes::of(&source, &cloud);
     let skipped = skipped_of(&cloud, hidden);
-    // The points shown: POINTCLOUDDENSITY per cent of POINTCLOUDPOINTMAX,
-    // in tenths by POINTCLOUDLOD, every n-th point of a larger cloud. The
-    // n counts only the points the crops and scans leave, so a crop shows
-    // its part denser (#4705).
-    let shown = |name| setting(name).map_or(0, |s| setting_value(document, s));
-    let limit = (shown("POINTCLOUDPOINTMAX") * shown("POINTCLOUDDENSITY") / 100
-        * shown("POINTCLOUDLOD")
-        / 10)
-        .max(1) as usize;
+    let limit = most_shown(document);
     let style = Stylization::of(document, data, object_color, found.as_ref().map(|f| f.generation));
     let (origin, axes) = frame_of(data, transform);
     let measured = Measured::of(&source, &cloud, measured::Lie::of(&origin, &axes), data.stylization_type);
@@ -1220,7 +1260,7 @@ pub fn placed(
             let room = limit.saturating_sub(kept_in + kept_out.div_ceil(out_step));
             let levels = (room / kept_in.max(1)).min(parts.levels() as usize) as u32;
             let places = parts.places(|bounds| reaches(bounds) && crops.iter().all(|crop| may_keep(crop, bounds)));
-            let memory = shown("POINTCLOUDCACHESIZE") as usize * 1024 * 1024;
+            let memory = shown(document, "POINTCLOUDCACHESIZE") as usize * 1024 * 1024;
             detail::of(&source, &cloud, focus.view, places, levels, memory)
         }
         _ => Vec::new(),
@@ -1275,35 +1315,11 @@ pub fn placed(
         high,
         fixed: data.elevation_apply_to_fixed_range,
     };
-    let instance = |painter: &Painter, i: usize| {
-        let cloud = painter.cloud;
-        let w = world(&cloud.positions[i]);
-        let [r, g, b] = painter.color(i, w.z)?;
-        let color = [r, g, b, 255];
-        let pos = [w.x as f32, w.y as f32, w.z as f32];
-        let mut normal = cloud.normals.get(i).map_or([0; 4], |n| {
-            let v =
-                axes[0] * f64::from(n[0]) + axes[1] * f64::from(n[1]) + axes[2] * f64::from(n[2]);
-            let v = v / v.length().max(1e-12);
-            [v.x, v.y, v.z, 0.0].map(|c| (c * 127.0).round() as i8)
-        });
-        normal[3] = painter.found.and_then(|found| found.values.get(i)).map_or(0, |class| *class as i8);
-        Some(PointInstance {
-            pos,
-            pos_low: [
-                (w.x - pos[0] as f64) as f32,
-                (w.y - pos[1] as f64) as f32,
-                (w.z - pos[2] as f64) as f32,
-            ],
-            color,
-            normal,
-        })
-    };
     // Counted apart, so each side is an even sample of its own points.
     let of_chunk = |k: usize| -> Vec<PointInstance> {
         let step = if in_view[k] { in_step } else { out_step };
         let first = before[k].next_multiple_of(step) - before[k];
-        let show = |i| instance(&painter, i);
+        let show = |i: usize| painter.instance(i, world(&cloud.positions[i]));
         let chunk = cloud.chunks[k].range.clone();
         if whole {
             chunk.skip(first).step_by(step).filter_map(show).collect()
@@ -1318,7 +1334,7 @@ pub fn placed(
         let cloud = &detail.cloud;
         let painter = Painter { cloud, found: cloud.classes.as_ref(), ..painter };
         let kept = |i: &usize| crops.iter().all(|crop| keeps(crop, &cloud.positions[*i]));
-        (0..*count).filter(kept).filter_map(|i| instance(&painter, i)).collect()
+        (0..*count).filter(kept).filter_map(|i| painter.instance(i, world(&cloud.positions[i]))).collect()
     };
     let mut instances: Vec<_> = (0..cloud.chunks.len()).into_par_iter().flat_map_iter(of_chunk).collect();
     instances.extend(details.par_iter().flat_map_iter(of_detail).collect::<Vec<_>>());
@@ -2198,12 +2214,10 @@ fn scan_bytes(seed: u32, points: u32) -> Vec<u8> {
 /// clouds fit a 1 MiB budget and four do not — the window the recency test
 /// needs to tell a promoting hit from a non-promoting peek.
 fn budget_scan(tag: &str, points: u32) -> PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let path = std::env::temp_dir().join(format!(
         "ocs-pointcloud-budget-{tag}-{}-{}.rcs",
         std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
+        next_id()
     ));
     std::fs::write(&path, scan_bytes(0, points)).expect("write budget scan");
     path

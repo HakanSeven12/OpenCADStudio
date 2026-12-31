@@ -105,8 +105,8 @@ pub(in crate::app) fn lay_points(
         if let Some((order, faces)) = over {
             for (point, face) in points
                 .rgba
-                .chunks_exact_mut(4)
-                .zip(faces.rgba.chunks_exact(4))
+                .as_chunks_mut::<4>().0.iter_mut()
+                .zip(faces.rgba.as_chunks::<4>().0)
             {
                 if face[3] < 255 {
                     point[3] = 0;
@@ -197,7 +197,7 @@ impl ViewInPlot {
             // The colours come mixed with the nothing around them.
             rgba.par_chunks_mut(row_bytes).for_each(|row| {
                 for pixel in row
-                    .chunks_exact_mut(4)
+                    .as_chunks_mut::<4>().0.iter_mut()
                     .filter(|pixel| (1..255).contains(&pixel[3]))
                 {
                     let cover = u32::from(pixel[3]);
@@ -255,10 +255,10 @@ impl Picture {
         };
         let (mut span, mut lines) = ((usize::MAX, 0), (usize::MAX, 0));
         for y in top..bottom {
-            let covered = |pixel: &[u8]| pixel[3] > 0;
+            let covered = |pixel: &[u8; 4]| pixel[3] > 0;
             let line = row(y);
-            if let Some(start) = line.chunks_exact(4).position(covered) {
-                let end = line.chunks_exact(4).rposition(covered).unwrap_or(start);
+            if let Some(start) = line.as_chunks::<4>().0.iter().position(covered) {
+                let end = line.as_chunks::<4>().0.iter().rposition(covered).unwrap_or(start);
                 span = (span.0.min(start), span.1.max(end + 1));
                 lines = (lines.0.min(y), y + 1);
             }
@@ -299,9 +299,9 @@ impl Picture {
 /// Gives every clear pixel the colour of the one before it. They do not show, but
 /// a picture that is reduced or compressed mixes them with their neighbours.
 fn fill_clear_pixels(rgba: &mut [u8]) {
-    let first = rgba.chunks_exact(4).find(|pixel| pixel[3] > 0);
+    let first = rgba.as_chunks::<4>().0.iter().find(|pixel| pixel[3] > 0);
     let mut last = first.map_or([0; 3], |pixel| [pixel[0], pixel[1], pixel[2]]);
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         match pixel[3] {
             0 => pixel[..3].copy_from_slice(&last),
             _ => last = [pixel[0], pixel[1], pixel[2]],

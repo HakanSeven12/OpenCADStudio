@@ -107,13 +107,15 @@ fn bench_click_hits_all() -> u64 {
     let cursor = ScreenPoint::new(400.0, 300.0);
     let mut wires = Vec::with_capacity(WIRE_COUNT);
     for i in 0..WIRE_COUNT {
-        let mut w = WireModel::default();
-        w.name = format!("w{i}").into();
-        w.points = vec![[-0.02, 0.0, 0.0], [0.02, 0.0, 0.0]].into();
-        w.aabb = [-0.05, -0.05, 0.05, 0.05];
-        w.fill_tris = vec![[-0.01, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.01, 0.0]];
-        w.pick_tris = vec![[-0.01, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.01, 0.0]];
-        wires.push(w);
+        let mut wire = WireModel {
+            name: format!("w{i}").into(),
+            aabb: [-0.05, -0.05, 0.05, 0.05],
+            ..WireModel::default()
+        };
+        wire.points = vec![[-0.02, 0.0, 0.0], [0.02, 0.0, 0.0]].into();
+        wire.fill_tris = vec![[-0.01, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.01, 0.0]];
+        wire.pick_tris = vec![[-0.01, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.01, 0.0]];
+        wires.push(wire);
     }
     let probe = click_hits_all(cursor, &wires, view, eye, bounds, false, 6.0);
     assert_eq!(

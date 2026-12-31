@@ -131,34 +131,9 @@ impl OpenCADStudio {
             // Web: read the picked file's bytes and parse them right away —
             // the picker's name-only path has nothing behind it to read later.
             #[cfg(target_arch = "wasm32")]
-            BlockPaletteMsg::PickFile => {
-                return Task::perform(
-                    async {
-                        crate::io::pick_and_parse_web(
-                            crate::t!("Select Drawing to Insert as Block").as_ref(),
-                            crate::t!("DWG/DXF Files").as_ref(),
-                            &["dwg", "dxf", "DWG", "DXF"],
-                        )
-                        .await
-                        .and_then(|picked| picked.ok_or_else(|| "Cancelled".to_string()))
-                    },
-                    |r| Message::BlockPalette(BlockPaletteMsg::FilePickedDoc(r)),
-                );
-            }
+            BlockPaletteMsg::PickFile => return Self::on_block_palette_pick_file(),
             #[cfg(target_arch = "wasm32")]
-            BlockPaletteMsg::FilePickedDoc(Ok((name, document))) => {
-                let stem = std::path::Path::new(&name)
-                    .file_stem()
-                    .map(|stem| stem.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "Block".to_string());
-                match self.import_document_block(document, stem, false) {
-                    Ok(name) => {
-                        self.refresh_block_palette();
-                        return self.start_palette_insert(&name, None);
-                    }
-                    Err(e) => self.command_line.push_error(&e),
-                }
-            }
+            BlockPaletteMsg::FilePickedDoc(Ok((name, document))) => return self.on_block_palette_file_picked_doc(name, document),
             #[cfg(target_arch = "wasm32")]
             BlockPaletteMsg::FilePickedDoc(Err(e)) => {
                 if e != "Cancelled" {
@@ -166,25 +141,7 @@ impl OpenCADStudio {
                 }
             }
             #[cfg(not(target_arch = "wasm32"))]
-            BlockPaletteMsg::PickFile => {
-                return Task::perform(
-                    async {
-                        let handle = crate::sys::FileDialog::new()
-                            .set_title(crate::t!("Select Drawing to Insert as Block").as_ref())
-                            .add_filter(
-                                crate::t!("DWG/DXF Files").as_ref(),
-                                &["dwg", "dxf", "DWG", "DXF"],
-                            )
-                            .pick_file()
-                            .await;
-                        match handle {
-                            Some(h) => Ok(crate::sys::handle_path(&h)),
-                            None => Err("Cancelled".to_string()),
-                        }
-                    },
-                    |r| Message::BlockPalette(BlockPaletteMsg::FilePicked(r)),
-                );
-            }
+            BlockPaletteMsg::PickFile => return Self::on_block_palette_pick_file(),
             BlockPaletteMsg::FilePicked(Ok(path)) => {
                 return self.palette_insert(Item::File(path), None)
             }
@@ -198,121 +155,203 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             BlockPaletteMsg::LibraryBrowse | BlockPaletteMsg::LibraryBrowseDrawing => {}
             #[cfg(not(target_arch = "wasm32"))]
-            BlockPaletteMsg::LibraryBrowseDrawing => {
-                let start = self.library_browse_start();
-                return Task::perform(
-                    async move {
-                        let mut dialog = crate::sys::FileDialog::new();
-                        if let Some(start) = start {
-                            dialog = dialog.set_directory(start);
-                        }
-                        match dialog
-                            .set_title(crate::t!("Select a Drawing to List Its Blocks").as_ref())
-                            .add_filter(
-                                crate::t!("DWG/DXF Files").as_ref(),
-                                &["dwg", "dxf", "DWG", "DXF"],
-                            )
-                            .pick_file()
-                            .await
-                        {
-                            Some(h) => Ok(crate::sys::handle_path(&h)),
-                            None => Err("Cancelled".to_string()),
-                        }
-                    },
-                    |r| Message::BlockPalette(BlockPaletteMsg::LibraryPicked(r)),
-                );
-            }
+            BlockPaletteMsg::LibraryBrowseDrawing => return self.on_block_palette_library_browse_drawing(),
             #[cfg(not(target_arch = "wasm32"))]
-            BlockPaletteMsg::LibraryBrowse => {
-                // Starts in the library the path box shows.
-                let start = self.library_browse_start();
-                return Task::perform(
-                    async move {
-                        let mut dialog = crate::sys::FileDialog::new();
-                        if let Some(start) = start {
-                            dialog = dialog.set_directory(start);
-                        }
-                        match dialog
-                            .set_title(crate::t!("Select a Block Library Folder").as_ref())
-                            .pick_folder()
-                            .await
-                        {
-                            Some(h) => Ok(crate::sys::handle_path(&h)),
-                            None => Err("Cancelled".to_string()),
-                        }
-                    },
-                    |r| Message::BlockPalette(BlockPaletteMsg::LibraryPicked(r)),
-                );
-            }
+            BlockPaletteMsg::LibraryBrowse => return self.on_block_palette_library_browse(),
             BlockPaletteMsg::LibraryPicked(Ok(path)) => return self.open_block_library(path),
             BlockPaletteMsg::LibrarySelect(path) => {
                 return self.open_block_library(PathBuf::from(path))
             }
-            BlockPaletteMsg::LibraryUp => {
-                if let Some(parent) = self
-                    .block_dialogs.block_palette
-                    .library_dir
-                    .as_ref()
-                    .and_then(|d| d.parent())
-                {
-                    let parent = parent.to_path_buf();
-                    let task = self.list_block_library(parent);
-                    self.persist_settings_if_changed();
-                    return task;
-                }
-            }
-            BlockPaletteMsg::Release(item) => {
-                if self.block_dialogs.block_palette.pressed.take().as_ref() == Some(&item) {
-                    return match item {
-                        Item::Folder(dir) => {
-                            let task = self.list_block_library(dir);
-                            self.persist_settings_if_changed();
-                            task
-                        }
-                        item => self.palette_insert(item, None),
-                    };
-                }
-            }
+            BlockPaletteMsg::LibraryUp => return self.on_block_palette_library_up(),
+            BlockPaletteMsg::Release(item) => return self.on_block_palette_release(item),
             BlockPaletteMsg::Menu(item, action) => return self.on_block_menu(item, action),
             BlockPaletteMsg::Thumbnails(read) => self.apply_palette_thumbnails(read),
-            BlockPaletteMsg::LibraryDrawingLoaded(ticket, dir, result) => {
-                if ticket != self.block_dialogs.library_read_ticket {
-                    return Task::none();
-                }
-                match result {
-                    Ok(blocks) => {
-                        // The previews were drawn with the read, so the list
-                        // shows them without the block being in this drawing.
-                        let source = dir.display().to_string();
-                        let mut names = Vec::with_capacity(blocks.len());
-                        for (name, wires) in blocks {
-                            let preview = BlockPreview::pending();
-                            preview.fill(wires);
-                            self.block_dialogs.block_palette.ref_wires.insert(
-                                format!("{source}|{}", name.to_ascii_uppercase()),
-                                std::rc::Rc::new(preview),
-                            );
-                            names.push(name);
-                        }
-                        self.block_dialogs.block_palette.library_entries = names
-                            .into_iter()
-                            .map(|name| LibraryEntry {
-                                path: dir.clone(),
-                                folder: false,
-                                thumb: None,
-                                block: Some(name),
-                            })
-                            .collect();
-                        self.block_dialogs.block_palette.library_dir = Some(dir);
-                    }
-                    Err(e) => self.command_line.push_error(&e),
-                }
-            }
+            BlockPaletteMsg::LibraryDrawingLoaded(ticket, dir, result) => return self.on_block_palette_library_drawing_loaded(ticket, dir, result),
             BlockPaletteMsg::ExternalBlockLoaded(ticket, tab_id, action, result) => {
                 return self.finish_external_block_load(ticket, tab_id, action, result);
             }
             // `BlockPalette::edit` applied the rest.
             _ => {}
+        }
+        Task::none()
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn on_block_palette_pick_file() -> Task<Message> {
+        Task::perform(
+            async {
+                crate::io::pick_and_parse_web(
+                    crate::t!("Select Drawing to Insert as Block").as_ref(),
+                    crate::t!("DWG/DXF Files").as_ref(),
+                    &["dwg", "dxf", "DWG", "DXF"],
+                )
+                .await
+                .and_then(|picked| picked.ok_or_else(|| "Cancelled".to_string()))
+            },
+            |r| Message::BlockPalette(BlockPaletteMsg::FilePickedDoc(r)),
+        )
+    }
+
+    /// Web: the picked drawing arrived already parsed from the picker's
+    /// bytes — a name-only path has nothing behind it to read later.
+    #[cfg(target_arch = "wasm32")]
+    fn on_block_palette_file_picked_doc(
+        &mut self,
+        name: String,
+        document: document::Document,
+    ) -> Task<Message> {
+        let stem = std::path::Path::new(&name)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Block".to_string());
+        match self.import_document_block(document, stem, false) {
+            Ok(name) => {
+                self.refresh_block_palette();
+                return self.start_palette_insert(&name, None);
+            }
+            Err(e) => self.command_line.push_error(&e),
+        }
+        Task::none()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_block_palette_pick_file() -> Task<Message> {
+        Task::perform(
+            async {
+                let handle = crate::sys::FileDialog::new()
+                    .set_title(crate::t!("Select Drawing to Insert as Block").as_ref())
+                    .add_filter(
+                        crate::t!("DWG/DXF Files").as_ref(),
+                        &["dwg", "dxf", "DWG", "DXF"],
+                    )
+                    .pick_file()
+                    .await;
+                match handle {
+                    Some(h) => Ok(crate::sys::handle_path(&h)),
+                    None => Err("Cancelled".to_string()),
+                }
+            },
+            |r| Message::BlockPalette(BlockPaletteMsg::FilePicked(r)),
+        )
+    }
+
+    /// Pick a drawing whose blocks the Libraries tab lists.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_block_palette_library_browse_drawing(&mut self) -> Task<Message> {
+        let start = self.library_browse_start();
+        Task::perform(
+            async move {
+                let mut dialog = crate::sys::FileDialog::new();
+                if let Some(start) = start {
+                    dialog = dialog.set_directory(start);
+                }
+                match dialog
+                    .set_title(crate::t!("Select a Drawing to List Its Blocks").as_ref())
+                    .add_filter(
+                        crate::t!("DWG/DXF Files").as_ref(),
+                        &["dwg", "dxf", "DWG", "DXF"],
+                    )
+                    .pick_file()
+                    .await
+                {
+                    Some(h) => Ok(crate::sys::handle_path(&h)),
+                    None => Err("Cancelled".to_string()),
+                }
+            },
+            |r| Message::BlockPalette(BlockPaletteMsg::LibraryPicked(r)),
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_block_palette_library_browse(&mut self) -> Task<Message> {
+        // Starts in the library the path box shows.
+        let start = self.library_browse_start();
+        Task::perform(
+            async move {
+                let mut dialog = crate::sys::FileDialog::new();
+                if let Some(start) = start {
+                    dialog = dialog.set_directory(start);
+                }
+                match dialog
+                    .set_title(crate::t!("Select a Block Library Folder").as_ref())
+                    .pick_folder()
+                    .await
+                {
+                    Some(h) => Ok(crate::sys::handle_path(&h)),
+                    None => Err("Cancelled".to_string()),
+                }
+            },
+            |r| Message::BlockPalette(BlockPaletteMsg::LibraryPicked(r)),
+        )
+    }
+
+    fn on_block_palette_library_up(&mut self) -> Task<Message> {
+        if let Some(parent) = self
+            .block_dialogs.block_palette
+            .library_dir
+            .as_ref()
+            .and_then(|d| d.parent())
+        {
+            let parent = parent.to_path_buf();
+            let task = self.list_block_library(parent);
+            self.persist_settings_if_changed();
+            return task;
+        }
+        Task::none()
+    }
+
+    fn on_block_palette_release(&mut self, item: Item) -> Task<Message> {
+        if self.block_dialogs.block_palette.pressed.take().as_ref() == Some(&item) {
+            return match item {
+                Item::Folder(dir) => {
+                    let task = self.list_block_library(dir);
+                    self.persist_settings_if_changed();
+                    task
+                }
+                item => self.palette_insert(item, None),
+            };
+        }
+        Task::none()
+    }
+
+    /// Block list of a library drawing read off the UI thread.
+    /// A library drawing read: each block's name with its preview wires.
+    fn on_block_palette_library_drawing_loaded(
+        &mut self,
+        ticket: u64,
+        dir: PathBuf,
+        result: Result<Vec<(String, Vec<crate::scene::model::wire_model::WireModel>)>, String>,
+    ) -> Task<Message> {
+        if ticket != self.block_dialogs.library_read_ticket {
+            return Task::none();
+        }
+        match result {
+            Ok(blocks) => {
+                // The previews were drawn with the read, so the list
+                // shows them without the block being in this drawing.
+                let source = dir.display().to_string();
+                let mut names = Vec::with_capacity(blocks.len());
+                for (name, wires) in blocks {
+                    let preview = BlockPreview::pending();
+                    preview.fill(wires);
+                    self.block_dialogs.block_palette.ref_wires.insert(
+                        format!("{source}|{}", name.to_ascii_uppercase()),
+                        std::rc::Rc::new(preview),
+                    );
+                    names.push(name);
+                }
+                self.block_dialogs.block_palette.library_entries = names
+                    .into_iter()
+                    .map(|name| LibraryEntry {
+                        path: dir.clone(),
+                        folder: false,
+                        thumb: None,
+                        block: Some(name),
+                    })
+                    .collect();
+                self.block_dialogs.block_palette.library_dir = Some(dir);
+            }
+            Err(e) => self.command_line.push_error(&e),
         }
         Task::none()
     }
@@ -849,9 +888,6 @@ impl OpenCADStudio {
     }
 
     fn on_block_menu(&mut self, item: Item, action: MenuAction) -> Task<Message> {
-        let same = |a: &PaletteBlockRef, b: &PaletteBlockRef| {
-            a.name.eq_ignore_ascii_case(&b.name) && a.source == b.source
-        };
         match action {
             MenuAction::Insert => return self.palette_insert(item, None),
             // Opened as a drawing dropped on the window opens: a tab already
@@ -866,50 +902,11 @@ impl OpenCADStudio {
                     return self.list_block_library(path);
                 }
             }
-            MenuAction::Redefine => match &item {
-                Item::Ref(r) if r.drawing => {
-                    let path = PathBuf::from(&r.source);
-                    return self.start_external_block_load(
-                        path.clone(),
-                        crate::t!("Redefine"),
-                        ExternalBlockLoad::RedefineDrawing { path },
-                    );
-                }
-                Item::File(path) => {
-                    return self.start_external_block_load(
-                        path.clone(),
-                        crate::t!("Redefine"),
-                        ExternalBlockLoad::RedefineDrawing { path: path.clone() },
-                    );
-                }
-                Item::Ref(r) if !r.source.is_empty() => {
-                    return self.start_external_block_load(
-                        PathBuf::from(&r.source),
-                        crate::t!("Redefine"),
-                        ExternalBlockLoad::RedefineNamed {
-                            block_name: r.name.clone(),
-                        },
-                    );
-                }
-                _ => return Task::none(),
-            },
-            MenuAction::Favorite => {
-                if let Some(r) = self.palette_ref(&item) {
-                    if !r.drawing && r.source == self.current_drawing_path() {
-                        self.build_block_preview(&r.name);
-                    }
-                    let favorites = &mut self.block_dialogs.block_palette.favorites;
-                    favorites.retain(|f| !same(f, &r));
-                    favorites.insert(0, r);
-                    self.persist_settings_if_changed();
-                    // The blocks didn't change; only a favorite drawing's
-                    // thumbnail may be new.
-                    self.load_palette_drawing_thumbs();
-                }
-            }
+            MenuAction::Redefine => return self.on_block_menu_redefine(item),
+            MenuAction::Favorite => return self.on_block_menu_favorite(item),
             MenuAction::Unfavorite => {
                 if let Some(r) = self.palette_ref(&item) {
-                    self.block_dialogs.block_palette.favorites.retain(|f| !same(f, &r));
+                    self.block_dialogs.block_palette.favorites.retain(|f| !same_block_ref(f, &r));
                     self.persist_settings_if_changed();
                 }
             }
@@ -922,85 +919,139 @@ impl OpenCADStudio {
                 self.command_line
                     .push_info(&crate::tf!("Enter new block name <{name}>:"));
             }
-            MenuAction::Edit => {
-                let name = item.name();
-                let i = self.active_tab;
-                let reference = self.tabs[i]
-                    .scene
-                    .session.document
-                    .entities()
-                    .find_map(|e| match e {
-                        document::EntityType::Insert(ins)
-                            if ins.block_name.eq_ignore_ascii_case(&name) =>
-                        {
-                            Some(ins.common.handle)
-                        }
-                        _ => None,
-                    });
-                match reference {
-                    Some(handle) => {
-                        return self.dispatch_command(&format!("BEDIT_BEGIN:{}", handle.value()))
-                    }
-                    None => self.command_line.push_error(&crate::tf!(
-                        "Block \"{name}\" has no reference in the drawing to edit."
-                    )),
-                }
-            }
+            MenuAction::Edit => return self.on_block_menu_edit(item),
             MenuAction::ClearRecent => {
                 self.block_dialogs.block_palette.recent.clear();
                 self.persist_settings_if_changed();
             }
-            MenuAction::Remove => match self.block_dialogs.block_palette.tab {
-                Tab::Current => {
-                    let name = item.name();
-                    let i = self.active_tab;
-                    let open_edits: Vec<document::Handle> = self.tabs[i]
-                        .block_edits
-                        .iter()
-                        .map(|session| session.br_handle)
-                        .collect();
-                    self.push_undo_snapshot(
-                        i,
-                        crate::app::tab_document::HistoryLabel::formatted(
-                            format!("Delete block {name}"),
-                            "delete-block",
-                            name.to_owned().into(),
-                        ),
-                    );
-                    let outcome = crate::scene::block_service::delete(
-                        &mut self.tabs[i].scene,
-                        &name,
-                        crate::scene::block_service::DeleteOptions {
-                            force: false,
-                            open_edits: &open_edits,
-                        },
-                    );
-                    match outcome {
-                        Ok(_) => {
-                            self.tabs[i].dirty = true;
-                            self.command_line
-                                .push_output(&crate::tf!("Block \"{name}\" removed."));
-                            self.refresh_block_palette();
-                        }
-                        Err(error) => {
-                            self.discard_last_undo_entry(i);
-                            self.command_line.push_error(&error.to_string());
-                        }
+            MenuAction::Remove => return self.on_block_menu_remove(item),
+        }
+        Task::none()
+    }
+
+    fn on_block_menu_redefine(&mut self, item: Item) -> Task<Message> {
+        match &item {
+            Item::Ref(r) if r.drawing => {
+                let path = PathBuf::from(&r.source);
+                self.start_external_block_load(
+                    path.clone(),
+                    crate::t!("Redefine"),
+                    ExternalBlockLoad::RedefineDrawing { path },
+                )
+            }
+            Item::File(path) => {
+                self.start_external_block_load(
+                    path.clone(),
+                    crate::t!("Redefine"),
+                    ExternalBlockLoad::RedefineDrawing { path: path.clone() },
+                )
+            }
+            Item::Ref(r) if !r.source.is_empty() => {
+                self.start_external_block_load(
+                    PathBuf::from(&r.source),
+                    crate::t!("Redefine"),
+                    ExternalBlockLoad::RedefineNamed {
+                        block_name: r.name.clone(),
+                    },
+                )
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn on_block_menu_favorite(&mut self, item: Item) -> Task<Message> {
+        if let Some(r) = self.palette_ref(&item) {
+            if !r.drawing && r.source == self.current_drawing_path() {
+                self.build_block_preview(&r.name);
+            }
+            let favorites = &mut self.block_dialogs.block_palette.favorites;
+            favorites.retain(|f| !same_block_ref(f, &r));
+            favorites.insert(0, r);
+            self.persist_settings_if_changed();
+            // The blocks didn't change; only a favorite drawing's
+            // thumbnail may be new.
+            self.load_palette_drawing_thumbs();
+        }
+        Task::none()
+    }
+
+    fn on_block_menu_edit(&mut self, item: Item) -> Task<Message> {
+        let name = item.name();
+        let i = self.active_tab;
+        let reference = self.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .find_map(|e| match e {
+                document::EntityType::Insert(ins)
+                    if ins.block_name.eq_ignore_ascii_case(&name) =>
+                {
+                    Some(ins.common.handle)
+                }
+                _ => None,
+            });
+        match reference {
+            Some(handle) => {
+                return self.dispatch_command(&format!("BEDIT_BEGIN:{}", handle.value()))
+            }
+            None => self.command_line.push_error(&crate::tf!(
+                "Block \"{name}\" has no reference in the drawing to edit."
+            )),
+        }
+        Task::none()
+    }
+
+    fn on_block_menu_remove(&mut self, item: Item) -> Task<Message> {
+        match self.block_dialogs.block_palette.tab {
+            Tab::Current => {
+                let name = item.name();
+                let i = self.active_tab;
+                let open_edits: Vec<document::Handle> = self.tabs[i]
+                    .block_edits
+                    .iter()
+                    .map(|session| session.br_handle)
+                    .collect();
+                self.push_undo_snapshot(
+                    i,
+                    crate::app::tab_document::HistoryLabel::formatted(
+                        format!("Delete block {name}"),
+                        "delete-block",
+                        name.to_owned().into(),
+                    ),
+                );
+                let outcome = crate::scene::block_service::delete(
+                    &mut self.tabs[i].scene,
+                    &name,
+                    crate::scene::block_service::DeleteOptions {
+                        force: false,
+                        open_edits: &open_edits,
+                    },
+                );
+                match outcome {
+                    Ok(_) => {
+                        self.tabs[i].dirty = true;
+                        self.command_line
+                            .push_output(&crate::tf!("Block \"{name}\" removed."));
+                        self.refresh_block_palette();
+                    }
+                    Err(error) => {
+                        self.discard_last_undo_entry(i);
+                        self.command_line.push_error(&error.to_string());
                     }
                 }
-                Tab::Recent | Tab::Favorites => {
-                    if let Some(r) = self.palette_ref(&item) {
-                        let list = if self.block_dialogs.block_palette.tab == Tab::Recent {
-                            &mut self.block_dialogs.block_palette.recent
-                        } else {
-                            &mut self.block_dialogs.block_palette.favorites
-                        };
-                        list.retain(|f| !same(f, &r));
-                        self.persist_settings_if_changed();
-                    }
+            }
+            Tab::Recent | Tab::Favorites => {
+                if let Some(r) = self.palette_ref(&item) {
+                    let list = if self.block_dialogs.block_palette.tab == Tab::Recent {
+                        &mut self.block_dialogs.block_palette.recent
+                    } else {
+                        &mut self.block_dialogs.block_palette.favorites
+                    };
+                    list.retain(|f| !same_block_ref(f, &r));
+                    self.persist_settings_if_changed();
                 }
-                Tab::Libraries => {}
-            },
+            }
+            Tab::Libraries => {}
         }
         Task::none()
     }
@@ -1435,6 +1486,11 @@ fn drawn_thumbnail(path: &Path) -> Option<iced::widget::image::Handle> {
         SIZE as u32,
         rgba,
     ))
+}
+
+/// Whether two palette entries name the same block of the same source.
+fn same_block_ref(a: &PaletteBlockRef, b: &PaletteBlockRef) -> bool {
+    a.name.eq_ignore_ascii_case(&b.name) && a.source == b.source
 }
 
 #[cfg(test)]

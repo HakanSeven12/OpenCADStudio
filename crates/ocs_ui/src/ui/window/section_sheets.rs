@@ -16,7 +16,10 @@ use crate::t;
 use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
-use iced::widget::{button, checkbox, column, pick_list, row, scrollable, text, text_input};
+use iced::widget::{
+    Checkbox, Column, Row, Text, TextInput, button, checkbox, column, pick_list, row, scrollable,
+    text, text_input,
+};
 use iced::{Element, Fill};
 
 /// One surface's row in the panel.
@@ -475,7 +478,7 @@ impl State {
             return Err(t!("Choose the title block.").into_owned());
         }
         match parse(&self.line())? {
-            Command::Make(r) => Ok(r),
+            Command::Make(r) => Ok(*r),
             _ => Err(t!("Choose the alignment.").into_owned()),
         }
     }
@@ -572,19 +575,10 @@ fn msg(m: SectionSheetsMsg) -> Message {
 
 pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
     use SectionSheetsMsg as M;
-    let fixed = |w: f32| match sizing.width {
-        Fill => Fill,
-        _ => iced::Length::Fixed(w),
+    let ui = Rows {
+        fill: matches!(sizing.width, Fill),
     };
-    let wide = fixed(260.0);
-    let label = |s: &'static str| text(t!(s)).size(12).width(150);
-    let field = |value: &str, on: fn(String) -> SectionSheetsMsg| text_input("", value).on_input(move |v| msg(on(v))).padding([5, 8]).size(13).width(wide);
-    let line = |caption: &'static str, input: iced::widget::TextInput<'static, Message>| row![label(caption), input].spacing(8).align_y(iced::Center);
-    let tick = |on: bool, caption: &'static str, set: fn(bool) -> SectionSheetsMsg| checkbox(on).label(t!(caption)).size(14).text_size(12).on_toggle(move |v| msg(set(v)));
-    let choose = |caption: &'static str, chosen: Option<String>, list: Vec<String>, on: Box<dyn Fn(String) -> Message>| {
-        row![label(caption), pick_list(chosen, list, |s: &String| s.clone()).on_select(on).placeholder(t!("Choose").into_owned()).text_size(12).width(wide)].spacing(8).align_y(iced::Center)
-    };
-    let heading = |s: &'static str| text(t!(s)).size(13);
+    let wide = ui.wide();
 
     let mut page = column![].spacing(8);
     if !state.sets.is_empty() {
@@ -598,25 +592,25 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             .align_y(iced::Center),
         );
     }
-    page = page.push(heading("Sections")).push(choose("Alignment", state.alignment.clone(), state.alignments.clone(), Box::new(|v| msg(M::Alignment(v)))));
-    page = page.push(tick(state.use_group, "Stations from a sample line group", M::UseGroup));
+    page = page.push(heading("Sections")).push(ui.choose("Alignment", state.alignment.clone(), state.alignments.clone(), M::Alignment));
+    page = page.push(ui.tick(state.use_group, "Stations from a sample line group", M::UseGroup));
     if state.use_group {
-        page = page.push(choose("Sample line group", state.group.clone(), state.groups.clone(), Box::new(|v| msg(M::Group(v)))));
+        page = page.push(ui.choose("Sample line group", state.group.clone(), state.groups.clone(), M::Group));
     } else {
-        page = page.push(line("Interval", field(&state.interval, M::Interval))).push(line("Start chainage", field(&state.start, M::Start))).push(line("End chainage", field(&state.end, M::End)));
+        page = page.push(ui.line("Interval", ui.field(&state.interval, M::Interval))).push(ui.line("Start chainage", ui.field(&state.start, M::Start))).push(ui.line("End chainage", ui.field(&state.end, M::End)));
     }
     page = page
-        .push(tick(state.key_points, "Also at the alignment's key points", M::KeyPoints))
-        .push(line("Extra chainages", field(&state.extra, M::Extra)))
-        .push(line("Smallest gap", field(&state.gap, M::Gap)))
-        .push(line("Left width", field(&state.left, M::Left)))
-        .push(line("Right width", field(&state.right, M::Right)));
+        .push(ui.tick(state.key_points, "Also at the alignment's key points", M::KeyPoints))
+        .push(ui.line("Extra chainages", ui.field(&state.extra, M::Extra)))
+        .push(ui.line("Smallest gap", ui.field(&state.gap, M::Gap)))
+        .push(ui.line("Left width", ui.field(&state.left, M::Left)))
+        .push(ui.line("Right width", ui.field(&state.right, M::Right)));
 
     page = page.push(heading("Surfaces"));
     for (k, r) in state.rows.iter().enumerate() {
         let mut surface = row![
-            pick_list(r.name.clone(), state.surfaces.clone(), |s: &String| s.clone()).on_select(move |v| msg(M::Surface(k, v))).placeholder(t!("Choose").into_owned()).text_size(12).width(fixed(150.0)),
-            text_input(&t!("Colour"), &r.colour).on_input(move |v| msg(M::Colour(k, v))).padding([5, 8]).size(13).width(fixed(60.0)),
+            pick_list(r.name.clone(), state.surfaces.clone(), |s: &String| s.clone()).on_select(move |v| msg(M::Surface(k, v))).placeholder(t!("Choose").into_owned()).text_size(12).width(ui.fixed(150.0)),
+            text_input(&t!("Colour"), &r.colour).on_input(move |v| msg(M::Colour(k, v))).padding([5, 8]).size(13).width(ui.fixed(60.0)),
             checkbox(r.drawn).label(t!("Drawn")).size(14).text_size(12).on_toggle(move |v| msg(M::Drawn(k, v))),
             checkbox(r.row).label(t!("Table row")).size(14).text_size(12).on_toggle(move |v| msg(M::Row(k, v))),
             checkbox(r.corners).label(t!("Corners")).size(14).text_size(12).on_toggle(move |v| msg(M::Corners(k, v))),
@@ -630,124 +624,64 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     }
     page = page.push(row![dialog_button(t!("Add a surface"), msg(M::AddSurface), false)]).push(text(t!("Colour is a colour number from 1 to 255.")).size(11).style(muted_style));
     let named: Vec<String> = state.rows.iter().filter_map(|r| r.name.clone()).collect();
-    page = page.push(tick(state.cut_fill, "Cut and fill row", M::CutFill));
+    page = page.push(ui.tick(state.cut_fill, "Cut and fill row", M::CutFill));
     if state.cut_fill {
-        page = page.push(choose("From (base)", state.base.clone(), named.clone(), Box::new(|v| msg(M::Base(v))))).push(choose("To (design)", state.design.clone(), named.clone(), Box::new(|v| msg(M::Design(v)))));
+        page = page.push(ui.choose("From (base)", state.base.clone(), named.clone(), M::Base)).push(ui.choose("To (design)", state.design.clone(), named.clone(), M::Design));
     }
-    page = page.push(tick(state.crossfall, "Write crossfalls", M::Crossfall));
+    page = page.push(ui.tick(state.crossfall, "Write crossfalls", M::Crossfall));
     if state.crossfall {
         page = page
-            .push(choose("Of surface", state.crossfall_surface.clone(), named, Box::new(|v| msg(M::CrossfallSurface(v)))))
-            .push(line("As 1:x past (%)", field(&state.steep, M::Steep)))
-            .push(line("Crossfall decimals", field(&state.slope_decimals, M::SlopeDecimals)));
+            .push(ui.choose("Of surface", state.crossfall_surface.clone(), named, M::CrossfallSurface))
+            .push(ui.line("As 1:x past (%)", ui.field(&state.steep, M::Steep)))
+            .push(ui.line("Crossfall decimals", ui.field(&state.slope_decimals, M::SlopeDecimals)));
     }
 
     // The folded groups.
-    let fold = |g: Group, caption: &'static str| crate::ui::kit::category_bar(t!(caption), !state.open.contains(&g), msg(M::Fold(g)));
-    let picks = |caption: &'static str, chosen: Option<String>, list: Vec<String>, on: fn(String) -> SectionSheetsMsg| {
-        row![label(caption), pick_list(chosen, list, |s: &String| s.clone()).on_select(move |v| msg(on(v))).placeholder(t!("Choose").into_owned()).text_size(12).width(wide)].spacing(8).align_y(iced::Center)
-    };
-    page = page.push(fold(Group::Descriptions, "Descriptions"));
+    page = page.push(fold(state, Group::Descriptions, "Descriptions"));
     if state.open.contains(&Group::Descriptions) {
-        for (k, r) in state.rows.iter().enumerate() {
-            let name = r.name.clone().unwrap_or_default();
-            page = page.push(
-                row![text(name).size(12).width(150), text_input(&t!("Row name (empty: the surface's name)"), &r.label).on_input(move |v| msg(M::Label(k, v))).padding([5, 8]).size(13).width(wide)]
-                    .spacing(8)
-                    .align_y(iced::Center),
-            );
-        }
-        page = page.push(line("Note on every sheet", field(&state.note, M::Note)));
-        for (k, (at, note)) in state.notes.iter().enumerate() {
-            page = page.push(
-                row![
-                    text_input(&t!("Chainage"), at).on_input(move |v| msg(M::NoteChainage(k, v))).padding([5, 8]).size(13).width(fixed(90.0)),
-                    text_input(&t!("Note under the section"), note).on_input(move |v| msg(M::NoteText(k, v))).padding([5, 8]).size(13).width(fixed(260.0)),
-                    dialog_button(t!("Remove"), msg(M::RemoveNote(k)), false),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-            );
-        }
-        page = page.push(row![dialog_button(t!("Add a note at a chainage"), msg(M::AddNote), false)]);
+        page = descriptions_group(page, state, ui);
     }
-    page = page.push(fold(Group::Strings, "Strings"));
+    page = page.push(fold(state, Group::Strings, "Strings"));
     if state.open.contains(&Group::Strings) {
-        for (k, r) in state.rows.iter().enumerate() {
-            let name = r.name.clone().unwrap_or_default();
-            page = page.push(
-                row![
-                    text(name).size(12).width(150),
-                    checkbox(r.strings).label(t!("Its breaklines")).size(14).text_size(12).on_toggle(move |v| msg(M::Strings(k, v))),
-                    text_input(&t!("or lines on layers (a,b)"), &r.string_layers).on_input(move |v| msg(M::StringLayers(k, v))).padding([5, 8]).size(13).width(fixed(200.0)),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-            );
-        }
-        page = page
-            .push(text(t!("A surface built from lines in the drawing has them as breaklines; for one of triangles only, name the layers of its lines.")).size(11).style(muted_style).width(fixed(460.0)))
-            .push(picks("Written by", state.string_text.clone(), words(string_texts()), M::StringText))
-            .push(picks("Written", state.string_place.clone(), words(string_places()), M::StringPlace))
-            .push(picks("Table column at each", state.string_columns.clone(), words(string_columns()), M::StringColumns))
-            .push(line("Say when off its surface by", field(&state.string_check, M::StringCheck)));
+        page = strings_group(page, state, ui);
     }
-    page = page.push(fold(Group::Crossings, "Crossings"));
+    page = page.push(fold(state, Group::Crossings, "Crossings"));
     if state.open.contains(&Group::Crossings) {
-        page = page
-            .push(tick(state.pipes, "Pipes of the pipe networks", M::Pipes))
-            .push(tick(state.bodies, "IFC objects and 3D bodies", M::Bodies))
-            .push(tick(state.services_on, "Services from lines on layers", M::Services));
-        if state.services_on {
-            for (k, sv) in state.services.iter().enumerate() {
-                page = page.push(
-                    row![
-                        text_input(&t!("Layers (a,b)"), &sv.layers).on_input(move |v| msg(M::ServiceLayers(k, v))).padding([5, 8]).size(13).width(fixed(150.0)),
-                        text_input(&t!("Diameter"), &sv.diameter).on_input(move |v| msg(M::ServiceDiameter(k, v))).padding([5, 8]).size(13).width(fixed(80.0)),
-                        pick_list(sv.level.clone(), words(levels()), |s: &String| s.clone()).on_select(move |v| msg(M::ServiceLevel(k, v))).placeholder(t!("Line is at").into_owned()).text_size(12).width(fixed(110.0)),
-                        dialog_button(t!("Remove"), msg(M::RemoveService(k)), false),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Center),
-                );
-            }
-            page = page.push(row![dialog_button(t!("Add a service"), msg(M::AddService), false)]).push(text(t!("Say which level of the service its lines give: top, centre or invert.")).size(11).style(muted_style));
-        }
-        page = page.push(text(t!("Only what crosses within the section's widths. Cutting IFC objects and bodies runs in the background and can be cancelled.")).size(11).style(muted_style).width(fixed(460.0)));
+        page = crossings_group(page, state, ui);
     }
 
     page = page
         .push(heading("Drawing"))
-        .push(line("Horizontal scale 1:", field(&state.scale, M::Scale)))
-        .push(line("Vertical exaggeration", field(&state.exaggeration, M::Exaggeration)))
-        .push(line("Columns on a sheet", field(&state.columns, M::Columns)))
-        .push(line("Centre line from column (mm)", field(&state.centre, M::Centre)))
-        .push(line("Table every (offset)", field(&state.table, M::Table)))
+        .push(ui.line("Horizontal scale 1:", ui.field(&state.scale, M::Scale)))
+        .push(ui.line("Vertical exaggeration", ui.field(&state.exaggeration, M::Exaggeration)))
+        .push(ui.line("Columns on a sheet", ui.field(&state.columns, M::Columns)))
+        .push(ui.line("Centre line from column (mm)", ui.field(&state.centre, M::Centre)))
+        .push(ui.line("Table every (offset)", ui.field(&state.table, M::Table)))
         .push(text(t!("Corners puts a table column at each corner of that surface.")).size(11).style(muted_style))
-        .push(line("Merge columns closer than", field(&state.merge, M::Merge)))
-        .push(line("Decimals", field(&state.decimals, M::Decimals)))
-        .push(line("Text height (mm)", field(&state.text_height, M::TextHeight)))
-        .push(line("Datum rounded to", field(&state.datum, M::Datum)));
+        .push(ui.line("Merge columns closer than", ui.field(&state.merge, M::Merge)))
+        .push(ui.line("Decimals", ui.field(&state.decimals, M::Decimals)))
+        .push(ui.line("Text height (mm)", ui.field(&state.text_height, M::TextHeight)))
+        .push(ui.line("Datum rounded to", ui.field(&state.datum, M::Datum)));
 
     page = page
         .push(heading("Paper"))
-        .push(line("Paper width (mm)", field(&state.paper_width, M::PaperWidth)))
-        .push(line("Paper height (mm)", field(&state.paper_height, M::PaperHeight)))
-        .push(line("Margin (mm)", field(&state.margin, M::Margin)))
-        .push(line("Title block height (mm)", field(&state.title_height, M::TitleHeight)))
-        .push(line("Plan title", field(&state.title, M::Title)))
-        .push(tick(state.use_block, "My own title block", M::UseBlock));
+        .push(ui.line("Paper width (mm)", ui.field(&state.paper_width, M::PaperWidth)))
+        .push(ui.line("Paper height (mm)", ui.field(&state.paper_height, M::PaperHeight)))
+        .push(ui.line("Margin (mm)", ui.field(&state.margin, M::Margin)))
+        .push(ui.line("Title block height (mm)", ui.field(&state.title_height, M::TitleHeight)))
+        .push(ui.line("Plan title", ui.field(&state.title, M::Title)))
+        .push(ui.tick(state.use_block, "My own title block", M::UseBlock));
     if state.use_block {
-        page = page.push(choose("Title block", state.block.clone(), state.blocks.clone(), Box::new(|v| msg(M::Block(v))))).push(text(t!("Attributes filled by tag: TITLE, SCALE, SHEET, SHEETS, CHAINAGE, DATE, NOTE.")).size(11).style(muted_style));
+        page = page.push(ui.choose("Title block", state.block.clone(), state.blocks.clone(), M::Block)).push(text(t!("Attributes filled by tag: TITLE, SCALE, SHEET, SHEETS, CHAINAGE, DATE, NOTE.")).size(11).style(muted_style));
     }
-    page = page.push(line("First sheet number", field(&state.first, M::First))).push(line("Total sheets (empty: this set)", field(&state.total, M::Total))).push(line("Name of the set", field(&state.name, M::Name)));
+    page = page.push(ui.line("First sheet number", ui.field(&state.first, M::First))).push(ui.line("Total sheets (empty: this set)", ui.field(&state.total, M::Total))).push(ui.line("Name of the set", ui.field(&state.name, M::Name)));
 
     let request = state.request();
     if let Err(missing) = &request {
-        page = page.push(text(missing.clone()).size(11).style(muted_style).width(fixed(460.0)));
+        page = page.push(text(missing.clone()).size(11).style(muted_style).width(ui.fixed(460.0)));
     }
     if let Some(error) = &state.error {
-        page = page.push(text(error.as_str()).size(11).style(text::danger).width(fixed(460.0)));
+        page = page.push(text(error.as_str()).size(11).style(text::danger).width(ui.fixed(460.0)));
     }
     let footer = match &state.running {
         Some(r) => row![
@@ -763,6 +697,130 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     .width(sizing.width)
     .height(sizing.height)
     .into()
+}
+
+/// The name each surface has in the table, and the notes on the sheets.
+fn descriptions_group<'a>(mut page: Column<'a, Message>, state: &'a State, ui: Rows) -> Column<'a, Message> {
+    use SectionSheetsMsg as M;
+    let wide = ui.wide();
+    for (k, r) in state.rows.iter().enumerate() {
+        let name = r.name.clone().unwrap_or_default();
+        page = page.push(
+            row![text(name).size(12).width(150), text_input(&t!("Row name (empty: the surface's name)"), &r.label).on_input(move |v| msg(M::Label(k, v))).padding([5, 8]).size(13).width(wide)]
+                .spacing(8)
+                .align_y(iced::Center),
+        );
+    }
+    page = page.push(ui.line("Note on every sheet", ui.field(&state.note, M::Note)));
+    for (k, (at, note)) in state.notes.iter().enumerate() {
+        page = page.push(
+            row![
+                text_input(&t!("Chainage"), at).on_input(move |v| msg(M::NoteChainage(k, v))).padding([5, 8]).size(13).width(ui.fixed(90.0)),
+                text_input(&t!("Note under the section"), note).on_input(move |v| msg(M::NoteText(k, v))).padding([5, 8]).size(13).width(ui.fixed(260.0)),
+                dialog_button(t!("Remove"), msg(M::RemoveNote(k)), false),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+        );
+    }
+    page = page.push(row![dialog_button(t!("Add a note at a chainage"), msg(M::AddNote), false)]);
+    page
+}
+
+/// What is written where a surface's breaklines cross the section.
+fn strings_group<'a>(mut page: Column<'a, Message>, state: &'a State, ui: Rows) -> Column<'a, Message> {
+    use SectionSheetsMsg as M;
+    for (k, r) in state.rows.iter().enumerate() {
+        let name = r.name.clone().unwrap_or_default();
+        page = page.push(
+            row![
+                text(name).size(12).width(150),
+                checkbox(r.strings).label(t!("Its breaklines")).size(14).text_size(12).on_toggle(move |v| msg(M::Strings(k, v))),
+                text_input(&t!("or lines on layers (a,b)"), &r.string_layers).on_input(move |v| msg(M::StringLayers(k, v))).padding([5, 8]).size(13).width(ui.fixed(200.0)),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+        );
+    }
+    page = page
+        .push(text(t!("A surface built from lines in the drawing has them as breaklines; for one of triangles only, name the layers of its lines.")).size(11).style(muted_style).width(ui.fixed(460.0)))
+        .push(ui.choose("Written by", state.string_text.clone(), words(string_texts()), M::StringText))
+        .push(ui.choose("Written", state.string_place.clone(), words(string_places()), M::StringPlace))
+        .push(ui.choose("Table column at each", state.string_columns.clone(), words(string_columns()), M::StringColumns))
+        .push(ui.line("Say when off its surface by", ui.field(&state.string_check, M::StringCheck)));
+    page
+}
+
+/// Pipes, bodies and services the section cuts.
+fn crossings_group<'a>(mut page: Column<'a, Message>, state: &'a State, ui: Rows) -> Column<'a, Message> {
+    use SectionSheetsMsg as M;
+    page = page
+        .push(ui.tick(state.pipes, "Pipes of the pipe networks", M::Pipes))
+        .push(ui.tick(state.bodies, "IFC objects and 3D bodies", M::Bodies))
+        .push(ui.tick(state.services_on, "Services from lines on layers", M::Services));
+    if state.services_on {
+        for (k, sv) in state.services.iter().enumerate() {
+            page = page.push(
+                row![
+                    text_input(&t!("Layers (a,b)"), &sv.layers).on_input(move |v| msg(M::ServiceLayers(k, v))).padding([5, 8]).size(13).width(ui.fixed(150.0)),
+                    text_input(&t!("Diameter"), &sv.diameter).on_input(move |v| msg(M::ServiceDiameter(k, v))).padding([5, 8]).size(13).width(ui.fixed(80.0)),
+                    pick_list(sv.level.clone(), words(levels()), |s: &String| s.clone()).on_select(move |v| msg(M::ServiceLevel(k, v))).placeholder(t!("Line is at").into_owned()).text_size(12).width(ui.fixed(110.0)),
+                    dialog_button(t!("Remove"), msg(M::RemoveService(k)), false),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            );
+        }
+        page = page.push(row![dialog_button(t!("Add a service"), msg(M::AddService), false)]).push(text(t!("Say which level of the service its lines give: top, centre or invert.")).size(11).style(muted_style));
+    }
+    page = page.push(text(t!("Only what crosses within the section's widths. Cutting IFC objects and bodies runs in the background and can be cancelled.")).size(11).style(muted_style).width(ui.fixed(460.0)));
+    page
+}
+
+/// The panel's kinds of row; `fill` gives its boxes the window's whole width.
+#[derive(Clone, Copy)]
+struct Rows {
+    fill: bool,
+}
+
+impl Rows {
+    fn fixed(self, w: f32) -> iced::Length {
+        if self.fill { Fill } else { iced::Length::Fixed(w) }
+    }
+
+    fn wide(self) -> iced::Length {
+        self.fixed(260.0)
+    }
+
+    fn label<'a>(self, s: &'static str) -> Text<'a> {
+        text(t!(s)).size(12).width(150)
+    }
+
+    fn field<'a>(self, value: &str, on: fn(String) -> SectionSheetsMsg) -> TextInput<'a, Message> {
+        text_input("", value).on_input(move |v| msg(on(v))).padding([5, 8]).size(13).width(self.wide())
+    }
+
+    fn line<'a>(self, caption: &'static str, input: TextInput<'a, Message>) -> Row<'a, Message> {
+        row![self.label(caption), input].spacing(8).align_y(iced::Center)
+    }
+
+    fn tick<'a>(self, on: bool, caption: &'static str, set: fn(bool) -> SectionSheetsMsg) -> Checkbox<'a, Message> {
+        checkbox(on).label(t!(caption)).size(14).text_size(12).on_toggle(move |v| msg(set(v)))
+    }
+
+    /// A caption and the list its value is picked from.
+    fn choose<'a>(self, caption: &'static str, chosen: Option<String>, list: Vec<String>, on: fn(String) -> SectionSheetsMsg) -> Row<'a, Message> {
+        row![self.label(caption), pick_list(chosen, list, |s: &String| s.clone()).on_select(move |v| msg(on(v))).placeholder(t!("Choose").into_owned()).text_size(12).width(self.wide())].spacing(8).align_y(iced::Center)
+    }
+}
+
+fn heading<'a>(s: &'static str) -> Text<'a> {
+    text(t!(s)).size(13)
+}
+
+/// The bar that folds and unfolds a group.
+fn fold(state: &State, g: Group, caption: &'static str) -> Element<'static, Message> {
+    crate::ui::kit::category_bar(t!(caption), !state.open.contains(&g), msg(SectionSheetsMsg::Fold(g)))
 }
 
 #[cfg(test)]
@@ -887,7 +945,7 @@ mod tests {
             ..State::default()
         };
         s.load(&r);
-        assert_eq!(s.request().unwrap(), r);
+        assert_eq!(s.request().unwrap(), *r);
         let theme = iced::Theme::Dark;
         for (name, running, height) in [("window - Section Sheets, groups open.png", false, 2350.0), ("window - Section Sheets, working.png", true, 700.0)] {
             if running {

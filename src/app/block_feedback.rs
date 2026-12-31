@@ -155,6 +155,53 @@ impl OpenCADStudio {
         }
     }
 
+    /// The grip of the parameter a running parameter test works on.
+    fn tested_parameter_grip(&self) -> Option<(Handle, usize)> {
+        let tab = &self.tabs[self.active_tab];
+        tab
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.block_parameter_test().and_then(|c| c.block_parameter_target()))
+            .and_then(|(insert, parameter)| {
+                let handle =
+                    insert.or_else(|| tab.block_test.as_ref().map(|test| test.insert))?;
+                let (source, definition): (&document::Document, _) =
+                    if let Some(test) = tab.block_test.as_ref() {
+                        (&test.baseline, test.definition)
+                    } else {
+                        (
+                            &tab.scene.session.document,
+                            actions::instance::definition(&tab.scene.session.document, handle)?,
+                        )
+                    };
+                let p = actions::all_parameters(source, definition)
+                    .into_iter()
+                    .find(|p| p.handle == parameter)?;
+                let value = if tab.block_test.is_some() {
+                    actions::instance::test_value(&tab.scene.session.document, handle, &p).ok()?
+                } else {
+                    actions::instance::value(&tab.scene.session.document, handle, &p).ok()?
+                };
+                let p = actions::instance::grip_parameter(
+                    &tab.scene.session.document,
+                    handle,
+                    &p,
+                    tab.block_test.is_some(),
+                )
+                .ok()?;
+                let active_id = tab
+                    .active_cmd
+                    .as_ref()
+                    .and_then(|command| command.block_parameter_test().and_then(|c| c.block_parameter_grip_id()));
+                let grip = crate::scene::block_grips::runtime::action_grips(
+                    source, definition, &p, value,
+                )
+                .into_iter()
+                .find(|grip| active_id.is_none_or(|id| grip.id == id))?;
+                Some((handle, grip.id))
+            })
+    }
+
     pub(super) fn block_feedback(
         &self,
         clip: Rectangle,
@@ -255,48 +302,7 @@ impl OpenCADStudio {
                 .iter()
                 .copied()
                 .find(|(_, id)| super::block_actions::is_test_grip(*id));
-            let active = tab
-                .active_cmd
-                .as_ref()
-                .and_then(|command| command.block_parameter_test().and_then(|c| c.block_parameter_target()))
-                .and_then(|(insert, parameter)| {
-                    let handle =
-                        insert.or_else(|| tab.block_test.as_ref().map(|test| test.insert))?;
-                    let (source, definition): (&document::Document, _) =
-                        if let Some(test) = tab.block_test.as_ref() {
-                            (&test.baseline, test.definition)
-                        } else {
-                            (
-                                &tab.scene.session.document,
-                                actions::instance::definition(&tab.scene.session.document, handle)?,
-                            )
-                        };
-                    let p = actions::all_parameters(source, definition)
-                        .into_iter()
-                        .find(|p| p.handle == parameter)?;
-                    let value = if tab.block_test.is_some() {
-                        actions::instance::test_value(&tab.scene.session.document, handle, &p).ok()?
-                    } else {
-                        actions::instance::value(&tab.scene.session.document, handle, &p).ok()?
-                    };
-                    let p = actions::instance::grip_parameter(
-                        &tab.scene.session.document,
-                        handle,
-                        &p,
-                        tab.block_test.is_some(),
-                    )
-                    .ok()?;
-                    let active_id = tab
-                        .active_cmd
-                        .as_ref()
-                        .and_then(|command| command.block_parameter_test().and_then(|c| c.block_parameter_grip_id()));
-                    let grip = crate::scene::block_grips::runtime::action_grips(
-                        source, definition, &p, value,
-                    )
-                    .into_iter()
-                    .find(|grip| active_id.is_none_or(|id| grip.id == id))?;
-                    Some((handle, grip.id))
-                });
+            let active = self.tested_parameter_grip();
             if let Some((handle, id)) = active.or(hot).or(hovered) {
                 if let Some((parameter, value)) = self.dynamic_grip_value(handle, id) {
                     if let Some(EntityType::Insert(reference)) =
@@ -454,7 +460,7 @@ mod tests {
         app.grip_edit.grip_hover = Some(super::super::GripHover {
             document: app.tabs[i].id,
             handle: insert,
-            grip_id: grip_id,
+            grip_id,
             screen: Point::ORIGIN,
             started: iced::time::Instant::now(),
         });

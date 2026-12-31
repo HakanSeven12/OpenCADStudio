@@ -146,8 +146,11 @@ fn is_in_the_way(boundary: &[[f64; 2]]) -> bool {
     })
 }
 
+/// The corners of an outline.
+type Corners = Vec<[f64; 2]>;
+
 /// The boundary and the ring of an inverted clip as they should be, when they are not.
-fn mended(drawn: &[[f64; 2]], ring: &[[f64; 2]]) -> Option<(Vec<[f64; 2]>, Vec<[f64; 2]>)> {
+fn mended(drawn: &[[f64; 2]], ring: &[[f64; 2]]) -> Option<(Corners, Corners)> {
     let corners = match drawn {
         [a, b] => rectangle_corners(*a, *b),
         _ => drawn.to_vec(),

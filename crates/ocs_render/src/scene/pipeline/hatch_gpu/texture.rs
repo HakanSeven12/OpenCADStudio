@@ -203,23 +203,6 @@ impl TextureHatch {
         };
         let GradientShape { mode, shape, across, colors: [color, color2] } = gradient;
 
-        // ── Bounding box ─────────────────────────────────────────────────
-        let (mut min_x, mut max_x, mut min_y, mut max_y) = (
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-        );
-        for &[x, y] in model.boundary.iter() {
-            if !x.is_finite() || !y.is_finite() {
-                continue;
-            }
-            min_x = min_x.min(x);
-            max_x = max_x.max(x);
-            min_y = min_y.min(y);
-            max_y = max_y.max(y);
-        }
-
         let origin = model.world_origin;
         let (mesh_points, indices) = model.drawn_mesh();
         if mesh_points.is_empty() || indices.is_empty() {
@@ -252,29 +235,7 @@ impl TextureHatch {
             &indices,
             wgpu::BufferUsages::INDEX,
         );
-        let base = model
-            .render_instance
-            .map_or([0.0; 3], |instance| instance.translation);
-        let placements: Vec<TextureHatchPlacement> = models
-            .iter()
-            .map(|model| {
-                let translation = model
-                    .render_instance
-                    .map_or([0.0; 3], |instance| instance.translation);
-                let delta = [translation[0] - base[0], translation[1] - base[1]];
-                let high = [delta[0] as f32, delta[1] as f32];
-                TextureHatchPlacement {
-                    translation: high,
-                    translation_low: [
-                        (delta[0] - high[0] as f64) as f32,
-                        (delta[1] - high[1] as f64) as f32,
-                    ],
-                    draw_depth: model.draw_depth,
-                    translation_z: (translation[2] - base[2]) as f32,
-                    _pad: [0.0; 2],
-                }
-            })
-            .collect();
+        let placements = placements(models);
         let placement_buffer = crate::scene::pipeline::gpu_upload::upload_buffer(
             device,
             queue,
@@ -283,87 +244,8 @@ impl TextureHatch {
             wgpu::BufferUsages::VERTEX,
         );
 
-        // ── Pack the data texture: families | dashes ─────────────────────
-        let mut texels: Vec<[f32; 4]> = Vec::new();
-        // Family section (3 texels each) + a flat dash pool.
-        let fam_off = texels.len() as u32;
-        let mut n_families = 0u32;
-        let mut dash_pool: Vec<f32> = Vec::new();
-        if let HatchPattern::Pattern(families) = &model.pattern {
-            for fam in families.iter() {
-                let dash_rel = dash_pool.len() as u32;
-                dash_pool.extend_from_slice(&fam.dashes);
-                let n_dashes = fam.dashes.len() as u32;
-                let period: f32 = if n_dashes > 0 {
-                    fam.dashes.iter().map(|d| d.abs()).sum()
-                } else {
-                    0.0
-                };
-                let angle_r = fam.angle_deg.to_radians();
-                // PAT local frame: perpendicular spacing and along-line phase.
-                texels.push([angle_r.cos(), angle_r.sin(), fam.x0, fam.y0]);
-                texels.push([fam.dx, fam.dy, fam.dy, fam.dx]);
-                // Counts as exact f32 (small integers → no denormal/bitcast risk).
-                texels.push([
-                    // Under a pixel too, as in the storage path (#3470).
-                    model.line_weight_px.max(0.0),
-                    period,
-                    n_dashes as f32,
-                    dash_rel as f32,
-                ]);
-                n_families += 1;
-            }
-        }
-
-        // Dash section (4 values per texel).
-        let dash_off = texels.len() as u32;
-        let mut i = 0usize;
-        while i < dash_pool.len() {
-            let mut t = [0.0f32; 4];
-            for (c, slot) in t.iter_mut().enumerate() {
-                if let Some(&d) = dash_pool.get(i + c) {
-                    *slot = d;
-                }
-            }
-            texels.push(t);
-            i += 4;
-        }
-
-        // Upload the texture (min 1 texel; pad the last row).
-        if texels.is_empty() {
-            texels.push([0.0; 4]);
-        }
-        let width = DATA_TEX_WIDTH;
-        let height = ((texels.len() as u32).div_ceil(width)).max(1);
-        texels.resize((width * height) as usize, [0.0; 4]);
-        let data_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("hatch.texture.data_tex"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            data_tex.as_image_copy(),
-            bytemuck::cast_slice(&texels),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 16),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
+        let PackedPattern { texels, n_families, fam_off, dash_off } = pack_pattern(model);
+        let data_tex = upload_data_texture(device, queue, texels);
         let tex_view = data_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
         // ── Uniform header ────────────────────────────────────────────────
@@ -385,7 +267,7 @@ impl TextureHatch {
             n_families,
             fam_off,
             dash_off,
-            tex_width: width,
+            tex_width: DATA_TEX_WIDTH,
         };
         let _uniform_buf = crate::scene::pipeline::gpu_upload::upload_buffer(
             device,
@@ -410,13 +292,7 @@ impl TextureHatch {
             ],
         });
 
-        let ox = model.world_origin[0] as f32;
-        let oy = model.world_origin[1] as f32;
-        let world_aabb = if min_x.is_finite() && min_y.is_finite() {
-            [min_x + ox, min_y + oy, max_x + ox, max_y + oy]
-        } else {
-            [min_x, min_y, max_x, max_y]
-        };
+        let world_aabb = world_aabb(model);
 
         Some(Self {
             vertex_buffer,
@@ -429,5 +305,158 @@ impl TextureHatch {
             _uniform_buf,
             _data_tex: data_tex,
         })
+    }
+}
+
+/// Where each copy lies, measured from the first.
+fn placements(models: &[&HatchModel]) -> Vec<TextureHatchPlacement> {
+    let base = models[0]
+        .render_instance
+        .map_or([0.0; 3], |instance| instance.translation);
+    models
+        .iter()
+        .map(|model| {
+            let translation = model
+                .render_instance
+                .map_or([0.0; 3], |instance| instance.translation);
+            let delta = [translation[0] - base[0], translation[1] - base[1]];
+            let high = [delta[0] as f32, delta[1] as f32];
+            TextureHatchPlacement {
+                translation: high,
+                translation_low: [
+                    (delta[0] - high[0] as f64) as f32,
+                    (delta[1] - high[1] as f64) as f32,
+                ],
+                draw_depth: model.draw_depth,
+                translation_z: (translation[2] - base[2]) as f32,
+                _pad: [0.0; 2],
+            }
+        })
+        .collect()
+}
+
+/// The data texture's content: families | dashes.
+struct PackedPattern {
+    texels: Vec<[f32; 4]>,
+    n_families: u32,
+    /// Texel offsets of the two sections.
+    fam_off: u32,
+    dash_off: u32,
+}
+
+fn pack_pattern(model: &HatchModel) -> PackedPattern {
+    let mut texels: Vec<[f32; 4]> = Vec::new();
+    // Family section (3 texels each) + a flat dash pool.
+    let fam_off = texels.len() as u32;
+    let mut n_families = 0u32;
+    let mut dash_pool: Vec<f32> = Vec::new();
+    if let HatchPattern::Pattern(families) = &model.pattern {
+        for fam in families.iter() {
+            let dash_rel = dash_pool.len() as u32;
+            dash_pool.extend_from_slice(&fam.dashes);
+            let n_dashes = fam.dashes.len() as u32;
+            let period: f32 = if n_dashes > 0 {
+                fam.dashes.iter().map(|d| d.abs()).sum()
+            } else {
+                0.0
+            };
+            let angle_r = fam.angle_deg.to_radians();
+            // PAT local frame: perpendicular spacing and along-line phase.
+            texels.push([angle_r.cos(), angle_r.sin(), fam.x0, fam.y0]);
+            texels.push([fam.dx, fam.dy, fam.dy, fam.dx]);
+            // Counts as exact f32 (small integers → no denormal/bitcast risk).
+            texels.push([
+                // Under a pixel too, as in the storage path (#3470).
+                model.line_weight_px.max(0.0),
+                period,
+                n_dashes as f32,
+                dash_rel as f32,
+            ]);
+            n_families += 1;
+        }
+    }
+
+    // Dash section (4 values per texel).
+    let dash_off = texels.len() as u32;
+    let mut i = 0usize;
+    while i < dash_pool.len() {
+        let mut t = [0.0f32; 4];
+        for (c, slot) in t.iter_mut().enumerate() {
+            if let Some(&d) = dash_pool.get(i + c) {
+                *slot = d;
+            }
+        }
+        texels.push(t);
+        i += 4;
+    }
+    PackedPattern { texels, n_families, fam_off, dash_off }
+}
+
+/// Upload the texture (min 1 texel; pad the last row).
+fn upload_data_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mut texels: Vec<[f32; 4]>,
+) -> wgpu::Texture {
+    if texels.is_empty() {
+        texels.push([0.0; 4]);
+    }
+    let width = DATA_TEX_WIDTH;
+    let height = ((texels.len() as u32).div_ceil(width)).max(1);
+    texels.resize((width * height) as usize, [0.0; 4]);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("hatch.texture.data_tex"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        bytemuck::cast_slice(&texels),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 16),
+            rows_per_image: Some(height),
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    texture
+}
+
+fn world_aabb(model: &HatchModel) -> [f32; 4] {
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+    );
+    for &[x, y] in model.boundary.iter() {
+        if !x.is_finite() || !y.is_finite() {
+            continue;
+        }
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_y = min_y.min(y);
+        max_y = max_y.max(y);
+    }
+
+    let ox = model.world_origin[0] as f32;
+    let oy = model.world_origin[1] as f32;
+    if min_x.is_finite() && min_y.is_finite() {
+        [min_x + ox, min_y + oy, max_x + ox, max_y + oy]
+    } else {
+        [min_x, min_y, max_x, max_y]
     }
 }

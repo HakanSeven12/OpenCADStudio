@@ -65,10 +65,8 @@ pub fn carried(cov: &Cov6, by: Vec3) -> Cov6 {
         row[i] = 1.0;
     }
     let k = Mat3::skew(by) * -1.0;
-    for r in 0..3 {
-        for c in 0..3 {
-            j[r][3 + c] = k.m[r * 3 + c];
-        }
+    for (r, row) in j.iter_mut().enumerate().take(3) {
+        row[3..].copy_from_slice(&k.m[r * 3..r * 3 + 3]);
     }
     let mut half = NO_COV;
     let mut out = NO_COV;

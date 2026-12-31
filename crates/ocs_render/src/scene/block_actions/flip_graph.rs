@@ -111,6 +111,21 @@ struct Step {
     targets: BTreeSet<Handle>,
 }
 
+/// `Value::map_points` for a map that can fail.
+fn try_map_points(
+    input: Value,
+    map: impl Fn(DVec3) -> Result<DVec3, &'static str>,
+) -> Result<Value, &'static str> {
+    Ok(match input {
+        Value::Point(point) => Value::Point(map(point)?),
+        Value::Frame { base, end } => Value::Frame {
+            base: map(base)?,
+            end: map(end)?,
+        },
+        state => state,
+    })
+}
+
 fn perpendicular(first: ParameterFrame, second: ParameterFrame) -> bool {
     (first.end - first.base)
         .try_normalize()
@@ -225,14 +240,19 @@ impl Plan {
     /// Rebasing a full reflection leaves the same directions and makes each
     /// reflection pass through the insertion anchor. The axes are perpendicular,
     /// so the transformation is its own inverse.
-    fn anchored_point(&self, mut point: DVec3, origin: DVec3, states: &[bool]) -> DVec3 {
+    fn anchored_point(
+        &self,
+        mut point: DVec3,
+        origin: DVec3,
+        states: &[bool],
+    ) -> Result<DVec3, &'static str> {
         for (step, enabled) in self.steps.iter().zip(states) {
             if *enabled {
                 let axis = self
                     .parameters
                     .iter()
                     .find(|p| p.handle == step.axis)
-                    .unwrap();
+                    .ok_or(FRAME_ERROR)?;
                 point = crate::entities::transform::reflected_point(
                     point,
                     origin,
@@ -241,7 +261,7 @@ impl Plan {
                 );
             }
         }
-        point
+        Ok(point)
     }
 
     fn anchored_frames(
@@ -249,12 +269,12 @@ impl Plan {
         mut frames: BTreeMap<Handle, ParameterFrame>,
         origin: DVec3,
         states: &[bool],
-    ) -> BTreeMap<Handle, ParameterFrame> {
+    ) -> Result<BTreeMap<Handle, ParameterFrame>, &'static str> {
         for frame in frames.values_mut() {
-            frame.base = self.anchored_point(frame.base, origin, states);
-            frame.end = self.anchored_point(frame.end, origin, states);
+            frame.base = self.anchored_point(frame.base, origin, states)?;
+            frame.end = self.anchored_point(frame.end, origin, states)?;
         }
-        frames
+        Ok(frames)
     }
 
     fn anchor_action_bases(
@@ -262,10 +282,11 @@ impl Plan {
         bases: &mut BTreeMap<Handle, DVec3>,
         origin: DVec3,
         states: &[bool],
-    ) {
+    ) -> Result<(), &'static str> {
         for point in bases.values_mut() {
-            *point = self.anchored_point(*point, origin, states);
+            *point = self.anchored_point(*point, origin, states)?;
         }
+        Ok(())
     }
 
     /// Reconstruct canonical dependent ScaleAction pivots from recovered
@@ -306,9 +327,9 @@ impl Plan {
         anchor: Option<(Handle, DVec3)>,
         states: &[bool],
         active: &BTreeMap<Handle, ParameterFrame>,
-    ) {
+    ) -> Result<(), &'static str> {
         let Some(vis) = super::super::block_visibility::parameter(doc, def).cloned() else {
-            return;
+            return Ok(());
         };
         let all_actions = actions(doc, def);
         let step_includes_vis: Vec<bool> = self
@@ -321,7 +342,7 @@ impl Plan {
             })
             .collect();
         if !step_includes_vis.iter().any(|&included| included) {
-            return;
+            return Ok(());
         }
         let mut point = crate::scene::block_grips::config::locations(doc, def, vis.handle)
             .ok()
@@ -329,7 +350,7 @@ impl Plan {
             .map(|grip| v(grip.point))
             .unwrap_or_else(|| v(vis.def_point));
         if let Some((_, origin)) = anchor {
-            point = self.anchored_point(point, origin, states);
+            point = self.anchored_point(point, origin, states)?;
         } else {
             for ((step, &enabled), &included) in self
                 .steps
@@ -362,6 +383,7 @@ impl Plan {
             .map(|state| state.name.as_str())
             .unwrap_or("");
         instance::save_visibility_point(doc, insert, vis.eval_node_id, native(point), fallback_name);
+        Ok(())
     }
 
     fn keep_origin(
@@ -477,50 +499,7 @@ impl Plan {
             }
             // A parameter's geometric actions must be evaluated before it is
             // reflected, and their entire geometry selection must follow it.
-            for (other_index, (h, linked, k, id)) in all.iter().enumerate() {
-                if !parameters
-                    .iter()
-                    .any(|p| targets.contains(&p.handle) && p.id == *id)
-                {
-                    continue;
-                }
-                let geometry: Vec<_> = linked
-                    .dependencies
-                    .iter()
-                    .filter(|d| doc.get_entity(**d).is_some())
-                    .collect();
-                if geometry.is_empty() {
-                    continue;
-                }
-                if *k == Kind::Flip {
-                    // Native reciprocal Flips may name each other's parameters.
-                    // With perpendicular axes each reflection preserves the
-                    // other axis as a line, so geometry order stays valid.
-                    let reciprocal = action.action_ids.contains(id)
-                        && linked.action_ids.contains(owner)
-                        && linked.dependencies.contains(&axis.handle)
-                        && geometry.iter().all(|d| action.dependencies.contains(d));
-                    // One-way (DAG) child Flips evaluate before their parent
-                    // Flip and have their axis and geometry reflected by it.
-                    let ordered_child = (action.dependencies.contains(h)
-                        || action.action_ids.contains(id))
-                        && order.iter().position(|i| *i == other_index)?
-                            < order.iter().position(|i| *i == index)?
-                        && geometry.iter().all(|d| action.dependencies.contains(d));
-                    if reciprocal || ordered_child {
-                        continue;
-                    }
-                    return None;
-                }
-                if *k == Kind::Array
-                    || !(action.dependencies.contains(h) || action.action_ids.contains(id))
-                    || order.iter().position(|i| *i == other_index)?
-                        >= order.iter().position(|i| *i == index)?
-                    || geometry.iter().any(|d| !action.dependencies.contains(d))
-                {
-                    return None;
-                }
-            }
+            Self::linked_actions_precede(doc, &all, &order, index, &parameters, &targets, axis)?;
             steps.push(Step {
                 action: *handle,
                 axis: axis.handle,
@@ -547,6 +526,65 @@ impl Plan {
         })
         .ok()?;
         Some(plan)
+    }
+
+    /// Holds when every geometric action of the parameters the Flip at `index`
+    /// reflects runs before it, or commutes with it.
+    fn linked_actions_precede(
+        doc: &Document,
+        all: &[(Handle, &BlockAction, Kind, i32)],
+        order: &[usize],
+        index: usize,
+        parameters: &[Parameter],
+        targets: &BTreeSet<Handle>,
+        axis: &Parameter,
+    ) -> Option<()> {
+        let (_, action, _, owner) = &all[index];
+        for (other_index, (h, linked, k, id)) in all.iter().enumerate() {
+            if !parameters
+                .iter()
+                .any(|p| targets.contains(&p.handle) && p.id == *id)
+            {
+                continue;
+            }
+            let geometry: Vec<_> = linked
+                .dependencies
+                .iter()
+                .filter(|d| doc.get_entity(**d).is_some())
+                .collect();
+            if geometry.is_empty() {
+                continue;
+            }
+            if *k == Kind::Flip {
+                // Native reciprocal Flips may name each other's parameters.
+                // With perpendicular axes each reflection preserves the
+                // other axis as a line, so geometry order stays valid.
+                let reciprocal = action.action_ids.contains(id)
+                    && linked.action_ids.contains(owner)
+                    && linked.dependencies.contains(&axis.handle)
+                    && geometry.iter().all(|d| action.dependencies.contains(d));
+                // One-way (DAG) child Flips evaluate before their parent
+                // Flip and have their axis and geometry reflected by it.
+                let ordered_child = (action.dependencies.contains(h)
+                    || action.action_ids.contains(id))
+                    && order.iter().position(|i| *i == other_index)?
+                        < order.iter().position(|i| *i == index)?
+                    && geometry.iter().all(|d| action.dependencies.contains(d));
+                if reciprocal || ordered_child {
+                    continue;
+                }
+                return None;
+            }
+            if *k == Kind::Array
+                || !(action.dependencies.contains(h) || action.action_ids.contains(id))
+                || order.iter().position(|i| *i == other_index)?
+                    >= order.iter().position(|i| *i == index)?
+                || geometry.iter().any(|d| !action.dependencies.contains(d))
+            {
+                return None;
+            }
+        }
+        Some(())
     }
 
     fn validate_axes(
@@ -658,7 +696,7 @@ impl Plan {
             if *active && step.targets.contains(&parameter) {
                 let axis = *axes.get(&step.axis).ok_or(FRAME_ERROR)?;
                 Self::reflected(axis.base, axis)?;
-                input = input.map_points(|p| Self::reflected(p, axis).unwrap());
+                input = try_map_points(input, |p| Self::reflected(p, axis))?;
             }
         }
         Ok(input)
@@ -679,7 +717,7 @@ impl Plan {
             return Err(FRAME_ERROR);
         }
         let mut frames = BTreeMap::new();
-        for chunk in rest.chunks_exact(5) {
+        for chunk in rest.as_chunks::<5>().0 {
             let [X::Integer32(id), X::Point3D(base), X::Point3D(end), X::Point3D(a), X::Point3D(b)] =
                 chunk
             else {
@@ -776,14 +814,11 @@ impl Plan {
                     .ok_or(FRAME_ERROR)?;
                 instance::canonical_flip_input(
                     plan,
-                    doc,
+                    super::ReferenceSite { doc, definition, insert },
                     evaluated,
-                    insert,
-                    definition,
                     &self.parameters,
                     &mut visible,
-                    plan.axis(),
-                    Value::Flip(false),
+                    (plan.axis(), Value::Flip(false)),
                     testing,
                 )?;
                 visible
@@ -810,14 +845,13 @@ impl Plan {
 
     pub fn rebuild_reference(
         &self,
-        doc: &Document,
+        site: super::ReferenceSite<'_>,
         evaluated: &mut Document,
         baseline: &Document,
-        def: Handle,
-        insert: Handle,
         frames: &BTreeMap<Handle, ParameterFrame>,
         previous: super::RebuildInputs<'_>,
     ) -> Result<Document, &'static str> {
+        let super::ReferenceSite { doc, definition: def, insert } = site;
         let _texts = super::ReferenceTexts::enter(doc, insert);
         let actions: Vec<_> = self.steps.iter().map(|s| s.action).collect();
         let mut active = BTreeMap::new();
@@ -829,7 +863,7 @@ impl Plan {
             let mut bases = instance::load_action_bases(doc, insert, def)?;
             if let Some((_, origin)) = anchor {
                 let states = self.states(|p| instance::value(doc, insert, p))?;
-                self.anchor_action_bases(&mut bases, origin, &states);
+                self.anchor_action_bases(&mut bases, origin, &states)?;
             }
             bases
         };
@@ -840,8 +874,7 @@ impl Plan {
             &canonical,
             Some(&action_bases),
             Some(previous),
-            &actions,
-            Some(&mut active),
+            super::ManagedFlips { actions: &actions, resolved_active: Some(&mut active) },
         )?;
         for p in &self.parameters {
             if let Some(frame) = resolved.get(&p.handle) {
@@ -853,15 +886,15 @@ impl Plan {
         let states = self.states(|p| super::value(evaluated, p))?;
         let visible = if let Some((handle, origin)) = anchor {
             Self::keep_origin(evaluated, def, handle, origin)?;
-            self.anchor_action_bases(&mut action_bases, origin, &states);
-            self.anchored_frames(canonical.clone(), origin, &states)
+            self.anchor_action_bases(&mut action_bases, origin, &states)?;
+            self.anchored_frames(canonical.clone(), origin, &states)?
         } else {
             self.display_frames(&states, &canonical, &active)?
         };
         let mut result = instance::materialize(doc, insert, def, evaluated)?;
         instance::save_resolved_frames(&mut result, &self.parameters, insert, &visible)?;
         instance::save_action_bases(&mut result, insert, def, &action_bases)?;
-        self.update_visibility_point(&mut result, def, insert, anchor, &states, &active);
+        self.update_visibility_point(&mut result, def, insert, anchor, &states, &active)?;
         if self.keep_cache {
             self.write(&mut result, insert, &canonical);
         } else {
@@ -1066,11 +1099,9 @@ impl Plan {
         let reference = cleaned.as_ref().unwrap_or(doc);
         let previous_frames = previous_frames.as_ref().unwrap_or(&frames);
         self.rebuild_reference(
-            reference,
+            super::ReferenceSite { doc: reference, definition: def, insert },
             &mut evaluated,
             doc,
-            def,
-            insert,
             &frames,
             super::RebuildInputs {
                 document: before,
@@ -1084,15 +1115,14 @@ impl Plan {
 
     pub fn present_grips(
         &self,
-        doc: &Document,
+        site: super::ReferenceSite<'_>,
         baseline: &Document,
-        def: Handle,
-        insert: Handle,
         parameter: &Parameter,
         value: Value,
         testing: bool,
         grips: &mut [crate::scene::block_grips::runtime::Grip],
     ) -> Result<(), &'static str> {
+        let super::ReferenceSite { doc, definition: def, insert } = site;
         if grips.is_empty()
             || !self
                 .steps
@@ -1161,16 +1191,38 @@ impl Plan {
         }
         Ok(())
     }
-    pub fn evaluate(
+    /// Turn the input of a carried parameter back into its unturned frame.
+    fn unwound_input(
         &self,
         doc: &Document,
+        carriers: &[super::carry::Carrier],
+        shown: &BTreeMap<Handle, ParameterFrame>,
+        parameter: Handle,
+        input: Value,
+    ) -> Result<Value, &'static str> {
+        let unwind = |point| {
+            super::carry::unwind_point(doc, carriers, shown, parameter, point)
+        };
+        let point = self.parameters.iter().any(|p| p.handle == parameter && p.point);
+        Ok(match input {
+            Value::Frame { base, end } => Value::Frame {
+                base: if point { base } else { unwind(base)? },
+                end: unwind(end)?,
+            },
+            Value::Point(end) => Value::Point(unwind(end)?),
+            input => input,
+        })
+    }
+
+    pub fn evaluate(
+        &self,
+        site: super::ReferenceSite<'_>,
         baseline: &Document,
-        def: Handle,
-        insert: Handle,
         parameter: Handle,
         input: Value,
         testing: bool,
     ) -> Result<Option<Document>, &'static str> {
+        let super::ReferenceSite { doc, definition: def, insert } = site;
         let _texts = super::ReferenceTexts::enter(doc, insert);
         let mut staged = if testing {
             doc.clone()
@@ -1198,23 +1250,12 @@ impl Plan {
             .map(|(h, f)| (*h, graph.active_frame(*h, *f, &raw)))
             .collect();
         let mut input = if let Some((_, origin)) = anchor {
-            input.map_points(|point| self.anchored_point(point, origin, &states))
+            try_map_points(input, |point| self.anchored_point(point, origin, &states))?
         } else {
             self.input(parameter, input, &states, &axes)?
         };
         if super::carry::is_carried(&carriers, parameter) {
-            let unwind = |point| {
-                super::carry::unwind_point(doc, &carriers, &carried_shown, parameter, point)
-            };
-            let point = self.parameters.iter().any(|p| p.handle == parameter && p.point);
-            input = match input {
-                Value::Frame { base, end } => Value::Frame {
-                    base: if point { base } else { unwind(base)? },
-                    end: unwind(end)?,
-                },
-                Value::Point(end) => Value::Point(unwind(end)?),
-                input => input,
-            };
+            input = self.unwound_input(doc, &carriers, &carried_shown, parameter, input)?;
         }
         let previous = frames.clone();
         let mut base_changed = false;
@@ -1232,7 +1273,7 @@ impl Plan {
         if let Some((_, origin)) = anchor {
             let bases = if self.read(doc, insert)?.is_some() {
                 let mut bases = instance::load_action_bases(doc, insert, def)?;
-                self.anchor_action_bases(&mut bases, origin, &states);
+                self.anchor_action_bases(&mut bases, origin, &states)?;
                 bases
             } else {
                 self.canonical_action_bases(doc, def, &previous)?
@@ -1257,14 +1298,16 @@ impl Plan {
             def,
             parameter,
             input,
-            &frames,
-            Some(&action_bases),
-            base_changed,
-            &previous,
-            &mut resolved,
-            &mut active,
-            None,
-            &actions,
+            super::FramedInput {
+                frames: &frames,
+                action_bases: &action_bases,
+                base_changed,
+                previous_frames: &previous,
+                resolved_frames: &mut resolved,
+                resolved_active: &mut active,
+                managed_flip: None,
+                managed_flips: &actions,
+            },
         )? {
             return Ok(None);
         }
@@ -1285,8 +1328,8 @@ impl Plan {
         let states = self.states(|p| super::value(&staged, p))?;
         let visible = if let Some((handle, origin)) = anchor {
             Self::keep_origin(&mut staged, def, handle, origin)?;
-            self.anchor_action_bases(&mut action_bases, origin, &states);
-            self.anchored_frames(frames.clone(), origin, &states)
+            self.anchor_action_bases(&mut action_bases, origin, &states)?;
+            self.anchored_frames(frames.clone(), origin, &states)?
         } else {
             self.display_frames(&states, &frames, &active)?
         };
@@ -1298,7 +1341,7 @@ impl Plan {
         instance::save_resolved_frames(&mut result, &self.parameters, insert, &visible)?;
         instance::save_action_bases(&mut result, insert, def, &action_bases)?;
         if !testing {
-            self.update_visibility_point(&mut result, def, insert, anchor, &states, &active);
+            self.update_visibility_point(&mut result, def, insert, anchor, &states, &active)?;
         }
         if selected.flip {
             instance::save(

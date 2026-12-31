@@ -454,9 +454,9 @@ pub fn moved(entity: &EntityType, delta: [f64; 2]) -> Option<EntityType> {
         EntityType::Text(t) => {
             // A TEXT stores its points in its object coordinates.
             let delta = WorkingPlane::of_normal(dvec(t.normal)).vector_to_local(delta);
-            let shift = |p: Vector3| vector(dvec(p) + delta);
-            t.insertion_point = shift(t.insertion_point);
-            t.alignment_point = t.alignment_point.map(shift);
+            for point in std::iter::once(&mut t.insertion_point).chain(&mut t.alignment_point) {
+                *point = vector(dvec(*point) + delta);
+            }
         }
         EntityType::MText(m) => m.insertion_point = vector(dvec(m.insertion_point) + delta),
         _ => return None,
@@ -1561,7 +1561,8 @@ mod paragraph_tests {
         (m.height, m.rotation) = (2.0, 0.4);
         let level = EntityType::MText(Box::new(m));
         let plane = WorkingPlane::new(DVec3::new(3.0, 4.0, 5.0), DVec3::NEG_Y, DVec3::Z);
-        let edits: [(&str, &dyn Fn(&EntityType) -> Option<EntityType>); 2] = [
+        type Edit<'a> = &'a dyn Fn(&EntityType) -> Option<EntityType>;
+        let edits: [(&str, Edit); 2] = [
             ("justified", &|text| justified(text, &document, Justify::BR)),
             ("scaled", &|text| scaled(text, &document, Some(Justify::MC), 1.5)),
         ];

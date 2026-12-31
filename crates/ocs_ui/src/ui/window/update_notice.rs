@@ -74,6 +74,7 @@ fn version_card<'a>(
 ///   * `- bullet`   → indented bullet text
 ///   * `**bold**` runs and `` `code` `` runs (rendered tonally, not styled
 ///     differently — iced's text widget has no inline run styling).
+///
 /// Anything else is plain body text. Strips the markdown markers so the
 /// dialog reads cleanly even if the user has a Patreon-formatted note.
 fn render_notes_line<'a>(raw: &str) -> Element<'a, Message> {
@@ -141,28 +142,7 @@ pub fn view_window<'a>(
     let Some(latest) = latest else {
         return view_up_to_date(sizing);
     };
-    let header = container(
-        column![
-            text(t!("New Release Available"))
-                .size(20)
-                .style(primary_style),
-            text(t!(
-                "A newer Open CAD Studio version is published on GitHub."
-            ))
-            .size(11)
-            .style(muted_style),
-        ]
-        .spacing(4)
-        .align_x(iced::Center),
-    )
-    .width(sizing.width)
-    .padding(iced::Padding {
-        top: 14.0,
-        right: 0.0,
-        bottom: 6.0,
-        left: 0.0,
-    })
-    .align_x(iced::Center);
+    let header = release_header(sizing);
 
     // Two side-by-side version cards (Installed → Latest) with the latest
     // one accent-tinted to draw the eye. Replaces the previous label/value
@@ -293,6 +273,31 @@ pub fn view_window<'a>(
     .width(sizing.width)
     .height(sizing.height)
     .into()
+}
+
+fn release_header<'a>(sizing: crate::ui::modal::ModalSizing) -> container::Container<'a, Message> {
+    container(
+        column![
+            text(t!("New Release Available"))
+                .size(20)
+                .style(primary_style),
+            text(t!(
+                "A newer Open CAD Studio version is published on GitHub."
+            ))
+            .size(11)
+            .style(muted_style),
+        ]
+        .spacing(4)
+        .align_x(iced::Center),
+    )
+    .width(sizing.width)
+    .padding(iced::Padding {
+        top: 14.0,
+        right: 0.0,
+        bottom: 6.0,
+        left: 0.0,
+    })
+    .align_x(iced::Center)
 }
 
 /// Check for Updates found nothing newer: the installed version and OK.

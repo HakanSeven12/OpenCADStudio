@@ -107,7 +107,7 @@ impl CadCommand for VisibilityParameterCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         if self.choosing_type {
-            self.on_text_input("").unwrap()
+            CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned())
         } else {
             CmdResult::Cancel
         }

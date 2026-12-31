@@ -790,7 +790,7 @@ pub struct Rebuilds(Arc<Store>);
 
 impl Default for Rebuilds {
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(lru::LruCache::new(NonZeroUsize::new(MOST_KEPT).expect("not zero")))))
+        Self(Arc::new(Mutex::new(lru::LruCache::new(NonZeroUsize::new(MOST_KEPT).unwrap_or(NonZeroUsize::MIN)))))
     }
 }
 

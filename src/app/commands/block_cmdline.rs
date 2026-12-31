@@ -14,6 +14,42 @@ use crate::ui::window::wblock::WblockMsg;
 // `SETVAR ?` (`modules::registry::VariableNames`).
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["INSBASE"]));
 
+/// The definition `attribute` stands for, moved to the block's own space with
+/// `inverse`, the inverse of its reference's placement.
+fn definition_from_attribute(
+    attribute: &document::entities::AttributeEntity,
+    prompt: String,
+    inverse: &document::types::Transform,
+) -> document::entities::AttributeDefinition {
+    use document::entities::AttributeDefinition;
+    use document::Entity as _;
+
+    let mut definition =
+        AttributeDefinition::new(attribute.tag.clone(), prompt, attribute.value.clone());
+    let mut local = attribute.clone();
+    local.apply_transform(inverse);
+    definition.insertion_point = local.insertion_point;
+    definition.alignment_point = local.alignment_point;
+    definition.height = local.height;
+    definition.rotation = local.rotation;
+    definition.width_factor = local.width_factor;
+    definition.oblique_angle = local.oblique_angle;
+    definition.text_style = local.text_style;
+    definition.text_generation_flags = local.text_generation_flags;
+    definition.horizontal_alignment = local.horizontal_alignment;
+    definition.vertical_alignment = local.vertical_alignment;
+    definition.flags = local.flags;
+    definition.field_length = local.field_length;
+    definition.normal = local.normal;
+    definition.mtext_flag = local.mtext_flag;
+    definition.is_multiline = local.is_multiline;
+    definition.line_count = local.line_count;
+    definition.embedded_mtext = local.embedded_mtext;
+    definition.lock_position = local.lock_position;
+    definition.common = local.common;
+    definition
+}
+
 impl OpenCADStudio {
 
     fn start_block_cmdline(&mut self, i: usize, command: Box<dyn crate::command::CadCommand>) {
@@ -208,7 +244,6 @@ impl OpenCADStudio {
     /// definitions keep sitting on the geometry they were authored against.
     pub(in crate::app) fn attredef_block(&mut self, i: usize, block: &str) {
         use document::entities::{AttributeDefinition, EntityType};
-        use document::Entity as _;
 
         let doc = &self.tabs[i].scene.session.document;
         let Some(record) = doc
@@ -292,30 +327,7 @@ impl OpenCADStudio {
                 .find(|definition| definition.tag.eq_ignore_ascii_case(&attribute.tag))
                 .map(|definition| definition.prompt.clone())
                 .unwrap_or_else(|| attribute.tag.clone());
-            let mut definition =
-                AttributeDefinition::new(attribute.tag.clone(), prompt, attribute.value.clone());
-            let mut local = attribute.clone();
-            local.apply_transform(&inverse);
-            definition.insertion_point = local.insertion_point;
-            definition.alignment_point = local.alignment_point;
-            definition.height = local.height;
-            definition.rotation = local.rotation;
-            definition.width_factor = local.width_factor;
-            definition.oblique_angle = local.oblique_angle;
-            definition.text_style = local.text_style;
-            definition.text_generation_flags = local.text_generation_flags;
-            definition.horizontal_alignment = local.horizontal_alignment;
-            definition.vertical_alignment = local.vertical_alignment;
-            definition.flags = local.flags;
-            definition.field_length = local.field_length;
-            definition.normal = local.normal;
-            definition.mtext_flag = local.mtext_flag;
-            definition.is_multiline = local.is_multiline;
-            definition.line_count = local.line_count;
-            definition.embedded_mtext = local.embedded_mtext;
-            definition.lock_position = local.lock_position;
-            definition.common = local.common;
-            definitions.push(definition);
+            definitions.push(definition_from_attribute(attribute, prompt, &inverse));
         }
 
         self.push_undo_snapshot(i, "ATTREDEF");

@@ -848,7 +848,46 @@ impl ColorPicker {
                 .into()
         };
 
-        // Every page as one band of its middle colour; the shown page framed.
+        let strip = self.page_strip(book, searching);
+
+        // RGB equivalent of the selected colour.
+        let chosen = selected.map(|i| &book.colors[i]);
+        let channel = |name: std::borrow::Cow<'static, str>, value: Option<u8>| {
+            row![
+                text(name).size(12).style(muted_text),
+                Space::new().width(Length::Fill),
+                text(value.map_or("—".to_string(), |v| v.to_string()))
+                    .size(12)
+                    .font(iced::Font::MONOSPACE),
+            ]
+        };
+        let equivalent = column![
+            text(t!("RGB equivalent")).size(11),
+            channel(t!("Red"), chosen.map(|c| c.rgb.0)),
+            channel(t!("Green"), chosen.map(|c| c.rgb.1)),
+            channel(t!("Blue"), chosen.map(|c| c.rgb.2)),
+            divider(),
+            text(format!("{} / {}", self.book_page + 1, book.page_count()))
+                .size(11)
+                .style(muted_text),
+            text(chosen.map_or(String::new(), |c| c.name.clone())).size(12),
+        ]
+        .spacing(6)
+        .width(104);
+
+        column![
+            top,
+            row![bars, strip, equivalent]
+                .spacing(10)
+                .height(Length::Fill)
+        ]
+        .spacing(12)
+        .into()
+    }
+
+    /// Every page as one band of its middle colour, the shown page framed,
+    /// between the arrows to the page before and after.
+    fn page_strip(&self, book: &ColorBook, searching: bool) -> Element<'_, Message> {
         let strip = (0..book.page_count()).fold(column![], |strip, page| {
             let (_, colors) = book.page(page);
             let fill = rgb_color(colors[colors.len() / 2].rgb);
@@ -891,7 +930,7 @@ impl ColorPicker {
             .padding([6, 8])
             .style(tab_button_style)
         };
-        let strip = column![
+        column![
             arrow("M0 4L3.5 0L7 4z", self.book_page.saturating_sub(1)),
             container(strip)
                 .height(Length::Fill)
@@ -907,40 +946,7 @@ impl ColorPicker {
             arrow("M0 0L7 0L3.5 4z", self.book_page + 1),
         ]
         .spacing(3)
-        .width(26);
-
-        // RGB equivalent of the selected colour.
-        let chosen = selected.map(|i| &book.colors[i]);
-        let channel = |name: std::borrow::Cow<'static, str>, value: Option<u8>| {
-            row![
-                text(name).size(12).style(muted_text),
-                Space::new().width(Length::Fill),
-                text(value.map_or("—".to_string(), |v| v.to_string()))
-                    .size(12)
-                    .font(iced::Font::MONOSPACE),
-            ]
-        };
-        let equivalent = column![
-            text(t!("RGB equivalent")).size(11),
-            channel(t!("Red"), chosen.map(|c| c.rgb.0)),
-            channel(t!("Green"), chosen.map(|c| c.rgb.1)),
-            channel(t!("Blue"), chosen.map(|c| c.rgb.2)),
-            divider(),
-            text(format!("{} / {}", self.book_page + 1, book.page_count()))
-                .size(11)
-                .style(muted_text),
-            text(chosen.map_or(String::new(), |c| c.name.clone())).size(12),
-        ]
-        .spacing(6)
-        .width(104);
-
-        column![
-            top,
-            row![bars, strip, equivalent]
-                .spacing(10)
-                .height(Length::Fill)
-        ]
-        .spacing(12)
+        .width(26)
         .into()
     }
 

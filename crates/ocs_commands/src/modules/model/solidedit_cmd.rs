@@ -65,6 +65,12 @@ pub struct SolidEditCommand {
     tool: Option<Handle>,
 }
 
+impl Default for SolidEditCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SolidEditCommand {
     pub fn new() -> Self {
         Self {

@@ -4449,6 +4449,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "DONUT  Specify second point for inside diameter:" => Some(("draw", "donut-specify-second-point-for-inside-diameter")),
         "DONUT  Specify second point for outside diameter:" => Some(("draw", "donut-specify-second-point-for-outside-diameter")),
         "DRAWORDER  Select reference object (move selection above):" => Some(("view", "draworder-select-reference-object-move-selection-above")),
+        "DRAWORDER  Select reference objects:" => Some(("view", "draworder-select-reference-objects")),
         "DRAWORDER  Select reference object (move selection under):" => Some(("view", "draworder-select-reference-object-move-selection-under")),
         "DRAWORDER  [Front / Back]  (Above/Under <handle> by typing):" => Some(("view", "draworder-front-back-above-under-handle-by-typ")),
         "DRAWORDER: moved {} entities to {}." => Some(("view", "draworder-moved-entities-to")),
@@ -9456,9 +9457,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Crossing selection color" => Some(("common", "crossing-selection-color")),
         "Selection highlight color" => Some(("common", "selection-highlight-color")),
         "Selection highlight opacity" => Some(("common", "selection-highlight-opacity")),
-        "Selection highlight extra width" => {
-            Some(("common", "selection-highlight-extra-width"))
-        }
+        "Selection highlight extra width" => Some(("common", "selection-highlight-extra-width")),
         "Selection halo width" => Some(("common", "selection-halo-width")),
         "Grip Settings" => Some(("common", "grip-settings")),
         "Grip size" => Some(("common", "grip-size")),
@@ -12660,7 +12659,6 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Linked properties: {count}" => Some(("ui-text", "linked-properties-count")),
         "GPU" => Some(("ui-text", "gpu")),
         "SpaceMouse" => Some(("ui-text", "spacemouse")),
-        "Selection highlight extra width" => Some(("ui-text", "selection-highlight-extra-width")),
         "Export DWF" => Some(("ui-text", "export-dwf")),
         "Show more" => Some(("ui-text", "show-more")),
         "No shortcut matches \"{}\"" => Some(("ui-text", "no-shortcut-matches")),
@@ -12895,6 +12893,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "No constraint indicators on the selection." => Some(("ui-text", "no-constraint-indicators-on-the-selection")),
         "{} constraint indicator(s) reset." => Some(("ui-text", "constraint-indicator-s-reset")),
         "0 associative dimensions converted" => Some(("ui-text", "t-0-associative-dimensions-converted")),
+        "Select associative dimensions to convert:" => Some(("ui-text", "select-associative-dimensions-to-convert")),
         "{refused} associative dimension(s) could not be converted" => Some(("ui-text", "refused-associative-dimension-s-could-not-be-con")),
         "{converted} associative dimensions converted" => Some(("ui-text", "converted-associative-dimensions-converted")),
         "ATTEDIT: usage is -ATTEDIT RENAME <old tag> <new tag>." => Some(("ui-text", "attedit-usage-is-attedit-rename-old-tag-new-tag")),

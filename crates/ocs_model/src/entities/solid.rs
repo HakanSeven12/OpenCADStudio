@@ -433,7 +433,8 @@ mod crossed_fill_tests {
         let geometry = solid_geometry(&Solid::new(a, b, c, d)).unwrap();
         geometry
             .fill_tris
-            .chunks_exact(3)
+            .as_chunks::<3>().0
+            .iter()
             .map(|t| {
                 let (p, q, r) = (dvec3(t[0]), dvec3(t[1]), dvec3(t[2]));
                 (q - p).cross(r - p).length() * 0.5

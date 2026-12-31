@@ -137,7 +137,7 @@ impl SlopePointCommand {
     }
 
     /// Back to the direction prompt for the next run from the same start.
-    fn to_direction(&mut self) -> CmdResult {
+    fn back_to_direction(&mut self) -> CmdResult {
         self.step = Step::Direction;
         CmdResult::ReportMessage(self.elevation_line())
     }
@@ -304,7 +304,7 @@ impl CadCommand for SlopePointCommand {
                     self.step = Step::Second;
                     return CmdResult::NeedPoint;
                 }
-                self.to_direction()
+                self.back_to_direction()
             }
             Step::Direction => {
                 let d = (pt - self.start).truncate();
@@ -374,7 +374,7 @@ impl CadCommand for SlopePointCommand {
                 } else {
                     match factor(typed) {
                         Some(v) if self.as_grade => v,
-                        Some(v) if v == 0.0 => VERTICAL,
+                        Some(0.0) => VERTICAL,
                         Some(v) => 100.0 / v,
                         None if self.as_grade => {
                             return Some(CmdResult::ReportError(format!(

@@ -107,6 +107,7 @@ unsafe extern "system" fn size_guard(
             }
         }
         WM_GETMINMAXINFO => {
+            // SAFETY: hands the system's own arguments to the next procedure.
             let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
             // SAFETY: lparam points at the system's MINMAXINFO for this call.
             let info = unsafe { &mut *(lparam as *mut MINMAXINFO) };
@@ -327,10 +328,12 @@ fn set_hovered(hwnd: HWND, hovered: bool) {
 /// when the window would cover the whole monitor: on the edge of an
 /// auto-hidden taskbar, else at the bottom.
 fn leave_monitor_edge(hwnd: HWND, rect: &mut RECT) {
+    // SAFETY: plain integers, for which all zeros is a valid value.
     let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
     // SAFETY: valid window handle; `info` is sized for the call.
     let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    // SAFETY: `info` is writable and its size is set for the call.
     if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
         return;
     }
@@ -339,6 +342,8 @@ fn leave_monitor_edge(hwnd: HWND, rect: &mut RECT) {
         return;
     }
     let auto_hidden = |edge: u32| {
+        // SAFETY: integers and a window handle that may be null, so all zeros is
+        // a valid value.
         let mut bar: APPBARDATA = unsafe { std::mem::zeroed() };
         bar.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
         bar.uEdge = edge;
@@ -373,7 +378,9 @@ unsafe extern "system" fn procedure(
             LEFT_PRESSES.with_borrow_mut(VecDeque::clear)
         }
         // winit sizes the maximized window to the work area first.
+        // SAFETY: plain query on the window this message is for.
         WM_NCCALCSIZE if wparam != 0 && unsafe { IsZoomed(hwnd) } != 0 => {
+            // SAFETY: hands the system's own arguments to the next procedure.
             let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
             // SAFETY: with a non-zero wparam, lparam points at the system's
             // NCCALCSIZE_PARAMS for this call.
@@ -396,6 +403,7 @@ unsafe extern "system" fn procedure(
             } else {
                 SC_MAXIMIZE
             };
+            // SAFETY: posting to the window this message is for takes no pointers.
             unsafe { PostMessageW(hwnd, WM_SYSCOMMAND, command as WPARAM, 0) };
             return 0;
         }

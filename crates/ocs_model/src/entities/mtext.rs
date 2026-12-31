@@ -781,27 +781,7 @@ fn properties(t: &MText, text_style_names: &[String]) -> Vec<PropSection> {
                     "annotative",
                     if t.is_annotative { "Yes" } else { "No" },
                 ),
-                Property {
-                    label: t!("Justify").into_owned(),
-                    field: "justify",
-                    value: PropValue::Choice {
-                        selected: attachment_str(&t.attachment_point).to_string(),
-                        options: [
-                            "Top left",
-                            "Top center",
-                            "Top right",
-                            "Middle left",
-                            "Middle center",
-                            "Middle right",
-                            "Bottom left",
-                            "Bottom center",
-                            "Bottom right",
-                        ]
-                        .into_iter()
-                        .map(str::to_string)
-                        .collect(),
-                    },
-                },
+                justify_row(t),
                 Property {
                     label: t!("Direction").into_owned(),
                     field: "direction",
@@ -849,19 +829,7 @@ fn properties(t: &MText, text_style_names: &[String]) -> Vec<PropSection> {
                 },
                 // Yes / No as the palette shows it; the colour and border
                 // offset stay in the text editor's Background menu.
-                Property {
-                    label: t!("Background mask").into_owned(),
-                    field: "background_mask",
-                    value: PropValue::Choice {
-                        selected: if t.background_fill_flags & 0x01 != 0 {
-                            t!("Yes")
-                        } else {
-                            t!("No")
-                        }
-                        .into_owned(),
-                        options: vec![t!("Yes").into_owned(), t!("No").into_owned()],
-                    },
-                },
+                background_mask_row(t),
                 num_row(
                     t!("Defined width").as_ref(),
                     "rect_w",
@@ -904,6 +872,48 @@ fn properties(t: &MText, text_style_names: &[String]) -> Vec<PropSection> {
             ],
         },
     ]
+}
+
+/// Whether the text hides what lies behind it.
+fn background_mask_row(t: &MText) -> Property {
+    Property {
+        label: t!("Background mask").into_owned(),
+        field: "background_mask",
+        value: PropValue::Choice {
+            selected: if t.background_fill_flags & 0x01 != 0 {
+                t!("Yes")
+            } else {
+                t!("No")
+            }
+            .into_owned(),
+            options: vec![t!("Yes").into_owned(), t!("No").into_owned()],
+        },
+    }
+}
+
+/// The attachment point as a choice of the nine corners and middles.
+fn justify_row(t: &MText) -> Property {
+    Property {
+        label: t!("Justify").into_owned(),
+        field: "justify",
+        value: PropValue::Choice {
+            selected: attachment_str(&t.attachment_point).to_string(),
+            options: [
+                "Top left",
+                "Top center",
+                "Top right",
+                "Middle left",
+                "Middle center",
+                "Middle right",
+                "Bottom left",
+                "Bottom center",
+                "Bottom right",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        },
+    }
 }
 
 fn apply_geom_prop(t: &mut MText, field: &str, value: &str) {

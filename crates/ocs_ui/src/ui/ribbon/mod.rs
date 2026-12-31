@@ -50,12 +50,14 @@ use widgets::{StyleContext, *};
 mod app_menu;
 mod collapse;
 mod floating;
+mod group;
 mod keytips;
 pub use keytips::menu_title_anchor;
 pub use keytips::text_width;
 mod layout;
 pub(crate) mod locate;
 mod minimize;
+mod overlays;
 mod panel_frame;
 mod preview;
 pub mod plugin_tools;
@@ -80,6 +82,9 @@ pub use collapse::CollapseMode;
 use collapse::{CollapsePanels, Panel};
 pub use draw_panel::SlideOutMsg;
 pub use floating::FloatMsg;
+use group::*;
+pub use overlays::DropdownData;
+use overlays::*;
 pub use keytips::{
     active as keytips_active, clear_alt_alone as keytip_clear_alt_alone,
     key_pressed as keytip_key_pressed, key_released as keytip_key_released,
@@ -400,6 +405,13 @@ fn panel_height(titles: bool) -> f32 {
 
 // ── Ribbon state ───────────────────────────────────────────────────────────
 
+/// The styles of one kind that the drawing has, and the current one.
+#[derive(Default)]
+pub struct StyleChoice {
+    pub names: Vec<String>,
+    pub active: String,
+}
+
 pub struct Ribbon {
     modules: Vec<Box<dyn CadModule>>,
     /// The menu bar's menus, from the customization in effect.
@@ -699,43 +711,6 @@ pub(super) fn layer_color(layers: &[LayerInfo], name: &str) -> Option<Color> {
         .iter()
         .find(|layer| layer.name == name)
         .map(|layer| layer.color)
-}
-
-/// Full-screen backdrop for an open ribbon dropdown: closes the dropdown when
-/// the user clicks outside the panel. (Cursor motion leaking to the viewport
-/// beneath is blocked in `on_viewport_move`, not here — iced 0.14's mouse_area
-/// can only capture button presses, never CursorMoved. #227.)
-fn dropdown_backdrop<'a>(positioned: Element<'a, Message>) -> Element<'a, Message> {
-    mouse_area(positioned)
-        .on_press(Message::Panels(PanelsMsg::CloseRibbonDropdown))
-        .into()
-}
-
-/// Position a ribbon dropdown `panel` in a full-window container just below its
-/// widget, growing left or right per `align_right` (see [`Ribbon::dd_anchor`]).
-fn position_ribbon_dropdown<'a>(
-    panel: Element<'a, Message>,
-    align_right: bool,
-    h_pad: f32,
-    top: f32,
-) -> Element<'a, Message> {
-    let pad = Padding {
-        top,
-        bottom: 0.0,
-        left: if align_right { 0.0 } else { h_pad },
-        right: if align_right { h_pad } else { 0.0 },
-    };
-    let c = container(panel)
-        .align_top(Fill)
-        .width(Fill)
-        .height(Fill)
-        .padding(pad);
-    let c = if align_right {
-        c.align_right(Fill)
-    } else {
-        c.align_left(Fill)
-    };
-    c.into()
 }
 
 use crate::ui::cui::ribbon::ContextRule;
@@ -1152,23 +1127,19 @@ impl Ribbon {
 
     pub fn set_styles(
         &mut self,
-        text: Vec<String>,
-        active_text: &str,
-        dim: Vec<String>,
-        active_dim: &str,
-        mleader: Vec<String>,
-        active_mleader: &str,
-        table: Vec<String>,
-        active_table: &str,
+        text: StyleChoice,
+        dim: StyleChoice,
+        mleader: StyleChoice,
+        table: StyleChoice,
     ) {
-        self.text_style_names = text;
-        self.active_text_style = active_text.to_string();
-        self.dim_style_names = dim;
-        self.active_dim_style = active_dim.to_string();
-        self.mleader_style_names = mleader;
-        self.active_mleader_style = active_mleader.to_string();
-        self.table_style_names = table;
-        self.active_table_style = active_table.to_string();
+        self.text_style_names = text.names;
+        self.active_text_style = text.active;
+        self.dim_style_names = dim.names;
+        self.active_dim_style = dim.active;
+        self.mleader_style_names = mleader.names;
+        self.active_mleader_style = mleader.active;
+        self.table_style_names = table.names;
+        self.active_table_style = table.active;
     }
 
     pub fn set_layers(&mut self, infos: Vec<LayerInfo>, active: &str) {
@@ -2066,97 +2037,11 @@ impl Ribbon {
         let holding_tab = self.tab_holding_active_tool();
         // The Layout module has no ribbon tab: its paper-space tools live in
         // the right-edge side toolbar (see ui::side_toolbar).
-        let tab_items =
+        let mut tab_items =
             self.shown_tabs()
                 .into_iter()
-                .fold(Vec::<Element<'_, Message>>::new(), |mut acc, i| {
-                    let module = &self.modules[i];
-
-                    let is_active = i == self.active;
-                    let is_contextual = self.is_contextual(module.id());
-                    let holds_tool = holding_tab == Some(i);
-                    let tab = button(
-                        container(
-                            text(crate::i18n::ribbon_module_title(
-                                module.id(),
-                                module.title(),
-                            ))
-                            .size(TAB_TEXT_SIZE)
-                            .line_height(crate::ui::style::text::large_line())
-                            .wrapping(iced::widget::text::Wrapping::None),
-                        )
-                        .center_y(Fill)
-                        .padding(Padding {
-                            bottom: metrics::TAB_TEXT_RAISE,
-                            ..Padding::ZERO
-                        }),
-                    )
-                    .on_press(Message::Ribbon(RibbonMsg::SelectTab(i)))
-                    .style(move |theme: &Theme, status| {
-                        let hovered =
-                            matches!(status, button::Status::Hovered | button::Status::Pressed);
-                        let background = if is_active || hovered {
-                            Some(chrome::panel(theme))
-                        } else if holds_tool {
-                            Some(chrome::lit(theme))
-                        } else {
-                            None
-                        };
-                        button::Style {
-                            background: background.map(Background::Color),
-                            text_color: if is_active || hovered || holds_tool {
-                                chrome::strong(theme)
-                            } else {
-                                chrome::tab_text(theme)
-                            },
-                            ..Default::default()
-                        }
-                    })
-                    .height(TAB_H)
-                    .padding([0, 9]);
-                    // The active tab shares the tool area's colour and opens into
-                    // it. A contextual tab is outlined on three sides, also while
-                    // another tab is on show, so it is easy to find again.
-                    let tab: Element<'_, Message> = if is_contextual {
-                        // The tool area's accent line leaves a gap under it.
-                        PosReport::new(CONTEXTUAL_TAB_ID, tab_outline(tab.into())).into()
-                    } else {
-                        tab.into()
-                    };
-                    // On the Start tab each tab fades like the tool area: the
-                    // active one toward the colour the tool area fades to, the
-                    // others toward the tab row's.
-                    let tab: Element<'_, Message> = if is_start {
-                        let colour: fn(&Theme) -> Color =
-                            if is_active { chrome::page } else { chrome::bar };
-                        iced::widget::stack![tab, start_shield(colour)].into()
-                    } else {
-                        tab
-                    };
-                    // Tabs stand on the bottom of the tab row, on the tool area.
-                    let row_h = self.tab_row_h();
-                    let btn = container(tab).height(row_h).align_bottom(row_h);
-                    // Minimized to tabs, resting on a tab opens its tool area.
-                    let btn: Element<'_, Message> = if self.layout.minimize == RibbonMinimize::Tabs
-                    {
-                        mouse_area(btn)
-                            .on_enter(Message::RibbonMinimize(MinimizeMsg::EnterOpener(
-                                Opener::Tab(i),
-                            )))
-                            .on_exit(Message::RibbonMinimize(MinimizeMsg::LeaveOpener(
-                                Opener::Tab(i),
-                            )))
-                            .into()
-                    } else {
-                        btn.into()
-                    };
-                    // Right-clicked, Customize opens on this tab.
-                    let menu = ribbon_menu::MenuTarget::Tab(module.id());
-                    let btn = ribbon_menu::menu_on_right_press(menu, btn);
-                    acc.push(keytips::anchor_with(|| format!("tab:{}", module.id()), btn));
-                    acc
-                });
-        let mut tab_items = tab_items;
+                .map(|i| self.tab_button(i, holding_tab == Some(i), is_start))
+                .collect::<Vec<_>>();
         // A minimized ribbon has no tool row to be tight.
         if self.layout.minimize != RibbonMinimize::Off
             || !self.collapse_tight.load(Ordering::Relaxed)
@@ -2200,39 +2085,7 @@ impl Ribbon {
         let own_ends = menu_row.is_none() && !self.in_title_bar;
         self.search_in_tab_row.store(own_ends, Ordering::Relaxed);
         self.narrow_shown.store(self.narrow(), Ordering::Relaxed);
-        let mut tab_row = row![].spacing(TAB_ROW_GAP).align_y(iced::Center);
-        if own_ends {
-            // As far from the window's edge as the large logo's artwork; the
-            // button's 1 px border sits inside that.
-            let logo = container(self.logo_button(false)).padding(Padding {
-                left: app_menu::LOGO_PAD - 1.0,
-                ..Padding::ZERO
-            });
-            tab_row = tab_row.push(
-                PosReport::new(TAB_ROW_LOGO_ID, logo).report_width(span.before(), TAB_ROW_GAP),
-            );
-        }
-        tab_row = tab_row.push(
-            container(
-                // Under the app's title bar the tabs keep the same margin from
-                // the window's edge whether the toolbar is above or below.
-                WrapBar::new(lead, tabs.into())
-                    .spacing(if qat_leads { 6.0 } else { 0.0 })
-                    .center_trail(self.layout.centered)
-                    .center_span(span.clone())
-                    .report_natural_width(self.tab_flow_natural.clone())
-                    .min_row_h(self.tab_row_h())
-                    .report_height(self.tab_bar_h.clone()),
-            )
-            .width(Length::Fill),
-        );
-        // Without the menu row the search box ends the tab row.
-        if own_ends {
-            tab_row = tab_row.push(
-                PosReport::new(TAB_ROW_SEARCH_ID, self.search_and_settings())
-                    .report_width(span.after(), TAB_ROW_GAP + TAB_BAR_PAD_RIGHT),
-            );
-        }
+        let tab_row = self.tab_row(lead, tabs, qat_leads, own_ends);
 
         let tab_bar = container(tab_row)
             .style(|theme: &Theme| container::Style {
@@ -2248,43 +2101,7 @@ impl Ribbon {
         // Right-clicked, the tab row also offers where the toolbar shows.
         let tab_bar = ribbon_menu::menu_on_right_press(ribbon_menu::MenuTarget::TabRow, tab_bar);
         let tab_bar = PosReport::new(minimize::TAB_BAR_ID, tab_bar);
-        let top: Element<'a, Message> = match menu_row {
-            // The title bar holds the logo and the search box: the menu row
-            // runs the full width over the tabs.
-            // Closed, only the menu row is left under the title bar.
-            Some(menu_row) if self.in_title_bar && closed => container(menu_row)
-                .style(|theme: &Theme| container::Style {
-                    background: Some(Background::Color(chrome::bar(theme))),
-                    ..Default::default()
-                })
-                .width(Fill)
-                .into(),
-            Some(menu_row) if self.in_title_bar => column![
-                container(menu_row)
-                    .style(|theme: &Theme| container::Style {
-                        background: Some(Background::Color(chrome::bar(theme))),
-                        ..Default::default()
-                    })
-                    .width(Fill),
-                tab_bar
-            ]
-            .into(),
-            // Closed, the tab row has nothing left to show.
-            None if self.in_title_bar && closed => Space::new().into(),
-            Some(menu_row) => row![
-                PosReport::new(
-                    TAB_ROW_LOGO_ID,
-                    container(self.logo_button(true)).style(|theme: &Theme| container::Style {
-                        background: Some(Background::Color(crate::ui::style::chrome::bar(theme))),
-                        ..Default::default()
-                    }),
-                )
-                .report_width(span.before(), 0.0),
-                column![self.with_search_box(menu_row), tab_bar].width(Fill),
-            ]
-            .into(),
-            None => tab_bar.into(),
-        };
+        let top = self.top_rows(menu_row, tab_bar.into(), closed);
         let mut ribbon = column![top];
         match self.layout.minimize {
             _ if closed => {}
@@ -2318,6 +2135,185 @@ impl Ribbon {
             RIBBON_ID,
             wheel::WheelTabs::new(ribbon, wheel_on).refit_when(|| self.search_fit_stale()),
         )))
+    }
+
+    /// The button of tab `i`; `holds_tool`: the running command's button is on it.
+    fn tab_button(&self, i: usize, holds_tool: bool, is_start: bool) -> Element<'_, Message> {
+        let module = &self.modules[i];
+
+        let is_active = i == self.active;
+        let is_contextual = self.is_contextual(module.id());
+        let tab = button(
+            container(
+                text(crate::i18n::ribbon_module_title(
+                    module.id(),
+                    module.title(),
+                ))
+                .size(TAB_TEXT_SIZE)
+                .line_height(crate::ui::style::text::large_line())
+                .wrapping(iced::widget::text::Wrapping::None),
+            )
+            .center_y(Fill)
+            .padding(Padding {
+                bottom: metrics::TAB_TEXT_RAISE,
+                ..Padding::ZERO
+            }),
+        )
+        .on_press(Message::Ribbon(RibbonMsg::SelectTab(i)))
+        .style(move |theme: &Theme, status| {
+            let hovered =
+                matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let background = if is_active || hovered {
+                Some(chrome::panel(theme))
+            } else if holds_tool {
+                Some(chrome::lit(theme))
+            } else {
+                None
+            };
+            button::Style {
+                background: background.map(Background::Color),
+                text_color: if is_active || hovered || holds_tool {
+                    chrome::strong(theme)
+                } else {
+                    chrome::tab_text(theme)
+                },
+                ..Default::default()
+            }
+        })
+        .height(TAB_H)
+        .padding([0, 9]);
+        // The active tab shares the tool area's colour and opens into
+        // it. A contextual tab is outlined on three sides, also while
+        // another tab is on show, so it is easy to find again.
+        let tab: Element<'_, Message> = if is_contextual {
+            // The tool area's accent line leaves a gap under it.
+            PosReport::new(CONTEXTUAL_TAB_ID, tab_outline(tab.into())).into()
+        } else {
+            tab.into()
+        };
+        // On the Start tab each tab fades like the tool area: the
+        // active one toward the colour the tool area fades to, the
+        // others toward the tab row's.
+        let tab: Element<'_, Message> = if is_start {
+            let colour: fn(&Theme) -> Color =
+                if is_active { chrome::page } else { chrome::bar };
+            iced::widget::stack![tab, start_shield(colour)].into()
+        } else {
+            tab
+        };
+        // Tabs stand on the bottom of the tab row, on the tool area.
+        let row_h = self.tab_row_h();
+        let btn = container(tab).height(row_h).align_bottom(row_h);
+        // Minimized to tabs, resting on a tab opens its tool area.
+        let btn: Element<'_, Message> = if self.layout.minimize == RibbonMinimize::Tabs
+        {
+            mouse_area(btn)
+                .on_enter(Message::RibbonMinimize(MinimizeMsg::EnterOpener(
+                    Opener::Tab(i),
+                )))
+                .on_exit(Message::RibbonMinimize(MinimizeMsg::LeaveOpener(
+                    Opener::Tab(i),
+                )))
+                .into()
+        } else {
+            btn.into()
+        };
+        // Right-clicked, Customize opens on this tab.
+        let menu = ribbon_menu::MenuTarget::Tab(module.id());
+        let btn = ribbon_menu::menu_on_right_press(menu, btn);
+        keytips::anchor_with(|| format!("tab:{}", module.id()), btn)
+    }
+
+    /// The tab row: the toolbar's `lead` and the tabs, between the logo and
+    /// the search box when the row has its `own_ends`.
+    fn tab_row<'a>(
+        &'a self,
+        lead: Element<'a, Message>,
+        tabs: WrapFlow<'a>,
+        qat_leads: bool,
+        own_ends: bool,
+    ) -> iced::widget::Row<'a, Message> {
+        let mut tab_row = row![].spacing(TAB_ROW_GAP).align_y(iced::Center);
+        if own_ends {
+            // As far from the window's edge as the large logo's artwork; the
+            // button's 1 px border sits inside that.
+            let logo = container(self.logo_button(false)).padding(Padding {
+                left: app_menu::LOGO_PAD - 1.0,
+                ..Padding::ZERO
+            });
+            tab_row = tab_row.push(
+                PosReport::new(TAB_ROW_LOGO_ID, logo).report_width(self.tab_span.before(), TAB_ROW_GAP),
+            );
+        }
+        tab_row = tab_row.push(
+            container(
+                // Under the app's title bar the tabs keep the same margin from
+                // the window's edge whether the toolbar is above or below.
+                WrapBar::new(lead, tabs.into())
+                    .spacing(if qat_leads { 6.0 } else { 0.0 })
+                    .center_trail(self.layout.centered)
+                    .center_span(self.tab_span.clone())
+                    .report_natural_width(self.tab_flow_natural.clone())
+                    .min_row_h(self.tab_row_h())
+                    .report_height(self.tab_bar_h.clone()),
+            )
+            .width(Length::Fill),
+        );
+        // Without the menu row the search box ends the tab row.
+        if own_ends {
+            tab_row = tab_row.push(
+                PosReport::new(TAB_ROW_SEARCH_ID, self.search_and_settings())
+                    .report_width(self.tab_span.after(), TAB_ROW_GAP + TAB_BAR_PAD_RIGHT),
+            );
+        }
+        tab_row
+    }
+
+    /// What stands over the tool area: the tab bar, with the menu row and the
+    /// logo where they are the ribbon's.
+    fn top_rows<'a>(
+        &'a self,
+        menu_row: Option<Element<'a, Message>>,
+        tab_bar: Element<'a, Message>,
+        closed: bool,
+    ) -> Element<'a, Message> {
+        match menu_row {
+            // The title bar holds the logo and the search box: the menu row
+            // runs the full width over the tabs.
+            // Closed, only the menu row is left under the title bar.
+            Some(menu_row) if self.in_title_bar && closed => container(menu_row)
+                .style(|theme: &Theme| container::Style {
+                    background: Some(Background::Color(chrome::bar(theme))),
+                    ..Default::default()
+                })
+                .width(Fill)
+                .into(),
+            Some(menu_row) if self.in_title_bar => column![
+                container(menu_row)
+                    .style(|theme: &Theme| container::Style {
+                        background: Some(Background::Color(chrome::bar(theme))),
+                        ..Default::default()
+                    })
+                    .width(Fill),
+                tab_bar
+            ]
+            .into(),
+            // Closed, the tab row has nothing left to show.
+            None if self.in_title_bar && closed => Space::new().into(),
+            Some(menu_row) => row![
+                PosReport::new(
+                    TAB_ROW_LOGO_ID,
+                    container(self.logo_button(true)).style(|theme: &Theme| container::Style {
+                        background: Some(Background::Color(crate::ui::style::chrome::bar(theme))),
+                        ..Default::default()
+                    }),
+                )
+                .report_width(self.tab_span.before(), 0.0),
+                column![self.with_search_box(menu_row), tab_bar].width(Fill),
+            ]
+            .into(),
+            None => tab_bar,
+        }
     }
 
     /// The search box and the Interface Settings button after it, as they
@@ -2654,1224 +2650,8 @@ impl Ribbon {
             tool_bar
         }
     }
-
-    // ── Dropdown overlay ──────────────────────────────────────────────────
-
-    /// Place `panel` (`w` wide) under dropdown `id`, closing on a click
-    /// outside it.
-    pub fn place_dropdown<'a>(
-        &self,
-        id: &str,
-        panel: Element<'a, Message>,
-        w: f32,
-        win_w: f32,
-    ) -> Element<'a, Message> {
-        let (align_right, h_pad, top) = self.dd_anchor(id, w, win_w);
-        dropdown_backdrop(position_ribbon_dropdown(panel, align_right, h_pad, top))
-    }
-
-    /// A popover `panel` hanging under the button `id`, its right edge
-    /// lined up with the button's; without the button (no title bar of the
-    /// app's own), under the search box. A press outside it closes it.
-    pub fn place_popover<'a>(
-        &self,
-        id: &str,
-        panel: Element<'a, Message>,
-        win_w: f32,
-    ) -> Element<'a, Message> {
-        let bounds = crate::ui::wrap_bar::dropdown_bounds(id)
-            .or_else(|| crate::ui::wrap_bar::dropdown_bounds(TAB_ROW_SEARCH_ID));
-        let (right, top) = match bounds {
-            Some(b) => ((win_w - (b.x + b.width)).max(0.0), b.y + b.height),
-            None => (0.0, self.tab_bar_height()),
-        };
-        dropdown_backdrop(position_ribbon_dropdown(panel, true, right, top))
-    }
-
-    pub fn dropdown_overlay(
-        &self,
-        undo_labels: &[String],
-        redo_labels: &[String],
-        win: (f32, f32),
-        is_start: bool,
-        recent_colors: &[AcadColor],
-        recent_files: &[std::path::PathBuf],
-        recent_pinned: usize,
-        drawings: &[(usize, String, bool)],
-    ) -> Option<Element<'_, Message>> {
-        let open_id = self.open_dropdown.as_deref()?;
-        let overlay = |id: &str| {
-            self.overlay_for(
-                id,
-                undo_labels,
-                redo_labels,
-                win,
-                is_start,
-                recent_colors,
-                recent_files,
-                recent_pinned,
-                drawings,
-            )
-        };
-        let base = overlay(open_id)?;
-        // A list opened inside the slide-out shows over it.
-        match self.slide_list.as_deref().and_then(overlay) {
-            Some(list) => Some(
-                iced::widget::stack([base, list])
-                    .width(iced::Fill)
-                    .height(iced::Fill)
-                    .into(),
-            ),
-            None => Some(base),
-        }
-    }
-
-    /// The overlay of dropdown `open_id`.
-    #[allow(clippy::too_many_arguments)]
-    fn overlay_for(
-        &self,
-        open_id: &str,
-        undo_labels: &[String],
-        redo_labels: &[String],
-        win: (f32, f32),
-        is_start: bool,
-        recent_colors: &[AcadColor],
-        recent_files: &[std::path::PathBuf],
-        recent_pinned: usize,
-        drawings: &[(usize, String, bool)],
-    ) -> Option<Element<'_, Message>> {
-        if open_id == APP_MENU_ID {
-            return Some(self.app_menu(recent_files, recent_pinned, win));
-        }
-        if let Some(menu) = self.qat_overlay(open_id, win, is_start, drawings) {
-            return Some(menu);
-        }
-        // The minimize button belongs to the tab row, which the Start tab
-        // keeps; the tools' dropdowns need a drawing.
-        if open_id == minimize::MINIMIZE_MENU_ID {
-            return Some(self.minimize_menu(win));
-        }
-        if is_start {
-            return None;
-        }
-
-        if self.owns_dropdown(open_id) {
-            return Some(draw_panel::overlay(self, open_id, win));
-        }
-        if let Some(overlay) = self.user_slide_overlay(open_id, win) {
-            return Some(overlay);
-        }
-
-        let history = widgets::history_base(open_id);
-        if history == UNDO_HISTORY_ID || history == REDO_HISTORY_ID {
-            let is_undo = history == UNDO_HISTORY_ID;
-            let labels = if is_undo { undo_labels } else { redo_labels };
-            return self.history_overlay(open_id, is_undo, labels, win);
-        }
-
-        // A list on the Quick Access Toolbar opens its ribbon list's
-        // dropdown, under itself.
-        let list = qat::list_source(open_id).unwrap_or(open_id);
-
-        if list == LAYER_COMBO_ID {
-            return self.layer_combo_overlay(open_id, win);
-        }
-        if let Some(target) = open_id.strip_prefix("LAYER_COLOR:") {
-            let (anchor, layer_name) = target
-                .split_once(':')
-                .unwrap_or((target, self.active_layer.as_str()));
-            let layer = self.layer_infos.iter().find(|l| l.name == layer_name)?;
-            let color = layer.stored_color;
-            let panel = color_dropdown::layer_color_dropdown_panel(
-                color,
-                recent_colors,
-                layer.name.clone(),
-            );
-            let (right, pad, top) = self.dd_anchor(anchor, color_dropdown::PANEL_W, win.0);
-            return Some(dropdown_backdrop(position_ribbon_dropdown(
-                panel, right, pad, top,
-            )));
-        }
-
-        if list == widgets::DIM_LAYER_COMBO {
-            return Some(self.annotation_layer_overlay(
-                open_id,
-                &self.dim_layer,
-                |v0| Message::Ribbon(RibbonMsg::DimLayer(v0)),
-                win,
-            ));
-        }
-        if list == widgets::TEXT_LAYER_COMBO {
-            return Some(self.annotation_layer_overlay(
-                open_id,
-                &self.text_layer,
-                |v0| Message::Ribbon(RibbonMsg::TextLayer(v0)),
-                win,
-            ));
-        }
-        if list == widgets::CENTER_LAYER_COMBO {
-            return Some(self.annotation_layer_overlay(
-                open_id,
-                &self.center_layer,
-                |v0| Message::Ribbon(RibbonMsg::CenterLayer(v0)),
-                win,
-            ));
-        }
-        if list == widgets::MLEADER_LAYER_COMBO {
-            return Some(self.annotation_layer_overlay(
-                open_id,
-                &self.mleader_layer,
-                |v0| Message::Ribbon(RibbonMsg::MLeaderLayer(v0)),
-                win,
-            ));
-        }
-
-        if list == PROP_COLOR_ID {
-            return self.prop_color_overlay(open_id, win, recent_colors);
-        }
-        if list == PROP_LINETYPE_ID {
-            return self.prop_linetype_overlay(open_id, win);
-        }
-        if list == PROP_LW_ID {
-            return self.prop_lw_overlay(open_id, win);
-        }
-
-        // Style combo dropdowns (annotate tab) float as overlays so the list
-        // isn't clipped by the fixed ribbon-row height, the way the Draw-tab
-        // dropdowns already are. (#153)
-        if let Some(ov) = self.style_combo_overlay(list, open_id, win) {
-            return Some(ov);
-        }
-
-        self.tool_dropdown_list(open_id, win)
-    }
-
-    /// The undo or redo history list under its split button: a press on a
-    /// row undoes or redoes every step down to it.
-    fn history_overlay(
-        &self,
-        open_id: &str,
-        is_undo: bool,
-        labels: &[String],
-        win: (f32, f32),
-    ) -> Option<Element<'_, Message>> {
-        if labels.is_empty() {
-            return None;
-        }
-
-        use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-        let rows: Vec<DropdownRow<Message>> = labels
-            .iter()
-            .enumerate()
-            .map(|(idx, label)| {
-                let step = idx + 1;
-                let msg = if is_undo {
-                    Message::History(HistoryMsg::UndoMany(step))
-                } else {
-                    Message::History(HistoryMsg::RedoMany(step))
-                };
-                let btn = button(text(label.clone()).size(ui_text::UI))
-                    .on_press(msg.clone())
-                    .style(crate::ui::kit::dropdown_row_style)
-                    .width(Fill)
-                    .padding([5, 10]);
-                DropdownRow::item(btn, label.clone(), msg)
-            })
-            .collect();
-
-        let list = DropdownList::new(rows)
-            .selected(Some(0))
-            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-        let panel = container(list)
-            .style(crate::ui::kit::menu::frame_style)
-            .width(Length::Fixed(170.0));
-
-        let (align_right, h_pad, top) = self.dd_anchor(open_id, 170.0, win.0);
-        let positioned = position_ribbon_dropdown(panel.into(), align_right, h_pad, top);
-
-        Some(dropdown_backdrop(positioned))
-    }
-
-    /// Remember where the list of split button `id` draws its lines.
-    fn keep_breaks(&self, id: &'static str, breaks: &[usize]) {
-        let mut kept = self.list_breaks.borrow_mut();
-        if breaks.is_empty() {
-            kept.remove(id);
-        } else {
-            kept.insert(id, breaks.to_vec());
-        }
-    }
-
-    /// The items the list of split button `id` draws a line above.
-    fn breaks_of(&self, id: &str) -> Vec<usize> {
-        self.list_breaks
-            .borrow()
-            .get(id)
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    /// The list of the tool dropdown `open_id` of the tab on show or of a
-    /// floating panel, under it.
-    pub(super) fn tool_dropdown_list(
-        &self,
-        open_id: &str,
-        win: (f32, f32),
-    ) -> Option<Element<'_, Message>> {
-        // The tab's panels, and the floating ones, whose dropdowns open from
-        // any tab.
-        let floating = self.floating_groups();
-        let tools = self
-            .groups_for(self.active)
-            .chain(floating.iter().map(|(_, group, _)| *group))
-            .flat_map(|group| &group.tools)
-            .chain(self.slide_out_lists());
-        let mut items_list: Option<Vec<(&'static str, &'static str, IconKind)>> = None;
-        let mut dd_default = "";
-        let mut dd_id: &'static str = "";
-
-        for item in tools {
-            let (id, items, default) = match item {
-                RibbonItem::Dropdown {
-                    id, items, default, ..
-                }
-                | RibbonItem::LabeledDropdown {
-                    id, items, default, ..
-                }
-                | RibbonItem::LargeDropdown {
-                    id, items, default, ..
-                }
-                | RibbonItem::MediumDropdown {
-                    id, items, default, ..
-                } => (*id, items, *default),
-                _ => continue,
-            };
-            if id == open_id {
-                items_list = Some(items.clone());
-                dd_default = default;
-                dd_id = id;
-                break;
-            }
-        }
-        let items = items_list?;
-        // A list whose face does not follow the choice lights no item.
-        let last_cmd = match dd_default {
-            "" => "",
-            _ if self.no_follow.borrow().contains(dd_id) => "",
-            _ => self.last_cmd.get(dd_id).copied().unwrap_or(dd_default),
-        };
-
-        let (panel, panel_w) =
-            dropdown_list(dd_id, &items, &self.breaks_of(dd_id), last_cmd, |cmd| {
-                Message::DropdownSelectItem {
-                    dropdown_id: dd_id,
-                    cmd,
-                }
-            });
-        let (align_right, h_pad, top) = self.dd_anchor(open_id, panel_w, win.0);
-        Some(dropdown_backdrop(position_ribbon_dropdown(
-            panel,
-            align_right,
-            h_pad,
-            top,
-        )))
-    }
-
-    /// The colour of the DIMLAYER layer, `None` for Use Current.
-    fn dim_layer_color(&self) -> Option<iced::Color> {
-        self.layer_color(&self.dim_layer)
-    }
-
-    /// The colour of the CENTERLAYER layer, `None` for Use Current.
-    pub(super) fn center_layer_color(&self) -> Option<iced::Color> {
-        self.layer_color(&self.center_layer)
-    }
-
-    /// The colour of layer `name`, `None` for Use Current (empty).
-    pub(super) fn layer_color(&self, name: &str) -> Option<iced::Color> {
-        if name.is_empty() {
-            return None;
-        }
-        self.layer_infos
-            .iter()
-            .find(|info| info.name.eq_ignore_ascii_case(name))
-            .map(|info| info.color)
-    }
-
-    /// An Annotate layer list (`id`, Dimensions or Leaders): Use Current,
-    /// then the drawing's layers; a pick sends `pick`.
-    fn annotation_layer_overlay(
-        &self,
-        id: &str,
-        current: &str,
-        pick: fn(String) -> Message,
-        win: (f32, f32),
-    ) -> Element<'_, Message> {
-        use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-        const W: f32 = 220.0;
-        let current = current.to_string();
-        let entry = |value: String, label: String, color: Option<iced::Color>| {
-            let on = value.eq_ignore_ascii_case(&current);
-            let swatch: Element<'_, Message> = match color {
-                Some(color) => container(text(""))
-                    .width(10)
-                    .height(10)
-                    .style(move |_: &Theme| container::Style {
-                        background: Some(color.into()),
-                        border: Border {
-                            color: iced::Color::from_rgba(0.0, 0.0, 0.0, 0.5),
-                            width: crate::ui::icons::hairline(),
-                            radius: 2.0.into(),
-                        },
-                        ..Default::default()
-                    })
-                    .into(),
-                None => iced::widget::Space::new().width(10).height(10).into(),
-            };
-            let msg = pick(value);
-            let item: Element<'_, Message> = button(
-                row![
-                    crate::ui::icons::themed_check_cell(on),
-                    swatch,
-                    crate::ui::kit::one_line_middle(text(label.clone())).size(ui_text::UI)
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-            )
-            .on_press(msg.clone())
-            .style(crate::ui::kit::dropdown_row_style)
-            .width(Fill)
-            .padding([3, 8])
-            .into();
-            (on, DropdownRow::item(item, label, msg))
-        };
-        let mut initial_selected: Option<usize> = None;
-        let mut rows: Vec<DropdownRow<'_, Message>> =
-            Vec::with_capacity(self.layer_infos.len() + 1);
-        let (on_cur, first_row) = entry(String::new(), t!("Use Current").into_owned(), None);
-        if on_cur {
-            initial_selected = Some(0);
-        }
-        rows.push(first_row);
-        for info in &self.layer_infos {
-            let (on, row) = entry(info.name.clone(), info.name.clone(), Some(info.color));
-            if on && initial_selected.is_none() {
-                initial_selected = Some(rows.len());
-            }
-            rows.push(row);
-        }
-        let list_height = ((self.layer_infos.len() + 1) as f32 * 24.0).min(260.0);
-        let list =
-            DropdownList::with_options(rows, Length::Fixed(list_height), Length::Fill, 1.0, 0.0)
-                .selected(initial_selected)
-                .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-        let panel = container(list)
-            .style(crate::ui::kit::menu::frame_style)
-            .padding(2)
-            .width(Length::Fixed(W));
-        let (align_right, h_pad, top) = self.dd_anchor(id, W, win.0);
-        dropdown_backdrop(position_ribbon_dropdown(
-            panel.into(),
-            align_right,
-            h_pad,
-            top,
-        ))
-    }
-
-    /// The layer list under the layer combo `id` (the ribbon's or the Quick
-    /// Access Toolbar's).
-    fn layer_combo_overlay(&self, id: &str, win: (f32, f32)) -> Option<Element<'_, Message>> {
-        use crate::ui::dropdown_list::DropdownList;
-        // Each layer icon is its own button so state toggles and colour edits
-        // do not bubble up to the row's make-active handler (#133).
-        let icon_btn = |bytes: &'static [u8], msg: Message| -> Element<'_, Message> {
-            button(crate::ui::icons::tool(bytes, SMALL_ICON))
-                .on_press(msg)
-                .style(crate::ui::kit::dropdown_row_style)
-                .padding([2, 4])
-                .into()
-        };
-        let filtered = !self.layer_filter.is_empty();
-        let count = if filtered {
-            self.layer_matches.len()
-        } else {
-            self.layer_infos.len()
-        };
-        let info_at = move |idx: usize| {
-            let source = if filtered {
-                self.layer_matches[idx]
-            } else {
-                idx
-            };
-            &self.layer_infos[source]
-        };
-        let row = |idx| {
-            let info = info_at(idx);
-            let lc = info.color;
-            let lv = info.visible;
-            let lf = info.frozen;
-            let ll = info.locked;
-
-            let swatch = container(text(""))
-                .style(move |theme: &Theme| container::Style {
-                    background: Some(Background::Color(lc)),
-                    border: Border {
-                        color: chrome::border(theme),
-                        width: crate::ui::icons::hairline(),
-                        radius: 1.0.into(),
-                    },
-                    ..Default::default()
-                })
-                .width(12)
-                .height(12);
-            let color = button(container(swatch).center(Length::Fixed(SMALL_ICON)))
-                .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(format!(
-                    "LAYER_COLOR:{id}:{}",
-                    info.name
-                ))))
-                .style(crate::ui::kit::dropdown_row_style)
-                .padding([2, 4]);
-
-            let vis = icon_btn(
-                crate::ui::icons::layer_visible(lv),
-                Message::Layer(LayerMsg::ToggleVisible(info.name.clone())),
-            );
-            let freeze = icon_btn(
-                crate::ui::icons::layer_freeze(lf),
-                Message::Layer(LayerMsg::ToggleFreeze(info.name.clone())),
-            );
-            let lock = icon_btn(
-                crate::ui::icons::layer_lock(ll),
-                Message::Layer(LayerMsg::ToggleLock(info.name.clone())),
-            );
-            // Freeze in the current viewport only (#1466).
-            let vp_freeze = info.vp_frozen.map(|(column, frozen)| {
-                icon_btn(
-                    crate::ui::icons::layer_vp_freeze(frozen),
-                    Message::Layer(LayerMsg::ToggleVpFreeze(info.name.clone(), column)),
-                )
-            });
-            // The tick marks the drawing's current layer; the list opens on
-            // the displayed one (the selection's layer).
-            let checkmark: Element<'_, Message> =
-                crate::ui::icons::themed_check_cell(info.name == self.current_layer);
-            let label = crate::ui::kit::one_line_middle(text(&info.name)).size(ui_text::UI);
-
-            // The label area selects the layer as active; the
-            // icon buttons above handle their own toggles.
-            let select = button(label)
-                .on_press(Message::Ribbon(RibbonMsg::LayerChanged(info.name.clone())))
-                .style(crate::ui::kit::dropdown_row_style)
-                .width(Fill)
-                .padding([4, 4]);
-
-            let row_el: Element<'_, Message> = container(
-                // The tick sits after the name, so the state icons line up
-                // with the closed combo's (#5080).
-                row![
-                    row![vis, freeze].push(vp_freeze).push(lock).push(color).align_y(iced::Center),
-                    select,
-                    checkmark
-                ]
-                .spacing(5)
-                .align_y(iced::Center),
-            )
-            .padding([0, 4])
-            .height(LAYER_ROW_HEIGHT)
-            .align_y(iced::Center)
-            .into();
-            (info.name.as_str(), row_el)
-        };
-
-        // Preserve the full scroll extent, including rows outside the visible window.
-        let list_h = (count.max(1) as f32 * LAYER_ROW_HEIGHT).min(LAYER_LIST_HEIGHT);
-        // Search box (#343): filters the list live as the user types.
-        // ArrowUp / ArrowDown move the highlight through matches; Enter picks
-        // the highlighted layer (defaulting to the first match when filtering).
-        let search = iced::widget::text_input(t!("Search layers…").as_ref(), &self.layer_filter)
-            .id(iced::widget::Id::new(widgets::LAYER_SEARCH_ID))
-            .on_input(|v0| Message::Ribbon(RibbonMsg::LayerFilterChanged(v0)))
-            .size(ui_text::UI)
-            .padding([4, 6]);
-        let list = DropdownList::windowed(
-            count,
-            LAYER_ROW_HEIGHT,
-            list_h,
-            self.layer_list_offset,
-            &self.layer_filter,
-            row,
-            move |idx| Message::Ribbon(RibbonMsg::LayerChanged(info_at(idx).name.clone())),
-            |offset| Message::Ribbon(RibbonMsg::LayerListScrolled(offset)),
-        )
-        .selected(self.layer_initial_row)
-        .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-        // Saved layer states restore with one click, as the manager's
-        // Restore does.
-        let states = column(self.layer_states.iter().map(|name| {
-            button(crate::ui::kit::one_line_middle(text(name)).size(ui_text::UI))
-                .on_press(Message::Ribbon(RibbonMsg::LayerStateRestore(name.clone())))
-                .style(crate::ui::kit::dropdown_row_style)
-                .width(Fill)
-                .padding([4, 26])
-                .into()
-        }));
-        let panel = container(
-            column![
-                container(search).padding([4, 4]),
-                list,
-                states,
-            ]
-            .spacing(2),
-        )
-        .style(crate::ui::kit::menu::frame_style)
-        .width(Length::Fixed(300.0));
-
-        let (align_right, h_pad, top) = self.dd_anchor(id, 300.0, win.0);
-        let positioned = position_ribbon_dropdown(panel.into(), align_right, h_pad, top);
-
-        Some(dropdown_backdrop(positioned))
-    }
-
-    /// Floating popup for a ribbon style combo (text / dimension /
-    /// multileader / table style). Returns `None` when `open_id` is not a
-    /// style combo. Built as an overlay — like the layer combo and the
-    /// Draw-tab dropdowns — so the list grows to fit its entries instead of
-    /// being clipped to the ribbon-row height. (#153)
-    /// `anchor` is the combo it opens under: the ribbon's, or its copy on
-    /// the Quick Access Toolbar, which opens it from any tab.
-    fn style_combo_overlay(
-        &self,
-        open_id: &str,
-        anchor: &str,
-        win: (f32, f32),
-    ) -> Option<Element<'_, Message>> {
-        // The style list `open_id` names, wherever it is drawn: a panel's
-        // list, a toolbar's or the Quick Access Toolbar's copy.
-        let found = [
-            crate::ui::cui::ControlKind::TextStyle,
-            crate::ui::cui::ControlKind::DimStyle,
-            crate::ui::cui::ControlKind::MleaderStyle,
-            crate::ui::cui::ControlKind::TableStyle,
-        ]
-        .into_iter()
-        .filter_map(native::style_combo)
-        .find(|(_, combo_id, _)| *combo_id == open_id)
-        .map(|(style_key, _, manager)| (style_key, Some(manager)));
-        let (style_key, manager_cmd) = found?;
-
-        let ctx = self.style_context();
-        let active = ctx.shown_for(style_key);
-
-        use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-        let mut initial_selected: Option<usize> = None;
-        let mut rows: Vec<DropdownRow<Message>> = ctx
-            .names_for(style_key)
-            .iter()
-            .enumerate()
-            .map(|(idx, name)| {
-                let is_sel = name.eq_ignore_ascii_case(active);
-                if is_sel && initial_selected.is_none() {
-                    initial_selected = Some(idx);
-                }
-                let n = name.clone();
-                let msg = Message::Ribbon(RibbonMsg::StyleChanged {
-                    key: style_key,
-                    name: n,
-                });
-                let checkmark: Element<Message> = crate::ui::icons::themed_check_cell(is_sel);
-                let btn = button(
-                    row![checkmark, text(name.clone()).size(ui_text::UI),]
-                        .spacing(4)
-                        .align_y(iced::Center),
-                )
-                .on_press(msg.clone())
-                .style(crate::ui::kit::dropdown_row_style)
-                .width(Fill)
-                .padding([4, 10]);
-                DropdownRow::item(btn, name.clone(), msg)
-            })
-            .collect();
-
-        if let Some(mgr) = manager_cmd {
-            let label = t!("Manage…").into_owned();
-            let msg = Message::Command(mgr.to_string());
-            rows.push(DropdownRow::item(
-                button(text(label.clone()).size(ui_text::UI))
-                    .on_press(msg.clone())
-                    .style(crate::ui::kit::dropdown_row_style)
-                    .width(Fill)
-                    .padding([4, 10]),
-                label,
-                msg,
-            ));
-        }
-
-        let list = DropdownList::new(rows)
-            .selected(initial_selected)
-            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-        let panel = container(list)
-            .style(crate::ui::kit::menu::frame_style)
-            .width(Length::Fixed(LARGE_W * 2.3));
-
-        let (align_right, h_pad, top) = self.dd_anchor(anchor, LARGE_W * 2.3, win.0);
-        Some(dropdown_backdrop(position_ribbon_dropdown(
-            panel.into(),
-            align_right,
-            h_pad,
-            top,
-        )))
-    }
-
-    fn prop_color_overlay(
-        &self,
-        anchor: &str,
-        win: (f32, f32),
-        recent_colors: &[AcadColor],
-    ) -> Option<Element<'_, Message>> {
-        let panel = color_dropdown::color_dropdown_panel(
-            self.active_color,
-            recent_colors,
-            self.active_layer_color(),
-        );
-
-        let (align_right, h_pad, top) = self.dd_anchor(anchor, color_dropdown::PANEL_W, win.0);
-        Some(dropdown_backdrop(position_ribbon_dropdown(
-            panel,
-            align_right,
-            h_pad,
-            top,
-        )))
-    }
-
-    fn prop_linetype_overlay(&self, anchor: &str, win: (f32, f32)) -> Option<Element<'_, Message>> {
-        let active_lt = &self.active_linetype;
-
-        let mut items: Vec<LinetypeItem> = vec![
-            LinetypeItem {
-                name: "ByLayer".to_string(),
-                art: String::new(),
-            },
-            LinetypeItem {
-                name: "ByBlock".to_string(),
-                art: String::new(),
-            },
-        ];
-        for lt in &self.available_linetypes {
-            if lt.name != "ByLayer" && lt.name != "ByBlock" {
-                items.push(lt.clone());
-            }
-        }
-
-        use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-        let mut initial_selected: Option<usize> = None;
-        let rows: Vec<DropdownRow<Message>> = items
-            .into_iter()
-            .enumerate()
-            .map(|(idx, lt)| {
-                let is_cur = lt.name == *active_lt;
-                if is_cur && initial_selected.is_none() {
-                    initial_selected = Some(idx);
-                }
-                let check: Element<'_, Message> = crate::ui::icons::themed_check_cell(is_cur);
-                let disp = linetype_display_name(&lt.name);
-                let name_col = text(disp.clone())
-                    .size(ui_text::UI)
-                    .width(Length::Fixed(90.0));
-                let art_col = text(lt.art.clone()).size(9).style(muted_text_style);
-                let msg = Message::Ribbon(RibbonMsg::LinetypeChanged(lt.name));
-                let btn = button(
-                    row![check, name_col, art_col]
-                        .spacing(4)
-                        .align_y(iced::Center),
-                )
-                .on_press(msg.clone())
-                .style(crate::ui::kit::dropdown_row_style)
-                .width(Fill)
-                .padding([4, 6]);
-                DropdownRow::item(btn, disp, msg)
-            })
-            .collect();
-
-        let dd_list =
-            DropdownList::with_options(rows, Length::Fixed(200.0), Length::Fill, 0.0, 0.0)
-                .selected(initial_selected)
-                .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-        let list = container(dd_list)
-            .style(crate::ui::kit::menu::frame_style)
-            .width(Length::Fixed(220.0));
-
-        let (align_right, h_pad, top) = self.dd_anchor(anchor, 220.0, win.0);
-        Some(dropdown_backdrop(position_ribbon_dropdown(
-            list.into(),
-            align_right,
-            h_pad,
-            top,
-        )))
-    }
-
-    fn prop_lw_overlay(&self, anchor: &str, win: (f32, f32)) -> Option<Element<'_, Message>> {
-        use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-        let active_lw = self.active_lineweight;
-        let mut initial_selected: Option<usize> = None;
-        let rows: Vec<DropdownRow<Message>> = lw_options()
-            .into_iter()
-            .enumerate()
-            .map(|(idx, item)| {
-                let is_cur = Some(item.0) == active_lw;
-                if is_cur && initial_selected.is_none() {
-                    initial_selected = Some(idx);
-                }
-                let label = item.to_string();
-                let check: Element<'_, Message> = crate::ui::icons::themed_check_cell(is_cur);
-                let msg = Message::Ribbon(RibbonMsg::LineweightChanged(item.0));
-                let btn = button(
-                    row![check, text(label.clone()).size(ui_text::UI)]
-                        .spacing(5)
-                        .align_y(iced::Center),
-                )
-                .on_press(msg.clone())
-                .style(crate::ui::kit::dropdown_row_style)
-                .width(Fill)
-                .padding([4, 8]);
-                DropdownRow::item(btn, label, msg)
-            })
-            .collect();
-
-        let list = DropdownList::new(rows)
-            .selected(initial_selected)
-            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-        let panel = container(list)
-            .style(crate::ui::kit::menu::frame_style)
-            .width(Length::Fixed(140.0));
-
-        let (align_right, h_pad, top) = self.dd_anchor(anchor, 140.0, win.0);
-        Some(dropdown_backdrop(position_ribbon_dropdown(
-            panel.into(),
-            align_right,
-            h_pad,
-            top,
-        )))
-    }
 }
 
-/// How a panel shows its title strip.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Strip {
-    /// The title strip, with the title.
-    Titled,
-    /// Panel titles are off: a thin strip without text.
-    Thin,
-    /// A collapsed or minimized panel's peek: the thin strip, whose click
-    /// shows the extra tools inside the peek.
-    Peek,
-    /// No strip: a peek's panel while its extra tools show under it.
-    Bare,
-}
-
-/// The list of the ribbon dropdown `dd_id`: each of `items` with its large
-/// icon and name, `current` lit, a line above those at `breaks`. Returns
-/// the list and its width, as wide as the longest name.
-fn dropdown_list<'a>(
-    dd_id: &'static str,
-    items: &[(&'static str, &'static str, IconKind)],
-    breaks: &[usize],
-    current: &str,
-    pick: impl Fn(&'static str) -> Message,
-) -> (Element<'a, Message>, f32) {
-    use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-    let last_cmd = current;
-    let mut rows: Vec<DropdownRow<Message>> = Vec::with_capacity(items.len() + 1);
-    let mut initial_selected: Option<usize> = None;
-    // Each item: its large icon and its name, the current one lit.
-    for (index, (cmd, label, item_icon)) in items.iter().enumerate() {
-        if index > 0 && breaks.contains(&index) {
-            rows.push(DropdownRow::header(crate::ui::kit::menu::entry(
-                crate::ui::kit::menu::Item::Separator,
-            )));
-        }
-        let is_current = *cmd == last_cmd;
-        let disabled = widgets::is_disabled_item(cmd);
-        // A setting the item switches shows a check mark while it is on.
-        let item_icon = if text_editor::lit(cmd) || hatch_tab::lit(cmd) || image_tab::lit(cmd) {
-            IconKind::Glyph("✓")
-        } else {
-            *item_icon
-        };
-        let icon_el: Element<Message> = container(make_icon(item_icon, LARGE_ICON))
-            .width(Length::Fixed(LARGE_ICON))
-            .into();
-        let translated = t!(*label).into_owned();
-        let label_el = text(translated.clone())
-            .size(DD_LABEL)
-            .wrapping(iced::advanced::text::Wrapping::None)
-            .style(move |theme: &Theme| iced::widget::text::Style {
-                color: disabled.then_some(chrome::muted(theme)),
-            });
-        let label_el = keytips::label_anchor(
-            || keytips::label_id(&keytips::item_anchor(dd_id, cmd)),
-            label_el,
-        );
-        let msg = (!disabled).then(|| pick(cmd));
-        let item = button(
-            row![icon_el, label_el]
-                .spacing(DD_GAP)
-                .align_y(iced::Center),
-        )
-        .on_press_maybe(msg.clone())
-        .style(move |theme: &Theme, status| {
-            if is_current && !matches!(status, button::Status::Hovered) {
-                crate::ui::kit::dropdown_row_style(theme, button::Status::Hovered)
-            } else {
-                crate::ui::kit::dropdown_row_style(theme, status)
-            }
-        })
-        .width(Fill)
-        .padding(DD_PAD);
-        // An item says its name itself; one with a preview shows it beside
-        // the list, under its full tooltip.
-        let item: Element<Message> = if preview::plays(cmd) {
-            preview::tooltip(
-                item,
-                widgets::tool_tip_text(&translated, cmd),
-                cmd,
-                crate::ui::kit::TipPosition::Right,
-                metrics::TIP_GAP,
-            )
-        } else {
-            item.into()
-        };
-        let anchored = keytips::anchor_with(|| keytips::item_anchor(dd_id, cmd), item);
-        if let Some(msg) = msg {
-            if is_current && initial_selected.is_none() {
-                initial_selected = Some(rows.len());
-            }
-            rows.push(DropdownRow::item(anchored, translated, msg));
-        } else {
-            rows.push(DropdownRow::header(anchored));
-        }
-    }
-    // As wide as the longest name, as the right-click menus are.
-    let longest = items
-        .iter()
-        .map(|(_, label, _)| crate::ui::style::text_metrics::width(&t!(*label), DD_LABEL, false))
-        .fold(0.0, f32::max);
-    let panel_w = DD_PAD.left + LARGE_ICON + DD_GAP + longest + DD_PAD.right + 2.0;
-
-    let list = DropdownList::new(rows)
-        .selected(initial_selected)
-        .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-    let panel = container(list)
-        .style(crate::ui::kit::menu::frame_style)
-        .width(Length::Fixed(panel_w));
-    (panel.into(), panel_w)
-}
-
-/// Render a single ribbon panel (tools + group label), fixed `TOOL_BAR_H` tall.
-/// When `compact`, large tools/dropdowns are drawn as small icon columns and
-/// the small ones without their names.
-#[allow(clippy::too_many_arguments)]
-fn render_group<'a>(
-    compact: bool,
-    group: &RibbonGroup,
-    key: &str,
-    strip: Strip,
-    look: draw_panel::SlideLook,
-    follow: bool,
-    lead: Vec<Element<'a, Message>>,
-    active_tool: &Option<String>,
-    open_dd: &Option<String>,
-    last_cmd: &HashMap<&'static str, &'static str>,
-    state: widgets::ToggleState<'_>,
-    layer_infos: &'a [LayerInfo],
-    active_layer: &'a str,
-    active_color: Option<AcadColor>,
-    active_linetype: &'a str,
-    active_lineweight: Option<LineWeight>,
-    style_ctx: &StyleContext<'_>,
-) -> Element<'a, Message> {
-    let mut items_row: Vec<Element<Message>> = lead;
-    let mut small_buf: Vec<Element<Message>> = Vec::new();
-    let mut medium_buf: Vec<Element<Message>> = Vec::new();
-
-    let ctx = widgets::RenderCtx {
-        active_tool,
-        open_dd,
-        last_cmd,
-        state,
-        layer_infos,
-        active_layer,
-        active_color,
-        active_linetype,
-        active_lineweight,
-        style_ctx,
-        compact,
-    };
-
-    let mut tools = group.tools.iter().peekable();
-    while let Some(item) = tools.next() {
-        // Medium buttons stand in columns of two; a compact panel draws them
-        // small, as its large ones.
-        let is_medium = !compact
-            && matches!(
-                item,
-                RibbonItem::MediumTool { .. } | RibbonItem::MediumDropdown { .. }
-            );
-        if is_medium {
-            flush_small_col(&mut small_buf, &mut items_row);
-            medium_buf.push(widgets::render_medium(
-                item,
-                active_tool,
-                open_dd,
-                last_cmd,
-                state,
-            ));
-            if medium_buf.len() == 2 {
-                flush_small_col(&mut medium_buf, &mut items_row);
-            }
-            continue;
-        }
-        flush_small_col(&mut medium_buf, &mut items_row);
-        // Dimensions: the small tools after the style / layer lists are their
-        // bottom row (Linear, Quick, Continue), not a column of their own.
-        if !compact
-            && matches!(
-                item,
-                RibbonItem::StyleComboGroup {
-                    style_key: crate::modules::StyleKey::DimStyle,
-                    ..
-                }
-            )
-        {
-            flush_small_col(&mut small_buf, &mut items_row);
-            let mut below = Vec::new();
-            while let Some(next) = tools.next_if(|next| {
-                matches!(
-                    next,
-                    RibbonItem::LabeledTool(_) | RibbonItem::LabeledDropdown { .. }
-                )
-            }) {
-                below.push(widgets::render_row_item(
-                    next,
-                    active_tool,
-                    open_dd,
-                    last_cmd,
-                    state,
-                ));
-            }
-            items_row.push(widgets::render_large_with(item, &ctx, below));
-            continue;
-        }
-        let is_large = match item {
-            RibbonItem::LargeTool(_) | RibbonItem::LargeDropdown { .. } => !compact,
-            RibbonItem::ToolGrid { .. }
-            | RibbonItem::LayerComboGroup { .. }
-            | RibbonItem::PropertiesGroup { .. }
-            | RibbonItem::StyleComboGroup { .. } => true,
-            _ => false,
-        };
-
-        if is_large {
-            flush_small_col(&mut small_buf, &mut items_row);
-            items_row.push(render_large(item, &ctx));
-        } else {
-            // A compact panel drops the names before it folds into a button.
-            let short = compact.then(|| widgets::without_name(item));
-            small_buf.push(render_small(
-                short.as_ref().unwrap_or(item),
-                active_tool,
-                open_dd,
-                last_cmd,
-                state,
-            ));
-            if small_buf.len() == 3 {
-                flush_small_col(&mut small_buf, &mut items_row);
-            }
-        }
-    }
-    flush_small_col(&mut medium_buf, &mut items_row);
-    flush_small_col(&mut small_buf, &mut items_row);
-    // The Text Editor's Style and Formatting panels, and the Hatch tab's,
-    // end with lists and boxes drawn from the open editor or command.
-    if let Some(trail) = text_editor::trail(key)
-        .or_else(|| hatch_tab::trail(key))
-        .or_else(|| image_tab::trail(key))
-    {
-        items_row.push(trail);
-    }
-
-    let tools_el = items_row.into_iter().fold(
-        row![]
-            .spacing(2)
-            .height(Length::Fixed(LARGE_H))
-            .align_y(iced::Top),
-        |r, e| r.push(e),
-    );
-
-    // The tools sit as far from the tool area's top edge as from the title
-    // strip's top line, within a pixel.
-    let body = container(tools_el).padding(Padding {
-        top: metrics::CONTENT_PAD_TOP,
-        right: metrics::CONTENT_PAD_SIDE,
-        bottom: metrics::CONTENT_PAD_BOTTOM,
-        left: metrics::CONTENT_PAD_SIDE,
-    });
-    let body = body.height(metrics::CONTENT_H);
-    let strip_h = match strip {
-        Strip::Titled => PANEL_TITLE_H,
-        Strip::Thin | Strip::Peek => metrics::THIN_STRIP_H,
-        Strip::Bare => 0.0,
-    };
-    let (title, launcher, press) = if strip_h > 0.0 {
-        let title = draw_panel::group_title(group.title, key, look, strip != Strip::Titled);
-        (Some(title.row), title.launcher, title.press)
-    } else {
-        (None, None, None)
-    };
-    let panel = panel_frame::PanelFrame::new(body.into(), strip_h, launcher)
-        .title(title)
-        .lit(look == draw_panel::SlideLook::Open)
-        .on_press(press);
-    // A peek shows the extra tools inside itself.
-    if matches!(strip, Strip::Peek | Strip::Bare) {
-        return panel.into();
-    }
-    let Some(extras) = draw_panel::panel_for_group(key) else {
-        return panel.into();
-    };
-    // A panel with a slide-out reports its body, which the slide-out opens
-    // under, and where the pointer is, which closes it. While it is open
-    // and not pinned, the panel is lit like the slide-out.
-    let panel = container(panel).style(move |theme: &Theme| container::Style {
-        background: (look == draw_panel::SlideLook::Open)
-            .then(|| Background::Color(crate::ui::style::chrome::open_panel(theme))),
-        ..Default::default()
-    });
-    let panel = draw_panel::told_of_pointer(panel, extras.key, follow);
-    PosReport::owned(draw_panel::panel_box_id(key), panel).into()
-}
-
-/// The icon of a panel's first tool-like item, which its collapsed button and
-/// minimized panel button show; digs into the composite groups so
-/// Layers/Properties/Styles panels still get an icon.
-fn first_tool_icon(group: &RibbonGroup) -> Option<IconKind> {
-    group.tools.iter().find_map(|it| match it {
-        RibbonItem::Tool(t)
-        | RibbonItem::LabeledTool(t)
-        | RibbonItem::LargeTool(t)
-        | RibbonItem::MediumTool { tool: t, .. } => Some(t.icon),
-        RibbonItem::Dropdown { icon, .. }
-        | RibbonItem::LabeledDropdown { icon, .. }
-        | RibbonItem::LargeDropdown { icon, .. }
-        | RibbonItem::MediumDropdown { icon, .. } => Some(*icon),
-        RibbonItem::PropertiesGroup { match_prop } => Some(match_prop.icon),
-        RibbonItem::LayerComboGroup { row2, .. } => row2.first().map(|t| t.icon),
-        RibbonItem::StyleComboGroup { rows, .. } => {
-            rows.first().and_then(|r| r.first()).map(|t| t.icon)
-        }
-        RibbonItem::ToolGrid { columns } => columns
-            .first()
-            .and_then(|column| column.first())
-            .map(|tool| tool.icon),
-    })
-}
-
-/// An auto-collapsed panel: one large button with the icon of the panel's
-/// first tool, its title and a ▾, as high as the tool area. A click, or the
-/// pointer resting on it, opens the panel's peek under it (`minimized_popup`).
-/// In the `tight` step the title wraps onto two lines, so the button is
-/// narrower. With panel `titles` the title sits in the strip under the
-/// button instead, as on the other panels, and the button keeps its icon
-/// and ▾. It lights while one of the panel's tools runs (`holds`) and
-/// shows hovered while its peek is `open`.
-pub(super) fn collapsed_button<'a>(
-    title: &'static str,
-    icon: Option<IconKind>,
-    titles: bool,
-    tight: bool,
-    open: bool,
-    holds: bool,
-) -> Element<'a, Message> {
-    let localized_title = t!(title).into_owned();
-    let icon: Element<'_, Message> = match icon {
-        Some(icon) => make_icon(icon, LARGE_ICON),
-        None => Space::new().width(LARGE_ICON).height(LARGE_ICON).into(),
-    };
-    let label = keytips::label_anchor(
-        || keytips::label_id(&keytips::collapsed_anchor(title)),
-        text(localized_title.clone())
-            .size(PANEL_TITLE_SIZE)
-            .align_x(iced::Center)
-            .wrapping(if tight {
-                iced::advanced::text::Wrapping::Word
-            } else {
-                iced::advanced::text::Wrapping::None
-            }),
-    );
-    let opener = minimize::Opener::Panel(title);
-    let (content, height, strip) = if titles {
-        let content = column![icon, crate::ui::icons::dropdown_arrow()];
-        // The title opens the peek too, as it did inside the button.
-        let strip = mouse_area(container(label).center_y(PANEL_TITLE_H)).on_press(
-            Message::RibbonMinimize(minimize::MinimizeMsg::Click(opener)),
-        );
-        (content, LARGE_H, Some(strip))
-    } else {
-        let content = column![icon, label, crate::ui::icons::dropdown_arrow()];
-        (content, metrics::COLLAPSED_UNTITLED_H, None)
-    };
-    let content = content.align_x(iced::Center).spacing(metrics::GAP);
-    let face = button(content)
-        .on_press(Message::RibbonMinimize(minimize::MinimizeMsg::Click(
-            opener,
-        )))
-        .style(move |theme: &Theme, status| {
-            let status = if open && !holds {
-                button::Status::Hovered
-            } else {
-                status
-            };
-            tool_btn_style(theme, holds, status)
-        })
-        .height(height)
-        .padding(Padding {
-            top: metrics::LARGE_PAD_TOP,
-            ..Padding::from([0.0, metrics::CONTENT_PAD_SIDE])
-        });
-    let face = if tight && !titles {
-        // Narrow: as wide as the title's longest word.
-        face.into()
-    } else {
-        // The title is drawn on one line, so the button is as wide as that
-        // line; measured as a wrapping label it overlapped its neighbour.
-        automatic_one_line_button(localized_title, face.into())
-    };
-    let face = mouse_area(face)
-        .on_enter(Message::RibbonMinimize(minimize::MinimizeMsg::EnterOpener(
-            opener,
-        )))
-        .on_exit(Message::RibbonMinimize(minimize::MinimizeMsg::LeaveOpener(
-            opener,
-        )));
-    let face: Element<'a, Message> = match strip {
-        Some(strip) => {
-            let body = container(face).padding(Padding {
-                top: metrics::CONTENT_PAD_TOP,
-                right: metrics::CONTENT_PAD_SIDE,
-                bottom: metrics::CONTENT_PAD_BOTTOM,
-                left: metrics::CONTENT_PAD_SIDE,
-            });
-            let body = body.height(metrics::CONTENT_H).into();
-            panel_frame::PanelFrame::new(body, PANEL_TITLE_H, None)
-                .title(Some(strip.into()))
-                .into()
-        }
-        None => face.into(),
-    };
-    keytips::anchor_with(
-        || keytips::collapsed_anchor(title),
-        PosReport::owned(minimize::opener_id(title), face),
-    )
-}
 
 impl Default for Ribbon {
     fn default() -> Self {
@@ -3977,628 +2757,7 @@ pub enum RibbonMsg {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::widgets::is_active_tool;
-    use super::{panel_measure_key_at, QatPosition, Ribbon, RibbonLayout, StyleContext};
-    use crate::modules::{IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
-    use crate::ui::messages::PanelsMsg;
-    use crate::ui::ribbon::RibbonMsg;
-    use rustc_hash::FxHashMap;
-
-    #[test]
-    fn ribbon_layer_list_scrolls_and_selects_across_a_large_filtered_drawing() {
-        use crate::ui::message::Message;
-        use iced::keyboard::key::Named;
-        use iced_test::simulator::Simulator;
-
-        let id = super::widgets::LAYER_COMBO_ID;
-        let mut ribbon = Ribbon::new();
-        ribbon.set_layers(
-            (0..21_036)
-                .map(|i| super::LayerInfo {
-                    name: format!("Survey|Layer-{i:05}"),
-                    color: iced::Color::WHITE,
-                    stored_color: document::types::Color::Index(7),
-                    visible: true,
-                    frozen: false,
-                    locked: false,
-                    vp_frozen: None,
-                })
-                .collect(),
-            "Survey|Layer-00000",
-        );
-        fn panel(r: &Ribbon) -> Simulator<'_, Message> {
-            Simulator::new(
-                r.layer_combo_overlay(super::widgets::LAYER_COMBO_ID, (1024., 768.))
-                    .unwrap(),
-            )
-        }
-        ribbon.toggle_dropdown(id);
-        let end_offset = {
-            let mut list = panel(&ribbon);
-            list.tap_key(Named::ArrowUp);
-            list.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
-                iced::time::Instant::now(),
-            ))]);
-            list.into_messages()
-                .filter_map(|m| match m {
-                    Message::Ribbon(RibbonMsg::LayerListScrolled(y)) => Some(y),
-                    _ => None,
-                })
-                .last()
-                .expect("ArrowUp wraps from the first row to the last row")
-        };
-        ribbon.edit(RibbonMsg::LayerListScrolled(end_offset));
-        assert!(panel(&ribbon).find("Survey|Layer-21035").is_ok());
-        ribbon.close_dropdown();
-        ribbon.active_layer = "Survey|Layer-21035".into();
-        ribbon.toggle_dropdown(id);
-        {
-            let mut list = panel(&ribbon);
-            assert!(list.find("Survey|Layer-21035").is_ok());
-            assert!(list.find("Survey|Layer-21000").is_err());
-            list.tap_key(Named::ArrowDown);
-            list.tap_key(Named::Enter);
-            assert!(list.into_messages().any(|m| matches!(m,
-                Message::Ribbon(RibbonMsg::LayerChanged(name)) if name == "Survey|Layer-00000"
-            )));
-        }
-        ribbon.edit(RibbonMsg::LayerListScrolled(
-            17_000.0 * super::LAYER_ROW_HEIGHT,
-        ));
-        {
-            let mut list = panel(&ribbon);
-            assert!(list.find("Survey|Layer-17000").is_ok());
-            assert!(list.find("Survey|Layer-00000").is_err());
-            assert!(list.find("Survey|Layer-21035").is_err());
-        }
-        ribbon.edit(RibbonMsg::LayerFilterChanged("lAyEr-1567".into()));
-        {
-            let mut list = panel(&ribbon);
-            assert!(list.find("Survey|Layer-15670").is_ok());
-            list.tap_key(Named::ArrowUp);
-            list.tap_key(Named::Enter);
-            assert!(list.into_messages().any(|m| matches!(m,
-                Message::Ribbon(RibbonMsg::LayerChanged(name)) if name == "Survey|Layer-15679"
-            )));
-        }
-        ribbon.edit(RibbonMsg::LayerFilterChanged("no such layer".into()));
-        let mut empty = panel(&ribbon);
-        empty.tap_key(Named::Enter);
-        assert!(!empty
-            .into_messages()
-            .any(|m| matches!(m, Message::Ribbon(RibbonMsg::LayerChanged(_)))));
-    }
-
-    #[test]
-    fn layer_search_prefers_prefixes_and_rebuilds_matches_after_a_layer_edit() {
-        let layers = |names: &[&str]| {
-            names
-                .iter()
-                .map(|name| super::LayerInfo {
-                    name: (*name).into(),
-                    color: iced::Color::WHITE,
-                    stored_color: document::types::Color::Index(7),
-                    visible: true,
-                    frozen: false,
-                    locked: false,
-                    vp_frozen: None,
-                })
-                .collect()
-        };
-        let mut ribbon = Ribbon::new();
-        ribbon.set_layers(layers(&["Outer-Wall", "Wall", "Door", "Walls"]), "Door");
-        ribbon.toggle_dropdown(super::qat::QAT_LAYER_COMBO_ID);
-        ribbon.edit(RibbonMsg::LayerFilterChanged("WaLl".into()));
-        assert_eq!(ribbon.layer_matches, [1, 3]);
-        ribbon.set_layers(layers(&["Door", "Outer-Wall"]), "Door");
-        assert_eq!(ribbon.layer_matches, [1]);
-        ribbon.close_dropdown();
-        ribbon.toggle_dropdown(super::widgets::LAYER_COMBO_ID);
-        assert!(ribbon.layer_filter.is_empty());
-        assert_eq!(ribbon.layer_initial_row, Some(0));
-    }
-
-    #[test]
-    fn ribbon_layer_list_keeps_a_long_name_on_one_line() {
-        use iced_test::simulator::Simulator;
-
-        const LONG: &str = "Site-Plan$0$Level-2-North-Wing-Annotations-10";
-        let mut ribbon = Ribbon::new();
-        ribbon.set_layers(
-            ["Walls", LONG]
-                .into_iter()
-                .map(|name| super::LayerInfo {
-                    name: name.into(),
-                    color: iced::Color::WHITE,
-                    stored_color: document::types::Color::Index(7),
-                    visible: true,
-                    frozen: false,
-                    locked: false,
-                    vp_frozen: None,
-                })
-                .collect(),
-            "Walls",
-        );
-        let mut ui = Simulator::new(
-            ribbon
-                .layer_combo_overlay(super::widgets::LAYER_COMBO_ID, (1024., 768.))
-                .unwrap(),
-        );
-        let short = ui.find("Walls").unwrap().bounds();
-        let long = ui.find(LONG).unwrap().bounds();
-        assert_eq!(
-            long.height, short.height,
-            "a long layer name must stay on one line, as tall as a short one"
-        );
-    }
-
-    #[test]
-    fn ribbon_layer_color_list_swatch_targets_its_row_without_selecting_it() {
-        use crate::ui::message::Message;
-        use crate::ui::messages::ColorPickTarget;
-        use document::types::Color as AcadColor;
-        use iced_test::simulator::Simulator;
-
-        for (id, vp_frozen) in [
-            (super::widgets::LAYER_COMBO_ID, None),
-            (super::qat::QAT_LAYER_COMBO_ID, Some((0, false))),
-        ] {
-            let mut ribbon = Ribbon::new();
-            ribbon.set_layers(
-                ["0", "Walls"]
-                    .into_iter()
-                    .map(|name| super::LayerInfo {
-                        name: name.into(),
-                        color: iced::Color::WHITE,
-                        stored_color: if name == "0" {
-                            AcadColor::Index(7)
-                        } else {
-                            AcadColor::Index(3)
-                        },
-                        visible: true,
-                        frozen: false,
-                        locked: false,
-                        vp_frozen,
-                    })
-                    .collect(),
-                "0",
-            );
-            let mut ui = Simulator::new(ribbon.layer_combo_overlay(id, (1024., 768.)).unwrap());
-            let label = ui.find("Walls").unwrap().bounds();
-            ui.point_at(iced::Point::new(label.x - 20., label.center_y()));
-            ui.simulate(iced_test::simulator::click());
-            let messages: Vec<_> = ui.into_messages().collect();
-            let [Message::Panels(PanelsMsg::ToggleRibbonDropdown(target))] = messages.as_slice()
-            else {
-                panic!("The colour button must open only its own palette");
-            };
-            assert_eq!(target, &format!("LAYER_COLOR:{id}:Walls"));
-            ribbon.open_dropdown = Some(target.clone());
-            let palette = ribbon
-                .dropdown_overlay(&[], &[], (1024., 768.), false, &[], &[], 0, &[])
-                .unwrap();
-            let mut ui = Simulator::new(palette);
-            ui.click(crate::t!("Select Color...").as_ref()).unwrap();
-            assert!(ui.into_messages().any(|message| matches!(
-                message,
-                Message::ColorWindow(crate::ui::messages::ColorWindowMsg::OpenColorWindow(ColorPickTarget::RibbonLayer(name), AcadColor::Index(3)))
-                    if name == "Walls"
-            )));
-            assert_eq!(ribbon.active_layer, "0");
-
-            let mut ui = Simulator::new(ribbon.layer_combo_overlay(id, (1024., 768.)).unwrap());
-            ui.click("Walls").unwrap();
-            assert!(ui.into_messages().any(|message| matches!(
-                message,
-                Message::Ribbon(RibbonMsg::LayerChanged(name)) if name == "Walls"
-            )));
-        }
-    }
-
-    fn measurement_key(tool_id: &'static str, selected_command: &'static str) -> u64 {
-        // Fixed generations: other tests switch the UI font and language
-        // while this one runs.
-        measurement_key_at((0, 0), tool_id, selected_command)
-    }
-
-    fn measurement_key_at(
-        generations: (u32, u64),
-        tool_id: &'static str,
-        selected_command: &'static str,
-    ) -> u64 {
-        let groups = [RibbonGroup {
-            title: "Test",
-            tools: vec![RibbonItem::LargeTool(ToolDef {
-                id: tool_id,
-                label: "Test Tool",
-                icon: IconKind::Glyph("T"),
-                event: ModuleEvent::Command("TEST".to_string()),
-            })],
-        }];
-        let style_ctx = StyleContext {
-            property_style_selection: None,
-            text_style_names: &[],
-            active_text_style: "",
-            dim_style_names: &[],
-            active_dim_style: "",
-            mleader_style_names: &[],
-            active_mleader_style: "",
-            table_style_names: &[],
-            active_table_style: "",
-            text_find: "",
-            text_height: "",
-            dim_layer: "",
-            dim_layer_color: None,
-            mleader_layer: "",
-            mleader_layer_color: None,
-        };
-        let groups: Vec<_> = groups.iter().collect();
-        let mut last_cmd = FxHashMap::default();
-        last_cmd.insert("TEST_DROPDOWN", selected_command);
-        panel_measure_key_at(generations, &groups, &last_cmd, &style_ctx, None)
-    }
-
-    #[test]
-    fn panel_measure_fingerprint_is_stable_and_tracks_panel_structure() {
-        assert_eq!(
-            measurement_key("TEST", "TEST"),
-            measurement_key("TEST", "TEST")
-        );
-        assert_ne!(
-            measurement_key("TEST", "TEST"),
-            measurement_key("OTHER", "TEST")
-        );
-        assert_ne!(
-            measurement_key("TEST", "TEST"),
-            measurement_key("TEST", "OTHER")
-        );
-    }
-
-    /// A collapsed panel draws its title on one line, so its button has to
-    /// be at least as wide as that line or the title runs over the next one.
-    #[test]
-    fn collapsed_panel_button_is_as_wide_as_its_one_line_title() {
-        use iced::advanced::{layout::Limits, widget::Tree};
-        let _one = crate::ui::headless_ui_lock();
-        let renderer = iced_test::futures::futures::executor::block_on(
-            <iced::Renderer as iced_test::core::renderer::Headless>::new(
-                iced_test::core::renderer::Settings::default(),
-                std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
-            ),
-        )
-        .expect("headless renderer");
-        let width = |mut element: iced::Element<'static, crate::ui::message::Message>| {
-            let mut tree = Tree::new(element.as_widget());
-            element.as_widget_mut().diff(&mut tree);
-            element
-                .as_widget_mut()
-                .layout(
-                    &mut tree,
-                    &renderer,
-                    &Limits::new(
-                        iced::Size::ZERO,
-                        iced::Size::new(f32::INFINITY, f32::INFINITY),
-                    ),
-                )
-                .size()
-                .width
-        };
-        let title = "Linking & Extraction";
-        let line = width(
-            iced::widget::text(title)
-                .size(super::PANEL_TITLE_SIZE)
-                .wrapping(iced::advanced::text::Wrapping::None)
-                .into(),
-        );
-        let button = width(super::collapsed_button(
-            title, None, true, false, false, false,
-        ));
-        assert!(button >= line, "button {button} < title line {line}");
-    }
-
-    /// Panel widths are measured with translated labels, so switching the
-    /// language must not reuse the old measurements.
-    #[test]
-    fn panel_measure_fingerprint_changes_with_the_language() {
-        let generations = || {
-            (
-                crate::sys::ui_font::generation(),
-                crate::i18n::language_generation(),
-            )
-        };
-        let before = generations();
-        // Reloading English bumps the language generation like any switch,
-        // without changing the locale other tests see.
-        crate::i18n::set_language(crate::i18n::Language::EnUs)
-            .expect("English locale must be available");
-        assert_ne!(
-            measurement_key_at(before, "TEST", "TEST"),
-            measurement_key_at(generations(), "TEST", "TEST")
-        );
-    }
-
-    #[test]
-    fn the_ribbon_under_the_app_title_bar_builds_in_every_state() {
-        let mut ribbon = Ribbon::default();
-        ribbon.set_in_title_bar(true);
-        let places = [
-            (QatPosition::TitleBar, false),
-            (QatPosition::BeforeTabs, false),
-            (QatPosition::BelowRibbon, false),
-            (QatPosition::TitleBar, true),
-        ];
-        for (qat_position, qat_hidden) in places {
-            ribbon.set_layout(RibbonLayout {
-                qat_position,
-                qat_hidden,
-                ..RibbonLayout::default()
-            });
-            for closed in [false, true] {
-                std::hint::black_box(ribbon.title_bar_start(closed, false, 3, 1, None));
-                let menus = iced::widget::text("File").into();
-                std::hint::black_box(ribbon.title_bar_start(closed, false, 3, 1, Some(menus)));
-                let qat_in_title = ribbon.qat_placement(closed) == Some(QatPosition::TitleBar);
-                // The menus go up where the window holds them, beside the
-                // toolbar when that is up there too.
-                ribbon.set_window_size((1920.0, 1080.0));
-                ribbon
-                    .title_qat_w
-                    .store(0f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
-                assert!(ribbon.menus_fit_title_bar(closed, false));
-                ribbon
-                    .title_qat_w
-                    .store(1500f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
-                assert_eq!(ribbon.menus_fit_title_bar(closed, false), !qat_in_title);
-                ribbon
-                    .title_qat_w
-                    .store(0f32.to_bits(), std::sync::atomic::Ordering::Relaxed);
-                ribbon.set_window_size((640.0, 1080.0));
-                assert!(!ribbon.menus_fit_title_bar(closed, false));
-                // The Start tab's three menus fit where all twelve do not.
-                assert!(ribbon.menus_fit_title_bar(closed, true));
-                std::hint::black_box(ribbon.title_bar_search());
-                std::hint::black_box(ribbon.view(None, closed, false, false, 3, 1, false, None));
-                let menu_row = iced::widget::text("File").into();
-                std::hint::black_box(ribbon.view(
-                    Some(menu_row),
-                    closed,
-                    false,
-                    false,
-                    3,
-                    1,
-                    false,
-                    None,
-                ));
-            }
-        }
-        // The search box is the title bar's, never the tab row's.
-        assert!(!ribbon
-            .search_in_tab_row
-            .load(std::sync::atomic::Ordering::Relaxed));
-    }
-
-    #[test]
-    fn a_search_open_for_a_moment_leaves_the_name_in_place() {
-        let mut ribbon = Ribbon::default();
-        ribbon.set_in_title_bar(true);
-        ribbon.set_window_size((1600.0, 900.0));
-        ribbon.set_layout(RibbonLayout {
-            search_expanded: false,
-            ..RibbonLayout::default()
-        });
-        let at_rest = ribbon.title_bar_room().search;
-        ribbon.search.temp_open = true;
-        assert_eq!(ribbon.title_bar_room().search, at_rest);
-    }
-
-    #[test]
-    fn the_title_bar_keeps_the_full_search_box_while_it_has_room() {
-        use std::sync::atomic::Ordering::Relaxed;
-        let mut ribbon = Ribbon::default();
-        ribbon.set_in_title_bar(true);
-        // Before the title bar is laid out the window's width decides.
-        ribbon.set_window_size((1024.0, 768.0));
-        assert!(ribbon.narrow());
-        // Logo and toolbar 200 px wide: the box shows while the name keeps
-        // its room between the two ends, as the title bar places it.
-        ribbon.title_start_w.store(200f32.to_bits(), Relaxed);
-        let need = 200.0 + crate::ui::style::ribbon_metrics::TITLE_NAME_ROOM
-            - crate::ui::title_bar::name_room(200.0, 200.0, super::search::BOX_W);
-        ribbon.set_window_size((need, 768.0));
-        assert!(!ribbon.narrow());
-        ribbon.set_window_size((need - 1.0, 768.0));
-        assert!(ribbon.narrow());
-    }
-
-    #[test]
-    fn a_floating_panel_leaves_its_row_but_keeps_its_slot() {
-        let mut ribbon = Ribbon::default();
-        let draw = ribbon
-            .modules
-            .iter()
-            .position(|module| module.id() == "draw")
-            .unwrap();
-        let before: Vec<_> = ribbon.groups_for(draw).map(|g| g.title).collect();
-        let mut layout = RibbonLayout::default();
-        layout.floating.push(super::FloatingPanel {
-            key: "draw/Modify".into(),
-            module_id: "draw".into(),
-            ..super::FloatingPanel::default()
-        });
-        ribbon.set_layout(layout);
-        let row: Vec<_> = ribbon.groups_for(draw).map(|g| g.title).collect();
-        assert!(!row.contains(&"Modify"));
-        assert_eq!(row.len() + 1, before.len());
-        // It is still one of the tab's panels, in its place, and its tools
-        // are still found.
-        let shown: Vec<_> = ribbon.shown_groups(draw).map(|g| g.title).collect();
-        assert_eq!(shown, before);
-        assert!(ribbon.tool_for_command("TRIM").is_some());
-    }
-
-    #[test]
-    fn a_dropped_panel_floats_on_top_once_and_contextual_ones_stay() {
-        let mut ribbon = Ribbon::default();
-        assert!(ribbon.float_panel("draw", "Draw", 300.0, 200.0));
-        assert!(ribbon.float_panel("draw", "Modify", 500.0, 200.0));
-        let z: Vec<u32> = ribbon.layout.floating.iter().map(|p| p.z).collect();
-        assert_eq!(z, [1, 2]);
-        let draw = &ribbon.layout.floating[0];
-        assert_eq!(
-            (draw.key.as_str(), draw.x, draw.y),
-            ("draw/Draw", 300.0, 200.0)
-        );
-        // Not twice, not a panel that does not exist, not a contextual tab's.
-        assert!(!ribbon.float_panel("draw", "Draw", 0.0, 0.0));
-        assert!(!ribbon.float_panel("draw", "Gone", 0.0, 0.0));
-        let block_editor = ribbon
-            .modules
-            .iter()
-            .find(|module| module.id() == "block_editor")
-            .and_then(|module| module.ribbon_groups().first())
-            .map(|group| group.title);
-        if let Some(title) = block_editor {
-            assert!(!ribbon.float_panel("block_editor", title, 0.0, 0.0));
-        }
-        assert_eq!(ribbon.layout.floating.len(), 2);
-    }
-
-    #[test]
-    fn block_test_close_panel_extends_draw_only_while_testing() {
-        let mut ribbon = Ribbon::default();
-        let draw = ribbon
-            .modules
-            .iter()
-            .position(|module| module.id() == "draw")
-            .unwrap();
-        assert!(!ribbon
-            .modules
-            .iter()
-            .any(|module| module.id() == "block_test"));
-        let ordinary: Vec<_> = ribbon.groups_for(draw).map(|group| group.title).collect();
-        assert!(!ordinary.contains(&"Close"));
-        ribbon.set_block_editing(true);
-        ribbon.set_block_editing(false);
-        ribbon.set_block_testing(true);
-        assert_eq!(ribbon.active, draw);
-        let testing: Vec<_> = ribbon.groups_for(draw).map(|group| group.title).collect();
-        assert_eq!(&testing[..ordinary.len()], ordinary.as_slice());
-        assert_eq!(testing.last(), Some(&"Close"));
-        ribbon.toggle_collapsed_panel("Close");
-        ribbon.set_block_testing(false);
-        assert!(ribbon.collapsed_open.is_none());
-        assert_eq!(
-            ribbon
-                .groups_for(draw)
-                .map(|group| group.title)
-                .collect::<Vec<_>>(),
-            ordinary
-        );
-        ribbon.set_block_editing(true);
-        assert_eq!(ribbon.modules[ribbon.active].id(), "block_editor");
-    }
-
-    #[test]
-    fn block_palette_highlight_follows_the_app_state_passed_to_the_view() {
-        // The Block Palette button highlight is derived from the app's
-        // authoritative `show_block_palette`, threaded into the view at render
-        // time: the ribbon keeps no second copy that a BLOCKPALETTE / close
-        // handler must remember to keep in sync.
-        let ribbon = Ribbon::default();
-        let on = ribbon.toggle_state(true);
-        assert!(is_active_tool("BLOCKPALETTE", &None, &on));
-        let off = ribbon.toggle_state(false);
-        assert!(!is_active_tool("BLOCKPALETTE", &None, &off));
-    }
-
-    #[test]
-    fn a_saved_layout_orders_and_hides_panels_and_tabs() {
-        let mut ribbon = Ribbon::default();
-        let index = |ribbon: &Ribbon, id: &str| {
-            ribbon
-                .modules
-                .iter()
-                .position(|module| module.id() == id)
-                .unwrap()
-        };
-        let draw = index(&ribbon, "draw");
-        let insert = index(&ribbon, "insert");
-        let titles = |ribbon: &Ribbon, tab: usize| -> Vec<&'static str> {
-            ribbon.groups_for(tab).map(|group| group.title).collect()
-        };
-        let default = titles(&ribbon, draw);
-        assert_eq!(&default[..2], ["Draw", "Modify"]);
-        assert!(ribbon.is_default_layout());
-
-        let mut layout = RibbonLayout::default();
-        layout.panel_order.insert(
-            "draw".into(),
-            vec!["draw/Modify".into(), "draw/Draw".into()],
-        );
-        layout.hidden_panels.insert("draw/Block".into());
-        layout.hidden_tabs.insert("draw".into());
-        ribbon.select(draw);
-        ribbon.set_layout(layout);
-        assert!(!ribbon.is_default_layout());
-
-        // The hidden tab on show gives way to the first tab still shown.
-        assert_ne!(ribbon.active, draw);
-        assert!(ribbon.tab_hidden(draw));
-        assert!(!ribbon.tab_hidden(insert));
-
-        let arranged = titles(&ribbon, draw);
-        assert_eq!(&arranged[..2], ["Modify", "Draw"]);
-        assert!(!arranged.contains(&"Block"));
-        assert_eq!(arranged.len(), default.len() - 1);
-        // Insert's own Block panel is a different panel and stays.
-        assert!(titles(&ribbon, insert).contains(&"Block"));
-    }
-
-    #[test]
-    fn a_drop_saves_the_new_order_and_hidden_panels_keep_their_place() {
-        let mut ribbon = Ribbon::default();
-        let draw = ribbon
-            .modules
-            .iter()
-            .position(|module| module.id() == "draw")
-            .unwrap();
-        let titles = |ribbon: &Ribbon| -> Vec<&'static str> {
-            ribbon.groups_for(draw).map(|group| group.title).collect()
-        };
-        let default = titles(&ribbon);
-        assert_eq!(&default[..3], ["Draw", "Modify", "Annotation"]);
-
-        // Modify is hidden; Annotation is dropped before Draw.
-        ribbon.layout.hidden_panels.insert("draw/Modify".into());
-        let mut shown: Vec<String> = titles(&ribbon).iter().map(|t| t.to_string()).collect();
-        let annotation = shown.remove(1);
-        shown.insert(0, annotation);
-        ribbon.reorder_panels("draw", &shown);
-
-        let saved = &ribbon.layout.panel_order["draw"];
-        assert_eq!(&saved[..3], ["draw/Annotation", "draw/Modify", "draw/Draw"]);
-        assert_eq!(saved.len(), default.len());
-        assert_eq!(&titles(&ribbon)[..2], ["Annotation", "Draw"]);
-
-        ribbon.layout.hidden_panels.clear();
-        assert_eq!(&titles(&ribbon)[..3], ["Annotation", "Modify", "Draw"]);
-    }
-
-    #[test]
-    fn escape_returns_from_a_list_in_a_slide_out_then_closes_the_panel() {
-        let mut ribbon = Ribbon::default();
-        ribbon.toggle_dropdown("modify_extension");
-        ribbon.toggle_dropdown("DRAWORDER_TYPES");
-        assert!(ribbon.dropdown_open("DRAWORDER_TYPES"));
-
-        assert!(ribbon.escape_extension());
-        assert!(!ribbon.dropdown_open("DRAWORDER_TYPES"));
-        assert_eq!(ribbon.open_dropdown.as_deref(), Some("modify_extension"));
-        assert!(ribbon.escape_extension());
-        assert_eq!(ribbon.open_dropdown, None);
-    }
-}
+mod tests;
 
 impl Ribbon {
     /// Applies a message that only changes the ribbon itself. Hands back the

@@ -850,7 +850,7 @@ mod tests {
     fn a_published_set_removes_the_temporary_file_of_a_stopped_publish() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("set.pdf");
-        let stopped = crate::io::stopped_save_temp(&path);
+        let stopped = crate::io::stopped_save_temp(&path).unwrap();
 
         let mut pdf = PublishPdf::create(&path).unwrap();
         pdf.append(sheet(100, 100, &["0"]), &[], &[]).unwrap();

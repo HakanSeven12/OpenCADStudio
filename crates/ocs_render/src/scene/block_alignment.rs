@@ -187,7 +187,9 @@ fn fragment(curve: &Curve, from: f64, to: f64) -> Option<Curve> {
 
 fn clipped(curve: Curve, boundary: &[Curve]) -> Vec<Curve> {
     let curve = if curve.extent() != Extent::Bounded {
-        let (origin, direction) = curve.as_ray().unwrap();
+        let Some((origin, direction)) = curve.as_ray() else {
+            return vec![];
+        };
         let denominator = direction[0] * direction[0] + direction[1] * direction[1];
         if denominator < 1e-24 {
             return vec![];

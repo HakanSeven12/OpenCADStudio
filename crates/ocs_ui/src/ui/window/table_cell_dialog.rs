@@ -4,7 +4,7 @@
 //! content of the picked cells) and Cell Data Format (how their values
 //! read).
 
-use iced::widget::{Space, button, column, container, pick_list, row, text, text_input};
+use iced::widget::{Column, Space, button, column, container, pick_list, row, text, text_input};
 use iced::{Element, Fill, Length};
 
 use crate::ui::message::Message;
@@ -932,73 +932,13 @@ pub fn view_format<'a>(
     let mut settings = column![].spacing(8);
     let units = state.units();
     if !units.is_empty() {
-        let labels: Vec<String> = units
-            .iter()
-            .map(|name| crate::t!(*name).to_string())
-            .collect();
-        let selected = labels.get(state.unit).cloned();
-        let options = labels.clone();
-        settings = settings.push(labelled(
-            crate::tr!("table-cells", "format"),
-            pick_list(selected, labels, |value: &String| value.clone())
-                .on_select(move |value: String| {
-                    msg(M::FormatUnit(
-                        options
-                            .iter()
-                            .position(|label| *label == value)
-                            .unwrap_or(0),
-                    ))
-                })
-                .text_size(11)
-                .padding([3, 6])
-                .width(Fill),
-        ));
+        settings = settings.push(format_unit_line(state, &units));
     }
     if matches!(state.kind, 0 | 1 | 3 | 5 | 6) {
-        let mut precisions = vec![crate::tr!("table-cells", "current-precision")];
-        precisions.extend((0..=8).map(|n| {
-            if n == 0 {
-                "0".to_string()
-            } else {
-                format!("0.{}", "0".repeat(n))
-            }
-        }));
-        let selected = precisions[state.precision.min(9)].clone();
-        // "(none)" and "Current units" take the drawing's precision.
-        let enabled = !(matches!(state.kind, 0 | 3 | 6) && state.unit <= 1);
-        let precision: Element<'a, Message> = if enabled {
-            pick_list(Some(selected), precisions, |value| value.clone())
-                .on_select(|value| msg(M::Precision(value)))
-                .text_size(11)
-                .padding([3, 6])
-                .width(Fill)
-                .into()
-        } else {
-            text(selected).size(11).style(muted_style).into()
-        };
-        settings = settings.push(labelled(crate::tr!("table-cells", "precision"), precision));
+        settings = settings.push(precision_line(state));
     }
     if state.kind == 1 {
-        let symbol_input: Option<fn(String) -> TableCellDialogMsg> = Some(M::Symbol);
-        settings = settings.push(labelled(
-            crate::tr!("table-cells", "symbol"),
-            input(&state.symbol, symbol_input),
-        ));
-        settings = settings.push(
-            row![
-                chip(
-                    crate::tr!("table-cells", "append-symbol"),
-                    state.append,
-                    msg(M::Append(!state.append))
-                ),
-                chip(
-                    crate::tr!("table-cells", "negative-parens"),
-                    state.negative_parens,
-                    msg(M::Negative(!state.negative_parens))
-                ),
-            ]
-            .spacing(6),
-        );
+        settings = currency_settings(settings, state);
     }
     if state.kind == 5 {
         settings = settings.push(chip(
@@ -1008,120 +948,14 @@ pub fn view_format<'a>(
         ));
     }
     if state.kind == 6 {
-        let mut separators = row![].spacing(4);
-        for (index, separator) in SEPARATORS.iter().enumerate() {
-            separators = separators.push(
-                button(text(separator.to_string()).size(11))
-                    .on_press(msg(M::Separator(index)))
-                    .style(button_style(state.separator == index))
-                    .padding([4, 12]),
-            );
-        }
-        settings = settings.push(labelled(
-            crate::tr!("table-cells", "list-separator"),
-            separators,
-        ));
-        settings = settings.push(
-            row![
-                chip("X".to_string(), state.axes[0], msg(M::Axis(0))),
-                chip("Y".to_string(), state.axes[1], msg(M::Axis(1))),
-                chip("Z".to_string(), state.axes[2], msg(M::Axis(2))),
-            ]
-            .spacing(6),
-        );
+        settings = point_settings(settings, state);
     }
     if state.kind == 2 {
-        let date_input: Option<fn(String) -> TableCellDialogMsg> = Some(M::DateFormat);
-        settings = settings.push(labelled(
-            crate::tr!("table-cells", "date-format"),
-            input(&state.date, date_input),
-        ));
-        let mut examples = column![].spacing(2);
-        for example in DATE_EXAMPLES {
-            examples = examples.push(
-                button(text(example).size(11))
-                    .on_press(msg(M::DateFormat(example.to_string())))
-                    .style(button_style(state.date == example))
-                    .padding([3, 8])
-                    .width(Fill),
-            );
-        }
-        settings = settings.push(examples);
+        settings = date_settings(settings, state);
     }
     let mut additional: Option<Element<'a, Message>> = None;
     if state.has_additional() {
-        let conversion: Option<fn(String) -> TableCellDialogMsg> = Some(M::Conversion);
-        let prefix: Option<fn(String) -> TableCellDialogMsg> = Some(M::Prefix);
-        let suffix: Option<fn(String) -> TableCellDialogMsg> = Some(M::Suffix);
-        let mut decimals = row![].spacing(4);
-        for (index, separator) in DECIMAL_SEPARATORS.iter().enumerate() {
-            let label = if *separator == ' ' {
-                crate::tr!("table-cells", "space")
-            } else {
-                separator.to_string()
-            };
-            decimals = decimals.push(
-                button(text(label).size(11))
-                    .on_press(msg(M::DecimalSeparator(index)))
-                    .style(button_style(state.decimal == index))
-                    .padding([4, 10]),
-            );
-        }
-        let mut thousands = row![].spacing(4);
-        for (index, separator) in THOUSANDS_SEPARATORS.iter().enumerate() {
-            let label = separator
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| crate::tr!("table-cells", "separator-none"));
-            thousands = thousands.push(
-                button(text(label).size(11))
-                    .on_press(msg(M::ThousandsSeparator(index)))
-                    .style(button_style(state.thousands == index))
-                    .padding([4, 10]),
-            );
-        }
-        let zero = |bit: u32, label: String, enabled: bool| -> Element<'a, Message> {
-            if enabled {
-                chip(label, state.zeros & bit != 0, msg(M::Zero(bit)))
-            } else {
-                text(label).size(11).style(muted_style).into()
-            }
-        };
-        additional = Some(card(
-            crate::tr!("table-cells", "additional-format"),
-            column![
-                labelled(
-                    crate::tr!("table-cells", "conversion"),
-                    input(&state.conversion, conversion)
-                ),
-                labelled(
-                    crate::tr!("table-cells", "prefix"),
-                    input(&state.prefix, prefix)
-                ),
-                labelled(
-                    crate::tr!("table-cells", "suffix"),
-                    input(&state.suffix, suffix)
-                ),
-                labelled(crate::tr!("table-cells", "decimal-separator"), decimals),
-                labelled(crate::tr!("table-cells", "thousands-separator"), thousands),
-                row![
-                    zero(4, crate::tr!("table-cells", "zero-leading"), true),
-                    zero(8, crate::tr!("table-cells", "zero-trailing"), true),
-                    zero(
-                        1,
-                        crate::tr!("table-cells", "zero-feet"),
-                        state.feet_inches()
-                    ),
-                    zero(
-                        2,
-                        crate::tr!("table-cells", "zero-inches"),
-                        state.feet_inches()
-                    ),
-                ]
-                .spacing(6)
-                .align_y(iced::Center),
-            ]
-            .spacing(6),
-        ));
+        additional = Some(additional_card(state));
     }
     if matches!(state.kind, 4 | 7 | 8) {
         settings = settings.push(
@@ -1130,10 +964,256 @@ pub fn view_format<'a>(
                 .style(muted_style),
         );
     }
-    // The data types, each with its sample as a badge.
+    let types = types_card(state.kind, &badges);
+    let settings = container(settings)
+        .padding([12, 14])
+        .width(Fill)
+        .style(card_style);
+    let body = row![
+        container(types).width(Length::Fixed(270.0)),
+        iced::widget::scrollable(
+            container(
+                column![sample, settings]
+                    .push(additional)
+                    .spacing(10)
+                    .width(Fill),
+            )
+            .padding(iced::Padding::ZERO.right(10)),
+        )
+        .width(Fill)
+        .height(Fill),
+    ]
+    .spacing(12)
+    .height(Fill);
+    column![body, footer()]
+        .spacing(12)
+        .padding([12, 14])
+        .width(sizing.width)
+        .height(sizing.height)
+        .into()
+}
+
+/// The formats the type can be written in.
+fn format_unit_line<'a>(state: &'a CellFormatState, units: &[&'static str]) -> Element<'a, Message> {
+    use TableCellDialogMsg as M;
+    let labels: Vec<String> = units
+        .iter()
+        .map(|name| crate::t!(*name).to_string())
+        .collect();
+    let selected = labels.get(state.unit).cloned();
+    let options = labels.clone();
+    labelled(
+        crate::tr!("table-cells", "format"),
+        pick_list(selected, labels, |value: &String| value.clone())
+            .on_select(move |value: String| {
+                msg(M::FormatUnit(
+                    options
+                        .iter()
+                        .position(|label| *label == value)
+                        .unwrap_or(0),
+                ))
+            })
+            .text_size(11)
+            .padding([3, 6])
+            .width(Fill),
+    )
+}
+
+/// The decimals the value is written with.
+fn precision_line<'a>(state: &'a CellFormatState) -> Element<'a, Message> {
+    use TableCellDialogMsg as M;
+    let mut precisions = vec![crate::tr!("table-cells", "current-precision")];
+    precisions.extend((0..=8).map(|n| {
+        if n == 0 {
+            "0".to_string()
+        } else {
+            format!("0.{}", "0".repeat(n))
+        }
+    }));
+    let selected = precisions[state.precision.min(9)].clone();
+    // "(none)" and "Current units" take the drawing's precision.
+    let enabled = !(matches!(state.kind, 0 | 3 | 6) && state.unit <= 1);
+    let precision: Element<'a, Message> = if enabled {
+        pick_list(Some(selected), precisions, |value| value.clone())
+            .on_select(|value| msg(M::Precision(value)))
+            .text_size(11)
+            .padding([3, 6])
+            .width(Fill)
+            .into()
+    } else {
+        text(selected).size(11).style(muted_style).into()
+    };
+    labelled(crate::tr!("table-cells", "precision"), precision)
+}
+
+/// The symbol of an amount, where it goes and how a debt is written.
+fn currency_settings<'a>(
+    mut settings: Column<'a, Message>,
+    state: &'a CellFormatState,
+) -> Column<'a, Message> {
+    use TableCellDialogMsg as M;
+    let symbol_input: Option<fn(String) -> TableCellDialogMsg> = Some(M::Symbol);
+    settings = settings.push(labelled(
+        crate::tr!("table-cells", "symbol"),
+        input(&state.symbol, symbol_input),
+    ));
+    settings = settings.push(
+        row![
+            chip(
+                crate::tr!("table-cells", "append-symbol"),
+                state.append,
+                msg(M::Append(!state.append))
+            ),
+            chip(
+                crate::tr!("table-cells", "negative-parens"),
+                state.negative_parens,
+                msg(M::Negative(!state.negative_parens))
+            ),
+        ]
+        .spacing(6),
+    );
+    settings
+}
+
+/// What separates a point's coordinates and which of them are written.
+fn point_settings<'a>(
+    mut settings: Column<'a, Message>,
+    state: &'a CellFormatState,
+) -> Column<'a, Message> {
+    use TableCellDialogMsg as M;
+    let mut separators = row![].spacing(4);
+    for (index, separator) in SEPARATORS.iter().enumerate() {
+        separators = separators.push(
+            button(text(separator.to_string()).size(11))
+                .on_press(msg(M::Separator(index)))
+                .style(button_style(state.separator == index))
+                .padding([4, 12]),
+        );
+    }
+    settings = settings.push(labelled(
+        crate::tr!("table-cells", "list-separator"),
+        separators,
+    ));
+    settings = settings.push(
+        row![
+            chip("X".to_string(), state.axes[0], msg(M::Axis(0))),
+            chip("Y".to_string(), state.axes[1], msg(M::Axis(1))),
+            chip("Z".to_string(), state.axes[2], msg(M::Axis(2))),
+        ]
+        .spacing(6),
+    );
+    settings
+}
+
+/// The date's picture and examples to pick it from.
+fn date_settings<'a>(
+    mut settings: Column<'a, Message>,
+    state: &'a CellFormatState,
+) -> Column<'a, Message> {
+    use TableCellDialogMsg as M;
+    let date_input: Option<fn(String) -> TableCellDialogMsg> = Some(M::DateFormat);
+    settings = settings.push(labelled(
+        crate::tr!("table-cells", "date-format"),
+        input(&state.date, date_input),
+    ));
+    let mut examples = column![].spacing(2);
+    for example in DATE_EXAMPLES {
+        examples = examples.push(
+            button(text(example).size(11))
+                .on_press(msg(M::DateFormat(example.to_string())))
+                .style(button_style(state.date == example))
+                .padding([3, 8])
+                .width(Fill),
+        );
+    }
+    settings = settings.push(examples);
+    settings
+}
+
+/// What is written around the number, its separators and its zeros.
+fn additional_card<'a>(state: &'a CellFormatState) -> Element<'a, Message> {
+    use TableCellDialogMsg as M;
+    let conversion: Option<fn(String) -> TableCellDialogMsg> = Some(M::Conversion);
+    let prefix: Option<fn(String) -> TableCellDialogMsg> = Some(M::Prefix);
+    let suffix: Option<fn(String) -> TableCellDialogMsg> = Some(M::Suffix);
+    let mut decimals = row![].spacing(4);
+    for (index, separator) in DECIMAL_SEPARATORS.iter().enumerate() {
+        let label = if *separator == ' ' {
+            crate::tr!("table-cells", "space")
+        } else {
+            separator.to_string()
+        };
+        decimals = decimals.push(
+            button(text(label).size(11))
+                .on_press(msg(M::DecimalSeparator(index)))
+                .style(button_style(state.decimal == index))
+                .padding([4, 10]),
+        );
+    }
+    let mut thousands = row![].spacing(4);
+    for (index, separator) in THOUSANDS_SEPARATORS.iter().enumerate() {
+        let label = separator
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| crate::tr!("table-cells", "separator-none"));
+        thousands = thousands.push(
+            button(text(label).size(11))
+                .on_press(msg(M::ThousandsSeparator(index)))
+                .style(button_style(state.thousands == index))
+                .padding([4, 10]),
+        );
+    }
+    let zero = |bit: u32, label: String, enabled: bool| -> Element<'a, Message> {
+        if enabled {
+            chip(label, state.zeros & bit != 0, msg(M::Zero(bit)))
+        } else {
+            text(label).size(11).style(muted_style).into()
+        }
+    };
+    card(
+        crate::tr!("table-cells", "additional-format"),
+        column![
+            labelled(
+                crate::tr!("table-cells", "conversion"),
+                input(&state.conversion, conversion)
+            ),
+            labelled(
+                crate::tr!("table-cells", "prefix"),
+                input(&state.prefix, prefix)
+            ),
+            labelled(
+                crate::tr!("table-cells", "suffix"),
+                input(&state.suffix, suffix)
+            ),
+            labelled(crate::tr!("table-cells", "decimal-separator"), decimals),
+            labelled(crate::tr!("table-cells", "thousands-separator"), thousands),
+            row![
+                zero(4, crate::tr!("table-cells", "zero-leading"), true),
+                zero(8, crate::tr!("table-cells", "zero-trailing"), true),
+                zero(
+                    1,
+                    crate::tr!("table-cells", "zero-feet"),
+                    state.feet_inches()
+                ),
+                zero(
+                    2,
+                    crate::tr!("table-cells", "zero-inches"),
+                    state.feet_inches()
+                ),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        ]
+        .spacing(6),
+    )
+}
+
+/// The data types, each with its sample as a badge.
+fn types_card<'a>(kind: usize, badges: &[String]) -> Element<'a, Message> {
+    use crate::ui::window::pdf_dialogs::well_style;
+    use TableCellDialogMsg as M;
     let mut types = column![].spacing(2);
     for (index, name) in FORMAT_KINDS.iter().enumerate() {
-        let on = state.kind == index;
+        let on = kind == index;
         let badge = badges.get(index).cloned().unwrap_or_default();
         types = types.push(
             button(
@@ -1163,36 +1243,10 @@ pub fn view_format<'a>(
             .width(Fill),
         );
     }
-    let types = card(
+    card(
         crate::tr!("table-cells", "data-type"),
         container(types).padding(4).width(Fill).style(well_style),
-    );
-    let settings = container(settings)
-        .padding([12, 14])
-        .width(Fill)
-        .style(card_style);
-    let body = row![
-        container(types).width(Length::Fixed(270.0)),
-        iced::widget::scrollable(
-            container(
-                column![sample, settings]
-                    .push(additional)
-                    .spacing(10)
-                    .width(Fill),
-            )
-            .padding(iced::Padding::ZERO.right(10)),
-        )
-        .width(Fill)
-        .height(Fill),
-    ]
-    .spacing(12)
-    .height(Fill);
-    column![body, footer()]
-        .spacing(12)
-        .padding([12, 14])
-        .width(sizing.width)
-        .height(sizing.height)
-        .into()
+    )
 }
 
 #[cfg(test)]

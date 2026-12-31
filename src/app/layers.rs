@@ -1,5 +1,6 @@
 use super::OpenCADStudio;
 use crate::ui;
+use crate::ui::ribbon::StyleChoice;
 
 impl OpenCADStudio {
     /// The scene has already removed hidden entities from the selection.
@@ -317,8 +318,12 @@ impl OpenCADStudio {
         // The Start (welcome) tab has no real document — keep the Annotate
         // style dropdowns empty rather than showing a placeholder style.
         if self.tabs[i].is_start {
-            self.ribbon
-                .set_styles(vec![], "", vec![], "", vec![], "", vec![], "");
+            self.ribbon.set_styles(
+                StyleChoice::default(),
+                StyleChoice::default(),
+                StyleChoice::default(),
+                StyleChoice::default(),
+            );
             return;
         }
         let doc = &self.tabs[i].scene.session.document;
@@ -382,17 +387,12 @@ impl OpenCADStudio {
             table_names.first().cloned().unwrap_or_default()
         };
 
-        let active_mleader2 = active_mleader.clone();
-        let active_table2 = active_table.clone();
+        let choice = |names, active: String| StyleChoice { names, active };
         self.ribbon.set_styles(
-            text_names,
-            &active_text,
-            dim_names,
-            &active_dim,
-            mleader_names,
-            &active_mleader2,
-            table_names,
-            &active_table2,
+            choice(text_names, active_text),
+            choice(dim_names, active_dim),
+            choice(mleader_names, active_mleader),
+            choice(table_names, active_table),
         );
     }
 }

@@ -428,9 +428,7 @@ fn audit_python_mtext_lifecycle_over_real_ipc() {
 #[test]
 fn audit_python_lwpolyline_lifecycle_over_real_ipc() {
     run_mesh_lifecycle(&MeshCase {
-        create: concat!(
-            "doc.create_entity('LwPolyline', vertices=[{'location': {'x': 0.0, 'y': 0.0}}, {'location': {'x': 10.0, 'y': 0.0}}, {'location': {'x': 10.0, 'y': 5.0}}])\n"
-        ),
+        create: "doc.create_entity('LwPolyline', vertices=[{'location': {'x': 0.0, 'y': 0.0}}, {'location': {'x': 10.0, 'y': 0.0}}, {'location': {'x': 10.0, 'y': 5.0}}])\n",
         edit: concat!(
             "e = doc.entities[HANDLE]\n",
             "with doc.transaction('Edit'):\n",
@@ -477,9 +475,7 @@ fn audit_python_lwpolyline_lifecycle_over_real_ipc() {
 #[test]
 fn audit_python_polyline2d_lifecycle_over_real_ipc() {
     run_mesh_lifecycle(&MeshCase {
-        create: concat!(
-            "doc.create_entity('Polyline2D', vertices=[{'location': {'x': 0.0, 'y': 0.0, 'z': 0.0}}, {'location': {'x': 10.0, 'y': 0.0, 'z': 0.0}}, {'location': {'x': 10.0, 'y': 5.0, 'z': 0.0}}])\n"
-        ),
+        create: "doc.create_entity('Polyline2D', vertices=[{'location': {'x': 0.0, 'y': 0.0, 'z': 0.0}}, {'location': {'x': 10.0, 'y': 0.0, 'z': 0.0}}, {'location': {'x': 10.0, 'y': 5.0, 'z': 0.0}}])\n",
         edit: concat!(
             "e = doc.entities[HANDLE]\n",
             "with doc.transaction('Edit'):\n",
@@ -581,9 +577,7 @@ fn audit_python_polyline_lifecycle_over_real_ipc() {
 #[test]
 fn audit_python_polyline3d_lifecycle_over_real_ipc() {
     run_mesh_lifecycle(&MeshCase {
-        create: concat!(
-            "doc.create_entity('Polyline3D', vertices=[{'position': {'x': 0.0, 'y': 0.0, 'z': 0.0}}, {'position': {'x': 10.0, 'y': 0.0, 'z': 2.0}}, {'position': {'x': 10.0, 'y': 5.0, 'z': 4.0}}])\n"
-        ),
+        create: "doc.create_entity('Polyline3D', vertices=[{'position': {'x': 0.0, 'y': 0.0, 'z': 0.0}}, {'position': {'x': 10.0, 'y': 0.0, 'z': 2.0}}, {'position': {'x': 10.0, 'y': 5.0, 'z': 4.0}}])\n",
         edit: concat!(
             "e = doc.entities[HANDLE]\n",
             "with doc.transaction('Edit'):\n",
@@ -631,9 +625,7 @@ fn audit_python_polyline3d_lifecycle_over_real_ipc() {
 #[test]
 fn audit_python_spline_lifecycle_over_real_ipc() {
     run_mesh_lifecycle(&MeshCase {
-        create: concat!(
-            "doc.create_entity('Spline', degree=2, knots=[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], control_points=[{'x': 0.0, 'y': 0.0, 'z': 0.0}, {'x': 5.0, 'y': 5.0, 'z': 0.0}, {'x': 10.0, 'y': 0.0, 'z': 0.0}])\n"
-        ),
+        create: "doc.create_entity('Spline', degree=2, knots=[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], control_points=[{'x': 0.0, 'y': 0.0, 'z': 0.0}, {'x': 5.0, 'y': 5.0, 'z': 0.0}, {'x': 10.0, 'y': 0.0, 'z': 0.0}])\n",
         edit: concat!(
             "e = doc.entities[HANDLE]\n",
             "with doc.transaction('Edit'):\n",

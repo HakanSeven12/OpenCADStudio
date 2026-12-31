@@ -2,7 +2,7 @@ use document::entities::{Insert, MText};
 use document::tables::{BlockRecord, TextStyle};
 use document::types::Vector3;
 use document::{Document, EntityType, Handle};
-use OpenCADStudio::scene::cache::block_cache::{expand_insert, BlockCache};
+use OpenCADStudio::scene::cache::block_cache::{expand_insert, BlockBuild, BlockCache, InsertDraw};
 use OpenCADStudio::scene::view::render::InheritStyle;
 use OpenCADStudio::scene::WireModel;
 
@@ -52,48 +52,39 @@ fn expand_block_mtext(
     doc.add_entity(EntityType::Insert(Box::new(ins.clone()))).unwrap();
     let cache = BlockCache::build(
         &doc,
-        1.0,
-        None,
-        true,
-        [0.0, 0.0, 0.0, 1.0],
-        None,
-        &Default::default(),
-        display_options,
+        BlockBuild { display_options, ..BlockBuild::new(&Default::default()) },
     );
     expand_insert(
         &doc,
         &cache,
         &ins,
         Handle::new(999),
-        [1.0, 1.0, 1.0, 1.0],
-        0,
-        0.0,
-        [0.0; 8],
-        1.0,
-        // The INSERT sits on layer "0" which resolves to the white/Continuous
-        // fallback — matching the resolved style passed above.
-        InheritStyle {
-            color: [1.0, 1.0, 1.0, 1.0],
-            pat_len: 0.0,
-            pat: [0.0; 8],
-            lw_px: 1.0,
-            off: false,
+        &InsertDraw {
+            // Annotation scale stays 1.0 = no annotative scaling, matching the
+            // `BlockCache::build` call above.
+            display_options,
+            ..InsertDraw::new(
+                OpenCADStudio::scene::convert::tess::BlockObjectStyle {
+                    color: [1.0, 1.0, 1.0, 1.0],
+                    aci: 0,
+                    pattern_length: 0.0,
+                    pattern: [0.0; 8],
+                    line_weight_px: 1.0,
+                    // The INSERT sits on layer "0" which resolves to the white/Continuous
+                    // fallback — matching the resolved style passed above.
+                    layer: InheritStyle {
+                        color: [1.0, 1.0, 1.0, 1.0],
+                        pat_len: 0.0,
+                        pat: [0.0; 8],
+                        lw_px: 1.0,
+                        off: false,
+                    },
+                    layer_aci: 0,
+                    layer_plottable: false,
+                },
+                [0.0, 0.0, 0.0, 1.0],
+            )
         },
-        0,
-        false,
-        false,
-        1.0,
-        None,
-        None,
-        false,
-        [0.0, 0.0, 0.0, 1.0],
-        // Annotation scale: 1.0 = no annotative scaling, matching the
-        // `BlockCache::build(&doc, 1.0, ...)` call above.
-        1.0,
-        OpenCADStudio::scene::BlockScalePolicy::FromInsert,
-        false,
-        1.0,
-        display_options,
     )
     .expect("block defn is cached")
 }

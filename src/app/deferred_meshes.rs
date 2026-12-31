@@ -44,7 +44,7 @@ const NEEDS_EVERY_SOLID: &[&str] = &[
 
 /// What the job sends.
 enum Feed {
-    Mesh(DeferredMesh),
+    Mesh(Box<DeferredMesh>),
     /// The job is over; the status-bar entry goes once its meshes are in.
     Done(JobGuard),
 }
@@ -66,7 +66,7 @@ impl DeferredMeshFeed {
         let mut guard = None;
         loop {
             match self.feed.try_recv() {
-                Ok(Feed::Mesh(mesh)) => self.arrived.push(mesh),
+                Ok(Feed::Mesh(mesh)) => self.arrived.push(*mesh),
                 Ok(Feed::Done(done)) => {
                     guard = Some(done);
                     over = true;
@@ -119,7 +119,7 @@ fn spawn(jobs: Vec<DeferredMeshJob>, settings: MeshBuildSettings) -> Receiver<Fe
                             placed: job.placed,
                             mesh: None,
                         });
-                        let _ = sender.send(Feed::Mesh(mesh));
+                        let _ = sender.send(Feed::Mesh(Box::new(mesh)));
                         let count = done.fetch_add(1, Ordering::Relaxed) + 1;
                         percent.store((count * 100 / total) as u16, Ordering::Relaxed);
                     });

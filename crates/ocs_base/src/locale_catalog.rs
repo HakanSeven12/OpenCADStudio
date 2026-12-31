@@ -12202,7 +12202,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Editor" => Some(("grading-cmd", "gr-editor")),
         "Elevation Editor" => Some(("grading-cmd", "gr-elevation-editor")),
         "Volume Tools" => Some(("grading-cmd", "gr-volume-tools")),
-        "Detached Surface" => Some(("grading-cmd", "gr-detached-surface")),
+        "Detached Surface" => Some(("grading-cmd", "gr-detached-surface-short")),
         "Grading layer" => Some(("grading-cmd", "gr-grading-layer")),
         "Gradings to a surface run to this one." => Some(("grading-cmd", "gr-gradings-to-a-surface-run-to-this-one")),
         "Gradings whose criteria grade to a surface run to the surface picked." => Some(("grading-cmd", "gr-gradings-whose-criteria-grade-to-a-surface-run-to-the")),

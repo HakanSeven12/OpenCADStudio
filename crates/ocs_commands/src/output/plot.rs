@@ -7,7 +7,9 @@
 // the historical `Pdf*` names as aliases so existing call sites keep working.
 
 use crate::io::plot_style::PlotStyleTable;
-use crate::scene::model::hatch_model::HatchModel;
+use crate::scene::model::hatch_model::{
+    GradientBox, GradientContours, GradientKind, HatchModel, HatchPattern,
+};
 use crate::scene::WireModel;
 pub use crate::scene::PlotImage;
 
@@ -1354,6 +1356,58 @@ pub fn curved_ring(ring: &[glam::DVec2]) -> Vec<(glam::DVec2, bool)> {
     }
     chords(&mut path, &ring[from..]);
     path
+}
+
+/// A gradient fill between the two colours it plots in, for a format that has
+/// no shading of the fill's own shape.
+pub struct GradientRun {
+    pub frame: GradientBox,
+    pub contours: GradientContours,
+    kind: GradientKind,
+    invert: bool,
+    shift: f32,
+    colors: [[f32; 3]; 2],
+}
+
+impl GradientRun {
+    /// `None` for a fill that is no gradient or has no frame to run across.
+    pub fn of(hatch: &HatchModel, colors: [[f32; 3]; 2]) -> Option<Self> {
+        let HatchPattern::Gradient { angle_deg, kind, invert, shift, .. } = hatch.pattern else {
+            return None;
+        };
+        let frame = hatch.gradient_box(angle_deg)?;
+        let contours = frame.contours(kind, shift);
+        Some(Self { frame, contours, kind, invert, shift, colors })
+    }
+
+    /// The colour at `share` of the way over the contours.
+    pub fn color(&self, share: f64) -> [f32; 3] {
+        let second = self.kind.blend(self.invert, self.shift, share) as f32;
+        let [from, to] = self.colors;
+        std::array::from_fn(|i| from[i] + (to[i] - from[i]) * second)
+    }
+
+    /// The fill as areas of one colour, for a plot at `scale`: each a convex
+    /// polygon in the `u` and `w` of the frame that lies on the one before
+    /// it, the first on the whole frame. They are as many as the colours can
+    /// tell apart and the paper can show.
+    pub fn steps(&self, scale: f64) -> Vec<(Vec<[f64; 2]>, [f32; 3])> {
+        const MOST: f64 = 128.0;
+        const FINEST_MM: f64 = 0.15;
+        let [from, to] = self.colors;
+        let apart = from.iter().zip(to).map(|(a, b)| (a - b).abs() * 255.0).fold(0.0, f32::max);
+        let shown = self.contours.length() * scale / FINEST_MM;
+        let count = shown.min(apart as f64).clamp(1.0, MOST).ceil() as usize;
+        // Arcs bulge a little past the frame, which their points give.
+        let extent = 1.1 * self.frame.half_u.max(self.frame.half_w);
+        let whole = vec![[-extent, -extent], [extent, -extent], [extent, extent], [-extent, extent]];
+        std::iter::once((whole, self.color(if count > 1 { 0.0 } else { 0.5 })))
+            .chain((1..count).map(|step| {
+                let outline = self.contours.past(step as f64 / count as f64, extent);
+                (outline, self.color(step as f64 / (count - 1) as f64))
+            }))
+            .collect()
+    }
 }
 
 /// The hatch with each arc run of its boundary resampled at one degree, so

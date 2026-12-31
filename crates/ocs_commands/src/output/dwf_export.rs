@@ -20,7 +20,9 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 
 use crate::output::pdf_export::{index_to_paper, linetype_dot_mm, object_to_paper};
-use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
+use crate::output::plot::{
+    GradientRun, PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire,
+};
 use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::output::plot_stamp::PlotStamp;
 use crate::output::svg_export::screened_color;
@@ -791,9 +793,12 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
     let mut screening = 1.0;
     let mut style_mm: Option<f64> = None;
     let mut color_overridden = false;
+    // A gradient's colours are true colours: a colour-dependent table does not
+    // map them, and its white plots white, as in the PDF.
+    let is_gradient = matches!(hatch.pattern, HatchPattern::Gradient { .. });
     if !is_wipeout {
         if let Some(table) = context.plot_style {
-            if hatch.aci > 0 || table.is_stb {
+            if table.is_stb || (hatch.aci > 0 && !is_gradient) {
                 if let Some(color) = table.resolve_style_color(hatch.aci) {
                     [r, g, b] = color;
                     color_overridden = true;
@@ -808,6 +813,7 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
     } else if !color_overridden
         && hatch.aci != 0
         && !(hatch.aci == 7 && matches!(hatch.pattern, HatchPattern::Solid))
+        && !is_gradient
     {
         [r, g, b] = index_to_paper(hatch.aci, [r, g, b]);
     }
@@ -840,14 +846,19 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
         return;
     }
 
-    if let HatchPattern::Gradient { color2, .. } = &hatch.pattern {
-        // One colour between the gradient's two.
+    // A plot style colour paints the whole fill.
+    if let (HatchPattern::Gradient { color2, .. }, false) = (&hatch.pattern, color_overridden) {
         let second = plotted_color(
-            index_to_paper(0, [color2[0], color2[1], color2[2]]),
+            [color2[0], color2[1], color2[2]],
             color2[3],
             screening,
             context.options,
         );
+        if let Some(run) = GradientRun::of(hatch, [[r, g, b], second]) {
+            emit_gradient(stream, hatch, &run, context);
+            return;
+        }
+        // No frame to run across: the middle colour.
         [r, g, b] = [
             (r + second[0]) * 0.5,
             (g + second[1]) * 0.5,
@@ -881,6 +892,72 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
             context.bounds,
         );
     }
+}
+
+/// A gradient fill. The stream has no shading, so the fill is painted in steps
+/// of one colour, each on the one before it: a triangle whole in the first
+/// step it reaches into, then what of it lies past each further one.
+fn emit_gradient(stream: &mut Stream, hatch: &HatchModel, run: &GradientRun, context: &Context) {
+    let steps = run.steps(context.map.scale);
+    let (vertices, indices) = hatch.fill_mesh();
+    // The triangles in the frame of the gradient, with their first step.
+    let mut triangles: Vec<(usize, Vec<[f64; 2]>)> = indices
+        .chunks_exact(3)
+        .filter_map(|triangle| {
+            let corners: Vec<[f64; 2]> = triangle
+                .iter()
+                .map(|index| Some(run.frame.along(vertices.get(*index as usize)?.map(f64::from))))
+                .collect::<Option<_>>()?;
+            let shares = corners.iter().map(|&[u, w]| run.contours.share(u, w));
+            let first = (shares.fold(1.0, f64::min) * steps.len() as f64) as usize;
+            Some((first.min(steps.len() - 1), corners))
+        })
+        .collect();
+    for (step, (outline, color)) in steps.iter().enumerate() {
+        triangles.retain(|(first, corners)| {
+            let part = match step.cmp(first) {
+                std::cmp::Ordering::Less => return true,
+                std::cmp::Ordering::Equal => corners.clone(),
+                std::cmp::Ordering::Greater => clip_to_convex(corners, outline),
+            };
+            let placed: Vec<[f64; 2]> = part
+                .iter()
+                .map(|&[u, w]| {
+                    let [x, y] = run.frame.local(u, w);
+                    context.place(x + hatch.world_origin[0], y + hatch.world_origin[1])
+                })
+                .collect();
+            fill_strip(stream, rgb_bytes(*color), &placed, context.bounds);
+            // A triangle that ends before this step ends before the next.
+            part.len() > 2
+        });
+    }
+}
+
+/// A convex polygon filled inside `bounds`, as one strip of triangles that
+/// goes from side to side.
+fn fill_strip(stream: &mut Stream, color: [u8; 3], polygon: &[[f64; 2]], bounds: [f64; 4]) {
+    if polygon.iter().flatten().any(|v| !v.is_finite()) {
+        return;
+    }
+    let points = rounded_ring(&clip_polygon(polygon, bounds));
+    let [Some(&a), Some(&b)] = [points.first(), points.get(1)] else {
+        return;
+    };
+    let cross = |c: &[i32; 2]| {
+        let [ux, uy] = [b[0] as i64 - a[0] as i64, b[1] as i64 - a[1] as i64];
+        let [vx, vy] = [c[0] as i64 - a[0] as i64, c[1] as i64 - a[1] as i64];
+        ux * vy - uy * vx
+    };
+    // A polygon without area draws nothing.
+    if points.iter().all(|c| cross(c) == 0) {
+        return;
+    }
+    let strip: Vec<[i32; 2]> = (0..points.len())
+        .map(|k| if k % 2 == 0 { points[k / 2] } else { points[points.len() - 1 - k / 2] })
+        .collect();
+    stream.color(color);
+    stream.triangles(&strip);
 }
 
 /// A convex polygon filled inside `bounds`, as triangles.
@@ -1581,6 +1658,32 @@ fn clip_polygon(polygon: &[[f64; 2]], bounds: [f64; 4]) -> Vec<[f64; 2]> {
     ring
 }
 
+/// The part of a convex polygon inside another, whose points run
+/// counter-clockwise.
+fn clip_to_convex(polygon: &[[f64; 2]], outline: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut ring = polygon.to_vec();
+    for (k, a) in outline.iter().enumerate() {
+        let b = outline[(k + 1) % outline.len()];
+        // How far left of the edge a point lies.
+        let inside =
+            |p: [f64; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        let mut cut = Vec::with_capacity(ring.len() + 1);
+        for index in 0..ring.len() {
+            let (from, to) = (ring[index], ring[(index + 1) % ring.len()]);
+            let (at_from, at_to) = (inside(from), inside(to));
+            if at_from >= 0.0 {
+                cut.push(from);
+            }
+            if (at_from >= 0.0) != (at_to >= 0.0) {
+                let t = at_from / (at_from - at_to);
+                cut.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]);
+            }
+        }
+        ring = cut;
+    }
+    ring
+}
+
 /// Points on the stream's integer grid, without repeats in a row.
 fn rounded(points: &[[f64; 2]]) -> Vec<[i32; 2]> {
     let mut out: Vec<[i32; 2]> = Vec::with_capacity(points.len());
@@ -1806,10 +1909,10 @@ impl Stream {
 mod tests {
     use super::*;
     use crate::output::plot::{PlotContent, PlotImage, PlotOptions, PlotQuality, PlotWire};
-    use crate::scene::model::hatch_model::{HatchModel, HatchPattern, PatFamily};
+    use crate::scene::model::hatch_model::{GradientKind, HatchModel, HatchPattern, PatFamily};
     use crate::scene::model::image_model::{ImageModel, ImageQuadVertex};
     use crate::scene::model::underlay_vector::dwf as reader;
-    use crate::scene::model::underlay_vector::{Segment, Sheet};
+    use crate::scene::model::underlay_vector::{Segment, Sheet, SubPath};
     use crate::scene::WireModel;
     use std::io::Read;
 
@@ -2574,6 +2677,78 @@ mod tests {
             .paths
             .iter()
             .all(|path| path.fill == Some([255, 255, 0])));
+    }
+
+    /// A gradient page: red to white over a square at 30°, for colour 1.
+    fn gradient_page(kind: GradientKind, invert: bool) -> PlotPage {
+        let pattern = HatchPattern::Gradient {
+            angle_deg: 30.0,
+            color2: [1.0; 4],
+            kind,
+            invert,
+            shift: 0.4,
+            frame: None,
+        };
+        let mut hatch = square_hatch(pattern, "GRADIENT", [1.0, 0.0, 0.0, 1.0]);
+        hatch.aci = 1;
+        page(PlotContent { hatches: vec![hatch], ..Default::default() }, 297.0, 210.0)
+    }
+
+    /// The colour the sheet shows at a point: that of the last fill over it.
+    fn shown_at(sheet: &Sheet, [x, y]: [f64; 2]) -> Option<[u8; 3]> {
+        let covers = |subpaths: &[SubPath]| {
+            subpaths.iter().any(|triangle| {
+                let sides = triangle.segments.iter().map(|segment| match segment {
+                    Segment::Line(a, b) | Segment::Cubic(a, _, _, b) => {
+                        (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
+                    }
+                });
+                let sides: Vec<f64> = sides.collect();
+                sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0)
+            })
+        };
+        let mut drawn = sheet.paths.iter().rev().filter(|path| path.fill.is_some());
+        drawn.find(|path| covers(&path.subpaths))?.fill
+    }
+
+    /// Every gradient shape is drawn between its own two colours, as on the
+    /// screen: its white stays white and a colour-dependent table leaves it
+    /// alone.
+    #[test]
+    fn a_gradient_reads_back_in_its_shades() {
+        let mut table = PlotStyleTable::identity("Grey.ctb");
+        table.aci_entries[1].color = Some([90; 3]);
+        for (kind, invert) in GradientKind::CHOICES {
+            let mut page = gradient_page(kind, invert);
+            page.plot_style = Some(table.clone());
+            let sheet = read(&page);
+            let frame = page.content.hatches[0].gradient_box(30.0).unwrap();
+            for (x, y) in (0..81).map(|k| (21.0 + 2.25 * (k % 9) as f64, 21.0 + 2.25 * (k / 9) as f64)) {
+                let [u, w] = frame.along([x, y]);
+                let light = (frame.mix(kind, invert, 0.4, u, w) * 255.0) as i32;
+                let [r, g, b] = shown_at(&sheet, [x, y]).expect("the fill covers the point");
+                assert!(
+                    r == 255 && g == b && (g as i32 - light).abs() <= 5,
+                    "{kind:?} {invert} at ({x}, {y}): {:?}, not {light}",
+                    [r, g, b]
+                );
+            }
+        }
+    }
+
+    /// A named plot style with a colour paints the whole fill in it.
+    #[test]
+    fn a_named_plot_style_colours_the_whole_gradient() {
+        let mut page = gradient_page(GradientKind::Linear, false);
+        let mut table = PlotStyleTable::identity("Grey.stb");
+        table.is_stb = true;
+        let mut normal = table.aci_entries[1].clone();
+        normal.color = Some([90; 3]);
+        table.named_entries.insert("Normal".to_string(), normal);
+        page.plot_style = Some(table);
+        let sheet = read(&page);
+        assert!(!sheet.paths.is_empty());
+        assert!(sheet.paths.iter().all(|path| path.fill == Some([90; 3])));
     }
 
     #[test]

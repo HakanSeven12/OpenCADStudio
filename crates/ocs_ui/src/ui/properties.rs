@@ -11,6 +11,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::{borrow::Cow, fmt, sync::Arc};
 
 use crate::t;
+use crate::ui::kit::{with_name_column, NameColumn};
 use crate::ui::style::text as ui_text;
 use document::types::{Color as AcadColor, LineWeight};
 use document::Handle;
@@ -923,27 +924,21 @@ impl PropertiesPanel {
             if !open(section) {
                 continue;
             }
-            let mut idx = 0;
-            while idx < section.props.len() {
-                let group_len = if section.title == t!("View").as_ref() {
-                    0
-                } else {
-                    coord_group_len(&section.props, idx)
-                };
-                if !shown(&section.props[idx]) {
-                    idx += group_len.max(1);
-                } else if group_len >= 2 {
-                    let base = coord_base(&section.props[idx].label);
+            for group in property_groups(section) {
+                let prop = &group[0];
+                if !shown(prop) {
+                    continue;
+                }
+                if group.len() > 1 {
+                    let base = coord_base(&prop.label);
                     let key = format!("{}:{}", section.title, base);
                     if self.expanded_groups.contains(&key) {
-                        for prop in &section.props[idx..idx + group_len] {
+                        for prop in group {
                             keys.extend(prop_field_keys(prop));
                         }
                     }
-                    idx += group_len;
                 } else {
-                    keys.extend(prop_field_keys(&section.props[idx]));
-                    idx += 1;
+                    keys.extend(prop_field_keys(prop));
                 }
             }
         }
@@ -1028,10 +1023,14 @@ impl PropertiesPanel {
         let content: Element<'_, Message> = if self.sections.is_empty() {
             crate::ui::kit::empty_state(t!("Select an object to view properties"))
         } else {
-            let mut col = column![].spacing(0);
-            for section in &self.sections {
-                col = col.push(self.render_section(section));
-            }
+            let names = NameColumn::Palette(self.palette_name_width(width));
+            let col = with_name_column(names, || {
+                column(
+                    self.sections
+                        .iter()
+                        .map(|section| self.render_section(section)),
+                )
+            });
             crate::ui::kit::scroll_area(col.width(Length::Fill))
                 .map(|message| tag_picker(false, message))
         };
@@ -1048,6 +1047,48 @@ impl PropertiesPanel {
     }
 
     // ── Section renderer ──────────────────────────────────────────────────
+
+    /// Keep a common divider for all visible rows. Leave at least half the
+    /// space for editing values and let longer names wrap in a narrow dock.
+    fn palette_name_width(&self, width: f32) -> f32 {
+        use crate::ui::style::{kit_metrics as km, text_metrics};
+        let frame = km::GRID_INSET_L + km::GRID_INSET_R + km::INDENT + 3.0 * km::LINE;
+        let cells = (width - frame).max(0.0);
+        // The colour field needs a swatch and an arrow around its translated
+        // value. Keep the divider stable when a different colour is picked.
+        let by_layer = text_metrics::width(&t!("ByLayer"), ui_text::UI, false);
+        let values = (by_layer + quick::SWATCH_ROOM).clamp(cells * 0.5, cells * 0.6);
+        let limit = (cells - values).floor().min(km::NAME_COL_MOST_W);
+        let mut widest = km::NAME_COL_W;
+        for section in &self.sections {
+            if self.collapsed_sections.contains(&section.title) {
+                continue;
+            }
+            for group in property_groups(section) {
+                if widest >= limit {
+                    return limit;
+                }
+                let prop = &group[0];
+                let (name, extra) = match &prop.value {
+                    PropValue::ParamRow { .. }
+                    | PropValue::ParamAddRow
+                    | PropValue::ParamsVisibilityToggle(_)
+                    | PropValue::EntityLink { .. } => continue,
+                    PropValue::AttrText { tag, .. } => (tag.as_str(), 0.0),
+                    PropValue::PluginParam {
+                        name,
+                        editable: true,
+                        ..
+                    } => (name.as_str(), 0.0),
+                    _ if group.len() > 1 => (coord_base(&prop.label), km::CARET + km::TOOL_GAP),
+                    _ => (prop.label.as_str(), 0.0),
+                };
+                let text = text_metrics::width(name, ui_text::UI, false);
+                widest = widest.max(text + extra + 2.0 * km::CELL_PAD_X + 1.0);
+            }
+        }
+        widest.min(limit)
+    }
 
     fn render_section<'a>(&'a self, section: &'a PropSection) -> Element<'a, Message> {
         let collapsed = self.collapsed_sections.contains(&section.title);
@@ -1076,40 +1117,31 @@ impl PropertiesPanel {
         let mut rows = Vec::new();
         // Consecutive "<Base> X / <Base> Y [/ <Base> Z]" text rows collapse
         // into one clickable summary row; clicking expands the components.
-        let mut idx = 0;
-        while idx < section.props.len() {
-            let group_len = if section.title == t!("View").as_ref() {
-                0
-            } else {
-                coord_group_len(&section.props, idx)
-            };
-            if !shown(&section.props[idx]) {
-                idx += group_len.max(1);
+        for group in property_groups(section) {
+            let prop = &group[0];
+            if !shown(prop) {
                 continue;
             }
-            if group_len >= 2 {
-                let base = coord_base(&section.props[idx].label);
+            if group.len() > 1 {
+                let base = coord_base(&prop.label);
                 let key = format!("{}:{}", section.title, base);
                 let expanded = self.expanded_groups.contains(&key);
                 self.building_row(&section.title, base);
-                let joined = section.props[idx..idx + group_len]
+                let joined = group
                     .iter()
                     .map(prop_text_value)
                     .collect::<Vec<_>>()
                     .join(", ");
                 rows.push(render_group_row(base, key, expanded, joined));
                 if expanded {
-                    for prop in &section.props[idx..idx + group_len] {
+                    for prop in group {
                         self.building_row(&section.title, &prop.label);
                         rows.push(self.render_prop_row(prop, coord_component(&prop.label)));
                     }
                 }
-                idx += group_len;
             } else {
-                let prop = &section.props[idx];
                 self.building_row(&section.title, &prop.label);
                 rows.push(self.render_prop_row(prop, &prop.label));
-                idx += 1;
             }
         }
 
@@ -2391,6 +2423,26 @@ fn render_bool_row<'a>(label: &'a str, field: &'static str, value: bool) -> Elem
 
 // ── Collapsible coordinate groups (Position / Start / Scale …) ────────────
 
+/// Measure and render the same labels, including coordinate summaries.
+/// The View section always lists its coordinates separately.
+fn property_groups(
+    section: &PropSection,
+) -> impl Iterator<Item = &[crate::scene::model::object::Property]> {
+    let separate = section.title == t!("View").as_ref();
+    let mut props = section.props.as_slice();
+    std::iter::from_fn(move || {
+        props.first()?;
+        let count = if separate {
+            1
+        } else {
+            coord_group_len(props, 0).max(1)
+        };
+        let (group, rest) = props.split_at(count);
+        props = rest;
+        Some(group)
+    })
+}
+
 /// The X/Y/Z suffix rank of a coordinate row label, with its base ("Position
 /// X" → ("Position", 0)). `None` for non-coordinate labels.
 fn coord_suffix(label: &str) -> Option<(&str, usize)> {
@@ -2494,7 +2546,7 @@ fn render_group_row(
             } else {
                 crate::ui::icons::themed_arrow_right(crate::ui::style::kit_metrics::CARET)
             },
-            crate::ui::kit::name_text(crate::ui::text_util::elide(base, name_chars())),
+            crate::ui::kit::name_text(base),
         ]
         .spacing(crate::ui::style::kit_metrics::TOOL_GAP)
         .align_y(iced::Center),
@@ -2503,11 +2555,10 @@ fn render_group_row(
     .style(crate::ui::kit::cell_button_style)
     .padding(0)
     .width(Length::Fill);
-    let name = full_label_tooltip(name, base, name_chars());
     // The field copies the value, so the locally-built `joined` is fine here.
     let value = crate::ui::kit::read_only_field(&joined);
     crate::ui::kit::row_view(
-        name,
+        name.into(),
         value,
         crate::ui::kit::row_selected(),
         crate::ui::kit::row_select(),
@@ -2725,19 +2776,6 @@ fn render_params_visibility_toggle_row<'a>(value: bool) -> Element<'a, Message> 
     .into()
 }
 
-/// Wrap a row's name column so hovering it shows the whole name when the
-/// column only fits the first `max` characters of `label`.
-fn full_label_tooltip<'a>(
-    label_col: impl Into<Element<'a, Message>>,
-    label: &'a str,
-    max: usize,
-) -> Element<'a, Message> {
-    if label.chars().count() <= max {
-        return label_col.into();
-    }
-    crate::ui::kit::tooltip(label_col, label, crate::ui::kit::TipPosition::Top)
-}
-
 /// Build a label | widget property row.
 /// Padding of a combo's right end: room for its arrow where that shows.
 fn caret_room() -> f32 {
@@ -2770,26 +2808,12 @@ fn prop_row_with_active<'a>(
     widget: Element<'a, Message>,
     active: bool,
 ) -> Element<'a, Message> {
-    let name = crate::ui::kit::name_text(crate::ui::text_util::elide(label, name_chars()));
-    let name = full_label_tooltip(name, label, name_chars());
     crate::ui::kit::row_view(
-        name,
+        crate::ui::kit::name_text(label),
         widget,
         active || crate::ui::kit::row_selected(),
         crate::ui::kit::row_select(),
     )
-}
-
-/// Characters of a name that fit the fixed name column.
-const NAME_CHARS: usize = 20;
-
-/// Characters of a name that fit the column of the rows being built.
-fn name_chars() -> usize {
-    if crate::ui::kit::name_column_fits() {
-        usize::MAX
-    } else {
-        NAME_CHARS
-    }
 }
 
 // ── Color display helper ──────────────────────────────────────────────────
@@ -3586,6 +3610,50 @@ mod tests {
                 }],
             },
         ]
+    }
+
+    #[test]
+    fn translated_names_fit_the_palette_and_wrap_above_the_next_property() {
+        use crate::scene::model::object::{PropSection, PropValue, Property};
+        use crate::ui::style::{kit_metrics as km, text};
+
+        let _guard = crate::ui::headless_ui_lock();
+        let labels = [
+            "Tabela stylów wydruku",
+            "Ikona UCS w początku układu",
+            "Dopasuj orientację do układu",
+            "Opis",
+        ];
+        let mut panel = super::PropertiesPanel::default();
+        panel.sections = vec![PropSection {
+            title: "Blok".into(),
+            props: labels
+                .iter()
+                .map(|name| Property {
+                    label: (*name).into(),
+                    field: "name",
+                    value: PropValue::ReadOnly("Model".into()),
+                })
+                .collect(),
+        }];
+
+        for width in [420.0, 250.0, crate::ui::dock::DOCK_MIN_W] {
+            let mut ui = iced_test::simulator(panel.view(width, Default::default()));
+            let mut bottom = 0.0;
+            for name in labels {
+                let bounds = ui.find(name).expect("full name").visible_bounds().unwrap();
+                assert!(bounds.y >= bottom, "{name} overlaps the previous row");
+                assert!(bounds.x + bounds.width < width, "{name} outside the panel");
+                if width == 420.0 || name == "Opis" {
+                    assert_eq!(bounds.height, text::UI_LINE, "{name}");
+                } else {
+                    assert!(bounds.height >= 2.0 * text::UI_LINE, "{name}");
+                }
+                bottom = bounds.y + bounds.height;
+            }
+            assert_eq!(crate::ui::kit::name_column(), km::NAME_COL_W);
+            assert_eq!(crate::ui::kit::row_indent(), km::INDENT);
+        }
     }
 
     #[test]

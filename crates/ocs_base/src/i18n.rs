@@ -879,7 +879,9 @@ mod tests {
                     !label.contains("Polar") && !label.contains("Visibility"),
                     "{title} in {language:?}: {label}"
                 );
+                label
             };
+            assert_ne!(check("Vertical"), check("Perpendicular"), "{language:?}");
             for title in [
                 "Block Editor",
                 "Construction Geometry",
@@ -899,6 +901,44 @@ mod tests {
             for attribute in &attributes {
                 check(&english.get_attr(palette, attribute));
             }
+        }
+    }
+
+    #[test]
+    fn traditional_chinese_block_editor_uses_the_same_terms_across_controls() {
+        let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+        load_language(&loader, Language::ZhTw).unwrap();
+        let label = |source: &str| {
+            let (group, key) = catalog_ids(source).expect(source);
+            loader.get_attr(group, key)
+        };
+        let visibility = loader.get_attr("bparameter-type", "visibility");
+        assert_eq!(visibility, "可見性");
+        assert_eq!(label("Visibility"), visibility);
+        assert_eq!(label("Visibility States"), label("Visibility state"));
+        assert_eq!(label("Visibility Mode"), format!("{visibility}模式"));
+        for (term, key) in [
+            ("可見性", "visibility-set"),
+            ("可見性", "visibility-tip"),
+            ("可見性", "this-block-already-has-a-visibility-parameter"),
+            ("查閱", "lookup-set"),
+            ("查閱", "lookup-tip"),
+            ("查閱", "lookup-action-tip"),
+            ("查閱", "lookup-action-bar"),
+        ] {
+            let text = loader.get_attr("authoring-palettes", key);
+            assert!(text.contains(term), "{key}: {text}");
+        }
+        assert_eq!(label("Lookup"), "查閱");
+        assert_eq!(label("Lookup Table"), "查閱表");
+        assert_eq!(label("Lookup table"), label("Lookup Table"));
+        for source in [
+            "Constraints",
+            "Geometric Constraints",
+            "Constraint Parameters",
+            "Delete Constraints",
+        ] {
+            assert!(label(source).contains("拘束"), "{source}");
         }
     }
 

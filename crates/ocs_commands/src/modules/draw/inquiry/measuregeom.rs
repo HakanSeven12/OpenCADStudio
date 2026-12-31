@@ -320,6 +320,7 @@ impl MeasureGeomCommand {
             "A" | "ANGLE" => "Angle",
             "AR" | "AREA" => "ARea",
             "V" | "VOLUME" => "Volume",
+            "L" | "LENGTH" => return Some(CmdResult::Dispatch("MEASURELENGTH".into())),
             "Q" | "QUICK" => "Quick",
             "M" | "MODE" => "Mode",
             "X" | "EXIT" => return Some(CmdResult::Measurement(String::new())),
@@ -350,6 +351,7 @@ impl MeasureGeomCommand {
             CmdOption::new("Angle", "A"),
             CmdOption::new("ARea", "AR"),
             CmdOption::new("Volume", "V"),
+            CmdOption::new("Length", "L"),
             CmdOption {
                 label: crate::tr!("measurement", "quick"),
                 keyword: "Q".into(),

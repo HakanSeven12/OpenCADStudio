@@ -6317,6 +6317,14 @@
           <CLICommand>MEASUREGEOM</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="measurelength">
+        <Macro>
+          <Name>Total Length</Name>
+          <Command>^C^C_MEASURELENGTH</Command>
+          <Image ID="measure-length"/>
+          <CLICommand>MEASURELENGTH</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="measuregeom_v">
         <Macro>
           <Name>Volume</Name>
@@ -15167,6 +15175,12 @@
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Total &amp;Length</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="measurelength"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
             <NameRef>&amp;Volume</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="measuregeom_v"/>
@@ -22021,6 +22035,7 @@
                 <RibbonCommandButton MenuMacroID="measureradius_2"/>
                 <RibbonCommandButton MenuMacroID="measureangle_2"/>
                 <RibbonCommandButton MenuMacroID="area_2"/>
+                <RibbonCommandButton MenuMacroID="measurelength"/>
                 <RibbonCommandButton MenuMacroID="measuregeom_v"/>
               </RibbonSplitButton>
               <RibbonRowPanel>
@@ -22839,6 +22854,7 @@
                 <RibbonCommandButton MenuMacroID="measureradius_2"/>
                 <RibbonCommandButton MenuMacroID="measureangle_2"/>
                 <RibbonCommandButton MenuMacroID="area_2"/>
+                <RibbonCommandButton MenuMacroID="measurelength"/>
                 <RibbonCommandButton MenuMacroID="measuregeom_v"/>
               </RibbonSplitButton>
               <RibbonRowPanel>

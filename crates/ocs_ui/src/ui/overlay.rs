@@ -5701,8 +5701,8 @@ struct DynInputCanvas {
 /// Where the pointer stands with the list at the cursor.
 #[derive(Default)]
 struct CursorListState {
-    /// The crosshair position the open list holds its place for. `None`: no
-    /// list is open, or the pointer has not moved since it opened.
+    /// The crosshair position the list opened at. It keeps that place until
+    /// it closes, wherever the pointer goes. `None`: no move came since.
     held: Option<Point>,
     /// The pointer as of the last event: iced gives every event of one batch
     /// the batch's final cursor, and a press must see the move before it.
@@ -6593,12 +6593,11 @@ impl canvas::Program<Message> for DynInputCanvas {
             | iced::Event::Touch(Touch::FingerMoved { .. })
                 if block.is_some() && !state.drawing_drag =>
             {
-                // The list stays where it opened, wherever the pointer goes.
-                state.held = state.held.or(Some(self.cursor_screen));
+                state.held.get_or_insert(self.cursor_screen);
                 on_list.map(|_| canvas::Action::request_redraw().and_capture())
             }
             _ => {
-                if block.is_none() || state.drawing_drag {
+                if block.is_none() {
                     state.held = None;
                 }
                 None

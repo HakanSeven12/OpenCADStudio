@@ -624,51 +624,46 @@ pub fn view_import_file<'a>(
                     || f.patterns.to_lowercase().contains(&search))
         })
         .collect();
-    let mut groups = column![].spacing(6);
-    for (group, title) in [
-        (0u8, t!("2D / Underlay")),
-        (1, t!("3D Model")),
-        (2, t!("Other")),
-    ] {
-        let members: Vec<usize> = shown
-            .iter()
-            .copied()
-            .filter(|&k| FORMATS[k].group == group)
-            .collect();
-        if members.is_empty() {
-            continue;
-        }
-        groups = groups.push(text(title.to_uppercase()).size(10).style(muted_style));
-        for line in members.chunks(3) {
-            let mut r = row![].spacing(6);
-            for &k in line {
-                let f = &FORMATS[k];
-                r = r.push(
-                    button(
-                        row![
-                            column![
-                                text(f.name).size(12),
-                                text(f.patterns).size(10).style(muted_style),
-                            ]
-                            .spacing(1)
-                            .width(Fill),
-                            badge(f.support),
+    // One format under the other: 2D and the rest on the left, 3D on the right.
+    let list = |group: u8, title: std::borrow::Cow<'static, str>| {
+        let mut members = shown.iter().copied().filter(|&k| FORMATS[k].group == group).peekable();
+        members.peek()?;
+        let mut list = column![text(title.to_uppercase()).size(10).style(muted_style)].spacing(6);
+        for k in members {
+            let f = &FORMATS[k];
+            list = list.push(
+                button(
+                    row![
+                        column![
+                            text(f.name).size(12),
+                            text(f.patterns).size(10).style(muted_style),
                         ]
-                        .spacing(6)
-                        .align_y(iced::Center),
-                    )
-                    .on_press(msg(ImportDialogMsg::Format(k)))
-                    .style(tile_style(state.format == k))
-                    .padding([5, 8])
-                    .width(Length::FillPortion(1)),
-                );
-            }
-            for _ in line.len()..3 {
-                r = r.push(Space::new().width(Length::FillPortion(1)));
-            }
-            groups = groups.push(r);
+                        .spacing(1)
+                        .width(Fill),
+                        badge(f.support),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Center),
+                )
+                .on_press(msg(ImportDialogMsg::Format(k)))
+                .style(tile_style(state.format == k))
+                .padding([5, 8])
+                .width(Fill),
+            );
         }
-    }
+        Some(list)
+    };
+    let flat = list(0, t!("2D / Underlay"));
+    let other = list(2, t!("Other"));
+    // The padding keeps the scroll bar off the marks of the formats.
+    let side = |list: iced::widget::Column<'a, Message>| {
+        scrollable(list.padding(iced::Padding::ZERO.right(14))).width(Fill).height(Fill)
+    };
+    let left = (flat.is_some() || other.is_some())
+        .then(|| side(column![].push(flat).push(other).spacing(14)));
+    let solid = list(1, t!("3D Model")).map(side);
+    let rule = (left.is_some() && solid.is_some()).then(|| iced::widget::rule::vertical(1));
+    let groups = row![].push(left).push(rule).push(solid).spacing(12);
     let selected = &FORMATS[state.format];
     let reason = unsupported_reason(selected.support);
     let formats = card(
@@ -695,7 +690,9 @@ pub fn view_import_file<'a>(
             ]
             .spacing(6)
             .align_y(iced::Center),
-            scrollable(groups).height(Length::Fixed(360.0)),
+            // The rows that come and go above take their room from the lists,
+            // not from the buttons at the bottom.
+            container(groups).height(if sizing.height == Fill { Fill } else { Length::Fixed(360.0) }),
             text(match &reason {
                 Some(r) => format!("{}: {r}", selected.name),
                 None => String::new(),
@@ -714,6 +711,7 @@ pub fn view_import_file<'a>(
     .spacing(10)
     .padding([10, 12])
     .width(sizing.width)
+    .height(sizing.height)
     .into()
 }
 

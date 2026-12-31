@@ -126,13 +126,13 @@ pub fn build_svg(
         scale: (page.scale as f64).max(1e-12),
         rotation_deg: page.rotation_deg,
     };
-    let stamp = page.options.stamp.then(plot_stamp_label);
+    let stamp = page.plot_stamp();
     // Lay the stamp out before snapshotting: the atlas keeps its UVs across
     // growth (tiles persist), so one snapshot taken after the stamp's layout
     // serves both the page quads and the stamp — no pre-stamp geometry to
     // keep alive.
     let stamp_wire = if page.options.text_as_outlines {
-        stamp.as_deref().and_then(stamp_outline_wire)
+        stamp.as_ref().map(PlotStamp::wire)
     } else {
         None
     };
@@ -244,7 +244,7 @@ pub fn build_svg(
     }
 
     out.push_str("</g>\n");
-    if let Some(label) = stamp {
+    if let Some(stamp) = stamp {
         let outlined = match (stamp_wire.as_ref(), glyphs.as_ref()) {
             (Some(wire), Some(glyphs)) => {
                 out.push_str("<g stroke-linecap=\"round\" stroke-linejoin=\"round\">\n");
@@ -271,7 +271,7 @@ pub fn build_svg(
             _ => false,
         };
         if !outlined {
-            out.push_str(&stamp_element(&label, paper_h));
+            out.push_str(&stamp_element(&stamp, paper_h));
         }
     }
     out.push_str("</svg>\n");
@@ -1553,61 +1553,17 @@ fn svg_opacity(alpha: f32, transparency: bool) -> String {
     }
 }
 
-/// The plot stamp: the program, who plotted and when.
-pub(super) fn plot_stamp_label() -> String {
-    let when = crate::entities::field::sortable_date_time_now();
-    let user = std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "user".into());
-    format!("Open CAD Studio | {user} | {when}")
-}
-
-fn stamp_glyph_quads(
-    atlas: &mut crate::scene::text::sdf_atlas::GlyphAtlas,
-    label: &str,
-) -> Vec<crate::scene::text::glyph_quads::GlyphQuad> {
-    crate::scene::text::glyph_quads::layout_glyph_quads(
-        atlas,
-        (2.12 * HELVETICA_CAP_RATIO) as f32,
-        0.0,
-        1.0,
-        0.0,
-        1.0,
-        "Helvetica",
-        false,
-        label,
-    )
-    .0
-}
-
-pub(super) fn stamp_wire_from_atlas(
-    atlas: &mut crate::scene::text::sdf_atlas::GlyphAtlas,
-    label: &str,
-) -> Option<WireModel> {
-    // The atlas keeps its UVs when it grows, so one layout pass is enough.
-    let quads = stamp_glyph_quads(atlas, label);
-    let mut wire = WireModel::default();
-    crate::scene::pipeline::text_gpu::push_glyph_vertices(
-        &mut wire.text_verts,
-        &quads,
-        [4.0, 3.0, 0.0],
-        1.0,
-        [0.25, 0.25, 0.25, 1.0],
-        0.0,
-    );
-    Some(wire)
-}
-
-fn stamp_outline_wire(label: &str) -> Option<WireModel> {
-    let mut atlas = crate::scene::text::sdf_atlas::text_atlas().lock().ok()?;
-    stamp_wire_from_atlas(&mut atlas, label)
-}
-
-fn stamp_element(label: &str, paper_h: f64) -> String {
+/// The stamp as a text element, in the format's own sans-serif unless a font
+/// was chosen.
+fn stamp_element(stamp: &PlotStamp, paper_h: f64) -> String {
+    let (x, y) = (fmt(stamp.at[0]), fmt(paper_h - stamp.at[1]));
+    let family = if stamp.font.is_empty() { "sans-serif" } else { stamp.font.as_str() };
+    let turn = if stamp.vertical { format!(" transform=\"rotate(-90 {x} {y})\"") } else { String::new() };
     format!(
-        "<text x=\"4\" y=\"{}\" font-size=\"2.12\" fill=\"#404040\" font-family=\"sans-serif\">{}</text>\n",
-        fmt(paper_h - 3.0),
-        xml_escape(label),
+        "<text x=\"{x}\" y=\"{y}\" font-size=\"{}\" fill=\"#404040\" font-family=\"{}\"{turn}>{}</text>\n",
+        fmt(stamp.height),
+        xml_escape(family),
+        xml_escape(&stamp.label),
     )
 }
 
@@ -1674,6 +1630,7 @@ mod tests {
             options: PlotOptions::default(),
             plot_style: None,
             geopdf: None,
+            stamp: None,
         }
     }
 
@@ -1744,16 +1701,6 @@ mod tests {
         emit_wire_fills(&mut fill, &wire, 0.0, 0.0, None, options, &map);
         assert!(fill.contains("fill=\"#ff0000\""), "{fill}");
         assert_eq!(fill.matches("opacity=\"0.4\"").count(), 1, "{fill}");
-    }
-
-    #[test]
-    fn the_plot_stamp_shows_a_date_and_time() {
-        let label = plot_stamp_label();
-        let when = label.rsplit(" | ").next().unwrap();
-        let shape: String =
-            when.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
-        assert_eq!(shape, "0000-00-00 00:00", "{label}");
-        assert!(when.starts_with("20"), "{label}");
     }
 
     #[test]
@@ -2614,7 +2561,7 @@ mod tests {
             sdf_atlas::uv_key([drawing.text_verts[3].uv[0], drawing.text_verts[3].uv[1]]);
 
         let height_before_stamp = atlas.height();
-        let label = plot_stamp_label();
+        let label = crate::output::plot_stamp::StampSetup::default().label(&Default::default());
         let (stamp_quads, _) =
             layout_glyph_quads(&mut atlas, 2.5, 0.0, 1.0, 0.0, 1.0, "txt", false, &label);
         let mut stamp = WireModel::default();

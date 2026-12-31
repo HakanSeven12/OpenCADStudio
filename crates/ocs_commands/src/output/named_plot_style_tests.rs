@@ -80,6 +80,7 @@ fn page(style: Option<&str>) -> PlotPage {
         options: PlotOptions::default(),
         plot_style: Some(table()),
         geopdf: None,
+        stamp: None,
     }
 }
 

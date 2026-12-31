@@ -21,6 +21,7 @@ fn page(links: Vec<PlotLink>) -> PdfPageInput {
         options: Default::default(),
         plot_style: None,
         geopdf: None,
+        stamp: None,
     }
 }
 

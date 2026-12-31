@@ -2788,6 +2788,7 @@ impl OpenCADStudio {
             options,
             plot_style: None,
             geopdf: None,
+            stamp: None,
         };
         Some((page, width, height))
     }
@@ -2840,6 +2841,42 @@ impl OpenCADStudio {
     /// at `sheet_ratio`. The ratio is a number, not a scale of the list: a
     /// drawing can store its "1:2" in the units of the model.
     fn layout_plot_page_at(&self, plot_area: &str, sheet_ratio: Option<f64>) -> PdfPageInput {
+        self.with_stamp(self.unstamped_plot_page(plot_area, sheet_ratio), None)
+    }
+
+    /// `page` with the plot stamp set up for it: `sheet` names it, else the
+    /// layout in front does.
+    pub(in crate::app) fn with_stamp(&self, mut page: PdfPageInput, sheet: Option<&str>) -> PdfPageInput {
+        let d = &self.plot_ui.plot_dialog;
+        if !page.options.stamp {
+            return page;
+        }
+        let file = match (d.file_svg, d.file_dwf, d.file_image) {
+            (true, ..) => "SVG",
+            (_, true, _) => "DWF",
+            (.., true) => "Image",
+            _ => "PDF",
+        };
+        let ratio = 1.0 / f64::from(page.scale).max(1e-12);
+        let facts = crate::output::plot_stamp::StampFacts {
+            drawing: self.drawing_file_name(self.active_tab),
+            sheet: sheet.unwrap_or(&self.tabs[self.active_tab].scene.session.current_layout).to_string(),
+            device: d.printer.clone().filter(|_| !d.to_file).unwrap_or_else(|| file.into()),
+            paper: d.paper.clone(),
+            scale: if d.fit_to_paper || !d.scale.contains([':', '=']) {
+                // The scale a fitted plot came out at.
+                format!("1:{}", crate::entities::prompt_values::decimal((ratio * 100.0).round() / 100.0))
+            } else {
+                d.scale.clone()
+            },
+        };
+        page.stamp = d.stamp_setup.place(&facts, [page.paper_w, page.paper_h]);
+        // Set up to say nothing: no stamp, not the plain one.
+        page.options.stamp = page.stamp.is_some();
+        page
+    }
+
+    fn unstamped_plot_page(&self, plot_area: &str, sheet_ratio: Option<f64>) -> PdfPageInput {
         let i = self.active_tab;
         let scene = &self.tabs[i].scene;
         let paper_space = scene.session.current_layout != "Model";
@@ -3036,6 +3073,7 @@ impl OpenCADStudio {
                 options: Self::pdf_plot_options(&self.plot_ui.plot_dialog),
                 plot_style: self.dialog_plot_style(&self.plot_ui.plot_dialog),
                 geopdf: None,
+                stamp: None,
             };
         }
 
@@ -3093,6 +3131,7 @@ impl OpenCADStudio {
             options: Self::pdf_plot_options(&self.plot_ui.plot_dialog),
             plot_style: self.dialog_plot_style(&self.plot_ui.plot_dialog),
             geopdf: None,
+            stamp: None,
         }
     }
 
@@ -5354,7 +5393,7 @@ impl OpenCADStudio {
             90 | 270 => (sheet_h, sheet_w),
             _ => (sheet_w, sheet_h),
         };
-        Some(PdfPageInput {
+        let page = PdfPageInput {
             content,
             paper_w: page_w,
             paper_h: page_h,
@@ -5369,7 +5408,9 @@ impl OpenCADStudio {
             geopdf: (twist == 0.0 && view.camera.is_none())
                 .then(|| self.geopdf_frame_for_window(window).ok().flatten())
                 .flatten(),
-        })
+            stamp: None,
+        };
+        Some(self.with_stamp(page, None))
     }
 
     pub(in crate::app) fn commit_plotstyle_panel_baseline(&mut self) {

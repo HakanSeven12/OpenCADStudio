@@ -1193,6 +1193,19 @@ impl HostApi for PluginHostApi {
         )
     }
 
+    fn entity_bounds(&self, entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
+        match self
+            .client
+            .request(PluginRequest::EntityBounds {
+                entity: Box::new(entity.clone()),
+            }) {
+            Ok(PluginResponse::EntityBounds(result)) => result,
+            Ok(PluginResponse::Error(error)) => Err(error),
+            Ok(other) => Err(format!("unexpected EntityBounds response: {other:?}")),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
         match self.client.request(PluginRequest::PlotMediaNames { device: device.to_owned() }) {
             Ok(PluginResponse::PlotMediaNames(result)) => result,

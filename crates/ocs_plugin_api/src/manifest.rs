@@ -685,6 +685,10 @@
 /// (wire tags 10 and 11, #6432): ribbon buttons with a 24 px icon, two rows in
 /// the height of a large one. A v116 host cannot decode them, so a plugin that
 /// uses them declares v117.
+/// It also appends `HostApi::entity_bounds` (`PluginRequest::EntityBounds` /
+/// `PluginResponse::EntityBounds`, #6453): the tight world-space bounding box of an entity
+/// measured against the host's active drawing tables and font layout (glyph-exact
+/// for `Text`, `MText`, `AttributeEntity`, and `AttributeDefinition`).
 ///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
 pub const API_VERSION: u32 = 117;

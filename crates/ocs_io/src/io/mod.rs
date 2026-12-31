@@ -123,6 +123,33 @@ pub struct OpenProgressState {
     /// meshed, leaving them to a background job (an interactive open; a
     /// script or an automation open waits for the whole drawing).
     pub defer_solids: AtomicBool,
+    /// The bar as last drawn: when (time since the open began) and how full,
+    /// in basis points.
+    drawn: std::sync::Mutex<(std::time::Duration, f32)>,
+    /// Where parsing ends on the bar; the later phases share what is left.
+    parse_end: AtomicU16,
+}
+
+/// Where parsing ends on the bar for a DXF and for a DWG. Measured over
+/// eleven drawings of 26 to 62 MB: reading takes about 70 % of a DXF open, but
+/// 20 % of a DWG open, whose time goes to the first view's geometry.
+#[cfg(not(target_arch = "wasm32"))]
+const DXF_PARSE_END: u16 = 6800;
+#[cfg(not(target_arch = "wasm32"))]
+const DWG_PARSE_END: u16 = 2200;
+
+/// Where the bar stands `step` seconds after it stood at `drawn`, with
+/// `reported` measured and `end` the end of the phase it is in.
+///
+/// It catches up with a report over a few frames instead of jumping. Between
+/// reports it goes on at the pace it has kept so far, but covers no more than
+/// about a third of what is left of the phase each time the open has lasted
+/// twice as long: it neither stops nor reaches the end before the phase does.
+fn eased_bar(drawn: f32, reported: f32, end: f32, elapsed: f32, step: f32) -> f32 {
+    let elapsed = elapsed.max(0.25);
+    let catch_up = (reported - drawn).max(0.0) * (1.0 - (-step / 0.15).exp());
+    let coast = (drawn / elapsed).min((end - drawn).max(0.0) / (2.0 * elapsed)) * step;
+    drawn + catch_up.max(coast)
 }
 
 impl OpenProgressState {
@@ -134,7 +161,45 @@ impl OpenProgressState {
             total: AtomicU32::new(1),
             saved_ifc_preview: std::sync::OnceLock::new(),
             defer_solids: AtomicBool::new(false),
+            drawn: Default::default(),
+            parse_end: AtomicU16::new(5800),
         }
+    }
+
+    /// Divides the bar for the drawing at `path`, before it is read.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn expect(&self, path: &Path) {
+        let dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
+        self.parse_end
+            .store(if dxf { DXF_PARSE_END } else { DWG_PARSE_END }, Ordering::Relaxed);
+    }
+
+    /// Where a phase begins and ends on the bar, in basis points.
+    fn span(&self, phase: u8) -> (u16, u16) {
+        let parsed = self.parse_end.load(Ordering::Relaxed);
+        let after = |percent: u16| parsed + (9800 - parsed) / 100 * percent;
+        match phase {
+            OPEN_PHASE_READING => (0, 100),
+            OPEN_PHASE_PARSING => (100, parsed),
+            OPEN_PHASE_XREF => (parsed, after(4)),
+            OPEN_PHASE_CACHING => (after(4), after(16)),
+            // The window itself takes the drawing over in the rest.
+            _ => (after(16), 9800),
+        }
+    }
+
+    /// How full to draw the bar (0..=1) at `elapsed` since the open began.
+    pub fn shown(&self, elapsed: std::time::Duration) -> f32 {
+        let reported = self.basis_points.load(Ordering::Relaxed) as f32;
+        let end = self.span(self.phase.load(Ordering::Acquire)).1 as f32;
+        let mut drawn = self.drawn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        // A frame that came late (the window was busy) is not made up at once.
+        let step = elapsed.saturating_sub(drawn.0).as_secs_f32().min(0.1);
+        *drawn = (
+            elapsed.max(drawn.0),
+            eased_bar(drawn.1, reported, end.max(reported), elapsed.as_secs_f32(), step),
+        );
+        (drawn.1 / 10000.0).min(1.0)
     }
 
     pub fn set(&self, phase: u8, basis_points: u16, completed: usize, total: usize) {
@@ -149,11 +214,13 @@ impl OpenProgressState {
         self.phase.store(phase, Ordering::Release);
     }
 
+    /// `completed` of `total` steps of `phase` are done.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn set_fraction(&self, phase: u8, base: u16, span: u16, completed: usize, total: usize) {
-        let denominator = total.max(1) as u64;
-        let value = base as u64 + (completed.min(total.max(1)) as u64 * span as u64 / denominator);
-        self.set(phase, value.min(10000) as u16, completed, total);
+    pub fn set_fraction(&self, phase: u8, completed: usize, total: usize) {
+        let (start, end) = self.span(phase);
+        let total = total.max(1);
+        let done = completed.min(total) as u64 * (end - start) as u64 / total as u64;
+        self.set(phase, start + done as u16, completed, total);
     }
 }
 
@@ -851,7 +918,7 @@ fn read_file_attempt(
 
     match effective.as_str() {
         "dwg" | "dwt" | "dws" => read_dwg_path(path, progress, failsafe, low_memory_viewing),
-        "dxf" => read_dxf_path(path, failsafe),
+        "dxf" => read_dxf_path(path, progress, failsafe),
         other => match ocs_save::external_format(other) {
             Some(format) => {
                 use std::io::Read;
@@ -1087,27 +1154,87 @@ fn read_drawing_snapshot(path: &Path) -> std::io::Result<DwgSnapshot> {
     Ok(DwgSnapshot::Memory(std::io::Cursor::new(bytes)))
 }
 
+/// A DXF source that reports how far into the file its reader is. The DXF
+/// reader streams the file and has no progress of its own; its section order
+/// makes the byte position a fair measure of the work done.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_dxf_path(path: &Path, failsafe: bool) -> Result<document::ReadOutcome, ReaderFailure> {
+struct CountedDxf<R> {
+    source: R,
+    at: u64,
+    len: u64,
+    progress: Option<Arc<dyn Fn(u16) + Send + Sync>>,
+}
+
+/// The share of a DXF read (of 1000) that streaming the file takes; the
+/// document is put together after the last byte.
+#[cfg(not(target_arch = "wasm32"))]
+const DXF_STREAM_SHARE: u64 = 750;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<R: std::io::Seek> CountedDxf<R> {
+    fn new(mut source: R, progress: Option<Arc<dyn Fn(u16) + Send + Sync>>) -> std::io::Result<Self> {
+        let len = source.seek(std::io::SeekFrom::End(0))?;
+        source.rewind()?;
+        Ok(Self { source, at: 0, len: len.max(1), progress })
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<R: std::io::Read> std::io::Read for CountedDxf<R> {
+    fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.source.read(output)?;
+        self.at += count as u64;
+        if let Some(progress) = &self.progress {
+            progress((self.at.min(self.len) * DXF_STREAM_SHARE / self.len) as u16);
+        }
+        Ok(count)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<R: std::io::Seek> std::io::Seek for CountedDxf<R> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.at = self.source.seek(pos)?;
+        Ok(self.at)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_dxf_path(
+    path: &Path,
+    progress: Option<Arc<dyn Fn(u16) + Send + Sync>>,
+    failsafe: bool,
+) -> Result<document::ReadOutcome, ReaderFailure> {
     let config = DxfReaderConfiguration {
         failsafe,
         ..DxfReaderConfiguration::default()
     };
     // Managed mode reads through the verified handle, never by path.
-    let opened = if confined::work_folder().is_some() {
+    let managed = confined::work_folder().is_some();
+    let opened = if managed {
         read_drawing_snapshot(path)
             .map_err(|error| ReaderFailure::terminal(error.to_string()))
             .and_then(|snapshot| {
                 DxfReader::from_reader(snapshot).map_err(ReaderFailure::from_reader)
             })
     } else {
-        DxfReader::from_file(path).map_err(ReaderFailure::from_reader)
+        std::fs::File::open(path)
+            .and_then(|file| CountedDxf::new(file, progress))
+            .map_err(document::DxfError::from)
+            .and_then(DxfReader::from_reader)
+            .map_err(ReaderFailure::from_reader)
     };
     match opened {
-        Ok(reader) => reader
-            .with_configuration(config)
-            .read_with_stats()
-            .map_err(ReaderFailure::from_reader),
+        Ok(reader) => {
+            let mut outcome = reader
+                .with_configuration(config)
+                .read_with_stats()
+                .map_err(ReaderFailure::from_reader)?;
+            if !managed {
+                outcome.document.source_path = Some(path.to_string_lossy().into_owned());
+            }
+            Ok(outcome)
+        }
         Err(open_err) => {
             // Fall back to a shared-read snapshot when another editor holds
             // the DXF open (e.g. Windows sharing lock).

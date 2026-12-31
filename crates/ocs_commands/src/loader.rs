@@ -158,15 +158,14 @@ async fn open_path_with_phase_attempt(
                 // Parallel work apart from the UI thread's: see `par::background`.
                 ocs_base::par::background(|| -> Result<_, OpenAttemptFailure> {
                     use iced::time::Instant;
-                    progress2.set(OPEN_PHASE_PARSING, 200, 0, 1000);
+                    progress2.expect(&path2);
+                    progress2.set_fraction(OPEN_PHASE_PARSING, 0, 1000);
                     let t_parse = Instant::now();
                     let parser_progress = {
                         let progress = Arc::clone(&progress2);
                         let callback: Arc<dyn Fn(u16) + Send + Sync> = Arc::new(move |value| {
                             progress.set_fraction(
                                 OPEN_PHASE_PARSING,
-                                200,
-                                5600,
                                 value as usize,
                                 1000,
                             );
@@ -210,7 +209,7 @@ async fn open_path_with_phase_attempt(
                     let read_stats = outcome.stats;
                     let mut doc = outcome.document;
                     let parse_ms = t_parse.elapsed().as_millis() as u32;
-                    progress2.set(OPEN_PHASE_PARSING, 5800, 1000, 1000);
+                    progress2.set_fraction(OPEN_PHASE_PARSING, 1000, 1000);
                     let t_purge = Instant::now();
                     if matches!(attempt, OpenAttempt::Recovery(..)) {
                         repair_drawing(&mut doc);
@@ -221,7 +220,7 @@ async fn open_path_with_phase_attempt(
                     // the first view drawn without their shapes. None is added:
                     // the drawing keeps exactly its own linetypes (#1826).
                     crate::io::linetypes::repair_document(&mut doc);
-                    progress2.set(OPEN_PHASE_XREF, 6000, 0, 1);
+                    progress2.set_fraction(OPEN_PHASE_XREF, 0, 1);
                     let t_xref = Instant::now();
                     let batch = crate::io::xref::ifc_slice::ReadBatch::default();
                     if let Some(preview) = batch.preview(&doc) {
@@ -240,8 +239,6 @@ async fn open_path_with_phase_attempt(
                                 Arc::new(move |completed, total| {
                                     progress.set_fraction(
                                         OPEN_PHASE_XREF,
-                                        6000,
-                                        1400,
                                         completed,
                                         total,
                                     );
@@ -273,13 +270,11 @@ async fn open_path_with_phase_attempt(
                     crate::scene::follow_line::refresh_opened(&mut doc);
                     xref_infos.extend(missing_pictures);
                     let xref_ms = t_xref.elapsed().as_millis() as u32;
-                    progress2.set(OPEN_PHASE_CACHING, 7400, 0, 10000);
+                    progress2.set_fraction(OPEN_PHASE_CACHING, 0, 10000);
                     let t_caches = Instant::now();
                     let cache_progress = |value: u16| {
                         progress2.set_fraction(
                             OPEN_PHASE_CACHING,
-                            7400,
-                            2200,
                             value as usize,
                             10000,
                         );
@@ -314,21 +309,29 @@ async fn open_path_with_phase_attempt(
                         caches.source_sha256 =
                             stable_sha256_file(&path2, initial_fingerprint.as_ref());
                     }
-                    progress2.set(OPEN_PHASE_FINALIZING, 9600, 0, 1);
+                    progress2.set_fraction(OPEN_PHASE_FINALIZING, 0, 1);
                     let t_finalize = Instant::now();
                     if let Some((model_bg, paper_bg)) = view_backgrounds {
+                        let progress = Arc::clone(&progress2);
                         let (prepared_doc, prepared_geometry) =
                             crate::scene::prepare_open_geometry_with_sheet(
                                 doc,
                                 &mut caches,
                                 model_bg,
                                 Some(paper_bg),
+                                Some(Arc::new(move |value| {
+                                    progress.set_fraction(
+                                        OPEN_PHASE_FINALIZING,
+                                        value as usize,
+                                        1000,
+                                    );
+                                })),
                             );
                         doc = prepared_doc;
                         caches.prepared_geometry = Some(prepared_geometry);
                     }
                     caches.timings.finalize_ms = t_finalize.elapsed().as_millis() as u32;
-                    progress2.set(OPEN_PHASE_FINALIZING, 9950, 1, 1);
+                    progress2.set_fraction(OPEN_PHASE_FINALIZING, 1, 1);
                     crate::perf_record_diagnostic!(
                     "[perf] open-phases parse={}ms purge={}ms xref={}ms caches={}ms finalize={}ms",
                     caches.timings.parse_ms,

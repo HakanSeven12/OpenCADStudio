@@ -1765,6 +1765,9 @@ where
             Handle::None => None,
         };
 
+        // The label stops short of the handle: a long one ends in an
+        // ellipsis before the arrow instead of running under it.
+        let handle_room = handle.map_or(0.0, |(_, _, size, _, _)| size.unwrap_or_else(|| renderer.default_size()).0);
         if let Some((font, code_point, size, line_height, shaping)) = handle {
             let size = size.unwrap_or_else(|| renderer.default_size());
 
@@ -1815,7 +1818,7 @@ where
                     line_height: self.line_height,
                     font,
                     bounds: Size::new(
-                        bounds.width - self.padding.x() - swatch_offset,
+                        (bounds.width - self.padding.x() - swatch_offset - handle_room).max(0.0),
                         f32::from(self.line_height.to_absolute(text_size)),
                     ),
                     align_x: text::Alignment::Default,

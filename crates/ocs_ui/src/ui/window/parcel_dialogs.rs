@@ -1876,7 +1876,7 @@ pub fn view_layout_panel<'a>(state: &'a ParcelLayoutTools, width: f32, chrome: c
         Some(tool) => crate::tf!("Current command: {}", tool_label(tool)).into_owned(),
         None => t!("Select a command from the layout tools").into_owned(),
     };
-    let tool = |label, icon, on, press: Option<ParcelDialogMsg>| Tool { label, icon, on, press: press.map(msg) };
+    let tool = |label, icon, on, press: Option<ParcelDialogMsg>| Tool { label, tip: None, icon, on, press: press.map(msg) };
     let tools = vec![
         tool("Create Parcels - Layout", crate::ui::icons::GEAR, false, Some(ParcelDialogMsg::Tool("CREATE"))),
         tool("Pick Sub-entity", tool_icon!("picksub"), state.current == Some("PICKSUB"), Some(ParcelDialogMsg::Tool("PICKSUB"))),

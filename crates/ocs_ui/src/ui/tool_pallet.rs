@@ -154,8 +154,17 @@ pub fn tools_bar<'a>(tools: Vec<Tool>, height: f32) -> Element<'a, Message> {
     let tool = |t: Tool| {
         let enabled = t.press.is_some();
         let icon = if enabled { crate::ui::icons::semantic(t.icon, km::ROW_ICON) } else { crate::ui::icons::semantic_disabled(t.icon, km::ROW_ICON) };
-        let name = text(label(t.label)).size(9.5).center().width(Length::Fill).style(move |theme: &Theme| text::Style { color: (!enabled).then(|| chrome::muted(theme)) });
-        let b = button(column![icon, name].spacing(3).align_x(iced::Center))
+        // A word wider than the tool breaks inside itself, and every label
+        // starts under its icon at the same height: none reaches a
+        // neighbour's, at the pallet's narrowest width too.
+        let name = text(label(t.label))
+            .size(9.5)
+            .align_x(iced::Center)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+            .width(Length::Fill)
+            .style(move |theme: &Theme| text::Style { color: (!enabled).then(|| chrome::muted(theme)) });
+        let b = button(column![icon, name].spacing(3).align_x(iced::Center).height(Length::Fill))
+            .clip(true)
             .on_press_maybe(t.press)
             .width(Length::FillPortion(1))
             .height(Length::Fixed(height))

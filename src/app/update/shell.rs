@@ -338,9 +338,12 @@ impl OpenCADStudio {
                     #[cfg(target_arch = "wasm32")]
                     let at: Option<iced::Point> = None;
                     let (w, h) = self.win_size;
+                    // Not every system tells the place: then the last one stays.
+                    let known = self.windows.main_free.map_or((f32::NAN, f32::NAN), |free| (free.x, free.y));
+                    let (x, y) = at.map_or(known, |at| (at.x * scale, at.y * scale));
                     self.windows.main_free = Some(crate::ui::dock::WindowPlacement {
-                        x: at.map_or(f32::NAN, |at| at.x * scale),
-                        y: at.map_or(f32::NAN, |at| at.y * scale),
+                        x,
+                        y,
                         w,
                         h,
                     });
@@ -510,8 +513,10 @@ mod title_bar_tests {
         };
         assert_eq!(open(&json), (true, Some((1100.0, 700.0))));
         let _ = app.update_root(Message::TitleBar(T::Maximized(false)));
+        app.windows.main_free = app.windows.main_free.map(|free| crate::ui::dock::WindowPlacement { x: 20.0, y: 30.0, ..free });
         let _ = app.update_root(Message::Window(W::Resized(900.0, 600.0)));
         let _ = app.update_root(Message::TitleBar(T::Maximized(false)));
+        assert_eq!(app.windows.main_free.map(|free| (free.x, free.y)), Some((20.0, 30.0)), "the place stays");
         let json = serde_json::to_string(&app.current_config()).unwrap();
         assert_eq!(open(&json), (false, Some((900.0, 600.0))));
         let _ = app.update_root(Message::Options(OptionsMsg::RememberWindowChanged(false)));

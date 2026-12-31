@@ -128,6 +128,8 @@ pub struct OpenProgressState {
     drawn: std::sync::Mutex<(std::time::Duration, f32)>,
     /// Where parsing ends on the bar; the later phases share what is left.
     parse_end: AtomicU16,
+    /// How much of what is left (in percent) is over with the scene caches.
+    caches_end: AtomicU16,
 }
 
 /// Where parsing ends on the bar for a DXF and for a DWG. Measured over
@@ -163,6 +165,7 @@ impl OpenProgressState {
             defer_solids: AtomicBool::new(false),
             drawn: Default::default(),
             parse_end: AtomicU16::new(5800),
+            caches_end: AtomicU16::new(16),
         }
     }
 
@@ -174,6 +177,16 @@ impl OpenProgressState {
             .store(if dxf { DXF_PARSE_END } else { DWG_PARSE_END }, Ordering::Relaxed);
     }
 
+    /// Divides what is left once the drawing is read: the caches mesh its
+    /// solids (about 4 µs for each byte of ACIS data), the first view draws
+    /// its objects (about 10 µs for each, and half a second whatever they are).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn expect_solids(&self, acis_bytes: usize, objects: usize) {
+        let (solids, view) = (4 * acis_bytes, 10 * objects + 500_000);
+        let share = 100 * solids / (solids + view);
+        self.caches_end.store(share.clamp(16, 85) as u16, Ordering::Relaxed);
+    }
+
     /// Where a phase begins and ends on the bar, in basis points.
     fn span(&self, phase: u8) -> (u16, u16) {
         let parsed = self.parse_end.load(Ordering::Relaxed);
@@ -182,9 +195,9 @@ impl OpenProgressState {
             OPEN_PHASE_READING => (0, 100),
             OPEN_PHASE_PARSING => (100, parsed),
             OPEN_PHASE_XREF => (parsed, after(4)),
-            OPEN_PHASE_CACHING => (after(4), after(16)),
+            OPEN_PHASE_CACHING => (after(4), after(self.caches_end.load(Ordering::Relaxed))),
             // The window itself takes the drawing over in the rest.
-            _ => (after(16), 9800),
+            _ => (after(self.caches_end.load(Ordering::Relaxed)), 9800),
         }
     }
 

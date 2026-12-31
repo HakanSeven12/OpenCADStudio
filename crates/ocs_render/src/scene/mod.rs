@@ -623,8 +623,15 @@ impl Scene {
     /// their own points and are left alone; non-solids are untouched.
     /// Idempotent: a wire already carrying 3D snaps is skipped, so shared
     /// memo entries can pass through every assembly path safely.
+    ///
+    /// A solid the open left to the background job gets them when its mesh
+    /// comes in and it is drawn again: read here, its body would be lifted
+    /// and meshed now, one after another, for the points alone.
     pub fn attach_solid_snaps(&self, handle: Handle, wires: &mut [WireModel]) {
         use crate::scene::model::wire_model::SnapHint;
+        if self.models.pending_meshes.contains(&handle) {
+            return;
+        }
         let points = self.solid_snap_points(handle);
         if points.is_empty() {
             return;
@@ -2026,6 +2033,7 @@ struct SheetPrewarmJob {
     hatches: HashMap<Handle, HatchModel>,
     meshes: HashMap<Handle, MeshLodSet>,
     block_meshes: HashMap<Handle, MeshLodSet>,
+    pending_meshes: std::collections::HashSet<Handle>,
     local_extent_max: f32,
     local_center: [f64; 2],
     model_bg: [f32; 4],
@@ -2076,6 +2084,7 @@ impl SheetPrewarmJob {
         scene.models.hatches = self.hatches;
         scene.models.meshes = self.meshes;
         scene.models.block_meshes = self.block_meshes;
+        scene.models.pending_meshes = self.pending_meshes;
         scene.display_settings.local_extent_max = self.local_extent_max;
         scene.display_settings.local_center = self.local_center;
         scene.view_state.bg_color = self.model_bg;
@@ -2813,6 +2822,31 @@ const OPEN_INLINE_SOLID_BYTES: usize = 64 * 1024;
 /// The open meshes small solids itself up to this much ACIS data in all; the
 /// rest follow off the UI thread. A drawing of a few small solids opens whole.
 const OPEN_INLINE_SOLID_BUDGET: usize = 2 * 1024 * 1024;
+
+/// What an open that leaves its heavy solids for later goes through before the
+/// drawing shows: the ACIS data it meshes, in bytes, and the objects it draws.
+/// A sheet draws them for itself and twice for each of its viewports.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open_work(doc: &Document) -> (usize, usize) {
+    let sheet = crate::entities::drawing_vars::saved_active_layout(doc).and_then(|name| {
+        doc.objects.values().find_map(|object| match object {
+            document::objects::ObjectType::Layout(layout) if layout.name.eq_ignore_ascii_case(&name) => {
+                Some(layout.block_record)
+            }
+            _ => None,
+        })
+    });
+    let (mut bytes, mut objects, mut viewports) = (0, 0, 0);
+    for entity in doc.entities() {
+        objects += 1;
+        bytes += deferrable_acis(entity).map(acis_bytes).filter(|&bytes| bytes <= OPEN_INLINE_SOLID_BYTES).unwrap_or(0);
+        // The sheet's own viewport is one of them.
+        viewports += usize::from(
+            matches!(entity, EntityType::Viewport(_)) && Some(entity.common().owner_handle) == sheet,
+        );
+    }
+    (bytes.min(OPEN_INLINE_SOLID_BUDGET), objects * (2 * viewports).saturating_sub(1).max(1))
+}
 
 /// Split the solids to mesh into those the open builds and those left to a
 /// background job: the smallest are kept while they fit the budget. Both lists
@@ -3565,6 +3599,7 @@ pub fn prepare_open_geometry_with_sheet(
     // for the build and handed back below.
     scene.models.meshes = std::mem::take(&mut caches.meshes);
     scene.models.block_meshes = std::mem::take(&mut caches.block_meshes);
+    scene.models.pending_meshes = caches.deferred_meshes.iter().copied().collect();
     scene.display_settings.local_extent_max = caches.local_extent_max;
     scene.display_settings.local_center = caches.local_center;
     scene.view_state.bg_color = model_bg;
@@ -3592,6 +3627,7 @@ pub fn prepare_open_geometry_with_sheet(
                 hatches: caches.hatches.clone(),
                 meshes: scene.models.meshes.clone(),
                 block_meshes: scene.models.block_meshes.clone(),
+                pending_meshes: scene.models.pending_meshes.clone(),
                 local_extent_max: caches.local_extent_max,
                 local_center: caches.local_center,
                 model_bg,
@@ -3601,12 +3637,18 @@ pub fn prepare_open_geometry_with_sheet(
             };
             Some(Box::new(job.run()))
         });
-    let wires = if !saved_model || Scene::low_memory_viewing() {
-        WireSet::default()
-    } else {
-        *scene.tessellation.open_progress.borrow_mut() = progress;
+    let model_ready = saved_model && !Scene::low_memory_viewing();
+    let wires = if model_ready {
+        *scene.tessellation.open_progress.borrow_mut() = progress.clone();
         scene.model_tile_wires_arc(0, &camera, 1.0, 1.0)
+    } else {
+        WireSet::default()
     };
+    // A sheet has reported to the end by now; the model has its indexes left.
+    let progress = progress.filter(|_| model_ready);
+    if let Some(progress) = &progress {
+        progress(700);
+    }
     let wires_ms = crate::perf::elapsed_ms(t_wires);
     // The temporary scene is discarded after this function. Keep its spatial
     // entity index so opening a large drawing does not rebuild the same O(N)
@@ -3616,6 +3658,9 @@ pub fn prepare_open_geometry_with_sheet(
     let entity_index =
         std::mem::take(&mut *scene.caches.entity_index_cache.borrow_mut()).map(|(_, index)| index);
     let entity_index_ms = crate::perf::elapsed_ms(t_entity_index);
+    if let Some(progress) = &progress {
+        progress(800);
+    }
     // Build detailed picking indexes only for sources the user interacts with.
     if perf {
         crate::perf_record!(
@@ -16869,22 +16914,14 @@ impl Scene {
                     solid_ranges: Vec<(Handle, usize, usize)>,
                 }
                 let t_tess_miss = perf.then(iced::time::Instant::now);
-                // While a drawing opens: the lines, then the solids' snap
-                // points, each solid worth about a hundred plain objects.
-                // The block definitions came before, the packing follows.
-                const SOLID_SNAPS: usize = 100;
+                // While a drawing opens: the block definitions came before,
+                // the packing follows.
                 let progress = self.tessellation.open_progress.borrow().clone();
-                let steps = if progress.is_some() {
-                    let solids = misses.iter().filter(|e| Self::is_solid_shell_entity(e)).count();
-                    (misses.len() + solids * SOLID_SNAPS).max(1)
-                } else {
-                    1
-                };
                 let done = std::sync::atomic::AtomicUsize::new(0);
                 let advance = |count: usize| {
                     if let Some(progress) = &progress {
                         let done = done.fetch_add(count, Ordering::Relaxed) + count;
-                        progress((200 + done * 650 / steps) as u16);
+                        progress((300 + done * 250 / misses.len()) as u16);
                     }
                 };
                 let chunks: Vec<MissChunk> = misses
@@ -16946,7 +16983,6 @@ impl Scene {
                         out.extend(chunk.wires);
                         for (h, start, end) in chunk.solid_ranges {
                             self.attach_solid_snaps(h, &mut out[base + start..base + end]);
-                            advance(SOLID_SNAPS);
                         }
                         for h in chunk.handles {
                             // The resident set built from `out` becomes the

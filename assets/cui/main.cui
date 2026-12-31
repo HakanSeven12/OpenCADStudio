@@ -10867,6 +10867,46 @@
           <CLICommand>CHSPACE</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="layvpi">
+        <Macro>
+          <Name>Isolate Layer in Viewport</Name>
+          <Command>^C^C_LAYVPI</Command>
+          <Image ID="layvpfrz"/>
+          <CLICommand>LAYVPI</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="breakline">
+        <Macro>
+          <Name>Break Line</Name>
+          <Command>^C^C_BREAKLINE</Command>
+          <Image ID="polyline"/>
+          <CLICommand>BREAKLINE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="xlist">
+        <Macro>
+          <Name>List Nested Object</Name>
+          <Command>^C^C_XLIST</Command>
+          <Image ID="list"/>
+          <CLICommand>XLIST</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="matchcell">
+        <Macro>
+          <Name>Match Table Cells</Name>
+          <Command>^C^C_MATCHCELL</Command>
+          <Image ID="table_cell_contents"/>
+          <CLICommand>MATCHCELL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="spacetrans">
+        <Macro>
+          <Name>Convert Length between Spaces</Name>
+          <Command>'_SPACETRANS</Command>
+          <Image ID="ui/swap"/>
+          <CLICommand>SPACETRANS</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="vplayer">
         <Macro>
           <Name>Viewport Layer</Name>
@@ -16680,6 +16720,11 @@
               <MacroRef MenuMacroID="attin"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="xlist"/>
+            </MenuItem>
+          </PopMenuItem>
         </PopMenu>
         <PopMenu UID="mnExpressText">
           <Name>&amp;Text</Name>
@@ -16759,6 +16804,16 @@
               <MacroRef MenuMacroID="vpscale"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="layvpi"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="spacetrans"/>
+            </MenuItem>
+          </PopMenuItem>
         </PopMenu>
         <PopMenu UID="mnExpressModify">
           <Name>&amp;Modify</Name>
@@ -16778,6 +16833,11 @@
             <NameRef>&amp;Delete Duplicate Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="overkill"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="breakline"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>

@@ -288,6 +288,23 @@ mod dyn_guide_tests {
         }
     }
 
+    /// The width and the height stand on the sides they measure, so their boxes
+    /// hold the number alone, live and while a value is typed.
+    #[test]
+    fn a_width_or_height_box_shows_the_number_alone() {
+        for (role, value) in [(DynRole::Width, "40"), (DynRole::Height, "2.")] {
+            let b = DynBox {
+                label: role.label().to_string(),
+                value: value.into(),
+                active: true,
+                locked: false,
+                role,
+                center: None,
+            };
+            assert_eq!(DynInputCanvas::box_content(&b), value);
+        }
+    }
+
     /// The change of an angle and of a length are both plain numbers, one of
     /// the two in focus at a time: only the length's stands at the crosshairs.
     #[test]

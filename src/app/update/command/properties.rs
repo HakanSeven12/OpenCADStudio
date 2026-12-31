@@ -387,9 +387,8 @@ impl OpenCADStudio {
             let Some(transparency) =
                 crate::scene::creation_style::parse_current_transparency(&value)
             else {
-                self.command_line.push_error(
-                    "Transparency: expected ByLayer, ByBlock, or an integer from 0 to 90.",
-                );
+                self.command_line
+                    .push_error(&crate::tr!("properties", "invalid-transparency"));
                 return Task::none();
             };
             let panel = &mut self.tabs[self.active_tab].properties;
@@ -1562,9 +1561,8 @@ impl OpenCADStudio {
                     let Some(transparency) =
                         crate::scene::creation_style::parse_current_transparency(&value)
                     else {
-                        self.command_line.push_error(
-                            "Transparency: expected ByLayer, ByBlock, or an integer from 0 to 90.",
-                        );
+                        self.command_line
+                            .push_error(&crate::tr!("properties", "invalid-transparency"));
                         self.refresh_properties();
                         return Task::none();
                     };
@@ -1945,6 +1943,13 @@ impl OpenCADStudio {
             {
                 // Typed values and presets share validation, undo and the
                 // current-entity default when no object is selected.
+                let value = if value.trim() == crate::t!("ByLayer").as_ref() {
+                    "ByLayer".to_owned()
+                } else if value.trim() == crate::t!("ByBlock").as_ref() {
+                    "ByBlock".to_owned()
+                } else {
+                    value
+                };
                 return self.on_prop_geom_choice_changed(field, value);
             }
             return Task::none();

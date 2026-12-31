@@ -194,7 +194,7 @@ pub fn color_selector_varies<'a>(
 
     color_selector_with_indicator(
         indicator.into(),
-        "*VARIES*".to_string(),
+        t!("Varies").into_owned(),
         None,
         open,
         extras,

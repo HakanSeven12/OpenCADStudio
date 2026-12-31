@@ -414,13 +414,11 @@ fn loops_flagged_not_closed_stay_out_of_the_extents() {
     assert!(max.x < 10.5 && max.y < 10.5, "{max:?}");
 }
 
-// The island style picks loops by their path flags: Outer keeps loops flagged
-// external (bit 0) or outermost (bit 4), Ignore only those flagged external,
-// Normal and Outer those plus any first-level island (a deeper one only when
-// flagged): AutoCAD cuts an unflagged first island under Outer too (#3503). The kept loops fill even-odd. Squares of 40, 24 and 10
-// (two loops: 40 and 20), each centred in the one before.
+// Normal keeps every loop. Outer and Ignore honour path flags, falling back
+// to depth when no relevant flag is present. The kept loops fill even-odd.
+// Squares of 40, 24 and 10 (two loops: 40 and 20), each centred in the last.
 #[test]
-fn island_style_keeps_loops_by_their_flags() {
+fn island_style_filters_nested_loops() {
     use document::entities::HatchStyleType::{Ignore, Normal, Outer};
     let square = |half: f64, flags: u32| {
         let mut path = rectangle(
@@ -448,13 +446,17 @@ fn island_style_keeps_loops_by_their_flags() {
         ("ignore 1 1 0", area(Ignore, three(1, 1, 0)), 1024.0),
         ("ignore 1 16 0", area(Ignore, three(1, 16, 0)), 1600.0),
         ("ignore 0 1", area(Ignore, two(0, 1)), 400.0),
+        ("ignore 0 0 0", area(Ignore, three(0, 0, 0)), 1600.0),
+        ("ignore 7 22 6", area(Ignore, three(7, 22, 6)), 1600.0),
         ("outer 1 0 0", area(Outer, three(1, 0, 0)), 1024.0),
         ("outer 1 1 1", area(Outer, three(1, 1, 1)), 1124.0),
         ("outer 1 16 0", area(Outer, three(1, 16, 0)), 1024.0),
         ("outer 17 16 0", area(Outer, three(17, 16, 0)), 1024.0),
         ("outer 1 0 1", area(Outer, three(1, 0, 1)), 1124.0),
-        ("normal 1 0 0", area(Normal, three(1, 0, 0)), 1024.0),
-        ("normal 1 16 0", area(Normal, three(1, 16, 0)), 1024.0),
+        ("outer 0 0 0", area(Outer, three(0, 0, 0)), 1024.0),
+        ("outer 7 22 6", area(Outer, three(7, 22, 6)), 1024.0),
+        ("normal 1 0 0", area(Normal, three(1, 0, 0)), 1124.0),
+        ("normal 1 16 0", area(Normal, three(1, 16, 0)), 1124.0),
         ("normal 1 16 4", area(Normal, three(1, 16, 4)), 1124.0),
         ("normal 0 0", area(Normal, two(0, 0)), 1200.0),
     ];
@@ -463,6 +465,48 @@ fn island_style_keeps_loops_by_their_flags() {
             (area - expected).abs() < 1e-3,
             "{name}: {area}, expected {expected}"
         );
+    }
+}
+
+#[test]
+fn normal_hatch_alternates_fill_for_both_selected_and_picked_boundaries() {
+    use crate::entities::transform::WorkingPlane;
+    use crate::scene::{new_hatch_paths, HatchLoopSource};
+    use document::entities::{HatchStyleType, LwPolyline, LwVertex};
+
+    // Four nested squares in selection order, innermost hole inside an island.
+    let rings = [5.0_f64, 20.0, 2.0, 12.0].map(|r| vec![[-r, -r], [r, -r], [r, r], [-r, r]]);
+    let mut scene = Scene::new();
+    let handles = rings.each_ref().map(|ring| {
+        let mut outline = LwPolyline::new();
+        outline.is_closed = true;
+        outline.vertices = ring
+            .iter()
+            .map(|&[x, y]| LwVertex::from_coords(x, y))
+            .collect();
+        scene.add_entity(document::EntityType::LwPolyline(outline))
+    });
+    let sources = scene.boundary_sources_on_plane(WorkingPlane::default(), 1e-6);
+    for source in [HatchLoopSource::Selected, HatchLoopSource::Picked] {
+        let mut hatch = Hatch::new();
+        hatch.style = HatchStyleType::Normal;
+        hatch.is_associative = true;
+        hatch.pattern.name = "ANSI31".into();
+        hatch.paths = new_hatch_paths(&rings, |_| source, &handles, &sources, 1e-6);
+        for solid in [false, true] {
+            hatch.is_solid = solid;
+            let model = Scene::hatch_model_from_dxf(&hatch, [1.0; 4]).unwrap();
+            let area = filled_area(&model);
+            // 40² − 24² + 10² − 4²
+            assert!(
+                (area - 1108.0).abs() < 1e-3,
+                "{source:?}, solid={solid}: {area}"
+            );
+            assert_eq!(
+                model.boundary_sources.as_deref().unwrap(),
+                &handles.map(|h| vec![h])
+            );
+        }
     }
 }
 

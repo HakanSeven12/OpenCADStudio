@@ -3474,31 +3474,12 @@ impl Scene {
         } else {
             vec![0]
         };
-        // The island style picks loops by their path flags: Normal keeps the
-        // loops flagged external (bit 0), derived (bit 2) or outermost
-        // (bit 4), and any loop one level in — a selected island of island
-        // the reference flags 0 is not filled, while a first island flagged
-        // 0 by another writer still cuts its hole — Outer those flagged
-        // external or outermost, and a first island flagged 0 too (the
-        // hole a band such as a bent bar's outline leaves, #3503), Ignore only
-        // those flagged external. A counter stored as an external loop is a
-        // hole even with Ignore. When no loop carries the flag the style
-        // needs, nesting depth picks them instead.
-        let style_keeps = |path: &document::entities::BoundaryPath| {
-            use document::entities::hatch::BoundaryPathFlags;
-            let external = BoundaryPathFlags::EXTERNAL.bits();
-            let derived = BoundaryPathFlags::DERIVED.bits();
-            let outermost = BoundaryPathFlags::OUTERMOST.bits();
-            let bits = path.flags.bits();
-            match dxf.style {
-                document::entities::HatchStyleType::Normal => {
-                    bits & (external | derived | outermost) != 0
-                }
-                document::entities::HatchStyleType::Outer => bits & (external | outermost) != 0,
-                document::entities::HatchStyleType::Ignore => bits & external != 0,
-            }
-        };
-        let by_flags = local_rings.iter().any(|(_, path)| style_keeps(path));
+        // Normal alternates fill at every nesting level. Selected boundaries
+        // can have no flags on deeper loops, unlike point-picked (derived)
+        // paths. Both must reach the same even-odd fill.
+        use document::entities::HatchStyleType;
+        let has_external = matches!(dxf.style, HatchStyleType::Ignore)
+            && local_rings.iter().any(|(_, path)| path.flags.is_external());
         let mut boundary = Vec::new();
         let mut local_boundary = Vec::new();
         let mut boundary_exterior = Vec::new();
@@ -3510,19 +3491,16 @@ impl Scene {
             .zip(ring_sources)
             .zip(depths)
         {
-            let keep = if by_flags {
-                style_keeps(path)
-                    || (matches!(
-                        dxf.style,
-                        document::entities::HatchStyleType::Normal
-                            | document::entities::HatchStyleType::Outer
-                    ) && depth <= 1)
-            } else {
-                match dxf.style {
-                    document::entities::HatchStyleType::Normal => true,
-                    document::entities::HatchStyleType::Outer => depth <= 1,
-                    document::entities::HatchStyleType::Ignore => depth == 0,
+            let keep = match dxf.style {
+                HatchStyleType::Normal => true,
+                // An unflagged first island still cuts a hole (#3503).
+                HatchStyleType::Outer => {
+                    depth <= 1 || path.flags.is_external() || path.flags.is_outermost()
                 }
+                // A counter stored as an external loop cuts a hole even with
+                // Ignore. Fall back to depth when no external flag is present.
+                HatchStyleType::Ignore if has_external => path.flags.is_external(),
+                HatchStyleType::Ignore => depth == 0,
             };
             if !keep {
                 continue;

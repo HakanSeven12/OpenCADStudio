@@ -696,8 +696,13 @@
 /// italics. An older host ignores the lists and cannot decode the value, so a
 /// plugin that sends it declares v119.
 ///
+/// v120 appends `DialogValue::RowTooltip` (wire tag 23, #6477) and shows a
+/// `tooltips` entry keyed by a row's `list_row_id`: a tooltip for one row of a
+/// `ListBox`. An older host ignores the entry and cannot decode the value, so
+/// a plugin that sends it declares v120.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 119;
+pub const API_VERSION: u32 = 120;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

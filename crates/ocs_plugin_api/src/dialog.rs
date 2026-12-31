@@ -1201,7 +1201,8 @@ pub fn check_host_paged_table(
 /// disabling that one row: in a def's `disabled` list, or as the key of a
 /// [`DialogValue::Enabled`] update. It also keys `row_colors` and
 /// [`DialogValue::RowAccent`] (API v85), and `italic_rows` and
-/// [`DialogValue::RowItalic`] (API v119). A row's id follows its index, so a
+/// [`DialogValue::RowItalic`] (API v119), and a row's own entry in `tooltips`
+/// and [`DialogValue::RowTooltip`] (API v120). A row's id follows its index, so a
 /// [`DialogValue::ChoiceOptions`] update that moves rows needs new ones.
 pub fn list_row_id(list: &str, row: usize) -> String {
     format!("{list}#{row}")
@@ -2081,6 +2082,11 @@ pub enum DialogValue {
     /// `:italic` after it, so one update can carry the row's accent too. A
     /// display update only.
     RowItalic(bool),
+    /// Gives a row of a `ListBox` a tooltip of its own, or takes it away
+    /// (API v120, wire tag 23). Its key is the row's [`list_row_id`], also
+    /// with `:tooltip` after it. A row without one shows the list's. A
+    /// display update only.
+    RowTooltip(Option<String>),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -2855,6 +2861,7 @@ mod tests {
             (19, DialogValue::Invalid(true)),
             (20, DialogValue::ScrollToRow(3)),
             (22, DialogValue::RowItalic(true)),
+            (23, DialogValue::RowTooltip(Some("An object".into()))),
         ];
 
         for (expected_discriminant, val) in cases {

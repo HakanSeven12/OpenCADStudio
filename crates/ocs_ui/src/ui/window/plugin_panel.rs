@@ -376,7 +376,7 @@ impl PluginPanelState {
         collect_svg_handles(&def.controls, &mut svg_handles);
         let disabled_controls = def.disabled.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
-        let marks = Marks::new(&def.italic_rows);
+        let marks = Marks::new(&def.italic_rows, &def.tooltips);
         let list_trees = def.list_trees.clone();
         let icon = def.icon.clone().filter(OwnedIconKind::is_drawable_svg);
         let icon = icon.and_then(|icon| match icon.to_static() {
@@ -1486,6 +1486,7 @@ impl PluginPanelState {
                 let multi_sel = self.multi_choice_values.get(id);
                 let mut list_col = column![].width(Fill);
                 let owner = self.def.id.as_str();
+                let by_row = self.marks.tips_by_row(id);
                 for (idx, opt) in effective_options.iter().enumerate() {
                     let is_selected = if *multi_select {
                         multi_sel.is_some_and(|v| v.contains(&idx))
@@ -1500,7 +1501,7 @@ impl PluginPanelState {
                             Message::PluginPanel(kind(pid.clone(), cid.clone(), idx))
                         };
                         let enabled = !is_disabled && !self.disabled_controls.contains(&row_id);
-                        list_col = list_col.push(self.marks.row(owner, id, idx, list_tree_row(
+                        list_col = list_col.push(self.marks.row(owner, id, idx, by_row, list_tree_row(
                             opt,
                             *node,
                             self.row_colors.get(&row_id),
@@ -1538,13 +1539,13 @@ impl PluginPanelState {
                     .width(Fill);
                     let row_disabled = self.disabled_controls.contains(&row_id);
                     if is_disabled || row_disabled {
-                        list_col = list_col.push(self.marks.row(owner, id, idx, item_btn));
+                        list_col = list_col.push(self.marks.row(owner, id, idx, by_row, item_btn));
                         continue;
                     }
                     item_btn = item_btn.on_press(Message::PluginPanel(
                         PluginPanelMsg::ListSelect(pid.clone(), cid.clone(), idx),
                     ));
-                    list_col = list_col.push(self.marks.row(owner, id, idx, iced::widget::mouse_area(item_btn).on_right_press(
+                    list_col = list_col.push(self.marks.row(owner, id, idx, by_row, iced::widget::mouse_area(item_btn).on_right_press(
                         Message::PluginPanel(PluginPanelMsg::ListRightClick(pid, cid, idx)),
                     )));
                 }
@@ -1569,7 +1570,7 @@ impl PluginPanelState {
                 if label.is_empty() {
                     list_box.into()
                 } else {
-                    column![kit::value_text(label, false), list_box]
+                    column![self.marks.tipped(by_row, id, id, kit::value_text(label, false)), list_box]
                         .spacing(km::TOOL_GAP)
                         .width(Fill)
                         .height(outer_h)

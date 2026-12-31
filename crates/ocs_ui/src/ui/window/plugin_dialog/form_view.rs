@@ -1028,6 +1028,7 @@ impl<'a> FormControlView<'a> {
                 let multi_sel = self.multi_choice_values.get(id);
                 let mut list_col = column![].spacing(2).width(Fill);
                 let owner = self.panel_id.unwrap_or("");
+                let by_row = self.marks.tips_by_row(id);
                 for (idx, opt) in effective_options.iter().enumerate() {
                     let is_selected = if *multi_select {
                         multi_sel.is_some_and(|v| v.contains(&idx))
@@ -1046,7 +1047,7 @@ impl<'a> FormControlView<'a> {
                             }
                         };
                         let enabled = !is_disabled && !self.disabled_controls.contains(&row_id);
-                        list_col = list_col.push(self.marks.row(owner, id, idx, list_tree_row(
+                        list_col = list_col.push(self.marks.row(owner, id, idx, by_row, list_tree_row(
                             opt,
                             *node,
                             self.row_colors.get(&row_id),
@@ -1095,7 +1096,7 @@ impl<'a> FormControlView<'a> {
                         });
                     let row_disabled = self.disabled_controls.contains(&row_id);
                     if is_disabled || row_disabled {
-                        list_col = list_col.push(self.marks.row(owner, id, idx, item_btn));
+                        list_col = list_col.push(self.marks.row(owner, id, idx, by_row, item_btn));
                         continue;
                     }
                     let (left, right) = if let Some(p) = pid {
@@ -1111,7 +1112,7 @@ impl<'a> FormControlView<'a> {
                     };
                     item_btn = item_btn.on_press(left);
                     list_col =
-                        list_col.push(self.marks.row(owner, id, idx, iced::widget::mouse_area(item_btn).on_right_press(right)));
+                        list_col.push(self.marks.row(owner, id, idx, by_row, iced::widget::mouse_area(item_btn).on_right_press(right)));
                 }
                 let box_h = height
                     .filter(|h| h.is_finite())
@@ -1140,7 +1141,7 @@ impl<'a> FormControlView<'a> {
                 if label.is_empty() {
                     list_box.into()
                 } else {
-                    column![text(label).size(11), list_box]
+                    column![self.marks.tipped(by_row, id, id, text(label).size(11)), list_box]
                         .spacing(4)
                         .width(Fill)
                         .height(outer_h)

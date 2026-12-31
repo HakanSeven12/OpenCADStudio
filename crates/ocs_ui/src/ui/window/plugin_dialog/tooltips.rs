@@ -24,7 +24,8 @@ impl<'a> FormControlView<'a> {
     }
 
     fn tipped(&self, control: &DialogControl, shown: Element<'a, Message>) -> Element<'a, Message> {
-        match control.id().and_then(|id| self.tooltips.get(id)) {
+        let by_row = |id: &&str| !self.marks.tips_by_row(id);
+        match control.id().filter(by_row).and_then(|id| self.tooltips.get(id)) {
             Some(tip) => tooltip(shown, tip.as_str(), TipPosition::Bottom),
             None => shown,
         }

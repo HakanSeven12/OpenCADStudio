@@ -206,7 +206,10 @@ pub fn apply_control_value_updates(
             // It only ever comes from a preview (api v114).
             DialogValue::PreviewPoints(_) => {}
             // The marks (api v103) are taken by the dialog or panel first.
-            DialogValue::Invalid(_) | DialogValue::ScrollToRow(_) | DialogValue::RowItalic(_) => {}
+            DialogValue::Invalid(_)
+            | DialogValue::ScrollToRow(_)
+            | DialogValue::RowItalic(_)
+            | DialogValue::RowTooltip(_) => {}
             DialogValue::FilePath(f) => {
                 file_values.insert(k, f);
             }

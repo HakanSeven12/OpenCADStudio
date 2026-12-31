@@ -1,7 +1,5 @@
 //! The Selection Sets palette (NAMEDSELOPEN): its rows and their cache.
 
-use std::hash::{Hash, Hasher};
-
 use super::*;
 use crate::ui::window::named_selections::{RowsKey, SetRow};
 
@@ -12,18 +10,6 @@ thread_local! {
 }
 
 impl OpenCADStudio {
-    /// NAMEDSELOPEN and NAMEDSELCLOSE.
-    pub(super) fn dispatch_named_selections_palette(&mut self, cmd: &str) -> Option<Task<Message>> {
-        let verb = cmd.split_whitespace().next()?.to_ascii_uppercase();
-        let open = match verb.as_str() {
-            "NAMEDSELOPEN" => true,
-            "NAMEDSELCLOSE" => false,
-            _ => return None,
-        };
-        self.set_named_selections_palette(open);
-        Some(Task::none())
-    }
-
     /// Open or close the Selection Sets palette.
     pub(in crate::app) fn set_named_selections_palette(&mut self, open: bool) {
         let id = crate::ui::dock::PanelId::NamedSelections;
@@ -234,31 +220,7 @@ impl OpenCADStudio {
                 self.palettes.named_selections.rename = None;
                 Task::none()
             }
-            Msg::RenameSubmit => {
-                let (Some(old), Some(new)) = (
-                    self.palettes.named_selections.picked.clone(),
-                    self.palettes.named_selections.rename.clone(),
-                ) else {
-                    return Task::none();
-                };
-                let new = new.trim().to_string();
-                if !self.named_selection_name_is_valid(&new) {
-                    return Task::none();
-                }
-                // Not in Repeat or the recall: the user clicked a button.
-                let task = self.dispatch_unrecorded(&format!("NAMEDSEL RENAME {old} {new}"));
-                // Renamed when the new name is a set and the old one is not
-                // (or only the case changed).
-                let scene = &self.tabs[i].scene;
-                let renamed = scene.named_selection(&new).is_some()
-                    && (scene.named_selection(&old).is_none() || old.eq_ignore_ascii_case(&new));
-                if renamed {
-                    self.palettes.named_selections.picked = Some(new);
-                    self.update_picked_visibility();
-                    self.palettes.named_selections.rename = None;
-                }
-                task
-            }
+            Msg::RenameSubmit => self.rename_picked_selection(),
             Msg::Delete => {
                 let Some(name) = self.palettes.named_selections.picked.take() else {
                     return Task::none();
@@ -271,52 +233,86 @@ impl OpenCADStudio {
                 self.palettes.named_selections.scroll = (offset, height);
                 Task::none()
             }
-            Msg::Unhide => {
-                let Some(name) = self.palettes.named_selections.picked.clone() else {
-                    return Task::none();
-                };
-                let members = self.tabs[i].scene.named_selection_members_here(&name);
-                // One undo step, as HIDEOBJECTS takes one.
-                let scene = &self.tabs[i].scene;
-                let before = scene.session.visibility.object_isolation.clone();
-                let selected_before = scene
-                    .session
-                    .selection_set
-                    .selected
-                    .iter()
-                    .copied()
-                    .collect();
-                let shown = self.tabs[i].scene.unhide_objects(&members);
-                self.push_object_visibility_history(
-                    i,
-                    crate::app::tab_document::HistoryLabel::Message("Unhide"),
-                    before,
-                    selected_before,
-                );
-                self.command_line
-                    .push_info(crate::tf!("{shown} objects shown.").as_ref());
-                self.update_picked_visibility();
-                Task::none()
-            }
+            Msg::Unhide => self.unhide_picked_selection(),
             // A command the user could type, so Repeat keeps it, as typed.
             Msg::Unisolate => self.dispatch_command("UNISOLATEOBJECTS"),
-            Msg::Hide | Msg::Isolate => {
-                let Some(name) = self.palettes.named_selections.picked.clone() else {
-                    return Task::none();
-                };
-                self.tabs[i].scene.session.deselect_all();
-                if self.select_named_selection_members(i, &name).is_none() {
-                    return Task::none();
-                }
-                let command = if matches!(message, Msg::Hide) {
-                    "HIDEOBJECTS"
-                } else {
-                    "ISOLATEOBJECTS"
-                };
-                // A command the user could type, so Repeat keeps it, as typed.
-                self.dispatch_command(command)
-            }
+            Msg::Hide | Msg::Isolate => self.hide_picked_selection(if matches!(message, Msg::Hide) {
+                "HIDEOBJECTS"
+            } else {
+                "ISOLATEOBJECTS"
+            }),
         }
+    }
+
+    /// Selects the picked set and hides or isolates it with `command`.
+    fn hide_picked_selection(&mut self, command: &str) -> Task<Message> {
+        let i = self.active_tab;
+        let Some(name) = self.palettes.named_selections.picked.clone() else {
+            return Task::none();
+        };
+        self.tabs[i].scene.session.deselect_all();
+        if self.select_named_selection_members(i, &name).is_none() {
+            return Task::none();
+        }
+        // A command the user could type, so Repeat keeps it, as typed.
+        self.dispatch_command(command)
+    }
+
+    fn unhide_picked_selection(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        let Some(name) = self.palettes.named_selections.picked.clone() else {
+            return Task::none();
+        };
+        let members = self.tabs[i].scene.named_selection_members_here(&name);
+        // One undo step, as HIDEOBJECTS takes one.
+        let scene = &self.tabs[i].scene;
+        let before = scene.session.visibility.object_isolation.clone();
+        let selected_before = scene
+            .session
+            .selection_set
+            .selected
+            .iter()
+            .copied()
+            .collect();
+        let shown = self.tabs[i].scene.unhide_objects(&members);
+        self.push_object_visibility_history(
+            i,
+            crate::app::tab_document::HistoryLabel::Message("Unhide"),
+            before,
+            selected_before,
+        );
+        self.command_line
+            .push_info(crate::tf!("{shown} objects shown.").as_ref());
+        self.update_picked_visibility();
+        Task::none()
+    }
+
+    /// Renames the picked set to the name typed in the Rename box.
+    fn rename_picked_selection(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        let (Some(old), Some(new)) = (
+            self.palettes.named_selections.picked.clone(),
+            self.palettes.named_selections.rename.clone(),
+        ) else {
+            return Task::none();
+        };
+        let new = new.trim().to_string();
+        if !self.named_selection_name_is_valid(&new) {
+            return Task::none();
+        }
+        // Not in Repeat or the recall: the user clicked a button.
+        let task = self.dispatch_unrecorded(&format!("NAMEDSEL RENAME {old} {new}"));
+        // Renamed when the new name is a set and the old one is not
+        // (or only the case changed).
+        let scene = &self.tabs[i].scene;
+        let renamed = scene.named_selection(&new).is_some()
+            && (scene.named_selection(&old).is_none() || old.eq_ignore_ascii_case(&new));
+        if renamed {
+            self.palettes.named_selections.picked = Some(new);
+            self.update_picked_visibility();
+            self.palettes.named_selections.rename = None;
+        }
+        task
     }
 
     /// Select, with grips, the members of a set that a pick can reach, and
@@ -384,7 +380,17 @@ impl OpenCADStudio {
     }
 }
 
-inventory::submit!(crate::app::commands::AppCommandFamily {
-    order: 140,
-    dispatch: |app, cmd, _i| app.dispatch_named_selections_palette(cmd),
-});
+fn start_named_selections_open(app: &mut OpenCADStudio, _: &str, _: usize) -> Option<Task<Message>> {
+    app.set_named_selections_palette(true);
+    Some(Task::none())
+}
+
+fn start_named_selections_close(app: &mut OpenCADStudio, _: &str, _: usize) -> Option<Task<Message>> {
+    app.set_named_selections_palette(false);
+    Some(Task::none())
+}
+
+inventory::submit!(AppCommandStart::new(&["NAMEDSELOPEN"], start_named_selections_open));
+inventory::submit!(AppCommandPrefix { prefix: "NAMEDSELOPEN ", start: start_named_selections_open });
+inventory::submit!(AppCommandStart::new(&["NAMEDSELCLOSE"], start_named_selections_close));
+inventory::submit!(AppCommandPrefix { prefix: "NAMEDSELCLOSE ", start: start_named_selections_close });

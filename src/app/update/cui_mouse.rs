@@ -13,14 +13,14 @@ use crate::ui::window::cui_editor::{tools, tree, Dialog, Msg, ToolDraft, TreeTar
 impl OpenCADStudio {
     /// The Mouse page's messages, on the working copy. `Err` gives back a
     /// message it does not handle.
-    pub(super) fn update_cui_mouse(&mut self, msg: Msg) -> Result<Task<Message>, Msg> {
+    pub(super) fn update_cui_mouse(&mut self, msg: Msg) -> Result<Task<Message>, Box<Msg>> {
         let picked = self.cui_editor.as_ref().and_then(|s| s.mouse_pick.clone());
         match msg {
             Msg::Node(_) => {
                 if let Some(state) = self.cui_editor.as_mut() {
                     state.mouse_pick = None;
                 }
-                return Err(msg);
+                return Err(Box::new(msg));
             }
             Msg::Mouse(MouseEdit::Select(target)) => {
                 self.pick_mouse_row(target);
@@ -44,7 +44,7 @@ impl OpenCADStudio {
                     self.mouse_edit(MouseEdit::Revert(target));
                 }
             }
-            msg => return Err(msg),
+            msg => return Err(Box::new(msg)),
         }
         Ok(Task::none())
     }

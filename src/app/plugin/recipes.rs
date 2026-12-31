@@ -160,6 +160,41 @@ impl ComposedRows {
         }
     }
 
+    /// Sets `value` in the matched rows, in place: the row itself for an empty
+    /// `pointer`, else its field there.
+    fn patch(&mut self, matched: &[usize], pointer: &str, value: &Value) -> Result<(), String> {
+        for (slot, row) in self.slots.iter().zip(self.rows.iter_mut()) {
+            if !matched.contains(slot) {
+                continue;
+            }
+            if pointer.is_empty() {
+                *row = value.clone();
+                continue;
+            }
+            match row.pointer_mut(pointer) {
+                Some(field) => *field = value.clone(),
+                None => {
+                    return Err(format!(
+                        "the row the selector matched at slot {slot} carries no \
+                         field at {pointer:?} the set writes"
+                    ))
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes the matched rows out.
+    fn remove(&mut self, matched: &[usize]) {
+        let slots = std::mem::take(&mut self.slots);
+        let rows = std::mem::take(&mut self.rows);
+        (self.slots, self.rows) = slots
+            .into_iter()
+            .zip(rows)
+            .filter(|(slot, _)| !matched.contains(slot))
+            .unzip();
+    }
+
     /// The collection of a step-created object: no rows yet.
     fn empty() -> Self {
         ComposedRows {
@@ -214,80 +249,10 @@ pub(crate) fn run_recipe(
 
     // The plan, read-only: the recipe's own statics, checked and resolved
     // before anything writes.
-    let mut planned: Vec<PlannedRows> = Vec::new();
-    for (index, step) in recipe.steps().iter().enumerate() {
-        if matches!(step, RecipeStep::Create { .. }) {
-            continue;
-        }
-        let refusal = |reason: String| {
-            refused_run(format!(
-                "the recipe was refused before it wrote; step {index} carries the \
-                 refusal: {reason}"
-            ))
-        };
-        // The target an argument names: the object's kind must be the kind
-        // the step names, the same kind check every write op makes.
-        let handle = match step.target().expect("the plan's steps but Create name one") {
-            RecipeAddress::Arg(name) => match arg_handle(&args, name) {
-                Ok(handle) => handle,
-                Err(reason) => return Ok(refusal(format!("the ref does not resolve: {reason}"))),
-            },
-            // A created object's address resolves when the step runs; the
-            // row forms' selectors refuse one (the registration's own rule).
-            RecipeAddress::Step(_) => continue,
-        };
-        if let Some(kind) = step.target_kind() {
-            let Some(actual) = reads::kind_of_handle(context.session.document(), handle) else {
-                return Ok(refusal(format!(
-                    "the ref names no object of a registered kind"
-                )));
-            };
-            if actual.id != kind {
-                return Ok(refusal(format!(
-                    "it addresses kind {kind:?} and the object carries {:?}",
-                    actual.id
-                )));
-            }
-        }
-        // The pre-recipe revision, for every existing-object step whose
-        // `expected_rev` the recipe resolves from the arguments or its own
-        // text. A step result's revision resolves when the step runs.
-        if let Some(expected_rev) = step.expected_rev() {
-            if matches!(
-                expected_rev,
-                RecipeExpectedRev::Arg(_) | RecipeExpectedRev::Literal(_)
-            ) {
-                let resolved = expected_rev.value(&args, &|_, _| None);
-                let Ok(resolved) = resolved else {
-                    return Ok(refusal(
-                        "the revision the step expects does not resolve from the arguments"
-                            .to_owned(),
-                    ));
-                };
-                let Some(expected) = resolved.as_u64() else {
-                    return Ok(refusal(
-                        "the revision the step expects is no revision number".to_owned(),
-                    ));
-                };
-                let revision = context.session.revision();
-                if expected != revision {
-                    return Ok(refusal(format!(
-                        "it expects the revision {expected}; the drawing is at revision \
-                         {revision} (Conflict; the whole recipe is refused)"
-                    )));
-                }
-            }
-        }
-        // The row forms resolve their selectors now, at the run's own
-        // revision (P14): the examined rows against the scan cap and the
-        // matched rows against the step's own affected-row cap.
-        if let Some(select_path) = step.select_path() {
-            match resolve_rows(context, handle, step, select_path, &args) {
-                Ok(resolved) => planned.push(PlannedRows { index, resolved }),
-                Err(reason) => return Ok(refusal(reason)),
-            }
-        }
-    }
+    let planned = match plan_rows(context, recipe.steps(), &args) {
+        Ok(planned) => planned,
+        Err(refusal) => return Ok(refusal),
+    };
 
     // Every step planned: the run opens the command's own undo group and
     // applies the steps, each as its own registry request that joins.
@@ -304,16 +269,15 @@ pub(crate) fn run_recipe(
     let mut landed_step: Option<OpUndoStep> = None;
     for (index, step) in recipe.steps().iter().enumerate() {
         let revision_now = context.session.revision();
-        let request = step_request(
-            step,
-            &args,
-            &bindings,
+        let run = StepRun {
+            args: &args,
+            bindings: &bindings,
             index,
-            &label,
-            &planned,
-            revision_now,
-            &mut composed,
-        );
+            label: &label,
+            planned: &planned,
+            expected_rev: revision_now,
+        };
+        let request = step_request(step, &run, &mut composed);
         let request = match request {
             Ok(request) => request,
             Err(reason) => {
@@ -378,7 +342,7 @@ pub(crate) fn run_recipe(
     context.session.end_undo_group();
     writes::op_group_closed(context.session);
     let stepped = context.session.undo_stack_len() > steps_before;
-    let undo_step = stepped.then(|| landed_step).flatten();
+    let undo_step = if stepped { landed_step } else { None };
     let revision = context.session.revision();
     Ok(OpResponse {
         request_id: 0,
@@ -396,6 +360,91 @@ pub(crate) fn run_recipe(
         }],
         undo_step,
     })
+}
+
+/// Checks every step before anything writes, and resolves the rows the row
+/// forms select. `Err` is the answer of a refused recipe.
+fn plan_rows(
+    context: &OpContext<'_, '_>,
+    steps: &[RecipeStep],
+    args: &Map<String, Value>,
+) -> Result<Vec<PlannedRows>, OpResponse> {
+    let mut planned: Vec<PlannedRows> = Vec::new();
+    for (index, step) in steps.iter().enumerate() {
+        // Only a create names no target.
+        let Some(target) = step.target() else {
+            continue;
+        };
+        let refusal = |reason: String| {
+            refused_run(format!(
+                "the recipe was refused before it wrote; step {index} carries the \
+                 refusal: {reason}"
+            ))
+        };
+        // The target an argument names: the object's kind must be the kind
+        // the step names, the same kind check every write op makes.
+        let handle = match target {
+            RecipeAddress::Arg(name) => match arg_handle(args, name) {
+                Ok(handle) => handle,
+                Err(reason) => return Err(refusal(format!("the ref does not resolve: {reason}"))),
+            },
+            // A created object's address resolves when the step runs; the
+            // row forms' selectors refuse one (the registration's own rule).
+            RecipeAddress::Step(_) => continue,
+        };
+        if let Some(kind) = step.target_kind() {
+            let Some(actual) = reads::kind_of_handle(context.session.document(), handle) else {
+                return Err(refusal(
+                    "the ref names no object of a registered kind".to_owned(),
+                ));
+            };
+            if actual.id != kind {
+                return Err(refusal(format!(
+                    "it addresses kind {kind:?} and the object carries {:?}",
+                    actual.id
+                )));
+            }
+        }
+        // The pre-recipe revision, for every existing-object step whose
+        // `expected_rev` the recipe resolves from the arguments or its own
+        // text. A step result's revision resolves when the step runs.
+        if let Some(expected_rev) = step.expected_rev() {
+            if matches!(
+                expected_rev,
+                RecipeExpectedRev::Arg(_) | RecipeExpectedRev::Literal(_)
+            ) {
+                let resolved = expected_rev.value(args, &|_, _| None);
+                let Ok(resolved) = resolved else {
+                    return Err(refusal(
+                        "the revision the step expects does not resolve from the arguments"
+                            .to_owned(),
+                    ));
+                };
+                let Some(expected) = resolved.as_u64() else {
+                    return Err(refusal(
+                        "the revision the step expects is no revision number".to_owned(),
+                    ));
+                };
+                let revision = context.session.revision();
+                if expected != revision {
+                    return Err(refusal(format!(
+                        "it expects the revision {expected}; the drawing is at revision \
+                         {revision} (Conflict; the whole recipe is refused)"
+                    )));
+                }
+            }
+        }
+        // The row forms resolve their selectors now, at the run's own
+        // revision (P14): the examined rows against the scan cap and the
+        // matched rows against the step's own affected-row cap.
+        if let Some(select_path) = step.select_path() {
+            match resolve_rows(context, handle, step, select_path, args) {
+                Ok(resolved) => planned.push(PlannedRows { index, resolved }),
+                Err(reason) => return Err(refusal(reason)),
+            }
+        }
+    }
+    Ok(planned)
 }
 
 /// The one-item answer a refused recipe run answers with: one refusal, no
@@ -419,8 +468,7 @@ fn refused_run(message: String) -> OpResponse {
 /// own reference reads parse handles.
 fn arg_handle(args: &Map<String, Value>, name: &str) -> Result<Handle, String> {
     let resolved = RecipeValue::arg(name)
-        .resolve(args, &|_, _| None)
-        .map_err(|reason| reason)?;
+        .resolve(args, &|_, _| None)?;
     let Some(text) = resolved.as_str() else {
         return Err(format!(
             "the argument {name:?} the step addresses is not the handle text a reference \
@@ -543,20 +591,49 @@ fn resolve_filter(filter_json: &Value) -> Result<reads::PageFilter, String> {
     }
 }
 
+/// The request of one step: its op, with undo settings that join the run's own
+/// group.
+fn joined_request(op: RecipeStepOp, label: &str, args: &Value) -> OpRequest {
+    let op_id = match op {
+        RecipeStepOp::Set
+        | RecipeStepOp::SetWhere
+        | RecipeStepOp::InsertRows
+        | RecipeStepOp::RemoveRows => OP_UPDATE,
+        RecipeStepOp::Create => OP_CREATE,
+        RecipeStepOp::Delete => OP_DELETE,
+    };
+    let mut request = OpRequest::new(next_run_request_id(), op_id, RUN_ITEM_ID, args.to_string());
+    request.undo = Some(OpUndo {
+        label: label.to_owned(),
+        mode: OpUndoMode::JoinExisting,
+    });
+    request
+}
+
+/// Where a recipe's run stands as one of its steps becomes a request.
+struct StepRun<'a> {
+    args: &'a Map<String, Value>,
+    /// What the steps so far created.
+    bindings: &'a [Option<CreateBinding>],
+    /// The step's number.
+    index: usize,
+    /// The undo label of the whole run.
+    label: &'a str,
+    planned: &'a [PlannedRows],
+    /// The revision the drawing is at.
+    expected_rev: u64,
+}
+
 /// The registry request one recipe step turns into: the same request shapes
 /// the direct ops take, with the recipe's values resolved, undo settings
 /// that join the run's own group, and the revision the drawing is at as the
 /// step runs. `Ok(None)` answers a step whose writes resolved to none.
 fn step_request(
     step: &RecipeStep,
-    args: &Map<String, Value>,
-    bindings: &[Option<CreateBinding>],
-    index: usize,
-    label: &str,
-    planned: &[PlannedRows],
-    expected_rev: u64,
+    run: &StepRun<'_>,
     composed: &mut HashMap<String, ComposedRows>,
 ) -> Result<Option<OpRequest>, String> {
+    let StepRun { args, bindings, index, label, planned, expected_rev } = *run;
     let results = |number: usize, field: RecipeResultField| -> Option<Value> {
         bindings
             .get(number)
@@ -577,26 +654,19 @@ fn step_request(
             }
         }
     };
-    let request = |op_id: &'static str, args_value: Value| {
-        let mut request = OpRequest::new(
-            next_run_request_id(),
-            op_id,
-            RUN_ITEM_ID,
-            args_value.to_string(),
-        );
-        request.undo = Some(OpUndo {
-            label: label.to_owned(),
-            mode: OpUndoMode::JoinExisting,
-        });
-        request
+    let planned_rows = || {
+        planned
+            .iter()
+            .find(|planned| planned.index == index)
+            .map(|planned| &planned.resolved)
     };
-    let op_id = |op: RecipeStepOp| match op {
-        RecipeStepOp::Set
-        | RecipeStepOp::SetWhere
-        | RecipeStepOp::InsertRows
-        | RecipeStepOp::RemoveRows => OP_UPDATE,
-        RecipeStepOp::Create => OP_CREATE,
-        RecipeStepOp::Delete => OP_DELETE,
+    // The item of an update that sets one path.
+    let set_item = |reference: &Value, path: &str, value: Value| {
+        json!({
+            "ref": reference,
+            "expected_rev": expected_rev,
+            "writes": [{ "op": "set", "path": path, "value": value }],
+        })
     };
     match step {
         RecipeStep::Set {
@@ -605,18 +675,11 @@ fn step_request(
             value,
             ..
         } => {
-            let item = json!({
-                "ref": address_of(target)?,
-                "expected_rev": expected_rev,
-                "writes": [{ "op": "set", "path": path, "value": resolve(value)? }],
-            });
-            Ok(Some(request(op_id(step.op()), item)))
+            let item = set_item(&address_of(target)?, path, resolve(value)?);
+            Ok(Some(joined_request(step.op(), label, &item)))
         }
         RecipeStep::SetWhere { target, set, .. } => {
-            let resolved = planned
-                .iter()
-                .find(|planned| planned.index == index)
-                .map(|planned| &planned.resolved)
+            let resolved = planned_rows()
                 .ok_or_else(|| "the selector's plan carried no rows".to_owned())?;
             // A selector that matched nothing writes nothing.
             if resolved.matched_slots.is_empty() {
@@ -641,40 +704,9 @@ fn step_request(
             let state = composed
                 .entry(composed_key(&reference, &resolved.collection))
                 .or_insert_with(|| ComposedRows::of_snapshot(resolved.rows.clone()));
-            let mut slots: Vec<usize> = Vec::with_capacity(state.rows.len());
-            let mut in_place: Vec<Value> = Vec::with_capacity(state.rows.len());
-            for (slot, row) in state.slots.iter().zip(state.rows.iter()) {
-                if !resolved.matched_slots.contains(slot) {
-                    slots.push(*slot);
-                    in_place.push(row.clone());
-                    continue;
-                }
-                let mut row = row.clone();
-                if pointer.is_empty() {
-                    slots.push(*slot);
-                    in_place.push(value.clone());
-                    continue;
-                }
-                match row.pointer_mut(&pointer) {
-                    Some(field) => *field = value.clone(),
-                    None => {
-                        return Err(format!(
-                            "the row the selector matched at slot {slot} carries no \
-                             field at {pointer:?} the set writes"
-                        ))
-                    }
-                }
-                slots.push(*slot);
-                in_place.push(row);
-            }
-            state.slots = slots;
-            state.rows = in_place;
-            let item = json!({
-                "ref": reference,
-                "expected_rev": expected_rev,
-                "writes": [{ "op": "set", "path": resolved.collection, "value": state.rows.clone() }],
-            });
-            Ok(Some(request(op_id(step.op()), item)))
+            state.patch(&resolved.matched_slots, &pointer, &value)?;
+            let item = set_item(&reference, &resolved.collection, json!(state.rows));
+            Ok(Some(joined_request(step.op(), label, &item)))
         }
         RecipeStep::InsertRows {
             target,
@@ -686,10 +718,7 @@ fn step_request(
             // steps left it — the plan's snapshot when none wrote it (a
             // step-created object carries none) — and the collection's own
             // write route takes the whole list.
-            let snapshot = planned
-                .iter()
-                .find(|planned| planned.index == index)
-                .map(|planned| planned.resolved.rows.clone());
+            let snapshot = planned_rows().map(|resolved| resolved.rows.clone());
             let reference = address_of(target)?;
             let row = resolve(value)?;
             let state = composed
@@ -700,51 +729,30 @@ fn step_request(
             state.slots.push(state.next_slot);
             state.next_slot += 1;
             state.rows.push(row);
-            let item = json!({
-                "ref": reference,
-                "expected_rev": expected_rev,
-                "writes": [{ "op": "set", "path": path, "value": state.rows.clone() }],
-            });
-            Ok(Some(request(op_id(step.op()), item)))
+            let item = set_item(&reference, path, json!(state.rows));
+            Ok(Some(joined_request(step.op(), label, &item)))
         }
         RecipeStep::RemoveRows { target, path, .. } => {
             // The rows the selector did not match stay in the collection as
             // the recipe's earlier steps left it, the membership the plan
             // resolved; the collection's own write route takes the whole
             // list.
-            let resolved = planned
-                .iter()
-                .find(|planned| planned.index == index)
-                .map(|planned| &planned.resolved)
+            let resolved = planned_rows()
                 .ok_or_else(|| "the selector's plan carried no rows".to_owned())?;
             let reference = address_of(target)?;
             let state = composed
                 .entry(composed_key(&reference, &resolved.collection))
                 .or_insert_with(|| ComposedRows::of_snapshot(resolved.rows.clone()));
-            let mut kept_slots: Vec<usize> = Vec::with_capacity(state.rows.len());
-            let mut kept: Vec<Value> = Vec::with_capacity(state.rows.len());
-            for (slot, row) in state.slots.iter().zip(state.rows.iter()) {
-                if resolved.matched_slots.contains(slot) {
-                    continue;
-                }
-                kept_slots.push(*slot);
-                kept.push(row.clone());
-            }
-            state.slots = kept_slots;
-            state.rows = kept;
-            let item = json!({
-                "ref": reference,
-                "expected_rev": expected_rev,
-                "writes": [{ "op": "set", "path": path, "value": state.rows.clone() }],
-            });
-            Ok(Some(request(op_id(step.op()), item)))
+            state.remove(&resolved.matched_slots);
+            let item = set_item(&reference, path, json!(state.rows));
+            Ok(Some(joined_request(step.op(), label, &item)))
         }
         RecipeStep::Create { kind, params } => {
             let item = json!({
                 "kind": kind,
                 "params": resolve(params)?,
             });
-            Ok(Some(request(op_id(step.op()), item)))
+            Ok(Some(joined_request(step.op(), label, &item)))
         }
         RecipeStep::Delete { target, .. } => {
             // A recipe's delete does not cascade: `cascade` carries false
@@ -754,7 +762,7 @@ fn step_request(
                 "expected_rev": expected_rev,
                 "cascade": false,
             });
-            Ok(Some(request(op_id(step.op()), item)))
+            Ok(Some(joined_request(step.op(), label, &item)))
         }
     }
 }

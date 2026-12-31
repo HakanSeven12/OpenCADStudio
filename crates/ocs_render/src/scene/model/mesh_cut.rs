@@ -148,8 +148,7 @@ impl Knife {
     fn along_sides(&self, a: DVec3, b: DVec3) -> Vec<Share> {
         let along = |[side, begins, ends]: &[Wall; 3]| {
             let share = begins.share_inside(a, b, [0.0, 1.0]);
-            let share = ends.share_inside(a, b, share.filter(|_| side.carries(a, b))?);
-            share
+            ends.share_inside(a, b, share.filter(|_| side.carries(a, b))?)
         };
         self.sides.iter().filter_map(along).collect()
     }

@@ -178,60 +178,62 @@ impl OpenCADStudio {
                 let task = self.on_layout_switch(target);
                 Ok(Outcome::Drawing((model as u8).to_string(), task))
             }
-            // The current viewport. Model: the tiled viewports count from 2
-            // in pane order, setting one makes it current (as the pointer
-            // entering it does). A layout: 1 is the sheet, a viewport's id
-            // enters that viewport.
-            "CVPORT" => {
-                let scene = &self.tabs[i].scene;
-                let current = scene.current_viewport_number();
-                let Some(v) = value else {
-                    return Ok(Outcome::Current(current.to_string()));
-                };
-                let n: i16 = v
-                    .parse()
-                    .map_err(|_| "CVPORT: an integer is required.".to_string())?;
-                if n == current {
-                    return Ok(Outcome::Drawing(n.to_string(), Task::none()));
-                }
-                if scene.session.current_layout == "Model" {
-                    let count = scene.view_state.model_tiles.borrow().len() as i16;
-                    if !(2..2 + count).contains(&n) {
-                        return Err(if count == 1 {
-                            "CVPORT: the Model tab has one viewport, 2.".to_string()
-                        } else {
-                            format!("CVPORT: the Model tab has viewports 2 to {}.", 1 + count)
-                        });
-                    }
-                    self.focus_model_pane((n - 2) as usize);
-                    return Ok(Outcome::Drawing(n.to_string(), Task::none()));
-                }
-                if n == 1 {
-                    return Ok(Outcome::Drawing(
-                        n.to_string(),
-                        Task::done(Message::Space(crate::ui::messages::SpaceMsg::ExitViewport)),
-                    ));
-                }
-                let layout_block = scene.current_layout_block_handle_pub();
-                let target = scene.session.document.entities().find_map(|e| match e {
-                    document::EntityType::Viewport(vp)
-                        if vp.id == n && vp.common.owner_handle == layout_block =>
-                    {
-                        Some(vp.common.handle)
-                    }
-                    _ => None,
-                });
-                match target {
-                    Some(handle) => Ok(Outcome::Drawing(
-                        n.to_string(),
-                        Task::done(Message::Space(
-                            crate::ui::messages::SpaceMsg::EnterViewport(handle),
-                        )),
-                    )),
-                    None => Err(format!("CVPORT: this layout has no viewport {n}.")),
-                }
-            }
+            "CVPORT" => self.current_viewport_var(i, value),
             _ => Err(format!("SETVAR: unknown variable \"{name}\".")),
+        }
+    }
+
+    /// The current viewport. Model: the tiled viewports count from 2
+    /// in pane order, setting one makes it current (as the pointer
+    /// entering it does). A layout: 1 is the sheet, a viewport's id
+    /// enters that viewport.
+    fn current_viewport_var(&mut self, i: usize, value: Option<&str>) -> Result<Outcome, String> {
+        let scene = &self.tabs[i].scene;
+        let current = scene.current_viewport_number();
+        let Some(v) = value else {
+            return Ok(Outcome::Current(current.to_string()));
+        };
+        let n: i16 = v
+            .parse()
+            .map_err(|_| "CVPORT: an integer is required.".to_string())?;
+        if n == current {
+            return Ok(Outcome::Drawing(n.to_string(), Task::none()));
+        }
+        if scene.session.current_layout == "Model" {
+            let count = scene.view_state.model_tiles.borrow().len() as i16;
+            if !(2..2 + count).contains(&n) {
+                return Err(if count == 1 {
+                    "CVPORT: the Model tab has one viewport, 2.".to_string()
+                } else {
+                    format!("CVPORT: the Model tab has viewports 2 to {}.", 1 + count)
+                });
+            }
+            self.focus_model_pane((n - 2) as usize);
+            return Ok(Outcome::Drawing(n.to_string(), Task::none()));
+        }
+        if n == 1 {
+            return Ok(Outcome::Drawing(
+                n.to_string(),
+                Task::done(Message::Space(crate::ui::messages::SpaceMsg::ExitViewport)),
+            ));
+        }
+        let layout_block = scene.current_layout_block_handle_pub();
+        let target = scene.session.document.entities().find_map(|e| match e {
+            document::EntityType::Viewport(vp)
+                if vp.id == n && vp.common.owner_handle == layout_block =>
+            {
+                Some(vp.common.handle)
+            }
+            _ => None,
+        });
+        match target {
+            Some(handle) => Ok(Outcome::Drawing(
+                n.to_string(),
+                Task::done(Message::Space(
+                    crate::ui::messages::SpaceMsg::EnterViewport(handle),
+                )),
+            )),
+            None => Err(format!("CVPORT: this layout has no viewport {n}.")),
         }
     }
 }

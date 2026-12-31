@@ -146,6 +146,12 @@ pub struct DashHyperlinkCommand {
     location: String,
 }
 
+impl Default for DashHyperlinkCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DashHyperlinkCommand {
     pub fn new() -> Self {
         Self {

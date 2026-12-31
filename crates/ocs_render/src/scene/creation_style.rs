@@ -84,7 +84,11 @@ pub fn ensure_iso_dim_style(doc: &mut Document) -> Handle {
     style.dimalttd = 3;
     style.dimaltu = 2;
     style.dimfxl = 1.0;
-    style.dimjogang = std::f64::consts::FRAC_PI_2;
+    style.dimjogang = std::f64::consts::FRAC_PI_4;
+    style.dimtolj = 0;
+    if let Some(text) = doc.text_styles.get("Standard") {
+        style.dimtxsty_handle = text.handle;
+    }
     style.dimmzf = 100.0;
     style.dimaltmzf = 100.0;
     let handle = style.handle;
@@ -383,16 +387,16 @@ fn apply_dimension_defaults(doc: &Document, entity: &mut EntityType) {
                 leader.arrow_size = active.arrow_size;
             }
         }
-        EntityType::Tolerance(tolerance) => {
-            if entity_uses_default_style(&tolerance.dimension_style_name) {
-                tolerance
-                    .dimension_style_name
-                    .clone_from(&active.style_name);
-                tolerance.dimension_style_handle =
-                    (!active.style_handle.is_null()).then_some(active.style_handle);
-                tolerance.text_height = active.text_height;
-                tolerance.dimension_gap = active.gap;
-            }
+        EntityType::Tolerance(tolerance)
+            if entity_uses_default_style(&tolerance.dimension_style_name) =>
+        {
+            tolerance
+                .dimension_style_name
+                .clone_from(&active.style_name);
+            tolerance.dimension_style_handle =
+                (!active.style_handle.is_null()).then_some(active.style_handle);
+            tolerance.text_height = active.text_height;
+            tolerance.dimension_gap = active.gap;
         }
         _ => {}
     }

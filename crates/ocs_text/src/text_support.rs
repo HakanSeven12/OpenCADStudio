@@ -1533,7 +1533,8 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
         }
     };
     // A text without a height is too small to be seen, as a TEXT without one.
-    let entity_h = opts.height.max(1.0e-6).min(1.0e18);
+    // Nor has one whose height is not a number.
+    let entity_h = if opts.height.is_nan() { 1.0e-6 } else { opts.height.clamp(1.0e-6, 1.0e18) };
     let mut formats = Formats::new(opts.style, entity_h);
     // A horizontal MTEXT whose width is at most a tenth of its text height
     // lays out as if it had no width: each paragraph stays on one line.
@@ -2626,8 +2627,7 @@ mod tests {
     fn unresolved_inline_font_still_draws() {
         let base = "txt";
         let missing = "__definitely_not_an_installed_font__";
-        let mut state = RunState::default();
-        state.font = Some(missing.to_string());
+        let state = RunState { font: Some(missing.to_string()), ..Default::default() };
 
         assert_eq!(resolve_font(&state, &style(base)), missing);
 
@@ -4182,7 +4182,7 @@ mod font_style_tests {
         // A valid synthetic bigfont chineset.shx
         std::fs::write(
             dir.join("chineset.shx"),
-            &crate::shx::tests::synthetic_bigfont(),
+            crate::shx::tests::synthetic_bigfont(),
         )
         .unwrap();
 

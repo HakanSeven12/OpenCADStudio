@@ -535,10 +535,11 @@ pub fn make_poly_wipeout(points: &[[f64; 2]], plane: Plane) -> Option<EntityType
 }
 
 fn explicitly_closed(points: &[[f64; 2]]) -> bool {
-    points.len() >= 4
-        && ocs_geom::geom2d::Vec2::from(points[0])
-            .distance(ocs_geom::geom2d::Vec2::from(*points.last().unwrap()))
-            <= Tolerance::default().linear()
+    let [first, _, _, .., last] = points else {
+        return false;
+    };
+    ocs_geom::geom2d::Vec2::from(*first).distance(ocs_geom::geom2d::Vec2::from(*last))
+        <= Tolerance::default().linear()
 }
 
 /// The largest turn between boundary points along an arc. A wipeout stores

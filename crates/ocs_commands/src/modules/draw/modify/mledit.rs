@@ -57,6 +57,215 @@ pub struct MlineEditCommand {
     mode: Mode,
 }
 
+/// The multiline with a vertex added where `point` meets its nearest segment.
+fn with_added_vertex(target: &MlineEditTarget, point: DVec3) -> Option<MLine> {
+    let mut mline = target.entity.clone();
+    let (segment, fraction, projected, _) = closest_segment(&mline, point)?;
+    if !(1.0e-9..1.0 - 1.0e-9).contains(&fraction) {
+        return None;
+    }
+    let normal = DVec3::new(mline.normal.x, mline.normal.y, mline.normal.z);
+    let source: Vec<_> = (0..mline.style_element_count)
+        .filter_map(|element| {
+            let (start, end) = element_segment(&mline, segment, element)?;
+            let data = mline.vertices[segment].segments.get(element)?.clone();
+            let curve = segment_curve(start, end, normal)?;
+            let length = curve.length();
+            let split =
+                curve.parameter_at(projected.to_array())?.clamp(0.0, 1.0) * length;
+            Some((data, length, split))
+        })
+        .collect();
+    if source.len() != mline.style_element_count {
+        return None;
+    }
+    let insert = segment + 1;
+    let mut vertex = mline.vertices[segment].clone();
+    vertex.position =
+        document::types::Vector3::new(projected.x, projected.y, projected.z);
+    mline.vertices.insert(insert, vertex);
+    crate::entities::mline::rebuild_mline_geometry(&mut mline);
+    crate::modules::draw::draw::mline::sync_mline_element_parameters(
+        &mut mline,
+        &target.style,
+    );
+    let lengths: Vec<_> = (0..mline.style_element_count)
+        .filter_map(|element| {
+            let first = element_segment(&mline, segment, element)?;
+            let second = element_segment(&mline, insert, element)?;
+            Some((
+                segment_curve(first.0, first.1, normal)?.length(),
+                segment_curve(second.0, second.1, normal)?.length(),
+            ))
+        })
+        .collect();
+    if lengths.len() != mline.style_element_count {
+        return None;
+    }
+    for (element, ((source, source_length, split), (first_length, second_length))) in
+        source.into_iter().zip(lengths).enumerate()
+    {
+        let first_drawn = remap_ranges(
+            &drawn_ranges(&source.parameters, source_length),
+            0.0,
+            split,
+            first_length,
+        );
+        let second_drawn = remap_ranges(
+            &drawn_ranges(&source.parameters, source_length),
+            split,
+            source_length,
+            second_length,
+        );
+        let first_cuts = remap_ranges(
+            &cut_ranges(&source.area_fill_parameters, source_length),
+            0.0,
+            split,
+            first_length,
+        );
+        let second_cuts = remap_ranges(
+            &cut_ranges(&source.area_fill_parameters, source_length),
+            split,
+            source_length,
+            second_length,
+        );
+        let (before, after) = mline.vertices.split_at_mut(insert);
+        store_drawn_ranges(
+            &mut before[segment].segments[element].parameters,
+            first_length,
+            &first_drawn,
+        );
+        store_cut_ranges(
+            &mut before[segment].segments[element].area_fill_parameters,
+            first_length,
+            &first_cuts,
+        );
+        store_drawn_ranges(
+            &mut after[0].segments[element].parameters,
+            second_length,
+            &second_drawn,
+        );
+        store_cut_ranges(
+            &mut after[0].segments[element].area_fill_parameters,
+            second_length,
+            &second_cuts,
+        );
+    }
+    Some(mline)
+}
+
+/// The multiline without the vertex nearest to `point`.
+fn without_vertex(target: &MlineEditTarget, point: DVec3) -> Option<MLine> {
+    let mut mline = target.entity.clone();
+    let vertex = closest_vertex(&mline, point)?;
+    if mline.vertices.len() <= 2 || (mline.is_closed() && mline.vertices.len() <= 3) {
+        return None;
+    }
+    let count = mline.vertices.len();
+    let merge = mline.is_closed() || (vertex > 0 && vertex + 1 < count);
+    let previous = if vertex == 0 { count - 1 } else { vertex - 1 };
+    let normal = DVec3::new(mline.normal.x, mline.normal.y, mline.normal.z);
+    let source = merge.then(|| {
+        (0..mline.style_element_count)
+            .filter_map(|element| {
+                let first = element_segment(&mline, previous, element)?;
+                let second = element_segment(&mline, vertex, element)?;
+                Some((
+                    mline.vertices[previous].segments.get(element)?.clone(),
+                    segment_curve(first.0, first.1, normal)?.length(),
+                    mline.vertices[vertex].segments.get(element)?.clone(),
+                    segment_curve(second.0, second.1, normal)?.length(),
+                ))
+            })
+            .collect::<Vec<_>>()
+    });
+    if source
+        .as_ref()
+        .is_some_and(|source| source.len() != mline.style_element_count)
+    {
+        return None;
+    }
+    let candidates = if mline.is_closed() {
+        vec![
+            ((previous + count - 1) % count, false),
+            ((vertex + 1) % count, true),
+        ]
+    } else {
+        let mut candidates = Vec::new();
+        if vertex >= 2 {
+            candidates.push((vertex - 2, false));
+        }
+        if vertex + 2 < count {
+            candidates.push((vertex + 1, true));
+        }
+        candidates
+    };
+    let mut peripheral = Vec::new();
+    for (segment, moved_start) in candidates {
+        if (merge && (segment == previous || segment == vertex))
+            || peripheral
+                .iter()
+                .any(|(existing, _, _)| *existing == segment)
+        {
+            continue;
+        }
+        let snapshot = snapshot_segment_data(&mline, segment, normal)?;
+        let target = if segment > vertex {
+            segment - 1
+        } else {
+            segment
+        };
+        peripheral.push((target, moved_start, snapshot));
+    }
+    mline.vertices.remove(vertex);
+    crate::entities::mline::rebuild_mline_geometry(&mut mline);
+    crate::modules::draw::draw::mline::sync_mline_element_parameters(
+        &mut mline,
+        &target.style,
+    );
+    for (segment, moved_start, snapshot) in peripheral {
+        restore_shifted_segment_data(
+            &mut mline,
+            segment,
+            normal,
+            snapshot,
+            moved_start,
+        );
+    }
+    if let Some(source) = source {
+        let previous = if vertex == 0 {
+            mline.vertices.len() - 1
+        } else {
+            vertex - 1
+        };
+        for (element, (first, first_length, second, second_length)) in
+            source.into_iter().enumerate()
+        {
+            let segment = element_segment(&mline, previous, element)?;
+            let target_length = segment_curve(segment.0, segment.1, normal)?.length();
+            let total = first_length + second_length;
+            let mut drawn = drawn_ranges(&first.parameters, first_length);
+            drawn.extend(
+                drawn_ranges(&second.parameters, second_length)
+                    .into_iter()
+                    .map(|range| (range.0 + first_length, range.1 + first_length)),
+            );
+            let mut cuts = cut_ranges(&first.area_fill_parameters, first_length);
+            cuts.extend(
+                cut_ranges(&second.area_fill_parameters, second_length)
+                    .into_iter()
+                    .map(|range| (range.0 + first_length, range.1 + first_length)),
+            );
+            let drawn = merge_ranges(remap_ranges(&drawn, 0.0, total, target_length));
+            let cuts = merge_ranges(remap_ranges(&cuts, 0.0, total, target_length));
+            let target = &mut mline.vertices[previous].segments[element];
+            store_drawn_ranges(&mut target.parameters, target_length, &drawn);
+            store_cut_ranges(&mut target.area_fill_parameters, target_length, &cuts);
+        }
+    }
+    Some(mline)
+}
+
 impl MlineEditCommand {
     pub fn new(targets: HashMap<u64, MlineEditTarget>) -> Self {
         Self {
@@ -75,211 +284,11 @@ impl MlineEditCommand {
 
     fn edit_vertex(&self, tool: Tool, handle: Handle, point: DVec3) -> Option<CmdResult> {
         let target = self.target(handle)?;
-        let mut mline = target.entity.clone();
-        match tool {
-            Tool::AddVertex => {
-                let (segment, fraction, projected, _) = closest_segment(&mline, point)?;
-                if !(1.0e-9..1.0 - 1.0e-9).contains(&fraction) {
-                    return None;
-                }
-                let normal = DVec3::new(mline.normal.x, mline.normal.y, mline.normal.z);
-                let source: Vec<_> = (0..mline.style_element_count)
-                    .filter_map(|element| {
-                        let (start, end) = element_segment(&mline, segment, element)?;
-                        let data = mline.vertices[segment].segments.get(element)?.clone();
-                        let curve = segment_curve(start, end, normal)?;
-                        let length = curve.length();
-                        let split =
-                            curve.parameter_at(projected.to_array())?.clamp(0.0, 1.0) * length;
-                        Some((data, length, split))
-                    })
-                    .collect();
-                if source.len() != mline.style_element_count {
-                    return None;
-                }
-                let insert = segment + 1;
-                let mut vertex = mline.vertices[segment].clone();
-                vertex.position =
-                    document::types::Vector3::new(projected.x, projected.y, projected.z);
-                mline.vertices.insert(insert, vertex);
-                crate::entities::mline::rebuild_mline_geometry(&mut mline);
-                crate::modules::draw::draw::mline::sync_mline_element_parameters(
-                    &mut mline,
-                    &target.style,
-                );
-                let lengths: Vec<_> = (0..mline.style_element_count)
-                    .filter_map(|element| {
-                        let first = element_segment(&mline, segment, element)?;
-                        let second = element_segment(&mline, insert, element)?;
-                        Some((
-                            segment_curve(first.0, first.1, normal)?.length(),
-                            segment_curve(second.0, second.1, normal)?.length(),
-                        ))
-                    })
-                    .collect();
-                if lengths.len() != mline.style_element_count {
-                    return None;
-                }
-                for (element, ((source, source_length, split), (first_length, second_length))) in
-                    source.into_iter().zip(lengths).enumerate()
-                {
-                    let first_drawn = remap_ranges(
-                        &drawn_ranges(&source.parameters, source_length),
-                        0.0,
-                        split,
-                        first_length,
-                    );
-                    let second_drawn = remap_ranges(
-                        &drawn_ranges(&source.parameters, source_length),
-                        split,
-                        source_length,
-                        second_length,
-                    );
-                    let first_cuts = remap_ranges(
-                        &cut_ranges(&source.area_fill_parameters, source_length),
-                        0.0,
-                        split,
-                        first_length,
-                    );
-                    let second_cuts = remap_ranges(
-                        &cut_ranges(&source.area_fill_parameters, source_length),
-                        split,
-                        source_length,
-                        second_length,
-                    );
-                    let (before, after) = mline.vertices.split_at_mut(insert);
-                    store_drawn_ranges(
-                        &mut before[segment].segments[element].parameters,
-                        first_length,
-                        &first_drawn,
-                    );
-                    store_cut_ranges(
-                        &mut before[segment].segments[element].area_fill_parameters,
-                        first_length,
-                        &first_cuts,
-                    );
-                    store_drawn_ranges(
-                        &mut after[0].segments[element].parameters,
-                        second_length,
-                        &second_drawn,
-                    );
-                    store_cut_ranges(
-                        &mut after[0].segments[element].area_fill_parameters,
-                        second_length,
-                        &second_cuts,
-                    );
-                }
-            }
-            Tool::DeleteVertex => {
-                let vertex = closest_vertex(&mline, point)?;
-                if mline.vertices.len() <= 2 || (mline.is_closed() && mline.vertices.len() <= 3) {
-                    return None;
-                }
-                let count = mline.vertices.len();
-                let merge = mline.is_closed() || (vertex > 0 && vertex + 1 < count);
-                let previous = if vertex == 0 { count - 1 } else { vertex - 1 };
-                let normal = DVec3::new(mline.normal.x, mline.normal.y, mline.normal.z);
-                let source = merge.then(|| {
-                    (0..mline.style_element_count)
-                        .filter_map(|element| {
-                            let first = element_segment(&mline, previous, element)?;
-                            let second = element_segment(&mline, vertex, element)?;
-                            Some((
-                                mline.vertices[previous].segments.get(element)?.clone(),
-                                segment_curve(first.0, first.1, normal)?.length(),
-                                mline.vertices[vertex].segments.get(element)?.clone(),
-                                segment_curve(second.0, second.1, normal)?.length(),
-                            ))
-                        })
-                        .collect::<Vec<_>>()
-                });
-                if source
-                    .as_ref()
-                    .is_some_and(|source| source.len() != mline.style_element_count)
-                {
-                    return None;
-                }
-                let candidates = if mline.is_closed() {
-                    vec![
-                        ((previous + count - 1) % count, false),
-                        ((vertex + 1) % count, true),
-                    ]
-                } else {
-                    let mut candidates = Vec::new();
-                    if vertex >= 2 {
-                        candidates.push((vertex - 2, false));
-                    }
-                    if vertex + 2 < count {
-                        candidates.push((vertex + 1, true));
-                    }
-                    candidates
-                };
-                let mut peripheral = Vec::new();
-                for (segment, moved_start) in candidates {
-                    if (merge && (segment == previous || segment == vertex))
-                        || peripheral
-                            .iter()
-                            .any(|(existing, _, _)| *existing == segment)
-                    {
-                        continue;
-                    }
-                    let snapshot = snapshot_segment_data(&mline, segment, normal)?;
-                    let target = if segment > vertex {
-                        segment - 1
-                    } else {
-                        segment
-                    };
-                    peripheral.push((target, moved_start, snapshot));
-                }
-                mline.vertices.remove(vertex);
-                crate::entities::mline::rebuild_mline_geometry(&mut mline);
-                crate::modules::draw::draw::mline::sync_mline_element_parameters(
-                    &mut mline,
-                    &target.style,
-                );
-                for (segment, moved_start, snapshot) in peripheral {
-                    restore_shifted_segment_data(
-                        &mut mline,
-                        segment,
-                        normal,
-                        snapshot,
-                        moved_start,
-                    );
-                }
-                if let Some(source) = source {
-                    let previous = if vertex == 0 {
-                        mline.vertices.len() - 1
-                    } else {
-                        vertex - 1
-                    };
-                    for (element, (first, first_length, second, second_length)) in
-                        source.into_iter().enumerate()
-                    {
-                        let segment = element_segment(&mline, previous, element)?;
-                        let target_length = segment_curve(segment.0, segment.1, normal)?.length();
-                        let total = first_length + second_length;
-                        let mut drawn = drawn_ranges(&first.parameters, first_length);
-                        drawn.extend(
-                            drawn_ranges(&second.parameters, second_length)
-                                .into_iter()
-                                .map(|range| (range.0 + first_length, range.1 + first_length)),
-                        );
-                        let mut cuts = cut_ranges(&first.area_fill_parameters, first_length);
-                        cuts.extend(
-                            cut_ranges(&second.area_fill_parameters, second_length)
-                                .into_iter()
-                                .map(|range| (range.0 + first_length, range.1 + first_length)),
-                        );
-                        let drawn = merge_ranges(remap_ranges(&drawn, 0.0, total, target_length));
-                        let cuts = merge_ranges(remap_ranges(&cuts, 0.0, total, target_length));
-                        let target = &mut mline.vertices[previous].segments[element];
-                        store_drawn_ranges(&mut target.parameters, target_length, &drawn);
-                        store_cut_ranges(&mut target.area_fill_parameters, target_length, &cuts);
-                    }
-                }
-            }
+        let mut mline = match tool {
+            Tool::AddVertex => with_added_vertex(target, point)?,
+            Tool::DeleteVertex => without_vertex(target, point)?,
             _ => return None,
-        }
+        };
         crate::modules::draw::draw::mline::sync_mline_element_parameters(&mut mline, &target.style);
         Some(Self::replace(handle, mline))
     }

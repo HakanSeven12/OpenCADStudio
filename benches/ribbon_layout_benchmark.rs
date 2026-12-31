@@ -8,19 +8,19 @@ use std::time::Instant;
 
 use iced::{Color, Size};
 use iced_test::runtime::user_interface::{Cache, UserInterface};
-use OpenCADStudio::ui::ribbon::{LayerInfo, Ribbon};
+use OpenCADStudio::ui::ribbon::{LayerInfo, Ribbon, StyleChoice};
 
 fn main() {
     let mut ribbon = Ribbon::new();
+    let standard = |names: &[&str]| StyleChoice {
+        names: names.iter().map(|name| name.to_string()).collect(),
+        active: "Standard".into(),
+    };
     ribbon.set_styles(
-        vec!["Standard".into(), "Title".into(), "Annotative".into()],
-        "Standard",
-        vec!["Standard".into()],
-        "Standard",
-        vec!["Standard".into()],
-        "Standard",
-        vec!["Standard".into()],
-        "Standard",
+        standard(&["Standard", "Title", "Annotative"]),
+        standard(&["Standard"]),
+        standard(&["Standard"]),
+        standard(&["Standard"]),
     );
     ribbon.set_layers(
         ["0", "DRAWING", "DIMENSIONS", "ANNOTATIONS"]

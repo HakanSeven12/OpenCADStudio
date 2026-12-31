@@ -61,10 +61,7 @@ pub fn next_name(document: &Document, definition: Handle) -> String {
         .iter()
         .map(|(_, p)| p.lookup_name.clone())
         .collect::<Vec<_>>();
-    (1..)
-        .map(|n| format!("Lookup{n}"))
-        .find(|s| names.iter().all(|n| !n.eq_ignore_ascii_case(s)))
-        .unwrap()
+    super::block_distance_parameter::unique_label(&names, "Lookup")
 }
 pub fn create(
     document: &mut Document,
@@ -154,7 +151,7 @@ pub fn create(
             )),
         );
     }
-    authoring::append(document, graph, slots, handles);
+    authoring::append(document, graph, slots, handles)?;
     Ok(handles[0])
 }
 
@@ -357,6 +354,62 @@ fn evaluate_value_context(
     evaluate_row_context(document, baseline, insert, lookup_parameter, row)
 }
 
+/// Where the row's input values put the end points of the parameters they
+/// belong to, by parameter id.
+fn row_endpoints(
+    table: &BlockLookupAction,
+    parameters: &[super::block_actions::Parameter],
+    frames: &std::collections::BTreeMap<Handle, super::block_actions::instance::ParameterFrame>,
+    resolved: &[Option<(expressions::Cell, f64)>],
+) -> Result<std::collections::BTreeMap<i32, glam::DVec3>, &'static str> {
+    let mut endpoints = std::collections::BTreeMap::new();
+    for (column, property) in table.columns.iter().enumerate() {
+        if property.lookup_property {
+            continue;
+        }
+        if property.value_type != 40 {
+            return Err("This Lookup input property is unsupported.");
+        }
+        let parameter = parameters
+            .iter()
+            .find(|parameter| parameter.id == property.node_id)
+            .ok_or("A Lookup input property is unavailable.")?;
+        let is_distance = property
+            .connection_name
+            .eq_ignore_ascii_case("UpdatedDistance");
+        let is_angle = property
+            .connection_name
+            .eq_ignore_ascii_case("UpdatedAngle");
+        if !(is_distance && (parameter.linear || parameter.polar) || is_angle && parameter.polar) {
+            return Err("This Lookup input property is unsupported.");
+        }
+        let value = resolved[column]
+            .as_ref()
+            .map(|(_, value)| *value)
+            .filter(|value| value.is_finite() && (!is_distance || *value > 1e-9))
+            .ok_or("The selected Lookup row has an invalid parameter value.")?;
+        let endpoint = if let Some(endpoint) = endpoints.get_mut(&parameter.id) {
+            endpoint
+        } else {
+            let current = frames[&parameter.handle].end;
+            endpoints.entry(parameter.id).or_insert(current)
+        };
+        let base = frames[&parameter.handle].base;
+        let delta = *endpoint - base;
+        if is_distance {
+            let axis = delta
+                .try_normalize()
+                .or_else(|| (parameter.end - parameter.base).try_normalize())
+                .ok_or("A Lookup input parameter has no direction.")?;
+            *endpoint = base + axis * value;
+        } else {
+            let radius = delta.length();
+            *endpoint = base + glam::DVec3::new(value.cos(), value.sin(), 0.0) * radius;
+        }
+    }
+    Ok(endpoints)
+}
+
 fn evaluate_row_context(
     document: &Document,
     baseline: Option<&Document>,
@@ -417,51 +470,7 @@ fn evaluate_row_context(
         &actual,
         true,
     )?;
-    let mut endpoints = std::collections::BTreeMap::new();
-    for (column, property) in table.columns.iter().enumerate() {
-        if property.lookup_property {
-            continue;
-        }
-        if property.value_type != 40 {
-            return Err("This Lookup input property is unsupported.");
-        }
-        let parameter = parameters
-            .iter()
-            .find(|parameter| parameter.id == property.node_id)
-            .ok_or("A Lookup input property is unavailable.")?;
-        let is_distance = property
-            .connection_name
-            .eq_ignore_ascii_case("UpdatedDistance");
-        let is_angle = property
-            .connection_name
-            .eq_ignore_ascii_case("UpdatedAngle");
-        if !(is_distance && (parameter.linear || parameter.polar) || is_angle && parameter.polar) {
-            return Err("This Lookup input property is unsupported.");
-        }
-        let value = resolved[column]
-            .as_ref()
-            .map(|(_, value)| *value)
-            .filter(|value| value.is_finite() && (!is_distance || *value > 1e-9))
-            .ok_or("The selected Lookup row has an invalid parameter value.")?;
-        let endpoint = if let Some(endpoint) = endpoints.get_mut(&parameter.id) {
-            endpoint
-        } else {
-            let current = frames[&parameter.handle].end;
-            endpoints.entry(parameter.id).or_insert(current)
-        };
-        let base = frames[&parameter.handle].base;
-        let delta = *endpoint - base;
-        if is_distance {
-            let axis = delta
-                .try_normalize()
-                .or_else(|| (parameter.end - parameter.base).try_normalize())
-                .ok_or("A Lookup input parameter has no direction.")?;
-            *endpoint = base + axis * value;
-        } else {
-            let radius = delta.length();
-            *endpoint = base + glam::DVec3::new(value.cos(), value.sin(), 0.0) * radius;
-        }
-    }
+    let endpoints = row_endpoints(&table, &parameters, &frames, &resolved)?;
     for parameter in &parameters {
         if let Some(endpoint) = endpoints.get(&parameter.id) {
             let mut framed = parameter.clone();
@@ -501,11 +510,9 @@ fn evaluate_row_context(
     };
     let result = if let Some(plan) = flip_plan {
         plan.rebuild_reference(
-            document,
+            super::block_actions::ReferenceSite { doc: document, definition, insert },
             &mut evaluated,
             baseline.unwrap_or(document),
-            definition,
-            insert,
             &frames,
             previous,
         )?
@@ -798,7 +805,7 @@ fn apply_table_inner(
         let p = parameters(document, definition)
             .into_iter()
             .find(|(h, _)| *h == parameter)
-            .unwrap()
+            .ok_or("The lookup parameter is unavailable.")?
             .1;
         edited.action = BlockAction {
             element: BlockElement {
@@ -811,7 +818,7 @@ fn apply_table_inner(
             display_location: p.parameter.definition_point,
             ..Default::default()
         };
-        authoring::append_single(document, graph, slots, h);
+        authoring::append_single(document, graph, slots, h)?;
         document.objects.insert(
             h,
             ObjectType::DynamicBlock(dynamic(

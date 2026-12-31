@@ -237,12 +237,8 @@ impl CadCommand for LineCommand {
         dir: Option<DVec3>,
         dist: Option<f64>,
     ) -> Option<CmdResult> {
-        let Some(pick) = self.deferred else {
-            return None;
-        };
-        let Some(dir) = dir else {
-            return None;
-        };
+        let pick = self.deferred?;
+        let dir = dir?;
         let dir = dir.normalize_or_zero();
         if dir.length_squared() < 0.5 {
             return None;
@@ -308,8 +304,8 @@ impl CadCommand for LineCommand {
             "C" | "CLOSE" => {
                 // Need at least two points to draw a closing segment back to
                 // the start; then finish the command.
-                if self.points.len() >= 2 {
-                    let close = Self::line_between(*self.points.last().unwrap(), self.points[0]);
+                if let [first, .., last] = self.points.as_slice() {
+                    let close = Self::line_between(*last, *first);
                     Some(CmdResult::Edit(DocumentEdit::CommitAndExit(close)))
                 } else {
                     Some(CmdResult::NeedPoint)

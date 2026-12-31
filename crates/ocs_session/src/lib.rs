@@ -209,6 +209,12 @@ impl SelectionSet {
     }
 }
 
+impl Default for SelectionSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Cells picked in one table: the cell the pick started from and the one it
 /// reaches (a Shift+click or a drag moves the second).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,6 +235,20 @@ impl TableCellSelection {
         )
     }
 }
+
+/// What [`UndoRecording::into_recorded_images`] hands back: the before-images
+/// of the entities, objects and parametric constraints, the parameter table,
+/// and each reference designation, in that order.
+pub type RecordedImages = (
+    Vec<(Handle, Option<Arc<EntityType>>)>,
+    Vec<(Handle, Option<ObjectType>)>,
+    Vec<(
+        parametric_constraints::ParametricScope,
+        parametric_constraints::ParametricConstraintSet,
+    )>,
+    Option<named_parameters::ParameterTable>,
+    Vec<(Handle, bool)>,
+);
 
 /// While an entity-only undoable command runs, this captures the pre-mutation
 /// image of every entity the five mutation primitives (add / update / erase /
@@ -299,16 +319,7 @@ impl UndoRecording {
     /// removed, so there is no "didn't exist before" case there).
     pub fn into_recorded_images(
         mut self,
-    ) -> (
-        Vec<(Handle, Option<Arc<EntityType>>)>,
-        Vec<(Handle, Option<ObjectType>)>,
-        Vec<(
-            parametric_constraints::ParametricScope,
-            parametric_constraints::ParametricConstraintSet,
-        )>,
-        Option<named_parameters::ParameterTable>,
-        Vec<(Handle, bool)>,
-    ) {
+    ) -> RecordedImages {
         let entities = self
             .order
             .drain(..)
@@ -441,6 +452,12 @@ impl Visibility {
             resolved_notes: Default::default(),
             hide_resolved_notes: false,
         }
+    }
+}
+
+impl Default for Visibility {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

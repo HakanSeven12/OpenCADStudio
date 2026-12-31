@@ -312,63 +312,7 @@ impl WipeoutGpu {
             .fill_plane_boundary
             .as_deref()
             .unwrap_or(model.boundary.as_ref());
-        let (mut min_x, mut max_x, mut min_y, mut max_y) = (
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-        );
-        for &[x, y] in gpu_boundary {
-            if !x.is_finite() || !y.is_finite() {
-                continue;
-            }
-            min_x = min_x.min(x);
-            max_x = max_x.max(x);
-            min_y = min_y.min(y);
-            max_y = max_y.max(y);
-        }
-
-        let max_spacing = match &model.pattern {
-            HatchPattern::Pattern(families) => families
-                .iter()
-                .map(|f| perp_spacing(f).abs())
-                .fold(0.0f32, f32::max),
-            _ => 5.0,
-        };
-        let diag = ((max_x - min_x).powi(2) + (max_y - min_y).powi(2)).sqrt();
-        let pad = if mode == 1 {
-            0.0
-        } else {
-            (diag * 0.8 + max_spacing * 2.0 * model.scale).max(1.0)
-        };
-        let (x0, x1, y0, y1) = (min_x - pad, max_x + pad, min_y - pad, max_y + pad);
-
-        let quad = [
-            HatchVertex {
-                pos: [x0, y0, 0.0],
-                _pad: 0.0,
-            },
-            HatchVertex {
-                pos: [x1, y0, 0.0],
-                _pad: 0.0,
-            },
-            HatchVertex {
-                pos: [x1, y1, 0.0],
-                _pad: 0.0,
-            },
-            HatchVertex {
-                pos: [x0, y0, 0.0],
-                _pad: 0.0,
-            },
-            HatchVertex {
-                pos: [x1, y1, 0.0],
-                _pad: 0.0,
-            },
-            HatchVertex {
-                pos: [x0, y1, 0.0],
-                _pad: 0.0,
-            },
-        ];
+        let quad = padded_quad(model, gpu_boundary);
         let vertex_buffer = super::gpu_upload::upload_buffer(
             device,
             queue,
@@ -379,18 +323,7 @@ impl WipeoutGpu {
 
         // ── Gradient: projection range (in snapped-local space) ──────────
         let (grad_min, grad_range) = if mode == 2 {
-            let projs: Vec<f32> = gpu_boundary
-                .iter()
-                .filter(|v| v[0].is_finite() && v[1].is_finite())
-                .map(|&[x, y]| x * grad_cos + y * grad_sin)
-                .collect();
-            if projs.is_empty() {
-                (0.0, 1.0)
-            } else {
-                let proj_min = projs.iter().cloned().fold(f32::INFINITY, f32::min);
-                let proj_max = projs.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
-                (proj_min, (proj_max - proj_min).max(1e-4))
-            }
+            projection_range(gpu_boundary, grad_cos, grad_sin)
         } else {
             (0.0, 1.0)
         };
@@ -443,21 +376,7 @@ impl WipeoutGpu {
         };
 
         // ── BoundaryData (in snapped-local space) ────────────────────────
-        let mut boundary_data = BoundaryData {
-            verts: [[0.0; 4]; MAX_HATCH_BOUNDARY_VERTS],
-        };
-        for (i, &[x, y]) in gpu_boundary
-            .iter()
-            .take(MAX_HATCH_BOUNDARY_VERTS)
-            .enumerate()
-        {
-            if x.is_finite() && y.is_finite() {
-                boundary_data.verts[i] = [x, y, 0.0, 0.0];
-            } else {
-                let s = crate::scene::model::hatch_model::GPU_BOUNDARY_SEP;
-                boundary_data.verts[i] = [s, s, 0.0, 0.0];
-            }
-        }
+        let boundary_data = boundary_data(gpu_boundary);
 
         queue.write_buffer(
             uniforms,
@@ -470,36 +389,7 @@ impl WipeoutGpu {
             bytemuck::bytes_of(&boundary_data),
         );
 
-        // Boundary vertices are stored as f32 offsets from
-        // `model.world_origin` (so f32 keeps precision at UTM-scale
-        // WCS). The pipeline-level frustum cull (Phase 2.3
-        // `aabb_offscreen`) projects through `view_proj`, which expects
-        // local-space (world_offset-subtracted) coordinates — the same
-        // space as `world_origin`. Add the origin back so `world_aabb`
-        // is in that absolute local space rather than relative to the
-        // anchor. (Sub-pixel LOD via `aabb_below_pixel` is unaffected:
-        // it measures a projected diagonal, invariant under translation.)
-        let base = model
-            .render_instance
-            .map_or([0.0; 3], |instance| instance.translation);
-        let placements: Vec<WipeoutPlacement> = models
-            .iter()
-            .map(|model| {
-                let translation = model
-                    .render_instance
-                    .map_or([0.0; 3], |instance| instance.translation);
-                let delta = std::array::from_fn(|index| translation[index] - base[index]);
-                let high = delta.map(|value| value as f32);
-                WipeoutPlacement {
-                    translation: high,
-                    translation_low: std::array::from_fn(|index| {
-                        (delta[index] - high[index] as f64) as f32
-                    }),
-                    draw_depth: model.draw_depth,
-                    _pad: 0.0,
-                }
-            })
-            .collect();
+        let placements = placements(models);
         let instance_buffer = super::gpu_upload::upload_buffer(
             device,
             queue,
@@ -507,44 +397,7 @@ impl WipeoutGpu {
             &placements,
             wgpu::BufferUsages::VERTEX,
         );
-        let mut world_bounds = [
-            f32::INFINITY,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            f32::NEG_INFINITY,
-        ];
-        for &[x, y] in model.boundary.iter() {
-            if x.is_finite() && y.is_finite() {
-                world_bounds[0] = world_bounds[0].min(x);
-                world_bounds[1] = world_bounds[1].min(y);
-                world_bounds[2] = world_bounds[2].max(x);
-                world_bounds[3] = world_bounds[3].max(y);
-            }
-        }
-        let tilted = plane.origin[2].abs() > f64::EPSILON
-            || plane.x_axis[2].abs() > f64::EPSILON
-            || plane.y_axis[2].abs() > f64::EPSILON;
-        let world_aabb = if tilted {
-            [f32::NAN; 4]
-        } else if world_bounds[0].is_finite() && world_bounds[1].is_finite() {
-            let ox = model.world_origin[0] as f32;
-            let oy = model.world_origin[1] as f32;
-            let mut aabb = [
-                f32::INFINITY,
-                f32::INFINITY,
-                f32::NEG_INFINITY,
-                f32::NEG_INFINITY,
-            ];
-            for placement in &placements {
-                aabb[0] = aabb[0].min(world_bounds[0] + ox + placement.translation[0]);
-                aabb[1] = aabb[1].min(world_bounds[1] + oy + placement.translation[1]);
-                aabb[2] = aabb[2].max(world_bounds[2] + ox + placement.translation[0]);
-                aabb[3] = aabb[3].max(world_bounds[3] + oy + placement.translation[1]);
-            }
-            aabb
-        } else {
-            world_bounds
-        };
+        let world_aabb = world_aabb(model, &plane, &placements);
 
         Self {
             vertex_buffer,
@@ -638,6 +491,176 @@ fn build_family_batch(pattern: &HatchPattern) -> FamilyBatchData {
     batch
 }
 
+/// The quad (two triangles) that covers the boundary with room for the pattern.
+fn padded_quad(model: &HatchModel, gpu_boundary: &[[f32; 2]]) -> [HatchVertex; 6] {
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+    );
+    for &[x, y] in gpu_boundary {
+        if !x.is_finite() || !y.is_finite() {
+            continue;
+        }
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_y = min_y.min(y);
+        max_y = max_y.max(y);
+    }
+
+    let max_spacing = match &model.pattern {
+        HatchPattern::Pattern(families) => families
+            .iter()
+            .map(|f| perp_spacing(f).abs())
+            .fold(0.0f32, f32::max),
+        _ => 5.0,
+    };
+    let diag = ((max_x - min_x).powi(2) + (max_y - min_y).powi(2)).sqrt();
+    let pad = if matches!(model.pattern, HatchPattern::Solid) {
+        0.0
+    } else {
+        (diag * 0.8 + max_spacing * 2.0 * model.scale).max(1.0)
+    };
+    let (x0, x1, y0, y1) = (min_x - pad, max_x + pad, min_y - pad, max_y + pad);
+
+    [
+        HatchVertex {
+            pos: [x0, y0, 0.0],
+            _pad: 0.0,
+        },
+        HatchVertex {
+            pos: [x1, y0, 0.0],
+            _pad: 0.0,
+        },
+        HatchVertex {
+            pos: [x1, y1, 0.0],
+            _pad: 0.0,
+        },
+        HatchVertex {
+            pos: [x0, y0, 0.0],
+            _pad: 0.0,
+        },
+        HatchVertex {
+            pos: [x1, y1, 0.0],
+            _pad: 0.0,
+        },
+        HatchVertex {
+            pos: [x0, y1, 0.0],
+            _pad: 0.0,
+        },
+    ]
+}
+
+/// The range that a boundary covers along a gradient: its start and length.
+fn projection_range(gpu_boundary: &[[f32; 2]], grad_cos: f32, grad_sin: f32) -> (f32, f32) {
+    let projs: Vec<f32> = gpu_boundary
+        .iter()
+        .filter(|v| v[0].is_finite() && v[1].is_finite())
+        .map(|&[x, y]| x * grad_cos + y * grad_sin)
+        .collect();
+    if projs.is_empty() {
+        (0.0, 1.0)
+    } else {
+        let proj_min = projs.iter().cloned().fold(f32::INFINITY, f32::min);
+        let proj_max = projs.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+        (proj_min, (proj_max - proj_min).max(1e-4))
+    }
+}
+
+fn boundary_data(gpu_boundary: &[[f32; 2]]) -> BoundaryData {
+    let mut boundary_data = BoundaryData {
+        verts: [[0.0; 4]; MAX_HATCH_BOUNDARY_VERTS],
+    };
+    for (i, &[x, y]) in gpu_boundary
+        .iter()
+        .take(MAX_HATCH_BOUNDARY_VERTS)
+        .enumerate()
+    {
+        if x.is_finite() && y.is_finite() {
+            boundary_data.verts[i] = [x, y, 0.0, 0.0];
+        } else {
+            let s = crate::scene::model::hatch_model::GPU_BOUNDARY_SEP;
+            boundary_data.verts[i] = [s, s, 0.0, 0.0];
+        }
+    }
+    boundary_data
+}
+
+/// Where each copy lies, measured from the first.
+fn placements(models: &[&HatchModel]) -> Vec<WipeoutPlacement> {
+    let base = models[0]
+        .render_instance
+        .map_or([0.0; 3], |instance| instance.translation);
+    models
+        .iter()
+        .map(|model| {
+            let translation = model
+                .render_instance
+                .map_or([0.0; 3], |instance| instance.translation);
+            let delta = std::array::from_fn(|index| translation[index] - base[index]);
+            let high = delta.map(|value| value as f32);
+            WipeoutPlacement {
+                translation: high,
+                translation_low: std::array::from_fn(|index| {
+                    (delta[index] - high[index] as f64) as f32
+                }),
+                draw_depth: model.draw_depth,
+                _pad: 0.0,
+            }
+        })
+        .collect()
+}
+
+/// Boundary vertices are stored as f32 offsets from
+/// `model.world_origin` (so f32 keeps precision at UTM-scale
+/// WCS). The pipeline-level frustum cull (Phase 2.3
+/// `aabb_offscreen`) projects through `view_proj`, which expects
+/// local-space (world_offset-subtracted) coordinates — the same
+/// space as `world_origin`. Add the origin back so `world_aabb`
+/// is in that absolute local space rather than relative to the
+/// anchor. (Sub-pixel LOD via `aabb_below_pixel` is unaffected:
+/// it measures a projected diagonal, invariant under translation.)
+fn world_aabb(model: &HatchModel, plane: &FillPlane, placements: &[WipeoutPlacement]) -> [f32; 4] {
+    let mut world_bounds = [
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    ];
+    for &[x, y] in model.boundary.iter() {
+        if x.is_finite() && y.is_finite() {
+            world_bounds[0] = world_bounds[0].min(x);
+            world_bounds[1] = world_bounds[1].min(y);
+            world_bounds[2] = world_bounds[2].max(x);
+            world_bounds[3] = world_bounds[3].max(y);
+        }
+    }
+    let tilted = plane.origin[2].abs() > f64::EPSILON
+        || plane.x_axis[2].abs() > f64::EPSILON
+        || plane.y_axis[2].abs() > f64::EPSILON;
+    if tilted {
+        [f32::NAN; 4]
+    } else if world_bounds[0].is_finite() && world_bounds[1].is_finite() {
+        let ox = model.world_origin[0] as f32;
+        let oy = model.world_origin[1] as f32;
+        let mut aabb = [
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        for placement in placements {
+            aabb[0] = aabb[0].min(world_bounds[0] + ox + placement.translation[0]);
+            aabb[1] = aabb[1].min(world_bounds[1] + oy + placement.translation[1]);
+            aabb[2] = aabb[2].max(world_bounds[2] + ox + placement.translation[0]);
+            aabb[3] = aabb[3].max(world_bounds[3] + oy + placement.translation[1]);
+        }
+        aabb
+    } else {
+        world_bounds
+    }
+}
 #[cfg(test)]
 #[path = "wipeout_gpu_tests.rs"]
 mod tests;

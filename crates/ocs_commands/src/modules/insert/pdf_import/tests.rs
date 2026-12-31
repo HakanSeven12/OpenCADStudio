@@ -557,13 +557,13 @@ fn arcs_turning_either_way_are_kept() {
     // A genuine arc: radius 3 over a quarter turn is kept.
     let arc = on_ellipse(3.0, 3.0, 13, 0.0, FRAC_PI_2);
     assert!(matches!(
-        curve_of(&arc, &vec![0.0; 13], false, 0.0),
+        curve_of(&arc, &[0.0; 13], false, 0.0),
         Some(EntityType::Arc(_))
     ));
     // The same arc traced backwards is the same arc, the other way round.
     let back: Vec<[f64; 2]> = arc.iter().rev().copied().collect();
     assert!(matches!(
-        curve_of(&back, &vec![0.0; 13], false, 0.0),
+        curve_of(&back, &[0.0; 13], false, 0.0),
         Some(EntityType::Arc(_))
     ));
 }

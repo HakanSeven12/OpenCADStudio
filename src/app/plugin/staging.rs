@@ -52,21 +52,6 @@ pub(crate) struct StagedOverlay {
     pub staged_at: std::time::Instant,
 }
 
-/// The part of a stage item that travels through the item's carried JSON
-/// (the clock is taken when the overlay is applied, not when it parsed).
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct CarriedOverlay {
-    pub key: String,
-    #[serde(default)]
-    pub kind: Option<String>,
-    #[serde(default)]
-    pub handle: Option<Handle>,
-    #[serde(default)]
-    pub expected_rev: Option<u64>,
-    pub wires: Vec<PreviewWire>,
-    pub bytes: usize,
-}
-
 /// The tab's staged overlays, keyed by the staging plugin's authenticated
 /// id. Never persisted; a set dies with its plugin.
 #[derive(Default)]
@@ -217,13 +202,12 @@ pub(crate) fn entity_stage(
         Err(message) => return Err(message),
     }
     // Parse and validate every item first: all-or-nothing.
-    let mut parsed: Vec<OpItemOutcome> = Vec::with_capacity(request.items.len());
-    for item in &request.items {
-        parsed.push(stage_item(context, &item.args_json));
-    }
-    let any_rejected = parsed
+    let parsed: Vec<Result<StagedOverlay, OpItemOutcome>> = request
+        .items
         .iter()
-        .any(|outcome| matches!(outcome, OpItemOutcome::Rejected { .. }));
+        .map(|item| stage_item(context, &item.args_json))
+        .collect();
+    let any_rejected = parsed.iter().any(Result::is_err);
     // The request's projected overlay count: the plugin's current set plus
     // the new keys this request would add (a re-stage replaces its key).
     if !any_rejected {
@@ -264,42 +248,42 @@ pub(crate) fn entity_stage(
                 .zip(parsed)
                 .map(|(item, outcome)| OpItemResult {
                     item_id: item.item_id,
-                    outcome,
+                    outcome: match outcome {
+                        Err(refusal) => refusal,
+                        Ok(_) => refused(
+                            "RequestNotApplied",
+                            "the request is all-or-nothing and another item was refused; \
+                             nothing was applied"
+                                .to_owned(),
+                        ),
+                    },
                 })
                 .collect(),
             undo_step: None,
         });
     }
     // Apply in request order, then project the store once.
+    let revision = context.session.revision();
     let mut results = Vec::with_capacity(request.items.len());
     {
         let (store, _) = context.session.staging_parts();
-        for (item, outcome) in request.items.iter().zip(parsed) {
-            let OpItemOutcome::Applied { summary_json } = outcome else {
-                unreachable!("every item was validated above");
+        for (item, overlay) in request.items.iter().zip(parsed.into_iter().flatten()) {
+            let key = overlay.key.clone();
+            let outcome = match store.stage(context.plugin_id, overlay) {
+                Ok(count) => OpItemOutcome::Applied {
+                    summary_json: serde_json::json!({
+                        "key": key,
+                        "rev": revision,
+                        "overlays": count,
+                    })
+                    .to_string(),
+                },
+                Err(reason) => refused("OverlayTooLarge", reason),
             };
-            let mut summary: serde_json::Value =
-                serde_json::from_str(&summary_json).unwrap_or(serde_json::Value::Null);
-            let overlay = take_overlay(&mut summary);
-            match store.stage(context.plugin_id, overlay) {
-                Ok(count) => {
-                    summary["overlays"] = serde_json::json!(count);
-                    results.push(OpItemResult {
-                        item_id: item.item_id,
-                        outcome: OpItemOutcome::Applied {
-                            summary_json: summary.to_string(),
-                        },
-                    });
-                }
-                Err(reason) => results.push(OpItemResult {
-                    item_id: item.item_id,
-                    outcome: OpItemOutcome::Rejected {
-                        code: "OverlayTooLarge".to_owned(),
-                        message: reason,
-                        field_errors: Vec::new(),
-                    },
-                }),
-            }
+            results.push(OpItemResult {
+                item_id: item.item_id,
+                outcome,
+            });
         }
     }
     project(context);
@@ -340,26 +324,19 @@ pub(crate) fn entity_stage_discard(
     })
 }
 
-/// The verdict on one stage item: the parsed overlay is carried in the
-/// summary under `"_staged"` until the apply pass takes it out, leaving no
-/// internal field in the applied answer.
-fn stage_item(context: &OpContext<'_, '_>, args_json: &str) -> OpItemOutcome {
-    let refused = |code: &str, message: String| OpItemOutcome::Rejected {
-        code: code.to_owned(),
-        message,
-        field_errors: Vec::new(),
-    };
+/// The overlay one stage item describes, or its refusal.
+fn stage_item(context: &OpContext<'_, '_>, args_json: &str) -> Result<StagedOverlay, OpItemOutcome> {
     let Ok(map) = serde_json::from_str::<serde_json::Value>(args_json) else {
-        return refused(
+        return Err(refused(
             "InvalidRequest",
             "the item's arguments are not a JSON object".to_owned(),
-        );
+        ));
     };
     let Some(map) = map.as_object() else {
-        return refused(
+        return Err(refused(
             "InvalidRequest",
             "the item's arguments are not a JSON object".to_owned(),
-        );
+        ));
     };
     let unknown: Vec<&String> = map
         .keys()
@@ -371,155 +348,168 @@ fn stage_item(context: &OpContext<'_, '_>, args_json: &str) -> OpItemOutcome {
         })
         .collect();
     if !unknown.is_empty() {
-        return refused(
+        return Err(refused(
             "InvalidRequest",
             format!(
                 "stage takes no argument keys but \"key\", \"wires\", \"kind\", \"ref\" and \
                  \"expected_rev\" (first unknown: {:?})",
                 unknown[0]
             ),
-        );
+        ));
     }
     let Some(key) = map.get("key").and_then(serde_json::Value::as_str) else {
-        return refused(
+        return Err(refused(
             "InvalidRequest",
             "stage takes \"key\" as the overlay's text key".to_owned(),
-        );
+        ));
     };
     let key_chars = key.chars().count();
     if key.is_empty() || key_chars > ops::MAX_STAGE_KEY_CHARS {
-        return refused(
+        return Err(refused(
             "InvalidRequest",
             format!(
                 "the overlay key carries {key_chars} characters; it takes 1 to {}",
                 ops::MAX_STAGE_KEY_CHARS
             ),
-        );
+        ));
     }
+    let (wires, bytes) = staged_wires(map)?;
+    let (kind, handle) = staged_target(context, map)?;
+    let expected_rev = match map.get("expected_rev") {
+        None => None,
+        Some(value) => match value.as_u64() {
+            Some(rev) => Some(rev),
+            None => {
+                return Err(refused(
+                    "InvalidRequest",
+                    "stage takes \"expected_rev\" as the revision the preview was computed from"
+                        .to_owned(),
+                ));
+            }
+        },
+    };
+    Ok(StagedOverlay {
+        key: key.to_owned(),
+        kind,
+        handle,
+        expected_rev,
+        wires,
+        bytes,
+        staged_at: std::time::Instant::now(),
+    })
+}
+
+/// The wires of a stage item and the length of their JSON.
+fn staged_wires(
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(Vec<PreviewWire>, usize), OpItemOutcome> {
     let Some(wires_json) = map.get("wires").and_then(serde_json::Value::as_array) else {
-        return refused(
+        return Err(refused(
             "InvalidRequest",
             "stage takes \"wires\" as a list of preview wires".to_owned(),
-        );
+        ));
     };
     if wires_json.len() > ops::MAX_STAGE_WIRES {
-        return refused(
+        return Err(refused(
             "TooManyWires",
             format!(
                 "the overlay carries {} wires; the cap is {}",
                 wires_json.len(),
                 ops::MAX_STAGE_WIRES
             ),
-        );
+        ));
     }
     let mut wires = Vec::with_capacity(wires_json.len());
     for wire in wires_json {
         match serde_json::from_value::<PreviewWire>(wire.clone()) {
             // An overlay is drawn from wires only.
             Ok(PreviewWire::Entity(_)) => {
-                return refused(
+                return Err(refused(
                     "InvalidWire",
                     "a staged wire is a polyline, circle or arc, not an entity".to_owned(),
-                );
+                ));
             }
             Ok(wire) => {
                 if !wire_finite(&wire) {
-                    return refused(
+                    return Err(refused(
                         "InvalidWire",
                         "a staged wire carries a non-finite number".to_owned(),
-                    );
+                    ));
                 }
                 wires.push(wire);
             }
             Err(_) => {
-                return refused(
+                return Err(refused(
                     "InvalidWire",
                     "a staged wire is not a preview wire (polyline, circle or arc)".to_owned(),
-                );
+                ));
             }
         }
     }
     if wires.is_empty() {
-        return refused("InvalidRequest", "stage takes at least one wire".to_owned());
+        return Err(refused("InvalidRequest", "stage takes at least one wire".to_owned()));
     }
+    let bytes = serde_json::to_string(wires_json)
+        .map(|text| text.len())
+        .unwrap_or(0);
+    Ok((wires, bytes))
+}
+
+/// The object a stage item previews, when it names one.
+fn staged_target(
+    context: &OpContext<'_, '_>,
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(Option<String>, Option<Handle>), OpItemOutcome> {
     // The optional context: a kind the registry serves, a handle of that
     // kind, and the revision the preview was computed from. Recognizing
     // them costs no read grant (no record is decoded).
-    let (kind, handle) = match (map.get("kind"), map.get("ref")) {
-        (None, None) => (None, None),
+    match (map.get("kind"), map.get("ref")) {
+        (None, None) => Ok((None, None)),
         (kind, reference) => {
             let Some(kind) = kind.and_then(serde_json::Value::as_str) else {
-                return refused(
+                return Err(refused(
                     "InvalidRequest",
                     "stage takes \"kind\" as the registry kind the preview is staged against"
                         .to_owned(),
-                );
+                ));
             };
             let Some(reference) = reference.and_then(serde_json::Value::as_str) else {
-                return refused(
+                return Err(refused(
                     "InvalidRequest",
                     "stage takes \"ref\" as hexadecimal handle text".to_owned(),
-                );
+                ));
             };
             let Some(parsed_ref) = crate::plugin::reads::parse_handle(reference) else {
-                return refused(
+                return Err(refused(
                     "InvalidRequest",
                     "stage takes \"ref\" as hexadecimal handle text".to_owned(),
-                );
+                ));
             };
             let served =
                 crate::plugin::reads::kind_of_handle(context.session.document(), parsed_ref)
                     .map(|served| served.id)
                     .unwrap_or("");
             if served != kind {
-                return refused(
+                return Err(refused(
                     "UnknownHandle",
                     format!("the staged ref names kind {served:?}, not the named kind {kind:?}"),
-                );
+                ));
             }
-            (Some(kind.to_owned()), Some(parsed_ref))
+            Ok((Some(kind.to_owned()), Some(parsed_ref)))
         }
-    };
-    let expected_rev = match map.get("expected_rev") {
-        None => None,
-        Some(value) => match value.as_u64() {
-            Some(rev) => Some(rev),
-            None => {
-                return refused(
-                    "InvalidRequest",
-                    "stage takes \"expected_rev\" as the revision the preview was computed from"
-                        .to_owned(),
-                );
-            }
-        },
-    };
-    let bytes = serde_json::to_string(wires_json)
-        .map(|text| text.len())
-        .unwrap_or(0);
-    OpItemOutcome::Applied {
-        summary_json: serde_json::json!({
-            "key": key,
-            "rev": context.session.revision(),
-            "_staged": CarriedOverlay {
-                key: key.to_owned(),
-                kind,
-                handle,
-                expected_rev,
-                wires,
-                bytes,
-            },
-        })
-        .to_string(),
+    }
+}
+
+fn refused(code: &str, message: String) -> OpItemOutcome {
+    OpItemOutcome::Rejected {
+        code: code.to_owned(),
+        message,
+        field_errors: Vec::new(),
     }
 }
 
 /// The verdict on one discard item.
 fn discard_item(store: &mut PluginOverlayStore, plugin: &str, args_json: &str) -> OpItemOutcome {
-    let refused = |code: &str, message: String| OpItemOutcome::Rejected {
-        code: code.to_owned(),
-        message,
-        field_errors: Vec::new(),
-    };
     let Ok(map) = serde_json::from_str::<serde_json::Value>(args_json) else {
         return refused(
             "InvalidRequest",
@@ -564,28 +554,6 @@ fn discard_item(store: &mut PluginOverlayStore, plugin: &str, args_json: &str) -
             summary_json: serde_json::json!({ "removed": removed }).to_string(),
         },
         Err(reason) => refused("UnknownKey", reason),
-    }
-}
-
-/// Takes the parsed overlay back out of a carried summary — removing the
-/// `"_staged"` key, so the applied answer repeats no internal field — and
-/// stamping the settle deadline's clock at apply time.
-fn take_overlay(summary: &mut serde_json::Value) -> StagedOverlay {
-    let carried: CarriedOverlay = serde_json::from_value(
-        summary
-            .as_object_mut()
-            .and_then(|object| object.remove("_staged"))
-            .unwrap_or(serde_json::Value::Null),
-    )
-    .expect("the carried overlay decodes");
-    StagedOverlay {
-        key: carried.key,
-        kind: carried.kind,
-        handle: carried.handle,
-        expected_rev: carried.expected_rev,
-        wires: carried.wires,
-        bytes: carried.bytes,
-        staged_at: std::time::Instant::now(),
     }
 }
 

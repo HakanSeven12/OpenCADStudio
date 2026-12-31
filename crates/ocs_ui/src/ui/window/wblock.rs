@@ -4,7 +4,9 @@ use crate::ui::window::block_definition::{group, typed_point};
 use std::fmt;
 
 use document::Handle;
-use iced::widget::{Space, button, column, combo_box, container, pick_list, row, text, text_input};
+use iced::widget::{
+    Row, Space, button, column, combo_box, container, pick_list, row, text, text_input,
+};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
 use crate::ui::message::Message;
@@ -160,9 +162,80 @@ pub fn view_window<'a>(
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     let is_objects = state.source_mode == WblockSourceMode::Objects;
-    let is_block = state.source_mode == WblockSourceMode::Block;
 
     // ── Source: Block Radio & Dropdown ─────────────────────────────────────────
+    let block_row = block_row(state);
+
+    let entire_drawing_radio = form_radio(
+        t!("Entire drawing"),
+        WblockSourceMode::EntireDrawing,
+        Some(state.source_mode),
+        |v0| Message::Wblock(WblockMsg::SourceMode(v0)),
+    );
+
+    let objects_radio = form_radio(
+        t!("Objects"),
+        WblockSourceMode::Objects,
+        Some(state.source_mode),
+        |v0| Message::Wblock(WblockMsg::SourceMode(v0)),
+    );
+
+    // ── Source: Base Point Sub-group ──────────────────────────────────────────
+    let base_point_group = base_point_group(state, is_objects);
+
+    // ── Source: Objects Sub-group ─────────────────────────────────────────────
+    let objects_subgroup = objects_group(state, is_objects);
+
+    let sub_panels = row![base_point_group, objects_subgroup]
+        .spacing(8)
+        .width(Fill);
+
+    let source_group = group(
+        t!("Source").into_owned(),
+        column![
+            block_row,
+            entire_drawing_radio,
+            objects_radio,
+            Space::new().height(4),
+            sub_panels,
+        ]
+        .spacing(4),
+        Length::Shrink,
+    );
+
+    // ── Destination Group ─────────────────────────────────────────────────────
+    let destination_group = destination_group(state);
+
+    // ── Footer Bar ────────────────────────────────────────────────────────────
+    let actions = row![
+        Space::new().width(Fill),
+        dialog_button(t!("OK"), Message::Wblock(WblockMsg::Apply), true),
+        dialog_button(t!("Cancel"), Message::CloseModal, false),
+        dialog_button(t!("Help"), Message::Wblock(WblockMsg::Help), false),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+
+    // ── Error Banner ──────────────────────────────────────────────────────────
+    let main_column = column![source_group, destination_group, actions,]
+        .spacing(8)
+        .padding([8, 10])
+        .width(sizing.width);
+
+    // The banner keeps its slot when hidden, so the fields keep their
+    // widget-tree indices and the one being typed in its focus (#5364).
+    let err_slot: Element<'a, Message> = if let Some(err) = &state.error_message {
+        error_banner(err)
+    } else {
+        Space::new().into()
+    };
+
+    column![err_slot, main_column].width(sizing.width).into()
+}
+
+/// A block of the drawing as what is written.
+fn block_row<'a>(state: &'a WblockState) -> Row<'a, Message> {
+    let is_block = state.source_mode == WblockSourceMode::Block;
     let block_radio = form_radio(
         t!("Block:"),
         WblockSourceMode::Block,
@@ -190,26 +263,14 @@ pub fn view_window<'a>(
         crate::ui::read_only::field(&state.block_name, 11.0, Fill)
     };
 
-    let block_row = row![block_radio, block_dropdown]
+    row![block_radio, block_dropdown]
         .spacing(8)
         .width(Fill)
-        .align_y(iced::Center);
+        .align_y(iced::Center)
+}
 
-    let entire_drawing_radio = form_radio(
-        t!("Entire drawing"),
-        WblockSourceMode::EntireDrawing,
-        Some(state.source_mode),
-        |v0| Message::Wblock(WblockMsg::SourceMode(v0)),
-    );
-
-    let objects_radio = form_radio(
-        t!("Objects"),
-        WblockSourceMode::Objects,
-        Some(state.source_mode),
-        |v0| Message::Wblock(WblockMsg::SourceMode(v0)),
-    );
-
-    // ── Source: Base Point Sub-group ──────────────────────────────────────────
+/// The base point of the picked objects.
+fn base_point_group<'a>(state: &'a WblockState, is_objects: bool) -> Element<'a, Message> {
     let pick_pt_icon = crate::ui::icons::semantic(ICON_PICK_POINT, 14.0);
     let mut pick_pt_btn = button(
         row![pick_pt_icon, text(t!("Pick point")).size(11)]
@@ -255,7 +316,7 @@ pub fn view_window<'a>(
         .align_y(iced::Center)
     };
 
-    let base_point_group = group(
+    group(
         t!("Base point").into_owned(),
         column![
             pick_pt_btn,
@@ -266,9 +327,11 @@ pub fn view_window<'a>(
         ]
         .spacing(3),
         Length::Fixed(142.0),
-    );
+    )
+}
 
-    // ── Source: Objects Sub-group ─────────────────────────────────────────────
+/// The objects to write and what becomes of them in this drawing.
+fn objects_group<'a>(state: &'a WblockState, is_objects: bool) -> Element<'a, Message> {
     let sel_obj_icon = crate::ui::icons::semantic(ICON_SELECT_OBJECTS, 14.0);
     let mut sel_obj_btn = button(
         row![sel_obj_icon, text(t!("Select objects")).size(11)]
@@ -328,8 +391,25 @@ pub fn view_window<'a>(
     ]
     .spacing(3);
 
-    let count = state.selected_handles.len();
-    let status_row: Element<'a, Message> = if !is_objects {
+    let status_row = objects_status(is_objects, state.selected_handles.len());
+
+    group(
+        t!("Objects").into_owned(),
+        column![
+            obj_btns_row,
+            Space::new().height(2),
+            object_radios,
+            Space::new().height(2),
+            status_row,
+        ]
+        .spacing(2),
+        Length::Fixed(142.0),
+    )
+}
+
+/// How many objects are picked; an empty line while the source is another.
+fn objects_status<'a>(is_objects: bool, count: usize) -> Element<'a, Message> {
+    if !is_objects {
         Space::new().height(14).into()
     } else if count == 0 {
         row![
@@ -354,39 +434,11 @@ pub fn view_window<'a>(
         .spacing(5)
         .align_y(iced::Center)
         .into()
-    };
+    }
+}
 
-    let objects_subgroup = group(
-        t!("Objects").into_owned(),
-        column![
-            obj_btns_row,
-            Space::new().height(2),
-            object_radios,
-            Space::new().height(2),
-            status_row,
-        ]
-        .spacing(2),
-        Length::Fixed(142.0),
-    );
-
-    let sub_panels = row![base_point_group, objects_subgroup]
-        .spacing(8)
-        .width(Fill);
-
-    let source_group = group(
-        t!("Source").into_owned(),
-        column![
-            block_row,
-            entire_drawing_radio,
-            objects_radio,
-            Space::new().height(4),
-            sub_panels,
-        ]
-        .spacing(4),
-        Length::Shrink,
-    );
-
-    // ── Destination Group ─────────────────────────────────────────────────────
+/// The file's path and the unit of what is written.
+fn destination_group<'a>(state: &'a WblockState) -> Element<'a, Message> {
     let file_input = text_input("", &state.file_path)
         .on_input(|v0| Message::Wblock(WblockMsg::FilePath(v0)))
         .on_submit(Message::Wblock(WblockMsg::Apply))
@@ -437,7 +489,7 @@ pub fn view_window<'a>(
     .spacing(4)
     .align_y(iced::Center);
 
-    let destination_group = group(
+    group(
         t!("Destination").into_owned(),
         column![
             text(t!("File name and path:"))
@@ -451,70 +503,49 @@ pub fn view_window<'a>(
         ]
         .spacing(3),
         Length::Shrink,
-    );
+    )
+}
 
-    // ── Footer Bar ────────────────────────────────────────────────────────────
-    let actions = row![
-        Space::new().width(Fill),
-        dialog_button(t!("OK"), Message::Wblock(WblockMsg::Apply), true),
-        dialog_button(t!("Cancel"), Message::CloseModal, false),
-        dialog_button(t!("Help"), Message::Wblock(WblockMsg::Help), false),
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
-
-    // ── Error Banner ──────────────────────────────────────────────────────────
-    let main_column = column![source_group, destination_group, actions,]
+/// What kept the write from being done, with a button that closes it.
+fn error_banner<'a>(err: &str) -> Element<'a, Message> {
+    let err_banner = container(
+        row![
+            crate::ui::icons::semantic(ICON_WARN, 16.0),
+            text(err.to_owned())
+                .size(11)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(theme.palette().background.strongest.text),
+                }),
+            Space::new().width(Fill),
+            button(text("×").size(12))
+                .on_press(Message::Wblock(WblockMsg::DismissError))
+                .style(button_style(false))
+                .padding([1, 6]),
+        ]
         .spacing(8)
-        .padding([8, 10])
-        .width(sizing.width);
+        .align_y(iced::Center),
+    )
+    .padding([6, 10])
+    .style(|theme: &Theme| container::Style {
+        background: Some(Background::Color(
+            theme.palette().danger.base.color.scale_alpha(0.18),
+        )),
+        border: Border {
+            width: 1.0,
+            radius: 4.0.into(),
+            color: theme.palette().danger.base.color,
+        },
+        ..Default::default()
+    });
 
-    // The banner keeps its slot when hidden, so the fields keep their
-    // widget-tree indices and the one being typed in its focus (#5364).
-    let err_slot: Element<'a, Message> = if let Some(err) = &state.error_message {
-        let err_banner = container(
-            row![
-                crate::ui::icons::semantic(ICON_WARN, 16.0),
-                text(err.clone())
-                    .size(11)
-                    .style(|theme: &Theme| text::Style {
-                        color: Some(theme.palette().background.strongest.text),
-                    }),
-                Space::new().width(Fill),
-                button(text("×").size(12))
-                    .on_press(Message::Wblock(WblockMsg::DismissError))
-                    .style(button_style(false))
-                    .padding([1, 6]),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        )
-        .padding([6, 10])
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(
-                theme.palette().danger.base.color.scale_alpha(0.18),
-            )),
-            border: Border {
-                width: 1.0,
-                radius: 4.0.into(),
-                color: theme.palette().danger.base.color,
-            },
-            ..Default::default()
-        });
-
-        container(err_banner)
-            .padding(iced::Padding {
-                top: 10.0,
-                right: 10.0,
-                bottom: 0.0,
-                left: 10.0,
-            })
-            .into()
-    } else {
-        Space::new().into()
-    };
-
-    column![err_slot, main_column].width(sizing.width).into()
+    container(err_banner)
+        .padding(iced::Padding {
+            top: 10.0,
+            right: 10.0,
+            bottom: 0.0,
+            left: 10.0,
+        })
+        .into()
 }
 
 
@@ -548,6 +579,59 @@ pub enum WblockMsg {
     SaveResult(String, Option<std::path::PathBuf>),
     /// Background extraction/write completion.
     WriteFinished(String, std::path::PathBuf, Result<(), String>),
+}
+
+impl WblockState {
+    /// Applies a message that only edits the dialog's fields. Hands back the
+    /// messages that need the drawing or a command, for the application.
+    pub fn edit(&mut self, msg: WblockMsg) -> Option<WblockMsg> {
+        match msg {
+            WblockMsg::SourceMode(mode) => self.source_mode = mode,
+            WblockMsg::BlockName(name) => self.block_name = name,
+            WblockMsg::BlockSelect(name) => self.select_block(name),
+            WblockMsg::BaseX(val) => self.base_point_x = val,
+            WblockMsg::BaseY(val) => self.base_point_y = val,
+            WblockMsg::BaseZ(val) => self.base_point_z = val,
+            WblockMsg::ObjectMode(mode) => self.object_mode = mode,
+            WblockMsg::FilePath(path) => self.file_path = path,
+            WblockMsg::BrowsePathResult(path) => {
+                if let Some(path) = path {
+                    self.file_path = path.to_string_lossy().to_string();
+                }
+            }
+            WblockMsg::Unit(unit) => self.unit = unit,
+            WblockMsg::DismissError => self.error_message = None,
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// A block picked from the list; a file still named after the default
+    /// or another block follows it.
+    fn select_block(&mut self, name: String) {
+        self.block_name = name.clone();
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let current_path = std::path::Path::new(&self.file_path);
+        let file_stem = current_path.file_stem().and_then(|s| s.to_str());
+        let is_default_or_block = file_stem == Some("new_block")
+            || self
+                .existing_blocks
+                .iter()
+                .any(|b| Some(b.as_str()) == file_stem);
+        if !is_default_or_block {
+            return;
+        }
+        let new_file_name = format!("{trimmed}.dwg");
+        self.file_path = match current_path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => {
+                parent.join(new_file_name).to_string_lossy().to_string()
+            }
+            _ => new_file_name,
+        };
+    }
 }
 
 #[cfg(test)]
@@ -602,58 +686,5 @@ mod tests {
             "C:/Users/me/drawings/new block"
         };
         assert_eq!(state.file_path, expected);
-    }
-}
-
-impl WblockState {
-    /// Applies a message that only edits the dialog's fields. Hands back the
-    /// messages that need the drawing or a command, for the application.
-    pub fn edit(&mut self, msg: WblockMsg) -> Option<WblockMsg> {
-        match msg {
-            WblockMsg::SourceMode(mode) => self.source_mode = mode,
-            WblockMsg::BlockName(name) => self.block_name = name,
-            WblockMsg::BlockSelect(name) => self.select_block(name),
-            WblockMsg::BaseX(val) => self.base_point_x = val,
-            WblockMsg::BaseY(val) => self.base_point_y = val,
-            WblockMsg::BaseZ(val) => self.base_point_z = val,
-            WblockMsg::ObjectMode(mode) => self.object_mode = mode,
-            WblockMsg::FilePath(path) => self.file_path = path,
-            WblockMsg::BrowsePathResult(path) => {
-                if let Some(path) = path {
-                    self.file_path = path.to_string_lossy().to_string();
-                }
-            }
-            WblockMsg::Unit(unit) => self.unit = unit,
-            WblockMsg::DismissError => self.error_message = None,
-            other => return Some(other),
-        }
-        None
-    }
-
-    /// A block picked from the list; a file still named after the default
-    /// or another block follows it.
-    fn select_block(&mut self, name: String) {
-        self.block_name = name.clone();
-        let trimmed = name.trim();
-        if trimmed.is_empty() {
-            return;
-        }
-        let current_path = std::path::Path::new(&self.file_path);
-        let file_stem = current_path.file_stem().and_then(|s| s.to_str());
-        let is_default_or_block = file_stem == Some("new_block")
-            || self
-                .existing_blocks
-                .iter()
-                .any(|b| Some(b.as_str()) == file_stem);
-        if !is_default_or_block {
-            return;
-        }
-        let new_file_name = format!("{trimmed}.dwg");
-        self.file_path = match current_path.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => {
-                parent.join(new_file_name).to_string_lossy().to_string()
-            }
-            _ => new_file_name,
-        };
     }
 }

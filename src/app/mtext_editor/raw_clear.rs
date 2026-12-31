@@ -22,6 +22,18 @@ struct Scope {
     other: bool,
 }
 
+/// What a split at both ends of a selection needs to know.
+struct SelectionScan {
+    /// The scopes open at the selection's end, outer to inner.
+    scopes: Vec<Scope>,
+    /// Where the root-level controls before the selection start.
+    root_first: Option<usize>,
+    /// The open tokens of the scopes at its start.
+    at_start: Vec<Option<usize>>,
+    /// The selected text without its controls.
+    middle: String,
+}
+
 impl SourceIndex<'_> {
     /// The source with the selection's character formatting removed.
     /// `keep` are source controls that stay as they are even where they
@@ -134,84 +146,12 @@ impl SourceIndex<'_> {
             return Err(EditError::AtomicStructure);
         }
         let (start, end) = (first.raw.start, last.raw.end);
-        let mut scopes = vec![Scope {
-            open: None,
-            controls: vec![],
-            other: false,
-        }];
-        let mut root_first = None;
-        let mut at_start: Option<Vec<Option<usize>>> = None;
-        let mut middle = String::new();
-        let mut next = 0;
-        let mut previous: Option<&Unit> = None;
-        let mut gap = false;
-        for (i, token) in self.tokens.iter().enumerate() {
-            if token.raw.start >= end {
-                break;
-            }
-            let inside = token.raw.end > start;
-            if inside && at_start.is_none() {
-                at_start = Some(scopes.iter().map(|s| s.open).collect());
-            }
-            match token.kind {
-                Kind::Open => {
-                    scopes.push(Scope {
-                        open: Some(i),
-                        controls: vec![],
-                        other: false,
-                    });
-                    gap |= inside;
-                }
-                Kind::Close => {
-                    if scopes.len() < 2 {
-                        return Err(EditError::UnknownStructure);
-                    }
-                    // A scope closed inside the selection is never re-opened,
-                    // so a paragraph-level control in it would be moved.
-                    if scopes.pop().is_some_and(|s| s.other && inside) {
-                        return Err(EditError::ParagraphBoundary);
-                    }
-                    gap |= inside;
-                }
-                Kind::Control(_) if bases.contains(&token.raw) => {}
-                Kind::Control(code) => {
-                    let scope = scopes.last_mut().unwrap();
-                    if !character_control(code) {
-                        if inside {
-                            return Err(EditError::ParagraphBoundary);
-                        }
-                        scope.other = true;
-                    } else {
-                        scope.controls.push(token.raw.clone());
-                        if !inside && scope.open.is_none() {
-                            root_first.get_or_insert(token.raw.start);
-                        }
-                    }
-                    gap |= inside;
-                }
-                Kind::Column | Kind::Field | Kind::Unknown(_) | Kind::Invalid if inside => {
-                    return Err(EditError::AtomicStructure);
-                }
-                Kind::Ignored if inside => middle.push_str(&self.raw[token.raw.clone()]),
-                _ if inside => {
-                    while let Some(unit) = selected.get(next).filter(|u| u.raw.end <= token.raw.end)
-                    {
-                        if gap && previous.is_some_and(|p| legacy_boundary(self.raw, p)) {
-                            middle.push_str("{}");
-                        }
-                        middle.push_str(&self.raw[unit.raw.clone()]);
-                        previous = Some(unit);
-                        gap = false;
-                        next += 1;
-                    }
-                }
-                _ => {}
-            }
-        }
-        if next != selected.len() {
-            return Err(EditError::ProjectionMismatch);
-        }
-        let at_start = at_start.ok_or(EditError::InvalidRange)?;
+        let SelectionScan {
+            scopes,
+            root_first,
+            at_start,
+            middle,
+        } = self.scan_selection(&selected, start..end, bases)?;
         // Groups open across the whole selection with no character control up
         // to its end stay as they are. A root control rules this out: one
         // re-emitted after the selection must not be trapped in such a group.
@@ -233,7 +173,8 @@ impl SourceIndex<'_> {
         closing.extend(
             at_start[1 + keep..]
                 .iter()
-                .map(|g| self.tokens[g.unwrap()].raw.start),
+                .flatten()
+                .map(|&g| self.tokens[g].raw.start),
         );
         // An innermost run of scopes holding only their own controls before
         // the selection is dropped, instead of closing it as an empty group.
@@ -292,6 +233,102 @@ impl SourceIndex<'_> {
         apply_patches(self.raw, patches)
     }
 
+    /// Read the tokens up to the end of the selected units, whose raw range is
+    /// `selection`: the scopes open on its two sides, and its own text.
+    fn scan_selection(
+        &self,
+        selected: &[&Unit],
+        selection: Range<usize>,
+        bases: &[Range<usize>],
+    ) -> Result<SelectionScan, EditError> {
+        let Range { start, end } = selection;
+        let mut scopes = vec![Scope {
+            open: None,
+            controls: vec![],
+            other: false,
+        }];
+        let mut root_first = None;
+        let mut at_start: Option<Vec<Option<usize>>> = None;
+        let mut middle = String::new();
+        let mut next = 0;
+        let mut previous: Option<&Unit> = None;
+        let mut gap = false;
+        for (i, token) in self.tokens.iter().enumerate() {
+            if token.raw.start >= end {
+                break;
+            }
+            let inside = token.raw.end > start;
+            if inside && at_start.is_none() {
+                at_start = Some(scopes.iter().map(|s| s.open).collect());
+            }
+            match token.kind {
+                Kind::Open => {
+                    scopes.push(Scope {
+                        open: Some(i),
+                        controls: vec![],
+                        other: false,
+                    });
+                    gap |= inside;
+                }
+                Kind::Close => {
+                    if scopes.len() < 2 {
+                        return Err(EditError::UnknownStructure);
+                    }
+                    // A scope closed inside the selection is never re-opened,
+                    // so a paragraph-level control in it would be moved.
+                    if scopes.pop().is_some_and(|s| s.other && inside) {
+                        return Err(EditError::ParagraphBoundary);
+                    }
+                    gap |= inside;
+                }
+                Kind::Control(_) if bases.contains(&token.raw) => {}
+                Kind::Control(code) => {
+                    let Some(scope) = scopes.last_mut() else {
+                        return Err(EditError::UnknownStructure);
+                    };
+                    if !character_control(code) {
+                        if inside {
+                            return Err(EditError::ParagraphBoundary);
+                        }
+                        scope.other = true;
+                    } else {
+                        scope.controls.push(token.raw.clone());
+                        if !inside && scope.open.is_none() {
+                            root_first.get_or_insert(token.raw.start);
+                        }
+                    }
+                    gap |= inside;
+                }
+                Kind::Column | Kind::Field | Kind::Unknown(_) | Kind::Invalid if inside => {
+                    return Err(EditError::AtomicStructure);
+                }
+                Kind::Ignored if inside => middle.push_str(&self.raw[token.raw.clone()]),
+                _ if inside => {
+                    while let Some(unit) = selected.get(next).filter(|u| u.raw.end <= token.raw.end)
+                    {
+                        if gap && previous.is_some_and(|p| legacy_boundary(self.raw, p)) {
+                            middle.push_str("{}");
+                        }
+                        middle.push_str(&self.raw[unit.raw.clone()]);
+                        previous = Some(unit);
+                        gap = false;
+                        next += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if next != selected.len() {
+            return Err(EditError::ProjectionMismatch);
+        }
+        Ok(SelectionScan {
+            scopes,
+            root_first,
+            at_start: at_start.ok_or(EditError::InvalidRange)?,
+            middle,
+        })
+    }
+
     /// Every unselected cell and every paragraph property stays identical, and
     /// each selected cell carries exactly the object default afterwards.
     fn certified_clear(
@@ -300,7 +337,7 @@ impl SourceIndex<'_> {
         range: &Range<usize>,
         default: &SpanProperties,
     ) -> Result<String, EditError> {
-        self.certify(&raw, self.visible_len.unwrap())?;
+        self.certify(&raw, self.visible_len.ok_or(EditError::UnknownStructure)?)?;
         let old_doc = super::raw_edit::editor_document(self.raw);
         let new_doc = super::raw_edit::editor_document(&raw);
         if old_doc.paragraphs.first().map(|p| &p.properties)

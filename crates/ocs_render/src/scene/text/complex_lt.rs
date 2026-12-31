@@ -91,14 +91,20 @@ pub fn exceeds_repeat_budget(lt: &ComplexLt, scale: f32, length: f64) -> bool {
     period > 1e-10 && length / period as f64 > MAX_PATTERN_REPEATS as f64
 }
 
+/// What every wire of a path carries whatever its pattern.
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    pub name: &'a str,
+    pub color: [f32; 4],
+    pub selected: bool,
+    pub line_weight_px: f32,
+}
+
 pub fn apply_along(
-    name: &str,
+    look: Look,
     path_pts: &[[f32; 3]],
     lt: &ComplexLt,
     scale: f32,
-    color: [f32; 4],
-    selected: bool,
-    line_weight_px: f32,
     // "A"-type reference length: the path's own for a single entity, the shared
     // centre-line for an MLINE element. `Some` end-aligns the pattern: a solid
     // begin/end dash whose length is derived from `ref_total` (so every parallel
@@ -110,14 +116,11 @@ pub fn apply_along(
     band: Option<&[f32]>,
 ) -> Vec<WireModel> {
     apply_stretched(
-        name,
+        look,
         path_pts,
         lt,
         scale,
         1.0,
-        color,
-        selected,
-        line_weight_px,
         ref_total,
         band,
     )
@@ -127,151 +130,105 @@ pub fn apply_along(
 /// dashes and gaps stretched to fit, and the glyphs at their own size. A path
 /// shorter than one period is drawn solid.
 pub fn apply_closed(
-    name: &str,
+    look: Look,
     path_pts: &[[f32; 3]],
     lt: &ComplexLt,
     scale: f32,
-    color: [f32; 4],
-    selected: bool,
-    line_weight_px: f32,
     band: Option<&[f32]>,
 ) -> Vec<WireModel> {
-    let period: f32 = scale_segments(&lt.segments, scale)
-        .iter()
-        .map(|s| match s {
-            LtSeg::Dash(l) | LtSeg::Space(l) => *l,
-            LtSeg::Dot | LtSeg::Shape { .. } | LtSeg::Text { .. } => 0.0,
-        })
-        .sum();
-    let length: f32 = path_pts
-        .windows(2)
-        .map(|w| {
-            let d = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]];
-            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
-        })
-        .sum();
+    let period = pattern_length(&scale_segments(&lt.segments, scale));
+    let length = path_length(path_pts);
     if period < 1e-10 || crate::scene::pipeline::wire_gpu::closed_dash_solid(length, period) {
         return apply_along(
-            name,
+            look,
             path_pts,
             lt,
             scale,
-            color,
-            selected,
-            line_weight_px,
             Some(length),
             band,
         );
     }
     let periods = crate::scene::pipeline::wire_gpu::closed_dash_periods(length, period);
     apply_stretched(
-        name,
+        look,
         path_pts,
         lt,
         scale,
         length / (periods * period),
-        color,
-        selected,
-        line_weight_px,
         None,
         band,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn apply_stretched(
-    name: &str,
-    path_pts: &[[f32; 3]],
-    lt: &ComplexLt,
-    scale: f32,
-    stretch: f32,
-    color: [f32; 4],
-    selected: bool,
-    line_weight_px: f32,
-    ref_total: Option<f32>,
-    band: Option<&[f32]>,
-) -> Vec<WireModel> {
-    if path_pts.len() < 2 || lt.segments.is_empty() {
-        return vec![];
-    }
-    let band = band.filter(|band| band.len() == path_pts.len());
-
-    let mut scaled: Vec<LtSeg> = scale_segments(&lt.segments, scale);
-    if scaled.is_empty() {
-        return vec![];
-    }
-    for segment in &mut scaled {
-        if let LtSeg::Dash(length) | LtSeg::Space(length) = segment {
-            *length *= stretch;
-        }
-    }
-
-    let pattern_len: f32 = scaled
+/// How far one repeat of a pattern reaches.
+fn pattern_length(segs: &[LtSeg]) -> f32 {
+    segs
         .iter()
         .map(|s| match s {
             LtSeg::Dash(l) | LtSeg::Space(l) => *l,
             LtSeg::Dot | LtSeg::Shape { .. } | LtSeg::Text { .. } => 0.0,
         })
-        .sum();
-    if pattern_len < 1e-10 {
-        return vec![];
-    }
+        .sum()
+}
 
-    // Guard against pattern blow-up. The per-segment walk below emits at least
-    // one stroke vertex per pattern element, so the total vertex count scales
-    // with `path_len / pattern_len`. On a large-extent drawing (e.g. a city/
-    // street map) carrying a finely-scaled complex linetype, that ratio can
-    // reach billions — the strokes Vec grows until the process is OOM-killed,
-    // single-threaded, before the drawing ever finishes loading. Past a sane
-    // repeat count the dashes are sub-pixel anyway, so render the base wire
-    // solid: returning empty here makes the caller fall back to the solid base.
-    let path_len: f32 = path_pts
+fn path_length(path_pts: &[[f32; 3]]) -> f32 {
+    path_pts
         .windows(2)
         .map(|w| {
             let d = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]];
             (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
         })
-        .sum();
-    if path_len / pattern_len > MAX_PATTERN_REPEATS {
-        return vec![];
+        .sum()
+}
+
+/// "A"-type end alignment: with the reference length `rt`, replace the
+/// from-start tiling with a solid begin/end dash and a phased interior so the path
+/// begins and ends on a dash (an MLINE element also lines up with its
+/// siblings). Dash-first patterns only; align_end is derived from `rt`
+/// but the trailing dash lands at this path's own end (`path_len`).
+fn aligned_segments(
+    scaled: &[LtSeg],
+    rt: f32,
+    pattern_len: f32,
+    path_len: f32,
+) -> Option<Vec<LtSeg>> {
+    let a = match scaled.first() {
+        Some(LtSeg::Dash(a)) if *a > 0.0 => *a,
+        _ => return None,
+    };
+    // Too short for one whole pattern: one solid dash end to end, as the
+    // GPU dash shader draws a short aligned wire.
+    if path_len <= pattern_len {
+        return Some(vec![LtSeg::Dash(path_len)]);
     }
+    if rt <= pattern_len {
+        return None;
+    }
+    // Every whole period the length holds; each end dash keeps at least
+    // half the first dash.
+    let k = (rt / pattern_len).floor().max(1.0);
+    let align_end = (rt - k * pattern_len + a) * 0.5;
+    atype_segments(scaled, align_end, path_len)
+}
 
-    // "A"-type end alignment: with a reference length, replace the from-start
-    // tiling with a solid begin/end dash and a phased interior so the path
-    // begins and ends on a dash (an MLINE element also lines up with its
-    // siblings). Dash-first patterns only; align_end is derived from `ref_total`
-    // but the trailing dash lands at this path's own end (`path_len`).
-    let atype_segs: Option<Vec<LtSeg>> = ref_total.and_then(|rt| {
-        let a = match scaled.first() {
-            Some(LtSeg::Dash(a)) if *a > 0.0 => *a,
-            _ => return None,
-        };
-        // Too short for one whole pattern: one solid dash end to end, as the
-        // GPU dash shader draws a short aligned wire.
-        if path_len <= pattern_len {
-            return Some(vec![LtSeg::Dash(path_len)]);
-        }
-        if rt <= pattern_len {
-            return None;
-        }
-        // Every whole period the length holds; each end dash keeps at least
-        // half the first dash.
-        let k = (rt / pattern_len).floor().max(1.0);
-        let align_end = (rt - k * pattern_len + a) * 0.5;
-        atype_segments(&scaled, align_end, path_len)
-    });
-    let atype_on = atype_segs.is_some();
-    let walk_segs: &[LtSeg] = atype_segs.as_deref().unwrap_or(&scaled);
-
+/// Walks `segs` along the path, over and over or, when `once`, a single time.
+fn walk_pattern(
+    path_pts: &[[f32; 3]],
+    segs: &[LtSeg],
+    once: bool,
+    band: Option<&[f32]>,
+    color: [f32; 4],
+) -> (StrokeBatches, TextRuns) {
     // Each stroke with its band width per point, empty for a hairline: only a
     // dash takes the band, a dot or a shape stays as thin as a glyph.
     let mut strokes = StrokeBatches::default();
     let mut cur_stroke: Vec<[f32; 3]> = Vec::new();
     let mut cur_widths: Vec<f32> = Vec::new();
-    // Embedded linetype text (LtSeg::Text) renders as SDF glyph quads collected
-    // here; emitted as one extra text-carrying WireModel at the end.
-    let mut text_verts: Vec<crate::scene::pipeline::text_gpu::TextVertex> = Vec::new();
-    let mut searchable: Vec<crate::scene::model::wire_model::SearchableTextRun> = Vec::new();
+    let mut texts = TextRuns {
+        color,
+        verts: Vec::new(),
+        searchable: Vec::new(),
+    };
 
     let mut elem_idx: usize = 0;
     let mut elem_consumed: f32 = 0.0;
@@ -294,18 +251,18 @@ fn apply_stretched(
         let mut pos = 0.0f32;
 
         while pos < seg_len - 1e-6 {
-            let idx = if atype_on {
+            let idx = if once {
                 // A-type walks a finite, path-sized segment list once (no cycling);
                 // once consumed the whole path is drawn.
-                if elem_idx >= walk_segs.len() {
+                if elem_idx >= segs.len() {
                     break 'path;
                 }
                 elem_idx
             } else {
-                elem_idx % walk_segs.len()
+                elem_idx % segs.len()
             };
 
-            match &walk_segs[idx] {
+            match &segs[idx] {
                 LtSeg::Dash(dash_len) => {
                     let remaining_dash = dash_len - elem_consumed;
                     let remaining_seg = seg_len - pos;
@@ -382,7 +339,7 @@ fn apply_stretched(
                         _ => (fwd, perp, *rot_deg),
                     };
                     let shape_strokes = emit_shape(
-                        sh_name, shx_file, *number, insert, frame_fwd, frame_perp, *sh_scale, rot,
+                        sh_name, shx_file, *number, insert, (frame_fwd, frame_perp), *sh_scale, rot,
                     );
                     for stroke in shape_strokes {
                         strokes.push(stroke, Vec::new());
@@ -391,89 +348,9 @@ fn apply_stretched(
                     elem_idx += 1;
                     elem_consumed = 0.0;
                 }
-                LtSeg::Text {
-                    text,
-                    style,
-                    x,
-                    y,
-                    scale: tx_scale,
-                    rot_deg,
-                    rot_mode,
-                } => {
+                seg @ LtSeg::Text { .. } => {
                     flush(&mut cur_stroke, &mut cur_widths, &mut strokes);
-
-                    let insert = lerp(ps, pe, pos / seg_len);
-                    let mut insert = offset_pt(insert, fwd, perp, *x, *y);
-                    let mut fwd_angle = match rot_mode {
-                        LtRotation::Absolute => rot_deg.to_radians(),
-                        _ => fwd[1].atan2(fwd[0]) + rot_deg.to_radians(),
-                    };
-                    // Upright text that would read upside down turns half a
-                    // turn about the middle of its box, so it keeps its place.
-                    let flipped = *rot_mode == LtRotation::Upright && reads_upside_down(fwd_angle);
-                    if flipped {
-                        fwd_angle += std::f32::consts::PI;
-                    }
-                    let resolved = resolve_dxf_special_chars(text);
-                    // SDF: glyph quads at the insert point (rotation baked in by
-                    // layout_glyph_quads), collected for the text wire.
-                    {
-                        let (quads, pen_adv) = crate::scene::text::glyph_quads::layout_glyph_quads_shared(
-                            *tx_scale, fwd_angle, 1.0, // width_factor
-                            0.0, // oblique
-                            // tracking = 1.0 applies the font's natural
-                            // letter_spacing; 0.0 zeroes it and cramps the glyphs
-                            // (every other text path passes 1.0).
-                            1.0, style, false, &resolved,
-                        );
-                        if flipped {
-                            // The half turn mirrors the glyphs' box through the
-                            // insert point; move it back by the box's centre
-                            // offset so it covers the unflipped box.
-                            let corners = quads.iter().flat_map(|q| q.corners);
-                            let (lo, hi) = corners.fold(
-                                ([f32::MAX; 2], [f32::MIN; 2]),
-                                |(lo, hi), [cx, cy]| {
-                                    (
-                                        [lo[0].min(cx), lo[1].min(cy)],
-                                        [hi[0].max(cx), hi[1].max(cy)],
-                                    )
-                                },
-                            );
-                            if lo[0] <= hi[0] {
-                                insert[0] -= lo[0] + hi[0];
-                                insert[1] -= lo[1] + hi[1];
-                            }
-                        }
-                        crate::scene::pipeline::text_gpu::push_glyph_vertices(
-                            &mut text_verts,
-                            &quads,
-                            [insert[0] as f64, insert[1] as f64, insert[2] as f64],
-                            1.0,
-                            color,
-                            0.0,
-                        );
-                        {
-                            use crate::scene::model::wire_model::{
-                                clean_searchable_text, SearchableTextRun,
-                            };
-                            let visible = clean_searchable_text(&resolved);
-                            if !visible.is_empty() {
-                                searchable.push(SearchableTextRun {
-                                    text: visible,
-                                    origin: [insert[0] as f64, insert[1] as f64, insert[2] as f64],
-                                    height: *tx_scale,
-                                    rotation: fwd_angle,
-                                    color,
-                                    bold: false,
-                                    font: style.to_string(),
-                                    adv_width: pen_adv,
-                                    ..Default::default()
-                                });
-                            }
-                        }
-                    }
-
+                    texts.add(seg, lerp(ps, pe, pos / seg_len), fwd, perp);
                     elem_idx += 1;
                     elem_consumed = 0.0;
                 }
@@ -482,6 +359,201 @@ fn apply_stretched(
     }
 
     flush(&mut cur_stroke, &mut cur_widths, &mut strokes);
+    (strokes, texts)
+}
+
+/// Embedded linetype text (LtSeg::Text) as SDF glyph quads, emitted as one extra
+/// text-carrying WireModel.
+struct TextRuns {
+    color: [f32; 4],
+    verts: Vec<crate::scene::pipeline::text_gpu::TextVertex>,
+    searchable: Vec<crate::scene::model::wire_model::SearchableTextRun>,
+}
+
+impl TextRuns {
+    /// Adds the text of `seg` where the pen is `at`, on a line that runs along
+    /// `fwd` with `perp` across it.
+    fn add(&mut self, seg: &LtSeg, at: [f32; 3], fwd: [f32; 3], perp: [f32; 3]) {
+        let LtSeg::Text {
+            text,
+            style,
+            x,
+            y,
+            scale: tx_scale,
+            rot_deg,
+            rot_mode,
+        } = seg
+        else {
+            return;
+        };
+        let color = self.color;
+        let mut insert = offset_pt(at, fwd, perp, *x, *y);
+        let mut fwd_angle = match rot_mode {
+            LtRotation::Absolute => rot_deg.to_radians(),
+            _ => fwd[1].atan2(fwd[0]) + rot_deg.to_radians(),
+        };
+        // Upright text that would read upside down turns half a
+        // turn about the middle of its box, so it keeps its place.
+        let flipped = *rot_mode == LtRotation::Upright && reads_upside_down(fwd_angle);
+        if flipped {
+            fwd_angle += std::f32::consts::PI;
+        }
+        let resolved = resolve_dxf_special_chars(text);
+        // SDF: glyph quads at the insert point (rotation baked in by
+        // layout_glyph_quads), collected for the text wire.
+        {
+            let (quads, pen_adv) = crate::scene::text::glyph_quads::layout_glyph_quads_shared(
+                *tx_scale, fwd_angle, 1.0, // width_factor
+                0.0, // oblique
+                // tracking = 1.0 applies the font's natural
+                // letter_spacing; 0.0 zeroes it and cramps the glyphs
+                // (every other text path passes 1.0).
+                1.0, style, false, &resolved,
+            );
+            if flipped {
+                // The half turn mirrors the glyphs' box through the
+                // insert point; move it back by the box's centre
+                // offset so it covers the unflipped box.
+                let corners = quads.iter().flat_map(|q| q.corners);
+                let (lo, hi) = corners.fold(
+                    ([f32::MAX; 2], [f32::MIN; 2]),
+                    |(lo, hi), [cx, cy]| {
+                        (
+                            [lo[0].min(cx), lo[1].min(cy)],
+                            [hi[0].max(cx), hi[1].max(cy)],
+                        )
+                    },
+                );
+                if lo[0] <= hi[0] {
+                    insert[0] -= lo[0] + hi[0];
+                    insert[1] -= lo[1] + hi[1];
+                }
+            }
+            crate::scene::pipeline::text_gpu::push_glyph_vertices(
+                &mut self.verts,
+                &quads,
+                [insert[0] as f64, insert[1] as f64, insert[2] as f64],
+                1.0,
+                color,
+                0.0,
+            );
+            {
+                use crate::scene::model::wire_model::{
+                    clean_searchable_text, SearchableTextRun,
+                };
+                let visible = clean_searchable_text(&resolved);
+                if !visible.is_empty() {
+                    self.searchable.push(SearchableTextRun {
+                        text: visible,
+                        origin: [insert[0] as f64, insert[1] as f64, insert[2] as f64],
+                        height: *tx_scale,
+                        rotation: fwd_angle,
+                        color,
+                        bold: false,
+                        font: style.to_string(),
+                        adv_width: pen_adv,
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+    }
+
+    /// The wire carrying the glyph quads, with a glyph-bounds AABB (f64
+    /// accumulate → f32) so it stays precise at UTM scale. Empty points so it
+    /// doesn't add stroke geometry. `None` without text.
+    fn into_wire(self, name: &str, selected: bool, line_weight_px: f32) -> Option<WireModel> {
+        let Self {
+            color,
+            verts: text_verts,
+            searchable,
+        } = self;
+        if text_verts.is_empty() {
+            return None;
+        }
+        let (mut nx, mut ny, mut xx, mut xy) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for v in &text_verts {
+            let x = v.pos[0] as f64 + v.pos_low[0] as f64;
+            let y = v.pos[1] as f64 + v.pos_low[1] as f64;
+            nx = nx.min(x);
+            xx = xx.max(x);
+            ny = ny.min(y);
+            xy = xy.max(y);
+        }
+        Some(WireModel {
+            name: name.to_string().into(),
+            color,
+            selected,
+            line_weight_px,
+            aabb: [nx as f32, ny as f32, xx as f32, xy as f32],
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                extras: crate::display::wire_model::WireExtras {
+                    text_verts,
+                    searchable_text: searchable,
+                    ..Default::default()
+                }
+                .into_optional(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+    }
+}
+
+fn apply_stretched(
+    look: Look,
+    path_pts: &[[f32; 3]],
+    lt: &ComplexLt,
+    scale: f32,
+    stretch: f32,
+    ref_total: Option<f32>,
+    band: Option<&[f32]>,
+) -> Vec<WireModel> {
+    let Look {
+        name,
+        color,
+        selected,
+        line_weight_px,
+    } = look;
+    if path_pts.len() < 2 || lt.segments.is_empty() {
+        return vec![];
+    }
+    let band = band.filter(|band| band.len() == path_pts.len());
+
+    let mut scaled: Vec<LtSeg> = scale_segments(&lt.segments, scale);
+    if scaled.is_empty() {
+        return vec![];
+    }
+    for segment in &mut scaled {
+        if let LtSeg::Dash(length) | LtSeg::Space(length) = segment {
+            *length *= stretch;
+        }
+    }
+
+    let pattern_len = pattern_length(&scaled);
+    if pattern_len < 1e-10 {
+        return vec![];
+    }
+
+    // Guard against pattern blow-up. The per-segment walk below emits at least
+    // one stroke vertex per pattern element, so the total vertex count scales
+    // with `path_len / pattern_len`. On a large-extent drawing (e.g. a city/
+    // street map) carrying a finely-scaled complex linetype, that ratio can
+    // reach billions — the strokes Vec grows until the process is OOM-killed,
+    // single-threaded, before the drawing ever finishes loading. Past a sane
+    // repeat count the dashes are sub-pixel anyway, so render the base wire
+    // solid: returning empty here makes the caller fall back to the solid base.
+    let path_len = path_length(path_pts);
+    if path_len / pattern_len > MAX_PATTERN_REPEATS {
+        return vec![];
+    }
+
+    let atype_segs =
+        ref_total.and_then(|rt| aligned_segments(&scaled, rt, pattern_len, path_len));
+    let atype_on = atype_segs.is_some();
+    let walk_segs: &[LtSeg] = atype_segs.as_deref().unwrap_or(&scaled);
+
+    let (strokes, texts) = walk_pattern(path_pts, walk_segs, atype_on, band, color);
 
     let mut out: Vec<WireModel> = strokes.finish()
         .into_iter()
@@ -508,37 +580,7 @@ fn apply_stretched(
         })
         .collect();
 
-    // Embedded linetype text (SDF): one extra wire carrying the glyph quads,
-    // with a glyph-bounds AABB (f64 accumulate → f32) so it stays precise at
-    // UTM scale. Empty points so it doesn't add stroke geometry.
-    if !text_verts.is_empty() {
-        let (mut nx, mut ny, mut xx, mut xy) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for v in &text_verts {
-            let x = v.pos[0] as f64 + v.pos_low[0] as f64;
-            let y = v.pos[1] as f64 + v.pos_low[1] as f64;
-            nx = nx.min(x);
-            xx = xx.max(x);
-            ny = ny.min(y);
-            xy = xy.max(y);
-        }
-        out.push(WireModel {
-            name: name.to_string().into(),
-            color,
-            selected,
-            line_weight_px,
-            aabb: [nx as f32, ny as f32, xx as f32, xy as f32],
-            geom: std::sync::Arc::new(crate::scene::WireGeom {
-                extras: crate::display::wire_model::WireExtras {
-                    text_verts,
-                    searchable_text: searchable,
-                    ..Default::default()
-                }
-                .into_optional(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        });
-    }
+    out.extend(texts.into_wire(name, selected, line_weight_px));
     out
 }
 
@@ -705,8 +747,7 @@ fn emit_shape(
     shx_file: &str,
     number: u16,
     insert: [f32; 3],
-    fwd: [f32; 3],
-    perp: [f32; 3],
+    (fwd, perp): ([f32; 3], [f32; 3]),
     scale: f32,
     rot_deg: f32,
 ) -> Vec<Vec<[f32; 3]>> {
@@ -781,8 +822,17 @@ fn reads_upside_down(angle: f32) -> bool {
 
 #[cfg(test)]
 mod upright_tests {
-    use super::apply_along;
+    use super::{apply_along, Look};
     use crate::catalog::linetypes::{ComplexLt, LtRotation, LtSegment};
+
+    fn look(name: &str) -> Look<'_> {
+        Look {
+            name,
+            color: [1.0; 4],
+            selected: false,
+            line_weight_px: 1.0,
+        }
+    }
 
     #[test]
     fn batched_strokes_preserve_breaks_across_chunks() {
@@ -822,7 +872,7 @@ mod upright_tests {
                 LtSegment::Space(0.3),
             ],
         };
-        apply_along("GAS", &path, &lt, 1.0, [1.0; 4], false, 1.0, None, None)
+        apply_along(look("GAS"), &path, &lt, 1.0, None, None)
             .iter()
             .flat_map(|wire| wire.text_verts.iter())
             .map(|v| [v.pos[0] + v.pos_low[0], v.pos[1] + v.pos_low[1]])
@@ -885,12 +935,9 @@ mod upright_tests {
         };
         let path = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
         let wires = apply_along(
-            "shape-first",
+            look("shape-first"),
             &path,
             &lt,
-            1.0,
-            [1.0; 4],
-            false,
             1.0,
             Some(2.0),
             None,

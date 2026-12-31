@@ -23,6 +23,8 @@ use iced::{Background, Border, Color, Element, Length, Theme};
 use std::sync::Arc;
 
 const PANEL_WIDTH: f32 = 400.0;
+/// The room the framed panel takes: a dialog's own window grows to it.
+pub const PICKER_SIZE: iced::Size = iced::Size::new(PANEL_WIDTH + 24.0, BODY_HEIGHT + 232.0);
 /// Scope for Tab / Shift+Tab, so focus cycles through the panel's own
 /// fields instead of the dialogs and command line underneath.
 const PANEL_ID: &str = "select-color-panel";
@@ -542,10 +544,14 @@ impl ColorPicker {
                 .split_once('$')
                 .map_or(identity.as_str(), |(_, name)| name)
                 .to_string(),
-            None => math::short_name(color),
+            None => match color {
+                AcadColor::ByLayer => t!("ByLayer").into_owned(),
+                AcadColor::ByBlock => t!("ByBlock").into_owned(),
+                _ => math::short_name(color),
+            },
         };
         let current_value = if self.varies {
-            "*VARIES*".to_string()
+            t!("Varies").into_owned()
         } else {
             name(self.current, &self.current_name)
         };
@@ -842,7 +848,46 @@ impl ColorPicker {
                 .into()
         };
 
-        // Every page as one band of its middle colour; the shown page framed.
+        let strip = self.page_strip(book, searching);
+
+        // RGB equivalent of the selected colour.
+        let chosen = selected.map(|i| &book.colors[i]);
+        let channel = |name: std::borrow::Cow<'static, str>, value: Option<u8>| {
+            row![
+                text(name).size(12).style(muted_text),
+                Space::new().width(Length::Fill),
+                text(value.map_or("—".to_string(), |v| v.to_string()))
+                    .size(12)
+                    .font(iced::Font::MONOSPACE),
+            ]
+        };
+        let equivalent = column![
+            text(t!("RGB equivalent")).size(11),
+            channel(t!("Red"), chosen.map(|c| c.rgb.0)),
+            channel(t!("Green"), chosen.map(|c| c.rgb.1)),
+            channel(t!("Blue"), chosen.map(|c| c.rgb.2)),
+            divider(),
+            text(format!("{} / {}", self.book_page + 1, book.page_count()))
+                .size(11)
+                .style(muted_text),
+            text(chosen.map_or(String::new(), |c| c.name.clone())).size(12),
+        ]
+        .spacing(6)
+        .width(104);
+
+        column![
+            top,
+            row![bars, strip, equivalent]
+                .spacing(10)
+                .height(Length::Fill)
+        ]
+        .spacing(12)
+        .into()
+    }
+
+    /// Every page as one band of its middle colour, the shown page framed,
+    /// between the arrows to the page before and after.
+    fn page_strip(&self, book: &ColorBook, searching: bool) -> Element<'_, Message> {
         let strip = (0..book.page_count()).fold(column![], |strip, page| {
             let (_, colors) = book.page(page);
             let fill = rgb_color(colors[colors.len() / 2].rgb);
@@ -885,7 +930,7 @@ impl ColorPicker {
             .padding([6, 8])
             .style(tab_button_style)
         };
-        let strip = column![
+        column![
             arrow("M0 4L3.5 0L7 4z", self.book_page.saturating_sub(1)),
             container(strip)
                 .height(Length::Fill)
@@ -901,40 +946,7 @@ impl ColorPicker {
             arrow("M0 0L7 0L3.5 4z", self.book_page + 1),
         ]
         .spacing(3)
-        .width(26);
-
-        // RGB equivalent of the selected colour.
-        let chosen = selected.map(|i| &book.colors[i]);
-        let channel = |name: std::borrow::Cow<'static, str>, value: Option<u8>| {
-            row![
-                text(name).size(12).style(muted_text),
-                Space::new().width(Length::Fill),
-                text(value.map_or("—".to_string(), |v| v.to_string()))
-                    .size(12)
-                    .font(iced::Font::MONOSPACE),
-            ]
-        };
-        let equivalent = column![
-            text(t!("RGB equivalent")).size(11),
-            channel(t!("Red"), chosen.map(|c| c.rgb.0)),
-            channel(t!("Green"), chosen.map(|c| c.rgb.1)),
-            channel(t!("Blue"), chosen.map(|c| c.rgb.2)),
-            divider(),
-            text(format!("{} / {}", self.book_page + 1, book.page_count()))
-                .size(11)
-                .style(muted_text),
-            text(chosen.map_or(String::new(), |c| c.name.clone())).size(12),
-        ]
-        .spacing(6)
-        .width(104);
-
-        column![
-            top,
-            row![bars, strip, equivalent]
-                .spacing(10)
-                .height(Length::Fill)
-        ]
-        .spacing(12)
+        .width(26)
         .into()
     }
 
@@ -1329,6 +1341,26 @@ mod tests {
 
     fn edit(p: &mut ColorPicker, msg: EditorMsg) {
         p.update(ColorPickerMsg::Editor(msg));
+    }
+
+    /// The panel in its frame fits the room a dialog's window makes for it, on
+    /// every tab (#6476).
+    #[test]
+    fn the_framed_panel_fits_its_window() {
+        use crate::ui::modal::{modal, ModalOptions};
+        let mut p = picker(AcadColor::Index(30));
+        for tab in [ColorPickerTab::Document, ColorPickerTab::Index, ColorPickerTab::TrueColor, ColorPickerTab::Books] {
+            p.update(ColorPickerMsg::Tab(tab));
+            let content = p.view();
+            let room = Space::new().width(Length::Fill).height(Length::Fill);
+            let framed = modal(room, "Select Color", content, Message::Noop, iced::Vector::ZERO, ModalOptions::NOTICE);
+            let mut ui = iced_test::simulator::Simulator::with_size(iced::Settings::default(), PICKER_SIZE, framed);
+            for label in ["Select Color", "OK", "Cancel"] {
+                let shown = ui.find(label).expect(label);
+                let (all, seen) = (shown.bounds(), shown.visible_bounds().expect(label));
+                assert!(all.width > 1.0 && (all.height - seen.height).abs() < 0.1 && (all.width - seen.width).abs() < 0.1, "{label} on {tab:?}");
+            }
+        }
     }
 
     #[test]

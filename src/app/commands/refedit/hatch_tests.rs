@@ -149,8 +149,10 @@ fn refedit_associative_hatch_stays_linked_to_the_curved_polyline() {
     let BoundaryEdge::Polyline(p) = &h.paths[0].edges[0] else {
         unreachable!()
     };
-    let mut boundary = LwPolyline::default();
-    boundary.is_closed = true;
+    let mut boundary = LwPolyline {
+        is_closed: true,
+        ..Default::default()
+    };
     for v in &p.vertices {
         let mut vertex = LwVertex::new(Vector2::new(v.x, v.y));
         vertex.bulge = v.z;
@@ -226,8 +228,10 @@ fn check_associative_arcs(heavy: bool) {
             line.close();
             EntityType::Polyline2D(Box::new(line))
         } else {
-            let mut line = LwPolyline::default();
-            line.is_closed = true;
+            let mut line = LwPolyline {
+                is_closed: true,
+                ..Default::default()
+            };
             for v in &expected {
                 let mut pt = LwVertex::new(Vector2::new(v.x, v.y));
                 pt.bulge = v.z;

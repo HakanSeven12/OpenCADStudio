@@ -9,7 +9,7 @@
 //! A row is laid out as
 //!
 //! ```text
-//! | indent (14) |1| name (118) |1| value (rest) |1|
+//! | indent (14) |1| name (default 118) |1| value (rest) |1|
 //!               └───────── line under the row ─────┘
 //! ```
 //!
@@ -64,13 +64,19 @@ fn line<'a>(w: Length, h: Length) -> Element<'a, Message> {
 
 /// A vertical grid line one row tall.
 fn vline<'a>() -> Element<'a, Message> {
-    line(Length::Fixed(km::line()), Length::Fixed(km::ROW_H))
+    line(Length::Fixed(km::line()), Length::Fill)
 }
 
-/// Name text: muted when the value is read-only.
+/// The Properties palette can grow a row to fit a translated name.
+/// Other grids and the compact boxes keep their single-line cells.
 pub fn name_text<'a>(name: impl Into<String>) -> Element<'a, Message> {
-    one_line(label(name.into()))
-        .size(text::UI)
+    let name = label(name.into());
+    let name = if wrap_names() {
+        name.wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+    } else {
+        one_line(name)
+    };
+    name.size(text::UI)
         .line_height(text::line())
         .style(|theme: &Theme| iced::widget::text::Style {
             color: Some(chrome::text(theme)),
@@ -129,9 +135,16 @@ fn row_of_widths<'a>(
     on_select: Option<Message>,
     [name_w, value_w]: [Length; 2],
 ) -> Element<'a, Message> {
+    // Let the name determine the height before laying out the value and
+    // vertical rules. Short labels still occupy exactly one standard row.
+    let (name_h, row_h) = if wrap_names() {
+        (Length::Fit.min(km::ROW_H), Length::Shrink)
+    } else {
+        (Length::Fixed(km::ROW_H), Length::Fixed(km::ROW_H))
+    };
     let name_cell = container(name)
         .width(name_w)
-        .height(Length::Fixed(km::ROW_H))
+        .height(name_h)
         .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
         .align_y(iced::Center)
         .clip(true)
@@ -145,7 +158,7 @@ fn row_of_widths<'a>(
         });
     let value_cell = container(value)
         .width(value_w)
-        .height(Length::Fixed(km::ROW_H))
+        .height(Length::Fill)
         .align_y(iced::Center)
         .clip(true)
         .style(|theme: &Theme| container::Style {
@@ -168,7 +181,7 @@ fn row_of_widths<'a>(
             value_cell,
             vline(),
         ]
-        .height(Length::Fixed(km::ROW_H)),
+        .height(row_h),
         row![
             Space::new().width(row_indent()),
             line(Length::Fill, Length::Fixed(km::line())),
@@ -391,37 +404,46 @@ struct Row {
     select: Option<Message>,
     /// Whether it is the selected row.
     selected: bool,
-    /// The width of its name column, when that is not [`km::NAME_COL_W`].
-    name_w: Option<f32>,
+    /// The name column used for this group of rows.
+    names: Option<NameColumn>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum NameColumn {
+    Palette(f32),
+    Quick(f32),
 }
 
 thread_local! {
     static ROW: std::cell::RefCell<Row> = const {
-        std::cell::RefCell::new(Row { select: None, selected: false, name_w: None })
+        std::cell::RefCell::new(Row { select: None, selected: false, names: None })
     };
 }
 
-/// Build the next rows with a name column of `width`; `None` for the usual
-/// one.
-pub fn set_name_column(width: Option<f32>) {
-    ROW.with(|row| row.borrow_mut().name_w = width);
+/// Build a palette or a compact box without affecting subsequent grids.
+pub(crate) fn with_name_column<T>(names: NameColumn, build: impl FnOnce() -> T) -> T {
+    let previous = ROW.with(|row| row.borrow_mut().names.replace(names));
+    let result = build();
+    ROW.with(|row| row.borrow_mut().names = previous);
+    result
 }
 
 /// The width of the name column of the rows being built.
 pub fn name_column() -> f32 {
-    ROW.with(|row| row.borrow().name_w)
-        .unwrap_or(km::NAME_COL_W)
+    ROW.with(|row| match row.borrow().names {
+        Some(NameColumn::Palette(width) | NameColumn::Quick(width)) => width,
+        None => km::NAME_COL_W,
+    })
 }
 
-/// Whether the name column of the rows being built is made to fit.
-pub fn name_column_fits() -> bool {
-    ROW.with(|row| row.borrow().name_w.is_some())
+fn wrap_names() -> bool {
+    ROW.with(|row| matches!(row.borrow().names, Some(NameColumn::Palette(_))))
 }
 
 /// The room left of the rows being built: none in a box made to fit, which
 /// has no category bars for its rows to stand under.
 pub fn row_indent() -> f32 {
-    if name_column_fits() {
+    if ROW.with(|row| matches!(row.borrow().names, Some(NameColumn::Quick(_)))) {
         0.0
     } else {
         km::INDENT

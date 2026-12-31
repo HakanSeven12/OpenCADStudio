@@ -306,7 +306,7 @@ fn the_panel_reports_saves_and_adds_points_in_one_step() {
     let added = app.tabs[i].scene.session.document.entities().count() - before;
     // Stations: 1000, 1100 (TP and interval), 1150 PVC, 1183.333 HIGH, 1200,
     // 1250 PVT, 1257.080 TP, 1178.540 APEX, 1300, 1357.080 EOA; two points each.
-    assert!(added >= 16 && added % 2 == 0, "{added}");
+    assert!(added >= 16 && added.is_multiple_of(2), "{added}");
     let _ = app.update(Message::CloseModal);
     let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
     assert_eq!(app.tabs[i].scene.session.document.entities().count(), before, "one undo takes all the points away");

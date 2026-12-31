@@ -94,7 +94,7 @@ impl OpenCADStudio {
             }
             self.tabs[i]
                 .scene
-                .invalidate_layer_visibility(&[new_name.clone()]);
+                .invalidate_layer_visibility(std::slice::from_ref(&new_name));
         }
         self.tabs[i].dirty = true;
         let doc_layers = self.tabs[i].scene.session.document.layers.clone();

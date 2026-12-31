@@ -175,7 +175,7 @@ impl WidgetSurface {
             }
         }
         let mut seen = HashSet::new();
-        let mut stack: Vec<StableId> = self.roots.iter().copied().collect();
+        let mut stack: Vec<StableId> = self.roots.to_vec();
         while let Some(id) = stack.pop() {
             if !seen.insert(id) {
                 return Err(WidgetError::OrphanRows);

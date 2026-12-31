@@ -346,7 +346,9 @@ fn a_live_row_accent_appears_and_clears_in_both_panel_styles() {
         );
         renderer
             .screenshot(iced::Size::new(320, 200), 1.0, iced::Color::BLACK)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|pixel| pixel[..3] == rgb)
     };
     for (style, theme) in [
@@ -366,4 +368,93 @@ fn a_live_row_accent_appears_and_clears_in_both_panel_styles() {
             assert_eq!(has_accent(&state, &theme), color.is_some(), "{style:?}");
         }
     }
+}
+
+/// API v119: a row opens in italics or turns to them live, plain and in a
+/// tree, in dialogs and both panel styles, and a click still picks it.
+#[test]
+fn list_rows_turn_to_italics_and_back() {
+    use ocs_plugin_api::dialog::{list_row_id, ListTreeRow};
+
+    let row = list_row_id("objects", 1);
+    let dialog = DialogDef::new("Objects").with_control(object_list()).italic_row(&row);
+    let mut state = PluginDialogState::new(dialog);
+    assert!(state.marks.is_italic(&row));
+    state.update_values(HashMap::from([
+        (row.clone(), DialogValue::RowAccent(Some([1, 2, 3]))),
+        (format!("{row}:italic"), DialogValue::RowItalic(false)),
+    ]));
+    assert!(!state.marks.is_italic(&row) && state.row_colors.contains_key(&row));
+    state.reset_values();
+    assert!(state.marks.is_italic(&row));
+    assert_eq!(clicked_row(state.view(), "Paving"), Some(1));
+
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        for tree in [Vec::new(), vec![ListTreeRow::default(); 3]] {
+            let def = PanelDef::new("tree", "Objects")
+                .with_style(style)
+                .with_control(object_list())
+                .with_list_tree("objects", tree);
+            let mut state = PluginPanelState::from_def(def);
+            let upright = panel_picture(&state);
+            state.update_values(HashMap::from([(row.clone(), DialogValue::RowItalic(true))]));
+            assert!(upright != panel_picture(&state), "{style:?}");
+            assert_eq!(clicked_row(state.view(1, 320.0, Chrome::default()), "Paving"), Some(1));
+            state.update_values(HashMap::from([(row.clone(), DialogValue::RowItalic(false))]));
+            assert!(upright == panel_picture(&state), "{style:?}");
+        }
+    }
+}
+
+/// API v120: a row has a tooltip of its own from the start or live, the other
+/// rows keep the list's, and a click still picks the row (#6477).
+#[test]
+fn a_list_row_has_a_tooltip_of_its_own() {
+    use ocs_plugin_api::dialog::{list_row_id, ListTreeRow};
+
+    let row = list_row_id("objects", 1);
+    for tree in [Vec::new(), vec![ListTreeRow::default(); 3]] {
+        let def = DialogDef::new("Objects")
+            .with_control(object_list())
+            .list_tree("objects", tree)
+            .tooltip("objects", "The standard")
+            .tooltip(&row, "An object");
+        let mut state = PluginDialogState::new(def);
+        assert!(state.marks.tips_by_row("objects") && !state.marks.tips_by_row("object"));
+        assert_eq!(clicked_row(state.view(), "Paving"), Some(1));
+        state.update_values(HashMap::from([(row.clone(), DialogValue::RowTooltip(None))]));
+        assert!(!state.marks.tips_by_row("objects"));
+        let live = DialogValue::RowTooltip(Some("A group".into()));
+        state.update_values(HashMap::from([(format!("{row}:tooltip"), live)]));
+        assert!(state.marks.tips_by_row("objects"));
+        assert_eq!(clicked_row(state.view(), "Paving"), Some(1));
+    }
+    let tip = |marks: &Marks, by_row, id: &str| {
+        let shown: Element<'_, Message> = marks.tipped(by_row, id, "objects", iced::widget::text("x"));
+        shown.as_widget().tag() != Element::<Message>::from(iced::widget::text("x")).as_widget().tag()
+    };
+    let marks = Marks::new(&[], &HashMap::from([(row.clone(), "An object".to_string())]));
+    assert!(tip(&marks, true, &row) && !tip(&marks, true, "objects#0") && !tip(&marks, false, &row));
+}
+
+/// The pixels of a panel drawn without a window.
+fn panel_picture(state: &PluginPanelState) -> Vec<u8> {
+    use iced::advanced::{layout::Limits, renderer::Headless, widget::Tree, Layout, Renderer};
+    let _guard = crate::ui::headless_ui_lock();
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Default::default(),
+        Some("tiny-skia"),
+    ))
+    .expect("software renderer");
+    let mut panel = state.view(1, 320.0, Chrome::default());
+    let mut tree = Tree::empty();
+    tree.diff(panel.as_widget_mut());
+    let size = iced::Size::new(320.0, 200.0);
+    let bounds = iced::Rectangle::with_size(size);
+    renderer.reset(bounds);
+    let node = panel.as_widget_mut().layout(&mut tree, &renderer, &Limits::new(size, size));
+    let away = iced::mouse::Cursor::Unavailable;
+    let theme = Theme::Dark;
+    panel.as_widget().draw(&tree, &mut renderer, &theme, &Default::default(), Layout::new(&node), away, &bounds);
+    renderer.screenshot(iced::Size::new(320, 200), 1.0, iced::Color::BLACK)
 }

@@ -24,7 +24,6 @@ pub mod dimreassociate;
 pub mod dimspace;
 pub mod dimtedit;
 pub mod field_cmd;
-pub mod iso_fit;
 pub mod jogged_radius_dim;
 pub mod leader_cmd;
 pub mod linear_dim;
@@ -50,6 +49,8 @@ pub mod txt2mtxt;
 pub mod view_mark_cmd;
 pub mod weld_symbol;
 
+#[cfg(test)]
+mod count_cmd_tests;
 #[cfg(test)]
 mod dim_angle_prompt_tests;
 #[cfg(test)]

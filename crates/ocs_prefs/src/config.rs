@@ -125,6 +125,18 @@ pub struct AppConfig {
     pub context_menu: crate::ui::popup::context_menu::MenuCustomization,
     /// MCP control is on at start (the MCP button's last state).
     pub mcp_enabled: bool,
+    /// How the main window was left, while the settings say to remember it.
+    /// One that cannot be read is dropped, not the whole profile.
+    #[serde(deserialize_with = "lenient")]
+    pub main_window: Option<MainWindow>,
+}
+
+/// The main window as it was left.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MainWindow {
+    pub maximized: bool,
+    /// Its size and place while it was not maximized.
+    pub free: Option<crate::ui::dock::WindowPlacement>,
 }
 
 impl Default for AppConfig {
@@ -160,6 +172,7 @@ impl Default for AppConfig {
             model_space: ModelSpaceThemeConfig::default(),
             context_menu: Default::default(),
             mcp_enabled: true,
+            main_window: None,
         }
     }
 }
@@ -289,7 +302,7 @@ impl AppConfig {
                     if !config.settings.layout_in_cui {
                         keep_before_cui(&path);
                     }
-                    (config, None)
+                    (*config, None)
                 }
                 FileLoad::Missing => (Self::default(), None),
                 FileLoad::Unreadable { error, backup } => (
@@ -357,6 +370,7 @@ impl AppConfig {
         self.geometry_cleanup_file = own.geometry_cleanup_file.clone();
         self.geometry_cleanup_kept = own.geometry_cleanup_kept.clone();
         self.mcp_enabled = own.mcp_enabled;
+        self.main_window = own.main_window;
         self
     }
 
@@ -502,7 +516,7 @@ fn config_path() -> Option<std::path::PathBuf> {
 /// What reading the settings file found.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) enum FileLoad {
-    Loaded(AppConfig),
+    Loaded(Box<AppConfig>),
     /// No settings file yet: a first run.
     Missing,
     /// The file is there but could not be read or parsed. It was moved aside
@@ -522,7 +536,7 @@ pub(crate) fn load_file(path: &std::path::Path) -> FileLoad {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return FileLoad::Missing,
         Err(error) => error.to_string(),
         Ok(body) => match serde_json::from_str(&body) {
-            Ok(config) => return FileLoad::Loaded(config),
+            Ok(config) => return FileLoad::Loaded(Box::new(config)),
             Err(error) => error.to_string(),
         },
     };
@@ -652,8 +666,7 @@ mod tests {
     fn system_scheme_resolves_to_a_concrete_theme_and_keeps_its_name() {
         // Fresh configs keep the existing default; SYSTEM is opt-in.
         assert_ne!(UiThemeConfig::default().name, "System");
-        let mut cfg = UiThemeConfig::default();
-        cfg.name = "System".to_string();
+        let mut cfg = UiThemeConfig { name: "System".to_string(), ..Default::default() };
         let resolved = cfg.to_iced();
         // Case-insensitive like the other stored names.
         cfg.name = "system".to_string();

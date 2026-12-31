@@ -317,6 +317,9 @@ impl HostApi for StepHost<'_> {
     fn entities_batch(&self, handles: &[Handle]) -> Result<Vec<Option<EntityType>>, String> {
         self.host.entities_batch(handles)
     }
+    fn entity_bounds(&self, entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
+        self.host.entity_bounds(entity)
+    }
     fn read_record(
         &self,
         handle: Handle,
@@ -2585,6 +2588,10 @@ fn sleepy_test_child() -> Child {
     }
 }
 
+#[cfg(all(test, feature = "host"))]
+#[path = "process_tests.rs"]
+mod process_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3166,7 +3173,7 @@ mod timeout_tests {
 
         let (told_tx, told_rx) = mpsc::channel();
         let plugin = thread::spawn(move || {
-            let mut next_request = |peer: &mut Stream| loop {
+            let next_request = |peer: &mut Stream| loop {
                 if let HostToPluginV4::Request { id, payload } = recv(peer).unwrap() {
                     return (id, payload);
                 }

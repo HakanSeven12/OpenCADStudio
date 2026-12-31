@@ -194,7 +194,7 @@ impl OpenCADStudio {
 impl OpenCADStudio {
     pub(super) fn update_array_classic(&mut self, msg: crate::ui::window::array_classic::ArrayClassicMsg) -> Task<Message> {
         use crate::ui::window::array_classic::ArrayClassicMsg as M;
-        let limit = crate::modules::draw::modify::array::MAX_ARRAY_ITEMS as u64;
+        let limit = crate::modules::draw::modify::array::MAX_ARRAY_ITEMS;
         let Some(state) = self.dialogs.array_classic.as_mut() else {
             return Task::none();
         };
@@ -1158,209 +1158,14 @@ impl OpenCADStudio {
             // second time. Copied objects still paste over the command line.
             // The paste shortcut already places the drawing's own copy; only
             // markup from another program is read back to come in as a picture.
-            ClipboardMsg::PasteShortcutResolved(focus) => {
-                use super::super::PasteFocus;
-                if focus == PasteFocus::Field {
-                    Task::none()
-                } else if self.mtext_editor.is_none()
-                    && self.tabs[self.active_tab].scene.session.selection_set.table_cells.is_none()
-                    && self.adopt_foreign_dwg_clipboard()
-                {
-                    // Objects another program copied as a drawing (#5387);
-                    // the command line's own paste of any text is undone.
-                    if focus == PasteFocus::CommandLine {
-                        self.command_line.input.clear();
-                    }
-                    self.update(Message::Command("PASTECLIP".to_string()))
-                } else if self.mtext_editor.is_none()
-                    && self.tabs[self.active_tab].scene.session.selection_set.table_cells.is_some()
-                {
-                    // Selected cells take the clipboard text; the command
-                    // line's own paste of it is undone.
-                    if focus == PasteFocus::CommandLine {
-                        self.command_line.input.clear();
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    return Task::perform(
-                        crate::sys::read_clipboard_text(),
-                        |v0| Message::Table(TableMsg::CellsPaste(v0)),
-                    );
-                    #[cfg(not(target_arch = "wasm32"))]
-                    iced::clipboard::read_text().map(|result| {
-                        Message::Table(TableMsg::CellsPaste(result.ok().map(|text| (*text).clone())))
-                    })
-                } else if !self.copied.clipboard.is_empty()
-                    && self.copied.own_copy.may_be_gone(self.copied.system_clipboard_hash)
-                {
-                    // Text copied in another program since the drawing's own
-                    // copy is what the user means to paste. (#4687, #6031)
-                    let (own, copied) = (self.copied.own_copy, self.copied.system_clipboard_hash);
-                    let decide = move |text: Option<String>| match text {
-                        Some(text)
-                            if !text.is_empty()
-                                && own.is_other(copied, Self::clipboard_text_hash(&text)) =>
-                        {
-                            if focus == PasteFocus::CommandLine {
-                                Message::Noop
-                            } else {
-                                Message::Clipboard(ClipboardMsg::SystemClipboardPaste(
-                                    super::super::SystemClipboardText::Text(text),
-                                ))
-                            }
-                        }
-                        _ => Message::Command("PASTECLIP".to_string()),
-                    };
-                    #[cfg(target_arch = "wasm32")]
-                    return Task::perform(crate::sys::read_clipboard_text(), decide);
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        // No text at all: the clipboard holds the drawing's
-                        // copy (written as SVG, not text) or something else,
-                        // such as a screenshot. An image is pasted; only when
-                        // there is none does the drawing's own copy come in.
-                        let folder = self.pasted_image_folder();
-                        iced::clipboard::read_text().then(move |text| {
-                            match text.ok().map(|text| (*text).clone()) {
-                                Some(text) if !text.is_empty() => Task::done(decide(Some(text))),
-                                _ => Self::clipboard_image_or(
-                                    folder.clone(),
-                                    Message::Command("PASTECLIP".to_string()),
-                                ),
-                            }
-                        })
-                    }
-                } else if !self.copied.clipboard.is_empty() {
-                    self.update(Message::Command("PASTECLIP".to_string()))
-                } else if focus == PasteFocus::CommandLine
-                    && self.tabs[self.active_tab].active_cmd.is_none()
-                    && !self.dyn_capturing()
-                    && !self.is_pasted_command_line(&self.command_line.input)
-                {
-                    // The empty command line took the whole paste natively:
-                    // with no command running, it is text for the drawing
-                    // (#5070). Typed before it, it stays command input, and
-                    // so does a pasted `>` line that names a command.
-                    let typed = self.command_line.input.clone();
-                    #[cfg(target_arch = "wasm32")]
-                    return Task::perform(crate::sys::read_clipboard_text(), move |text| match text {
-                        Some(text) if !text.is_empty() && text == typed => Message::Clipboard(
-                            ClipboardMsg::SystemClipboardPaste(super::super::SystemClipboardText::Text(text)),
-                        ),
-                        _ => Message::Noop,
-                    });
-                    #[cfg(not(target_arch = "wasm32"))]
-                    iced::clipboard::read_text().map(move |text| match text.ok() {
-                        Some(text) if !text.is_empty() && *text == typed => Message::Clipboard(
-                            ClipboardMsg::SystemClipboardPaste(super::super::SystemClipboardText::Text(
-                                (*text).clone(),
-                            )),
-                        ),
-                        _ => Message::Noop,
-                    })
-                } else if focus == PasteFocus::CommandLine
-                    && !(self.dyn_capturing()
-                        && self.text_inline.is_none()
-                        && !self.mtext_editor.as_ref().is_some_and(|e| e.show_preview))
-                {
-                    // The command line pasted it natively. While dynamic input
-                    // holds the keystrokes the field is read-only, so the
-                    // text is read here and typed in as rows. (#1883)
-                    Task::none()
-                } else {
-                    self.read_system_clipboard_for_paste()
-                }
-            }
+            ClipboardMsg::PasteShortcutResolved(focus) => self.on_clipboard_paste_shortcut_resolved(focus),
             ClipboardMsg::OwnCopyText(text) => {
                 self.copied.own_copy = super::super::system_clipboard::OwnCopy::Text(text);
                 Task::none()
             }
             ClipboardMsg::PasteAsHyperlink(text) => self.paste_as_hyperlink(text),
-            ClipboardMsg::PasteSpecial(text, picture, link) => {
-                let i = self.active_tab;
-                let waiting = self.tabs[i]
-                    .active_cmd
-                    .as_ref()
-                    .is_some_and(|command| command.name() == "PASTESPEC");
-                if !waiting {
-                    return Task::none();
-                }
-                let text = text.filter(|text| !text.trim().is_empty());
-                let nothing = text.is_none() && picture.is_none() && link.is_none();
-                if nothing && self.copied.clipboard.is_empty() {
-                    // Nothing to paste in any format.
-                    self.tabs[i].active_cmd = None;
-                    self.command_line
-                        .push_error(crate::tr!("clipboard", "no-supported-content").as_ref());
-                    return Task::none();
-                }
-                // Every format is known now: ask for one of them.
-                let command = self.paste_special_command(i, text.as_deref(), link, picture);
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(command);
-                self.push_ucs_to_cmd(i);
-                Task::none()
-            }
-            ClipboardMsg::SystemClipboardPaste(result) => {
-                use super::super::SystemClipboardText as Text;
-
-                match result {
-                    // SVG markup (from another program, or another OCS)
-                    // comes in as drawing, placed by the insertion prompts.
-                    Text::Text(text)
-                        if text.trim_start().starts_with('<') && text.contains("<svg") =>
-                    {
-                        self.paste_svg_text(self.active_tab, text)
-                    }
-                    Text::Text(text)
-                        if self.tabs[self.active_tab].active_cmd.is_none()
-                            && !self.is_pasted_command_line(&text)
-                            && (self.command_line.input.trim().is_empty()
-                                || self.command_line.input == text) =>
-                    {
-                        self.command_line.input.clear();
-                        // No command running: another program's text comes
-                        // in as MTEXT at a picked point, as PASTESPEC Text
-                        // places it (#5070).
-                        let i = self.active_tab;
-                        let mut command = self.paste_special_command(i, Some(&text), None, None);
-                        let _ = command.on_text_input("T");
-                        self.command_line.push_info(&command.prompt());
-                        self.tabs[i].active_cmd = Some(command);
-                        self.push_ucs_to_cmd(i);
-                        Task::none()
-                    }
-                    Text::Text(text) => {
-                        // As if typed: rows submit one after another.
-                        let typed = format!("{}{text}", self.command_line.input);
-                        Task::batch([
-                            self.update(Message::CommandInput(typed)),
-                            self.focus_cmd_input(),
-                        ])
-                    }
-                    Text::EmptyOrUnsupported => {
-                        // No text — the clipboard may still hold an IMAGE (a
-                        // pasted screenshot). Read it and attach it the way the
-                        // IMAGE command's pick does; only when that also finds
-                        // nothing does the unsupported-content error surface.
-                        self.read_system_clipboard_image()
-                    }
-                    Text::Unavailable => {
-                        self.command_line
-                            .push_error(crate::tr!("clipboard", "unavailable").as_ref());
-                        Task::none()
-                    }
-                    Text::Occupied => {
-                        self.command_line
-                            .push_error(crate::tr!("clipboard", "occupied").as_ref());
-                        Task::none()
-                    }
-                    Text::ConversionFailed => {
-                        self.command_line
-                            .push_error(crate::tr!("clipboard", "conversion-failed").as_ref());
-                        Task::none()
-                    }
-                }
-            }
+            ClipboardMsg::PasteSpecial(text, picture, link) => self.on_clipboard_paste_special(text, picture, link),
+            ClipboardMsg::SystemClipboardPaste(result) => self.on_clipboard_system_clipboard_paste(result),
             // The clipboard-image fallback of a text-less paste either
             // attaches the image or falls back to the same error the text
             // path reports when nothing readable was on the clipboard.
@@ -1372,6 +1177,222 @@ impl OpenCADStudio {
                     Task::none()
                 }
             },
+        }
+    }
+
+    /// Which text input held focus when `PasteShortcut` arrived.
+    fn on_clipboard_paste_shortcut_resolved(
+        &mut self,
+        focus: crate::ui::messages::PasteFocus,
+    ) -> Task<Message> {
+        use super::super::PasteFocus;
+        if focus == PasteFocus::Field {
+            Task::none()
+        } else if self.mtext_editor.is_none()
+            && self.tabs[self.active_tab].scene.session.selection_set.table_cells.is_none()
+            && self.adopt_foreign_dwg_clipboard()
+        {
+            // Objects another program copied as a drawing (#5387);
+            // the command line's own paste of any text is undone.
+            if focus == PasteFocus::CommandLine {
+                self.command_line.input.clear();
+            }
+            self.update(Message::Command("PASTECLIP".to_string()))
+        } else if self.mtext_editor.is_none()
+            && self.tabs[self.active_tab].scene.session.selection_set.table_cells.is_some()
+        {
+            // Selected cells take the clipboard text; the command
+            // line's own paste of it is undone.
+            if focus == PasteFocus::CommandLine {
+                self.command_line.input.clear();
+            }
+            #[cfg(target_arch = "wasm32")]
+            return Task::perform(
+                crate::sys::read_clipboard_text(),
+                |v0| Message::Table(TableMsg::CellsPaste(v0)),
+            );
+            #[cfg(not(target_arch = "wasm32"))]
+            iced::clipboard::read_text().map(|result| {
+                Message::Table(TableMsg::CellsPaste(result.ok().map(|text| (*text).clone())))
+            })
+        } else if !self.copied.clipboard.is_empty()
+            && self.copied.own_copy.may_be_gone(self.copied.system_clipboard_hash)
+        {
+            // Text copied in another program since the drawing's own
+            // copy is what the user means to paste. (#4687, #6031)
+            let (own, copied) = (self.copied.own_copy, self.copied.system_clipboard_hash);
+            let decide = move |text: Option<String>| match text {
+                Some(text)
+                    if !text.is_empty()
+                        && own.is_other(copied, Self::clipboard_text_hash(&text)) =>
+                {
+                    if focus == PasteFocus::CommandLine {
+                        Message::Noop
+                    } else {
+                        Message::Clipboard(ClipboardMsg::SystemClipboardPaste(
+                            super::super::SystemClipboardText::Text(text),
+                        ))
+                    }
+                }
+                _ => Message::Command("PASTECLIP".to_string()),
+            };
+            #[cfg(target_arch = "wasm32")]
+            return Task::perform(crate::sys::read_clipboard_text(), decide);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                // No text at all: the clipboard holds the drawing's
+                // copy (written as SVG, not text) or something else,
+                // such as a screenshot. An image is pasted; only when
+                // there is none does the drawing's own copy come in.
+                let folder = self.pasted_image_folder();
+                iced::clipboard::read_text().then(move |text| {
+                    match text.ok().map(|text| (*text).clone()) {
+                        Some(text) if !text.is_empty() => Task::done(decide(Some(text))),
+                        _ => Self::clipboard_image_or(
+                            folder.clone(),
+                            Message::Command("PASTECLIP".to_string()),
+                        ),
+                    }
+                })
+            }
+        } else if !self.copied.clipboard.is_empty() {
+            self.update(Message::Command("PASTECLIP".to_string()))
+        } else if focus == PasteFocus::CommandLine
+            && self.tabs[self.active_tab].active_cmd.is_none()
+            && !self.dyn_capturing()
+            && !self.is_pasted_command_line(&self.command_line.input)
+        {
+            // The empty command line took the whole paste natively:
+            // with no command running, it is text for the drawing
+            // (#5070). Typed before it, it stays command input, and
+            // so does a pasted `>` line that names a command.
+            let typed = self.command_line.input.clone();
+            #[cfg(target_arch = "wasm32")]
+            return Task::perform(crate::sys::read_clipboard_text(), move |text| match text {
+                Some(text) if !text.is_empty() && text == typed => Message::Clipboard(
+                    ClipboardMsg::SystemClipboardPaste(super::super::SystemClipboardText::Text(text)),
+                ),
+                _ => Message::Noop,
+            });
+            #[cfg(not(target_arch = "wasm32"))]
+            iced::clipboard::read_text().map(move |text| match text.ok() {
+                Some(text) if !text.is_empty() && *text == typed => Message::Clipboard(
+                    ClipboardMsg::SystemClipboardPaste(super::super::SystemClipboardText::Text(
+                        (*text).clone(),
+                    )),
+                ),
+                _ => Message::Noop,
+            })
+        } else if focus == PasteFocus::CommandLine
+            && !(self.dyn_capturing()
+                && self.text_inline.is_none()
+                && !self.mtext_editor.as_ref().is_some_and(|e| e.show_preview))
+        {
+            // The command line pasted it natively. While dynamic input
+            // holds the keystrokes the field is read-only, so the
+            // text is read here and typed in as rows. (#1883)
+            Task::none()
+        } else {
+            self.read_system_clipboard_for_paste()
+        }
+    }
+
+    /// Completion of the system clipboard read PASTESPEC starts: its text,
+    /// its picture and the source a copied range of cells links to.
+    fn on_clipboard_paste_special(
+        &mut self,
+        text: Option<String>,
+        picture: Option<crate::io::ole_embed::EmbeddedImage>,
+        link: Option<crate::sys::clipboard_link::SourceLink>,
+    ) -> Task<Message> {
+        let i = self.active_tab;
+        let waiting = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .is_some_and(|command| command.name() == "PASTESPEC");
+        if !waiting {
+            return Task::none();
+        }
+        let text = text.filter(|text| !text.trim().is_empty());
+        let nothing = text.is_none() && picture.is_none() && link.is_none();
+        if nothing && self.copied.clipboard.is_empty() {
+            // Nothing to paste in any format.
+            self.tabs[i].active_cmd = None;
+            self.command_line
+                .push_error(crate::tr!("clipboard", "no-supported-content").as_ref());
+            return Task::none();
+        }
+        // Every format is known now: ask for one of them.
+        let command = self.paste_special_command(i, text.as_deref(), link, picture);
+        self.command_line.push_info(&command.prompt());
+        self.tabs[i].active_cmd = Some(command);
+        self.push_ucs_to_cmd(i);
+        Task::none()
+    }
+
+    /// Completion of a system text clipboard read requested by PASTECLIP.
+    fn on_clipboard_system_clipboard_paste(
+        &mut self,
+        result: crate::ui::messages::SystemClipboardText,
+    ) -> Task<Message> {
+        use super::super::SystemClipboardText as Text;
+
+        match result {
+            // SVG markup (from another program, or another OCS)
+            // comes in as drawing, placed by the insertion prompts.
+            Text::Text(text)
+                if text.trim_start().starts_with('<') && text.contains("<svg") =>
+            {
+                self.paste_svg_text(self.active_tab, text)
+            }
+            Text::Text(text)
+                if self.tabs[self.active_tab].active_cmd.is_none()
+                    && !self.is_pasted_command_line(&text)
+                    && (self.command_line.input.trim().is_empty()
+                        || self.command_line.input == text) =>
+            {
+                self.command_line.input.clear();
+                // No command running: another program's text comes
+                // in as MTEXT at a picked point, as PASTESPEC Text
+                // places it (#5070).
+                let i = self.active_tab;
+                let mut command = self.paste_special_command(i, Some(&text), None, None);
+                let _ = command.on_text_input("T");
+                self.command_line.push_info(&command.prompt());
+                self.tabs[i].active_cmd = Some(command);
+                self.push_ucs_to_cmd(i);
+                Task::none()
+            }
+            Text::Text(text) => {
+                // As if typed: rows submit one after another.
+                let typed = format!("{}{text}", self.command_line.input);
+                Task::batch([
+                    self.update(Message::CommandInput(typed)),
+                    self.focus_cmd_input(),
+                ])
+            }
+            Text::EmptyOrUnsupported => {
+                // No text — the clipboard may still hold an IMAGE (a
+                // pasted screenshot). Read it and attach it the way the
+                // IMAGE command's pick does; only when that also finds
+                // nothing does the unsupported-content error surface.
+                self.read_system_clipboard_image()
+            }
+            Text::Unavailable => {
+                self.command_line
+                    .push_error(crate::tr!("clipboard", "unavailable").as_ref());
+                Task::none()
+            }
+            Text::Occupied => {
+                self.command_line
+                    .push_error(crate::tr!("clipboard", "occupied").as_ref());
+                Task::none()
+            }
+            Text::ConversionFailed => {
+                self.command_line
+                    .push_error(crate::tr!("clipboard", "conversion-failed").as_ref());
+                Task::none()
+            }
         }
     }
 }
@@ -1515,6 +1536,12 @@ impl OpenCADStudio {
                 self.tabs[i].properties.color_picker_open = false;
                 self.tabs[i].properties.open_color_field = None;
                 self.tabs[i].layers.color_picker_row = None;
+                if let Some(dialog) = self.plugins.plugin_dialog_state.as_mut() {
+                    dialog.host_pickers.close_color();
+                }
+                for panel in self.plugin_panels.values_mut() {
+                    panel.host_pickers.close_color();
+                }
 
                 Task::none()
             }

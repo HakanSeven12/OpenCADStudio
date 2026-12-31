@@ -28,8 +28,7 @@ fn dashed_document() -> Document {
 }
 
 fn lw(vertices: &[(f64, f64, f64)], closed: bool, plinegen: bool) -> LwPolyline {
-    let mut polyline = LwPolyline::default();
-    polyline.vertices = vertices
+    let vertices = vertices
         .iter()
         .map(|&(x, y, bulge)| {
             let mut vertex = LwVertex::new(Vector2::new(x, y));
@@ -37,9 +36,7 @@ fn lw(vertices: &[(f64, f64, f64)], closed: bool, plinegen: bool) -> LwPolyline 
             vertex
         })
         .collect();
-    polyline.is_closed = closed;
-    polyline.plinegen = plinegen;
-    polyline
+    LwPolyline { vertices, is_closed: closed, plinegen, ..LwPolyline::default() }
 }
 
 fn heavy(points: &[(f64, f64)], closed: bool, plinegen: bool) -> Polyline2D {
@@ -142,11 +139,13 @@ fn a_circle_fits_its_pattern_to_its_length() {
 
 #[test]
 fn only_a_full_ellipse_fits_its_pattern() {
-    let mut full = Ellipse::default();
-    full.major_axis = Vector3::new(70.0, 0.0, 0.0);
-    full.minor_axis_ratio = 0.6;
-    full.start_parameter = 0.0;
-    full.end_parameter = std::f64::consts::TAU;
+    let full = Ellipse {
+        major_axis: Vector3::new(70.0, 0.0, 0.0),
+        minor_axis_ratio: 0.6,
+        start_parameter: 0.0,
+        end_parameter: std::f64::consts::TAU,
+        ..Ellipse::default()
+    };
     let mut partial = full.clone();
     partial.start_parameter = 0.5;
     partial.end_parameter = 4.0;

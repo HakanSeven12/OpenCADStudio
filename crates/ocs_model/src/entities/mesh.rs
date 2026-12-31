@@ -88,11 +88,10 @@ fn face3d_fill(corners: [[f64; 3]; 4]) -> Vec<[f64; 3]> {
             ring.push(corner);
         }
     }
-    if ring.len() > 1
-        && KernelVec3::from(ring[0]).distance(KernelVec3::from(*ring.last().unwrap()))
-            <= tolerance.linear()
-    {
-        ring.pop();
+    if let [first, .., last] = ring[..] {
+        if KernelVec3::from(first).distance(KernelVec3::from(last)) <= tolerance.linear() {
+            ring.pop();
+        }
     }
     if ring.len() < 3 {
         return Vec::new();
@@ -893,76 +892,8 @@ fn subdivide_catmull_clark(mesh: &RefinedMesh, blend_crease: bool) -> RefinedMes
         }
     }
 
-    let mut vertex_points = Vec::with_capacity(mesh.vertices.len());
-    for (vertex_index, &point) in mesh.vertices.iter().enumerate() {
-        let incident_edges = &vertex_edges[vertex_index];
-        let incident_faces = &vertex_faces[vertex_index];
-        if incident_edges.is_empty() || incident_faces.is_empty() {
-            vertex_points.push(point);
-            continue;
-        }
+    let vertex_points = refined_vertices(mesh, &face_points, &edge_faces, &vertex_faces, &vertex_edges, blend_crease);
 
-        let face_average = mean_points(
-            incident_faces
-                .iter()
-                .filter_map(|&index| face_points.get(index)),
-        );
-        let edge_midpoints: Vec<[f64; 3]> = incident_edges
-            .iter()
-            .filter_map(|&(a, b)| {
-                let other = if a == vertex_index { b } else { a };
-                mesh.vertices.get(other).map(|&p| mul3(add3(point, p), 0.5))
-            })
-            .collect();
-        let edge_average = mean_points(edge_midpoints.iter());
-        let n = incident_faces.len() as f64;
-        let smooth = mul3(
-            add3(
-                add3(face_average, mul3(edge_average, 2.0)),
-                mul3(point, n - 3.0),
-            ),
-            1.0 / n,
-        );
-
-        let mut sharp_neighbours: Vec<(f64, [f64; 3])> = incident_edges
-            .iter()
-            .filter_map(|&key| {
-                let boundary = edge_faces.get(&key).is_some_and(|faces| faces.len() == 1);
-                let sharpness = if boundary {
-                    f64::INFINITY
-                } else {
-                    mesh.creases.get(&key).copied().unwrap_or(0.0)
-                };
-                if sharpness <= 0.0 {
-                    return None;
-                }
-                let other = if key.0 == vertex_index { key.1 } else { key.0 };
-                mesh.vertices.get(other).copied().map(|p| (sharpness, p))
-            })
-            .collect();
-        sharp_neighbours.sort_by(|a, b| b.0.total_cmp(&a.0));
-
-        let crease_point = match sharp_neighbours.as_slice() {
-            [(_, first), (_, second), ..] => {
-                mul3(add3(add3(mul3(point, 6.0), *first), *second), 1.0 / 8.0)
-            }
-            _ => smooth,
-        };
-        let corner_point = if sharp_neighbours.len() >= 3 {
-            point
-        } else {
-            crease_point
-        };
-        let sharpness = sharp_neighbours.get(1).map(|item| item.0).unwrap_or(0.0);
-        let amount = if blend_crease {
-            sharpness.clamp(0.0, 1.0)
-        } else if sharpness > 0.0 {
-            1.0
-        } else {
-            0.0
-        };
-        vertex_points.push(mix3(smooth, corner_point, amount));
-    }
 
     let mut edge_point_indices = HashMap::with_capacity(edge_faces.len());
     let mut vertices = vertex_points;
@@ -1035,11 +966,100 @@ fn subdivide_catmull_clark(mesh: &RefinedMesh, blend_crease: bool) -> RefinedMes
     }
 }
 
+/// Where the vertices of `mesh` move to: towards the mean of their faces and
+/// edges, held back by the creases that meet there.
+fn refined_vertices(
+    mesh: &RefinedMesh,
+    face_points: &[[f64; 3]],
+    edge_faces: &std::collections::HashMap<(usize, usize), Vec<usize>>,
+    vertex_faces: &[Vec<usize>],
+    vertex_edges: &[std::collections::HashSet<(usize, usize)>],
+    blend_crease: bool,
+) -> Vec<[f64; 3]> {
+    let mut vertex_points = Vec::with_capacity(mesh.vertices.len());
+    for (vertex_index, &point) in mesh.vertices.iter().enumerate() {
+        let incident_edges = &vertex_edges[vertex_index];
+        let incident_faces = &vertex_faces[vertex_index];
+        if incident_edges.is_empty() || incident_faces.is_empty() {
+            vertex_points.push(point);
+            continue;
+        }
+
+        let face_average = mean_points(
+            incident_faces
+                .iter()
+                .filter_map(|&index| face_points.get(index)),
+        );
+        let edge_midpoints: Vec<[f64; 3]> = incident_edges
+            .iter()
+            .filter_map(|&(a, b)| {
+                let other = if a == vertex_index { b } else { a };
+                mesh.vertices.get(other).map(|&p| mul3(add3(point, p), 0.5))
+            })
+            .collect();
+        let edge_average = mean_points(edge_midpoints.iter());
+        let n = incident_faces.len() as f64;
+        let smooth = mul3(
+            add3(
+                add3(face_average, mul3(edge_average, 2.0)),
+                mul3(point, n - 3.0),
+            ),
+            1.0 / n,
+        );
+
+        let mut sharp_neighbours: Vec<(f64, [f64; 3])> = incident_edges
+            .iter()
+            .filter_map(|&key| {
+                let boundary = edge_faces.get(&key).is_some_and(|faces| faces.len() == 1);
+                let sharpness = if boundary {
+                    f64::INFINITY
+                } else {
+                    mesh.creases.get(&key).copied().unwrap_or(0.0)
+                };
+                if sharpness <= 0.0 {
+                    return None;
+                }
+                let other = if key.0 == vertex_index { key.1 } else { key.0 };
+                mesh.vertices.get(other).copied().map(|p| (sharpness, p))
+            })
+            .collect();
+        sharp_neighbours.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+        let crease_point = match sharp_neighbours.as_slice() {
+            [(_, first), (_, second), ..] => {
+                mul3(add3(add3(mul3(point, 6.0), *first), *second), 1.0 / 8.0)
+            }
+            _ => smooth,
+        };
+        let corner_point = if sharp_neighbours.len() >= 3 {
+            point
+        } else {
+            crease_point
+        };
+        let sharpness = sharp_neighbours.get(1).map(|item| item.0).unwrap_or(0.0);
+        let amount = if blend_crease {
+            sharpness.clamp(0.0, 1.0)
+        } else if sharpness > 0.0 {
+            1.0
+        } else {
+            0.0
+        };
+        vertex_points.push(mix3(smooth, corner_point, amount));
+    }
+    vertex_points
+}
+
+/// The corners of each face, as vertex indices.
+pub type FaceLoops = Vec<Vec<usize>>;
+
+/// The crease of each sharpened edge, by its two vertex indices.
+pub type EdgeCreases = std::collections::HashMap<(usize, usize), f64>;
+
 /// The cage `mesh` is drawn as at its smoothness level: vertices, face loops and the creases
 /// left (infinite for one that stays sharp).
 pub fn smoothed_cage(
     mesh: &Mesh,
-) -> (Vec<[f64; 3]>, Vec<Vec<usize>>, std::collections::HashMap<(usize, usize), f64>) {
+) -> (Vec<[f64; 3]>, FaceLoops, EdgeCreases) {
     let refined = display_mesh(mesh);
     (refined.vertices, refined.faces, refined.creases)
 }
@@ -1150,7 +1170,7 @@ pub fn closed_mesh_body(entity: &document::EntityType) -> Option<ocs_solid::mode
 /// polyface mesh, as drawn without smoothing.
 pub fn mesh_polygons(
     entity: &document::EntityType,
-) -> Option<(Vec<[f64; 3]>, Vec<Vec<usize>>)> {
+) -> Option<(Vec<[f64; 3]>, FaceLoops)> {
     match entity {
         document::EntityType::Mesh(mesh) => {
             let base = base_refined_mesh(mesh);
@@ -1270,7 +1290,7 @@ pub fn face_triangle_indices(vertices: &[[f64; 3]], faces: &[Vec<usize>]) -> (Ve
         if polygon.len() < 3 {
             continue;
         }
-        for triangle in triangulate_planar(&polygon).chunks_exact(3) {
+        for triangle in triangulate_planar(&polygon).as_chunks::<3>().0 {
             let mut mapped = [0u32; 3];
             let mut valid = true;
             for corner in 0..3 {
@@ -1319,7 +1339,7 @@ pub fn shaded_vertices(
         })
         .collect();
     let mut shaded = indices.to_vec();
-    for triangle in shaded.chunks_exact_mut(3) {
+    for triangle in shaded.as_chunks_mut::<3>().0 {
         let [Some(a), Some(b), Some(c)] =
             [0, 1, 2].map(|k| vertices.get(triangle[k] as usize).map(|&p| glam::DVec3::from(p)))
         else {
@@ -1623,7 +1643,7 @@ mod crease_edge_tests {
         };
         let (shown, normals, triangles) = fold(90.0);
         assert_eq!((shown.len(), normals.len()), (8, 8));
-        for triangle in triangles.chunks_exact(3) {
+        for triangle in triangles.as_chunks::<3>().0 {
             let [a, b, c] = [0, 1, 2].map(|k| glam::DVec3::from(shown[triangle[k] as usize]));
             let flat = (b - a).cross(c - a).normalize().as_vec3();
             for corner in triangle {

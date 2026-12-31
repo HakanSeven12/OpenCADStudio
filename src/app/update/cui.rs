@@ -10,15 +10,17 @@ use crate::ui::window::cui_editor::LoadedFile;
 impl OpenCADStudio {
     pub(in crate::app) fn update_cui(&mut self, msg: Msg) -> Task<Message> {
         match msg {
-            // With the Customize window open it goes in its working copy:
-            // Apply puts it in effect, Cancel drops it.
-            Msg::Loaded(path, Ok((file, print))) if self.cui_editor.is_some() => {
-                let _ = self.take_in_partial(LoadedFile { path, file, print });
-            }
-            Msg::Loaded(path, file) => self.finish_partial_load(&path, file),
+            Msg::Loaded(path, read) => match *read {
+                // With the Customize window open it goes in its working copy:
+                // Apply puts it in effect, Cancel drops it.
+                Ok((file, print)) if self.cui_editor.is_some() => {
+                    let _ = self.take_in_partial(LoadedFile { path, file, print });
+                }
+                read => self.finish_partial_load(&path, read),
+            },
             Msg::ExportTo(path) => self.export_customizations_to(&path),
             Msg::ImportRead(path, read) => self.show_cui_import(path, read),
-            Msg::Editor(msg) => return self.update_cui_editor(msg),
+            Msg::Editor(msg) => return self.update_cui_editor(*msg),
         }
         Task::none()
     }
@@ -648,8 +650,8 @@ mod tests {
         let mut third = OpenCADStudio::new_for_test();
         let incoming = Box::new(crate::ui::cui::import::Incoming::new(other));
         let _ = third.update_cui(Msg::ImportRead("other.cui".into(), Ok(incoming)));
-        let _ = third.update_cui(Msg::Editor(EditorMsg::DialogOk));
-        let _ = third.update_cui(Msg::Editor(EditorMsg::Apply));
+        let _ = third.update_cui(Msg::Editor(Box::new(EditorMsg::DialogOk)));
+        let _ = third.update_cui(Msg::Editor(Box::new(EditorMsg::Apply)));
         assert!(third
             .cui
             .user()

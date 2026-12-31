@@ -790,12 +790,10 @@ mod tests {
         // default round-trips as None, and a set descriptor survives.
         let bytes = bincode::serialize(&crate::host::CustomGripResponse::default()).unwrap();
         assert!(
-            matches!(
-                bincode::deserialize::<crate::host::CustomGripResponse>(&bytes)
-                    .unwrap()
-                    .descriptor,
-                None
-            ),
+            bincode::deserialize::<crate::host::CustomGripResponse>(&bytes)
+                .unwrap()
+                .descriptor
+                .is_none(),
             "a default response stays descriptor-free"
         );
         let bytes = bincode::serialize(&crate::host::CustomGripResponse {
@@ -862,6 +860,43 @@ mod tests {
             PluginResponse::PluginClassInstancePropertiesResult(Err(msg))
                 if msg == "entity carries the class stamp without its schema version")
         );
+    }
+
+    #[test]
+    fn entity_bounds_request_and_response_roundtrip() {
+        let mut text = document::entities::Text::with_value("HI", document::types::Vector3::ZERO);
+        text.height = 2.5;
+        let bytes = bincode::serialize(&PluginRequest::EntityBounds {
+            entity: Box::new(document::EntityType::Text(Box::new(text))),
+        })
+        .unwrap();
+        assert!(matches!(
+            bincode::deserialize::<PluginRequest>(&bytes).unwrap(),
+            PluginRequest::EntityBounds { entity }
+                if matches!(entity.as_ref(), document::EntityType::Text(t) if t.value == "HI")
+        ));
+
+        let expected = ([0.0, -0.5, 0.0], [4.2, 2.5, 0.0]);
+        let bytes = bincode::serialize(&PluginResponse::EntityBounds(Ok(Some(expected)))).unwrap();
+        assert!(matches!(
+            bincode::deserialize::<PluginResponse>(&bytes).unwrap(),
+            PluginResponse::EntityBounds(Ok(Some(got))) if got == expected
+        ));
+
+        let bytes = bincode::serialize(&PluginResponse::EntityBounds(Ok(None))).unwrap();
+        assert!(matches!(
+            bincode::deserialize::<PluginResponse>(&bytes).unwrap(),
+            PluginResponse::EntityBounds(Ok(None))
+        ));
+
+        let bytes = bincode::serialize(&PluginResponse::EntityBounds(Err(
+            "unsupported".to_owned(),
+        )))
+        .unwrap();
+        assert!(matches!(
+            bincode::deserialize::<PluginResponse>(&bytes).unwrap(),
+            PluginResponse::EntityBounds(Err(msg)) if msg == "unsupported"
+        ));
     }
 
     #[test]

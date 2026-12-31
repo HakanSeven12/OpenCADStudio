@@ -23,12 +23,14 @@ fn table() -> PlotStyleTable {
     };
     let (light, heavy) = (weight(0.25), weight(1.0));
     let mut entry = |name: &str, color, lineweight, ends: [u8; 2], fill_style| {
-        let mut entry = PlotStyleEntry::default();
-        entry.name = name.into();
-        entry.color = Some(color);
-        entry.color_policy = 0;
-        entry.screening = 100;
-        entry.lineweight = lineweight;
+        let mut entry = PlotStyleEntry {
+            name: name.into(),
+            color: Some(color),
+            color_policy: 0,
+            screening: 100,
+            lineweight,
+            ..PlotStyleEntry::default()
+        };
         [entry.end_style, entry.join_style] = ends;
         entry.fill_style = fill_style;
         table.named_entries.insert(name.into(), entry);
@@ -80,6 +82,7 @@ fn page(style: Option<&str>) -> PlotPage {
         options: PlotOptions::default(),
         plot_style: Some(table()),
         geopdf: None,
+        stamp: None,
     }
 }
 

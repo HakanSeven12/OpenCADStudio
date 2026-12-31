@@ -8,6 +8,7 @@
 use super::*;
 use iced::futures::{channel::mpsc::Sender, Stream};
 use std::ffi::{c_char, c_long, CStr, CString};
+use std::num::NonZeroU8;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -99,6 +100,8 @@ struct Api {
 impl Api {
     fn load() -> Result<Self, String> {
         let library = super::host::load_library()?;
+        // SAFETY: the types follow navlib.h. The function pointers are copied
+        // out, and `_library` keeps the library loaded as long as they live.
         unsafe {
             Ok(Self {
                 create: *library.get(b"NlCreate\0").map_err(|e| e.to_string())?,
@@ -110,6 +113,8 @@ impl Api {
         }
     }
     fn write(&self, handle: u64, name: &CStr, value: Value) -> c_long {
+        // SAFETY: `name` is null-terminated and `value` lives for the call. What
+        // `value` points to is static or kept by the connection.
         unsafe { (self.write)(handle, name.as_ptr(), &value) }
     }
 }
@@ -122,10 +127,14 @@ const NO_DATA: c_long = 0x80040078_u32 as c_long;
 const NO_DATA: c_long = 0x80040060_u32 as c_long;
 const INVALID: c_long = 0x80040016_u32 as c_long;
 
+/// # Safety
+/// `param` is the address of the connection's live `Mutex<Bridge>`; `name` is
+/// null or null-terminated; `out` is null or valid for a write.
 unsafe extern "C" fn get(param: u64, name: *const c_char, out: *mut Value) -> c_long {
     if name.is_null() || out.is_null() {
         return INVALID;
     }
+    // SAFETY: not null (checked above); NavLib passes a null-terminated name.
     let name = unsafe { CStr::from_ptr(name) }.to_bytes();
     // NavLib asks for the coordinate system during NlCreate, before any
     // document snapshot or window-focus event is available.
@@ -135,12 +144,14 @@ unsafe extern "C" fn get(param: u64, name: *const c_char, out: *mut Value) -> c_
         _ => None,
     };
     if let Some(matrix) = constant {
+        // SAFETY: `out` is not null (checked above) and NavLib's own storage.
         unsafe {
             *out = Value::values(7, &matrix.to_cols_array());
         }
         return 0;
     }
-    // This Arc's allocation is retained by Connection until NlClose completes.
+    // SAFETY: `param` is the address `Connection::open` gave to NavLib. That
+    // Arc's allocation is retained by Connection until NlClose completes.
     let shared = unsafe { &*(param as *const Mutex<Bridge>) };
     let Ok(bridge) = shared.lock() else {
         return NO_DATA;
@@ -181,29 +192,37 @@ unsafe extern "C" fn get(param: u64, name: *const c_char, out: *mut Value) -> c_
         b"pointer.position" => Value::values(5, &v.pointer.to_array()),
         _ => return NO_DATA,
     };
+    // SAFETY: `out` is not null (checked above) and NavLib's own storage.
     unsafe {
         *out = value;
     }
     0
 }
 
+/// # Safety
+/// `param` is the address of the connection's live `Mutex<Bridge>`; `name` is
+/// null or null-terminated; `value` is null or a value whose `kind` names the
+/// member of `data` that is filled.
 unsafe extern "C" fn set(param: u64, name: *const c_char, value: *const Value) -> c_long {
     if name.is_null() || value.is_null() {
         return INVALID;
     }
+    // SAFETY: as in `get`: the connection keeps this Arc until NlClose returns.
     let shared = unsafe { &*(param as *const Mutex<Bridge>) };
     let Ok(mut bridge) = shared.lock() else {
         return NO_DATA;
     };
+    // SAFETY: not null (checked above); NavLib passes a null-terminated name.
     let name = unsafe { CStr::from_ptr(name) }.to_bytes();
+    // SAFETY: not null (checked above) and valid for the length of this call.
     let value = unsafe { &*value };
     // Profile changes can arrive while the settings window owns focus and
     // there is no drawing snapshot. Query the SDK later, outside this mutex.
     if name == b"settings.changed" && value.kind == 2 {
         bridge.driver_settings_changed = true;
-        log::debug!("SpaceMouse: driver settings revision {}", unsafe {
-            value.data.long
-        });
+        // SAFETY: kind 2 fills `long`, and any bits are a valid integer.
+        let revision = unsafe { value.data.long };
+        log::debug!("SpaceMouse: driver settings revision {revision}");
         if let Some(wake) = &bridge.control {
             wake.signal();
         }
@@ -213,6 +232,7 @@ unsafe extern "C" fn set(param: u64, name: *const c_char, value: *const Value) -
         if bridge.view.as_ref().is_some_and(View::planar) {
             return 0;
         }
+        // SAFETY: kind 1 fills `boolean`, and any bits are a valid integer.
         bridge.moving = unsafe { value.data.boolean } != 0;
         bridge.wake();
         return 0;
@@ -221,6 +241,7 @@ unsafe extern "C" fn set(param: u64, name: *const c_char, value: *const Value) -
         if bridge.view.as_ref().is_some_and(View::planar) {
             return 0;
         }
+        // SAFETY: kind 2 fills `long`, and any bits are a valid integer.
         bridge.in_transaction = unsafe { value.data.long } != 0;
         if !bridge.in_transaction {
             bridge.wake();
@@ -234,10 +255,13 @@ unsafe extern "C" fn set(param: u64, name: *const c_char, value: *const Value) -
         if !matches!(value.kind, 8 | 13) {
             return INVALID;
         }
+        // SAFETY: kinds 8 and 13 (checked above) are strings, which fill `array`.
         let array = unsafe { value.data.array };
         if array.data.is_null() || array.len > 1024 {
             return INVALID;
         }
+        // SAFETY: not null and of a bounded length (checked above); NavLib keeps
+        // the string's `len` bytes for the length of this call.
         let bytes = unsafe { std::slice::from_raw_parts(array.data, array.len) };
         let Ok(id) = std::str::from_utf8(bytes) else {
             return INVALID;
@@ -267,6 +291,7 @@ unsafe extern "C" fn set(param: u64, name: *const c_char, value: *const Value) -
     let accepted = match (name, value.kind) {
         (b"view.affine", 7) => {
             let previous = view.rotation;
+            // SAFETY: kind 7 fills `matrix`, and any bits are valid floats.
             let accepted = view.set_affine(unsafe { value.data.matrix });
             if accepted && lock_horizon {
                 let proposed = view.rotation;
@@ -280,8 +305,10 @@ unsafe extern "C" fn set(param: u64, name: *const c_char, value: *const Value) -
             }
             accepted
         }
+        // SAFETY: kind 11 fills `bounds`, and any bits are valid floats.
         (b"view.extents", 11) => view.set_extents(unsafe { value.data.bounds }),
         (b"pivot.position", 5) => {
+            // SAFETY: kind 5 fills `point`, and any bits are valid floats.
             let p = unsafe { value.data.point };
             let point = DVec3::new(p[0], p[1], p[2]);
             if !point.is_finite() {
@@ -292,6 +319,7 @@ unsafe extern "C" fn set(param: u64, name: *const c_char, value: *const Value) -
             }
         }
         (b"pivot.visible", 1) => {
+            // SAFETY: kind 1 fills `boolean`, and any bits are a valid integer.
             view.pivot_visible = unsafe { value.data.boolean } != 0;
             true
         }
@@ -347,9 +375,9 @@ struct Commands {
 impl Commands {
     fn new(actions: &[Action]) -> Self {
         let mut strings = vec![
-            CString::new("Default").unwrap(),
-            CString::new("Open CAD Studio").unwrap(),
-            CString::new("").unwrap(),
+            c"Default".to_owned(),
+            c"Open CAD Studio".to_owned(),
+            c"".to_owned(),
         ];
         let mut nodes = vec![Node {
             size: std::mem::size_of::<Node>() as u32,
@@ -365,7 +393,8 @@ impl Commands {
         for action in actions {
             let start = strings.len();
             for text in [&action.id, &action.label, &action.description] {
-                strings.push(CString::new(text.replace('\0', "")).unwrap());
+                let bytes: Vec<_> = text.bytes().filter_map(NonZeroU8::new).collect();
+                strings.push(CString::from(bytes));
             }
             nodes.push(Node {
                 size: std::mem::size_of::<Node>() as u32,
@@ -378,8 +407,6 @@ impl Commands {
             });
             if let Some(svg) = action.icon {
                 if let Some(png) = icon_png(svg) {
-                    pngs.push(png);
-                    let png = pngs.last().unwrap();
                     images.push(Image {
                         size: std::mem::size_of::<Image>() as u32,
                         kind: 3,
@@ -392,6 +419,8 @@ impl Commands {
                             },
                         },
                     });
+                    // The move keeps the bytes that the image points to in place.
+                    pngs.push(png);
                 }
             }
         }
@@ -489,8 +518,11 @@ impl Connection {
             multithreaded: 1,
             flags: 4,
         };
-        let commands = Commands::new(&shared.lock().unwrap().actions);
+        let commands = Commands::new(&lock(&shared).actions);
         let mut handle = 0;
+        // SAFETY: the pointers are valid for the call. What NavLib keeps (the
+        // accessors, their static names, and `param`) stays in place in the
+        // connection until NlClose; when the call fails NavLib keeps nothing.
         let result = unsafe {
             (api.create)(
                 &mut handle,
@@ -566,8 +598,11 @@ impl Connection {
     fn present(&self) -> Result<bool, c_long> {
         let mut value = Value::boolean(false);
         let result =
+            // SAFETY: the connection is open, the name is null-terminated and
+            // `value` is writable for the call.
             unsafe { (self.api.read)(self.handle, c"device.present".as_ptr(), &mut value) };
         if result == 0 && value.kind == 1 {
+            // SAFETY: kind 1 fills `boolean`, and any bits are a valid integer.
             Ok(unsafe { value.data.boolean } != 0)
         } else {
             Err(result)
@@ -585,6 +620,8 @@ impl Connection {
                 },
             },
         };
+        // SAFETY: the connection is open, `name` is null-terminated, and `value`
+        // names the writable `buffer` with its length; both outlive the call.
         let result = unsafe { (self.api.read)(self.handle, name.as_ptr(), &mut value) };
         if result != 0 {
             return None;
@@ -603,7 +640,7 @@ impl Connection {
         let value = self.bool_setting(c"settings.LockHorizon");
         let model = self.string_setting(c"settings.MotionModel");
         log::debug!("SpaceMouse: driver Lock Horizon = {value:?}, motion model = {model:?}");
-        let mut bridge = self._shared.lock().unwrap();
+        let mut bridge = lock(&self._shared);
         if let Some(enabled) = value {
             bridge.lock_horizon = enabled;
         }
@@ -615,7 +652,7 @@ impl Connection {
     }
     fn sync(&mut self) {
         let (focus, frame_time, reset_motion, settings_changed, view) = {
-            let mut bridge = self._shared.lock().unwrap();
+            let mut bridge = lock(&self._shared);
             (
                 bridge.focus,
                 bridge.frame_time.take(),
@@ -679,6 +716,8 @@ impl Drop for Connection {
     fn drop(&mut self) {
         self.api
             .write(self.handle, c"active", Value::boolean(false));
+        // SAFETY: the handle is open and closed only here. The storage NavLib
+        // uses is in this value's fields, which drop after this call.
         unsafe {
             (self.api.close)(self.handle);
         }
@@ -737,61 +776,71 @@ pub(super) fn subscription(service: &Service) -> impl Stream<Item = ()> + use<> 
         let mut stop_guard = Stop(stop.clone(), wake.clone(), None);
         let _axis_reader = super::host::start_axis_reader(shared.clone());
         {
-            let mut bridge = shared.lock().unwrap();
+            let mut bridge = lock(&shared);
             bridge.wake = Some(output);
             bridge.control = Some(wake.clone());
         }
-        stop_guard.2 = Some(
-            std::thread::Builder::new()
-                .name("spacemouse".into())
-                .spawn(move || {
-                    while !stop.load(Ordering::Acquire) {
-                        match Connection::open(shared.clone()) {
-                            Ok(mut connection) => {
-                                let mut last_check = None;
-                                loop {
-                                    if stop.load(Ordering::Acquire) {
-                                        break;
-                                    }
-                                    connection.sync();
-                                    if last_check.is_none_or(|t: std::time::Instant| {
-                                        t.elapsed() >= Duration::from_secs(1)
-                                    }) {
-                                        last_check = Some(std::time::Instant::now());
-                                        let status = match connection.present() {
-                                            Ok(true) => match super::host::connected() {
-                                                Ok(true) => Status::Ready,
-                                                Ok(false) => Status::Disconnected,
-                                                // Device enumeration can race hotplug. Keep the SDK's
-                                                // answer until the next hardware poll in that case.
-                                                Err(_) => Status::Ready,
-                                            },
-                                            Ok(false) => Status::Disconnected,
-                                            Err(code) => Status::Unavailable(format!(
-                                                "3DxWare stopped responding ({code:#x})."
-                                            )),
-                                        };
-                                        let failed = matches!(status, Status::Unavailable(_));
-                                        publish_status(&shared, status);
-                                        if failed {
-                                            break;
-                                        }
-                                    }
-                                    wake.wait(Duration::from_secs(1));
-                                }
-                            }
-                            Err(reason) => publish_status(&shared, Status::Unavailable(reason)),
-                        }
-                        if !stop.load(Ordering::Acquire) {
-                            wake.wait(Duration::from_secs(5));
-                        }
-                    }
-                })
-                .expect("SpaceMouse worker thread"),
-        );
+        let worker_shared = shared.clone();
+        let worker = std::thread::Builder::new()
+            .name("spacemouse".into())
+            .spawn(move || run(&worker_shared, &stop, &wake));
+        match worker {
+            Ok(thread) => stop_guard.2 = Some(thread),
+            Err(error) => publish_status(
+                &shared,
+                Status::Unavailable(format!("SpaceMouse worker: {error}")),
+            ),
+        }
         std::future::pending::<()>().await;
     })
 }
+
+/// The SDK thread: keeps a connection open and publishes the device's status
+/// until `stop`.
+fn run(shared: &Arc<Mutex<Bridge>>, stop: &AtomicBool, wake: &super::host::Wake) {
+    while !stop.load(Ordering::Acquire) {
+        match Connection::open(shared.clone()) {
+            Ok(mut connection) => {
+                let mut last_check = None;
+                loop {
+                    if stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    connection.sync();
+                    if last_check.is_none_or(|t: std::time::Instant| {
+                        t.elapsed() >= Duration::from_secs(1)
+                    }) {
+                        last_check = Some(std::time::Instant::now());
+                        let status = match connection.present() {
+                            Ok(true) => match super::host::connected() {
+                                Ok(true) => Status::Ready,
+                                Ok(false) => Status::Disconnected,
+                                // Device enumeration can race hotplug. Keep the SDK's
+                                // answer until the next hardware poll in that case.
+                                Err(_) => Status::Ready,
+                            },
+                            Ok(false) => Status::Disconnected,
+                            Err(code) => Status::Unavailable(format!(
+                                "3DxWare stopped responding ({code:#x})."
+                            )),
+                        };
+                        let failed = matches!(status, Status::Unavailable(_));
+                        publish_status(shared, status);
+                        if failed {
+                            break;
+                        }
+                    }
+                    wake.wait(Duration::from_secs(1));
+                }
+            }
+            Err(reason) => publish_status(shared, Status::Unavailable(reason)),
+        }
+        if !stop.load(Ordering::Acquire) {
+            wake.wait(Duration::from_secs(5));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

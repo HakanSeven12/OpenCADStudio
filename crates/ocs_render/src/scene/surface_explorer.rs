@@ -230,15 +230,16 @@ impl crate::scene::Scene {
         above.push(handle);
         match kind {
             Some(Kind::Composite(_)) => {
-                let c = composite_of(document, handle).expect("a composite");
-                for (k, s) in c.sources.iter().enumerate() {
-                    let off = c.off.contains(s);
-                    // A source switched off and then deleted is no longer
-                    // in the list.
-                    if off && document.get_entity(*s).is_none() {
-                        continue;
+                if let Some(c) = composite_of(document, handle) {
+                    for (k, s) in c.sources.iter().enumerate() {
+                        let off = c.off.contains(s);
+                        // A source switched off and then deleted is no longer
+                        // in the list.
+                        if off && document.get_entity(*s).is_none() {
+                            continue;
+                        }
+                        self.push_row(cache, rows, *s, Role::Source(k), depth + 1, Some(handle), off, above);
                     }
-                    self.push_row(cache, rows, *s, Role::Source(k), depth + 1, Some(handle), off, above);
                 }
             }
             Some(Kind::Volume) => {

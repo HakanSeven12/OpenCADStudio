@@ -21,8 +21,6 @@ pub(crate) fn prefs() -> MTextEditorPrefs {
 
 /// Put `prefs` in force.
 pub(crate) fn set_prefs(prefs: MTextEditorPrefs) {
-    super::raw_list::set_lists_allowed(prefs.allow_lists);
-    super::raw_list::set_auto_lists_allowed(prefs.allow_auto_lists);
     if let Ok(mut slot) = PREFS.with(|value| *value).lock() {
         *slot = Some(prefs);
     }

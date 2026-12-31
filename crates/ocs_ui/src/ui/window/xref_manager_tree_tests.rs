@@ -53,7 +53,7 @@ fn shared_child_follows_both_owners_through_three_levels() {
     let rows = p.display_rows();
     let depths: Vec<_> = rows.iter().map(|row| row.depth).collect();
     assert_eq!(depths, [0, 1, 2, 3, 1, 2, 3]);
-    for branch in rows[1..].chunks_exact(3) {
+    for branch in rows[1..].as_chunks::<3>().0 {
         let root = &p.entries[branch[0].index];
         let mid = &p.entries[branch[1].index];
         let leaf = &p.entries[branch[2].index];

@@ -82,7 +82,7 @@ fn ticks_and_revert_keep_what_the_user_chose() {
     let tick = |user: &CuiFile, kind: &str| {
         resolved(user).props_tick(Which::Rollover, kind, "Layer", |_| true)
     };
-    let mut set = |user: &mut CuiFile, kind: &str, on: bool| {
+    let set = |user: &mut CuiFile, kind: &str, on: bool| {
         let now = resolved(user);
         super::set(user, &now, &below, Which::Rollover, kind, "Layer", on);
     };

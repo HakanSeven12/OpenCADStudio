@@ -50,11 +50,8 @@ static DOCS_HANDLED: AtomicBool = AtomicBool::new(false);
 static GUI_STARTED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "macos")]
-fn real_binary_path() -> PathBuf {
-    let exe = std::env::current_exe().expect("could not resolve the launcher's own path");
-    exe.parent()
-        .expect("launcher executable has no parent directory")
-        .join(REAL_BINARY_NAME)
+fn real_binary_path() -> std::io::Result<PathBuf> {
+    Ok(std::env::current_exe()?.with_file_name(REAL_BINARY_NAME))
 }
 
 /// Forward to a running editor or start the bundled GUI.
@@ -67,10 +64,9 @@ fn deliver_or_launch(files: &[String]) {
             return;
         }
     }
-    match std::process::Command::new(real_binary_path())
-        .args(files)
-        .spawn()
-    {
+    let started = real_binary_path()
+        .and_then(|path| std::process::Command::new(path).args(files).spawn());
+    match started {
         Ok(mut child) if !GUI_STARTED.swap(true, Ordering::SeqCst) => {
             std::thread::spawn(move || {
                 let _ = child.wait();
@@ -98,6 +94,9 @@ fn reassert_accessory_policy() {
 declare_class!(
     struct Delegate;
 
+    // SAFETY: NSObject has no subclassing requirements, the class is used on
+    // the main thread only, its name is unique in this process, and it has
+    // neither instance variables nor a `Drop` implementation.
     unsafe impl ClassType for Delegate {
         type Super = NSObject;
         type Mutability = mutability::MainThreadOnly;
@@ -106,8 +105,11 @@ declare_class!(
 
     impl DeclaredClass for Delegate {}
 
+    // SAFETY: the superclass NSObject implements the protocol.
     unsafe impl NSObjectProtocol for Delegate {}
 
+    // SAFETY: each method below has the selector, argument types and return
+    // type that NSApplicationDelegate declares for it.
     unsafe impl NSApplicationDelegate for Delegate {
         #[method(applicationDidFinishLaunching:)]
         fn did_finish_launching(&self, _notification: &NSNotification) {
@@ -124,6 +126,8 @@ declare_class!(
             DOCS_HANDLED.store(true, Ordering::SeqCst);
             let files: Vec<String> = urls
                 .iter()
+                // SAFETY: `url` is a live NSURL borrowed from the array, and
+                // `path` returns a retained string or nil.
                 .filter_map(|url| unsafe { url.path() })
                 .map(|path| path.to_string())
                 .collect();
@@ -145,6 +149,8 @@ declare_class!(
 impl Delegate {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = mtm.alloc();
+        // SAFETY: `this` is freshly allocated, and NSObject's `init` takes no
+        // arguments and returns the initialized object.
         unsafe { msg_send_id![this, init] }
     }
 }
@@ -166,14 +172,18 @@ fn main() {
         // Replacing the process preserves stdio, PID, signals and exit status.
         // Do not exec on a normal Finder launch: its AppKit delegate must stay
         // alive to receive subsequent document-open events.
-        let error = std::process::Command::new(real_binary_path())
-            .args(args)
-            .exec();
+        let error = match real_binary_path() {
+            Ok(path) => std::process::Command::new(path).args(args).exec(),
+            Err(error) => error,
+        };
         eprintln!("OpenCADStudio launcher: failed to execute the application: {error}");
         std::process::exit(1);
     }
 
-    let mtm = MainThreadMarker::new().expect("the launcher must run on the main thread");
+    let Some(mtm) = MainThreadMarker::new() else {
+        eprintln!("OpenCADStudio launcher: not running on the main thread");
+        std::process::exit(1);
+    };
     let app = NSApplication::sharedApplication(mtm);
     // No window, no Dock icon, no menu bar — this process only relays.
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);

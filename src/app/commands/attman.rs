@@ -143,17 +143,7 @@ impl OpenCADStudio {
         let at = state.selected;
         match m {
             AttManMsg::Block(index) => {
-                if index == state.block || index >= state.blocks.len() {
-                    return Task::none();
-                }
-                // Pending changes of the shown block are kept.
-                if state.dirty && !self.attman_commit(i, true, false) {
-                    return Task::none();
-                }
-                if let Some(state) = self.attribute_dialogs.attman.as_mut() {
-                    state.block = index;
-                }
-                self.attman_load(i);
+                self.attman_show_block(i, index);
                 return Task::none();
             }
             AttManMsg::PickBlock => {
@@ -279,72 +269,32 @@ impl OpenCADStudio {
             state.dirty = true;
             return self.attman_after_edit(i);
         }
-        // Field edits of the selected row.
         let Some(row) = at.and_then(|at| state.rows.get_mut(at)) else {
             return Task::none();
         };
-        let def = &mut row.def;
-        let yes = |on: bool| if on { "Yes" } else { "No" };
-        match m {
-            AttManMsg::Tag(value) => {
-                state.drafts.tag = value.clone();
-                if crate::ui::window::attdef_dialog::tag_error(&value).is_none() {
-                    geom(def, "att_tag", &value);
-                }
-            }
-            AttManMsg::Prompt(value) => geom(def, "att_prompt", &value),
-            AttManMsg::Default(value) => geom(def, "att_default", &value),
-            AttManMsg::Mode(key, on) => {
-                let field = match key {
-                    "invisible" => "att_invisible",
-                    "verify" => "att_verify",
-                    "preset" => "att_preset",
-                    "multiline" => "att_multiline",
-                    _ => return Task::none(),
-                };
-                geom(def, field, yes(on));
-            }
-            AttManMsg::Style(value) => geom(def, "att_style", &value),
-            AttManMsg::Justify(justify) => geom(def, "att_justify", justify.label()),
-            AttManMsg::Height(value) => {
-                state.drafts.height = value.clone();
-                geom(def, "att_h", &value);
-            }
-            AttManMsg::Rotation(value) => {
-                state.drafts.rotation = value.clone();
-                geom(def, "att_rot", &value);
-            }
-            AttManMsg::Width(value) => {
-                state.drafts.width = value.clone();
-                geom(def, "att_wf", &value);
-            }
-            AttManMsg::Oblique(value) => {
-                state.drafts.oblique = value.clone();
-                geom(def, "att_ob", &value);
-            }
-            AttManMsg::Boundary(value) => {
-                state.drafts.boundary = value.clone();
-                geom(def, "att_bwidth", &value);
-            }
-            AttManMsg::Annotative(on) => geom(def, "att_annotative", yes(on)),
-            AttManMsg::Backwards(on) => geom(def, "att_backward", yes(on)),
-            AttManMsg::UpsideDown(on) => geom(def, "att_upside_down", yes(on)),
-            AttManMsg::Layer(value) => common(def, "layer", &value),
-            AttManMsg::Linetype(value) => common(def, "linetype", &value),
-            AttManMsg::Color(value) => {
-                if let Some(color) = dialog::parse_color(&value) {
-                    def.common.color = color;
-                }
-            }
-            AttManMsg::Lineweight(value) => {
-                if let Some(lw) = dialog::parse_lineweight(&value) {
-                    def.common.line_weight = lw;
-                }
-            }
-            _ => return Task::none(),
+        if !edit_definition(&mut row.def, &mut state.drafts, m) {
+            return Task::none();
         }
         state.dirty = true;
         self.attman_after_edit(i)
+    }
+
+    /// Shows the block at `index` of the list; what was pending on the shown
+    /// one is kept.
+    fn attman_show_block(&mut self, i: usize, index: usize) {
+        let Some(state) = self.attribute_dialogs.attman.as_mut() else {
+            return;
+        };
+        if index == state.block || index >= state.blocks.len() {
+            return;
+        }
+        if state.dirty && !self.attman_commit(i, true, false) {
+            return;
+        }
+        if let Some(state) = self.attribute_dialogs.attman.as_mut() {
+            state.block = index;
+        }
+        self.attman_load(i);
     }
 
     fn attman_after_edit(&mut self, i: usize) -> Task<Message> {
@@ -500,7 +450,7 @@ impl OpenCADStudio {
                 let mut def = def.clone();
                 def.common.handle = *handle;
                 def.common.owner_handle = slot.common.owner_handle;
-                *slot = Box::new(def);
+                **slot = def;
                 changes.push((*handle, crate::scene::ChangeKind::Modified));
             }
         }
@@ -577,6 +527,71 @@ impl OpenCADStudio {
         );
         self.tabs[i].dirty = true;
     }
+}
+
+/// Writes the edit `m` of a field into the row's definition, and what was
+/// typed into `drafts`; `false` when `m` edits no field.
+fn edit_definition(def: &mut AttributeDefinition, drafts: &mut dialog::Drafts, m: AttManMsg) -> bool {
+    let yes = |on: bool| if on { "Yes" } else { "No" };
+    match m {
+        AttManMsg::Tag(value) => {
+            drafts.tag = value.clone();
+            if crate::ui::window::attdef_dialog::tag_error(&value).is_none() {
+                geom(def, "att_tag", &value);
+            }
+        }
+        AttManMsg::Prompt(value) => geom(def, "att_prompt", &value),
+        AttManMsg::Default(value) => geom(def, "att_default", &value),
+        AttManMsg::Mode(key, on) => {
+            let field = match key {
+                "invisible" => "att_invisible",
+                "verify" => "att_verify",
+                "preset" => "att_preset",
+                "multiline" => "att_multiline",
+                _ => return false,
+            };
+            geom(def, field, yes(on));
+        }
+        AttManMsg::Style(value) => geom(def, "att_style", &value),
+        AttManMsg::Justify(justify) => geom(def, "att_justify", justify.label()),
+        AttManMsg::Height(value) => {
+            drafts.height = value.clone();
+            geom(def, "att_h", &value);
+        }
+        AttManMsg::Rotation(value) => {
+            drafts.rotation = value.clone();
+            geom(def, "att_rot", &value);
+        }
+        AttManMsg::Width(value) => {
+            drafts.width = value.clone();
+            geom(def, "att_wf", &value);
+        }
+        AttManMsg::Oblique(value) => {
+            drafts.oblique = value.clone();
+            geom(def, "att_ob", &value);
+        }
+        AttManMsg::Boundary(value) => {
+            drafts.boundary = value.clone();
+            geom(def, "att_bwidth", &value);
+        }
+        AttManMsg::Annotative(on) => geom(def, "att_annotative", yes(on)),
+        AttManMsg::Backwards(on) => geom(def, "att_backward", yes(on)),
+        AttManMsg::UpsideDown(on) => geom(def, "att_upside_down", yes(on)),
+        AttManMsg::Layer(value) => common(def, "layer", &value),
+        AttManMsg::Linetype(value) => common(def, "linetype", &value),
+        AttManMsg::Color(value) => {
+            if let Some(color) = dialog::parse_color(&value) {
+                def.common.color = color;
+            }
+        }
+        AttManMsg::Lineweight(value) => {
+            if let Some(lw) = dialog::parse_lineweight(&value) {
+                def.common.line_weight = lw;
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn geom(def: &mut AttributeDefinition, field: &str, value: &str) {

@@ -3,7 +3,10 @@
 
 use std::collections::HashMap;
 
-use iced::widget::{Space, button, column, container, mouse_area, row, text, text_input, tooltip};
+use iced::widget::{
+    Button, Container, Row, Space, button, column, container, mouse_area, row, text, text_input,
+    tooltip,
+};
 use iced::{Background, Border, Color, Element, Fill, Font, Theme, font};
 
 use super::view::{
@@ -166,57 +169,8 @@ fn form<'a>(
             QuickCalcMsg::Var(VarMsg::Form(FormMsg::Kind(VarKind::Function))),
         ),
     ]);
-    // The name field shows a fixed `$` inside its border.
-    let name = container(
-        row![
-            text("$").size(12).style(|theme: &Theme| text::Style {
-                color: Some(tokens(theme).accent),
-            }),
-            text_input("", &form.name)
-                .on_input(|s| f(FormMsg::Name(s)))
-                .on_submit(f(FormMsg::Save))
-                .size(12)
-                .padding([5, 1])
-                .style(|theme, status| {
-                    let mut s = field_style(theme, status, false);
-                    s.border.width = 0.0;
-                    s.background = Background::Color(Color::TRANSPARENT);
-                    s
-                }),
-        ]
-        .align_y(iced::Center),
-    )
-    .padding(iced::Padding {
-        left: 7.0,
-        ..iced::Padding::ZERO
-    })
-    .style(|theme: &Theme| {
-        let t = tokens(theme);
-        container::Style {
-            background: Some(Background::Color(t.field)),
-            border: Border {
-                color: t.line,
-                width: 1.0,
-                radius: 3.0.into(),
-            },
-            ..Default::default()
-        }
-    });
-    let mut categories = p.categories();
-    if !categories.contains(&form.category) {
-        categories.push(form.category.clone());
-    }
-    let choosing_new = form.new_category.is_some();
-    let mut chips = row![].spacing(4);
-    for category in categories {
-        let on = !choosing_new && category == form.category;
-        chips = chips.push(chip(category.clone(), on, f(FormMsg::Category(category))));
-    }
-    chips = chips.push(chip(
-        crate::t!("+ New").into_owned(),
-        choosing_new,
-        f(FormMsg::NewCategory),
-    ));
+    let name = name_field(&form.name);
+    let chips = category_chips(p, form);
     let mut grid = column![
         row![label("Type"), kind].align_y(iced::Center),
         row![label("Name"), name].align_y(iced::Center),
@@ -240,28 +194,7 @@ fn form<'a>(
     grid = grid.push(
         row![label(what), field(&form.expr, String::new(), FormMsg::Expr)].align_y(iced::Center),
     );
-    let result: Element<'a, Message> = match &check {
-        Ok(value) => row![
-            strong(format!("= {}", value.display()), 11.0),
-            muted(
-                if constant {
-                    crate::t!("stored as a fixed value")
-                } else {
-                    crate::t!("now, recalculated each time it is used")
-                }
-                .into_owned(),
-                11.0
-            ),
-        ]
-        .spacing(5)
-        .into(),
-        Err(problem) => text(problem.clone())
-            .size(11)
-            .style(|theme: &Theme| text::Style {
-                color: Some(tokens(theme).danger_text),
-            })
-            .into(),
-    };
+    let result = form_result(&check, constant);
     grid = grid.push(row![Space::new().width(62), result]);
     grid = grid.push(
         row![
@@ -274,35 +207,7 @@ fn form<'a>(
         ]
         .align_y(iced::Center),
     );
-    let save_label = if form.editing.is_some() {
-        crate::t!("Save")
-    } else {
-        crate::t!("Add")
-    };
-    let valid = check.is_ok();
-    let save = button(text(save_label.into_owned()).size(11).font(STRONG))
-        .padding([4, 12])
-        .on_press_maybe(valid.then(|| f(FormMsg::Save)))
-        .style(move |theme: &Theme, status| {
-            let t = tokens(theme);
-            let hovered = matches!(status, button::Status::Hovered);
-            button::Style {
-                background: Some(Background::Color(if !valid {
-                    t.accent.scale_alpha(0.4)
-                } else if hovered {
-                    mix(t.accent, Color::WHITE, 0.1)
-                } else {
-                    t.accent
-                })),
-                border: Border {
-                    color: t.accent,
-                    width: 1.0,
-                    radius: 3.0.into(),
-                },
-                text_color: t.on_accent,
-                ..Default::default()
-            }
-        });
+    let save = save_button(form.editing.is_some(), check.is_ok());
     let title = if form.editing.is_some() {
         crate::t!("Edit variable")
     } else {
@@ -339,6 +244,124 @@ fn form<'a>(
         }
     })
     .into()
+}
+
+/// The name field shows a fixed `$` inside its border.
+fn name_field<'a>(name: &str) -> Container<'a, Message> {
+    container(
+        row![
+            text("$").size(12).style(|theme: &Theme| text::Style {
+                color: Some(tokens(theme).accent),
+            }),
+            text_input("", name)
+                .on_input(|s| f(FormMsg::Name(s)))
+                .on_submit(f(FormMsg::Save))
+                .size(12)
+                .padding([5, 1])
+                .style(|theme, status| {
+                    let mut s = field_style(theme, status, false);
+                    s.border.width = 0.0;
+                    s.background = Background::Color(Color::TRANSPARENT);
+                    s
+                }),
+        ]
+        .align_y(iced::Center),
+    )
+    .padding(iced::Padding {
+        left: 7.0,
+        ..iced::Padding::ZERO
+    })
+    .style(|theme: &Theme| {
+        let t = tokens(theme);
+        container::Style {
+            background: Some(Background::Color(t.field)),
+            border: Border {
+                color: t.line,
+                width: 1.0,
+                radius: 3.0.into(),
+            },
+            ..Default::default()
+        }
+    })
+}
+
+/// The categories to file the variable under, and one to name a new one.
+fn category_chips<'a>(p: &QuickCalcPalette, form: &VarForm) -> Row<'a, Message> {
+    let choosing_new = form.new_category.is_some();
+    let mut categories = p.categories();
+    if !categories.contains(&form.category) {
+        categories.push(form.category.clone());
+    }
+    let mut chips = row![].spacing(4);
+    for category in categories {
+        let on = !choosing_new && category == form.category;
+        chips = chips.push(chip(category.clone(), on, f(FormMsg::Category(category))));
+    }
+    chips = chips.push(chip(
+        crate::t!("+ New").into_owned(),
+        choosing_new,
+        f(FormMsg::NewCategory),
+    ));
+    chips
+}
+
+/// What the expression gives now, or why it cannot be calculated.
+fn form_result<'a>(check: &Result<Value, String>, constant: bool) -> Element<'a, Message> {
+    match check {
+        Ok(value) => row![
+            strong(format!("= {}", value.display()), 11.0),
+            muted(
+                if constant {
+                    crate::t!("stored as a fixed value")
+                } else {
+                    crate::t!("now, recalculated each time it is used")
+                }
+                .into_owned(),
+                11.0
+            ),
+        ]
+        .spacing(5)
+        .into(),
+        Err(problem) => text(problem.clone())
+            .size(11)
+            .style(|theme: &Theme| text::Style {
+                color: Some(tokens(theme).danger_text),
+            })
+            .into(),
+    }
+}
+
+/// Save for a variable being edited, Add for a new one; dimmed while the
+/// expression cannot be calculated.
+fn save_button<'a>(editing: bool, valid: bool) -> Button<'a, Message> {
+    let save_label = if editing {
+        crate::t!("Save")
+    } else {
+        crate::t!("Add")
+    };
+    button(text(save_label.into_owned()).size(11).font(STRONG))
+        .padding([4, 12])
+        .on_press_maybe(valid.then(|| f(FormMsg::Save)))
+        .style(move |theme: &Theme, status| {
+            let t = tokens(theme);
+            let hovered = matches!(status, button::Status::Hovered);
+            button::Style {
+                background: Some(Background::Color(if !valid {
+                    t.accent.scale_alpha(0.4)
+                } else if hovered {
+                    mix(t.accent, Color::WHITE, 0.1)
+                } else {
+                    t.accent
+                })),
+                border: Border {
+                    color: t.accent,
+                    width: 1.0,
+                    radius: 3.0.into(),
+                },
+                text_color: t.on_accent,
+                ..Default::default()
+            }
+        })
 }
 
 /// What a row shows and says: the value, or `!` for a function that can't

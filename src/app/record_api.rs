@@ -158,13 +158,115 @@ fn collect_identity_values(value: &Value, collection: &str, path: &str, output: 
 }
 
 fn registry_types() -> &'static Map<String, Value> {
-    static REGISTRY: OnceLock<Value> = OnceLock::new();
-    REGISTRY.get_or_init(|| {
-        serde_json::from_str(ocs_plugin_api::get_embedded_type_registry_json())
-            .expect("embedded type registry")
-    })["types"]
-        .as_object()
-        .expect("type registry object")
+    #[derive(serde::Deserialize)]
+    struct Registry {
+        types: Map<String, Value>,
+    }
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    &REGISTRY
+        .get_or_init(|| {
+            serde_json::from_str(ocs_plugin_api::get_embedded_type_registry_json())
+                .expect("embedded type registry")
+        })
+        .types
+}
+
+/// What a `set_properties` request changed in one record.
+struct PropertyEdit {
+    handle: Option<String>,
+    name: Option<String>,
+    paths: Vec<String>,
+    changed: bool,
+}
+
+fn read_only_collection(collection: &str) -> Value {
+    failure(
+        "read_only_collection",
+        format!("collection is absent or read-only: {collection}"),
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+fn records_of_file(_path: &str) -> Result<Vec<Value>, Value> {
+    Err(failure(
+        "unsupported",
+        "records_file is not supported on wasm32",
+    ))
+}
+
+/// The record definitions of a JSON file: an array, or an object with a
+/// `records` array.
+#[cfg(not(target_arch = "wasm32"))]
+fn records_of_file(path: &str) -> Result<Vec<Value>, Value> {
+    let raw = std::fs::read_to_string(path).map_err(|e| {
+        failure("read_failed", format!("Could not read records_file '{path}': {e}"))
+    })?;
+    let parsed: Value = serde_json::from_str(&raw).map_err(|e| {
+        failure("invalid_json", format!("Invalid JSON in records_file '{path}': {e}"))
+    })?;
+    let arr = match parsed {
+        Value::Array(arr) => arr,
+        Value::Object(mut map) => map
+            .remove("records")
+            .and_then(|v| match v {
+                Value::Array(arr) => Some(arr),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                failure(
+                    "invalid_json",
+                    format!("records_file '{path}' must be a JSON array or an object with a 'records' array"),
+                )
+            })?,
+        _ => {
+            return Err(failure(
+                "invalid_json",
+                format!("records_file '{path}' must be a JSON array or an object with a 'records' array"),
+            ));
+        }
+    };
+    if arr.is_empty() {
+        return Err(failure(
+            "records_required",
+            "records_file must contain at least one record definition",
+        ));
+    }
+    Ok(arr)
+}
+
+/// An insert added while a block is edited may not hold that block.
+fn refuse_block_cycle(
+    scene: &crate::scene::Scene,
+    built: &[document::EntityType],
+) -> Result<(), Value> {
+    if let Some(container) = scene.block_edit.block_edit_block.and_then(|definition| {
+        scene
+            .session
+            .document
+            .block_records
+            .iter()
+            .find(|record| record.handle == definition)
+            .map(|record| record.name.clone())
+    }) {
+        for entity in built {
+            if let document::EntityType::Insert(insert) = entity {
+                if crate::scene::block_service::would_create_cycle(
+                    &scene.session.document,
+                    &container,
+                    &insert.block_name,
+                ) {
+                    return Err(failure(
+                        "block_cycle",
+                        crate::scene::block_service::circular_dependency_error(
+                            &container,
+                            &insert.block_name,
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn failure(code: &str, message: impl Into<String>) -> Value {
@@ -179,10 +281,11 @@ fn enum_parts(value: &impl Serialize) -> Result<(String, Value), String> {
     let Value::Object(wrapper) = json_value(value)? else {
         return Err("record type is not represented by an object".into());
     };
-    if wrapper.len() != 1 {
-        return Err("record type has an invalid representation".into());
+    let mut entries = wrapper.into_iter();
+    match (entries.next(), entries.next()) {
+        (Some(entry), None) => Ok(entry),
+        _ => Err("record type has an invalid representation".into()),
     }
-    Ok(wrapper.into_iter().next().expect("one entry"))
 }
 
 fn decode_enum<T: DeserializeOwned>(kind: &str, properties: Value) -> Result<T, String> {
@@ -219,22 +322,22 @@ fn default_entity_for_kind(kind: &str) -> Option<document::EntityType> {
         "Line" => E::Line(e::Line::default()),
         "Circle" => E::Circle(e::Circle::default()),
         "Arc" => E::Arc(e::Arc::default()),
-        "Ellipse" => E::Ellipse(Box::new(e::Ellipse::default())),
-        "Spline" => E::Spline(Box::new(e::Spline::default())),
-        "Helix" => E::Helix(Box::new(e::Helix::default())),
+        "Ellipse" => E::Ellipse(Box::default()),
+        "Spline" => E::Spline(Box::default()),
+        "Helix" => E::Helix(Box::default()),
         "LwPolyline" => E::LwPolyline(e::LwPolyline::default()),
         "Polyline" => E::Polyline(e::Polyline::default()),
-        "Polyline2D" => E::Polyline2D(Box::new(e::Polyline2D::default())),
-        "Polyline3D" => E::Polyline3D(Box::new(e::Polyline3D::default())),
-        "PolyfaceMesh" => E::PolyfaceMesh(Box::new(e::PolyfaceMesh::default())),
+        "Polyline2D" => E::Polyline2D(Box::default()),
+        "Polyline3D" => E::Polyline3D(Box::default()),
+        "PolyfaceMesh" => E::PolyfaceMesh(Box::default()),
         "PolygonMesh" => E::PolygonMesh(e::polygon_mesh::PolygonMesh::default()),
-        "Text" => E::Text(Box::new(e::Text::default())),
-        "MText" => E::MText(Box::new(e::MText::default())),
-        "Leader" => E::Leader(Box::new(e::Leader::default())),
-        "MultiLeader" => E::MultiLeader(Box::new(e::MultiLeader::default())),
-        "Tolerance" => E::Tolerance(Box::new(e::Tolerance::default())),
+        "Text" => E::Text(Box::default()),
+        "MText" => E::MText(Box::default()),
+        "Leader" => E::Leader(Box::default()),
+        "MultiLeader" => E::MultiLeader(Box::default()),
+        "Tolerance" => E::Tolerance(Box::default()),
         "Insert" => E::Insert(Box::new(e::Insert::new(String::new(), document::types::Vector3::ZERO))),
-        "Hatch" => E::Hatch(Box::new(e::Hatch::default())),
+        "Hatch" => E::Hatch(Box::default()),
         "Solid" => E::Solid(Box::new(e::Solid::new(
             document::types::Vector3::ZERO,
             document::types::Vector3::ZERO,
@@ -247,23 +350,23 @@ fn default_entity_for_kind(kind: &str) -> Option<document::EntityType> {
             document::types::Vector3::ZERO,
             document::types::Vector3::ZERO,
         ))),
-        "Solid3D" => E::Solid3D(Box::new(e::Solid3D::default())),
-        "Region" => E::Region(Box::new(e::Region::default())),
-        "Body" => E::Body(Box::new(e::Body::default())),
-        "Surface" => E::Surface(Box::new(e::Surface::default())),
-        "Mesh" => E::Mesh(Box::new(e::Mesh::default())),
+        "Solid3D" => E::Solid3D(Box::default()),
+        "Region" => E::Region(Box::default()),
+        "Body" => E::Body(Box::default()),
+        "Surface" => E::Surface(Box::default()),
+        "Mesh" => E::Mesh(Box::default()),
         "Ray" => E::Ray(e::Ray::default()),
         "XLine" => E::XLine(e::XLine::default()),
-        "MLine" => E::MLine(Box::new(e::MLine::default())),
-        "Viewport" => E::Viewport(Box::new(e::Viewport::default())),
-        "RasterImage" => E::RasterImage(Box::new(e::RasterImage::default())),
-        "Wipeout" => E::Wipeout(Box::new(e::Wipeout::default())),
-        "Underlay" => E::Underlay(Box::new(e::Underlay::default())),
-        "Shape" => E::Shape(Box::new(e::Shape::default())),
-        "Table" => E::Table(Box::new(e::Table::default())),
-        "AttributeDefinition" => E::AttributeDefinition(Box::new(e::AttributeDefinition::default())),
-        "AttributeEntity" => E::AttributeEntity(Box::new(e::AttributeEntity::default())),
-        "Light" => E::Light(Box::new(e::Light::default())),
+        "MLine" => E::MLine(Box::default()),
+        "Viewport" => E::Viewport(Box::default()),
+        "RasterImage" => E::RasterImage(Box::default()),
+        "Wipeout" => E::Wipeout(Box::default()),
+        "Underlay" => E::Underlay(Box::default()),
+        "Shape" => E::Shape(Box::default()),
+        "Table" => E::Table(Box::default()),
+        "AttributeDefinition" => E::AttributeDefinition(Box::default()),
+        "AttributeEntity" => E::AttributeEntity(Box::default()),
+        "Light" => E::Light(Box::default()),
         _ => return None,
     })
 }
@@ -293,8 +396,7 @@ fn build_record_entity(
                 obj.get("properties"),
                 obj.get("updates"),
             )
-        } else if obj.len() == 1 {
-            let (k, v) = obj.iter().next().expect("single key");
+        } else if let (1, Some((k, v))) = (obj.len(), obj.iter().next()) {
             (k.clone(), Some(v), None)
         } else {
             return Err(failure(
@@ -412,12 +514,11 @@ fn record(
         "mutable":mutable,
         "properties":properties,
     });
-    let object = value.as_object_mut().expect("record object");
     if let Some(handle) = handle {
-        object.insert("handle".into(), json!(handle_text(handle)));
+        value["handle"] = json!(handle_text(handle));
     }
     if let Some(name) = name {
-        object.insert("name".into(), json!(name));
+        value["name"] = json!(name);
     }
     value
 }
@@ -436,27 +537,20 @@ fn entity_record(
         true,
         properties,
     );
-    let object = value.as_object_mut().expect("record object");
     // `display_type` carries the plugin-declared class label
     // ("<Label> (<Native>)") while a live declaring plugin claims the
     // entity's XDATA class identity; without one it is byte-identical to the
     // native ui_name. The raw `type` and `record_type` fields stay native so
     // existing scripts and filters keep working.
     let native = crate::entities::names::ui_name(entity);
-    object.insert(
-        "display_type".into(),
-        json!(crate::plugin::entity_labels::display_type_title(
-            crate::plugin::entity_labels::custom_entity_class_label(disabled_plugins, entity),
-            native.to_string(),
-        )),
-    );
-    object.insert(
-        "record_type".into(),
-        json!(crate::entities::names::dxf_name(entity)),
-    );
+    value["display_type"] = json!(crate::plugin::entity_labels::display_type_title(
+        crate::plugin::entity_labels::custom_entity_class_label(disabled_plugins, entity),
+        native.to_string(),
+    ));
+    value["record_type"] = json!(crate::entities::names::dxf_name(entity));
     // Scene-scoped designation (API v9): the set membership of this entity's
     // handle, resolved by the caller from the live scene.
-    object.insert("reference_only".into(), json!(reference_only));
+    value["reference_only"] = json!(reference_only);
     Ok(value)
 }
 
@@ -623,10 +717,8 @@ fn collection_records(
                     scene.session.is_reference_only(entity.common().handle),
                     disabled_plugins,
                 )?;
-                value.as_object_mut().expect("record object").insert(
-                    "constraints".into(),
-                    super::automation::constraint_records_json(scene, entity.common().handle),
-                );
+                value["constraints"] =
+                    super::automation::constraint_records_json(scene, entity.common().handle);
                 Ok(value)
             })
             .collect(),
@@ -648,22 +740,6 @@ fn collection_records(
         "vports" => table_records("vports", "VPort", &document.vports),
         "ucss" => table_records("ucss", "Ucs", &document.ucss),
         "vx_table" => table_records("vx_table", "VxTableRecord", &document.vx_table),
-        "header" => Ok(vec![record(
-            "header",
-            "HeaderVariables",
-            None,
-            Some("header"),
-            true,
-            json_value(&document.header)?,
-        )]),
-        "summary_info" => Ok(vec![record(
-            "summary_info",
-            "SummaryInfo",
-            None,
-            Some("summary_info"),
-            true,
-            json_value(&document.summary_info)?,
-        )]),
         "classes" => document
             .classes
             .iter()
@@ -700,20 +776,53 @@ fn collection_records(
             "LineStyleComponent",
             &document.dgn_ls_components,
         ),
-        "vx_control_entries" => Ok(document
-            .vx_control_entries
-            .iter()
-            .map(|handle| {
-                record(
-                    "vx_control_entries",
-                    "Handle",
-                    Some(*handle),
-                    None,
-                    false,
-                    json!({}),
-                )
-            })
-            .collect()),
+        "vx_control_entries" => Ok(handle_records(collection, &document.vx_control_entries)),
+        "view_rep_references" => map_records(
+            "view_rep_references",
+            "HandleReferences",
+            &document.view_rep_refs,
+        ),
+        "section_view_representations" => {
+            Ok(handle_records(collection, &document.section_view_reps))
+        }
+        _ => drawing_records(document, collection),
+    }
+}
+
+/// A record without fields for each handle of a list.
+fn handle_records<'a>(
+    collection: &str,
+    handles: impl IntoIterator<Item = &'a document::Handle>,
+) -> Vec<Value> {
+    handles
+        .into_iter()
+        .map(|handle| record(collection, "Handle", Some(*handle), None, false, json!({})))
+        .collect()
+}
+
+/// The collections that hold one record of the drawing as a whole, or none
+/// when the drawing does not have it.
+fn drawing_records(
+    document: &document::Document,
+    collection: &str,
+) -> Result<Vec<Value>, String> {
+    match collection {
+        "header" => Ok(vec![record(
+            "header",
+            "HeaderVariables",
+            None,
+            Some("header"),
+            true,
+            json_value(&document.header)?,
+        )]),
+        "summary_info" => Ok(vec![record(
+            "summary_info",
+            "SummaryInfo",
+            None,
+            Some("summary_info"),
+            true,
+            json_value(&document.summary_info)?,
+        )]),
         "section_view_style" => Ok(document
             .section_view_style
             .as_ref()
@@ -728,25 +837,6 @@ fn collection_records(
                 )
             })
             .into_iter()
-            .collect()),
-        "view_rep_references" => map_records(
-            "view_rep_references",
-            "HandleReferences",
-            &document.view_rep_refs,
-        ),
-        "section_view_representations" => Ok(document
-            .section_view_reps
-            .iter()
-            .map(|handle| {
-                record(
-                    "section_view_representations",
-                    "Handle",
-                    Some(*handle),
-                    None,
-                    false,
-                    json!({}),
-                )
-            })
             .collect()),
         "notifications" => Ok(vec![record(
             "notifications",
@@ -956,9 +1046,10 @@ fn project_paths(
         }
         projected.insert(path.to_string(), value.cloned().unwrap_or(Value::Null));
     }
-    let object = record.as_object_mut().expect("record object");
-    object.remove("properties");
-    object.insert("values".into(), Value::Object(projected));
+    if let Some(object) = record.as_object_mut() {
+        object.remove("properties");
+    }
+    record["values"] = Value::Object(projected);
     Ok(record)
 }
 
@@ -1125,24 +1216,18 @@ fn append_schema_fields(
             "sequence":sequence,
             "writable":writable,
         });
-        let object = description.as_object_mut().expect("field description");
         if sequence {
-            object.insert(
-                "item_path_template".into(),
-                json!(format!("{path}/{{index}}")),
-            );
+            description["item_path_template"] = json!(format!("{path}/{{index}}"));
         }
         if let Some(unit) = field_unit(name, type_id) {
-            object.insert("unit".into(), json!(unit));
+            description["unit"] = json!(unit);
         }
         if let Some(constraints) = type_constraints(type_id) {
-            object.insert("constraints".into(), constraints);
+            description["constraints"] = constraints;
         }
         if type_id == "Color" {
-            object.insert(
-                "value_examples".into(),
-                json!([3, {"rgb":[255, 128, 0]}, {"Index":3}, "ByLayer", "ByBlock"]),
-            );
+            description["value_examples"] =
+                json!([3, {"rgb":[255, 128, 0]}, {"Index":3}, "ByLayer", "ByBlock"]);
         }
         fields.push(description);
 
@@ -1255,25 +1340,13 @@ fn append_enum_descriptions(
             "writable":writable,
         });
         if sequence {
-            description
-                .as_object_mut()
-                .expect("variant description")
-                .insert(
-                    "item_path_template".into(),
-                    json!(format!("{path}/{{index}}")),
-                );
+            description["item_path_template"] = json!(format!("{path}/{{index}}"));
         }
         if let Some(unit) = field_unit(variant_name, type_id) {
-            description
-                .as_object_mut()
-                .expect("variant description")
-                .insert("unit".into(), json!(unit));
+            description["unit"] = json!(unit);
         }
         if let Some(constraints) = type_constraints(type_id) {
-            description
-                .as_object_mut()
-                .expect("variant description")
-                .insert("constraints".into(), constraints);
+            description["constraints"] = constraints;
         }
         fields.push(description);
 
@@ -1378,15 +1451,12 @@ fn runtime_value_schema(value: &Value, collection: &str, path: &str) -> Value {
         }
     };
     if !path.is_empty() {
-        let object = schema.as_object_mut().expect("runtime schema");
-        object.insert(
-            "readOnly".into(),
-            json!(!collection_is_mutable(collection) || path_changes_identity(collection, path)),
-        );
+        schema["readOnly"] =
+            json!(!collection_is_mutable(collection) || path_changes_identity(collection, path));
         let name = path.rsplit('/').next().unwrap_or("");
         let scalar_type = if value.is_number() { "f64" } else { "Value" };
         if let Some(unit) = field_unit(name, scalar_type) {
-            object.insert("x-unit".into(), json!(unit));
+            schema["x-unit"] = json!(unit);
         }
     }
     schema
@@ -1697,12 +1767,17 @@ where
     Ok((source, edited, paths))
 }
 
-fn replace_table_entry<T: TableEntry>(table: &mut Table<T>, handle: document::Handle, edited: T) {
+fn replace_table_entry<T: TableEntry>(
+    table: &mut Table<T>,
+    handle: document::Handle,
+    edited: T,
+) -> Result<(), String> {
     let target = table
         .iter_mut()
         .find(|entry| entry.handle() == handle)
-        .expect("validated table entry");
+        .ok_or("the record is no longer in its table")?;
     *target = edited;
+    Ok(())
 }
 
 impl OpenCADStudio {
@@ -1779,10 +1854,10 @@ impl OpenCADStudio {
 
     pub(super) fn record_schema(&self, request: &Value) -> Value {
         let collection = request["collection"].as_str();
-        if collection.is_some_and(|name| collection_root_type(name).is_none()) {
+        if let Some(unknown) = collection.filter(|name| collection_root_type(name).is_none()) {
             return failure(
                 "unknown_collection",
-                format!("unknown record collection: {}", collection.unwrap()),
+                format!("unknown record collection: {unknown}"),
             );
         }
         let collections = COLLECTIONS
@@ -2010,232 +2085,271 @@ impl OpenCADStudio {
             .iter()
             .any(|(name, mutable)| *name == collection && *mutable)
         {
-            return Err(failure(
-                "read_only_collection",
-                format!("collection is absent or read-only: {collection}"),
-            ));
+            return Err(read_only_collection(collection));
         }
         let i = self.active_tab;
-        let changed;
-        let mut result_handle = None;
-        let mut result_name = None;
-        let paths;
-        match collection {
-            "entities" => {
-                let handle =
-                    requested_handle(request).map_err(|error| failure("invalid_handle", error))?;
-                if self.tabs[i].scene.is_layer_locked(handle) {
-                    return Err(failure("layer_locked", "entity is on a locked layer"));
-                }
-                if self.tabs[i].scene.session.is_reference_only(handle) {
-                    return Err(failure(
-                        "reference_only",
-                        "entity is reference-only (plugin-owned display data)",
-                    ));
-                }
-                if self.tabs[i].scene.native_edit_disabled(handle) {
-                    return Err(failure(
-                        "native_edit_disabled",
-                        "entity is selectable custom geometry; use its plugin write path",
-                    ));
-                }
-                let target_layout = crate::app::control::sheets::optional_layout_target(
-                    &self.tabs[i].scene,
-                    request,
-                )?;
-                let source = self.tabs[i]
-                    .scene
-                    .session.document
-                    .get_entity(handle)
-                    .cloned()
-                    .ok_or_else(|| failure("record_absent", "entity does not exist"))?;
-                if let Some((ref layout_name, block_handle)) = target_layout {
-                    if source.common().owner_handle != block_handle {
-                        return Err(failure(
-                            "wrong_layout",
-                            format!(
-                                "Entity {:X} does not belong to layout '{layout_name}'",
-                                handle.value()
-                            ),
-                        ));
-                    }
-                }
-                let (kind, mut properties) =
-                    enum_parts(&source).map_err(|error| failure("serialization_failed", error))?;
-                paths = apply_updates(
-                    &mut properties,
-                    request,
-                    collection,
-                    Some(&kind),
-                    Some(&self.tabs[i].scene.session.document),
-                )
-                    .map_err(|error| failure("invalid_update", error))?;
-                let mut edited: document::EntityType = decode_enum(&kind, properties)
-                    .map_err(|error| failure("invalid_value", error))?;
-                if edited.common().handle != handle {
-                    return Err(failure("identity_changed", "entity identity is read-only"));
-                }
-                edited.preserve_storage_data_from(&source);
-                drop_stale_table_picture(&source, &mut edited);
-                changed = edited != source;
-                if changed {
-                    self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
-                    if !self.tabs[i].scene.update_entity(edited) {
-                        self.discard_last_undo_entry(i);
-                        return Err(failure("update_failed", "entity could not be updated"));
-                    }
-                    self.tabs[i].dirty = true;
-                }
-                result_handle = Some(handle_text(handle));
-            }
-            "objects" => {
-                let handle =
-                    requested_handle(request).map_err(|error| failure("invalid_handle", error))?;
-                let source = self.tabs[i]
-                    .scene
-                    .session.document
-                    .objects
-                    .get(&handle)
-                    .cloned()
-                    .ok_or_else(|| failure("record_absent", "object does not exist"))?;
-                let (kind, mut properties) =
-                    enum_parts(&source).map_err(|error| failure("serialization_failed", error))?;
-                paths = apply_updates(
-                    &mut properties,
-                    request,
-                    collection,
-                    Some(&kind),
-                    Some(&self.tabs[i].scene.session.document),
-                )
-                    .map_err(|error| failure("invalid_update", error))?;
-                let mut edited: document::objects::ObjectType = decode_enum(&kind, properties)
-                    .map_err(|error| failure("invalid_value", error))?;
-                edited.preserve_storage_data_from(&source);
-                changed = edited != source;
-                if changed {
-                    self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
-                    self.tabs[i].scene.session.document.objects.insert(handle, edited);
-                    self.tabs[i].scene.bump_geometry();
-                    self.tabs[i].dirty = true;
-                }
-                result_handle = Some(handle_text(handle));
-            }
-            "header" => {
-                let source = self.tabs[i].scene.session.document.header.clone();
-                let mut properties =
-                    json_value(&source).map_err(|error| failure("serialization_failed", error))?;
-                paths = apply_updates(&mut properties, request, collection, None, None)
-                    .map_err(|error| failure("invalid_update", error))?;
-                let edited =
-                    serde_json::from_value(properties).map_err(|error: serde_json::Error| {
-                        failure("invalid_value", error.to_string())
-                    })?;
-                changed = edited != source;
-                if changed {
-                    self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
-                    self.tabs[i].scene.session.document.header = edited;
-                    self.tabs[i].adopt_active_ucs_from_header();
-                    self.tabs[i].scene.bump_geometry();
-                    self.tabs[i].dirty = true;
-                }
-                result_name = Some("header".to_string());
-            }
-            "summary_info" => {
-                let source = self.tabs[i].scene.session.document.summary_info.clone();
-                let mut properties =
-                    json_value(&source).map_err(|error| failure("serialization_failed", error))?;
-                paths = apply_updates(&mut properties, request, collection, None, None)
-                    .map_err(|error| failure("invalid_update", error))?;
-                let edited =
-                    serde_json::from_value(properties).map_err(|error: serde_json::Error| {
-                        failure("invalid_value", error.to_string())
-                    })?;
-                changed = edited != source;
-                if changed {
-                    self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
-                    self.tabs[i].scene.session.document.summary_info = edited;
-                    self.tabs[i].scene.update_summary_field_hosts();
-                    self.tabs[i].dirty = true;
-                }
-                result_name = Some("summary_info".to_string());
-            }
-            _ => {
-                macro_rules! patch_table {
-                    ($field:ident) => {{
-                        let (source, edited, changed_paths) = patched_table_entry(
-                            &self.tabs[i].scene.session.document.$field,
-                            request,
-                            collection,
-                        )
-                        .map_err(|error| failure("invalid_update", error))?;
-                        paths = changed_paths;
-                        changed = edited != source;
-                        let handle = source.handle();
-                        result_handle = Some(handle_text(handle));
-                        result_name = Some(source.name().to_string());
-                        if changed {
-                            self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
-                            replace_table_entry(
-                                &mut self.tabs[i].scene.session.document.$field,
-                                handle,
-                                edited,
-                            );
-                            self.tabs[i].scene.bump_geometry();
-                            self.tabs[i].dirty = true;
-                        }
-                    }};
-                }
-                match collection {
-                    "layers" => patch_table!(layers),
-                    "line_types" => patch_table!(line_types),
-                    "text_styles" => patch_table!(text_styles),
-                    "block_records" => {
-                        // The list is a derived reverse index: reads fold in
-                        // the evaluated representations, so writing it back
-                        // from a read would erase the generated record's
-                        // entries.
-                        if let Some(path) = request["updates"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|update| update["path"].as_str())
-                            .find(|path| {
-                                *path == "/insert_handles" || path.starts_with("/insert_handles/")
-                            })
-                        {
-                            return Err(failure(
-                                "invalid_update",
-                                format!("{path} is derived from the inserts and is read-only"),
-                            ));
-                        }
-                        patch_table!(block_records);
-                    }
-                    "dim_styles" => patch_table!(dim_styles),
-                    "app_ids" => patch_table!(app_ids),
-                    "views" => patch_table!(views),
-                    "vports" => patch_table!(vports),
-                    "ucss" => {
-                        patch_table!(ucss);
-                        if changed {
-                            self.tabs[i].scene.bump_ucs_epoch();
-                        }
-                    }
-                    "vx_table" => patch_table!(vx_table),
-                    _ => unreachable!(),
-                }
-            }
-        }
-        if changed {
+        let edit = match collection {
+            "entities" => self.set_entity_properties(i, request)?,
+            "objects" => self.set_object_properties(i, request)?,
+            "header" => self.set_header_properties(i, request)?,
+            "summary_info" => self.set_summary_properties(i, request)?,
+            _ => self.set_table_properties(i, collection, request)?,
+        };
+        if edit.changed {
             self.refresh_properties();
         }
         self.set_control_result(json!({
             "collection":collection,
-            "handle":result_handle,
-            "name":result_name,
-            "paths":paths,
-            "changed":changed,
+            "handle":edit.handle,
+            "name":edit.name,
+            "paths":edit.paths,
+            "changed":edit.changed,
         }));
         Ok(Task::none())
+    }
+
+    /// Changes fields of an entity.
+    fn set_entity_properties(&mut self, i: usize, request: &Value) -> Result<PropertyEdit, Value> {
+        let handle =
+            requested_handle(request).map_err(|error| failure("invalid_handle", error))?;
+        if self.tabs[i].scene.is_layer_locked(handle) {
+            return Err(failure("layer_locked", "entity is on a locked layer"));
+        }
+        if self.tabs[i].scene.session.is_reference_only(handle) {
+            return Err(failure(
+                "reference_only",
+                "entity is reference-only (plugin-owned display data)",
+            ));
+        }
+        if self.tabs[i].scene.native_edit_disabled(handle) {
+            return Err(failure(
+                "native_edit_disabled",
+                "entity is selectable custom geometry; use its plugin write path",
+            ));
+        }
+        let target_layout = crate::app::control::sheets::optional_layout_target(
+            &self.tabs[i].scene,
+            request,
+        )?;
+        let source = self.tabs[i]
+            .scene
+            .session.document
+            .get_entity(handle)
+            .cloned()
+            .ok_or_else(|| failure("record_absent", "entity does not exist"))?;
+        if let Some((ref layout_name, block_handle)) = target_layout {
+            if source.common().owner_handle != block_handle {
+                return Err(failure(
+                    "wrong_layout",
+                    format!(
+                        "Entity {:X} does not belong to layout '{layout_name}'",
+                        handle.value()
+                    ),
+                ));
+            }
+        }
+        let (kind, mut properties) =
+            enum_parts(&source).map_err(|error| failure("serialization_failed", error))?;
+        let paths = apply_updates(
+            &mut properties,
+            request,
+            "entities",
+            Some(&kind),
+            Some(&self.tabs[i].scene.session.document),
+        )
+            .map_err(|error| failure("invalid_update", error))?;
+        let mut edited: document::EntityType = decode_enum(&kind, properties)
+            .map_err(|error| failure("invalid_value", error))?;
+        if edited.common().handle != handle {
+            return Err(failure("identity_changed", "entity identity is read-only"));
+        }
+        edited.preserve_storage_data_from(&source);
+        drop_stale_table_picture(&source, &mut edited);
+        let changed = edited != source;
+        if changed {
+            self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
+            if !self.tabs[i].scene.update_entity(edited) {
+                self.discard_last_undo_entry(i);
+                return Err(failure("update_failed", "entity could not be updated"));
+            }
+            self.tabs[i].dirty = true;
+        }
+        Ok(PropertyEdit {
+            handle: Some(handle_text(handle)),
+            name: None,
+            paths,
+            changed,
+        })
+    }
+
+    /// Changes fields of an object of the drawing's dictionaries.
+    fn set_object_properties(&mut self, i: usize, request: &Value) -> Result<PropertyEdit, Value> {
+        let handle =
+            requested_handle(request).map_err(|error| failure("invalid_handle", error))?;
+        let source = self.tabs[i]
+            .scene
+            .session.document
+            .objects
+            .get(&handle)
+            .cloned()
+            .ok_or_else(|| failure("record_absent", "object does not exist"))?;
+        let (kind, mut properties) =
+            enum_parts(&source).map_err(|error| failure("serialization_failed", error))?;
+        let paths = apply_updates(
+            &mut properties,
+            request,
+            "objects",
+            Some(&kind),
+            Some(&self.tabs[i].scene.session.document),
+        )
+            .map_err(|error| failure("invalid_update", error))?;
+        let mut edited: document::objects::ObjectType = decode_enum(&kind, properties)
+            .map_err(|error| failure("invalid_value", error))?;
+        edited.preserve_storage_data_from(&source);
+        let changed = edited != source;
+        if changed {
+            self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
+            self.tabs[i].scene.session.document.objects.insert(handle, edited);
+            self.tabs[i].scene.bump_geometry();
+            self.tabs[i].dirty = true;
+        }
+        Ok(PropertyEdit {
+            handle: Some(handle_text(handle)),
+            name: None,
+            paths,
+            changed,
+        })
+    }
+
+    /// Changes the header variables.
+    fn set_header_properties(&mut self, i: usize, request: &Value) -> Result<PropertyEdit, Value> {
+        let source = self.tabs[i].scene.session.document.header.clone();
+        let mut properties =
+            json_value(&source).map_err(|error| failure("serialization_failed", error))?;
+        let paths = apply_updates(&mut properties, request, "header", None, None)
+            .map_err(|error| failure("invalid_update", error))?;
+        let edited =
+            serde_json::from_value(properties).map_err(|error: serde_json::Error| {
+                failure("invalid_value", error.to_string())
+            })?;
+        let changed = edited != source;
+        if changed {
+            self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
+            self.tabs[i].scene.session.document.header = edited;
+            self.tabs[i].adopt_active_ucs_from_header();
+            self.tabs[i].scene.bump_geometry();
+            self.tabs[i].dirty = true;
+        }
+        Ok(PropertyEdit {
+            handle: None,
+            name: Some("header".to_string()),
+            paths,
+            changed,
+        })
+    }
+
+    /// Changes the summary information.
+    fn set_summary_properties(&mut self, i: usize, request: &Value) -> Result<PropertyEdit, Value> {
+        let source = self.tabs[i].scene.session.document.summary_info.clone();
+        let mut properties =
+            json_value(&source).map_err(|error| failure("serialization_failed", error))?;
+        let paths = apply_updates(&mut properties, request, "summary_info", None, None)
+            .map_err(|error| failure("invalid_update", error))?;
+        let edited =
+            serde_json::from_value(properties).map_err(|error: serde_json::Error| {
+                failure("invalid_value", error.to_string())
+            })?;
+        let changed = edited != source;
+        if changed {
+            self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
+            self.tabs[i].scene.session.document.summary_info = edited;
+            self.tabs[i].scene.update_summary_field_hosts();
+            self.tabs[i].dirty = true;
+        }
+        Ok(PropertyEdit {
+            handle: None,
+            name: Some("summary_info".to_string()),
+            paths,
+            changed,
+        })
+    }
+
+    /// Changes fields of a symbol table's record.
+    fn set_table_properties(
+        &mut self,
+        i: usize,
+        collection: &str,
+        request: &Value,
+    ) -> Result<PropertyEdit, Value> {
+        macro_rules! patch_table {
+            ($field:ident) => {{
+                let (source, edited, paths) = patched_table_entry(
+                    &self.tabs[i].scene.session.document.$field,
+                    request,
+                    collection,
+                )
+                .map_err(|error| failure("invalid_update", error))?;
+                let changed = edited != source;
+                let handle = source.handle();
+                let name = source.name().to_string();
+                if changed {
+                    self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
+                    replace_table_entry(
+                        &mut self.tabs[i].scene.session.document.$field,
+                        handle,
+                        edited,
+                    )
+                    .map_err(|error| failure("invalid_update", error))?;
+                    self.tabs[i].scene.bump_geometry();
+                    self.tabs[i].dirty = true;
+                }
+                PropertyEdit {
+                    handle: Some(handle_text(handle)),
+                    name: Some(name),
+                    paths,
+                    changed,
+                }
+            }};
+        }
+        Ok(match collection {
+            "layers" => patch_table!(layers),
+            "line_types" => patch_table!(line_types),
+            "text_styles" => patch_table!(text_styles),
+            "block_records" => {
+                // The list is a derived reverse index: reads fold in
+                // the evaluated representations, so writing it back
+                // from a read would erase the generated record's
+                // entries.
+                if let Some(path) = request["updates"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|update| update["path"].as_str())
+                    .find(|path| {
+                        *path == "/insert_handles" || path.starts_with("/insert_handles/")
+                    })
+                {
+                    return Err(failure(
+                        "invalid_update",
+                        format!("{path} is derived from the inserts and is read-only"),
+                    ));
+                }
+                patch_table!(block_records)
+            }
+            "dim_styles" => patch_table!(dim_styles),
+            "app_ids" => patch_table!(app_ids),
+            "views" => patch_table!(views),
+            "vports" => patch_table!(vports),
+            "ucss" => {
+                let edit = patch_table!(ucss);
+                if edit.changed {
+                    self.tabs[i].scene.bump_ucs_epoch();
+                }
+                edit
+            }
+            "vx_table" => patch_table!(vx_table),
+            _ => return Err(read_only_collection(collection)),
+        })
     }
 
     /// `records_create` — generically create any `document::EntityType` record(s)
@@ -2271,51 +2385,7 @@ impl OpenCADStudio {
                     .ok_or_else(|| {
                         failure("invalid_request", "records_file must be a non-empty string")
                     })?;
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = path;
-                    return Err(failure(
-                        "unsupported",
-                        "records_file is not supported on wasm32",
-                    ));
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let raw = std::fs::read_to_string(path).map_err(|e| {
-                        failure("read_failed", format!("Could not read records_file '{path}': {e}"))
-                    })?;
-                    let parsed: Value = serde_json::from_str(&raw).map_err(|e| {
-                        failure("invalid_json", format!("Invalid JSON in records_file '{path}': {e}"))
-                    })?;
-                    let arr = match parsed {
-                        Value::Array(arr) => arr,
-                        Value::Object(mut map) => map
-                            .remove("records")
-                            .and_then(|v| match v {
-                                Value::Array(arr) => Some(arr),
-                                _ => None,
-                            })
-                            .ok_or_else(|| {
-                                failure(
-                                    "invalid_json",
-                                    format!("records_file '{path}' must be a JSON array or an object with a 'records' array"),
-                                )
-                            })?,
-                        _ => {
-                            return Err(failure(
-                                "invalid_json",
-                                format!("records_file '{path}' must be a JSON array or an object with a 'records' array"),
-                            ));
-                        }
-                    };
-                    if arr.is_empty() {
-                        return Err(failure(
-                            "records_required",
-                            "records_file must contain at least one record definition",
-                        ));
-                    }
-                    Some(arr)
-                }
+                Some(records_of_file(path)?)
             } else {
                 None
             };
@@ -2343,36 +2413,7 @@ impl OpenCADStudio {
                 .collect::<Result<Vec<_>, _>>()?
         };
 
-        {
-            let scene = &self.tabs[i].scene;
-            if let Some(container) = scene.block_edit.block_edit_block.and_then(|definition| {
-                scene
-                    .session
-                    .document
-                    .block_records
-                    .iter()
-                    .find(|record| record.handle == definition)
-                    .map(|record| record.name.clone())
-            }) {
-                for entity in &built {
-                    if let document::EntityType::Insert(insert) = entity {
-                        if crate::scene::block_service::would_create_cycle(
-                            &scene.session.document,
-                            &container,
-                            &insert.block_name,
-                        ) {
-                            return Err(failure(
-                                "block_cycle",
-                                crate::scene::block_service::circular_dependency_error(
-                                    &container,
-                                    &insert.block_name,
-                                ),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
+        refuse_block_cycle(&self.tabs[i].scene, &built)?;
 
         let target_layout =
             crate::app::control::sheets::optional_layout_target(&self.tabs[i].scene, request)?;
@@ -2426,869 +2467,4 @@ impl OpenCADStudio {
 }
 
 #[cfg(test)]
-mod tests {
-    use document::entities::{AttributeEntity, EntityType, Insert};
-    use document::objects::{Dictionary, ObjectType};
-    use document::types::{Handle, Vector3};
-    use serde_json::{json, Value};
-
-    use super::OpenCADStudio;
-
-    /// Whole floats match their integer; integers past f64 precision never
-    /// match the neighbouring float they round onto.
-    #[test]
-    fn numbers_match_by_value_without_precision_loss() {
-        let number = |value: Value| match value {
-            Value::Number(number) => number,
-            _ => unreachable!(),
-        };
-        assert!(super::numbers_match(
-            &number(json!(10)),
-            &number(json!(10.0))
-        ));
-        assert!(!super::numbers_match(
-            &number(json!(10)),
-            &number(json!(10.5))
-        ));
-        let past_precision = number(json!(9_007_199_254_740_993_u64));
-        assert!(!super::numbers_match(
-            &past_precision,
-            &number(json!(9_007_199_254_740_992.0))
-        ));
-        assert!(super::numbers_match(
-            &number(json!(-3)),
-            &number(json!(-3.0))
-        ));
-    }
-
-    fn execute(app: &mut OpenCADStudio, mut request: Value, id: &str) -> Value {
-        let state = app.automation_op(r#"{"protocol":1,"op":"state"}"#);
-        let object = request.as_object_mut().unwrap();
-        object.insert("protocol".into(), json!(1));
-        object.insert("request_id".into(), json!(id));
-        object.insert("document_id".into(), state["document_id"].clone());
-        object.insert("revision".into(), state["revision"].clone());
-        app.automation_op(&request.to_string())
-    }
-
-    #[test]
-    fn entities_records_expose_the_reference_only_designation() {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-
-        let handle =
-            app.tabs[i]
-                .scene
-                .add_entity(EntityType::Line(document::entities::Line::from_points(
-                    Vector3::new(0.0, 0.0, 0.0),
-                    Vector3::new(10.0, 0.0, 0.0),
-                )));
-        // The designation is plugin-mutated scene state: mark through the
-        // same host API a plugin uses, so the read surface reflects the
-        // live set rather than any stored marker.
-        fn mark(app: &mut OpenCADStudio, handle: Handle, on: bool) {
-            let i = app.active_tab;
-            crate::app::plugin_host::HostSession::new(app, i)
-                .set_reference_only(handle, on)
-                .expect("mark through the plugin host API");
-        }
-
-        // The read surface reports the designation alongside the record.
-        mark(&mut app, handle, true);
-        let records = app.record_query(&json!({"collection":"entities"}));
-        assert_eq!(records["count"], 1);
-        assert_eq!(
-            records["records"][0]["handle"],
-            json!(format!("{:X}", handle.value()))
-        );
-        assert_eq!(records["records"][0]["reference_only"], json!(true));
-
-        // The MCP write path treats a reference-only entity like a locked
-        // layer: the edit is refused, honestly.
-        let refused = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"entities",
-                "handle": format!("{:X}", handle.value()),
-                "updates":[{"path":"/end/x","value":20.0}],
-            }),
-            "reference-only",
-        );
-        assert_eq!(refused["ok"], json!(false));
-        assert_eq!(refused["code"], json!("reference_only"));
-
-        // Clearing the designation is reported too.
-        mark(&mut app, handle, false);
-        let records = app.record_query(&json!({"collection":"entities"}));
-        assert_eq!(records["records"][0]["reference_only"], json!(false));
-    }
-
-    #[test]
-    fn selectable_custom_record_updates_are_refused() {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-        let mut entity = EntityType::Line(document::entities::Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(10.0, 0.0, 0.0),
-        ));
-        let mut stamp = document::xdata::ExtendedDataRecord::new("CVIFC-CLASS:LINE");
-        stamp.add_value(document::xdata::XDataValue::Integer32(1));
-        stamp.add_value(document::xdata::XDataValue::String(String::new()));
-        stamp.add_value(document::xdata::XDataValue::Integer32(1));
-        entity.common_mut().extended_data.add_record(stamp);
-        let handle = app.tabs[i].scene.add_entity(entity);
-
-        let refused = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"entities",
-                "handle": format!("{:X}", handle.value()),
-                "updates":[{"path":"/end/x","value":20.0}],
-            }),
-            "selectable-custom",
-        );
-        assert_eq!(refused["ok"], json!(false));
-        assert_eq!(refused["code"], json!("native_edit_disabled"));
-        let Some(EntityType::Line(line)) = app.tabs[i].scene.session.document.get_entity(handle) else {
-            panic!("the selectable custom line survives")
-        };
-        assert_eq!(line.end.x, 10.0);
-    }
-
-    #[test]
-    fn entities_records_display_type_stays_native_without_a_loaded_plugin() {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-
-        // An entity stamped with a perfect plugin class identity (registered
-        // app, class-prefix key) still shows the native display while no
-        // declaring plugin is loaded — the gating is live manager state.
-        let mut entity = EntityType::Line(document::entities::Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(10.0, 0.0, 0.0),
-        ));
-        let mut record = document::xdata::ExtendedDataRecord::new("CVIFC");
-        record.add_value(document::xdata::XDataValue::String(
-            "CVIFC-CLASS:LINE".to_string(),
-        ));
-        entity.common_mut().extended_data.add_record(record);
-        app.tabs[i].scene.add_entity(entity);
-
-        let records = app.record_query(&json!({"collection":"entities"}));
-        assert_eq!(records["count"], 1);
-        assert_eq!(records["records"][0]["type"], json!("Line"));
-        assert_eq!(
-            records["records"][0]["display_type"],
-            json!("Line"),
-            "display_type is byte-identical to the native ui_name when no plugin is loaded"
-        );
-    }
-
-    #[test]
-    fn records_query_and_edit_every_mutable_record_family() {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-
-        let mut insert = Insert::new("A_CPT", Vector3::new(12.0, 34.0, 5.0));
-        insert
-            .attributes
-            .push(AttributeEntity::simple("COMPANY", "BPH"));
-        let entity = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
-
-        let object_handle = Handle::new(0x500);
-        let mut dictionary = Dictionary::new();
-        dictionary.handle = object_handle;
-        app.tabs[i]
-            .scene
-            .session.document
-            .objects
-            .insert(object_handle, ObjectType::Dictionary(dictionary));
-
-        let records = app.record_query(&json!({
-            "collection":"entities",
-            "type":"Insert",
-            "where":[{"path":"/attributes/0/tag","value":"COMPANY"}]
-        }));
-        assert_eq!(records["count"], 1);
-        assert_eq!(records["records"][0]["properties"]["block_name"], "A_CPT");
-        assert_eq!(
-            records["records"][0]["properties"]["attributes"][0]["value"],
-            "BPH"
-        );
-
-        let edited = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"entities",
-                "handle":format!("{:X}", entity.value()),
-                "updates":[
-                    {"path":"/attributes/0/value","expected":"BPH","value":"Edited"},
-                    {"path":"/insert_point/x","value":20.0}
-                ]
-            }),
-            "edit-entity",
-        );
-        assert_eq!(edited["status"], "completed", "{edited}");
-        assert_eq!(edited["result"]["changed"], true);
-        let EntityType::Insert(insert) = app.tabs[i].scene.session.document.get_entity(entity).unwrap()
-        else {
-            panic!("expected insert")
-        };
-        assert_eq!(insert.attributes[0].value, "Edited");
-        assert_eq!(insert.insert_point.x, 20.0);
-
-        let object_edit = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"objects",
-                "handle":"500",
-                "updates":[{"path":"/hard_owner","value":true}]
-            }),
-            "edit-object",
-        );
-        assert_eq!(object_edit["result"]["changed"], true, "{object_edit}");
-        let Some(ObjectType::Dictionary(dictionary)) =
-            app.tabs[i].scene.session.document.objects.get(&object_handle)
-        else {
-            panic!("expected dictionary")
-        };
-        assert!(dictionary.hard_owner);
-
-        let layer_edit = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"layers",
-                "name":"0",
-                "updates":[{"path":"/is_plottable","value":false}]
-            }),
-            "edit-layer",
-        );
-        assert_eq!(layer_edit["result"]["changed"], true, "{layer_edit}");
-        assert!(
-            !app.tabs[i]
-                .scene
-                .session.document
-                .layers
-                .get("0")
-                .unwrap()
-                .is_plottable
-        );
-
-        let header_edit = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"header",
-                "updates":[{"path":"/point_display_size","value":7.5}]
-            }),
-            "edit-header",
-        );
-        assert_eq!(header_edit["result"]["changed"], true, "{header_edit}");
-        assert_eq!(app.tabs[i].scene.session.document.header.point_display_size, 7.5);
-
-        let summary_edit = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"summary_info",
-                "updates":[{"path":"/author","value":"MCP"}]
-            }),
-            "edit-summary",
-        );
-        assert_eq!(summary_edit["result"]["changed"], true, "{summary_edit}");
-        assert_eq!(app.tabs[i].scene.session.document.summary_info.author, "MCP");
-
-        let undo = execute(&mut app, json!({"op":"undo"}), "undo-summary");
-        assert_eq!(undo["status"], "completed", "{undo}");
-        assert!(app.tabs[i].scene.session.document.summary_info.author.is_empty());
-    }
-
-    /// `entities_create` and `property` take a colour as an index number or
-    /// `{"rgb":[r,g,b]}`, but `set_properties` only took the serialized enum:
-    /// `{"path":"/color","value":3}` on a layer failed with "invalid type:
-    /// integer". Every Color-typed path now takes all three forms.
-    #[test]
-    fn set_properties_takes_colour_numbers_and_rgb_like_the_other_ops() {
-        use document::types::Color;
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-        let layer = |app: &OpenCADStudio| app.tabs[i].scene.session.document.layers.get("0").unwrap().color;
-        let set_layer = |app: &mut OpenCADStudio, id: &str, path: &str, value: Value| {
-            execute(
-                app,
-                json!({
-                    "op":"set_properties",
-                    "collection":"layers",
-                    "name":"0",
-                    "updates":[{"path":path,"value":value}]
-                }),
-                id,
-            )
-        };
-
-        let index = set_layer(&mut app, "layer-index", "/color", json!(3));
-        assert_eq!(index["status"], "completed", "{index}");
-        assert_eq!(layer(&app), Color::Index(3));
-        let rgb = set_layer(
-            &mut app,
-            "layer-rgb",
-            "/color",
-            json!({"rgb":[255, 128, 0]}),
-        );
-        assert_eq!(rgb["status"], "completed", "{rgb}");
-        assert_eq!(layer(&app), Color::from_rgb(255, 128, 0));
-        let serialized = set_layer(&mut app, "layer-serde", "/color", json!({"Index":5}));
-        assert_eq!(serialized["status"], "completed", "{serialized}");
-        assert_eq!(layer(&app), Color::Index(5));
-
-        let out_of_range = set_layer(&mut app, "layer-300", "/color", json!(300));
-        assert_eq!(out_of_range["code"], "invalid_update", "{out_of_range}");
-        assert_eq!(
-            layer(&app),
-            Color::Index(5),
-            "a refused colour changes nothing"
-        );
-        // Only Color-typed paths convert: a number into a string field is
-        // still a type error, not a colour.
-        let not_colour = set_layer(&mut app, "layer-desc", "/description", json!(3));
-        assert_ne!(not_colour["status"], "completed", "{not_colour}");
-
-        let line =
-            document::entities::Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
-        let entity = app.tabs[i].scene.add_entity(EntityType::Line(line));
-        let red = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"entities",
-                "handle":format!("{:X}", entity.value()),
-                "updates":[{"path":"/common/color","value":1}]
-            }),
-            "entity-red",
-        );
-        assert_eq!(red["status"], "completed", "{red}");
-        assert_eq!(
-            app.tabs[i]
-                .scene
-                .session.document
-                .get_entity(entity)
-                .unwrap()
-                .common()
-                .color,
-            Color::Index(1)
-        );
-    }
-
-    /// A TABLE draws its saved picture block until `block_record_handle` is
-    /// cleared. A `set_properties` edit of a cell's text left the old picture
-    /// in place, so the drawing kept showing the previous text.
-    #[test]
-    fn set_properties_cell_text_redraws_the_table_picture() {
-        use document::entities::Table;
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-        let mut source = Table::new(Vector3::ZERO, 3, 2);
-        source.set_cell_text(2, 0, "A");
-        let entity = app.tabs[i]
-            .scene
-            .add_entity(EntityType::Table(Box::new(source)));
-        let picture_texts = |app: &OpenCADStudio| -> Vec<String> {
-            let document = &app.tabs[i].scene.session.document;
-            let Some(EntityType::Table(table)) = document.get_entity(entity) else {
-                panic!("expected TABLE");
-            };
-            let record = table
-                .block_record_handle
-                .and_then(|h| document.block_records.iter().find(|r| r.handle == h))
-                .or_else(|| document.block_records.get(&table.block_name))
-                .expect("table resolves to a picture block");
-            record
-                .entity_handles
-                .iter()
-                .filter_map(|h| match document.get_entity(*h) {
-                    Some(EntityType::MText(text)) => Some(text.value.clone()),
-                    _ => None,
-                })
-                .collect()
-        };
-        assert!(picture_texts(&app).iter().any(|text| text == "A"));
-
-        let edit = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"entities",
-                "handle":format!("{:X}", entity.value()),
-                "updates":[
-                    {"path":"/rows/2/cells/0/contents/0/value/text","value":"B"},
-                    {"path":"/rows/2/cells/0/contents/0/value/formatted_value","value":"B"}
-                ]
-            }),
-            "table-cell-text",
-        );
-        assert_eq!(edit["status"], "completed", "{edit}");
-        let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity(entity)
-        else {
-            panic!("expected TABLE");
-        };
-        assert_eq!(table.cell_text(2, 0), Some("B"));
-        let texts = picture_texts(&app);
-        assert!(
-            texts.iter().any(|text| text == "B"),
-            "picture shows {texts:?}"
-        );
-        assert!(
-            !texts.iter().any(|text| text == "A"),
-            "stale picture {texts:?}"
-        );
-    }
-
-    #[test]
-    fn set_properties_expected_matches_whole_number_floats_by_value() {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-        let insert = Insert::new("A_CPT", Vector3::new(12.0, 34.0, 5.0));
-        let entity = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
-        let handle = format!("{:X}", entity.value());
-
-        // `12` is how every JSON client sends the stored `12.0`.
-        let scalar = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"entities",
-                "handle":handle,
-                "updates":[{"path":"/insert_point/x","expected":12,"value":20.0}]
-            }),
-            "whole-number-scalar",
-        );
-        assert_eq!(scalar["status"], "completed", "{scalar}");
-
-        let nested = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"entities",
-                "handle":handle,
-                "updates":[{
-                    "path":"/insert_point",
-                    "expected":{"x":20,"y":34,"z":5},
-                    "value":{"x":1.5,"y":2.0,"z":3.0}
-                }]
-            }),
-            "whole-number-nested",
-        );
-        assert_eq!(nested["status"], "completed", "{nested}");
-        let EntityType::Insert(insert) = app.tabs[i].scene.session.document.get_entity(entity).unwrap()
-        else {
-            panic!("expected insert")
-        };
-        assert_eq!(insert.insert_point.x, 1.5);
-
-        let stale = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"entities",
-                "handle":handle,
-                "updates":[{"path":"/insert_point/x","expected":2,"value":9.0}]
-            }),
-            "stale-number",
-        );
-        assert_ne!(stale["status"], "completed", "{stale}");
-        let EntityType::Insert(insert) = app.tabs[i].scene.session.document.get_entity(entity).unwrap()
-        else {
-            panic!("expected insert")
-        };
-        assert_eq!(insert.insert_point.x, 1.5);
-    }
-
-    #[test]
-    fn record_schema_describes_absent_types_fields_enums_units_and_write_rules() {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-
-        let catalog = app.record_schema(&json!({"collection":"entities"}));
-        assert_eq!(catalog["ok"], true, "{catalog}");
-        assert_eq!(catalog["root_type"], "EntityType");
-        assert_eq!(catalog["count"], 48);
-        assert!(catalog["record_types"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|record| record["type"] == "Insert" && record["schema_type"] == "Insert"));
-
-        let schema = app.record_schema(&json!({
-            "collection":"entities",
-            "type":"Insert"
-        }));
-        assert_eq!(schema["ok"], true, "{schema}");
-        assert!(schema["definitions"].get("Insert").is_some());
-        assert!(schema["definitions"].get("AttributeEntity").is_some());
-        assert!(schema["runtime_schema"].is_null());
-        let fields = schema["fields"].as_array().unwrap();
-        let field = |path: &str| {
-            fields
-                .iter()
-                .find(|field| field["path"] == path)
-                .unwrap_or_else(|| panic!("missing schema field {path}"))
-        };
-        assert_eq!(field("/common/handle")["writable"], false);
-        assert_eq!(field("/insert_point")["unit"], "drawing_units");
-        assert_eq!(field("/rotation")["unit"], "radians");
-        assert_eq!(
-            field("/attributes")["item_path_template"],
-            "/attributes/{index}"
-        );
-        assert_eq!(field("/attributes/{index}/value")["writable"], true);
-
-        let text = app.record_schema(&json!({"collection":"entities","type":"Text"}));
-        let alignment = text["fields"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|field| field["path"] == "/horizontal_alignment")
-            .expect("horizontal alignment schema");
-        assert!(alignment["constraints"]["allowed_variants"]
-            .as_array()
-            .is_some_and(|variants| variants.len() >= 3));
-
-        let unknown = app.record_schema(&json!({"collection":"objects","type":"Unknown"}));
-        assert_eq!(unknown["schema_type"], "ObjectType");
-        let fields = unknown["fields"].as_array().unwrap();
-        let field = |path: &str| {
-            fields
-                .iter()
-                .find(|field| field["path"] == path)
-                .unwrap_or_else(|| panic!("missing enum variant field {path}"))
-        };
-        assert_eq!(field("/type_name")["writable"], true);
-        assert_eq!(field("/handle")["writable"], false);
-        assert_eq!(field("/owner")["writable"], false);
-        assert_eq!(field("/raw_dwg_handle_bits")["writable"], true);
-
-        let dimension = app.record_schema(&json!({"collection":"entities","type":"Dimension"}));
-        let fields = dimension["fields"].as_array().unwrap();
-        assert!(fields.iter().any(|field| field["path"] == "/Linear"));
-        assert!(fields.iter().any(
-            |field| field["path"] == "/Linear/base/common/handle" && field["writable"] == false
-        ));
-        assert!(fields.iter().any(|field| field["path"] == "/Radius"));
-
-        let section_style = app
-            .record_schema(&json!({"collection":"section_view_style","type":"SectionViewStyle"}));
-        assert_eq!(section_style["schema_type"], "EntitySectionViewStyle");
-        assert!(section_style["fields"]
-            .as_array()
-            .is_some_and(|fields| fields
-                .iter()
-                .any(|field| field["path"] == "/arrow_size" && field["unit"] == "drawing_units")));
-
-        let class = app.record_schema(&json!({"collection":"classes","type":"Class"}));
-        assert_eq!(class["schema_type"], "DxfClass");
-        assert!(class["fields"]
-            .as_array()
-            .is_some_and(|fields| fields.iter().any(|field| field["path"] == "/dxf_name")));
-
-        for (collection, root) in [("entities", "EntityType"), ("objects", "ObjectType")] {
-            let complete = app.record_schema(&json!({"collection":collection,"type":root}));
-            assert_eq!(complete["ok"], true, "{root}: {complete}");
-            assert!(complete["fields"]
-                .as_array()
-                .is_some_and(|fields| !fields.is_empty()));
-            let bytes = serde_json::to_vec(&complete).unwrap().len();
-            assert!(bytes < 8 * 1024 * 1024, "{root} schema is {bytes} bytes");
-        }
-    }
-
-    #[test]
-    fn record_updates_reject_type_identity_and_compare_failures() {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-        let entity = app.tabs[i]
-            .scene
-            .add_entity(EntityType::Insert(Box::new(Insert::new("A", Vector3::ZERO))));
-        let handle = format!("{:X}", entity.value());
-
-        let wrong_type = execute(
-            &mut app,
-            json!({"op":"set_properties","collection":"entities","handle":handle,
-                "updates":[{"path":"/rotation","value":"invalid"}]}),
-            "wrong-type",
-        );
-        assert_eq!(wrong_type["code"], "invalid_value", "{wrong_type}");
-
-        let identity = execute(
-            &mut app,
-            json!({"op":"set_properties","collection":"entities","handle":handle,
-                "updates":[{"path":"/common/handle","value":99}]}),
-            "identity",
-        );
-        assert_eq!(identity["code"], "invalid_update", "{identity}");
-
-        let identity_parent = execute(
-            &mut app,
-            json!({"op":"set_properties","collection":"entities","handle":handle,
-                "updates":[{"path":"/common","value":{}}]}),
-            "identity-parent",
-        );
-        assert_eq!(
-            identity_parent["code"], "invalid_update",
-            "{identity_parent}"
-        );
-
-        let compare = execute(
-            &mut app,
-            json!({"op":"set_properties","collection":"entities","handle":handle,
-                "updates":[{"path":"/rotation","expected":1.0,"value":2.0}]}),
-            "compare",
-        );
-        assert_eq!(compare["code"], "invalid_update", "{compare}");
-    }
-
-    #[test]
-    fn block_records_report_a_dynamic_definitions_evaluated_references() {
-        use document::entities::Line;
-
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-        app.tabs[i].scene.define_block_raw(
-            "DOOR_DYN",
-            Vector3::ZERO,
-            vec![
-                EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 90.0, 0.0, 0.0)),
-                EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 0.0, 45.0, 0.0)),
-            ],
-        );
-        let definition = app.tabs[i]
-            .scene
-            .session.document
-            .block_records
-            .get("DOOR_DYN")
-            .unwrap()
-            .handle;
-        let parameter = crate::scene::block_visibility::create(
-            &mut app.tabs[i].scene.session.document,
-            definition,
-            Vector3::ZERO,
-        )
-        .unwrap();
-        let closed = crate::scene::block_visibility::add_state(
-            &mut app.tabs[i].scene.session.document,
-            parameter,
-            "Closed",
-            0,
-        )
-        .unwrap();
-        let members = app.tabs[i]
-            .scene
-            .session.document
-            .block_records
-            .get("DOOR_DYN")
-            .unwrap()
-            .entity_handles
-            .clone();
-        crate::scene::block_visibility::set_visible(
-            &mut app.tabs[i].scene.session.document,
-            parameter,
-            closed,
-            &[members[1]],
-            false,
-        );
-        crate::scene::block_visibility::finish_editing(&mut app.tabs[i].scene.session.document, definition);
-
-        let insert = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
-            "DOOR_DYN",
-            Vector3::new(10.0, 20.0, 0.0),
-        ))));
-        let anonymous = app.tabs[i]
-            .scene
-            .visibility_representation(insert)
-            .expect("the evaluated representation");
-
-        let records = app.record_query(&json!({"collection":"block_records"}));
-        let by_name = |name: &str| -> Value {
-            records["records"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|record| record["name"] == json!(name))
-                .cloned()
-                .unwrap_or_else(|| panic!("record {name} in {records}"))
-        };
-        // The definition the operator inserted reports the reference…
-        assert_eq!(
-            by_name("DOOR_DYN")["properties"]["insert_handles"],
-            json!([insert.value()]),
-            "{records}"
-        );
-        // …and the generated record does not advertise it a second time.
-        assert_eq!(
-            by_name(&anonymous)["properties"]["insert_handles"],
-            json!([]),
-            "{records}"
-        );
-        let total: usize = records["records"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|record| {
-                record["properties"]["insert_handles"]
-                    .as_array()
-                    .map_or(0, Vec::len)
-            })
-            .sum();
-        assert_eq!(total, 1, "{records}");
-    }
-
-    #[test]
-    fn block_record_reference_lists_are_derived_and_read_only() {
-        use document::entities::Line;
-
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        let i = app.active_tab;
-        app.tabs[i].scene.define_block_raw(
-            "PART",
-            Vector3::ZERO,
-            vec![EntityType::Line(Line::from_coords(
-                0.0, 0.0, 0.0, 10.0, 0.0, 0.0,
-            ))],
-        );
-        app.tabs[i].scene.define_block_raw(
-            "*U7",
-            Vector3::ZERO,
-            vec![EntityType::Line(Line::from_coords(
-                0.0, 0.0, 0.0, 10.0, 0.0, 0.0,
-            ))],
-        );
-        let definition = app.tabs[i]
-            .scene
-            .session.document
-            .block_records
-            .get("PART")
-            .unwrap()
-            .handle;
-        let generated = app.tabs[i]
-            .scene
-            .session.document
-            .block_records
-            .get("*U7")
-            .unwrap()
-            .handle;
-        let mut tag = document::xdata::ExtendedDataRecord::new("AcDbBlockRepBTag");
-        tag.add_value(document::xdata::XDataValue::Integer16(1));
-        tag.add_value(document::xdata::XDataValue::Handle(definition));
-        app.tabs[i]
-            .scene
-            .session.document
-            .set_object_xdata_record(generated, tag);
-        let insert = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
-            "*U7",
-            Vector3::new(5.0, 5.0, 0.0),
-        ))));
-        app.tabs[i]
-            .scene
-            .session.document
-            .block_records
-            .get_mut("*U7")
-            .unwrap()
-            .insert_handles
-            .push(insert);
-
-        let refused = execute(
-            &mut app,
-            json!({
-                "op":"set_properties",
-                "collection":"block_records",
-                "name":"*U7",
-                "updates":[{"path":"/insert_handles","value":[]}],
-            }),
-            "derived-reference-list",
-        );
-        assert_eq!(refused["ok"], json!(false), "{refused}");
-        assert_eq!(refused["code"], json!("invalid_update"), "{refused}");
-        assert_eq!(
-            app.tabs[i]
-                .scene
-                .session.document
-                .block_records
-                .get("*U7")
-                .unwrap()
-                .insert_handles,
-            vec![insert]
-        );
-    }
-
-    #[test]
-    fn records_create_builds_arbitrary_entity_types_with_defaults_updates_and_layout() {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-
-        let reply = execute(
-            &mut app,
-            json!({
-                "op": "records_create",
-                "records": [
-                    {
-                        "type": "Ray",
-                        "properties": {
-                            "base_point": {"x": 1.0, "y": 2.0, "z": 0.0},
-                            "direction": {"x": 0.0, "y": 1.0, "z": 0.0},
-                            "common": {"layer": "GUIDES"}
-                        }
-                    },
-                    {
-                        "type": "XLine",
-                        "properties": {
-                            "base_point": {"x": 5.0, "y": 0.0, "z": 0.0},
-                            "direction": {"x": 1.0, "y": 0.0, "z": 0.0}
-                        },
-                        "updates": [
-                            {"path": "/common/color", "value": 3}
-                        ]
-                    }
-                ]
-            }),
-            "rc-1",
-        );
-        assert_eq!(reply["ok"], json!(true), "{reply}");
-        assert_eq!(reply["result"]["created"], json!(2), "{reply}");
-        assert_eq!(reply["result"]["layers_created"], json!(["GUIDES"]), "{reply}");
-        let handles = reply["result"]["handles"].as_array().unwrap();
-        assert_eq!(handles.len(), 2);
-
-        let ray_handle = Handle::new(u64::from_str_radix(handles[0].as_str().unwrap(), 16).unwrap());
-        let xline_handle = Handle::new(u64::from_str_radix(handles[1].as_str().unwrap(), 16).unwrap());
-        let doc = &app.tabs[app.active_tab].scene.session.document;
-        match doc.get_entity(ray_handle).expect("ray created") {
-            EntityType::Ray(ray) => {
-                assert_eq!(ray.base_point, Vector3::new(1.0, 2.0, 0.0));
-                assert_eq!(ray.direction, Vector3::new(0.0, 1.0, 0.0));
-                assert_eq!(ray.common.layer, "GUIDES");
-            }
-            other => panic!("expected Ray, got {other:?}"),
-        }
-        match doc.get_entity(xline_handle).expect("xline created") {
-            EntityType::XLine(xline) => {
-                assert_eq!(xline.base_point, Vector3::new(5.0, 0.0, 0.0));
-                assert_eq!(xline.common.color, document::types::Color::from_index(3));
-            }
-            other => panic!("expected XLine, got {other:?}"),
-        }
-    }
-}
+mod tests;

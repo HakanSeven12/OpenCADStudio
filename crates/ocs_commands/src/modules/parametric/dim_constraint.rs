@@ -1083,6 +1083,103 @@ impl DimConstraintCommand {
 }
 
 impl DimConstraintCommand {
+    /// The object whose two ends are constrained.
+    fn object_picked(&mut self, handle: Handle, point: DVec3) -> CmdResult {
+        if handle.is_null() {
+            return Self::report(Self::NO_OBJECT);
+        }
+        let Some(entity) = self.picked_entity.take() else {
+            return CmdResult::NeedPoint;
+        };
+        let Some((first, second)) = Self::object_ends(&entity, handle, point) else {
+            return Self::report(&format!(
+                "Invalid selection for {}. Select a line, polyline segment or arc.",
+                self.noun()
+            ));
+        };
+        let (Some(first_point), Some(second_point)) =
+            (Self::world(&entity, first), Self::world(&entity, second))
+        else {
+            return Self::report(Self::NO_POINT);
+        };
+        self.step = Step::Location {
+            first,
+            second,
+            first_point,
+            second_point,
+            direction: None,
+        };
+        CmdResult::NeedPoint
+    }
+
+    /// The first line of an angle, or an arc for its included angle.
+    fn first_angular_picked(&mut self, handle: Handle, point: DVec3) -> CmdResult {
+        if handle.is_null() {
+            return Self::report(Self::NO_OBJECT);
+        }
+        let Some(entity) = self.picked_entity.take() else {
+            return CmdResult::NeedPoint;
+        };
+        if matches!(entity, EntityType::Arc(_)) {
+            // An arc's included angle: its center and its ends.
+            let center = ParametricRef::center(handle);
+            let start = ParametricRef::point(handle, 0);
+            let end = ParametricRef::point(handle, 1);
+            let (Some(c), Some(s), Some(e)) = (
+                Self::world(&entity, center),
+                Self::world(&entity, start),
+                Self::world(&entity, end),
+            ) else {
+                return Self::report(Self::NO_POINT);
+            };
+            self.step = Step::AngularLocation {
+                data: AngularData::Points {
+                    vertex: (center, c),
+                    first: (start, s),
+                    second: (end, e),
+                },
+            };
+            return CmdResult::NeedPoint;
+        }
+        match Self::angular_line(&entity, handle, point) {
+            Some(line) => {
+                self.step = Step::AngularSecond { first: line };
+                CmdResult::NeedPoint
+            }
+            None => Self::report(&format!(
+                "Invalid selection for {}. Select a line, polyline segment or arc.",
+                self.noun()
+            )),
+        }
+    }
+
+    /// The second line of an angle with `first`.
+    fn second_angular_picked(&mut self, first: LineTarget, handle: Handle, point: DVec3) -> CmdResult {
+        if handle.is_null() {
+            return Self::report(Self::NO_OBJECT);
+        }
+        let Some(entity) = self.picked_entity.take() else {
+            return CmdResult::NeedPoint;
+        };
+        let Some(second) = Self::angular_line(&entity, handle, point) else {
+            return Self::report(&format!(
+                "Invalid selection for {}. Select a line, polyline segment or arc.",
+                self.noun()
+            ));
+        };
+        if second.line == first.line {
+            return Self::report(Self::SAME_POINT);
+        }
+        let cross = first.dir.x * second.dir.y - first.dir.y * second.dir.x;
+        if cross.abs() < 1.0e-9 {
+            return CmdResult::CancelWithMessage(Self::PARALLEL_LINES.to_string());
+        }
+        self.step = Step::AngularLocation {
+            data: AngularData::Lines { first, second },
+        };
+        CmdResult::NeedPoint
+    }
+
     /// The pick at the current step.
     fn pick_step(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         match self.step {
@@ -1159,97 +1256,9 @@ impl DimConstraintCommand {
                 Err(message) => Self::report(message),
             },
             Step::TwoLinesParallel { .. } => CmdResult::NeedPoint,
-            Step::Object => {
-                if handle.is_null() {
-                    return Self::report(Self::NO_OBJECT);
-                }
-                let Some(entity) = self.picked_entity.take() else {
-                    return CmdResult::NeedPoint;
-                };
-                let Some((first, second)) = Self::object_ends(&entity, handle, point) else {
-                    return Self::report(&format!(
-                        "Invalid selection for {}. Select a line, polyline segment or arc.",
-                        self.noun()
-                    ));
-                };
-                let (Some(first_point), Some(second_point)) =
-                    (Self::world(&entity, first), Self::world(&entity, second))
-                else {
-                    return Self::report(Self::NO_POINT);
-                };
-                self.step = Step::Location {
-                    first,
-                    second,
-                    first_point,
-                    second_point,
-                    direction: None,
-                };
-                CmdResult::NeedPoint
-            }
-            Step::AngularFirst => {
-                if handle.is_null() {
-                    return Self::report(Self::NO_OBJECT);
-                }
-                let Some(entity) = self.picked_entity.take() else {
-                    return CmdResult::NeedPoint;
-                };
-                if matches!(entity, EntityType::Arc(_)) {
-                    // An arc's included angle: its center and its ends.
-                    let center = ParametricRef::center(handle);
-                    let start = ParametricRef::point(handle, 0);
-                    let end = ParametricRef::point(handle, 1);
-                    let (Some(c), Some(s), Some(e)) = (
-                        Self::world(&entity, center),
-                        Self::world(&entity, start),
-                        Self::world(&entity, end),
-                    ) else {
-                        return Self::report(Self::NO_POINT);
-                    };
-                    self.step = Step::AngularLocation {
-                        data: AngularData::Points {
-                            vertex: (center, c),
-                            first: (start, s),
-                            second: (end, e),
-                        },
-                    };
-                    return CmdResult::NeedPoint;
-                }
-                match Self::angular_line(&entity, handle, point) {
-                    Some(line) => {
-                        self.step = Step::AngularSecond { first: line };
-                        CmdResult::NeedPoint
-                    }
-                    None => Self::report(&format!(
-                        "Invalid selection for {}. Select a line, polyline segment or arc.",
-                        self.noun()
-                    )),
-                }
-            }
-            Step::AngularSecond { first } => {
-                if handle.is_null() {
-                    return Self::report(Self::NO_OBJECT);
-                }
-                let Some(entity) = self.picked_entity.take() else {
-                    return CmdResult::NeedPoint;
-                };
-                let Some(second) = Self::angular_line(&entity, handle, point) else {
-                    return Self::report(&format!(
-                        "Invalid selection for {}. Select a line, polyline segment or arc.",
-                        self.noun()
-                    ));
-                };
-                if second.line == first.line {
-                    return Self::report(Self::SAME_POINT);
-                }
-                let cross = first.dir.x * second.dir.y - first.dir.y * second.dir.x;
-                if cross.abs() < 1.0e-9 {
-                    return CmdResult::CancelWithMessage(Self::PARALLEL_LINES.to_string());
-                }
-                self.step = Step::AngularLocation {
-                    data: AngularData::Lines { first, second },
-                };
-                CmdResult::NeedPoint
-            }
+            Step::Object => self.object_picked(handle, point),
+            Step::AngularFirst => self.first_angular_picked(handle, point),
+            Step::AngularSecond { first } => self.second_angular_picked(first, handle, point),
             Step::AngularVertex | Step::AngularPoint1 { .. } | Step::AngularPoint2 { .. } => {
                 CmdResult::Request(HostRequest::CheckConstraintPoint(CoincidentPick {
                     handle: (!handle.is_null()).then_some(handle),
@@ -1648,10 +1657,10 @@ mod tests {
     fn object_pick_takes_the_line_ends_then_asks_for_the_location() {
         let mut command = DimConstraintCommand::new(DimConstraintAxis::Linear, "d1".into());
         assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(100.0, 50.0, 0.0),
-        ))));
+        ))); }
         assert!(matches!(
             command.on_entity_pick(Handle::new(7), DVec3::new(50.0, 25.0, 0.0)),
             CmdResult::NeedPoint

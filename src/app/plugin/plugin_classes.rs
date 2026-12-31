@@ -39,13 +39,7 @@ impl PluginClassStore {
                  per-tab cap is reached"
             ));
         }
-        let set = match self.entries.get_mut(plugin) {
-            Some(set) => set,
-            None => {
-                self.entries.insert(plugin.to_string(), Vec::new());
-                self.entries.get_mut(plugin).expect("just inserted")
-            }
-        };
+        let set = self.entries.entry(plugin.to_string()).or_default();
         if set.len() >= MAX_PLUGIN_CLASSES_PER_PLUGIN {
             return Err(format!(
                 "plugin {plugin} declares {} classes already; the per-plugin cap is \

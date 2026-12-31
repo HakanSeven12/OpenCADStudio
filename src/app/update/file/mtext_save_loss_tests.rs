@@ -27,12 +27,14 @@ fn save(app: &mut OpenCADStudio, name: &str, version: DxfVersion) {
     let dir = std::env::temp_dir().join(format!("ocs_mtext_loss_{}", std::process::id()));
     let _ = app.queue_native_save(
         1,
-        dir.join(name),
-        version,
-        crate::app::SavePurpose::SaveAs,
-        crate::app::SaveContinuation::None,
-        true,
-        true,
+        crate::app::NativeSave {
+            path: dir.join(name),
+            version,
+            purpose: crate::app::SavePurpose::SaveAs,
+            continuation: crate::app::SaveContinuation::None,
+            set_current_path: true,
+            check_external_change: true,
+        },
     );
 }
 
@@ -130,8 +132,17 @@ fn save_dialog_reviews_version_losses_before_location_and_remembers_only_complet
     let again = app.on_save_file();
     assert!(app.pending.pending_conversion_save.is_none());
     app.drive_headless_task(again).unwrap();
-    let _ = app.queue_native_save(1, dir.join("different.dxf"), DxfVersion::AC1018,
-        crate::app::SavePurpose::SaveAs, crate::app::SaveContinuation::None, true, true);
+    let _ = app.queue_native_save(
+        1,
+        crate::app::NativeSave {
+            path: dir.join("different.dxf"),
+            version: DxfVersion::AC1018,
+            purpose: crate::app::SavePurpose::SaveAs,
+            continuation: crate::app::SaveContinuation::None,
+            set_current_path: true,
+            check_external_change: true,
+        },
+    );
     assert_eq!(app.save_warnings.conversion_losses, [Columns.message(1)]);
     drop(app);
     std::fs::remove_dir_all(dir).unwrap();

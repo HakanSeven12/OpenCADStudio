@@ -266,6 +266,116 @@ fn colorref(lo: u16, hi: u16) -> [u8; 3] {
     [(lo & 0xff) as u8, (lo >> 8) as u8, (hi & 0xff) as u8]
 }
 
+/// What the records draw with: the selected objects, the text settings and the
+/// place of the pen.
+#[derive(Clone)]
+struct Context {
+    pen: Pen,
+    brush: Brush,
+    font: Font,
+    text_rgb: [u8; 3],
+    text_align: u16,
+    current: [f64; 2],
+}
+
+impl Context {
+    /// A fresh device context: a one-unit black pen, a white brush.
+    fn fresh() -> Self {
+        Self {
+            pen: Pen {
+                null: false,
+                width: 1.0,
+                rgb: [0, 0, 0],
+            },
+            brush: Brush {
+                null: false,
+                rgb: [255, 255, 255],
+            },
+            font: Font {
+                height: 12.0,
+                escapement: 0.0,
+                weight: 400,
+                italic: false,
+                charset: 0,
+                face: String::new(),
+            },
+            text_rgb: [0, 0, 0],
+            text_align: 0,
+            current: [0.0, 0.0],
+        }
+    }
+}
+
+/// The text of a record that writes one, and its reference point. `None` when
+/// it is empty.
+fn record_text(function: u16, p: &[u16], charset: u8) -> Option<(String, [f64; 2])> {
+    let s = |k: usize| p.get(k).map(|w| *w as i16 as f64).unwrap_or(0.0);
+    // TEXTOUT (count, string, y, x) and EXTTEXTOUT (y, x, count, options,
+    // [rectangle], string)
+    let (count, text_at, (x, y)) = if function == 0x0521 {
+        let count = s(0) as usize;
+        let words = count.div_ceil(2);
+        (count, 1, (s(2 + words), s(1 + words)))
+    } else {
+        let count = s(2) as usize;
+        let clipped = p.get(3).is_some_and(|o| o & 0x0006 != 0);
+        (count, if clipped { 8 } else { 4 }, (s(1), s(0)))
+    };
+    let mut raw = Vec::new();
+    for w in p.iter().skip(text_at) {
+        raw.extend(w.to_le_bytes());
+    }
+    raw.truncate(count);
+    let value = decoded(&raw, charset);
+    // A run of spaces is still a text object; only no text is none.
+    (!value.is_empty()).then_some((value, [x, y]))
+}
+
+/// The object that a record of this function creates.
+fn created_object(function: u16, p: &[u16]) -> Option<Object> {
+    let s = |k: usize| p.get(k).map(|w| *w as i16 as f64).unwrap_or(0.0);
+    match function {
+        // CREATEPENINDIRECT
+        0x02FA => Some(Object::Pen(Pen {
+            null: p.first().is_some_and(|style| style & 0x0f == 5),
+            width: s(1),
+            rgb: colorref(
+                p.get(3).copied().unwrap_or(0),
+                p.get(4).copied().unwrap_or(0),
+            ),
+        })),
+        // CREATEBRUSHINDIRECT
+        0x02FC => Some(Object::Brush(Brush {
+            null: p.first() == Some(&1),
+            rgb: colorref(
+                p.get(1).copied().unwrap_or(0),
+                p.get(2).copied().unwrap_or(0),
+            ),
+        })),
+        // CREATEFONTINDIRECT: height, width, escapement, ... face at
+        // byte 18.
+        0x02FB => {
+            let mut face = Vec::new();
+            for w in p.iter().skip(9) {
+                face.extend(w.to_le_bytes());
+            }
+            let end = face.iter().position(|b| *b == 0).unwrap_or(face.len());
+            let charset = p.get(6).map_or(0, |w| (w >> 8) as u8);
+            Some(Object::Font(Font {
+                height: s(0),
+                escapement: s(2) / 10.0,
+                weight: s(4) as i32,
+                italic: p.get(5).is_some_and(|w| w & 0xff != 0),
+                charset,
+                face: decoded(&face[..end], charset),
+            }))
+        }
+        // Palettes and regions take a slot too.
+        0x00F7 | 0x06FF | 0x01F9 | 0x0142 => Some(Object::Other),
+        _ => None,
+    }
+}
+
 struct Player {
     origin: [f64; 2],
     scale: [f64; 2],
@@ -311,6 +421,204 @@ impl Player {
             self.polyline(points, true, width, brush.rgb);
         } else if !pen.null {
             self.polyline(points, true, width, pen.rgb);
+        }
+    }
+
+    /// A line of text whose reference point is at `(x, y)`.
+    fn text(&mut self, dc: &Context, value: String, [x, y]: [f64; 2]) {
+        // The text is four fifths of the font's ascent tall. The
+        // alignment places it as a text of the full ascent's height
+        // would sit: a top reference point has the baseline that
+        // height below it, a bottom one the face's Windows descent
+        // at that height above it, a baseline one on it; a right
+        // reference point ends the run's advance at it, a centre one
+        // halves it.
+        let rotation = dc.font.escapement.to_radians();
+        let height = ascent(&dc.font);
+        let (descent, width) = run_metrics(&dc.font, &value).unwrap_or((0.0, 0.0));
+        let drop = match dc.text_align & 0x18 {
+            0x08 => -descent * height,
+            0x18 => 0.0,
+            _ => height,
+        };
+        let along = match dc.text_align & 0x06 {
+            0x02 => -width * height,
+            0x06 => -0.5 * width * height,
+            _ => 0.0,
+        };
+        let base = self.at(
+            x + drop * rotation.sin() + along * rotation.cos(),
+            y + drop * rotation.cos() - along * rotation.sin(),
+        );
+        let face = Face {
+            name: dc.font.face.clone(),
+            bold: dc.font.weight >= 600,
+            italic: dc.font.italic,
+        };
+        let index = match self.fonts.iter().position(|f| *f == face) {
+            Some(k) => k,
+            None => {
+                self.fonts.push(face);
+                self.fonts.len() - 1
+            }
+        };
+        let mut text = Text::new();
+        text.value = value;
+        text.insertion_point = base;
+        text.height = 0.8 * height * self.scale[0].abs();
+        text.rotation = rotation;
+        text.common.color = color(dc.text_rgb);
+        self.text_fonts.push((self.entities.len(), index));
+        self.entities.push(EntityType::Text(Box::new(text)));
+    }
+
+    /// Draws the records.
+    fn play(&mut self, records: &[Record]) {
+        let mut dc = Context::fresh();
+        let mut table: Vec<Option<Object>> = Vec::new();
+        let mut saved = Vec::new();
+        for (function, p) in records {
+            let s = |k: usize| p.get(k).map(|w| *w as i16 as f64).unwrap_or(0.0);
+            // `None` when the record holds fewer points than it claims: a
+            // record cut short is skipped, so a count read from the file
+            // never makes more points than the file has.
+            let points = |from: usize, count: usize| -> Option<Vec<[f64; 2]>> {
+                (from + 2 * count <= p.len()).then(|| {
+                    (0..count)
+                        .map(|k| [s(from + 2 * k), s(from + 2 * k + 1)])
+                        .collect()
+                })
+            };
+            if let Some(object) = created_object(*function, p) {
+                match table.iter().position(Option::is_none) {
+                    Some(slot) => table[slot] = Some(object),
+                    None => table.push(Some(object)),
+                }
+                continue;
+            }
+            match function {
+                // SELECTOBJECT
+                0x012D => match table.get(p.first().copied().unwrap_or(0) as usize) {
+                    Some(Some(Object::Pen(x))) => dc.pen = *x,
+                    Some(Some(Object::Brush(x))) => dc.brush = *x,
+                    Some(Some(Object::Font(x))) => dc.font = x.clone(),
+                    _ => {}
+                },
+                // DELETEOBJECT
+                0x01F0 => {
+                    if let Some(slot) = table.get_mut(p.first().copied().unwrap_or(0) as usize) {
+                        *slot = None;
+                    }
+                }
+                // SAVEDC, RESTOREDC (the state so many saves back when negative,
+                // the save of that number otherwise)
+                0x001E => saved.push(dc.clone()),
+                0x0127 => {
+                    let level = s(0) as i64;
+                    let level = if level < 0 {
+                        saved.len() as i64 + level
+                    } else {
+                        level - 1
+                    };
+                    if let Some(state) = usize::try_from(level).ok().and_then(|k| saved.get(k)) {
+                        dc = state.clone();
+                        saved.truncate(level as usize);
+                    }
+                }
+                // SETTEXTALIGN
+                0x012E => dc.text_align = p.first().copied().unwrap_or(0),
+                // SETTEXTCOLOR
+                0x0209 => {
+                    dc.text_rgb = colorref(
+                        p.first().copied().unwrap_or(0),
+                        p.get(1).copied().unwrap_or(0),
+                    )
+                }
+                // MOVETO, LINETO (y, x)
+                0x0214 => dc.current = [s(1), s(0)],
+                0x0213 => {
+                    let to = [s(1), s(0)];
+                    if !dc.pen.null {
+                        self.polyline(&[dc.current, to], false, dc.pen.width, dc.pen.rgb);
+                    }
+                    dc.current = to;
+                }
+                // POLYLINE
+                0x0325 => {
+                    if !dc.pen.null {
+                        if let Some(line) = points(1, s(0) as usize) {
+                            self.polyline(&line, false, dc.pen.width, dc.pen.rgb);
+                        }
+                    }
+                }
+                // POLYGON
+                0x0324 => {
+                    if let Some(ring) = points(1, s(0) as usize) {
+                        self.shape(&ring, &dc.pen, &dc.brush);
+                    }
+                }
+                // POLYPOLYGON: counts, then every ring's points; one ring cut
+                // short skips them all
+                0x0538 => {
+                    let rings = s(0) as usize;
+                    let mut from = 1 + rings;
+                    let shapes: Option<Vec<_>> = (0..rings)
+                        .map(|k| {
+                            let count = s(1 + k) as usize;
+                            let ring = points(from, count);
+                            from += 2 * count;
+                            ring
+                        })
+                        .collect();
+                    for ring in shapes.unwrap_or_default() {
+                        self.shape(&ring, &dc.pen, &dc.brush);
+                    }
+                }
+                // RECTANGLE, ROUNDRECT (bottom, right, top, left; corner
+                // ellipse first for the latter)
+                0x041B | 0x061C => {
+                    let o = if *function == 0x061C { 2 } else { 0 };
+                    let (b, r, t, l) = (s(o), s(o + 1), s(o + 2), s(o + 3));
+                    self.shape(&[[l, t], [r, t], [r, b], [l, b]], &dc.pen, &dc.brush);
+                }
+                // ELLIPSE: its outline in the pen
+                0x0418 => {
+                    if !dc.pen.null {
+                        let bounds = [s(3), s(2), s(1), s(0)];
+                        let ring = ellipse_points(bounds, 0.0, std::f64::consts::TAU);
+                        self.polyline(&ring, false, dc.pen.width, dc.pen.rgb);
+                    }
+                }
+                // ARC, PIE: (yEnd, xEnd, yStart, xStart, bottom, right, top,
+                // left), drawn counter-clockwise; a pie's outline starts at the
+                // centre. (CHORD records are not read.)
+                0x0817 | 0x081A => {
+                    let bounds = [s(7), s(6), s(5), s(4)];
+                    let arc = arc_points(bounds, [s(3), s(2)], [s(1), s(0)]);
+                    if arc.is_empty() {
+                        continue;
+                    }
+                    if *function == 0x0817 {
+                        if !dc.pen.null {
+                            self.polyline(&arc, false, dc.pen.width, dc.pen.rgb);
+                        }
+                    } else {
+                        let centre = [
+                            ((bounds[0] + bounds[2]) as i64).div_euclid(2) as f64,
+                            ((bounds[1] + bounds[3]) as i64).div_euclid(2) as f64,
+                        ];
+                        let ring: Vec<[f64; 2]> = std::iter::once(centre).chain(arc).collect();
+                        self.shape(&ring, &dc.pen, &dc.brush);
+                    }
+                }
+                // TEXTOUT, EXTTEXTOUT
+                0x0521 | 0x0A32 => {
+                    if let Some((value, at)) = record_text(*function, p, dc.font.charset) {
+                        self.text(&dc, value, at);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }
@@ -455,9 +763,12 @@ fn arc_points(bounds: [f64; 4], start: [f64; 2], end: [f64; 2]) -> Vec<[f64; 2]>
     steps.into_iter().map(point).collect()
 }
 
-/// Reads a metafile, scaled so the picture fits within `fit` (width and
-/// height, drawing units). `None` when it is not a metafile.
-pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
+/// A record's function number and its parameter words.
+type Record = (u16, Vec<u16>);
+
+/// The bounds that a placeable metafile's header gives, and the records of a
+/// metafile. `None` when it is not one.
+fn records(bytes: &[u8]) -> Option<(Option<[f64; 4]>, Vec<Record>)> {
     let word = |at: usize| -> Option<u16> {
         Some(u16::from_le_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]))
     };
@@ -486,11 +797,15 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
         records.push((function, params));
         at = at.saturating_add(size.saturating_mul(2));
     }
+    Some((bounds, records))
+}
 
-    // The window first: where the picture is and how big.
+/// The origin and the extent of the window the records draw in: where the
+/// picture is and how big.
+fn window(records: &[Record], bounds: Option<[f64; 4]>) -> Option<([f64; 2], [f64; 2])> {
     let mut origin = [0.0, 0.0];
     let mut extent = None;
-    for (function, p) in &records {
+    for (function, p) in records {
         let s = |k: usize| p.get(k).map(|w| *w as i16 as f64);
         match function {
             0x020B => origin = [s(1)?, s(0)?],
@@ -504,6 +819,14 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
     if let (None, Some([l, t, _, _])) = (records.iter().find(|(f, _)| *f == 0x020B), bounds) {
         origin = [l, t];
     }
+    Some((origin, extent))
+}
+
+/// Reads a metafile, scaled so the picture fits within `fit` (width and
+/// height, drawing units). `None` when it is not a metafile.
+pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
+    let (bounds, records) = records(bytes)?;
+    let (origin, extent) = window(&records, bounds)?;
     let scale = (fit[0] / extent[0].abs()).min(fit[1] / extent[1].abs());
     let mut player = Player {
         origin,
@@ -513,279 +836,7 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
         text_fonts: Vec::new(),
     };
 
-    // A fresh device context: a one-unit black pen, a white brush.
-    let mut pen = Pen {
-        null: false,
-        width: 1.0,
-        rgb: [0, 0, 0],
-    };
-    let mut brush = Brush {
-        null: false,
-        rgb: [255, 255, 255],
-    };
-    let mut font = Font {
-        height: 12.0,
-        escapement: 0.0,
-        weight: 400,
-        italic: false,
-        charset: 0,
-        face: String::new(),
-    };
-    let mut text_rgb = [0, 0, 0];
-    let mut text_align = 0u16;
-    let mut table: Vec<Option<Object>> = Vec::new();
-    let mut current = [0.0, 0.0];
-    let mut saved = Vec::new();
-    for (function, p) in &records {
-        let s = |k: usize| p.get(k).map(|w| *w as i16 as f64).unwrap_or(0.0);
-        // `None` when the record holds fewer points than it claims: a
-        // record cut short is skipped, so a count read from the file
-        // never makes more points than the file has.
-        let points = |from: usize, count: usize| -> Option<Vec<[f64; 2]>> {
-            (from + 2 * count <= p.len()).then(|| {
-                (0..count)
-                    .map(|k| [s(from + 2 * k), s(from + 2 * k + 1)])
-                    .collect()
-            })
-        };
-        let create = |table: &mut Vec<Option<Object>>, object: Object| match table
-            .iter()
-            .position(Option::is_none)
-        {
-            Some(slot) => table[slot] = Some(object),
-            None => table.push(Some(object)),
-        };
-        match function {
-            // CREATEPENINDIRECT
-            0x02FA => create(
-                &mut table,
-                Object::Pen(Pen {
-                    null: p.first().is_some_and(|style| style & 0x0f == 5),
-                    width: s(1),
-                    rgb: colorref(
-                        p.get(3).copied().unwrap_or(0),
-                        p.get(4).copied().unwrap_or(0),
-                    ),
-                }),
-            ),
-            // CREATEBRUSHINDIRECT
-            0x02FC => create(
-                &mut table,
-                Object::Brush(Brush {
-                    null: p.first() == Some(&1),
-                    rgb: colorref(
-                        p.get(1).copied().unwrap_or(0),
-                        p.get(2).copied().unwrap_or(0),
-                    ),
-                }),
-            ),
-            // CREATEFONTINDIRECT: height, width, escapement, ... face at
-            // byte 18.
-            0x02FB => {
-                let mut face = Vec::new();
-                for w in p.iter().skip(9) {
-                    face.extend(w.to_le_bytes());
-                }
-                let end = face.iter().position(|b| *b == 0).unwrap_or(face.len());
-                let charset = p.get(6).map_or(0, |w| (w >> 8) as u8);
-                create(
-                    &mut table,
-                    Object::Font(Font {
-                        height: s(0),
-                        escapement: s(2) / 10.0,
-                        weight: s(4) as i32,
-                        italic: p.get(5).is_some_and(|w| w & 0xff != 0),
-                        charset,
-                        face: decoded(&face[..end], charset),
-                    }),
-                )
-            }
-            // Palettes and regions take a slot too.
-            0x00F7 | 0x06FF | 0x01F9 | 0x0142 => create(&mut table, Object::Other),
-            // SELECTOBJECT
-            0x012D => match table.get(p.first().copied().unwrap_or(0) as usize) {
-                Some(Some(Object::Pen(x))) => pen = *x,
-                Some(Some(Object::Brush(x))) => brush = *x,
-                Some(Some(Object::Font(x))) => font = x.clone(),
-                _ => {}
-            },
-            // DELETEOBJECT
-            0x01F0 => {
-                if let Some(slot) = table.get_mut(p.first().copied().unwrap_or(0) as usize) {
-                    *slot = None;
-                }
-            }
-            // SAVEDC, RESTOREDC (the state so many saves back when negative,
-            // the save of that number otherwise)
-            0x001E => saved.push((pen, brush, font.clone(), text_rgb, text_align, current)),
-            0x0127 => {
-                let level = s(0) as i64;
-                let level = if level < 0 {
-                    saved.len() as i64 + level
-                } else {
-                    level - 1
-                };
-                if let Some(state) = usize::try_from(level).ok().and_then(|k| saved.get(k)) {
-                    (pen, brush, font, text_rgb, text_align, current) = state.clone();
-                    saved.truncate(level as usize);
-                }
-            }
-            // SETTEXTALIGN
-            0x012E => text_align = p.first().copied().unwrap_or(0),
-            // SETTEXTCOLOR
-            0x0209 => {
-                text_rgb = colorref(
-                    p.first().copied().unwrap_or(0),
-                    p.get(1).copied().unwrap_or(0),
-                )
-            }
-            // MOVETO, LINETO (y, x)
-            0x0214 => current = [s(1), s(0)],
-            0x0213 => {
-                let to = [s(1), s(0)];
-                if !pen.null {
-                    player.polyline(&[current, to], false, pen.width, pen.rgb);
-                }
-                current = to;
-            }
-            // POLYLINE
-            0x0325 => {
-                if !pen.null {
-                    if let Some(line) = points(1, s(0) as usize) {
-                        player.polyline(&line, false, pen.width, pen.rgb);
-                    }
-                }
-            }
-            // POLYGON
-            0x0324 => {
-                if let Some(ring) = points(1, s(0) as usize) {
-                    player.shape(&ring, &pen, &brush);
-                }
-            }
-            // POLYPOLYGON: counts, then every ring's points; one ring cut
-            // short skips them all
-            0x0538 => {
-                let rings = s(0) as usize;
-                let mut from = 1 + rings;
-                let shapes: Option<Vec<_>> = (0..rings)
-                    .map(|k| {
-                        let count = s(1 + k) as usize;
-                        let ring = points(from, count);
-                        from += 2 * count;
-                        ring
-                    })
-                    .collect();
-                for ring in shapes.unwrap_or_default() {
-                    player.shape(&ring, &pen, &brush);
-                }
-            }
-            // RECTANGLE, ROUNDRECT (bottom, right, top, left; corner
-            // ellipse first for the latter)
-            0x041B | 0x061C => {
-                let o = if *function == 0x061C { 2 } else { 0 };
-                let (b, r, t, l) = (s(o), s(o + 1), s(o + 2), s(o + 3));
-                player.shape(&[[l, t], [r, t], [r, b], [l, b]], &pen, &brush);
-            }
-            // ELLIPSE: its outline in the pen
-            0x0418 => {
-                if !pen.null {
-                    let bounds = [s(3), s(2), s(1), s(0)];
-                    let ring = ellipse_points(bounds, 0.0, std::f64::consts::TAU);
-                    player.polyline(&ring, false, pen.width, pen.rgb);
-                }
-            }
-            // ARC, PIE: (yEnd, xEnd, yStart, xStart, bottom, right, top,
-            // left), drawn counter-clockwise; a pie's outline starts at the
-            // centre. (CHORD records are not read.)
-            0x0817 | 0x081A => {
-                let bounds = [s(7), s(6), s(5), s(4)];
-                let arc = arc_points(bounds, [s(3), s(2)], [s(1), s(0)]);
-                if arc.is_empty() {
-                    continue;
-                }
-                if *function == 0x0817 {
-                    if !pen.null {
-                        player.polyline(&arc, false, pen.width, pen.rgb);
-                    }
-                } else {
-                    let centre = [
-                        ((bounds[0] + bounds[2]) as i64).div_euclid(2) as f64,
-                        ((bounds[1] + bounds[3]) as i64).div_euclid(2) as f64,
-                    ];
-                    let ring: Vec<[f64; 2]> = std::iter::once(centre).chain(arc).collect();
-                    player.shape(&ring, &pen, &brush);
-                }
-            }
-            // TEXTOUT (count, string, y, x) and EXTTEXTOUT (y, x, count,
-            // options, [rectangle], string)
-            0x0521 | 0x0A32 => {
-                let (count, text_at, (x, y)) = if *function == 0x0521 {
-                    let count = s(0) as usize;
-                    let words = count.div_ceil(2);
-                    (count, 1, (s(2 + words), s(1 + words)))
-                } else {
-                    let count = s(2) as usize;
-                    let clipped = p.get(3).is_some_and(|o| o & 0x0006 != 0);
-                    (count, if clipped { 8 } else { 4 }, (s(1), s(0)))
-                };
-                let mut raw = Vec::new();
-                for w in p.iter().skip(text_at) {
-                    raw.extend(w.to_le_bytes());
-                }
-                raw.truncate(count);
-                let value = decoded(&raw, font.charset);
-                // A run of spaces is still a text object; only no text is none.
-                if value.is_empty() {
-                    continue;
-                }
-                // The text is four fifths of the font's ascent tall. The
-                // alignment places it as a text of the full ascent's height
-                // would sit: a top reference point has the baseline that
-                // height below it, a bottom one the face's Windows descent
-                // at that height above it, a baseline one on it; a right
-                // reference point ends the run's advance at it, a centre one
-                // halves it.
-                let rotation = font.escapement.to_radians();
-                let height = ascent(&font);
-                let (descent, width) = run_metrics(&font, &value).unwrap_or((0.0, 0.0));
-                let drop = match text_align & 0x18 {
-                    0x08 => -descent * height,
-                    0x18 => 0.0,
-                    _ => height,
-                };
-                let along = match text_align & 0x06 {
-                    0x02 => -width * height,
-                    0x06 => -0.5 * width * height,
-                    _ => 0.0,
-                };
-                let base = player.at(
-                    x + drop * rotation.sin() + along * rotation.cos(),
-                    y + drop * rotation.cos() - along * rotation.sin(),
-                );
-                let face = Face {
-                    name: font.face.clone(),
-                    bold: font.weight >= 600,
-                    italic: font.italic,
-                };
-                let index = match player.fonts.iter().position(|f| *f == face) {
-                    Some(k) => k,
-                    None => {
-                        player.fonts.push(face);
-                        player.fonts.len() - 1
-                    }
-                };
-                let mut text = Text::new();
-                text.value = value;
-                text.insertion_point = base;
-                text.height = 0.8 * height * scale;
-                text.rotation = rotation;
-                text.common.color = color(text_rgb);
-                player.text_fonts.push((player.entities.len(), index));
-                player.entities.push(EntityType::Text(Box::new(text)));
-            }
-            _ => {}
-        }
-    }
+    player.play(&records);
     Some(Picture {
         entities: player.entities,
         fonts: player.fonts,

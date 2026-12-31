@@ -161,47 +161,36 @@ fn vp_hover_cell<'a>(bytes: &'static [u8], active: bool, danger: bool) -> Elemen
     )
 }
 
-pub(super) fn viewport_controls<'a>(
+/// A bar button: flat until hovered, an `active` toggle lit; `danger`
+/// (close) turns its icon and hover the danger colour.
+fn bar_button<'a>(
+    bytes: &'static [u8],
+    active: bool,
+    danger: bool,
+    msg: Message,
+    title: String,
+    command: &'static str,
+) -> Element<'a, Message> {
+    let button = button(vp_hover_cell(bytes, active, danger))
+        .on_press(msg)
+        .padding(0)
+        .style(|_: &Theme, _| button::Style::default());
+    viewport_tooltip(button, title, command)
+}
+
+/// The visual style picker of the viewport bar, its list open when
+/// `render_mode_menu_open`.
+fn render_mode_picker<'a>(
     render_mode: document::entities::ViewportRenderMode,
-    show_grid: bool,
-    snap_on: bool,
-    include_split: bool,
-    tile_count: usize,
     render_mode_menu_open: bool,
     render_mode_preview: Option<document::entities::ViewportRenderMode>,
     style_name: Option<String>,
-    hover_outline: (bool, u8),
 ) -> Element<'a, Message> {
     use crate::ui::style::chrome;
     let render_modes: Vec<RenderModeChoice> = crate::modules::view::visual_style::VISUAL_STYLES
         .iter()
         .map(|style| RenderModeChoice(style.mode))
         .collect();
-
-    // A bar button: flat until hovered, an `active` toggle lit; `danger`
-    // (close) turns its icon and hover the danger colour.
-    let bar_btn = move |bytes: &'static [u8],
-                        active: bool,
-                        danger: bool,
-                        msg: Message,
-                        title: String,
-                        command: &'static str| {
-        let button = button(vp_hover_cell(bytes, active, danger))
-            .on_press(msg)
-            .padding(0)
-            .style(|_: &Theme, _| button::Style::default());
-        viewport_tooltip(button, title, command)
-    };
-    let icon_btn =
-        move |bytes: &'static [u8],
-              active: bool,
-              msg: Message,
-              title: String,
-              command: &'static str| { bar_btn(bytes, active, false, msg, title, command) };
-    let danger_btn =
-        move |bytes: &'static [u8], msg: Message, title: String, command: &'static str| {
-            bar_btn(bytes, false, true, msg, title, command)
-        };
 
     // The standard picker cannot show a live sample beside its rows. This
     // flyout keeps the current style unchanged while hovering; a click commits.
@@ -253,10 +242,29 @@ pub(super) fn viewport_controls<'a>(
         "VISUALSTYLES",
     );
 
-    let preview_mode = render_mode_preview.unwrap_or(render_mode);
     let mode_names: Vec<String> = render_modes.iter().map(|c| c.to_string()).collect();
     let dropdown_w = vp_menu_width(mode_names.iter().map(|s| s.as_str()));
+    let popup = render_mode_list(render_modes, render_mode, render_mode_preview, dropdown_w);
+    // Leaving the list drops the hover preview: the drawing shows its own
+    // style again while the menu stays open (#3135).
+    let popup = mouse_area(popup).on_exit(Message::RenderMenu(RenderMenuMsg::PreviewRenderMode(render_mode)));
+    iced_aw::DropDown::new(picker_head, popup, render_mode_menu_open)
+        .width(Length::Fixed(dropdown_w))
+        .alignment(iced_aw::drop_down::Alignment::Bottom)
+        .offset(VP_MENU_OFFSET)
+        .on_dismiss(Message::RenderMenu(RenderMenuMsg::DismissRenderModeMenu))
+        .into()
+}
 
+/// The visual styles with a check on the viewport's own; hovering one shows it.
+fn render_mode_list<'a>(
+    render_modes: Vec<RenderModeChoice>,
+    render_mode: document::entities::ViewportRenderMode,
+    render_mode_preview: Option<document::entities::ViewportRenderMode>,
+    width: f32,
+) -> iced::widget::Container<'a, Message> {
+    use crate::ui::style::chrome;
+    let preview_mode = render_mode_preview.unwrap_or(render_mode);
     let mut choices = column![].width(Length::Fill);
     for choice in render_modes {
         let highlighted = choice.0 == preview_mode;
@@ -290,9 +298,9 @@ pub(super) fn viewport_controls<'a>(
                 .on_press(Message::RenderMenu(RenderMenuMsg::SetRenderMode(choice.0))),
         );
     }
-    let popup = container(choices)
+    container(choices)
         .padding([VP_MENU_PAD_Y + VP_BORDER, VP_BORDER])
-        .width(Length::Fixed(dropdown_w))
+        .width(Length::Fixed(width))
         .style(|theme: &Theme| container::Style {
             background: Some(Background::Color(chrome::panel(theme))),
             border: Border {
@@ -302,17 +310,89 @@ pub(super) fn viewport_controls<'a>(
             },
             text_color: Some(chrome::text(theme)),
             ..Default::default()
+        })
+}
+
+/// The outline switch, the drag handle and the close button of one model tile.
+/// The handle is a `mouse_area` (not a button) so it fires on press-DOWN,
+/// letting the drag continue onto the target pane to swap them (a button
+/// would only fire on release). Placed just left of Close.
+fn push_tile_buttons<'a>(
+    bar: iced::widget::Row<'a, Message>,
+    hover_outline: (bool, u8),
+) -> iced::widget::Row<'a, Message> {
+    let drag = mouse_area(vp_hover_cell(crate::ui::icons::MOVE, false, false))
+        .interaction(iced::mouse::Interaction::Grab)
+        .on_press(Message::Pane(PaneMsg::MoveStart));
+    let drag = viewport_tooltip(drag, crate::tr!("viewport", "move"), "VPORTS");
+    // Hover outline switch: one small icon, lit while the outline is
+    // on. A click switches it; the wheel over it sets the strength.
+    let (outline_on, outline_opacity) = hover_outline;
+    let outline = mouse_area(vp_hover_cell(VPORTS_HIGHLIGHT_ICON, outline_on, false))
+        .interaction(iced::mouse::Interaction::Pointer)
+        .on_press(Message::Viewport(ViewportMsg::HighlightToggle))
+        .on_enter(Message::Viewport(ViewportMsg::OutlineSwitchHover(true)))
+        .on_exit(Message::Viewport(ViewportMsg::OutlineSwitchHover(false)))
+        .on_scroll(move |delta| {
+            Message::Viewport(ViewportMsg::HighlightOpacity(outline_opacity_step(outline_opacity, delta)))
         });
-    // Leaving the list drops the hover preview: the drawing shows its own
-    // style again while the menu stays open (#3135).
-    let popup = mouse_area(popup).on_exit(Message::RenderMenu(RenderMenuMsg::PreviewRenderMode(render_mode)));
-    let picker: Element<'a, Message> =
-        iced_aw::DropDown::new(picker_head, popup, render_mode_menu_open)
-            .width(Length::Fixed(dropdown_w))
-            .alignment(iced_aw::drop_down::Alignment::Bottom)
-            .offset(VP_MENU_OFFSET)
-            .on_dismiss(Message::RenderMenu(RenderMenuMsg::DismissRenderModeMenu))
-            .into();
+    let outline = viewport_tooltip(
+        outline,
+        outline_tooltip(outline_on, outline_opacity),
+        "VPHIGHLIGHT",
+    );
+    bar.push(outline).push(drag).push(bar_button(
+        crate::ui::icons::CLOSE,
+        false,
+        true,
+        Message::Space(SpaceMsg::CloseModelViewport),
+        crate::tr!("viewport", "close"),
+        "VPORTS SINGLE",
+    ))
+}
+
+/// What the bar in a viewport's corner shows.
+pub(super) struct ViewportBar {
+    pub render_mode: document::entities::ViewportRenderMode,
+    pub show_grid: bool,
+    pub snap_on: bool,
+    /// The buttons that split the viewport, and with more than one tile the
+    /// ones that move and close it.
+    pub include_split: bool,
+    pub tile_count: usize,
+    pub render_mode_menu_open: bool,
+    pub render_mode_preview: Option<document::entities::ViewportRenderMode>,
+    pub style_name: Option<String>,
+    /// Whether the outline under the cursor shows, and its opacity in percent.
+    pub hover_outline: (bool, u8),
+}
+
+pub(super) fn viewport_controls<'a>(bar: ViewportBar) -> Element<'a, Message> {
+    let ViewportBar {
+        render_mode,
+        show_grid,
+        snap_on,
+        include_split,
+        tile_count,
+        render_mode_menu_open,
+        render_mode_preview,
+        style_name,
+        hover_outline,
+    } = bar;
+    use crate::ui::style::chrome;
+    let icon_btn =
+        move |bytes: &'static [u8],
+              active: bool,
+              msg: Message,
+              title: String,
+              command: &'static str| { bar_button(bytes, active, false, msg, title, command) };
+
+    let picker = render_mode_picker(
+        render_mode,
+        render_mode_menu_open,
+        render_mode_preview,
+        style_name,
+    );
 
     // No separators: the gap alone parts the items.
     let mut bar = row![]
@@ -351,36 +431,8 @@ pub(super) fn viewport_controls<'a>(
                 "VPORTS 2H",
             ));
         // Drag handle + close: only meaningful with more than one model tile.
-        // The handle is a `mouse_area` (not a button) so it fires on press-DOWN,
-        // letting the drag continue onto the target pane to swap them (a button
-        // would only fire on release). Placed just left of Close.
         if tile_count > 1 {
-            let drag = mouse_area(vp_hover_cell(crate::ui::icons::MOVE, false, false))
-                .interaction(iced::mouse::Interaction::Grab)
-                .on_press(Message::Pane(PaneMsg::MoveStart));
-            let drag = viewport_tooltip(drag, crate::tr!("viewport", "move"), "VPORTS");
-            // Hover outline switch: one small icon, lit while the outline is
-            // on. A click switches it; the wheel over it sets the strength.
-            let (outline_on, outline_opacity) = hover_outline;
-            let outline = mouse_area(vp_hover_cell(VPORTS_HIGHLIGHT_ICON, outline_on, false))
-                .interaction(iced::mouse::Interaction::Pointer)
-                .on_press(Message::Viewport(ViewportMsg::HighlightToggle))
-                .on_enter(Message::Viewport(ViewportMsg::OutlineSwitchHover(true)))
-                .on_exit(Message::Viewport(ViewportMsg::OutlineSwitchHover(false)))
-                .on_scroll(move |delta| {
-                    Message::Viewport(ViewportMsg::HighlightOpacity(outline_opacity_step(outline_opacity, delta)))
-                });
-            let outline = viewport_tooltip(
-                outline,
-                outline_tooltip(outline_on, outline_opacity),
-                "VPHIGHLIGHT",
-            );
-            bar = bar.push(outline).push(drag).push(danger_btn(
-                crate::ui::icons::CLOSE,
-                Message::Space(SpaceMsg::CloseModelViewport),
-                crate::tr!("viewport", "close"),
-                "VPORTS SINGLE",
-            ));
+            bar = push_tile_buttons(bar, hover_outline);
         }
     }
 

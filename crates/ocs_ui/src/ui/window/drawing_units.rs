@@ -188,49 +188,7 @@ pub fn view_window<'a>(
         .into(),
     );
 
-    let angle = group(
-        t!("Angle").into_owned(),
-        column![
-            drop_row(
-                t!("Type").into_owned(),
-                angular_options,
-                angular_selected,
-                Field::AngularFormat
-            ),
-            precision_row(state.angular_precision, false, Field::AngularPrecision),
-            row![
-                text(t!("Zero at")).size(11).style(muted).width(78),
-                // The base angle box is in degrees; an angle unit name converts.
-                pl::number_checked(
-                    iced::widget::text_input("0", &state.base_angle)
-                        .on_input(|value| Message::DrawingUnits(DrawingUnitsMsg::Field(
-                            Field::BaseAngle(value)
-                        )))
-                        .size(12)
-                        .padding([3, 6])
-                        .width(Length::Fixed(80.0)),
-                    &state.base_angle,
-                    crate::entities::entry::EntryKind::Angle,
-                    pl::input_style,
-                ),
-                text(t!("degrees")).size(11).style(muted),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-            row![
-                Space::new().width(Length::Fixed(78.0)),
-                iced::widget::checkbox(state.clockwise)
-                    .style(pl::checkbox_style)
-                    .on_toggle(|on| Message::DrawingUnits(DrawingUnitsMsg::Field(Field::Clockwise(on))))
-                    .size(14),
-                text(t!("Positive angles run clockwise")).size(11),
-            ]
-            .spacing(6)
-            .align_y(iced::Center),
-        ]
-        .spacing(6)
-        .into(),
-    );
+    let angle = angle_group(state, angular_options, angular_selected);
 
     // What the insertion unit is for, said once here, because the setting is
     // invisible until content arrives from another drawing and is otherwise
@@ -297,6 +255,57 @@ pub fn view_window<'a>(
     .height(sizing.height)
     .style(pl::window)
     .into()
+}
+
+/// The angle type, precision and direction.
+fn angle_group<'a>(
+    state: &State,
+    angular_options: Vec<Choice>,
+    angular_selected: Option<Choice>,
+) -> Element<'a, Message> {
+    group(
+        t!("Angle").into_owned(),
+        column![
+            drop_row(
+                t!("Type").into_owned(),
+                angular_options,
+                angular_selected,
+                Field::AngularFormat
+            ),
+            precision_row(state.angular_precision, false, Field::AngularPrecision),
+            row![
+                text(t!("Zero at")).size(11).style(muted).width(78),
+                // The base angle box is in degrees; an angle unit name converts.
+                pl::number_checked(
+                    iced::widget::text_input("0", &state.base_angle)
+                        .on_input(|value| Message::DrawingUnits(DrawingUnitsMsg::Field(
+                            Field::BaseAngle(value)
+                        )))
+                        .size(12)
+                        .padding([3, 6])
+                        .width(Length::Fixed(80.0)),
+                    &state.base_angle,
+                    crate::entities::entry::EntryKind::Angle,
+                    pl::input_style,
+                ),
+                text(t!("degrees")).size(11).style(muted),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            row![
+                Space::new().width(Length::Fixed(78.0)),
+                iced::widget::checkbox(state.clockwise)
+                    .style(pl::checkbox_style)
+                    .on_toggle(|on| Message::DrawingUnits(DrawingUnitsMsg::Field(Field::Clockwise(on))))
+                    .size(14),
+                text(t!("Positive angles run clockwise")).size(11),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        ]
+        .spacing(6)
+        .into(),
+    )
 }
 
 /// The sample is produced by the same formatters the drawing uses, so what it

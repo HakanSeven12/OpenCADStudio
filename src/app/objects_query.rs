@@ -61,17 +61,20 @@ const FAMILIES: &[Family] = &[
     },
 ];
 
-fn family_of_class(dxf_name: &str) -> Option<&'static str> {
+fn family_with_class(dxf_name: &str) -> Option<&'static Family> {
     FAMILIES
         .iter()
-        .find(|f| f.classes.iter().any(|c| *c == dxf_name))
-        .map(|f| f.id)
+        .find(|f| f.classes.contains(&dxf_name))
 }
 
-/// What a `class` request resolved to: a family's id, or an exact class
+fn family_of_class(dxf_name: &str) -> Option<&'static str> {
+    family_with_class(dxf_name).map(|f| f.id)
+}
+
+/// What a `class` request resolved to: a family, or an exact class
 /// name a caller asked for by its DXF name.
 enum Resolved {
-    Family(&'static str),
+    Family(&'static Family),
     Class(String),
 }
 
@@ -80,15 +83,15 @@ enum Resolved {
 fn resolve_class(requested: &str) -> Option<Resolved> {
     let upper = requested.trim().to_ascii_uppercase();
     if upper.starts_with("AECC_") {
-        return family_of_class(&upper).map_or_else(
-            || Some(Resolved::Class(upper)),
-            |id| Some(Resolved::Family(id)),
-        );
+        return Some(match family_with_class(&upper) {
+            Some(family) => Resolved::Family(family),
+            None => Resolved::Class(upper),
+        });
     }
     FAMILIES
         .iter()
         .find(|f| f.id.eq_ignore_ascii_case(requested.trim()))
-        .map(|f| Resolved::Family(f.id))
+        .map(Resolved::Family)
 }
 
 fn known_classes() -> Vec<String> {
@@ -223,7 +226,7 @@ pub(crate) fn list_objects(document: &Document, req: &Value) -> Value {
         });
     };
     let classes: Vec<&str> = match &resolved {
-        Resolved::Family(id) => FAMILIES.iter().find(|f| f.id == *id).expect("family").classes.to_vec(),
+        Resolved::Family(family) => family.classes.to_vec(),
         Resolved::Class(name) => vec![name.as_str()],
     };
     let objects: Vec<&document::classes::ToolsetObject> = classes
@@ -255,7 +258,7 @@ pub(crate) fn list_objects(document: &Document, req: &Value) -> Value {
     json!({
         "ok": true,
         "class": requested,
-        "family": match &resolved { Resolved::Family(id) => json!(id), Resolved::Class(_) => Value::Null },
+        "family": match &resolved { Resolved::Family(family) => json!(family.id), Resolved::Class(_) => Value::Null },
         "count": count,
         "total": total,
         "offset": offset,
@@ -428,7 +431,7 @@ fn typed_fields(document: &Document, object: &document::classes::ToolsetObject) 
             let components: Vec<Value> = object
                 .label_style_components()
                 .into_iter()
-                .map(|h| handle_json(h))
+                .map(handle_json)
                 .collect();
             Some(json!({ "settings": settings, "components": components }))
         }
@@ -766,14 +769,14 @@ mod tests {
         let Some(dir) = corpus() else { return };
         let Some(document) = corpus_document(&dir, "Survey-2B.dwg") else { return };
         let out = list_objects(&document, &json!({ "class": "point_group" }));
-        assert_eq!(out["total"].as_u64().expect("total") >= 1, true);
+        assert!(out["total"].as_u64().expect("total") >= 1);
         let entry = &out["objects"][0];
         // The group names itself; the single group of the survey drawing
         // is its all-points group.
         assert_eq!(entry["name"], "_All Points");
         let got = get_object(&document, &json!({ "handle": entry["handle"] }));
         assert_eq!(got["ok"], true);
-        assert_eq!(got["fields"]["numbers"].as_array().expect("numbers").is_empty(), false);
+        assert!(!got["fields"]["numbers"].as_array().expect("numbers").is_empty());
     }
 
     #[test]
@@ -781,7 +784,7 @@ mod tests {
         let Some(dir) = corpus() else { return };
         let Some(document) = corpus_document(&dir, "Grading-3.dwg") else { return };
         let out = list_objects(&document, &json!({ "class": "grading_criteria" }));
-        assert_eq!(out["total"].as_u64().expect("total") >= 1, true);
+        assert!(out["total"].as_u64().expect("total") >= 1);
         let first = &out["objects"][0];
         let got = get_object(&document, &json!({ "handle": first["handle"] }));
         assert_eq!(got["ok"], true);
@@ -792,7 +795,7 @@ mod tests {
         assert!(got["fields"]["fill_slope"].is_object());
         // The set records list too, and each names itself.
         let sets = list_objects(&document, &json!({ "class": "grading_criteria_set" }));
-        assert_eq!(sets["total"].as_u64().expect("total") >= 1, true);
+        assert!(sets["total"].as_u64().expect("total") >= 1);
         for entry in sets["objects"].as_array().expect("objects") {
             assert!(entry["name"].as_str().is_some_and(|n| !n.is_empty()));
         }
@@ -803,7 +806,7 @@ mod tests {
         let Some(dir) = corpus() else { return };
         let Some(document) = corpus_document(&dir, "Labels-1a.dwg") else { return };
         let out = list_objects(&document, &json!({ "class": "point_style" }));
-        assert_eq!(out["total"].as_u64().expect("total") >= 1, true);
+        assert!(out["total"].as_u64().expect("total") >= 1);
         let entry = &out["objects"][0];
         assert!(entry["identity"]["marker_kind"].is_number());
         let got = get_object(&document, &json!({ "handle": entry["handle"] }));
@@ -817,7 +820,7 @@ mod tests {
         let Some(document) = corpus_document(&dir, "Labels-1a.dwg") else { return };
         let out = list_objects(&document, &json!({ "class": "label_style" }));
         // The label drawings carry hundreds of collector and text styles.
-        assert_eq!(out["total"].as_u64().expect("total") >= 100, true);
+        assert!(out["total"].as_u64().expect("total") >= 100);
         // A collector style reads its settings and its text components.
         let collectors: Vec<_> = out["objects"]
             .as_array()

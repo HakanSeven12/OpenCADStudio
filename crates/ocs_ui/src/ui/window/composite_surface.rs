@@ -283,31 +283,9 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     let mut composites = vec![new_composite()];
     composites.extend(state.composites.iter().map(|c| c.name.clone()));
     let methods: Vec<String> = METHODS.iter().map(|m| method_label(m)).collect();
-    let small = |caption: std::borrow::Cow<'static, str>, on: Option<CompositeSurfaceMsg>| {
-        button(text(caption).size(11))
-            .on_press_maybe(on.map(msg))
-            .style(button_style(false))
-            .padding([4, 10])
-    };
+    let small = small_button;
     let chosen = state.selected.filter(|k| *k < state.sources.len());
-    let mut list = column![].spacing(1);
-    for (k, name) in state.sources.iter().enumerate() {
-        list = list.push(
-            button(row![
-                text(format!("{}.", k + 1)).size(12).width(26),
-                text(if state.off.contains(name) {
-                    crate::tf!("{} (off)", name).into_owned()
-                } else {
-                    name.clone()
-                })
-                .size(12)
-            ])
-            .on_press(msg(M::Select(k)))
-            .style(button_style(chosen == Some(k)))
-            .padding([4, 8])
-            .width(measured(438.0)),
-        );
-    }
+    let list = source_list(state, chosen, measured(438.0));
     let order_note = if state.method == "PASTE" {
         t!("A surface lower in the list is pasted later and wins where it has triangles.")
     } else {
@@ -424,6 +402,45 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     .width(sizing.width)
     .height(sizing.height)
     .into()
+}
+
+/// A small button; off while it has no message.
+fn small_button<'a>(
+    caption: std::borrow::Cow<'static, str>,
+    on: Option<CompositeSurfaceMsg>,
+) -> Element<'a, Message> {
+    button(text(caption).size(11))
+        .on_press_maybe(on.map(msg))
+        .style(button_style(false))
+        .padding([4, 10])
+        .into()
+}
+
+/// The surfaces the composite is built from, in order; a click picks one.
+fn source_list(
+    state: &State,
+    chosen: Option<usize>,
+    row_width: iced::Length,
+) -> Element<'_, Message> {
+    let mut list = column![].spacing(1);
+    for (k, name) in state.sources.iter().enumerate() {
+        list = list.push(
+            button(row![
+                text(format!("{}.", k + 1)).size(12).width(26),
+                text(if state.off.contains(name) {
+                    crate::tf!("{} (off)", name).into_owned()
+                } else {
+                    name.clone()
+                })
+                .size(12)
+            ])
+            .on_press(msg(CompositeSurfaceMsg::Select(k)))
+            .style(button_style(chosen == Some(k)))
+            .padding([4, 8])
+            .width(row_width),
+        );
+    }
+    list.into()
 }
 
 #[cfg(test)]

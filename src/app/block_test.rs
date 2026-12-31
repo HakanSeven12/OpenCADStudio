@@ -10,6 +10,82 @@ pub(super) struct BlockTestSession {
     pub baseline: std::sync::Arc<document::Document>,
 }
 
+/// Take away what the drawing's spaces hold, for the temporary reference.
+fn empty_drawing_spaces(document: &mut document::Document) {
+    // Keep definitions and their native relationships in the clone. Only
+    // drawing-space contents are replaced by the temporary reference.
+    let spaces: Vec<_> = document
+        .block_records
+        .iter()
+        .filter(|record| record.is_model_space() || record.is_paper_space())
+        .map(|record| record.handle)
+        .collect();
+    let removed: Vec<_> = document
+        .entities()
+        .filter(|entity| {
+            spaces.contains(&entity.common().owner_handle)
+                && !matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_))
+        })
+        .map(|entity| entity.common().handle)
+        .collect();
+    for handle in removed {
+        document.remove_entity(handle);
+    }
+    for record in document
+        .block_records
+        .iter_mut()
+        .filter(|record| spaces.contains(&record.handle))
+    {
+        record.entity_handles.retain(|handle| {
+            *handle == record.block_entity_handle || *handle == record.block_end_handle
+        });
+        record.insert_handles.clear();
+        record.insert_count_bytes.clear();
+    }
+    document.header.show_model_space = true;
+}
+
+/// Where the parameter grips of the reference `insert_handle` are.
+fn grip_points(
+    document: &document::Document,
+    definition: document::Handle,
+    insert_handle: document::Handle,
+) -> Vec<glam::DVec3> {
+    let actions = crate::scene::block_actions::actions(document, definition);
+    let transform = document
+        .get_entity(insert_handle)
+        .and_then(|entity| match entity {
+            EntityType::Insert(insert) => Some(
+                crate::scene::render_graph::insert_transform(document, insert),
+            ),
+            _ => None,
+        });
+    match transform {
+        Some(transform) => {
+            crate::scene::block_actions::all_parameters(document, definition)
+                .into_iter()
+                .filter(|parameter| {
+                    parameter.grip != document::Handle::NULL
+                        && actions
+                            .iter()
+                            .any(|(_, _, _, parameter_id)| *parameter_id == parameter.id)
+                })
+                .filter_map(|parameter| {
+                    let value =
+                        crate::scene::block_actions::value(document, &parameter)
+                            .ok()?;
+                    Some(crate::scene::block_actions::v(transform.apply(
+                        crate::scene::block_actions::native(
+                            crate::scene::block_actions::grip_position(&parameter, value),
+                        ),
+                    )))
+                })
+                .collect::<Vec<_>>()
+        }
+        None => Vec::new(),
+    }
+}
+
 impl OpenCADStudio {
     pub(super) fn refuse_block_test_save(&mut self, i: usize) -> bool {
         if self.tabs[i].block_test.is_none() {
@@ -38,37 +114,7 @@ impl OpenCADStudio {
         let definition = session.br_handle;
         self.finish_pending_history(i);
         let mut document = self.tabs[i].scene.session.document.clone();
-        // Keep definitions and their native relationships in the clone. Only
-        // drawing-space contents are replaced by the temporary reference.
-        let spaces: Vec<_> = document
-            .block_records
-            .iter()
-            .filter(|record| record.is_model_space() || record.is_paper_space())
-            .map(|record| record.handle)
-            .collect();
-        let removed: Vec<_> = document
-            .entities()
-            .filter(|entity| {
-                spaces.contains(&entity.common().owner_handle)
-                    && !matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_))
-            })
-            .map(|entity| entity.common().handle)
-            .collect();
-        for handle in removed {
-            document.remove_entity(handle);
-        }
-        for record in document
-            .block_records
-            .iter_mut()
-            .filter(|record| spaces.contains(&record.handle))
-        {
-            record.entity_handles.retain(|handle| {
-                *handle == record.block_entity_handle || *handle == record.block_end_handle
-            });
-            record.insert_handles.clear();
-            record.insert_count_bytes.clear();
-        }
-        document.header.show_model_space = true;
+        empty_drawing_spaces(&mut document);
         crate::scene::block_visibility::finish_editing(&mut document, definition);
         let base = crate::scene::render_graph::block_base_point(&document, &name);
         let mut insert = Insert::new(&name, document::types::Vector3::ZERO);
@@ -132,43 +178,7 @@ impl OpenCADStudio {
         tab.scene.sync_annotation_scale_from_header();
         tab.scene.rebuild_derived_caches();
         tab.scene.set_current_layout("Model".into());
-        let grip_points = {
-            let actions = crate::scene::block_actions::actions(&tab.scene.session.document, definition);
-            let transform = tab
-                .scene
-                .session.document
-                .get_entity(insert_handle)
-                .and_then(|entity| match entity {
-                    EntityType::Insert(insert) => Some(
-                        crate::scene::render_graph::insert_transform(&tab.scene.session.document, insert),
-                    ),
-                    _ => None,
-                });
-            match transform {
-                Some(transform) => {
-                    crate::scene::block_actions::all_parameters(&tab.scene.session.document, definition)
-                        .into_iter()
-                        .filter(|parameter| {
-                            parameter.grip != document::Handle::NULL
-                                && actions
-                                    .iter()
-                                    .any(|(_, _, _, parameter_id)| *parameter_id == parameter.id)
-                        })
-                        .filter_map(|parameter| {
-                            let value =
-                                crate::scene::block_actions::value(&tab.scene.session.document, &parameter)
-                                    .ok()?;
-                            Some(crate::scene::block_actions::v(transform.apply(
-                                crate::scene::block_actions::native(
-                                    crate::scene::block_actions::grip_position(&parameter, value),
-                                ),
-                            )))
-                        })
-                        .collect::<Vec<_>>()
-                }
-                None => Vec::new(),
-            }
-        };
+        let grip_points = grip_points(&tab.scene.session.document, definition, insert_handle);
         tab.scene.fit_all_with_extra_points(&grip_points);
         self.discard_block_tests(source_id);
         self.block_dialogs.visibility_popup = None;

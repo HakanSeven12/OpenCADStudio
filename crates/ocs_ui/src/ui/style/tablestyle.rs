@@ -630,9 +630,13 @@ fn grid_row<'a>(
     .into()
 }
 
+/// One of the joined buttons: its icon, its label, whether it is the choice
+/// and the message that makes it so.
+type Segment = (Option<&'static [u8]>, Cow<'static, str>, bool, Message);
+
 /// One choice out of a few, as joined buttons.
 fn segmented<'a>(
-    options: Vec<(Option<&'static [u8]>, Cow<'static, str>, bool, Message)>,
+    options: Vec<Segment>,
 ) -> Element<'a, Message> {
     let buttons: Vec<Element<'a, Message>> = options
         .into_iter()
@@ -726,53 +730,56 @@ fn card_heading<'a>(title: String) -> Element<'a, Message> {
         .into()
 }
 
+/// A cell style of the list: its name, or the box that renames it.
+fn cell_row<'a>(v: &TableStyleView<'a>, cell: &NamedTableCellStyle) -> Element<'a, Message> {
+    use iced::widget::mouse_area;
+    let on = cell.name.eq_ignore_ascii_case(v.cell);
+    if let (true, Some(typed)) = (on, v.cards.quick_rename.as_ref()) {
+        return text_input("", typed)
+            .id(iced::widget::Id::new(QUICK_RENAME_ID))
+            .on_input(|value| cells(TsCellMsg::QuickRenameText(value)))
+            .on_submit(cells(TsCellMsg::QuickRenameCommit))
+            .style(crate::ui::style::form::field_style)
+            .size(11)
+            .padding([5, 8])
+            .width(Length::Fill)
+            .into();
+    }
+    let content = row![
+        cell_swatch(&cell.cell_style),
+        text(cell_style_label(&cell.name)).size(11)
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    mouse_area(
+        container(content)
+            .padding([6, 8])
+            .width(Length::Fill)
+            .style(move |theme: &Theme| {
+                let pair = theme.palette().primary.strong;
+                container::Style {
+                    background: on.then_some(Background::Color(pair.color)),
+                    text_color: on.then_some(pair.text),
+                    border: Border {
+                        radius: 4.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }
+            }),
+    )
+    .on_press(Message::TableStyle(TableStyleMsg::CellSelect(cell.name.clone())))
+    .on_double_click(cells(TsCellMsg::QuickRename))
+    .into()
+}
+
 /// The cell style column: the list with its swatches, New / Rename /
 /// Delete / Manage, and the table preview.
 fn cell_column<'a>(v: &TableStyleView<'a>, style: &'a TableStyle) -> Element<'a, Message> {
     use crate::ui::window::pdf_dialogs::{card_style, well_style};
-    use iced::widget::mouse_area;
     let rows: Vec<Element<'a, Message>> = sorted_cell_styles(style)
         .into_iter()
-        .map(|cell| {
-            let on = cell.name.eq_ignore_ascii_case(v.cell);
-            if let (true, Some(typed)) = (on, v.cards.quick_rename.as_ref()) {
-                return text_input("", typed)
-                    .id(iced::widget::Id::new(QUICK_RENAME_ID))
-                    .on_input(|value| cells(TsCellMsg::QuickRenameText(value)))
-                    .on_submit(cells(TsCellMsg::QuickRenameCommit))
-                    .style(crate::ui::style::form::field_style)
-                    .size(11)
-                    .padding([5, 8])
-                    .width(Length::Fill)
-                    .into();
-            }
-            let content = row![
-                cell_swatch(&cell.cell_style),
-                text(cell_style_label(&cell.name)).size(11)
-            ]
-            .spacing(8)
-            .align_y(iced::Center);
-            mouse_area(
-                container(content)
-                    .padding([6, 8])
-                    .width(Length::Fill)
-                    .style(move |theme: &Theme| {
-                        let pair = theme.palette().primary.strong;
-                        container::Style {
-                            background: on.then_some(Background::Color(pair.color)),
-                            text_color: on.then_some(pair.text),
-                            border: Border {
-                                radius: 4.0.into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }
-                    }),
-            )
-            .on_press(Message::TableStyle(TableStyleMsg::CellSelect(cell.name.clone())))
-            .on_double_click(cells(TsCellMsg::QuickRename))
-            .into()
-        })
+        .map(|cell| cell_row(v, cell))
         .collect();
     let user = !document::objects::is_row_cell_style(v.cell);
     // A cell style a table of the style uses is renamed, not deleted.
@@ -1725,6 +1732,34 @@ pub const RENAME_ID: &str = "ts-cell-rename";
 /// The cell style list's own rename field.
 pub const QUICK_RENAME_ID: &str = "ts-cell-quick-rename";
 
+/// Asks before a cell style is deleted, or says that a table uses it.
+fn manage_question<'a>(in_use: bool) -> Element<'a, Message> {
+    use crate::ui::style::form::dialog_button;
+    let (question, buttons): (String, Element<'a, Message>) = if in_use {
+        (
+            tr!("table-style-cells", "cell-style-in-use"),
+            row![
+                Space::new().width(Length::Fill),
+                dialog_button(tr!("text-style", "close"), cells(TsCellMsg::DeleteAnswer(false)), true),
+            ]
+            .into(),
+        )
+    } else {
+        (
+            tr!("table-style-cells", "delete-ask"),
+            row![
+                Space::new().width(Length::Fill),
+                dialog_button(tr!("table-style-cells", "cancel"), cells(TsCellMsg::DeleteAnswer(false)), false),
+                dialog_button(tr!("table-style-cells", "ok"), cells(TsCellMsg::DeleteAnswer(true)), true),
+            ]
+            .spacing(6)
+            .into(),
+        )
+    };
+    let body = column![text(question).size(13), buttons].spacing(14);
+    crate::ui::style::mleaderstyle::panel(body.into(), 420.0)
+}
+
 fn manage_card<'a>(
     manage: &ManageCells,
     style: &TableStyle,
@@ -1734,29 +1769,7 @@ fn manage_card<'a>(
     use crate::ui::style::form::{button_style, dialog_button};
     use crate::ui::window::pdf_dialogs::{card_style, well_style};
     if manage.delete_ask || manage.in_use {
-        let (question, buttons): (String, Element<'a, Message>) = if manage.in_use {
-            (
-                tr!("table-style-cells", "cell-style-in-use"),
-                row![
-                    Space::new().width(Length::Fill),
-                    dialog_button(tr!("text-style", "close"), cells(TsCellMsg::DeleteAnswer(false)), true),
-                ]
-                .into(),
-            )
-        } else {
-            (
-                tr!("table-style-cells", "delete-ask"),
-                row![
-                    Space::new().width(Length::Fill),
-                    dialog_button(tr!("table-style-cells", "cancel"), cells(TsCellMsg::DeleteAnswer(false)), false),
-                    dialog_button(tr!("table-style-cells", "ok"), cells(TsCellMsg::DeleteAnswer(true)), true),
-                ]
-                .spacing(6)
-                .into(),
-            )
-        };
-        let body = column![text(question).size(13), buttons].spacing(14);
-        return crate::ui::style::mleaderstyle::panel(body.into(), 420.0);
+        return manage_question(manage.in_use);
     }
     // The cell styles as one segmented row, then New as a dashed chip.
     let mut styles: Vec<Element<'a, Message>> = sorted_cell_styles(style)

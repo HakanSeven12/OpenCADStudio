@@ -615,9 +615,13 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 /// Point cloud tools: a crop of the first selected cloud, or the
-/// crops of every selected one.
-fn start_pccroprect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
+/// crops of every selected one. `option` is the crop's shape option.
+fn start_pccrop(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+    option: &str,
+) -> Option<Task<Message>> {
     use crate::command::CadCommand;
     let Some(&(handle, _)) = app.selected_point_clouds(i).first() else {
         return Some(Task::none());
@@ -630,11 +634,6 @@ fn start_pccroprect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     else {
         return Some(Task::none());
     };
-    let option = match cmd {
-        "_PCCROPPOLY" => "P",
-        "_PCCROPCIRC" => "C",
-        _ => "",
-    };
     let command = crate::modules::insert::pc_crop::PointCloudCropCommand::for_cloud(
         handle, *cloud, option,
     );
@@ -644,8 +643,16 @@ fn start_pccroprect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::internal(
-    &["_PCCROPRECT", "_PCCROPPOLY", "_PCCROPCIRC"],
-    start_pccroprect
+    &["_PCCROPRECT"],
+    |app, text, i| start_pccrop(app, text, i, "")
+));
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PCCROPPOLY"],
+    |app, text, i| start_pccrop(app, text, i, "P")
+));
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["_PCCROPCIRC"],
+    |app, text, i| start_pccrop(app, text, i, "C")
 ));
 
 fn start_pccropinvert(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {

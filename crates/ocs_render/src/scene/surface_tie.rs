@@ -841,6 +841,10 @@ pub fn surface_definitions_with(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> Vec
     out
 }
 
+/// The projections of one grading: those at its ends and corners, then the
+/// others.
+pub type ProjectedString = (Vec<[Vector3; 2]>, Vec<[Vector3; 2]>);
+
 /// The definitions a grading group's surface keeps once it no longer
 /// follows the group (measured, the application's detached surface): each
 /// grading's end and corner projections (`legs`, given per grading with
@@ -849,18 +853,21 @@ pub fn surface_definitions_with(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> Vec
 /// outer boundary, its inside hidden, each other area shown in a boundary
 /// of its own, all non-destructive. Built again from these alone, the
 /// surface keeps its faces.
-pub fn detached_definitions(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>, projections: Vec<(Vec<[Vector3; 2]>, Vec<[Vector3; 2]>)>) -> Vec<c3d::TinDefinition> {
+pub fn detached_definitions(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>, projections: Vec<ProjectedString>) -> Vec<c3d::TinDefinition> {
     let (_, areas) = lines_and_areas(tie, faces);
     let segments = |v: Vec<[Vector3; 2]>| v.into_iter().map(|[a, b]| vec![a, b]).collect::<Vec<_>>();
     let mut out = Vec::new();
     // A tie's own string: its first and last batter (open) are its legs.
-    let worked: Vec<(Vec<[Vector3; 2]>, Vec<[Vector3; 2]>)> = tie
+    let worked: Vec<ProjectedString> = tie
         .strings
         .iter()
         .map(|s| {
             let mut all: Vec<[Vector3; 2]> = s.batters.iter().map(|b| [b.base, b.daylight]).collect();
             let legs = match (s.closed, all.len()) {
-                (false, 2..) => vec![all.remove(0), all.pop().unwrap()],
+                (false, 2..) => {
+                    let first = all.remove(0);
+                    std::iter::once(first).chain(all.pop()).collect()
+                }
                 _ => Vec::new(),
             };
             (legs, all)
@@ -916,11 +923,14 @@ fn definition(operation: c3d::TinOperation, name: &str) -> c3d::TinDefinition {
     c3d::TinDefinition { operation, id: [0; 16], texts: vec![name.into()], sources: Vec::new() }
 }
 
+/// An outline and the inside it leaves out.
+type OutlinedArea = (Vec<Vector3>, Option<Vec<Vector3>>);
+
 /// The tie's strings and the faces' rings as breaklines, and the areas
 /// they bound, each an outline with the inside it leaves out.
-fn lines_and_areas(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> (Vec<Vec<Vector3>>, Vec<(Vec<Vector3>, Option<Vec<Vector3>>)>) {
+fn lines_and_areas(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> (Vec<Vec<Vector3>>, Vec<OutlinedArea>) {
     let mut breaklines = Vec::new();
-    let mut areas: Vec<(Vec<Vector3>, Option<Vec<Vector3>>)> = Vec::new();
+    let mut areas: Vec<OutlinedArea> = Vec::new();
     for s in &tie.strings {
         breaklines.push(s.base.clone());
         let mut daylight = s.points.clone();

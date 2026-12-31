@@ -81,16 +81,18 @@ fn fixture(
     } else {
         [DVec3::new(10., 2., 0.), DVec3::new(13., 5., 0.)]
     };
-    let action = create_with_options(
+    let action = create_with_frame_points(
         &mut doc,
         definition,
         Kind::PolarStretch,
         parameter,
         Some(key),
         &targets[..3],
-        DVec3::new(20., 0., 0.),
-        Some(frame),
-        None,
+        ActionPlace {
+            location: DVec3::new(20., 0., 0.),
+            frame: Some(&frame),
+            array_offsets: None,
+        },
     )
     .unwrap();
     options::set_rotate_only(&mut doc, definition, action, &targets[2..3]).unwrap();
@@ -261,16 +263,18 @@ fn block_polar_stretch_reassociation_preserves_end_key_and_rejects_mixed_binding
         assert_eq!(malformed, before);
     }
     let before = doc.clone();
-    assert!(create_with_options(
+    assert!(create_with_frame_points(
         &mut doc,
         definition,
         Kind::PolarStretch,
         parameter,
         Some(XyKeyPoint::X),
         &expected.action.dependencies,
-        DVec3::ZERO,
-        Some([DVec3::ZERO, DVec3::ONE]),
-        None
+        ActionPlace {
+            location: DVec3::ZERO,
+            frame: Some(&[DVec3::ZERO, DVec3::ONE]),
+            array_offsets: None,
+        },
     )
     .is_err());
     assert_eq!(doc, before);
@@ -349,16 +353,18 @@ fn block_polar_stretch_end_connection_parameter_dependency_and_reversed_line_rou
         Vector3::new(7., 5., 0.),
     )
     .unwrap();
-    let action_handle = create_with_options(
+    let action_handle = create_with_frame_points(
         &mut doc,
         definition,
         Kind::PolarStretch,
         parameter,
         Some(XyKeyPoint::End),
         &targets,
-        DVec3::new(20., 0., 0.),
-        Some([DVec3::new(10., 2., 0.), DVec3::new(13., 5., 0.)]),
-        None,
+        ActionPlace {
+            location: DVec3::new(20., 0., 0.),
+            frame: Some(&[DVec3::new(10., 2., 0.), DVec3::new(13., 5., 0.)]),
+            array_offsets: None,
+        },
     )
     .unwrap();
     if let Some(ObjectType::DynamicBlock(object)) = doc.objects.get_mut(&action_handle) {

@@ -114,7 +114,7 @@ impl Look {
 
     fn component(&self, document: &Document, owners: &[&AecRecord], class: &str, index: usize) -> Option<AecRecord> {
         let record = self.properties(document, owners, class)?;
-        find(&*record, &|record| record.items("components").nth(index).cloned())
+        find(&record, &|record| record.items("components").nth(index).cloned())
     }
 
     fn properties(&self, document: &Document, owners: &[&AecRecord], class: &str) -> Option<Rc<AecRecord>> {
@@ -206,7 +206,7 @@ impl Look {
     /// The height a wall is cut at in plan.
     fn cut_plane(&self, document: &Document, owners: &[&AecRecord]) -> Option<f64> {
         find(&*self.properties(document, owners, WALL_PLAN)?, &|record| {
-            parts(record, 1)?;
+            let _parts = parts(record, 1)?;
             record.fields.iter().find_map(|field| if let AecValue::Real(cut) = field.value { Some(cut) } else { None })
         })
     }
@@ -232,14 +232,14 @@ impl Look {
         if height <= self.cut_plane(document, owners)? {
             return None;
         }
-        let part = find(&*properties, &|record| parts(record, 1)?.nth(index).cloned())?;
+        let part = find(&properties, &|record| parts(record, 1)?.nth(index).cloned())?;
         if part.integer("visible") == Some(0) {
             return None;
         }
         if by_material(&part) {
             if let Some(material) = material.and_then(|handle| self.record(document, handle)) {
                 let own = self.properties(document, &[&material], "AEC_DISP_REP_MATERIAL")?;
-                let part = find(&*own, &|record| parts(record, 1)?.nth(MATERIAL_PLAN).cloned())?;
+                let part = find(&own, &|record| parts(record, 1)?.nth(MATERIAL_PLAN).cloned())?;
                 return (part.integer("visible") != Some(0)).then(|| Hatch::read(document, &part))?;
             }
         }

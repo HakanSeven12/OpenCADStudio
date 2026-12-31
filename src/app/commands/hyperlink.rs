@@ -2,6 +2,8 @@
 //! HYPERLINKOPTIONS and HYPERLINKBASE.
 
 use ocs_commands::modules::annotate::text_edit::parse_handles;
+use super::keynotes::first_word;
+use super::{AppCommandPrefix, AppCommandStart};
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::insert::hyperlink_cmd::{
@@ -21,177 +23,264 @@ inventory::submit!(crate::modules::registry::VariableNames(|| vec!["HYPERLINKBAS
 /// The layer -HYPERLINK Area draws its rectangle on (red).
 const AREA_LAYER: &str = "URLLAYER";
 
+/// HYPERLINK: the window, or with an address the link of the selected objects.
+fn start_hyperlink(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = first_word(command_text).1;
+    if rest.is_empty() {
+        let preselected = app.tabs[i].scene.selected_handles_in_order();
+        if !preselected.is_empty() {
+            app.open_hyperlink_dialog(i, preselected);
+            return Some(Task::none());
+        }
+        Some(app.start_hyperlink_command(i, Box::new(HyperlinkSelectCommand)))
+    } else {
+        let handles: Vec<Handle> = app.tabs[i]
+            .scene
+            .selected_handles_in_order()
+            .into_iter()
+            .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
+            .collect();
+        if handles.is_empty() {
+            app.command_line
+                .push_error(crate::t!("HYPERLINK: select objects first.").as_ref());
+            return Some(Task::none());
+        }
+        let url = rest.to_string();
+        app.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
+            hyperlink::set_url(&mut app.tabs[i].scene.session.document, handle, &url);
+        });
+        let n = handles.len();
+        app.command_line
+            .push_output(crate::tf!("HYPERLINK: attached to {n} object(s).").as_ref());
+        Some(Task::none())
+    }
+}
+
+inventory::submit!(AppCommandStart::new(&["HYPERLINK"], start_hyperlink));
+inventory::submit!(AppCommandPrefix { prefix: "HYPERLINK ", start: start_hyperlink });
+
+/// PASTEASHYPERLINK: the system clipboard's text becomes the
+/// hyperlink of the selected objects, once it has been read
+/// (|v0| Message::Clipboard(ClipboardMsg::PasteAsHyperlink(v0))).
+fn start_paste_as_hyperlink(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    #[cfg(target_arch = "wasm32")]
+    let read =
+        Task::perform(crate::sys::read_clipboard_text(), |v0| Message::Clipboard(ClipboardMsg::PasteAsHyperlink(v0)));
+    #[cfg(not(target_arch = "wasm32"))]
+    let read = iced::clipboard::read_text().map(|result| {
+        Message::Clipboard(ClipboardMsg::PasteAsHyperlink(result.ok().map(|text| (*text).clone())))
+    });
+    Some(read)
+}
+
+inventory::submit!(AppCommandStart::new(&["PASTEASHYPERLINK"], start_paste_as_hyperlink));
+
+/// `_PASTEASHYPERLINKAPPLY <handles> <url>`.
+fn paste_as_hyperlink_apply(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    let (handles, url) = first_word(first_word(command_text).1);
+    app.attach_pasted_hyperlink(i, &parse_handles(handles), url.trim());
+    Some(Task::none())
+}
+
+inventory::submit!(AppCommandPrefix {
+    prefix: "_PASTEASHYPERLINKAPPLY ",
+    start: paste_as_hyperlink_apply
+});
+
+fn start_dash_hyperlink(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    Some(app.start_hyperlink_command(i, Box::new(DashHyperlinkCommand::new())))
+}
+
+inventory::submit!(AppCommandStart::new(&["-HYPERLINK"], start_dash_hyperlink));
+
+/// `_HYPERLINKDIALOG <handles>`: the window on the objects just picked.
+fn hyperlink_dialog(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let handles = parse_handles(first_word(command_text).1);
+    app.tabs[i].scene.session.deselect_all();
+    app.open_hyperlink_dialog(i, handles);
+    Some(Task::none())
+}
+
+inventory::submit!(AppCommandPrefix { prefix: "_HYPERLINKDIALOG ", start: hyperlink_dialog });
+
+/// `_HYPERLINKAPPLY <request>`: what -HYPERLINK Insert asked for.
+fn hyperlink_apply(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.apply_dash_hyperlink(i, first_word(command_text).1);
+    Some(Task::none())
+}
+
+inventory::submit!(AppCommandPrefix { prefix: "_HYPERLINKAPPLY ", start: hyperlink_apply });
+
+/// `_HYPERLINKREMOVELIST <handles>`: -HYPERLINK Remove lists the links and
+/// asks which go.
+fn hyperlink_remove_list(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    let rest = first_word(command_text).1;
+    let entries: Vec<(Handle, Link)> = parse_handles(rest)
+        .into_iter()
+        .filter_map(|handle| {
+            let link = app.tabs[i]
+                .scene
+                .session.document
+                .get_entity(handle)
+                .and_then(Link::of)?;
+            Some((handle, link))
+        })
+        .collect();
+    app.tabs[i].scene.session.deselect_all();
+    // Objects without hyperlinks end the command without a word.
+    if entries.is_empty() {
+        return Some(Task::none());
+    }
+    for (n, (_, link)) in entries.iter().enumerate() {
+        app.command_line.push_output(&format!(
+            "{}.  {} ({})",
+            n + 1,
+            link.url,
+            link.text
+        ));
+    }
+    let entries = entries.into_iter().map(|(h, link)| (h, link.url)).collect();
+    Some(app.start_hyperlink_command(i, Box::new(HyperlinkRemovePick::new(entries))))
+}
+
+inventory::submit!(AppCommandPrefix {
+    prefix: "_HYPERLINKREMOVELIST ",
+    start: hyperlink_remove_list
+});
+
+/// `_HYPERLINKREMOVE <handles>`: takes the links of those objects away.
+fn hyperlink_remove(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let rest = first_word(command_text).1;
+    let handles = parse_handles(rest);
+    app.apply_property_op(i, "-HYPERLINK", &handles, |app, handle| {
+        hyperlink::set(&mut app.tabs[i].scene.session.document, handle, None);
+    });
+    let message = if handles.len() == 1 {
+        crate::tr!("hyperlink-cmd", "deleted-one")
+    } else {
+        format!(
+            "{} {}",
+            handles.len(),
+            crate::tr!("hyperlink-cmd", "deleted-many")
+        )
+    };
+    app.command_line.push_output(&message);
+    Some(Task::none())
+}
+
+inventory::submit!(AppCommandPrefix { prefix: "_HYPERLINKREMOVE ", start: hyperlink_remove });
+
+/// HYPERLINKOPTIONS: its prompt, or its answer on the line.
+fn start_hyperlink_options(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    let rest = first_word(command_text).1;
+    let mut command = HyperlinkOptionsCommand::new(app.prefs.hyperlink_options);
+    if rest.is_empty() {
+        return Some(app.start_hyperlink_command(i, Box::new(command)));
+    }
+    let value = match command.on_text_input(rest) {
+        Some(crate::command::CmdResult::Dispatch(set)) => Some(set.ends_with('1')),
+        _ => None,
+    };
+    match value {
+        Some(on) => app.set_hyperlink_options(on),
+        None => app
+            .command_line
+            .push_rejection(&crate::tr!("hyperlink-cmd", "invalid-keyword")),
+    }
+    Some(Task::none())
+}
+
+inventory::submit!(AppCommandStart::new(&["HYPERLINKOPTIONS"], start_hyperlink_options));
+inventory::submit!(AppCommandPrefix {
+    prefix: "HYPERLINKOPTIONS ",
+    start: start_hyperlink_options
+});
+
+/// `_HYPERLINKOPTIONSSET 1|0`.
+fn hyperlink_options_set(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    app.set_hyperlink_options(first_word(command_text).1 == "1");
+    Some(Task::none())
+}
+
+inventory::submit!(AppCommandPrefix {
+    prefix: "_HYPERLINKOPTIONSSET ",
+    start: hyperlink_options_set
+});
+
 impl OpenCADStudio {
-    pub(super) fn dispatch_hyperlink(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let (verb, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
-        let rest = rest.trim();
-        match verb.trim_start_matches('.').to_ascii_uppercase().as_str() {
-            "HYPERLINK" => {
-                if rest.is_empty() {
-                    let preselected = self.tabs[i].scene.selected_handles_in_order();
-                    if !preselected.is_empty() {
-                        self.open_hyperlink_dialog(i, preselected);
-                        return Some(Task::none());
-                    }
-                    Some(self.start_hyperlink_command(i, Box::new(HyperlinkSelectCommand)))
-                } else {
-                    let handles: Vec<Handle> = self.tabs[i]
-                        .scene
-                        .selected_handles_in_order()
-                        .into_iter()
-                        .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
-                        .collect();
-                    if handles.is_empty() {
-                        self.command_line
-                            .push_error(crate::t!("HYPERLINK: select objects first.").as_ref());
-                        return Some(Task::none());
-                    }
-                    let url = rest.to_string();
-                    self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
-                        hyperlink::set_url(&mut app.tabs[i].scene.session.document, handle, &url);
-                    });
-                    let n = handles.len();
-                    self.command_line
-                        .push_output(crate::tf!("HYPERLINK: attached to {n} object(s).").as_ref());
-                    Some(Task::none())
-                }
+    /// `HYPERLINKBASE [address]`, also behind `SETVAR`.
+    fn dispatch_hyperlink_base(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        let (verb, rest) = first_word(cmd);
+        let verb = verb.trim_start_matches('.');
+        if verb.eq_ignore_ascii_case("SETVAR") {
+            if !rest.to_ascii_uppercase().starts_with("HYPERLINKBASE") {
+                return None;
             }
-            // PASTEASHYPERLINK: the system clipboard's text becomes the
-            // hyperlink of the selected objects, once it has been read
-            // (|v0| Message::Clipboard(ClipboardMsg::PasteAsHyperlink(v0))).
-            "PASTEASHYPERLINK" => {
-                #[cfg(target_arch = "wasm32")]
-                let read =
-                    Task::perform(crate::sys::read_clipboard_text(), |v0| Message::Clipboard(ClipboardMsg::PasteAsHyperlink(v0)));
-                #[cfg(not(target_arch = "wasm32"))]
-                let read = iced::clipboard::read_text().map(|result| {
-                    Message::Clipboard(ClipboardMsg::PasteAsHyperlink(result.ok().map(|text| (*text).clone())))
-                });
-                Some(read)
+            let value = rest["HYPERLINKBASE".len()..].trim();
+            if value.is_empty() {
+                return Some(Task::none());
             }
-            "_PASTEASHYPERLINKAPPLY" => {
-                let (handles, url) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-                self.attach_pasted_hyperlink(i, &parse_handles(handles), url.trim());
-                Some(Task::none())
-            }
-            "-HYPERLINK" => {
-                Some(self.start_hyperlink_command(i, Box::new(DashHyperlinkCommand::new())))
-            }
-            "_HYPERLINKDIALOG" => {
-                let handles = parse_handles(rest);
-                self.tabs[i].scene.session.deselect_all();
-                self.open_hyperlink_dialog(i, handles);
-                Some(Task::none())
-            }
-            "_HYPERLINKAPPLY" => {
-                self.apply_dash_hyperlink(i, rest);
-                Some(Task::none())
-            }
-            "_HYPERLINKREMOVELIST" => {
-                let entries: Vec<(Handle, Link)> = parse_handles(rest)
-                    .into_iter()
-                    .filter_map(|handle| {
-                        let link = self.tabs[i]
-                            .scene
-                            .session.document
-                            .get_entity(handle)
-                            .and_then(Link::of)?;
-                        Some((handle, link))
-                    })
-                    .collect();
-                self.tabs[i].scene.session.deselect_all();
-                // Objects without hyperlinks end the command without a word.
-                if entries.is_empty() {
-                    return Some(Task::none());
-                }
-                for (n, (_, link)) in entries.iter().enumerate() {
-                    self.command_line.push_output(&format!(
-                        "{}.  {} ({})",
-                        n + 1,
-                        link.url,
-                        link.text
-                    ));
-                }
-                let entries = entries.into_iter().map(|(h, link)| (h, link.url)).collect();
-                Some(self.start_hyperlink_command(i, Box::new(HyperlinkRemovePick::new(entries))))
-            }
-            "_HYPERLINKREMOVE" => {
-                let handles = parse_handles(rest);
-                self.apply_property_op(i, "-HYPERLINK", &handles, |app, handle| {
-                    hyperlink::set(&mut app.tabs[i].scene.session.document, handle, None);
-                });
-                let message = if handles.len() == 1 {
-                    crate::tr!("hyperlink-cmd", "deleted-one")
-                } else {
-                    format!(
-                        "{} {}",
-                        handles.len(),
-                        crate::tr!("hyperlink-cmd", "deleted-many")
-                    )
-                };
-                self.command_line.push_output(&message);
-                Some(Task::none())
-            }
-            "HYPERLINKOPTIONS" if rest.is_empty() => Some(self.start_hyperlink_command(
-                i,
-                Box::new(HyperlinkOptionsCommand::new(self.prefs.hyperlink_options)),
-            )),
-            "HYPERLINKOPTIONS" | "_HYPERLINKOPTIONSSET" => {
-                let mut command = HyperlinkOptionsCommand::new(self.prefs.hyperlink_options);
-                let value = if verb.eq_ignore_ascii_case("_HYPERLINKOPTIONSSET") {
-                    Some(rest == "1")
-                } else {
-                    match command.on_text_input(rest) {
-                        Some(crate::command::CmdResult::Dispatch(set)) => Some(set.ends_with('1')),
-                        _ => None,
-                    }
-                };
-                match value {
-                    Some(on) => {
-                        if on != self.prefs.hyperlink_options {
-                            self.prefs.hyperlink_options = on;
-                            self.save_config();
-                        }
-                    }
-                    None => {
-                        self.command_line
-                            .push_rejection(&crate::tr!("hyperlink-cmd", "invalid-keyword"));
-                    }
-                }
-                Some(Task::none())
-            }
-            "HYPERLINKBASE" => {
-                let current = self.tabs[i].scene.session.document.header.hyperlink_base.clone();
-                if rest.is_empty() {
-                    self.command_line.push_output(&format!(
-                        "{} <\"{current}\">:",
-                        crate::tr!("hyperlink-cmd", "base-prompt")
-                    ));
-                    self.pending.pending_setvar = Some("HYPERLINKBASE".into());
-                    return Some(Task::none());
-                }
-                let value = if rest == "." {
-                    String::new()
-                } else {
-                    rest.to_string()
-                };
-                if value != current {
-                    self.push_undo_snapshot(i, "HYPERLINKBASE");
-                    let document = &mut self.tabs[i].scene.session.document;
-                    document.header.hyperlink_base = value.clone();
-                    document.summary_info.hyperlink_base = value;
-                    self.tabs[i].dirty = true;
-                }
-                Some(Task::none())
-            }
-            "SETVAR" if rest.to_ascii_uppercase().starts_with("HYPERLINKBASE") => {
-                let value = rest["HYPERLINKBASE".len()..].trim();
-                if value.is_empty() {
-                    return Some(Task::none());
-                }
-                self.dispatch_hyperlink(&format!("HYPERLINKBASE {value}"), i)
-            }
-            _ => None,
+            return Some(self.set_hyperlink_base(value, i));
+        }
+        verb.eq_ignore_ascii_case("HYPERLINKBASE")
+            .then(|| self.set_hyperlink_base(rest, i))
+    }
+
+    /// Set the drawing's hyperlink base (`.` clears it), or ask for it when
+    /// `rest` is empty.
+    fn set_hyperlink_base(&mut self, rest: &str, i: usize) -> Task<Message> {
+        let current = self.tabs[i].scene.session.document.header.hyperlink_base.clone();
+        if rest.is_empty() {
+            self.command_line.push_output(&format!(
+                "{} <\"{current}\">:",
+                crate::tr!("hyperlink-cmd", "base-prompt")
+            ));
+            self.pending.pending_setvar = Some("HYPERLINKBASE".into());
+            return Task::none();
+        }
+        let value = if rest == "." {
+            String::new()
+        } else {
+            rest.to_string()
+        };
+        if value != current {
+            self.push_undo_snapshot(i, "HYPERLINKBASE");
+            let document = &mut self.tabs[i].scene.session.document;
+            document.header.hyperlink_base = value.clone();
+            document.summary_info.hyperlink_base = value;
+            self.tabs[i].dirty = true;
+        }
+        Task::none()
+    }
+
+    fn set_hyperlink_options(&mut self, on: bool) {
+        if on != self.prefs.hyperlink_options {
+            self.prefs.hyperlink_options = on;
+            self.save_config();
         }
     }
 
@@ -656,5 +745,5 @@ mod paste_as_hyperlink_tests {
 
 inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 320,
-    dispatch: |app, cmd, i| app.dispatch_hyperlink(cmd, i),
+    dispatch: |app, cmd, i| app.dispatch_hyperlink_base(cmd, i),
 });

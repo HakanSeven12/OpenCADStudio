@@ -307,6 +307,104 @@ impl canvas::Program<Message> for MLinePreviewCanvas {
     }
 }
 
+/// The lines of the style: offset, colour and line type of each.
+fn elements_tab<'a>(elements: &'a [[String; 3]]) -> Element<'a, Message> {
+    let mut items = column![row![
+        text(t!("Offset")).size(10).style(muted_style).width(110),
+        text(t!("Color")).size(10).style(muted_style).width(100),
+        text(t!("Line type")).size(10).style(muted_style).width(170),
+        button(text(t!("Add")).size(10))
+            .on_press(Message::Ml(MlMsg::StyleElementAdd))
+            .padding([4, 12]),
+    ]
+    .spacing(6)
+    .align_y(iced::Center),]
+    .spacing(6);
+    for (index, element) in elements.iter().enumerate() {
+        items = items.push(
+            row![
+                checked(
+                    text_input("0.0", &element[0])
+                        .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
+                            index,
+                            field: "offset",
+                            value
+                        }))
+                        .size(11)
+                        .width(110),
+                    &element[0],
+                    "offset",
+                ),
+                text_input("256", &element[1])
+                    .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
+                        index,
+                        field: "color",
+                        value
+                    }))
+                    .size(11)
+                    .width(100),
+                text_input("ByLayer", &element[2])
+                    .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
+                        index,
+                        field: "linetype",
+                        value
+                    }))
+                    .size(11)
+                    .width(170),
+                button(text(t!("Delete")).size(10))
+                    .on_press(Message::Ml(MlMsg::StyleElementDelete(index)))
+                    .padding([4, 10]),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        );
+    }
+    items.into()
+}
+
+/// The fill, the joints and the caps of the style.
+fn caps_tab<'a>(
+    v: &MlStyleView<'a>,
+    style: &'a document::objects::MLineStyle,
+) -> Element<'a, Message> {
+    column![
+        input_row(t!("Description"), "", v.description, "description"),
+        text(t!("Fill and joints")).size(11).style(primary_style),
+        row![
+            toggle(t!("Fill enabled"), style.flags.fill_on, "fill"),
+            toggle(t!("Display joints"), style.flags.display_joints, "joints"),
+        ]
+        .spacing(18),
+        input_row(t!("Fill color"), "256", v.fill_color, "fill_color"),
+        text(t!("Start caps")).size(11).style(primary_style),
+        row![
+            toggle(t!("Line"), style.flags.start_square_cap, "start_square"),
+            toggle(
+                t!("Inner arcs"),
+                style.flags.start_inner_arcs_cap,
+                "start_inner"
+            ),
+            toggle(t!("Outer arc"), style.flags.start_round_cap, "start_round"),
+        ]
+        .spacing(18),
+        input_row(t!("Start angle"), "90", v.start_angle, "start_angle"),
+        text(t!("End caps")).size(11).style(primary_style),
+        row![
+            toggle(t!("Line"), style.flags.end_square_cap, "end_square"),
+            toggle(
+                t!("Inner arcs"),
+                style.flags.end_inner_arcs_cap,
+                "end_inner"
+            ),
+            toggle(t!("Outer arc"), style.flags.end_round_cap, "end_round"),
+        ]
+        .spacing(18),
+        input_row(t!("End angle"), "90", v.end_angle, "end_angle"),
+    ]
+    .spacing(9)
+    .into()
+}
+
 pub fn view_window<'a>(
     v: MlStyleView<'a>,
     sizing: crate::ui::modal::ModalSizing,
@@ -314,95 +412,8 @@ pub fn view_window<'a>(
     let style = v.style;
     let content: Element<'a, Message> = match (v.tab, style) {
         (_, None) => text(t!("Select a style to view details.")).size(11).into(),
-        (0, Some(_)) => {
-            let mut items = column![row![
-                text(t!("Offset")).size(10).style(muted_style).width(110),
-                text(t!("Color")).size(10).style(muted_style).width(100),
-                text(t!("Line type")).size(10).style(muted_style).width(170),
-                button(text(t!("Add")).size(10))
-                    .on_press(Message::Ml(MlMsg::StyleElementAdd))
-                    .padding([4, 12]),
-            ]
-            .spacing(6)
-            .align_y(iced::Center),]
-            .spacing(6);
-            for (index, element) in v.elements.iter().enumerate() {
-                items = items.push(
-                    row![
-                        checked(
-                            text_input("0.0", &element[0])
-                                .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
-                                    index,
-                                    field: "offset",
-                                    value
-                                }))
-                                .size(11)
-                                .width(110),
-                            &element[0],
-                            "offset",
-                        ),
-                        text_input("256", &element[1])
-                            .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
-                                index,
-                                field: "color",
-                                value
-                            }))
-                            .size(11)
-                            .width(100),
-                        text_input("ByLayer", &element[2])
-                            .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
-                                index,
-                                field: "linetype",
-                                value
-                            }))
-                            .size(11)
-                            .width(170),
-                        button(text(t!("Delete")).size(10))
-                            .on_press(Message::Ml(MlMsg::StyleElementDelete(index)))
-                            .padding([4, 10]),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
-                );
-            }
-            items.into()
-        }
-        (_, Some(style)) => column![
-            input_row(t!("Description"), "", v.description, "description"),
-            text(t!("Fill and joints")).size(11).style(primary_style),
-            row![
-                toggle(t!("Fill enabled"), style.flags.fill_on, "fill"),
-                toggle(t!("Display joints"), style.flags.display_joints, "joints"),
-            ]
-            .spacing(18),
-            input_row(t!("Fill color"), "256", v.fill_color, "fill_color"),
-            text(t!("Start caps")).size(11).style(primary_style),
-            row![
-                toggle(t!("Line"), style.flags.start_square_cap, "start_square"),
-                toggle(
-                    t!("Inner arcs"),
-                    style.flags.start_inner_arcs_cap,
-                    "start_inner"
-                ),
-                toggle(t!("Outer arc"), style.flags.start_round_cap, "start_round"),
-            ]
-            .spacing(18),
-            input_row(t!("Start angle"), "90", v.start_angle, "start_angle"),
-            text(t!("End caps")).size(11).style(primary_style),
-            row![
-                toggle(t!("Line"), style.flags.end_square_cap, "end_square"),
-                toggle(
-                    t!("Inner arcs"),
-                    style.flags.end_inner_arcs_cap,
-                    "end_inner"
-                ),
-                toggle(t!("Outer arc"), style.flags.end_round_cap, "end_round"),
-            ]
-            .spacing(18),
-            input_row(t!("End angle"), "90", v.end_angle, "end_angle"),
-        ]
-        .spacing(9)
-        .into(),
+        (0, Some(_)) => elements_tab(v.elements),
+        (_, Some(style)) => caps_tab(&v, style),
     };
     let preview: Element<'a, Message> = if let Some(style) = style {
         canvas(MLinePreviewCanvas {

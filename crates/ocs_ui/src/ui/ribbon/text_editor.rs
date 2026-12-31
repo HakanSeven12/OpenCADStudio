@@ -217,7 +217,6 @@ fn style_gallery<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
         t!("Text Style").into_owned(),
         iced::widget::tooltip::Position::Bottom,
     )
-    .into()
 }
 
 /// The style gallery as high as the panel's rows.

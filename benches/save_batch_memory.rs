@@ -235,7 +235,7 @@ fn main() {
     println!("{json}");
     assert!(
         reports
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .all(|pair| pair[1].peak_above_baseline_bytes < pair[0].peak_above_baseline_bytes),
         "lazy preparation must reduce each flow's peak on this fixture"
     );

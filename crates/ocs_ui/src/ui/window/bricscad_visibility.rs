@@ -35,6 +35,9 @@ const CLONE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/clipboa
 const DELETE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/trash.svg");
 const WARNING_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/warning_triangle.svg");
 
+/// What a [`Model`] was read at: document id, edit revision, language.
+type ModelKey = (u64, u64, u64);
+
 /// The palette's own state; the parameters come from the drawing.
 #[derive(Debug, Clone, Default)]
 pub struct VisibilityPanel {
@@ -52,7 +55,7 @@ pub struct VisibilityPanel {
     /// Folded parameters (names in upper case).
     pub folded: Vec<String>,
     /// What the drawing holds, read at (document id, edit revision, language).
-    pub cache: RefCell<Option<((u64, u64, u64), Rc<Model>)>>,
+    pub cache: RefCell<Option<(ModelKey, Rc<Model>)>>,
 }
 
 /// The new name typed for a parameter, or for one of its states.
@@ -307,47 +310,7 @@ fn overview<'a>(panel: &'a VisibilityPanel, parameters: &[ParameterView]) -> Ele
     );
     let mut list = column![];
     if let Some((name, state)) = &panel.new_parameter {
-        list = list.push(
-            container(
-                column![
-                    name_field(
-                        crate::t!("Parameter name").into_owned(),
-                        name,
-                        VisMsg::NewParameterName,
-                        None,
-                    ),
-                    name_field(
-                        crate::t!("First state").into_owned(),
-                        state,
-                        VisMsg::NewParameterState,
-                        Some(VisMsg::NewParameterPick),
-                    ),
-                    row![
-                        Space::new().width(Fill),
-                        kit::text_button(
-                            crate::t!("Cancel").into_owned(),
-                            Some(msg(VisMsg::Cancel)),
-                            false,
-                        ),
-                        kit::text_button(
-                            crate::t!("Select objects").into_owned(),
-                            (!name.trim().is_empty() && !state.trim().is_empty())
-                                .then(|| msg(VisMsg::NewParameterPick)),
-                            true,
-                        ),
-                    ]
-                    .spacing(km::TOOL_GAP)
-                    .align_y(iced::Center),
-                ]
-                .spacing(km::TOOL_GAP),
-            )
-            .padding(Padding {
-                top: km::TOOL_GAP,
-                bottom: km::TOOL_GAP,
-                left: km::GRID_INSET_L,
-                right: km::GRID_INSET_R,
-            }),
-        );
+        list = list.push(new_parameter_form(name, state));
     }
     if parameters.is_empty() && panel.new_parameter.is_none() {
         list = list.push(kit::empty_state(crate::t!(
@@ -459,6 +422,48 @@ fn overview<'a>(panel: &'a VisibilityPanel, parameters: &[ParameterView]) -> Ele
         }
     }
     column![top, container(kit::scroll_area(list)).height(Fill)].into()
+}
+
+fn new_parameter_form<'a>(name: &'a str, state: &'a str) -> Element<'a, Message> {
+    container(
+        column![
+            name_field(
+                crate::t!("Parameter name").into_owned(),
+                name,
+                VisMsg::NewParameterName,
+                None,
+            ),
+            name_field(
+                crate::t!("First state").into_owned(),
+                state,
+                VisMsg::NewParameterState,
+                Some(VisMsg::NewParameterPick),
+            ),
+            row![
+                Space::new().width(Fill),
+                kit::text_button(
+                    crate::t!("Cancel").into_owned(),
+                    Some(msg(VisMsg::Cancel)),
+                    false,
+                ),
+                kit::text_button(
+                    crate::t!("Select objects").into_owned(),
+                    (!name.trim().is_empty() && !state.trim().is_empty())
+                        .then(|| msg(VisMsg::NewParameterPick)),
+                    true,
+                ),
+            ]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center),
+        ]
+        .spacing(km::TOOL_GAP),
+    )
+    .padding(Padding {
+        top: km::TOOL_GAP,
+        bottom: km::TOOL_GAP,
+        left: km::GRID_INSET_L,
+        right: km::GRID_INSET_R,
+    }).into()
 }
 
 fn state_page<'a>(

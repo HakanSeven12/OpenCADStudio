@@ -706,21 +706,17 @@ impl GuiClient {
         let mut last_error: Option<CallError> = None;
         for _attempt in 0..2 {
             if self.conn.is_none() {
-                match connect_bridge(&self.descriptor, timeout) {
-                    Ok(stream) => {
-                        let writer = match stream.try_clone() {
-                            Ok(writer) => writer,
-                            Err(error) => {
-                                return Err(CallError::infra(error.to_string()));
-                            }
-                        };
-                        self.conn = Some(PersistentConn {
-                            writer,
-                            reader: BufReader::new(stream),
-                        });
+                let stream = connect_bridge(&self.descriptor, timeout)?;
+                let writer = match stream.try_clone() {
+                    Ok(writer) => writer,
+                    Err(error) => {
+                        return Err(CallError::infra(error.to_string()));
                     }
-                    Err(error) => return Err(error),
-                }
+                };
+                self.conn = Some(PersistentConn {
+                    writer,
+                    reader: BufReader::new(stream),
+                });
             }
             let conn = self.conn.as_mut().expect("connection opened above");
             let _ = conn.writer.set_read_timeout(Some(timeout));

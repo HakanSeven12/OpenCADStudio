@@ -3606,6 +3606,14 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             return Err(LispError::WrongArgCount { expected: "1 (text-elist)", actual: args.len() });
         }
         let records = lisp_to_dxf(&args[0])?;
+        if let Some((min, max)) = {
+            let br = b.lock().unwrap_or_else(|e| e.into_inner());
+            br.text_box(&records)
+        } {
+            let min_pt = Value::from_slice(&[Value::Real(min[0]), Value::Real(min[1]), Value::Real(min[2])]);
+            let max_pt = Value::from_slice(&[Value::Real(max[0]), Value::Real(max[1]), Value::Real(max[2])]);
+            return Ok(Value::from_slice(&[min_pt, max_pt]));
+        }
         let text = records
             .iter()
             .find(|(c, _)| *c == 1)

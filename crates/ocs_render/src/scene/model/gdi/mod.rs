@@ -327,6 +327,39 @@ impl Dc {
     }
 }
 
+/// The `N` bytes of `d` at `o`; zeros where the record ends before them.
+fn bytes_at<const N: usize>(d: &[u8], o: usize) -> [u8; N] {
+    d.get(o..)
+        .and_then(|rest| rest.first_chunk())
+        .copied()
+        .unwrap_or([0; N])
+}
+
+#[inline]
+fn u16_at(d: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes(bytes_at(d, o))
+}
+
+#[inline]
+fn i16_at(d: &[u8], o: usize) -> i16 {
+    i16::from_le_bytes(bytes_at(d, o))
+}
+
+#[inline]
+fn u32_at(d: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes(bytes_at(d, o))
+}
+
+#[inline]
+fn i32_at(d: &[u8], o: usize) -> i32 {
+    i32::from_le_bytes(bytes_at(d, o))
+}
+
+#[inline]
+fn f32_at(d: &[u8], o: usize) -> f32 {
+    f32::from_le_bytes(bytes_at(d, o))
+}
+
 /// COLORREF (0x00BBGGRR) → RGBA.
 pub fn colorref(v: u32) -> Rgba {
     Rgba([

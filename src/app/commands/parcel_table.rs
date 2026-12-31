@@ -206,7 +206,7 @@ impl OpenCADStudio {
             Some("Enter a layer name.")
         } else if w.split && (w.max_rows.trim().parse::<usize>().map_or(true, |n| n == 0) || w.max_stack.trim().parse::<usize>().map_or(true, |n| n == 0)) {
             Some("Enter a whole number greater than 0.")
-        } else if w.split && w.offset.trim().trim_end_matches("mm").trim().parse::<f64>().map_or(true, |v| !(v >= 0.0)) {
+        } else if w.split && w.offset.trim().trim_end_matches("mm").trim().parse::<f64>().map_or(true, |v| v.is_nan() || v < 0.0) {
             Some("Enter a distance of 0 or more.")
         } else {
             None

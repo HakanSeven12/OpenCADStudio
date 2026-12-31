@@ -178,6 +178,97 @@ fn choice<'a>(
     form::select(current.to_string(), open, toggle, list, width, !enabled)
 }
 
+/// Whether the Quick Access Toolbar shows, and where.
+fn quick_access_row<'a>(state: &State, snap: &Snapshot) -> Element<'a, Message> {
+    // The toolbar stays in the title bar with the Toolbar layout: the
+    // choice is kept for the Ribbon layout but cannot change now.
+    let qat_shown_position = if snap.toolbar_layout {
+        QatPosition::TitleBar
+    } else {
+        snap.qat_position
+    };
+    let qat_choice = choice(
+        state,
+        List::QatPosition,
+        [
+            QatPosition::TitleBar,
+            QatPosition::BeforeTabs,
+            QatPosition::BelowRibbon,
+        ]
+        .into_iter()
+        .map(|position| {
+            (
+                qat_position_label(position),
+                InterfaceMsg::QatPosition(position),
+            )
+        })
+        .collect(),
+        &qat_position_label(qat_shown_position),
+        snap.qat_shown && !snap.toolbar_layout,
+    );
+    let qat_row = form::check_row(
+        crate::tr!("interface-settings", "quick-access"),
+        snap.qat_shown,
+        Some(msg(InterfaceMsg::QatShown(!snap.qat_shown))),
+        qat_choice,
+    );
+    // The full name, and why the place is fixed with the Toolbar layout.
+    let qat_tip = if snap.toolbar_layout && snap.qat_shown {
+        format!(
+            "{}\n{}",
+            crate::tr!("interface-settings", "quick-access-toolbar"),
+            crate::tr!("interface-settings", "qat-fixed")
+        )
+    } else {
+        crate::tr!("interface-settings", "quick-access-toolbar")
+    };
+    kit::tooltip(qat_row, qat_tip, kit::TipPosition::Bottom)
+}
+
+/// Adds the ribbon's own settings to `bands`.
+fn ribbon_section<'a>(
+    mut bands: Column<'a, Message>,
+    state: &State,
+    snap: &Snapshot,
+) -> Column<'a, Message> {
+    // ── Ribbon ────────────────────────────────────────────────────────
+    bands = bands.push(form::section(crate::tr!("interface-settings", "ribbon")));
+    bands = bands.push(form::row(
+        crate::tr!("interface-settings", "minimize-to"),
+        choice(
+            state,
+            List::MinimizeTo,
+            [
+                MinimizePref::Cycle,
+                MinimizePref::Tabs,
+                MinimizePref::PanelTitles,
+                MinimizePref::PanelButtons,
+            ]
+            .into_iter()
+            .map(|pref| (minimize_label(pref), InterfaceMsg::MinimizeTo(pref)))
+            .collect(),
+            &minimize_label(snap.minimize_pref),
+            true,
+        ),
+    ));
+    bands = bands.push(form::check(
+        crate::tr!("interface-settings", "panel-titles"),
+        snap.panel_titles,
+        Some(msg(InterfaceMsg::PanelTitles(!snap.panel_titles))),
+    ));
+    bands = bands.push(form::check(
+        crate::tr!("interface-settings", "center-tabs"),
+        snap.centered,
+        Some(msg(InterfaceMsg::Centered(!snap.centered))),
+    ));
+    bands = bands.push(form::check(
+        crate::tr!("interface-settings", "wheel-tabs"),
+        snap.wheel_tabs,
+        Some(msg(InterfaceMsg::WheelTabs(!snap.wheel_tabs))),
+    ));
+    bands
+}
+
 /// The popover.
 pub fn view<'a>(state: &State, snap: &Snapshot) -> Element<'a, Message> {
     let mut bands: Column<'a, Message> = form::rows(Vec::new());
@@ -222,49 +313,7 @@ pub fn view<'a>(state: &State, snap: &Snapshot) -> Element<'a, Message> {
         ),
     ));
 
-    // The toolbar stays in the title bar with the Toolbar layout: the
-    // choice is kept for the Ribbon layout but cannot change now.
-    let qat_shown_position = if snap.toolbar_layout {
-        QatPosition::TitleBar
-    } else {
-        snap.qat_position
-    };
-    let qat_choice = choice(
-        state,
-        List::QatPosition,
-        [
-            QatPosition::TitleBar,
-            QatPosition::BeforeTabs,
-            QatPosition::BelowRibbon,
-        ]
-        .into_iter()
-        .map(|position| {
-            (
-                qat_position_label(position),
-                InterfaceMsg::QatPosition(position),
-            )
-        })
-        .collect(),
-        &qat_position_label(qat_shown_position),
-        snap.qat_shown && !snap.toolbar_layout,
-    );
-    let qat_row = form::check_row(
-        crate::tr!("interface-settings", "quick-access"),
-        snap.qat_shown,
-        Some(msg(InterfaceMsg::QatShown(!snap.qat_shown))),
-        qat_choice,
-    );
-    // The full name, and why the place is fixed with the Toolbar layout.
-    let qat_tip = if snap.toolbar_layout && snap.qat_shown {
-        format!(
-            "{}\n{}",
-            crate::tr!("interface-settings", "quick-access-toolbar"),
-            crate::tr!("interface-settings", "qat-fixed")
-        )
-    } else {
-        crate::tr!("interface-settings", "quick-access-toolbar")
-    };
-    bands = bands.push(kit::tooltip(qat_row, qat_tip, kit::TipPosition::Bottom));
+    bands = bands.push(quick_access_row(state, snap));
 
     let menu_choice = choice(
         state,
@@ -325,41 +374,7 @@ pub fn view<'a>(state: &State, snap: &Snapshot) -> Element<'a, Message> {
     ));
 
     if !snap.toolbar_layout {
-        // ── Ribbon ────────────────────────────────────────────────────────
-        bands = bands.push(form::section(crate::tr!("interface-settings", "ribbon")));
-        bands = bands.push(form::row(
-            crate::tr!("interface-settings", "minimize-to"),
-            choice(
-                state,
-                List::MinimizeTo,
-                [
-                    MinimizePref::Cycle,
-                    MinimizePref::Tabs,
-                    MinimizePref::PanelTitles,
-                    MinimizePref::PanelButtons,
-                ]
-                .into_iter()
-                .map(|pref| (minimize_label(pref), InterfaceMsg::MinimizeTo(pref)))
-                .collect(),
-                &minimize_label(snap.minimize_pref),
-                true,
-            ),
-        ));
-        bands = bands.push(form::check(
-            crate::tr!("interface-settings", "panel-titles"),
-            snap.panel_titles,
-            Some(msg(InterfaceMsg::PanelTitles(!snap.panel_titles))),
-        ));
-        bands = bands.push(form::check(
-            crate::tr!("interface-settings", "center-tabs"),
-            snap.centered,
-            Some(msg(InterfaceMsg::Centered(!snap.centered))),
-        ));
-        bands = bands.push(form::check(
-            crate::tr!("interface-settings", "wheel-tabs"),
-            snap.wheel_tabs,
-            Some(msg(InterfaceMsg::WheelTabs(!snap.wheel_tabs))),
-        ));
+        bands = ribbon_section(bands, state, snap);
     }
     // Customize… ends the popover as a button at the right of its footer.
     let footer = form::footer(vec![form::button(

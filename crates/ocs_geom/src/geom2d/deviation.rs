@@ -224,8 +224,7 @@ fn angular_curve(
         }
         subdivide_angle(
             curve,
-            pair[0],
-            pair[1],
+            (pair[0], pair[1]),
             max_angle,
             deviation,
             minimum_depth,
@@ -238,8 +237,7 @@ fn angular_curve(
 
 fn subdivide_angle(
     curve: &Curve,
-    from: f64,
-    to: f64,
+    (from, to): (f64, f64),
     max_angle: f64,
     deviation: Option<f64>,
     minimum_depth: u32,
@@ -257,8 +255,7 @@ fn subdivide_angle(
         let middle = 0.5 * (from + to);
         subdivide_angle(
             curve,
-            from,
-            middle,
+            (from, middle),
             max_angle,
             deviation,
             minimum_depth,
@@ -267,8 +264,7 @@ fn subdivide_angle(
         );
         subdivide_angle(
             curve,
-            middle,
-            to,
+            (middle, to),
             max_angle,
             deviation,
             minimum_depth,

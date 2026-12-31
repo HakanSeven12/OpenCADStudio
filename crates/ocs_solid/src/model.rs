@@ -541,7 +541,8 @@ pub fn regular_polygon(centre: [f64; 3], radius: f64, sides: usize) -> Vec<[f64;
 
 /// A pyramid or polygonal frustum about +Z on a regular polygon of `sides` corners.
 pub fn make_pyramid_frustum(origin: [f64; 3], base_radius: f64, top_radius: f64, height: f64, sides: usize) -> Result<Brep, Error> {
-    if sides < 3 || !(base_radius > 0.0) || !(height > 0.0) || !(top_radius >= 0.0) {
+    let not_a_number = base_radius.is_nan() || height.is_nan() || top_radius.is_nan();
+    if sides < 3 || not_a_number || base_radius <= 0.0 || height <= 0.0 || top_radius < 0.0 {
         return Err(Error::Argument);
     }
     let base = polygon(&regular_polygon(origin, base_radius, sides));
@@ -599,8 +600,8 @@ mod tests {
             assert!((far.volume - near.volume).abs() < 1e-6 * near.volume, "{name}: {} against {}", far.volume, near.volume);
             assert!((volume(&away).unwrap() - near.volume).abs() < 1e-6 * near.volume, "{name}");
             assert!((far.area - near.area).abs() < 1e-6 * near.area, "{name}: {} against {}", far.area, near.area);
-            for k in 0..3 {
-                assert!((far.centroid[k] - near.centroid[k] - FAR[k]).abs() < 1e-6, "{name}: {:?} against {:?}", far.centroid, near.centroid);
+            for (k, shift) in FAR.iter().enumerate() {
+                assert!((far.centroid[k] - near.centroid[k] - shift).abs() < 1e-6, "{name}: {:?} against {:?}", far.centroid, near.centroid);
                 for j in 0..3 {
                     let scale = near.tensor[0][0].abs().max(near.tensor[2][2].abs());
                     assert!((far.tensor[k][j] - near.tensor[k][j]).abs() < 1e-5 * scale, "{name}: {:?} against {:?}", far.tensor, near.tensor);
@@ -1816,9 +1817,12 @@ pub fn offset_sheet(brep: &Brep, distance: f64) -> Result<Brep, Error> {
     edited(brep, |body, _| solidcore_ops::offset::offset_sheet(body, distance))
 }
 
+/// Faces, each with a point inside it.
+pub type Regions = Vec<(u32, [f64; 3])>;
+
 /// `face` of `brep` split along `curves` lying on it; the regions it became, each a face of
 /// the result with a point inside.
-pub fn split_face(brep: &Brep, face: u32, curves: &[solidcore_ops::sweep::Curve], tolerance: f64) -> Result<(Brep, Vec<(u32, [f64; 3])>), Error> {
+pub fn split_face(brep: &Brep, face: u32, curves: &[solidcore_ops::sweep::Curve], tolerance: f64) -> Result<(Brep, Regions), Error> {
     let (body, order) = open(brep)?;
     let (cut, regions) = solidcore_ops::trim::split_face_by_curves(&body, &order, face as usize, curves, tolerance)?;
     Ok((record(&cut)?, regions.into_iter().map(|region| (region.face as u32, region.inside)).collect()))

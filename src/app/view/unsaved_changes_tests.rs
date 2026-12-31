@@ -57,8 +57,7 @@ fn visible(ui: &mut Simulator<'_, Message>, label: &str) -> iced::Rectangle {
     let target = ui
         .find(label)
         .unwrap_or_else(|error| panic!("{label}: {error}"));
-    let clipped = target.visible_bounds().expect("control must be visible");
-    clipped
+    target.visible_bounds().expect("control must be visible")
 }
 
 #[test]

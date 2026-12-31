@@ -495,10 +495,11 @@ impl OpenCADStudio {
             .current_path
             .as_deref()
             .is_none_or(|current| !native_paths_match(current, &path));
+        // Whoever had the drawing open may have closed it since; what they
+        // saved is found by the check for outside changes.
         if !path_changed && self.tabs[i].edit_lock_conflict {
-            return Err(crate::io::SaveFailure::file_in_use(
-                "drawing edit lock is held by another editor",
-            ));
+            self.retry_native_edit_guard(i, &path)
+                .map_err(crate::io::SaveFailure::file_in_use)?;
         }
 
         let mut destination_lease = if path_changed {
@@ -559,14 +560,16 @@ impl OpenCADStudio {
         let saved = crate::io::save_owned_as_version_atomic(
             snapshot,
             &write_path,
-            version,
-            self.prefs.backup_on_save,
+            crate::io::SaveRequest {
+                version,
+                backup: self.prefs.backup_on_save,
+                allow_loss: false,
+                require_new_destination,
+                ifccad_session: self.tabs[i].ifccad_session.as_ref(),
+            },
             expected_fingerprint,
             verify_reader,
-            false,
-            require_new_destination,
             (!path_changed).then_some(path.as_path()),
-            self.tabs[i].ifccad_session.as_ref(),
         );
         if saved.is_err() && !path_changed {
             // The save took the drawing handle for its replace; lock again.
@@ -738,16 +741,193 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         // If the user clicked Cancel while the parser was running, the
         // overlay state was cleared and we silently drop the result.
-        if self.file_jobs.opening.is_none() {
+        let Some(opening) = self.file_jobs.opening.as_ref() else {
             return Task::none();
-        }
+        };
+        let (open_started, size_bytes) = (opening.started, opening.size_bytes);
         let ui_started = iced::time::Instant::now();
-        // Web drawings live under bare file names: two tabs sharing a name
-        // also share the single browser-stored copy, and the last save
-        // silently replaces the other tab's. Warn at open time — the
-        // desktop identifies drawings by full path and needs no such check.
         #[cfg(target_arch = "wasm32")]
-        if self.tab_showing(&path).is_some() {
+        self.warn_shared_web_copy(&name, &path);
+        let timings = caches.timings;
+        let entity_count = doc.entities().count();
+        let parser_errors_recovered = Self::reader_repaired(&doc, &caches);
+        let any_reference = |status| caches.xrefs.iter().any(|item| item.status == status);
+        let reference_recovered = any_reference(crate::io::xref::XrefStatus::Recovered);
+        let reference_failed = any_reference(crate::io::xref::XrefStatus::Failed);
+        let document_repaired = parser_errors_recovered || reference_recovered;
+        let recovery_needed = document_repaired || reference_failed;
+        let total_ms = open_started.elapsed().as_millis() as u32;
+        self.command_line
+            .push_output(crate::tf!("Opened \"{name}\" — {entity_count} entities").as_ref());
+        self.report_open_losses(&caches);
+        #[cfg(not(target_arch = "wasm32"))]
+        let thumbs_task = self.push_recent(path.clone());
+        #[cfg(target_arch = "wasm32")]
+        let thumbs_task = Task::none();
+
+        let i = self.tab_for_opened();
+        // A Restore-all batch's LAST restore inserts its tab here — one
+        // async round AFTER its settle message. The focus flag therefore
+        // also fires here: the message-boundary hook alone could run
+        // before this insertion and be overwritten by it.
+        #[cfg(target_arch = "wasm32")]
+        if self.web.web_session_focus_pending && self.web.web_autosave_restore_all_remaining == 0 {
+            self.web.web_session_focus_pending = false;
+            let _ = self.select_remembered_session_tab();
+        }
+
+        self.note_opened_references(i, &caches.xrefs);
+
+        let mut recovery_report = recovery_needed.then(|| {
+            crate::io::recovery::RecoveryReport::recovered(crate::io::recovery::RecoveredOpen {
+                tab_id: self.tabs[i].id,
+                path: &path,
+                size_bytes,
+                source_sha256: caches.source_sha256.clone(),
+                read_stats: caches.read_stats.clone(),
+                entities_scanned: entity_count,
+                references: &caches.xrefs,
+                notifications: &doc.notifications,
+                save_as_required: document_repaired,
+                timings,
+                total_ms,
+            })
+        });
+        if let Some(report) = recovery_report.as_mut() {
+            report.persist(&crate::BUILD_INFO);
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let opened_fingerprint = self
+            .file_jobs.opening
+            .as_ref()
+            .and_then(|opening| opening.fingerprint.clone());
+        self.tabs[i].current_path = Some(path.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        self.install_native_edit_guard(i, &path, opened_fingerprint);
+        self.install_opened_document(i, &path, doc, &caches.xrefs, ifccad_session.as_ref());
+
+        self.report_open_times(timings, total_ms);
+
+        // Caches were built on the background thread inside open_path().
+        let deferred_meshes = self.install_derived_caches(i, caches);
+        self.tabs[i]
+            .scene
+            .replace_selection(rustc_hash::FxHashSet::default());
+        self.tabs[i].scene.previews.preview_wires = vec![];
+        self.open_saved_layout(i);
+        // A layout saved with a model viewport entered reopens inside it,
+        // with that viewport's UCS (#1670).
+        let enter_viewport_task = self.tabs[i]
+            .scene
+            .saved_entered_viewport()
+            .map_or_else(Task::none, |handle| {
+                Task::done(Message::Space(SpaceMsg::EnterViewport(handle)))
+            });
+
+        self.show_opened_document(i, &path);
+        self.start_opened_history(i, &path, document_repaired);
+        self.finish_opening(i);
+        // The part of the open that blocks the UI thread, kept apart from the
+        // loader-thread phases so a slow handoff shows up on its own.
+        crate::perf_record_diagnostic!(
+            "[perf] open-ui-thread={}ms entities={}",
+            ui_started.elapsed().as_millis(),
+            entity_count,
+        );
+        // The document and its derived caches have settled: the next message
+        // boundary announces `DocumentOpened` to native plugins exactly once
+        // for this load (API v9).
+        self.tabs[i].note_document_loaded(ifccad_session);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.start_deferred_meshes(i, &deferred_meshes);
+        #[cfg(target_arch = "wasm32")]
+        let _ = deferred_meshes;
+        self.check_servers_of_opened(i);
+        // Create Cropped Surface waiting for this drawing.
+        self.crop_into_opened(i);
+        // The tab list just changed (and the active tab with it): remember
+        // it for the next boot's restore flow (web session memory).
+        #[cfg(target_arch = "wasm32")]
+        self.persist_web_session();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.persist_session_drawings();
+        // A running script or an automation open does not stop at the
+        // recovery dialog; the report is already written and the repairs
+        // were on the command line.
+        let recovery_report = recovery_report.filter(|_| {
+            !self.script_answers() && !crate::app::control::controlled_open_pending(self)
+        });
+        let pending_open_task = self.ask_after_open(i, recovery_report);
+        let startup_script_task = self.start_startup_script();
+        let sheet_set_task = self.sheet_set_after_open(i);
+        Task::batch([
+            thumbs_task,
+            pending_open_task,
+            startup_script_task,
+            sheet_set_task,
+            enter_viewport_task,
+        ])
+    }
+
+    /// The last step under the load screen: warm picking, then take it down.
+    fn finish_opening(&mut self, i: usize) {
+        if let Some(opening) = &self.file_jobs.opening {
+            opening
+                .state
+                .set(crate::app::OPEN_PHASE_FINALIZING, 10000, 1, 1);
+        }
+        // Warm picking while the load screen is up for interactive sessions.
+        // Headless commands can build it on demand if they need it.
+        if !self.lifecycle.headless {
+            self.tabs[i].scene.warm_interaction_caches();
+        }
+        self.file_jobs.opening.take();
+    }
+
+    /// Start the history of an opened drawing, unsaved from the start when it
+    /// had to be repaired.
+    fn start_opened_history(&mut self, i: usize, path: &std::path::Path, document_repaired: bool) {
+        self.tabs[i].dirty = document_repaired;
+        // A `.bak` backup or `.sv$` autosave is a copy, not the drawing:
+        // Save asks for a real file instead of writing over the copy (#4454).
+        let recovery_copy = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            e.eq_ignore_ascii_case("bak") || e.eq_ignore_ascii_case("sv$")
+        });
+        self.tabs[i].recovery_save_as_required = document_repaired || recovery_copy;
+        self.tabs[i].history = crate::app::tab_document::HistoryState::default();
+        self.note_waiting_layers(i);
+        self.refresh_properties();
+    }
+
+    /// Whether the reader had to skip or repair something in the file.
+    fn reader_repaired(doc: &document::Document, caches: &crate::scene::DerivedCaches) -> bool {
+        caches.read_stats.as_ref().is_some_and(|stats| {
+            stats.recovered() || stats.skipped_source_records > 0 || !stats.stream_completed
+        }) || doc
+            .notifications
+            .iter()
+            .any(|item| item.notification_type == document::notification::NotificationType::Error)
+    }
+
+    /// Start the script given on the program's command line, once.
+    fn start_startup_script(&mut self) -> Task<Message> {
+        if !self.pending.pending_startup_script_lines.is_empty() {
+            let lines = std::mem::take(&mut self.pending.pending_startup_script_lines);
+            self.scripts.script_queue.extend(lines);
+            Task::done(Message::Script(ScriptMsg::Pump))
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Web drawings live under bare file names: two tabs sharing a name
+    /// also share the single browser-stored copy, and the last save
+    /// silently replaces the other tab's. Warn at open time — the
+    /// desktop identifies drawings by full path and needs no such check.
+    #[cfg(target_arch = "wasm32")]
+    fn warn_shared_web_copy(&mut self, name: &str, path: &std::path::Path) {
+        if self.tab_showing(path).is_some() {
             self.command_line.push_warning(
                 crate::tf!(
                     "\"{}\" is already open in another tab. On the web both \
@@ -758,35 +938,239 @@ impl OpenCADStudio {
                 .as_ref(),
             );
         }
-        let open_started = self.file_jobs.opening.as_ref().map(|p| p.started);
-        let size_bytes = self
-            .file_jobs.opening
-            .as_ref()
-            .map(|progress| progress.size_bytes)
-            .unwrap_or(0);
-        let timings = caches.timings;
-        let entity_count = doc.entities().count();
-        let parser_errors_recovered = caches.read_stats.as_ref().is_some_and(|stats| {
-            stats.recovered() || stats.skipped_source_records > 0 || !stats.stream_completed
-        }) || doc
-            .notifications
+    }
+
+    /// Open-time breakdown so regressions are visible immediately.
+    fn report_open_times(&mut self, timings: crate::perf::OpenTimings, total_ms: u32) {
+        // `total` is wall time from the Open click to here (post-xref,
+        // pre-first-frame); the phase figures are the background-thread
+        // parse/purge/cache spans plus the UI-thread xref resolve.
+        self.command_line.push_info(
+            crate::tf!(
+                "  parse {}ms · purge {}ms · caches {}ms · xref {}ms · geometry {}ms · total {}ms",
+                timings.parse_ms,
+                timings.purge_ms,
+                timings.caches_ms,
+                timings.xref_ms,
+                timings.finalize_ms,
+                total_ms
+            )
+            .as_ref(),
+        );
+    }
+
+    /// Show the recovery report, or go on with the questions about servers and
+    /// fonts and the next file to open.
+    fn ask_after_open(
+        &mut self,
+        i: usize,
+        recovery_report: Option<crate::io::recovery::RecoveryReport>,
+    ) -> Task<Message> {
+        if let Some(report) = recovery_report {
+            self.file_jobs.recovery_report = Some(report);
+            self.active_modal = Some(crate::app::ModalKind::Recovery);
+            Task::none()
+        } else {
+            // The servers come first: a font can be on one of them.
+            let ask_task = self.ask_about_servers();
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.active_modal.is_none() {
+                self.offer_missing_fonts(i);
+            }
+            Task::batch([ask_task, self.drain_pending_open()])
+        }
+    }
+
+    /// Bring the panels, the ribbon and the view in line with the document just
+    /// opened in tab `i`.
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+    fn show_opened_document(&mut self, i: usize, path: &std::path::Path) {
+        // The tab may have been reused for the newly opened file. Any Plot
+        // dialog cache belongs to the previous/startup drawing and must not
+        // win over this DWG's embedded layout settings on the first Ctrl+P.
+        self.reset_plot_session_for_opened_document();
+
+        // Object isolation is session-only. A newly opened drawing must
+        // not inherit the previous tab's filter, and persisted entity
+        // visibility remains independent (not an isolation session).
+        self.tabs[i].scene.reset_transient_visibility();
+        crate::io::linetypes::repair_document(&mut self.tabs[i].scene.session.document);
+        *self.tabs[i].properties = PropertiesPanel::empty();
+        // Seed the current table / multileader style from the file's
+        // header so the ✓ marks the right one (text/dim/mline come from
+        // the document header directly). DXF provides these via
+        // $CTABLESTYLE / $CMLEADERSTYLE; DWG leaves them at "Standard".
+        self.ribbon.active_table_style = self.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_table_style_name
+            .clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.notice_newer_autosave(i, path);
+        self.tabs[i].active_mleader_style = self.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_mleader_style_name
+            .clone();
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
+        let vp_info = self.tabs[i].scene.viewport_list();
+        self.tabs[i]
+            .layers
+            .sync_with_viewports(&doc_layers, vp_info);
+        self.sync_ribbon_layers();
+        // Load the Annotate-ribbon style dropdowns (text / dimension /
+        // multileader / table) from the opened document instead of
+        // leaving them on the hard-coded "Standard" default.
+        self.sync_ribbon_styles();
+        // Reset the Home-ribbon Color / Linetype / Lineweight chips
+        // to the newly opened document's CECOLOR / CELTYPE / CELWEIGHT
+        // defaults (or to ByLayer when the file leaves them empty).
+        // Without this they stick to whatever the prior tab had
+        // selected — see #21.
+        self.sync_ribbon_from_selection();
+        self.tabs[i].scene.restore_saved_camera();
+        self.tabs[i].scene.fit_a_view_nobody_looked_through();
+        // Grid/snap are per-drawing view settings - adopt the opened
+        // file's active viewport state rather than a global preference.
+        self.adopt_view_display(i);
+        self.sync_render_mode_to_active_tile(i);
+        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
+    }
+
+    /// Put the opened document into tab `i`, with what the tab keeps beside it:
+    /// constraints, styles, the current layer and the per-drawing settings.
+    fn install_opened_document(
+        &mut self,
+        i: usize,
+        path: &std::path::Path,
+        doc: document::Document,
+        xrefs: &[crate::io::xref::XrefInfo],
+        ifccad_session: Option<&ocs_save::IfccadSession>,
+    ) {
+        self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
+        self.tabs[i].scene.session.document = doc;
+        self.tabs[i].xref_stat_cache = Default::default();
+        self.tabs[i].record_xref_reads(xrefs);
+        // The tab may be the starting drawing's, whose layouts were never
+        // opened. The opened file's layouts show as it saved them: one with
+        // the same name is not fitted to its page on its first showing.
+        self.tabs[i].scene.layout_setup.unopened_layouts.clear();
+        self.tabs[i].xref_unloaded =
+            crate::io::xref_model::UnloadSet::from_document(&self.tabs[i].scene.session.document);
+        self.tabs[i].ifccad_alpha_acknowledged = false;
+        if let Some(session) = ifccad_session.filter(|session| {
+            session.requires_ifccad_preservation(&self.tabs[i].scene.session.document)
+        }) {
+            for (id, reason) in session.blocked_entities() {
+                self.command_line.push_info(
+                    crate::tf!("IFCCAD entity {id} retained without geometry: {reason}").as_ref(),
+                );
+            }
+        }
+        // A walk belongs to the drawing it was opened on. Loading a document
+        // into this tab ends any walk it still held, so the new drawing can
+        // never render under the previous one's hide.
+        self.reset_layer_walk_for(i);
+        self.tabs[i].scene.bump_layout_epoch();
+        self.tabs[i].scene.bump_scale_epoch();
+        self.tabs[i].scene.bump_ucs_epoch();
+        // Load parameters first so imported dimensional constraints
+        // can resolve their named driving values.
+        self.tabs[i].scene.load_named_parameters_from_document();
+        self.tabs[i]
+            .scene
+            .load_parametric_constraints_from_document();
+        self.tabs[i].scene.mark_loaded_native_graph_current();
+        self.tabs[i].active_layer = self.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_layer_name
+            .clone();
+        // A file saved without the built-in Standard styles (foreign
+        // or damaged) gets them re-seeded so nothing dangles (#366).
+        crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.session.document);
+        // Copies made by earlier releases kept their source's dimension
+        // association; such a file is reported as damaged elsewhere.
+        crate::scene::dimension_assoc::drop_stray_dimension_reactors(
+            &mut self.tabs[i].scene.session.document,
+        );
+        // Follow the file's saved current UCS from the moment it opens.
+        self.tabs[i].adopt_saved_ucs_on_open();
+        // Adopt the drawing's own Ortho ($ORTHOMODE) and running OSNAP
+        // ($OSMODE) so each file keeps its own state.
+        self.adopt_header_sysvars(i);
+        // Route shared CJK ideographs to the language matching this
+        // drawing's code page (web per-language font split). Drop the
+        // glyph cache if it changed so Han re-resolves to the new
+        // language's font; geometry is (re)built below regardless. (#141)
+        if crate::scene::text::web_font::set_cjk_lang_from_codepage(
+            &self.tabs[i].scene.session.document.header.code_page,
+        ) {
+            crate::scene::text::ttf_glyph::clear_fallback_cache();
+        }
+        self.tabs[i].scene.sync_annotation_scale_from_header();
+    }
+
+    /// Keep how the references were found with the tab, and say how many are
+    /// missing.
+    fn note_opened_references(&mut self, i: usize, xrefs: &[crate::io::xref::XrefInfo]) {
+        // Missing-on-open: neutral command-line notice plus a flag
+        // the Reference Manager reads. Never an auto-open modal.
+        let missing = xrefs
             .iter()
-            .any(|item| item.notification_type == document::notification::NotificationType::Error);
-        let reference_recovered = caches
-            .xrefs
+            .filter(|item| item.status == crate::io::xref::XrefStatus::NotFound)
+            .count();
+        self.tabs[i].xref_missing = missing;
+        self.tabs[i].xref_report = xrefs
             .iter()
-            .any(|item| item.status == crate::io::xref::XrefStatus::Recovered);
-        let reference_failed = caches
-            .xrefs
-            .iter()
-            .any(|item| item.status == crate::io::xref::XrefStatus::Failed);
-        let document_repaired = parser_errors_recovered || reference_recovered;
-        let recovery_needed = document_repaired || reference_failed;
-        let total_ms = open_started
-            .map(|started| started.elapsed().as_millis() as u32)
-            .unwrap_or(0);
-        self.command_line
-            .push_output(crate::tf!("Opened \"{name}\" — {entity_count} entities").as_ref());
+            .map(|item| {
+                (
+                    item.name.clone(),
+                    item.path.clone(),
+                    crate::app::control::xref_status_name(&item.status),
+                )
+            })
+            .collect();
+        if missing > 0 {
+            self.command_line.push_output(
+                crate::tf!(
+                "{} reference(s) not found — open the reference manager with EXTERNALREFERENCES.",
+                missing
+            )
+                .as_ref(),
+            );
+        }
+    }
+
+    /// The tab an opened drawing goes into: the active one while it is new and
+    /// empty, else a tab of its own, which becomes the active one.
+    fn tab_for_opened(&mut self) -> usize {
+        let current_is_empty = {
+            let t = &self.tabs[self.active_tab];
+            !t.is_start
+                && t.current_path.is_none()
+                && !t.dirty
+                && self.tabs[self.active_tab].scene.session.document.entities().count() == 0
+        };
+        if current_is_empty {
+            self.active_tab
+        } else {
+            self.tab_counter += 1;
+            let new_tab = crate::app::tab_document::DocumentTab::new_drawing(self.tab_counter);
+            self.tabs.push(new_tab);
+            let idx = self.tabs.len() - 1;
+            self.active_tab = idx;
+            self.apply_display_defaults(idx);
+            idx
+        }
+    }
+
+    /// Say on the command line what a converter dropped and how each reference
+    /// of the opened drawing was found.
+    fn report_open_losses(&mut self, caches: &crate::scene::DerivedCaches) {
         // What a converter could not carry over is a warning: the drawing
         // opened and is usable.
         for diagnostic in caches
@@ -853,323 +1237,6 @@ impl OpenCADStudio {
         // and reopening the drawing (or XRELOAD) then resolves them.
         #[cfg(target_arch = "wasm32")]
         self.warn_unresolved_xrefs(&caches.xrefs);
-        #[cfg(not(target_arch = "wasm32"))]
-        let thumbs_task = self.push_recent(path.clone());
-        #[cfg(target_arch = "wasm32")]
-        let thumbs_task = Task::none();
-
-        let current_is_empty = {
-            let t = &self.tabs[self.active_tab];
-            !t.is_start
-                && t.current_path.is_none()
-                && !t.dirty
-                && self.tabs[self.active_tab].scene.session.document.entities().count() == 0
-        };
-        let i = if current_is_empty {
-            self.active_tab
-        } else {
-            self.tab_counter += 1;
-            let new_tab = crate::app::tab_document::DocumentTab::new_drawing(self.tab_counter);
-            self.tabs.push(new_tab);
-            let idx = self.tabs.len() - 1;
-            self.active_tab = idx;
-            self.apply_display_defaults(idx);
-            idx
-        };
-        // A Restore-all batch's LAST restore inserts its tab here — one
-        // async round AFTER its settle message. The focus flag therefore
-        // also fires here: the message-boundary hook alone could run
-        // before this insertion and be overwritten by it.
-        #[cfg(target_arch = "wasm32")]
-        if self.web.web_session_focus_pending && self.web.web_autosave_restore_all_remaining == 0 {
-            self.web.web_session_focus_pending = false;
-            let _ = self.select_remembered_session_tab();
-        }
-
-        // Missing-on-open: neutral command-line notice plus a flag
-        // the Reference Manager reads. Never an auto-open modal.
-        let missing = caches
-            .xrefs
-            .iter()
-            .filter(|item| item.status == crate::io::xref::XrefStatus::NotFound)
-            .count();
-        self.tabs[i].xref_missing = missing;
-        self.tabs[i].xref_report = caches
-            .xrefs
-            .iter()
-            .map(|item| {
-                (
-                    item.name.clone(),
-                    item.path.clone(),
-                    crate::app::control::xref_status_name(&item.status),
-                )
-            })
-            .collect();
-        if missing > 0 {
-            self.command_line.push_output(
-                crate::tf!(
-                "{} reference(s) not found — open the reference manager with EXTERNALREFERENCES.",
-                missing
-            )
-                .as_ref(),
-            );
-        }
-
-        let mut recovery_report = recovery_needed.then(|| {
-            crate::io::recovery::RecoveryReport::recovered(
-                self.tabs[i].id,
-                &path,
-                size_bytes,
-                caches.source_sha256.clone(),
-                caches.read_stats.clone(),
-                entity_count,
-                &caches.xrefs,
-                &doc.notifications,
-                document_repaired,
-                timings,
-                total_ms,
-            )
-        });
-        if let Some(report) = recovery_report.as_mut() {
-            report.persist(&crate::BUILD_INFO);
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        let opened_fingerprint = self
-            .file_jobs.opening
-            .as_ref()
-            .and_then(|opening| opening.fingerprint.clone());
-        self.tabs[i].current_path = Some(path.clone());
-        #[cfg(not(target_arch = "wasm32"))]
-        self.install_native_edit_guard(i, &path, opened_fingerprint);
-        self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
-        self.tabs[i].scene.session.document = doc;
-        self.tabs[i].xref_stat_cache = Default::default();
-        self.tabs[i].record_xref_reads(&caches.xrefs);
-        // The tab may be the starting drawing's, whose layouts were never
-        // opened. The opened file's layouts show as it saved them: one with
-        // the same name is not fitted to its page on its first showing.
-        self.tabs[i].scene.layout_setup.unopened_layouts.clear();
-        self.tabs[i].xref_unloaded =
-            crate::io::xref_model::UnloadSet::from_document(&self.tabs[i].scene.session.document);
-        self.tabs[i].ifccad_alpha_acknowledged = false;
-        if let Some(session) = ifccad_session.as_ref().filter(|session| {
-            session.requires_ifccad_preservation(&self.tabs[i].scene.session.document)
-        }) {
-            for (id, reason) in session.blocked_entities() {
-                self.command_line.push_info(
-                    crate::tf!("IFCCAD entity {id} retained without geometry: {reason}").as_ref(),
-                );
-            }
-        }
-        // A walk belongs to the drawing it was opened on. Loading a document
-        // into this tab ends any walk it still held, so the new drawing can
-        // never render under the previous one's hide.
-        self.reset_layer_walk_for(i);
-        self.tabs[i].scene.bump_layout_epoch();
-        self.tabs[i].scene.bump_scale_epoch();
-        self.tabs[i].scene.bump_ucs_epoch();
-        // Load parameters first so imported dimensional constraints
-        // can resolve their named driving values.
-        self.tabs[i].scene.load_named_parameters_from_document();
-        self.tabs[i]
-            .scene
-            .load_parametric_constraints_from_document();
-        self.tabs[i].scene.mark_loaded_native_graph_current();
-        self.tabs[i].active_layer = self.tabs[i]
-            .scene
-            .session.document
-            .header
-            .current_layer_name
-            .clone();
-        // A file saved without the built-in Standard styles (foreign
-        // or damaged) gets them re-seeded so nothing dangles (#366).
-        crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.session.document);
-        // Copies made by earlier releases kept their source's dimension
-        // association; such a file is reported as damaged elsewhere.
-        crate::scene::dimension_assoc::drop_stray_dimension_reactors(
-            &mut self.tabs[i].scene.session.document,
-        );
-        // Follow the file's saved current UCS from the moment it opens.
-        self.tabs[i].adopt_saved_ucs_on_open();
-        // Adopt the drawing's own Ortho ($ORTHOMODE) and running OSNAP
-        // ($OSMODE) so each file keeps its own state.
-        self.adopt_header_sysvars(i);
-        // Route shared CJK ideographs to the language matching this
-        // drawing's code page (web per-language font split). Drop the
-        // glyph cache if it changed so Han re-resolves to the new
-        // language's font; geometry is (re)built below regardless. (#141)
-        if crate::scene::text::web_font::set_cjk_lang_from_codepage(
-            &self.tabs[i].scene.session.document.header.code_page,
-        ) {
-            crate::scene::text::ttf_glyph::clear_fallback_cache();
-        }
-        self.tabs[i].scene.sync_annotation_scale_from_header();
-
-        // Open-time breakdown so regressions are visible immediately.
-        // `total` is wall time from the Open click to here (post-xref,
-        // pre-first-frame); the phase figures are the background-thread
-        // parse/purge/cache spans plus the UI-thread xref resolve.
-        self.command_line.push_info(
-            crate::tf!(
-                "  parse {}ms · purge {}ms · caches {}ms · xref {}ms · geometry {}ms · total {}ms",
-                timings.parse_ms,
-                timings.purge_ms,
-                timings.caches_ms,
-                timings.xref_ms,
-                timings.finalize_ms,
-                total_ms
-            )
-            .as_ref(),
-        );
-
-        // Caches were built on the background thread inside open_path().
-        let deferred_meshes = self.install_derived_caches(i, caches);
-        self.tabs[i]
-            .scene
-            .replace_selection(rustc_hash::FxHashSet::default());
-        self.tabs[i].scene.previews.preview_wires = vec![];
-        self.open_saved_layout(i);
-        // A layout saved with a model viewport entered reopens inside it,
-        // with that viewport's UCS (#1670).
-        let enter_viewport_task = self.tabs[i]
-            .scene
-            .saved_entered_viewport()
-            .map_or_else(Task::none, |handle| {
-                Task::done(Message::Space(SpaceMsg::EnterViewport(handle)))
-            });
-
-        // The tab may have been reused for the newly opened file. Any Plot
-        // dialog cache belongs to the previous/startup drawing and must not
-        // win over this DWG's embedded layout settings on the first Ctrl+P.
-        self.reset_plot_session_for_opened_document();
-
-        // Object isolation is session-only. A newly opened drawing must
-        // not inherit the previous tab's filter, and persisted entity
-        // visibility remains independent (not an isolation session).
-        self.tabs[i].scene.reset_transient_visibility();
-        crate::io::linetypes::repair_document(&mut self.tabs[i].scene.session.document);
-        *self.tabs[i].properties = PropertiesPanel::empty();
-        // Seed the current table / multileader style from the file's
-        // header so the ✓ marks the right one (text/dim/mline come from
-        // the document header directly). DXF provides these via
-        // $CTABLESTYLE / $CMLEADERSTYLE; DWG leaves them at "Standard".
-        self.ribbon.active_table_style = self.tabs[i]
-            .scene
-            .session.document
-            .header
-            .current_table_style_name
-            .clone();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.notice_newer_autosave(i, &path);
-        self.tabs[i].active_mleader_style = self.tabs[i]
-            .scene
-            .session.document
-            .header
-            .current_mleader_style_name
-            .clone();
-        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
-        let vp_info = self.tabs[i].scene.viewport_list();
-        self.tabs[i]
-            .layers
-            .sync_with_viewports(&doc_layers, vp_info);
-        self.sync_ribbon_layers();
-        // Load the Annotate-ribbon style dropdowns (text / dimension /
-        // multileader / table) from the opened document instead of
-        // leaving them on the hard-coded "Standard" default.
-        self.sync_ribbon_styles();
-        // Reset the Home-ribbon Color / Linetype / Lineweight chips
-        // to the newly opened document's CECOLOR / CELTYPE / CELWEIGHT
-        // defaults (or to ByLayer when the file leaves them empty).
-        // Without this they stick to whatever the prior tab had
-        // selected — see #21.
-        self.sync_ribbon_from_selection();
-        self.tabs[i].scene.restore_saved_camera();
-        self.tabs[i].scene.fit_a_view_nobody_looked_through();
-        // Grid/snap are per-drawing view settings - adopt the opened
-        // file's active viewport state rather than a global preference.
-        self.adopt_view_display(i);
-        self.sync_render_mode_to_active_tile(i);
-        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
-        self.tabs[i].dirty = document_repaired;
-        // A `.bak` backup or `.sv$` autosave is a copy, not the drawing:
-        // Save asks for a real file instead of writing over the copy (#4454).
-        let recovery_copy = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-            e.eq_ignore_ascii_case("bak") || e.eq_ignore_ascii_case("sv$")
-        });
-        self.tabs[i].recovery_save_as_required = document_repaired || recovery_copy;
-        self.tabs[i].history = crate::app::tab_document::HistoryState::default();
-        self.note_waiting_layers(i);
-        self.refresh_properties();
-        if let Some(opening) = &self.file_jobs.opening {
-            opening
-                .state
-                .set(crate::app::OPEN_PHASE_FINALIZING, 10000, 1, 1);
-        }
-        // Warm picking while the load screen is up for interactive sessions.
-        // Headless commands can build it on demand if they need it.
-        if !self.lifecycle.headless {
-            self.tabs[i].scene.warm_interaction_caches();
-        }
-        self.file_jobs.opening.take();
-        // The part of the open that blocks the UI thread, kept apart from the
-        // loader-thread phases so a slow handoff shows up on its own.
-        crate::perf_record_diagnostic!(
-            "[perf] open-ui-thread={}ms entities={}",
-            ui_started.elapsed().as_millis(),
-            entity_count,
-        );
-        // The document and its derived caches have settled: the next message
-        // boundary announces `DocumentOpened` to native plugins exactly once
-        // for this load (API v9).
-        self.tabs[i].note_document_loaded(ifccad_session);
-        #[cfg(not(target_arch = "wasm32"))]
-        self.start_deferred_meshes(i, &deferred_meshes);
-        #[cfg(target_arch = "wasm32")]
-        let _ = deferred_meshes;
-        self.check_servers_of_opened(i);
-        // Create Cropped Surface waiting for this drawing.
-        self.crop_into_opened(i);
-        // The tab list just changed (and the active tab with it): remember
-        // it for the next boot's restore flow (web session memory).
-        #[cfg(target_arch = "wasm32")]
-        self.persist_web_session();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.persist_session_drawings();
-        // A running script or an automation open does not stop at the
-        // recovery dialog; the report is already written and the repairs
-        // were on the command line.
-        let recovery_report = recovery_report.filter(|_| {
-            !self.script_answers() && !crate::app::control::controlled_open_pending(self)
-        });
-        let pending_open_task = if let Some(report) = recovery_report {
-            self.file_jobs.recovery_report = Some(report);
-            self.active_modal = Some(crate::app::ModalKind::Recovery);
-            Task::none()
-        } else {
-            // The servers come first: a font can be on one of them.
-            let ask_task = self.ask_about_servers();
-            #[cfg(not(target_arch = "wasm32"))]
-            if self.active_modal.is_none() {
-                self.offer_missing_fonts(i);
-            }
-            Task::batch([ask_task, self.drain_pending_open()])
-        };
-        let startup_script_task = if !self.pending.pending_startup_script_lines.is_empty() {
-            let lines = std::mem::take(&mut self.pending.pending_startup_script_lines);
-            self.scripts.script_queue.extend(lines);
-            Task::done(Message::Script(ScriptMsg::Pump))
-        } else {
-            Task::none()
-        };
-        let sheet_set_task = self.sheet_set_after_open(i);
-        Task::batch([
-            thumbs_task,
-            pending_open_task,
-            startup_script_task,
-            sheet_set_task,
-            enter_viewport_task,
-        ])
     }
 
     /// Reopen in whichever space the file was saved in — the CTAB

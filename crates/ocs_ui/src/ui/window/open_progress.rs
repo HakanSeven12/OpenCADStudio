@@ -93,14 +93,9 @@ impl iced::widget::canvas::Program<Message> for SavedIfcCanvas<'_> {
     }
 }
 
-pub fn view<'a>(progress: &'a OpenProgress, _now: Instant) -> Element<'a, Message> {
+pub fn view<'a>(progress: &'a OpenProgress, now: Instant) -> Element<'a, Message> {
     let phase = progress.state.phase.load(Ordering::Acquire);
-    let basis_points = progress
-        .state
-        .basis_points
-        .load(Ordering::Relaxed)
-        .min(10000);
-    let fraction = basis_points as f32 / 10000.0;
+    let fraction = progress.state.shown(now.saturating_duration_since(progress.started));
     let fill_width = BAR_TRACK_WIDTH * fraction;
     let trailing = (BAR_TRACK_WIDTH - fill_width).max(0.0);
 
@@ -163,9 +158,9 @@ pub fn view<'a>(progress: &'a OpenProgress, _now: Instant) -> Element<'a, Messag
     });
 
     let phase_line = text(format!(
-        "{}  {:.1}%",
+        "{}  {:.0}%",
         phase_label(phase),
-        basis_points as f32 / 100.0
+        fraction * 100.0
     ))
     .size(12)
     .style(|theme: &Theme| iced::widget::text::Style {

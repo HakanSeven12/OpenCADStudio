@@ -439,9 +439,122 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_feature_line_dialog(&mut self, message: M) -> Task<Message> {
         let i = self.active_tab;
+        self.edit_feature_line_create(&message);
+        // The weeded count follows the factors.
+        if matches!(message, M::WeedAngle(_) | M::WeedGrade(_) | M::WeedLength(_) | M::WeedDistance(_) | M::WeedAngleValue(_) | M::WeedGradeValue(_) | M::WeedLengthValue(_) | M::WeedDistanceValue(_)) {
+            self.count_weeded();
+        }
+        match message {
+            M::Ok => return self.feature_line_ok(),
+            M::AssignOk => return self.feature_line_assign_ok(),
+            M::WeedOk => return self.feature_line_weed_ok(),
+            M::ListPick(k) => {
+                if let Some(l) = self.dialogs.feature_line_dialogs.list.as_mut() {
+                    l.picked = k;
+                }
+            }
+            M::ListRelative(b) => {
+                if let Some(l) = self.dialogs.feature_line_dialogs.list.as_mut() {
+                    l.relative = b;
+                }
+            }
+            M::ListRelativeValue(v) => {
+                if let Some(l) = self.dialogs.feature_line_dialogs.list.as_mut() {
+                    l.relative_value = v;
+                }
+            }
+            M::ListOk => return self.feature_line_list_ok(),
+            M::ListPickDrawing => {
+                // Back to the command's pick.
+                let kind = self.dialogs.feature_line_dialogs.list.take().map(|l| l.kind);
+                self.active_modal = None;
+                if kind == Some(PickKind::Alignment) {
+                    self.start_alignment_pick();
+                } else if let Some(c) = self.tabs[i].active_cmd.as_ref() {
+                    let (prompt, options) = (c.prompt(), c.options());
+                    self.command_line.push_info(&prompt);
+                    self.command_line.set_step_options(options);
+                }
+            }
+            M::RowOn(k, b) => {
+                if let Some(r) = self.dialogs.feature_line_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
+                    r.on = b;
+                }
+            }
+            M::AllOn(b) => {
+                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
+                    c.rows.iter_mut().for_each(|r| r.on = b);
+                }
+            }
+            M::RowSite(k, v) | M::RowStyle(k, v) | M::RowLayer(k, v) => {
+                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
+                    let site = c.sites.iter().position(|s| *s == v);
+                    let style = c.styles.iter().position(|s| *s == v);
+                    if let Some(r) = c.rows.get_mut(k) {
+                        if let (true, Some(s)) = (site.is_some() && c.layers.iter().all(|l| *l != v), site) {
+                            r.site = s;
+                        } else if let Some(s) = style {
+                            r.style = s;
+                        } else {
+                            r.layer = v;
+                        }
+                    }
+                }
+            }
+            M::Join(b) => {
+                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
+                    c.join = b;
+                }
+            }
+            M::SettingsOpen | M::SettingsOk | M::SettingsCancel => {
+                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
+                    c.settings_open = matches!(message, M::SettingsOpen);
+                }
+            }
+            M::SettingsDynamic(b) => {
+                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
+                    c.dynamic = b;
+                }
+            }
+            M::SettingsSmoothing(b) => {
+                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
+                    c.smoothing = b;
+                }
+            }
+            M::SettingsName(b) => {
+                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
+                    c.name_on = b;
+                }
+            }
+            M::SettingsCodeSet(v) => {
+                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
+                    c.code_set_style = c.code_set_styles.iter().position(|s| *s == v).unwrap_or(0);
+                }
+            }
+            M::Extract => return self.feature_line_extract(),
+            M::Help(topic) => self.command_line.push_info(
+                crate::t!(match topic {
+                    "create" => "The feature lines take the site, name, style and layer set here; from objects, the objects can be erased, given elevations and weeded.",
+                    "template" => "The name the feature lines take: text and property fields, the counter's format, start and increment.",
+                    "assign" => "The elevations the new feature lines take: one elevation, or the surface's under each point.",
+                    "weed" => "Vertices the factors find go: those where the line bends less than the angle and leaves a segment no longer than the length, and those closer than the 3D distance.",
+                    "list" => "Pick one from the list, or from the drawing.",
+                    "corridor" => "The corridor's feature lines selected become feature lines with the site, style and layer of their row.",
+                    _ => "What the extracted feature lines keep.",
+                })
+                .as_ref(),
+            ),
+            M::DismissError => {}
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// An edit in the Create Feature Lines window or a window over it.
+    fn edit_feature_line_create(&mut self, message: &M) {
         if let Some(w) = self.dialogs.feature_line_dialogs.create.as_mut() {
             w.error = None;
-            match &message {
+            match message {
                 M::Site(v) => w.site = w.sites.iter().position(|s| s == v).unwrap_or(w.site),
                 M::NewSite => {
                     let name = std::iter::once("Site".to_string()).chain((1..).map(|n| format!("Site {n}"))).find(|n| !w.sites.iter().any(|t| t.eq_ignore_ascii_case(n))).unwrap_or_default();
@@ -552,7 +665,7 @@ impl OpenCADStudio {
                 }
                 M::WeedAngle(b) | M::WeedGrade(b) | M::WeedLength(b) | M::WeedDistance(b) => {
                     if let Some(x) = w.weed_window.as_mut() {
-                        match &message {
+                        match message {
                             M::WeedAngle(_) => x.angle_on = *b,
                             M::WeedGrade(_) => x.grade_on = *b,
                             M::WeedLength(_) => x.length_on = *b,
@@ -562,7 +675,7 @@ impl OpenCADStudio {
                 }
                 M::WeedAngleValue(v) | M::WeedGradeValue(v) | M::WeedLengthValue(v) | M::WeedDistanceValue(v) => {
                     if let Some(x) = w.weed_window.as_mut() {
-                        match &message {
+                        match message {
                             M::WeedAngleValue(_) => x.angle = v.clone(),
                             M::WeedGradeValue(_) => x.grade = v.clone(),
                             M::WeedLengthValue(_) => x.length = v.clone(),
@@ -573,114 +686,6 @@ impl OpenCADStudio {
                 _ => {}
             }
         }
-        // The weeded count follows the factors.
-        if matches!(message, M::WeedAngle(_) | M::WeedGrade(_) | M::WeedLength(_) | M::WeedDistance(_) | M::WeedAngleValue(_) | M::WeedGradeValue(_) | M::WeedLengthValue(_) | M::WeedDistanceValue(_)) {
-            self.count_weeded();
-        }
-        match message {
-            M::Ok => return self.feature_line_ok(),
-            M::AssignOk => return self.feature_line_assign_ok(),
-            M::WeedOk => return self.feature_line_weed_ok(),
-            M::ListPick(k) => {
-                if let Some(l) = self.dialogs.feature_line_dialogs.list.as_mut() {
-                    l.picked = k;
-                }
-            }
-            M::ListRelative(b) => {
-                if let Some(l) = self.dialogs.feature_line_dialogs.list.as_mut() {
-                    l.relative = b;
-                }
-            }
-            M::ListRelativeValue(v) => {
-                if let Some(l) = self.dialogs.feature_line_dialogs.list.as_mut() {
-                    l.relative_value = v;
-                }
-            }
-            M::ListOk => return self.feature_line_list_ok(),
-            M::ListPickDrawing => {
-                // Back to the command's pick.
-                let kind = self.dialogs.feature_line_dialogs.list.take().map(|l| l.kind);
-                self.active_modal = None;
-                if kind == Some(PickKind::Alignment) {
-                    self.start_alignment_pick();
-                } else if let Some(c) = self.tabs[i].active_cmd.as_ref() {
-                    let (prompt, options) = (c.prompt(), c.options());
-                    self.command_line.push_info(&prompt);
-                    self.command_line.set_step_options(options);
-                }
-            }
-            M::RowOn(k, b) => {
-                if let Some(r) = self.dialogs.feature_line_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
-                    r.on = b;
-                }
-            }
-            M::AllOn(b) => {
-                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
-                    c.rows.iter_mut().for_each(|r| r.on = b);
-                }
-            }
-            M::RowSite(k, v) | M::RowStyle(k, v) | M::RowLayer(k, v) => {
-                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
-                    let site = c.sites.iter().position(|s| *s == v);
-                    let style = c.styles.iter().position(|s| *s == v);
-                    if let Some(r) = c.rows.get_mut(k) {
-                        if let (true, Some(s)) = (site.is_some() && c.layers.iter().all(|l| *l != v), site) {
-                            r.site = s;
-                        } else if let Some(s) = style {
-                            r.style = s;
-                        } else {
-                            r.layer = v;
-                        }
-                    }
-                }
-            }
-            M::Join(b) => {
-                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
-                    c.join = b;
-                }
-            }
-            M::SettingsOpen | M::SettingsOk | M::SettingsCancel => {
-                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
-                    c.settings_open = matches!(message, M::SettingsOpen);
-                }
-            }
-            M::SettingsDynamic(b) => {
-                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
-                    c.dynamic = b;
-                }
-            }
-            M::SettingsSmoothing(b) => {
-                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
-                    c.smoothing = b;
-                }
-            }
-            M::SettingsName(b) => {
-                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
-                    c.name_on = b;
-                }
-            }
-            M::SettingsCodeSet(v) => {
-                if let Some(c) = self.dialogs.feature_line_dialogs.corridor.as_mut() {
-                    c.code_set_style = c.code_set_styles.iter().position(|s| *s == v).unwrap_or(0);
-                }
-            }
-            M::Extract => return self.feature_line_extract(),
-            M::Help(topic) => self.command_line.push_info(
-                crate::t!(match topic {
-                    "create" => "The feature lines take the site, name, style and layer set here; from objects, the objects can be erased, given elevations and weeded.",
-                    "template" => "The name the feature lines take: text and property fields, the counter's format, start and increment.",
-                    "assign" => "The elevations the new feature lines take: one elevation, or the surface's under each point.",
-                    "weed" => "Vertices the factors find go: those where the line bends less than the angle and leaves a segment no longer than the length, and those closer than the 3D distance.",
-                    "list" => "Pick one from the list, or from the drawing.",
-                    "corridor" => "The corridor's feature lines selected become feature lines with the site, style and layer of their row.",
-                    _ => "What the extracted feature lines keep.",
-                })
-                .as_ref(),
-            ),
-            M::DismissError => {}
-            _ => {}
-        }
-        Task::none()
     }
 
     /// Site Properties over Create Feature Lines (the parcel window's

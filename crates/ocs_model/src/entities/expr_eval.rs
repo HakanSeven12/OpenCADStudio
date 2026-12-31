@@ -1,10 +1,10 @@
-/// Math expression evaluator backed by the shared `ocs_expr` crate.
-///
-/// Supports operators: `+ - * / ^ %` with standard precedence.
-/// Supports functions: `abs sin cos tan sqrt ceil floor round log exp atand`
-/// Supports coord functions: `PtDist PtAngle`
-/// Supports constant: `pi`
-/// Case-insensitive for function names and constant.
+//! Math expression evaluator backed by the shared `ocs_expr` crate.
+//!
+//! Supports operators: `+ - * / ^ %` with standard precedence.
+//! Supports functions: `abs sin cos tan sqrt ceil floor round log exp atand`
+//! Supports coord functions: `PtDist PtAngle`
+//! Supports constant: `pi`
+//! Case-insensitive for function names and constant.
 
 use std::ops::Range;
 

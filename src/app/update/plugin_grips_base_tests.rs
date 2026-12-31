@@ -66,8 +66,11 @@ fn screen_of(app: &OpenCADStudio, world: [f64; 3]) -> iced::Point {
     iced::Point::new(screen.x + tile.x, screen.y + tile.y)
 }
 
+/// The phases and points a sink received, newest last.
+type SeenEvents = std::rc::Rc<std::cell::RefCell<Vec<(CustomGripPhase, [f64; 3])>>>;
+
 /// The points the sink received for `phase`, newest last.
-fn sink() -> std::rc::Rc<std::cell::RefCell<Vec<(CustomGripPhase, [f64; 3])>>> {
+fn sink() -> SeenEvents {
     let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let seen = std::rc::Rc::clone(&events);
     grip_points::install_in_process_sink(PLUGIN, move |_host, event| {

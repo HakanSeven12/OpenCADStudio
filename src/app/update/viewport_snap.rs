@@ -596,12 +596,14 @@ impl OpenCADStudio {
             self.snapper.from_point = saved_from.map(|p| frame.paper_to_model(p));
             self.sync_osnap_z_plane(i, view_rot);
             let hit = self.snapper.snap(
-                model_cursor,
-                local,
+                crate::snap::SnapView {
+                    cursor_world: model_cursor,
+                    cursor_screen: local,
+                    view_rot,
+                    eye,
+                    bounds,
+                },
                 &candidates,
-                view_rot,
-                eye,
-                bounds,
                 glam::Vec3::ZERO,
                 (glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z),
                 None,

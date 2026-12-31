@@ -117,6 +117,7 @@ impl PageCache {
     /// [`MAX_GET_PATHS`]); a paged or listing read names none and is kept
     /// for its cursor's replay. Only the projection reads of one object
     /// are probed and field-compared ([`Self::probe_of`]).
+    #[allow(clippy::too_many_arguments)] // reason: public plugin interface
     pub fn remember(
         &mut self,
         read: StoredRead,
@@ -206,7 +207,7 @@ impl PageCache {
     /// The changed objects this cache holds entries for: the ones a probe
     /// can compare. A changed object that is not cached is not named —
     /// nothing is read for it.
-    pub fn changed_cached_objects<'a>(&self, modified: &'a [u64]) -> Vec<u64> {
+    pub fn changed_cached_objects(&self, modified: &[u64]) -> Vec<u64> {
         modified
             .iter()
             .copied()
@@ -369,7 +370,7 @@ mod tests {
             ),
             None
         );
-        assert_eq!(cache.lookup(OP_GET, &args, 5, FINGERPRINT).is_some(), true);
+        assert!(cache.lookup(OP_GET, &args, 5, FINGERPRINT).is_some());
     }
 
     /// A paged entry carries its cursor for the replay, and a remember of
@@ -501,7 +502,7 @@ mod tests {
             .expect("within the caps");
         // A modified object keeps its entry: the plugin probes it.
         cache.note_delta(&[], &[0x2A], &[]);
-        assert_eq!(cache.lookup(OP_GET, &first, 5, FINGERPRINT).is_some(), true);
+        assert!(cache.lookup(OP_GET, &first, 5, FINGERPRINT).is_some());
         // A deleted object's entries are gone; a membership change also
         // drops the listing that names no object.
         cache.note_delta(&[], &[0x2A], &[0x2B]);
@@ -516,7 +517,7 @@ mod tests {
             None,
             "the listing's membership may have shifted"
         );
-        assert_eq!(cache.lookup(OP_GET, &first, 5, FINGERPRINT).is_some(), true);
+        assert!(cache.lookup(OP_GET, &first, 5, FINGERPRINT).is_some());
         // The delta's version is not an entry's counter: nothing here
         // binds an entry to it, and no argument of the cache takes one.
     }

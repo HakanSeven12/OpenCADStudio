@@ -713,59 +713,8 @@ impl OpenCADStudio {
                     });
                 }
             }
-            GraphMsg::Released => {
-                let sections = self.graph_all_sections(i);
-                match self.tabs[i].graph.drag.take() {
-                    Some(Drag::Palette(item)) => {
-                        return self.graph_step(i, move |app| {
-                            let pos = app.tabs[i].graph.drop_position(true);
-                            app.tabs[i].graph.add_node(item, Vec::new(), pos);
-                            Vec::new()
-                        });
-                    }
-                    Some(Drag::Link(from)) => {
-                        let before = self.tabs[i].graph.detached_undo.take();
-                        let target = self.tabs[i].graph.hit_input(&sections);
-                        return self.graph_step_with_before(i, before, move |app| {
-                            if let Some(to) = target {
-                                app.graph_connect(i, from, to);
-                            }
-                            Vec::new()
-                        });
-                    }
-                    _ => {}
-                }
-            }
-            GraphMsg::NodeDelete(id) => {
-                return self.graph_step(i, move |app| {
-                    let graph = &mut app.tabs[i].graph;
-                    // Only the entities a node made go with it.
-                    let owns = graph.engine.node(id).is_some_and(|node| match &node.kind {
-                        Kind::Object(name) => {
-                            ObjectKind::from_name(name).is_some_and(ObjectKind::owns)
-                        }
-                        Kind::Op(_) => false,
-                    });
-                    graph.engine.remove(id);
-                    graph.drafts.retain(|port, _| port.node != id);
-                    let handles = graph
-                        .ui
-                        .remove(&id)
-                        .filter(|_| owns)
-                        .map(|ui| ui.handles)
-                        .unwrap_or_default();
-                    let live: Vec<Handle> = handles
-                        .into_iter()
-                        .filter(|handle| app.tabs[i].scene.session.document.get_entity(*handle).is_some())
-                        .collect();
-                    if !live.is_empty() {
-                        app.tabs[i].scene.erase_entities(&live);
-                        app.tabs[i].dirty = true;
-                        app.refresh_properties();
-                    }
-                    Vec::new()
-                });
-            }
+            GraphMsg::Released => return self.graph_released(i),
+            GraphMsg::NodeDelete(id) => return self.graph_delete_node(i, id),
             GraphMsg::Commit(port) => return self.graph_commit(i, vec![port]),
             GraphMsg::Discard(port) => {
                 self.tabs[i].graph.drafts.remove(&port);
@@ -815,22 +764,7 @@ impl OpenCADStudio {
                     );
                 }
             }
-            GraphMsg::PickSource(from, to) => {
-                // Choosing the current source changes nothing; a source the
-                // input's node reaches would close a loop.
-                let engine = &self.tabs[i].graph.engine;
-                let current = engine
-                    .links
-                    .iter()
-                    .any(|link| link.to == to && link.from == from);
-                if current || engine.reaches(to.node, from.node) {
-                    return Task::none();
-                }
-                return self.graph_step(i, |app| {
-                    app.graph_connect(i, from, to);
-                    Vec::new()
-                });
-            }
+            GraphMsg::PickSource(from, to) => return self.graph_pick_source(i, from, to),
             GraphMsg::PickClear(to) => {
                 if self.tabs[i].graph.engine.is_linked(&to) {
                     return self.graph_step(i, |app| {
@@ -841,36 +775,7 @@ impl OpenCADStudio {
             }
             // The last evaluation's edits stay in the drawing as they are.
             GraphMsg::New => self.tabs[i].graph = Default::default(),
-            GraphMsg::Save => {
-                if self.lifecycle.read_only {
-                    self.command_line.push_error(
-                        crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
-                    );
-                    return Task::none();
-                }
-                let bytes = self.graph_file_bytes(i);
-                return Task::perform(
-                    async move {
-                        let handle = crate::sys::file_dialog()
-                            .set_title(crate::t!("Save Node Graph").as_ref())
-                            .add_filter(crate::t!("Node Graph").as_ref(), &["ocg"])
-                            .set_file_name("graph.ocg")
-                            .save_file()
-                            .await?;
-                        let name = crate::sys::handle_path(&handle)
-                            .to_string_lossy()
-                            .into_owned();
-                        Some(
-                            handle
-                                .write(&bytes)
-                                .await
-                                .map(|()| name)
-                                .map_err(|e| e.to_string()),
-                        )
-                    },
-                    |result| Message::Graph(GraphMsg::Saved(result)),
-                );
-            }
+            GraphMsg::Save => return self.graph_save(i),
             GraphMsg::Saved(Some(Ok(name))) => {
                 self.command_line
                     .push_output(crate::tf!("Node graph saved to {}", name).as_ref());
@@ -911,6 +816,114 @@ impl OpenCADStudio {
             _ => {}
         }
         Task::none()
+    }
+
+    /// The mouse button goes up over the canvas: a node dragged from the
+    /// library lands there, a dragged link connects to the input under it.
+    fn graph_released(&mut self, i: usize) -> Task<Message> {
+        let sections = self.graph_all_sections(i);
+        match self.tabs[i].graph.drag.take() {
+            Some(Drag::Palette(item)) => {
+                self.graph_step(i, move |app| {
+                    let pos = app.tabs[i].graph.drop_position(true);
+                    app.tabs[i].graph.add_node(item, Vec::new(), pos);
+                    Vec::new()
+                })
+            }
+            Some(Drag::Link(from)) => {
+                let before = self.tabs[i].graph.detached_undo.take();
+                let target = self.tabs[i].graph.hit_input(&sections);
+                self.graph_step_with_before(i, before, move |app| {
+                    if let Some(to) = target {
+                        app.graph_connect(i, from, to);
+                    }
+                    Vec::new()
+                })
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Links the input `to` to the source picked for it.
+    fn graph_pick_source(&mut self, i: usize, from: Port, to: Port) -> Task<Message> {
+        // Choosing the current source changes nothing; a source the
+        // input's node reaches would close a loop.
+        let engine = &self.tabs[i].graph.engine;
+        let current = engine
+            .links
+            .iter()
+            .any(|link| link.to == to && link.from == from);
+        if current || engine.reaches(to.node, from.node) {
+            return Task::none();
+        }
+        self.graph_step(i, |app| {
+            app.graph_connect(i, from, to);
+            Vec::new()
+        })
+    }
+
+    /// Removes node `id`, and the entities that it made.
+    fn graph_delete_node(&mut self, i: usize, id: NodeId) -> Task<Message> {
+        self.graph_step(i, move |app| {
+            let graph = &mut app.tabs[i].graph;
+            // Only the entities a node made go with it.
+            let owns = graph.engine.node(id).is_some_and(|node| match &node.kind {
+                Kind::Object(name) => {
+                    ObjectKind::from_name(name).is_some_and(ObjectKind::owns)
+                }
+                Kind::Op(_) => false,
+            });
+            graph.engine.remove(id);
+            graph.drafts.retain(|port, _| port.node != id);
+            let handles = graph
+                .ui
+                .remove(&id)
+                .filter(|_| owns)
+                .map(|ui| ui.handles)
+                .unwrap_or_default();
+            let live: Vec<Handle> = handles
+                .into_iter()
+                .filter(|handle| app.tabs[i].scene.session.document.get_entity(*handle).is_some())
+                .collect();
+            if !live.is_empty() {
+                app.tabs[i].scene.erase_entities(&live);
+                app.tabs[i].dirty = true;
+                app.refresh_properties();
+            }
+            Vec::new()
+        })
+    }
+
+    /// Asks for a file name and writes the graph of drawing `i` to it.
+    fn graph_save(&mut self, i: usize) -> Task<Message> {
+        if self.lifecycle.read_only {
+            self.command_line.push_error(
+                crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+            );
+            return Task::none();
+        }
+        let bytes = self.graph_file_bytes(i);
+        Task::perform(
+            async move {
+                let handle = crate::sys::file_dialog()
+                    .set_title(crate::t!("Save Node Graph").as_ref())
+                    .add_filter(crate::t!("Node Graph").as_ref(), &["ocg"])
+                    .set_file_name("graph.ocg")
+                    .save_file()
+                    .await?;
+                let name = crate::sys::handle_path(&handle)
+                    .to_string_lossy()
+                    .into_owned();
+                Some(
+                    handle
+                        .write(&bytes)
+                        .await
+                        .map(|()| name)
+                        .map_err(|e| e.to_string()),
+                )
+            },
+            |result| Message::Graph(GraphMsg::Saved(result)),
+        )
     }
 
     /// Parse an Open's `.ocg` bytes on a worker (`parser`; a test can give

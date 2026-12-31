@@ -74,8 +74,8 @@ impl Site {
         let found = listed(&app.tabs[i].scene.session.document);
         let of = |k: usize| found.iter().find(|c| c.name.ends_with(&format!("-{k}"))).expect("the scan").handle;
         let mut site = Self { app, clouds: (0..count).map(of).collect(), files };
-        for k in 0..count {
-            site.put(k, truth(k) + OFF[k]);
+        for (k, &off) in OFF.iter().enumerate().take(count) {
+            site.put(k, truth(k) + off);
             let handle = site.clouds[k];
             let document = &mut site.app.tabs[i].scene.session.document;
             CloudState { factor: SCALE, ..Default::default() }.write(document, handle);
@@ -175,10 +175,10 @@ fn a_street_is_adjusted_in_one_undo_step_and_saved() {
     site.say(M::Accept);
     let after = site.places();
     assert_eq!(after[0], before[0]);
-    for k in 1..4 {
+    for (k, off) in OFF.iter().enumerate().skip(1) {
         assert!(site.off(k) < 0.003, "scan {k} is {} m off", site.off(k));
         let record = Record::of(&site.common(k)).expect("the record");
-        assert!(record.checked && (record.moved - OFF[k].length()).abs() < 0.004, "{record:?}");
+        assert!(record.checked && (record.moved - off.length()).abs() < 0.004, "{record:?}");
         assert!((CloudState::of(&site.common(k)).factor - SCALE).abs() < 1e-12);
     }
     assert!(Record::of(&site.common(0)).is_none());
@@ -290,12 +290,12 @@ fn a_group_goes_along_with_the_scan_that_was_placed() {
     let mut site = Site::new("adjust-along", 4);
     let i = site.app.active_tab;
     // scans 1 to 3 came linked near zero, at true size
-    for k in 1..4 {
+    for (k, &scanner) in SCANNERS.iter().enumerate().skip(1) {
         let handle = site.clouds[k];
         let document = &mut site.app.tabs[i].scene.session.document;
         if let Some(document::EntityType::Extended(extended)) = document.get_entity_mut(handle) {
             if let ExtendedEntityData::PointCloudEx(data) = &mut extended.data {
-                data.ucs_origin = vector(SCANNERS[k]);
+                data.ucs_origin = vector(scanner);
                 [data.ucs_x_direction, data.ucs_y_direction, data.ucs_z_direction] =
                     [DVec3::X, DVec3::Y, DVec3::Z].map(|axis| vector(turned(k) * axis));
             }

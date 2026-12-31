@@ -9,6 +9,7 @@
 //!     release, so the process dies silently).
 //!   - GLES path: shader compilation failure (e.g. `no default precision`
 //!     inside iced's own gradient pipeline) on old Mesa.
+//!
 //! Selecting a working backend via `WGPU_BACKEND` before iced boots avoids
 //! both classes.
 //!
@@ -758,51 +759,11 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
         None
     });
     if cli_backend.is_some() || env_backend.is_some() || safe_mode || !gpu_guard_active() {
-        let d = decide_backend(
-            cli_backend,
-            env_backend.as_deref(),
-            safe_mode,
-            &[],
-            &[],
-            &[],
-            None,
-            gpu_guard_active(),
-        );
-        if let Some(v) = &d.backend_value {
-            std::env::set_var("WGPU_BACKEND", v);
-        }
-        record_active(ActiveGpu {
-            backend: d.backend_value.clone(),
-            adapter: None,
-            driver: String::new(),
-            origin: origin.to_string(),
-            legacy: false,
-        });
-        return GpuResolution {
-            backend_value: d.backend_value,
-            reason: d.reason,
-            compat_renderer: false,
-        };
+        return resolve_unprobed(cli_backend, env_backend.as_deref(), safe_mode, origin);
     }
     let mut candidates = candidate_backends();
     let mut origin = origin.to_string();
-    let mut results: Vec<(String, Option<ProbeCaps>)> = Vec::new();
-    for backend in &candidates {
-        if excluded.iter().any(|e| e == backend) {
-            continue;
-        }
-        let caps = run_probe_for(backend);
-        eprintln!(
-            "[gpu] probe {backend}: {}",
-            caps.as_ref()
-                .map(|c| c.adapter.as_str())
-                .unwrap_or("FAILED")
-        );
-        results.push((backend.clone(), caps));
-        if results.iter().any(|(_, c)| c.is_some()) {
-            break;
-        }
-    }
+    let mut results = probe_candidates(&candidates, &excluded);
     // Older GPUs that DX12/Vulkan accept but run poorly: when the winning
     // probe says the adapter is below the WebGPU baseline, try GL first. GL
     // only wins if its own probe passes, so this never trades a working
@@ -843,20 +804,7 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
             .and_then(|p| std::fs::read_to_string(p).ok())
             .is_some_and(|text| crash_report_blames_the_device(&text))
     {
-        for backend in std::mem::take(&mut excluded) {
-            let caps = run_probe_for(&backend);
-            eprintln!(
-                "[gpu] nothing else passed; retry {backend} from the previous run: {}",
-                caps.as_ref()
-                    .map(|c| c.adapter.as_str())
-                    .unwrap_or("FAILED")
-            );
-            let passed = caps.is_some();
-            results.push((backend, caps));
-            if passed {
-                break;
-            }
-        }
+        retry_suspects(std::mem::take(&mut excluded), &mut results);
     }
     let d = decide_backend(
         None,
@@ -872,22 +820,8 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
         .iter()
         .filter(|(b, _)| Some(b) == d.backend_value.as_ref())
         .find_map(|(_, c)| c.clone());
-    // The window asks for the high-performance adapter; when the probe
-    // settled on the integrated GPU, ask for that one instead, or the window
-    // would open on the discrete GPU the probe passed over.
-    if chosen.as_ref().is_some_and(|c| c.integrated)
-        && std::env::var_os("WGPU_POWER_PREF").is_none()
-    {
-        std::env::set_var("WGPU_POWER_PREF", "low");
-    }
-    // Read by iced when it sets up the window's surface; a value the user set wins.
-    if std::env::var_os("ICED_PRESENT_MODE").is_none()
-        && chosen
-            .as_ref()
-            .is_some_and(|c| vsync_can_freeze(&c.backend, &c.driver, wayland_session()))
-    {
-        std::env::set_var("ICED_PRESENT_MODE", "no_vsync");
-        eprintln!("[gpu] NVIDIA on Wayland: presenting without vsync, so that the window cannot freeze");
+    if let Some(chosen) = &chosen {
+        export_window_settings(chosen);
     }
     if let Some(v) = &d.backend_value {
         std::env::set_var("WGPU_BACKEND", v);
@@ -919,6 +853,101 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
         backend_value: d.backend_value,
         reason: d.reason,
         compat_renderer: d.compat_renderer,
+    }
+}
+
+/// The resolution of a run that says its backend, or that has no probes: no
+/// probe child is started.
+fn resolve_unprobed(
+    cli_backend: Option<&str>,
+    env_backend: Option<&str>,
+    safe_mode: bool,
+    origin: &str,
+) -> GpuResolution {
+    let d = decide_backend(
+        cli_backend,
+        env_backend,
+        safe_mode,
+        &[],
+        &[],
+        &[],
+        None,
+        gpu_guard_active(),
+    );
+    if let Some(v) = &d.backend_value {
+        std::env::set_var("WGPU_BACKEND", v);
+    }
+    record_active(ActiveGpu {
+        backend: d.backend_value.clone(),
+        adapter: None,
+        driver: String::new(),
+        origin: origin.to_string(),
+        legacy: false,
+    });
+    GpuResolution {
+        backend_value: d.backend_value,
+        reason: d.reason,
+        compat_renderer: false,
+    }
+}
+
+/// Probe the candidates that are not excluded, in order, up to the first that
+/// passes.
+fn probe_candidates(candidates: &[String], excluded: &[String]) -> Vec<(String, Option<ProbeCaps>)> {
+    let mut results: Vec<(String, Option<ProbeCaps>)> = Vec::new();
+    for backend in candidates {
+        if excluded.iter().any(|e| e == backend) {
+            continue;
+        }
+        let caps = run_probe_for(backend);
+        eprintln!(
+            "[gpu] probe {backend}: {}",
+            caps.as_ref()
+                .map(|c| c.adapter.as_str())
+                .unwrap_or("FAILED")
+        );
+        results.push((backend.clone(), caps));
+        if results.iter().any(|(_, c)| c.is_some()) {
+            break;
+        }
+    }
+    results
+}
+
+/// Probe the backends the previous run's crash implicated, up to the first
+/// that passes.
+fn retry_suspects(suspects: Vec<String>, results: &mut Vec<(String, Option<ProbeCaps>)>) {
+    for backend in suspects {
+        let caps = run_probe_for(&backend);
+        eprintln!(
+            "[gpu] nothing else passed; retry {backend} from the previous run: {}",
+            caps.as_ref()
+                .map(|c| c.adapter.as_str())
+                .unwrap_or("FAILED")
+        );
+        let passed = caps.is_some();
+        results.push((backend, caps));
+        if passed {
+            break;
+        }
+    }
+}
+
+/// What the window reads from the environment when it opens on the adapter
+/// that was `chosen`.
+fn export_window_settings(chosen: &ProbeCaps) {
+    // The window asks for the high-performance adapter; when the probe
+    // settled on the integrated GPU, ask for that one instead, or the window
+    // would open on the discrete GPU the probe passed over.
+    if chosen.integrated && std::env::var_os("WGPU_POWER_PREF").is_none() {
+        std::env::set_var("WGPU_POWER_PREF", "low");
+    }
+    // Read by iced when it sets up the window's surface; a value the user set wins.
+    if std::env::var_os("ICED_PRESENT_MODE").is_none()
+        && vsync_can_freeze(&chosen.backend, &chosen.driver, wayland_session())
+    {
+        std::env::set_var("ICED_PRESENT_MODE", "no_vsync");
+        eprintln!("[gpu] NVIDIA on Wayland: presenting without vsync, so that the window cannot freeze");
     }
 }
 
@@ -1586,6 +1615,7 @@ mod tests {
         disarm_sentinel();
         assert!(!previous_run_crashed());
         assert!(crashed_backends().is_empty());
+        // SAFETY: serialized by SENTINEL_TESTS; process-local test directory hook.
         unsafe { std::env::remove_var(SENTINEL_DIR_ENV) };
     }
 
@@ -1622,6 +1652,7 @@ mod tests {
         assert!(crashed_backends().is_empty());
 
         disarm_sentinel();
+        // SAFETY: serialized by SENTINEL_TESTS; process-local test directory hook.
         unsafe { std::env::remove_var(SENTINEL_DIR_ENV) };
     }
 
@@ -1698,6 +1729,7 @@ mod tests {
 
         let _ = std::fs::remove_file(&report);
         disarm_sentinel();
+        // SAFETY: serialized by SENTINEL_TESTS; process-local test directory hook.
         unsafe { std::env::remove_var(SENTINEL_DIR_ENV) };
     }
 
@@ -1796,6 +1828,7 @@ mod tests {
         };
         save_prefs(p);
         assert_eq!(load_prefs(), p);
+        // SAFETY: serialized by SENTINEL_TESTS; process-local test directory hook.
         unsafe { std::env::remove_var(SENTINEL_DIR_ENV) };
     }
 }

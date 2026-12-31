@@ -22,6 +22,7 @@ use ocs_solid::model::{r, Brep};
 use solidcore_step::assembly::{Bound, Kind};
 
 use super::brep_build::{self, Builder, EdgeCurve, FaceSpec};
+use super::iges_surfaces as build;
 use super::step_import::compose;
 
 /// One parameter: a number, or a Hollerith string.
@@ -147,6 +148,22 @@ fn matrix_of(entity: &Entity) -> Matrix {
 fn subfigure_parts(definition: &Entity) -> impl Iterator<Item = usize> + '_ {
     let count = definition.params.get(3).map_or(0.0, P::num) as usize;
     definition.params.iter().skip(4).take(count).map(|p| p.num() as usize)
+}
+
+/// A surface, and the spline whose parameter domain bounds it when the file
+/// trims it with nothing.
+type SurfaceSpec = (r::Surface, Option<NurbsSurface3>);
+
+fn spline_spec(s: NurbsSurface3) -> Option<SurfaceSpec> {
+    Some((brep_build::spline_surface(&s)?, Some(s)))
+}
+
+fn plane_surface(f: r::Frame) -> r::Surface {
+    r::Surface::Plane {
+        origin: f.origin,
+        u_axis: f.x_axis,
+        v_axis: f.y_axis,
+    }
 }
 
 impl Doc {
@@ -338,11 +355,11 @@ impl Doc {
     /// from and to — composite curves taken apart.
     /// Composite curves nest only a few deep, so a deeper (or circular) one
     /// is refused.
-    fn pieces(&self, pointer: f64) -> Option<Vec<(EdgeCurve, [f64; 3], [f64; 3])>> {
+    fn pieces(&self, pointer: f64) -> Option<Vec<Piece>> {
         self.pieces_at(pointer, 0)
     }
 
-    fn pieces_at(&self, pointer: f64, depth: usize) -> Option<Vec<(EdgeCurve, [f64; 3], [f64; 3])>> {
+    fn pieces_at(&self, pointer: f64, depth: usize) -> Option<Vec<Piece>> {
         let entity = self.get(pointer)?;
         if entity.kind == 102 {
             if depth >= 8 {
@@ -379,7 +396,7 @@ impl Doc {
 
     /// The model-space pieces of a curve on a surface (142) or a boundary
     /// (141), each of the latter's curves in the sense it is run.
-    fn boundary(&self, pointer: f64) -> Option<Vec<(EdgeCurve, [f64; 3], [f64; 3])>> {
+    fn boundary(&self, pointer: f64) -> Option<Vec<Piece>> {
         let entity = self.get(pointer)?;
         let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
         match entity.kind {
@@ -746,49 +763,20 @@ impl Doc {
 
     /// A surface, and the spline whose parameter domain bounds it when the
     /// file trims it with nothing (none for the unbounded analytic ones).
-    fn surface_spec(&self, pointer: f64) -> Option<(r::Surface, Option<NurbsSurface3>)> {
+    fn surface_spec(&self, pointer: f64) -> Option<SurfaceSpec> {
         self.surface_spec_at(pointer, 0)
     }
 
     /// [`Doc::surface_spec`] with offsets (140) of offsets nested `depth`
     /// deep; a deeper (or circular) chain is refused.
-    fn surface_spec_at(
-        &self,
-        pointer: f64,
-        depth: usize,
-    ) -> Option<(r::Surface, Option<NurbsSurface3>)> {
-        use super::iges_surfaces as build;
+    fn surface_spec_at(&self, pointer: f64, depth: usize) -> Option<SurfaceSpec> {
         let entity = self.get(pointer)?;
         let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
         let form1 = |k: usize| (entity.form == 1).then(|| v(k));
-        let spline = |s: NurbsSurface3| Some((brep_build::spline_surface(&s)?, Some(s)));
-        let plane = |f: r::Frame| r::Surface::Plane {
-            origin: f.origin,
-            u_axis: f.x_axis,
-            v_axis: f.y_axis,
-        };
         match entity.kind {
-            128 => spline(self.surface(pointer)?),
-            190 => Some((plane(self.frame(v(1), Some(v(2)), form1(3))?), None)),
-            // The plane A·x + B·y + C·z = D; a trimmed surface brings its
-            // own boundary, so the bounding curve of forms ±1 is not needed.
-            108 => {
-                let n = [v(1), v(2), v(3)];
-                let len2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
-                if !(len2 > 1e-24) || !v(4).is_finite() {
-                    return None;
-                }
-                let at = n.map(|c| c * v(4) / len2);
-                let normal = match (entity.transform != 0)
-                    .then(|| self.matrix(entity.transform))
-                    .flatten()
-                {
-                    Some(m) => [0, 1, 2].map(|r| m[r][0] * n[0] + m[r][1] * n[1] + m[r][2] * n[2]),
-                    None => n,
-                };
-                let x = build::any_perpendicular(ocs_geom::space::Vec3::from(normal)).to_array();
-                Some((plane(frame(self.place(entity)(at), x, normal)?), None))
-            }
+            128 => spline_spec(self.surface(pointer)?),
+            190 => Some((plane_surface(self.frame(v(1), Some(v(2)), form1(3))?), None)),
+            108 => self.plane_spec(entity),
             192 => Some((
                 r::Surface::Cylinder {
                     frame: self.frame(v(1), Some(v(2)), form1(4))?,
@@ -821,32 +809,12 @@ impl Doc {
                 },
                 None,
             )),
-            120 => {
-                let (o, dir) = self.axis_of(v(1))?;
-                let generatrix = self.nurbs_curve(v(2))?;
-                let net = build::revolve(&generatrix, o, dir, v(3), v(4))?;
-                // A straight generatrix sweeps a cylinder or a cone, a circular
-                // arc in a plane through the axis a sphere or a torus (part
-                // of a turn too).
-                let analytic = match self.get(v(2)).map(|g| g.kind) {
-                    Some(110) => {
-                        let (t0, t1) = generatrix.domain();
-                        let (a, b) = (generatrix.point_at_knot(t0), generatrix.point_at_knot(t1));
-                        analytic_revolution(a, b, o, dir, v(3), self.resolution)
-                    }
-                    Some(100) => self.arc_revolution(v(2), o, dir, v(3)),
-                    _ => None,
-                };
-                match analytic {
-                    Some(surface) => Some((surface, Some(net))),
-                    None => spline(net),
-                }
-            }
+            120 => self.revolution_spec(entity),
             122 => {
                 let directrix = self.nurbs_curve(v(1))?;
                 let start = directrix.point_at_knot(directrix.domain().0);
                 let end = self.place(entity)([v(2), v(3), v(4)]);
-                spline(build::tabulate(
+                spline_spec(build::tabulate(
                     &directrix,
                     [end[0] - start[0], end[1] - start[1], end[2] - start[2]],
                 )?)
@@ -860,124 +828,177 @@ impl Doc {
                 if v(3) == 1.0 {
                     second = second.reversed()?;
                 }
-                spline(build::ruled(&first, &second)?)
+                spline_spec(build::ruled(&first, &second)?)
             }
-            114 => {
-                let (m, n) = (v(3) as usize, v(4) as usize);
-                // Patch (i, j) is the coefficient block i·(n+1) + j: the file
-                // keeps a block for each break point, the last ones unused.
-                // The sizes come from the file: refuse ones its parameters
-                // cannot hold.
-                let blocks = m
-                    .checked_sub(1)?
-                    .checked_mul(n.checked_add(1)?)?
-                    .checked_add(n)?;
-                let end = m
-                    .checked_add(n)?
-                    .checked_add(7)?
-                    .checked_add(blocks.checked_mul(48)?)?;
-                if n == 0 || end > entity.params.len() {
-                    return None;
-                }
-                let tu: Vec<f64> = (5..=5 + m).map(v).collect();
-                let tv: Vec<f64> = (6 + m..=6 + m + n).map(v).collect();
-                let at = 7 + m + n;
-                let place = self.place(entity);
-                let coefficients: Vec<[[f64; 16]; 3]> = (0..m * n)
-                    .map(|k| (k / n) * (n + 1) + k % n)
-                    .map(|k| {
-                        [0, 1, 2]
-                            .map(|axis| std::array::from_fn(|c| v(at + 48 * k + 16 * axis + c)))
-                    })
-                    .collect();
-                let raw = build::patches(&tu, &tv, &coefficients)?;
-                // The placement applies to the control points.
-                let (du, dv) = raw.degrees();
-                let (uk, vk) = raw.knots();
-                let rows = raw
-                    .control_points()
-                    .iter()
-                    .map(|row| row.iter().map(|p| place(*p)).collect())
-                    .collect();
-                spline(NurbsSurface3::new(
-                    du,
-                    dv,
-                    rows,
-                    uk.to_vec(),
-                    vk.to_vec(),
-                    None,
-                )?)
-            }
-            140 => {
-                // The base pushed along its own normal (u × v): a plane
-                // moves, a cylinder, sphere or torus keeps its axis and
-                // changes radius; any other base becomes an offset surface.
-                if depth >= 8 {
-                    return None;
-                }
-                let (surface, Some(base)) = self.surface_spec_at(v(5), depth + 1)? else {
-                    return None;
-                };
-                let distance = v(4) * self.scale;
-                // A base whose normal is the same everywhere (a plane) moves.
-                let ((u0, u1), (v0, v1)) = base.domain();
-                let normals: Option<Vec<[f64; 3]>> = (0..9)
-                    .map(|k| {
-                        let (s, t) = ((k % 3) as f64 / 2.0, (k / 3) as f64 / 2.0);
-                        base.normal_at_knot(u0 + (u1 - u0) * s, v0 + (v1 - v0) * t)
-                    })
-                    .collect();
-                if let Some(normals) = normals {
-                    let n = Vec3::from(normals[0]);
-                    if normals.iter().all(|m| Vec3::from(*m).distance(n) <= 1e-12) {
-                        return spline(build::translated(&base, (n * distance).to_array())?);
-                    }
-                }
-                let net = offset_surface(&base, distance)?;
-                // A point of the offset, to read the new radius off.
-                let ((u0, u1), (v0, v1)) = net.domain();
-                let p = Vec3::from(net.point_at_knot(0.5 * (u0 + u1), 0.5 * (v0 + v1)));
-                let axis = |frame: &r::Frame| {
-                    let k = Vec3::from(frame.x_axis).cross(Vec3::from(frame.y_axis));
-                    (Vec3::from(frame.origin), k)
-                };
-                let around = |frame: &r::Frame| {
-                    let (o, k) = axis(frame);
-                    let q = p - o;
-                    (q - k * q.dot(k)).length()
-                };
-                let offset = match surface {
-                    r::Surface::Cylinder { frame, .. } => r::Surface::Cylinder {
-                        radius: around(&frame),
-                        frame,
-                    },
-                    r::Surface::Sphere { frame, .. } => r::Surface::Sphere {
-                        radius: (p - Vec3::from(frame.origin)).length(),
-                        frame,
-                    },
-                    r::Surface::Torus {
-                        frame,
-                        major_radius,
-                        tube_start,
-                        ..
-                    } => {
-                        let (o, k) = axis(&frame);
-                        let q = p - o;
-                        let tube = o + (q - k * q.dot(k)).normalize()? * major_radius;
-                        r::Surface::Torus {
-                            frame,
-                            major_radius,
-                            minor_radius: (p - tube).length(),
-                            tube_start,
-                        }
-                    }
-                    // Any other base's offset is the spline through its points.
-                    _ => return spline(net),
-                };
-                Some((offset, Some(net)))
-            }
+            114 => self.patches_spec(entity),
+            140 => self.offset_spec(entity, depth),
             _ => None,
         }
+    }
+
+    /// The plane A·x + B·y + C·z = D (108); a trimmed surface brings its own
+    /// boundary, so the bounding curve of forms ±1 is not needed.
+    fn plane_spec(&self, entity: &Entity) -> Option<SurfaceSpec> {
+        let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
+        let n = [v(1), v(2), v(3)];
+        let len2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+        if len2.is_nan() || len2 <= 1e-24 || !v(4).is_finite() {
+            return None;
+        }
+        let at = n.map(|c| c * v(4) / len2);
+        let normal = match (entity.transform != 0)
+            .then(|| self.matrix(entity.transform))
+            .flatten()
+        {
+            Some(m) => [0, 1, 2].map(|r| m[r][0] * n[0] + m[r][1] * n[1] + m[r][2] * n[2]),
+            None => n,
+        };
+        let x = build::any_perpendicular(ocs_geom::space::Vec3::from(normal)).to_array();
+        Some((plane_surface(frame(self.place(entity)(at), x, normal)?), None))
+    }
+
+    /// A surface of revolution (120).
+    fn revolution_spec(&self, entity: &Entity) -> Option<SurfaceSpec> {
+        let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
+        let (o, dir) = self.axis_of(v(1))?;
+        let generatrix = self.nurbs_curve(v(2))?;
+        let net = build::revolve(&generatrix, o, dir, v(3), v(4))?;
+        // A straight generatrix sweeps a cylinder or a cone, a circular
+        // arc in a plane through the axis a sphere or a torus (part
+        // of a turn too).
+        let analytic = match self.get(v(2)).map(|g| g.kind) {
+            Some(110) => {
+                let (t0, t1) = generatrix.domain();
+                let (a, b) = (generatrix.point_at_knot(t0), generatrix.point_at_knot(t1));
+                analytic_revolution(a, b, o, dir, v(3), self.resolution)
+            }
+            Some(100) => self.arc_revolution(v(2), o, dir, v(3)),
+            _ => None,
+        };
+        match analytic {
+            Some(surface) => Some((surface, Some(net))),
+            None => spline_spec(net),
+        }
+    }
+
+    /// A parametric spline surface (114).
+    fn patches_spec(&self, entity: &Entity) -> Option<SurfaceSpec> {
+        let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
+        let (m, n) = (v(3) as usize, v(4) as usize);
+        // Patch (i, j) is the coefficient block i·(n+1) + j: the file
+        // keeps a block for each break point, the last ones unused.
+        // The sizes come from the file: refuse ones its parameters
+        // cannot hold.
+        let blocks = m
+            .checked_sub(1)?
+            .checked_mul(n.checked_add(1)?)?
+            .checked_add(n)?;
+        let end = m
+            .checked_add(n)?
+            .checked_add(7)?
+            .checked_add(blocks.checked_mul(48)?)?;
+        if n == 0 || end > entity.params.len() {
+            return None;
+        }
+        let tu: Vec<f64> = (5..=5 + m).map(v).collect();
+        let tv: Vec<f64> = (6 + m..=6 + m + n).map(v).collect();
+        let at = 7 + m + n;
+        let place = self.place(entity);
+        let coefficients: Vec<[[f64; 16]; 3]> = (0..m * n)
+            .map(|k| (k / n) * (n + 1) + k % n)
+            .map(|k| {
+                [0, 1, 2].map(|axis| std::array::from_fn(|c| v(at + 48 * k + 16 * axis + c)))
+            })
+            .collect();
+        let raw = build::patches(&tu, &tv, &coefficients)?;
+        // The placement applies to the control points.
+        let (du, dv) = raw.degrees();
+        let (uk, vk) = raw.knots();
+        let rows = raw
+            .control_points()
+            .iter()
+            .map(|row| row.iter().map(|p| place(*p)).collect())
+            .collect();
+        spline_spec(NurbsSurface3::new(
+            du,
+            dv,
+            rows,
+            uk.to_vec(),
+            vk.to_vec(),
+            None,
+        )?)
+    }
+
+    /// An offset surface (140), `depth` offsets deep.
+    ///
+    /// The base pushed along its own normal (u × v): a plane moves, a
+    /// cylinder, sphere or torus keeps its axis and changes radius; any other
+    /// base becomes an offset surface.
+    fn offset_spec(&self, entity: &Entity, depth: usize) -> Option<SurfaceSpec> {
+        let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
+        if depth >= 8 {
+            return None;
+        }
+        let (surface, Some(base)) = self.surface_spec_at(v(5), depth + 1)? else {
+            return None;
+        };
+        let distance = v(4) * self.scale;
+        // A base whose normal is the same everywhere (a plane) moves.
+        let ((u0, u1), (v0, v1)) = base.domain();
+        let normals: Option<Vec<[f64; 3]>> = (0..9)
+            .map(|k| {
+                let (s, t) = ((k % 3) as f64 / 2.0, (k / 3) as f64 / 2.0);
+                base.normal_at_knot(u0 + (u1 - u0) * s, v0 + (v1 - v0) * t)
+            })
+            .collect();
+        if let Some(normals) = normals {
+            let n = Vec3::from(normals[0]);
+            if normals.iter().all(|m| Vec3::from(*m).distance(n) <= 1e-12) {
+                return spline_spec(build::translated(&base, (n * distance).to_array())?);
+            }
+        }
+        let net = offset_surface(&base, distance)?;
+        // A point of the offset, to read the new radius off.
+        let ((u0, u1), (v0, v1)) = net.domain();
+        let p = Vec3::from(net.point_at_knot(0.5 * (u0 + u1), 0.5 * (v0 + v1)));
+        let axis = |frame: &r::Frame| {
+            let k = Vec3::from(frame.x_axis).cross(Vec3::from(frame.y_axis));
+            (Vec3::from(frame.origin), k)
+        };
+        let around = |frame: &r::Frame| {
+            let (o, k) = axis(frame);
+            let q = p - o;
+            (q - k * q.dot(k)).length()
+        };
+        let offset = match surface {
+            r::Surface::Cylinder { frame, .. } => r::Surface::Cylinder {
+                radius: around(&frame),
+                frame,
+            },
+            r::Surface::Sphere { frame, .. } => r::Surface::Sphere {
+                radius: (p - Vec3::from(frame.origin)).length(),
+                frame,
+            },
+            r::Surface::Torus {
+                frame,
+                major_radius,
+                tube_start,
+                ..
+            } => {
+                let (o, k) = axis(&frame);
+                let q = p - o;
+                let tube = o + (q - k * q.dot(k)).normalize()? * major_radius;
+                r::Surface::Torus {
+                    frame,
+                    major_radius,
+                    minor_radius: (p - tube).length(),
+                    tube_start,
+                }
+            }
+            // Any other base's offset is the spline through its points.
+            _ => return spline_spec(net),
+        };
+        Some((offset, Some(net)))
     }
 
     /// The model pieces of a curve given in a surface's parameters (x as u,
@@ -987,7 +1008,7 @@ impl Doc {
         &self,
         curve: f64,
         surface: f64,
-    ) -> Option<Vec<(EdgeCurve, [f64; 3], [f64; 3])>> {
+    ) -> Option<Vec<Piece>> {
         let surface_at = self.parameter_surface(surface)?;
         let mut out = Vec::new();
         for piece in self.pieces_unplaced(curve)? {
@@ -1025,7 +1046,7 @@ impl Doc {
     fn parameter_surface(
         &self,
         pointer: f64,
-    ) -> Option<Box<dyn Fn(f64, f64) -> Option<[f64; 3]> + '_>> {
+    ) -> Option<PointAt<'_>> {
         let entity = self.get(pointer)?;
         let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
         let net = || match self.surface_spec(pointer)? {
@@ -1122,7 +1143,7 @@ impl Doc {
     }
 
     /// [`Doc::pieces`] without the drawing scale (parameter-space curves).
-    fn pieces_unplaced(&self, pointer: f64) -> Option<Vec<(EdgeCurve, [f64; 3], [f64; 3])>> {
+    fn pieces_unplaced(&self, pointer: f64) -> Option<Vec<Piece>> {
         // ponytail: parameter curves are read through the scaled reader and
         // the scale divided back out; matrices on them are not expected.
         let scale = self.scale;
@@ -1268,7 +1289,7 @@ impl<'a> Assembly<'a> {
     /// A loop along curve pieces, in their order.
     fn curve_ring(
         &mut self,
-        pieces: Vec<(EdgeCurve, [f64; 3], [f64; 3])>,
+        pieces: Vec<Piece>,
     ) -> Option<Vec<(u32, bool)>> {
         // Pieces of one loop follow on from each other: a piece starts where
         // the one before it ends (and the last runs back to the first) even
@@ -1319,7 +1340,7 @@ impl<'a> Assembly<'a> {
         let corners = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)];
         let sides = [(1, v0), (0, u1), (1, v1), (0, u0)];
         let tolerance = self.doc.resolution;
-        let mut traced: Vec<Option<([f64; 3], [f64; 3], [f64; 3], (u32, bool))>> = Vec::new();
+        let mut traced: Vec<Option<TracedSide>> = Vec::new();
         let mut ring = Vec::new();
         for (k, (axis, at)) in sides.into_iter().enumerate() {
             let (a, b) = (corners[k], corners[(k + 1) % 4]);
@@ -1513,7 +1534,7 @@ impl Conic {
         let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
         let (a, b, c, d, e, f, z) = (v(1), v(2), v(3), v(4), v(5), v(6), v(7));
         let size = a.abs().max(b.abs()).max(c.abs());
-        if !(size > 0.0) || !size.is_finite() {
+        if size <= 0.0 || !size.is_finite() {
             return None;
         }
         // Turned to the curve's own axes, where B is zero.
@@ -1624,6 +1645,18 @@ impl Conic {
     }
 }
 
+/// A curve with the points it runs from and to.
+type Piece = (EdgeCurve, [f64; 3], [f64; 3]);
+
+/// A surface's point at two parameters.
+type PointAt<'a> = Box<dyn Fn(f64, f64) -> Option<[f64; 3]> + 'a>;
+
+/// One side of a surface's domain: three points of it, and its edge.
+type TracedSide = ([f64; 3], [f64; 3], [f64; 3], (u32, bool));
+
+/// A body with its colour and layer.
+type LayeredBody = (Brep, document::types::Color, String);
+
 /// What an IGES file holds.
 pub struct IgesModel {
     /// Each solid, scaled to the drawing, with its colour and layer.
@@ -1639,37 +1672,9 @@ pub struct IgesModel {
     pub wires: Vec<EntityType>,
 }
 
-/// `drawing_mm`: millimetres per drawing unit, `None` for a unitless drawing.
-pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
-    let text = String::from_utf8_lossy(bytes);
-    let mut sections: HashMap<char, Vec<&str>> = HashMap::new();
-    for line in text.lines() {
-        let line = line.trim_end_matches('\r');
-        if line.len() < 73 {
-            continue;
-        }
-        let Some(section) = line.get(72..73).and_then(|s| s.chars().next()) else {
-            continue;
-        };
-        sections.entry(section).or_default().push(line);
-    }
-    let directory = sections.get(&'D')?;
-    let global: String = sections
-        .get(&'G')
-        .map(|lines| lines.iter().filter_map(|l| l.get(..72)).collect())
-        .unwrap_or_default();
-    // The delimiters are themselves the first two parameters, when given.
-    let mut delimiter = ',';
-    let mut terminator = ';';
-    if global.starts_with("1H") {
-        delimiter = global.chars().nth(2).unwrap_or(',');
-        let rest = global.get(4..).unwrap_or_default();
-        if rest.starts_with("1H") {
-            terminator = rest.chars().nth(2).unwrap_or(';');
-        }
-    }
-    let globals = parameters(&global, delimiter, terminator);
-    let unit_mm = match globals.get(13).map(P::num).unwrap_or(1.0) as i32 {
+/// Millimetres per unit of the file's coordinates.
+fn unit_size(globals: &[P]) -> f64 {
+    let unit = match globals.get(13).map(P::num).unwrap_or(1.0) as i32 {
         1 => 25.4,
         4 => 304.8,
         5 => 1_609_344.0,
@@ -1691,14 +1696,22 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
             _ => 1.0,
         },
         _ => 1.0,
-    } * globals
+    };
+    unit * globals
         .get(12)
         .map(P::num)
         .filter(|s| *s > 0.0)
-        .map_or(1.0, |s| 1.0 / s);
+        .map_or(1.0, |s| 1.0 / s)
+}
 
-    let parameter_lines: HashMap<usize, &str> = sections
-        .get(&'P')
+/// The entities of the directory lines with their parameters.
+fn read_entities(
+    directory: &[&str],
+    parameter_section: Option<&Vec<&str>>,
+    delimiter: char,
+    terminator: char,
+) -> HashMap<usize, Entity> {
+    let parameter_lines: HashMap<usize, &str> = parameter_section
         .map(|lines| {
             lines
                 .iter()
@@ -1739,6 +1752,127 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
             },
         );
     }
+    entities
+}
+
+/// The manifold solids of the file.
+fn solid_bodies(doc: &Doc, layer: &impl Fn(&Entity) -> String) -> Vec<LayeredBody> {
+    let mut solids: Vec<usize> = doc
+        .entities
+        .iter()
+        .filter(|(_, e)| e.kind == 186)
+        .map(|(n, _)| *n)
+        .collect();
+    solids.sort_unstable();
+    let mut bodies = Vec::new();
+    for number in solids {
+        let entity = &doc.entities[&number];
+        let v = |k: usize| entity.params.get(k).map(P::num);
+        let Some((shell, agrees)) = v(1).zip(v(2)) else {
+            continue;
+        };
+        let mut assembly = Assembly::new(doc);
+        let mut shells = Vec::new();
+        let outer = assembly.shell(shell, agrees != 0.0);
+        let voids = (0..v(3).unwrap_or(0.0) as usize)
+            .map(|n| assembly.shell(v(4 + 2 * n)?, v(5 + 2 * n)? != 0.0))
+            .collect::<Option<Vec<_>>>();
+        if let (Some(outer), Some(voids)) = (outer, voids) {
+            shells.push(outer);
+            shells.extend(voids);
+            let kind = if shells.len() == 1 { Kind::Solid } else { Kind::Voids };
+            let tolerance = assembly.tolerance();
+            let body = assembly.build.body(&shells, kind, tolerance).ok().or_else(|| {
+                // Faces whose boundaries meet without sharing their edges
+                // are sewn into one shell.
+                let model = assembly.build.body(&shells, Kind::Model, tolerance).ok()?;
+                ocs_solid::model::sewn(&[&model], tolerance).ok()
+            });
+            if let Some(body) = body {
+                bodies.push((body, doc.color(entity.color), layer(entity)));
+            }
+        }
+    }
+    // The solids are listed last first.
+    bodies.reverse();
+    bodies
+}
+
+/// The trimmed and bounded surfaces, and the bounded ones that nothing else
+/// uses. One that closes on itself is a solid and joins `bodies`.
+fn free_surfaces(
+    doc: &Doc,
+    layer: &impl Fn(&Entity) -> String,
+    bodies: &mut Vec<LayeredBody>,
+) -> Vec<LayeredBody> {
+    let mut numbers: Vec<usize> = doc
+        .entities
+        .iter()
+        .filter(|(_, e)| {
+            matches!(e.kind, 143 | 144)
+                || (!e.subordinate && matches!(e.kind, 114 | 118 | 120 | 122 | 128 | 140))
+        })
+        .map(|(n, _)| *n)
+        .collect();
+    numbers.sort_unstable();
+    let mut sheets = Vec::new();
+    for number in numbers {
+        let entity = &doc.entities[&number];
+        let mut assembly = Assembly::new(doc);
+        let made = match entity.kind {
+            143 | 144 => assembly.sheet(entity).map(|face| (face, false)),
+            _ => assembly.whole(number as f64),
+        };
+        let Some((face, closed)) = made else {
+            continue;
+        };
+        let tolerance = assembly.tolerance();
+        let shells = [vec![face]];
+        let solid = closed
+            .then(|| assembly.build.body(&shells, Kind::Solid, tolerance).ok())
+            .flatten();
+        let attributes = (doc.color(entity.color), layer(entity));
+        if let Some(body) = solid {
+            bodies.push((body, attributes.0, attributes.1));
+        } else if let Ok(body) = assembly.build.body(&shells, Kind::Model, tolerance) {
+            sheets.push((body, attributes.0, attributes.1));
+        }
+    }
+    sheets
+}
+
+/// `drawing_mm`: millimetres per drawing unit, `None` for a unitless drawing.
+pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut sections: HashMap<char, Vec<&str>> = HashMap::new();
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.len() < 73 {
+            continue;
+        }
+        let Some(section) = line.get(72..73).and_then(|s| s.chars().next()) else {
+            continue;
+        };
+        sections.entry(section).or_default().push(line);
+    }
+    let directory = sections.get(&'D')?;
+    let global: String = sections
+        .get(&'G')
+        .map(|lines| lines.iter().filter_map(|l| l.get(..72)).collect())
+        .unwrap_or_default();
+    // The delimiters are themselves the first two parameters, when given.
+    let mut delimiter = ',';
+    let mut terminator = ';';
+    if global.starts_with("1H") {
+        delimiter = global.chars().nth(2).unwrap_or(',');
+        let rest = global.get(4..).unwrap_or_default();
+        if rest.starts_with("1H") {
+            terminator = rest.chars().nth(2).unwrap_or(';');
+        }
+    }
+    let globals = parameters(&global, delimiter, terminator);
+    let unit_mm = unit_size(&globals);
+    let entities = read_entities(directory, sections.get(&'P'), delimiter, terminator);
     // Level names: a level function property (406 form 3) names the level
     // its own entry is on.
     let level_names: HashMap<i64, String> = entities
@@ -1788,77 +1922,8 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
         .flat_map(subfigure_parts)
         .collect();
 
-    let mut solids: Vec<usize> = doc
-        .entities
-        .iter()
-        .filter(|(_, e)| e.kind == 186)
-        .map(|(n, _)| *n)
-        .collect();
-    solids.sort_unstable();
-    let mut bodies = Vec::new();
-    for number in solids {
-        let entity = &doc.entities[&number];
-        let v = |k: usize| entity.params.get(k).map(P::num);
-        let Some((shell, agrees)) = v(1).zip(v(2)) else {
-            continue;
-        };
-        let mut assembly = Assembly::new(&doc);
-        let mut shells = Vec::new();
-        let outer = assembly.shell(shell, agrees != 0.0);
-        let voids = (0..v(3).unwrap_or(0.0) as usize)
-            .map(|n| assembly.shell(v(4 + 2 * n)?, v(5 + 2 * n)? != 0.0))
-            .collect::<Option<Vec<_>>>();
-        if let (Some(outer), Some(voids)) = (outer, voids) {
-            shells.push(outer);
-            shells.extend(voids);
-            let kind = if shells.len() == 1 { Kind::Solid } else { Kind::Voids };
-            let tolerance = assembly.tolerance();
-            let body = assembly.build.body(&shells, kind, tolerance).ok().or_else(|| {
-                // Faces whose boundaries meet without sharing their edges
-                // are sewn into one shell.
-                let model = assembly.build.body(&shells, Kind::Model, tolerance).ok()?;
-                ocs_solid::model::sewn(&[&model], tolerance).ok()
-            });
-            if let Some(body) = body {
-                bodies.push((body, doc.color(entity.color), layer(entity)));
-            }
-        }
-    }
-    // The solids are listed last first.
-    bodies.reverse();
-    let mut numbers: Vec<usize> = doc
-        .entities
-        .iter()
-        .filter(|(_, e)| {
-            matches!(e.kind, 143 | 144)
-                || (!e.subordinate && matches!(e.kind, 114 | 118 | 120 | 122 | 128 | 140))
-        })
-        .map(|(n, _)| *n)
-        .collect();
-    numbers.sort_unstable();
-    let mut sheets = Vec::new();
-    for number in numbers {
-        let entity = &doc.entities[&number];
-        let mut assembly = Assembly::new(&doc);
-        let made = match entity.kind {
-            143 | 144 => assembly.sheet(entity).map(|face| (face, false)),
-            _ => assembly.whole(number as f64),
-        };
-        let Some((face, closed)) = made else {
-            continue;
-        };
-        let tolerance = assembly.tolerance();
-        let shells = [vec![face]];
-        let solid = closed
-            .then(|| assembly.build.body(&shells, Kind::Solid, tolerance).ok())
-            .flatten();
-        let attributes = (doc.color(entity.color), layer(entity));
-        if let Some(body) = solid {
-            bodies.push((body, attributes.0, attributes.1));
-        } else if let Ok(body) = assembly.build.body(&shells, Kind::Model, tolerance) {
-            sheets.push((body, attributes.0, attributes.1));
-        }
-    }
+    let mut bodies = solid_bodies(&doc, &layer);
+    let sheets = free_surfaces(&doc, &layer, &mut bodies);
     // Rational B-spline curves (126) and parametric spline curves (112) no
     // other entity uses come in as splines.
     let mut numbers: Vec<usize> = doc
@@ -1922,7 +1987,7 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
 
 /// A point along a parameter-space curve piece at `t` in 0..=1; an arc
 /// runs counter-clockwise from the piece's start to its end.
-fn piece_point((curve, from, to): &(EdgeCurve, [f64; 3], [f64; 3]), t: f64) -> Option<[f64; 3]> {
+fn piece_point((curve, from, to): &Piece, t: f64) -> Option<[f64; 3]> {
     Some(match curve {
         EdgeCurve::Line { start, end } => [0, 1, 2].map(|k| start[k] + (end[k] - start[k]) * t),
         EdgeCurve::Nurbs(n) => {

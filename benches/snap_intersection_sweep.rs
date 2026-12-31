@@ -28,7 +28,7 @@ use iced::{Point, Rectangle};
 use OpenCADStudio::scene::pick::interaction_index::InteractionIndex;
 use OpenCADStudio::scene::view::camera::Camera;
 use OpenCADStudio::scene::Scene;
-use OpenCADStudio::snap::{SnapType, Snapper};
+use OpenCADStudio::snap::{SnapType, SnapView, Snapper};
 
 #[path = "support/harness.rs"]
 mod harness;
@@ -129,12 +129,8 @@ fn main() {
         ];
         let candidates = index.query_xy(Arc::clone(&wires.wires), aabb);
         let hit = snapper.snap(
-            cursor_world,
-            cursor_screen,
+            SnapView { cursor_world, cursor_screen, view_rot, eye, bounds },
             &candidates,
-            view_rot,
-            eye,
-            bounds,
             Vec3::ZERO,
             (Vec3::X, Vec3::Y, Vec3::Z),
             None,

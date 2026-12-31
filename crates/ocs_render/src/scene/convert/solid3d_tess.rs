@@ -52,16 +52,22 @@ fn remap_acis_material_bindings(set: &mut MeshLodSet, acis: &document::entities:
     }
 }
 
-fn finish(
-    sat: SatDocument,
-    name: String,
-    color: [f32; 4],
+/// How finely the faces of a body are meshed, and which isolines they show.
+struct MeshDetail {
     facet_res: f64,
     chordal_deflection: Option<f64>,
     isolines: [usize; 2],
     planar_isolines: Option<bool>,
+}
+
+fn finish(
+    sat: SatDocument,
+    name: String,
+    color: [f32; 4],
+    detail: MeshDetail,
     acis: &document::entities::AcisData,
 ) -> Option<MeshLodSet> {
+    let MeshDetail { facet_res, chordal_deflection, isolines, planar_isolines } = detail;
     // The lift is shared with the extents, the snaps and later mesh rebuilds.
     let mut set = match crate::entities::solid3d::lifted_acis(acis, Some(&sat)) {
         Some(lifted) => crate::scene::convert::acis_kernel::tessellate_lifted(
@@ -105,10 +111,12 @@ pub fn tessellate_region(
         sat,
         region.common.handle.value().to_string(),
         color,
-        facet_res,
-        chordal_deflection,
-        [isolines; 2],
-        None,
+        MeshDetail {
+            facet_res,
+            chordal_deflection,
+            isolines: [isolines; 2],
+            planar_isolines: None,
+        },
         &region.acis_data,
     )
 }
@@ -129,10 +137,12 @@ pub fn tessellate_body(
         sat,
         body.common.handle.value().to_string(),
         color,
-        facet_res,
-        chordal_deflection,
-        [isolines; 2],
-        None,
+        MeshDetail {
+            facet_res,
+            chordal_deflection,
+            isolines: [isolines; 2],
+            planar_isolines: None,
+        },
         &body.acis_data,
     )
 }
@@ -154,10 +164,12 @@ pub fn tessellate_surface(
         sat,
         surface.common.handle.value().to_string(),
         color,
-        facet_res,
-        chordal_deflection,
-        isolines,
-        Some(planar_isolines),
+        MeshDetail {
+            facet_res,
+            chordal_deflection,
+            isolines,
+            planar_isolines: Some(planar_isolines),
+        },
         &surface.acis_data,
     )
 }
@@ -178,10 +190,12 @@ pub fn tessellate_solid3d(
         sat,
         solid.common.handle.value().to_string(),
         color,
-        facet_res,
-        chordal_deflection,
-        [isolines; 2],
-        None,
+        MeshDetail {
+            facet_res,
+            chordal_deflection,
+            isolines: [isolines; 2],
+            planar_isolines: None,
+        },
         &solid.acis_data,
     )
 }
@@ -194,19 +208,10 @@ pub fn finalize_mesh(
     triangle_material_handles: Vec<Option<document::Handle>>,
     triangle_colors: Vec<Option<[f32; 4]>>,
     color: [f32; 4],
-    xform: Option<([f64; 9], [f64; 3], f64)>,
 ) -> MeshModel {
     let mut verts_high = Vec::with_capacity(verts.len());
     let mut verts_low = Vec::with_capacity(verts.len());
     for [x, y, z] in verts {
-        let [x, y, z] = match xform {
-            Some((matrix, translation, scale)) => [
-                scale * (x * matrix[0] + y * matrix[3] + z * matrix[6]) + translation[0],
-                scale * (x * matrix[1] + y * matrix[4] + z * matrix[7]) + translation[1],
-                scale * (x * matrix[2] + y * matrix[5] + z * matrix[8]) + translation[2],
-            ],
-            None => [x, y, z],
-        };
         let high = [x as f32, y as f32, z as f32];
         verts_high.push(high);
         verts_low.push([
@@ -215,33 +220,6 @@ pub fn finalize_mesh(
             (z - high[2] as f64) as f32,
         ]);
     }
-    let normals = match xform {
-        Some((matrix, _, _)) => normals
-            .iter()
-            .map(|normal| {
-                let [x, y, z] = [normal[0] as f64, normal[1] as f64, normal[2] as f64];
-                let transformed = [
-                    x * matrix[0] + y * matrix[3] + z * matrix[6],
-                    x * matrix[1] + y * matrix[4] + z * matrix[7],
-                    x * matrix[2] + y * matrix[5] + z * matrix[8],
-                ];
-                let length = (transformed[0] * transformed[0]
-                    + transformed[1] * transformed[1]
-                    + transformed[2] * transformed[2])
-                    .sqrt();
-                if length > 1e-9 {
-                    [
-                        (transformed[0] / length) as f32,
-                        (transformed[1] / length) as f32,
-                        (transformed[2] / length) as f32,
-                    ]
-                } else {
-                    *normal
-                }
-            })
-            .collect(),
-        None => normals,
-    };
     MeshModel {
         name,
         verts: verts_high,

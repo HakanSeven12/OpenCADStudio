@@ -12,11 +12,11 @@ use crate::ui::window::cui_editor::Msg;
 impl OpenCADStudio {
     /// The Properties page's messages, on the working copy. `Err` gives back
     /// a message it does not handle.
-    pub(super) fn update_cui_object_props(&mut self, msg: Msg) -> Result<Task<Message>, Msg> {
+    pub(super) fn update_cui_object_props(&mut self, msg: Msg) -> Result<Task<Message>, Box<Msg>> {
         let edit = match msg {
             Msg::ObjectProps(edit) => edit,
             Msg::Revert => PropsEdit::Revert,
-            msg => return Err(msg),
+            msg => return Err(Box::new(msg)),
         };
         let Some(state) = self.cui_editor.as_mut() else {
             return Ok(Task::none());

@@ -66,7 +66,7 @@ impl crate::modules::civil::cutfill::alignment::Alignment for North {
         40.0
     }
     fn at(&self, chainage: f64) -> Option<crate::modules::civil::cutfill::alignment::RoadPoint> {
-        (0.0..=40.0).contains(&chainage).then(|| crate::modules::civil::cutfill::alignment::RoadPoint { east: 500_010.0, north: 6_900_000.0 + chainage, direction: [0.0, 1.0] })
+        (0.0..=40.0).contains(&chainage).then_some(crate::modules::civil::cutfill::alignment::RoadPoint { east: 500_010.0, north: 6_900_000.0 + chainage, direction: [0.0, 1.0] })
     }
 }
 

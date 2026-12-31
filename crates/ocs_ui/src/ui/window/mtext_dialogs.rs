@@ -359,77 +359,7 @@ pub fn view_paragraph<'a>(
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     use MTextDialogMsg as M;
-    let kinds = vec![
-        (TabKind::Left, t("Left")),
-        (TabKind::Center, t("Center")),
-        (TabKind::Right, t("Right")),
-        (TabKind::Decimal, t("Decimal")),
-    ];
-    let mut tab_list = column![].spacing(2);
-    for (n, (kind, position)) in d.tabs.iter().enumerate() {
-        let name = kinds
-            .iter()
-            .find(|(k, _)| k == kind)
-            .map(|(_, name)| name.clone())
-            .unwrap_or_default();
-        tab_list = tab_list.push(
-            button(
-                row![
-                    text(crate::entities::common::format_length(*position)).size(11),
-                    Space::new().width(Fill),
-                    text(name).size(11).style(muted_style),
-                ]
-                .align_y(iced::Center),
-            )
-            .on_press(msg(M::TabSelect(n)))
-            .style(button_style(d.selected_tab == Some(n)))
-            .padding([3, 8])
-            .width(Fill),
-        );
-    }
-    if d.tabs.is_empty() {
-        tab_list = tab_list.push(text(t("No tab stops")).size(11).style(muted_style));
-    }
-    let picked = d.selected_tab.is_some();
-    let separators = vec![
-        ('.', t("'.' period")),
-        (',', t("',' comma")),
-        (' ', t("' ' space")),
-    ];
-    let tabs = card(
-        t("Tab stops"),
-        column![
-            segmented(kinds, d.tab_kind, true, M::TabKind),
-            row![
-                input(&d.tab_position, LENGTH, Some(M::TabPosition)),
-                button(text(t("Add")).size(11))
-                    .on_press(msg(M::TabAdd))
-                    .style(button_style(false))
-                    .padding([4, 10]),
-                button(text(t("Modify")).size(11))
-                    .on_press_maybe(picked.then(|| msg(M::TabModify)))
-                    .style(button_style(false))
-                    .padding([4, 10]),
-                button(text(t("Remove")).size(11))
-                    .on_press_maybe(picked.then(|| msg(M::TabRemove)))
-                    .style(button_style(false))
-                    .padding([4, 10]),
-            ]
-            .spacing(6)
-            .align_y(iced::Center),
-            container(tab_list).height(Length::Fixed(72.0)).width(Fill),
-            labelled(
-                t("Decimal style"),
-                segmented(
-                    separators,
-                    d.decimal,
-                    d.tab_kind == TabKind::Decimal,
-                    M::Decimal
-                )
-            ),
-        ]
-        .spacing(8),
-    );
+    let tabs = tab_stops_card(d);
     let indents = card(
         t("Indents"),
         column![
@@ -508,6 +438,81 @@ pub fn view_paragraph<'a>(
     .padding([10, 12])
     .width(sizing.width)
     .into()
+}
+
+fn tab_stops_card(d: &ParagraphDraft) -> Element<'_, Message> {
+    use MTextDialogMsg as M;
+    let kinds = vec![
+        (TabKind::Left, t("Left")),
+        (TabKind::Center, t("Center")),
+        (TabKind::Right, t("Right")),
+        (TabKind::Decimal, t("Decimal")),
+    ];
+    let mut tab_list = column![].spacing(2);
+    for (n, (kind, position)) in d.tabs.iter().enumerate() {
+        let name = kinds
+            .iter()
+            .find(|(k, _)| k == kind)
+            .map(|(_, name)| name.clone())
+            .unwrap_or_default();
+        tab_list = tab_list.push(
+            button(
+                row![
+                    text(crate::entities::common::format_length(*position)).size(11),
+                    Space::new().width(Fill),
+                    text(name).size(11).style(muted_style),
+                ]
+                .align_y(iced::Center),
+            )
+            .on_press(msg(M::TabSelect(n)))
+            .style(button_style(d.selected_tab == Some(n)))
+            .padding([3, 8])
+            .width(Fill),
+        );
+    }
+    if d.tabs.is_empty() {
+        tab_list = tab_list.push(text(t("No tab stops")).size(11).style(muted_style));
+    }
+    let picked = d.selected_tab.is_some();
+    let separators = vec![
+        ('.', t("'.' period")),
+        (',', t("',' comma")),
+        (' ', t("' ' space")),
+    ];
+    card(
+        t("Tab stops"),
+        column![
+            segmented(kinds, d.tab_kind, true, M::TabKind),
+            row![
+                input(&d.tab_position, LENGTH, Some(M::TabPosition)),
+                button(text(t("Add")).size(11))
+                    .on_press(msg(M::TabAdd))
+                    .style(button_style(false))
+                    .padding([4, 10]),
+                button(text(t("Modify")).size(11))
+                    .on_press_maybe(picked.then(|| msg(M::TabModify)))
+                    .style(button_style(false))
+                    .padding([4, 10]),
+                button(text(t("Remove")).size(11))
+                    .on_press_maybe(picked.then(|| msg(M::TabRemove)))
+                    .style(button_style(false))
+                    .padding([4, 10]),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+            container(tab_list).height(Length::Fixed(72.0)).width(Fill),
+            labelled(
+                t("Decimal style"),
+                segmented(
+                    separators,
+                    d.decimal,
+                    d.tab_kind == TabKind::Decimal,
+                    M::Decimal
+                )
+            ),
+        ]
+        .spacing(8),
+    )
 }
 
 /// The column settings window.

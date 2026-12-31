@@ -67,13 +67,13 @@ fn pixels_with(
     pipeline.render(
         &mut encoder,
         &view,
-        Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32)),
-        rect,
-        rect,
+        RenderPlace {
+            raster: Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32)),
+            surface_dest: rect,
+            surface_clip: rect,
+        },
         [0., 0., 0., 1.],
-        mesh_wireframe,
-        false,
-        false,
+        SolidStyle { mesh_wireframe, ..Default::default() },
     );
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
@@ -1106,12 +1106,15 @@ fn a_highlight_shows_over_its_own_edge_but_not_over_one_in_front() {
             pipeline.upload_selected_wires(
                 &device,
                 &queue,
-                &[],
-                &Default::default(),
-                &Default::default(),
-                &highlights,
-                &depths,
-                Some(WireModel::SELECTED),
+                HighlightSource {
+                    wires: &[],
+                    selected: &Default::default(),
+                    hovered: &Default::default(),
+                    hover_exclude: &Default::default(),
+                    annotation_context_wires: &highlights,
+                    depth_map: &depths,
+                    selected_tint: Some(WireModel::SELECTED),
+                },
                 None,
             );
             let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &edges, &depths);

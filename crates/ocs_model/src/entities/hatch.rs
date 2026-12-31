@@ -313,115 +313,8 @@ fn properties(h: &Hatch) -> Vec<PropSection> {
         document::entities::HatchStyleType::Outer => "Outer",
         document::entities::HatchStyleType::Ignore => "Ignore",
     };
-    let area = boundary_area(h);
-    let g = &h.gradient_color;
-    let default_col = document::types::Color::Index(7);
-    let grad_c1 = g.colors.first().map(|e| e.color).unwrap_or(default_col);
-    let grad_c2 = g.colors.get(1).map(|e| e.color).unwrap_or(default_col);
-
-    if g.enabled {
-        // ── Gradient fill ──────────────────────────────────────────────────
-        let grad_type = if g.is_single_color {
-            "One color"
-        } else {
-            "Two color"
-        };
-        let (kind, inverted) = crate::display::hatch_model::GradientKind::from_name(&g.name);
-        let mut pattern_props = vec![
-            ro(
-                t!("Type").as_ref(),
-                "fill_kind",
-                t!("Gradient").into_owned(),
-            ),
-            Property {
-                label: t!("Color mode").into_owned(),
-                field: "fill_type",
-                value: PropValue::Choice {
-                    selected: grad_type.to_string(),
-                    options: vec!["One color".into(), "Two color".into()],
-                },
-            },
-            Property {
-                label: t!("Gradient type").into_owned(),
-                field: "gradient_type",
-                value: PropValue::Choice {
-                    selected: kind.choice_label(inverted).to_string(),
-                    options: crate::display::hatch_model::GradientKind::CHOICES
-                        .iter()
-                        .map(|(kind, inverted)| kind.choice_label(*inverted).to_string())
-                        .collect(),
-                },
-            },
-            Property {
-                label: t!("Color 1").into_owned(),
-                field: "gradient_color_1",
-                value: PropValue::ColorChoice(grad_c1),
-            },
-        ];
-        if g.is_single_color {
-            pattern_props.push(crate::entities::common::edit_factor_prop(
-                t!("Tint/Shade").as_ref(),
-                "gradient_tint",
-                g.color_tint.clamp(0.0, 1.0),
-            ));
-        } else {
-            pattern_props.push(Property {
-                label: t!("Color 2").into_owned(),
-                field: "gradient_color_2",
-                value: PropValue::ColorChoice(grad_c2),
-            });
-        }
-        pattern_props.push(edit_angle(
-            t!("Angle").as_ref(),
-            "pattern_angle",
-            g.angle.to_degrees(),
-        ));
-        pattern_props.push(Property {
-            label: t!("Centered").into_owned(),
-            field: "gradient_centered",
-            value: PropValue::BoolToggle {
-                field: "gradient_centered",
-                value: g.shift < 0.5,
-            },
-        });
-
-        return vec![
-            PropSection {
-                title: t!("Pattern").into_owned(),
-                props: pattern_props,
-            },
-            PropSection {
-                title: t!("Geometry").into_owned(),
-                props: vec![
-                    edit(t!("Elevation").as_ref(), "elevation", h.elevation),
-                    ro(
-                        t!("Area").as_ref(),
-                        "area",
-                        crate::entities::common::format_area(area),
-                    ),
-                    ro(
-                        t!("Cumulative area").as_ref(),
-                        "cumulative_area",
-                        crate::entities::common::format_area(area),
-                    ),
-                ],
-            },
-            PropSection {
-                title: t!("Misc").into_owned(),
-                props: vec![
-                    associative_property(h),
-                    ro(t!("Annotative").as_ref(), "annotative", String::new()),
-                    Property {
-                        label: t!("Island detection style").into_owned(),
-                        field: "style",
-                        value: PropValue::Choice {
-                            selected: style.to_string(),
-                            options: vec!["Normal".into(), "Outer".into(), "Ignore".into()],
-                        },
-                    },
-                ],
-            },
-        ];
+    if h.gradient_color.enabled {
+        return gradient_properties(h, style);
     }
 
     // ── Hatch (pattern / solid) ────────────────────────────────────────────
@@ -470,33 +363,7 @@ fn properties(h: &Hatch) -> Vec<PropSection> {
     let mut pattern_props = vec![type_row, pattern_name_row];
     pattern_props.push(ro(t!("Annotative").as_ref(), "annotative", String::new()));
     if h.is_solid {
-        pattern_props.push(edit_angle(
-            t!("Angle").as_ref(),
-            "pattern_angle",
-            h.pattern_angle.to_degrees(),
-        ));
-        pattern_props.push(edit_factor(
-            t!("Scale").as_ref(),
-            "pattern_scale",
-            h.pattern_scale,
-        ));
-        pattern_props.push(edit(t!("Origin X").as_ref(), "origin_x", 0.0));
-        pattern_props.push(edit(t!("Origin Y").as_ref(), "origin_y", 0.0));
-        pattern_props.push(ro(
-            t!("Spacing").as_ref(),
-            "spacing",
-            crate::entities::common::format_length(h.pattern_scale),
-        ));
-        pattern_props.push(ro(
-            t!("ISO pen width").as_ref(),
-            "iso_pen_width",
-            format!("{:.2} mm", h.pattern_scale),
-        ));
-        pattern_props.push(ro(
-            t!("Double").as_ref(),
-            "double",
-            if h.is_double { t!("Yes") } else { t!("No") }.into_owned(),
-        ));
+        push_solid_rows(h, &mut pattern_props);
     } else {
         pattern_props.push(edit_angle(
             t!("Angle").as_ref(),
@@ -567,29 +434,160 @@ fn properties(h: &Hatch) -> Vec<PropSection> {
         });
     }
 
-    let sections = vec![
+    vec![
         PropSection {
             title: t!("Pattern").into_owned(),
             props: pattern_props,
         },
-        PropSection {
-            title: t!("Geometry").into_owned(),
-            props: vec![
-                edit(t!("Elevation").as_ref(), "elevation", h.elevation),
-                ro(
-                    t!("Area").as_ref(),
-                    "area",
-                    crate::entities::common::format_area(area),
-                ),
-                ro(
-                    t!("Cumulative area").as_ref(),
-                    "cumulative_area",
-                    crate::entities::common::format_area(area),
-                ),
-            ],
+        geometry_section(h),
+    ]
+}
+
+/// The rows of a gradient fill, whose islands are found in `style`.
+fn gradient_properties(h: &Hatch, style: &str) -> Vec<PropSection> {
+    let g = &h.gradient_color;
+    let default_col = document::types::Color::Index(7);
+    let grad_c1 = g.colors.first().map(|e| e.color).unwrap_or(default_col);
+    let grad_c2 = g.colors.get(1).map(|e| e.color).unwrap_or(default_col);
+
+    let grad_type = if g.is_single_color {
+        "One color"
+    } else {
+        "Two color"
+    };
+    let (kind, inverted) = crate::display::hatch_model::GradientKind::from_name(&g.name);
+    let mut pattern_props = vec![
+        ro(
+            t!("Type").as_ref(),
+            "fill_kind",
+            t!("Gradient").into_owned(),
+        ),
+        Property {
+            label: t!("Color mode").into_owned(),
+            field: "fill_type",
+            value: PropValue::Choice {
+                selected: grad_type.to_string(),
+                options: vec!["One color".into(), "Two color".into()],
+            },
+        },
+        Property {
+            label: t!("Gradient type").into_owned(),
+            field: "gradient_type",
+            value: PropValue::Choice {
+                selected: kind.choice_label(inverted).to_string(),
+                options: crate::display::hatch_model::GradientKind::CHOICES
+                    .iter()
+                    .map(|(kind, inverted)| kind.choice_label(*inverted).to_string())
+                    .collect(),
+            },
+        },
+        Property {
+            label: t!("Color 1").into_owned(),
+            field: "gradient_color_1",
+            value: PropValue::ColorChoice(grad_c1),
         },
     ];
-    sections
+    if g.is_single_color {
+        pattern_props.push(crate::entities::common::edit_factor_prop(
+            t!("Tint/Shade").as_ref(),
+            "gradient_tint",
+            g.color_tint.clamp(0.0, 1.0),
+        ));
+    } else {
+        pattern_props.push(Property {
+            label: t!("Color 2").into_owned(),
+            field: "gradient_color_2",
+            value: PropValue::ColorChoice(grad_c2),
+        });
+    }
+    pattern_props.push(edit_angle(
+        t!("Angle").as_ref(),
+        "pattern_angle",
+        g.angle.to_degrees(),
+    ));
+    pattern_props.push(Property {
+        label: t!("Centered").into_owned(),
+        field: "gradient_centered",
+        value: PropValue::BoolToggle {
+            field: "gradient_centered",
+            value: g.shift < 0.5,
+        },
+    });
+
+    vec![
+        PropSection {
+            title: t!("Pattern").into_owned(),
+            props: pattern_props,
+        },
+        geometry_section(h),
+        PropSection {
+            title: t!("Misc").into_owned(),
+            props: vec![
+                associative_property(h),
+                ro(t!("Annotative").as_ref(), "annotative", String::new()),
+                Property {
+                    label: t!("Island detection style").into_owned(),
+                    field: "style",
+                    value: PropValue::Choice {
+                        selected: style.to_string(),
+                        options: vec!["Normal".into(), "Outer".into(), "Ignore".into()],
+                    },
+                },
+            ],
+        },
+    ]
+}
+
+/// The rows of a solid fill between its name and its boundary.
+fn push_solid_rows(h: &Hatch, pattern_props: &mut Vec<Property>) {
+    pattern_props.push(edit_angle(
+        t!("Angle").as_ref(),
+        "pattern_angle",
+        h.pattern_angle.to_degrees(),
+    ));
+    pattern_props.push(edit_factor(
+        t!("Scale").as_ref(),
+        "pattern_scale",
+        h.pattern_scale,
+    ));
+    pattern_props.push(edit(t!("Origin X").as_ref(), "origin_x", 0.0));
+    pattern_props.push(edit(t!("Origin Y").as_ref(), "origin_y", 0.0));
+    pattern_props.push(ro(
+        t!("Spacing").as_ref(),
+        "spacing",
+        crate::entities::common::format_length(h.pattern_scale),
+    ));
+    pattern_props.push(ro(
+        t!("ISO pen width").as_ref(),
+        "iso_pen_width",
+        format!("{:.2} mm", h.pattern_scale),
+    ));
+    pattern_props.push(ro(
+        t!("Double").as_ref(),
+        "double",
+        if h.is_double { t!("Yes") } else { t!("No") }.into_owned(),
+    ));
+}
+
+/// The elevation and the area of the fill.
+fn geometry_section(h: &Hatch) -> PropSection {
+    let area = boundary_area(h);
+    PropSection {
+        title: t!("Geometry").into_owned(),
+        props: vec![
+            edit(t!("Elevation").as_ref(), "elevation", h.elevation),
+            ro(
+                t!("Area").as_ref(),
+                "area",
+                crate::entities::common::format_area(area),
+            ),
+            ro(
+                t!("Cumulative area").as_ref(),
+                "cumulative_area",
+                crate::entities::common::format_area(area),
+            ),
+        ],
+    }
 }
 
 /// Store the second colour of a one-colour gradient, made from its first
@@ -623,111 +621,8 @@ pub fn store_tinted_color(gradient: &mut document::entities::hatch::HatchGradien
 }
 
 fn apply_geom_prop(h: &mut Hatch, field: &str, value: &str) {
-    use document::entities::{HatchPatternType, HatchStyleType};
-    // Non-numeric fields (bool toggles / enum choices) — handled before the
-    // f64 parse below, which would otherwise reject their string values.
-    match field {
-        // Background on/off (#415): off removes the HATCHBACKGROUNDCOLOR
-        // record entirely (no background), on seeds a white one for the
-        // colour picker to change.
-        "bg_enabled" => {
-            if background_color(h).is_some() {
-                clear_background_color(h);
-            } else {
-                set_background_color(h, &document::types::Color::ByLayer);
-            }
-            return;
-        }
-        "double" => {
-            h.is_double = if value == "toggle" {
-                !h.is_double
-            } else {
-                value == "true" || value == t!("Yes").as_ref() || value.eq_ignore_ascii_case("yes")
-            };
-            return;
-        }
-        "associative" => {
-            let requested = if value == "toggle" {
-                !h.is_associative
-            } else {
-                value == "true"
-            };
-            // An associative flag without source handles is inert and cannot
-            // update from boundary edits. Only enable it when a real
-            // relationship is available; disabling retains the handles so the
-            // user can turn it back on later.
-            if !requested || h.paths.iter().any(|path| !path.boundary_handles.is_empty()) {
-                h.is_associative = requested;
-            }
-            return;
-        }
-        "pattern_type_label" => {
-            let requested = match value {
-                "Predefined" => HatchPatternType::Predefined,
-                "User Defined" => HatchPatternType::UserDefined,
-                "Custom" => HatchPatternType::Custom,
-                _ => h.pattern_type,
-            };
-            if requested != h.pattern_type {
-                let old_origin = h.pattern_origin();
-                h.pattern_type = requested;
-                h.is_solid = false;
-                match requested {
-                    HatchPatternType::UserDefined => {
-                        // Rebuild user-defined geometry from its parameters.
-                        h.pattern = document::entities::HatchPattern::new("_USER");
-                    }
-                    HatchPatternType::Predefined => {
-                        if let Some(entry) = crate::display::hatch_patterns::find("ANSI31") {
-                            let mut pattern =
-                                crate::display::hatch_patterns::build_dxf_pattern(entry);
-                            scale_pattern_geometry(&mut pattern, h.pattern_scale);
-                            rotate_pattern_geometry(&mut pattern, h.pattern_angle);
-                            translate_pattern_geometry(&mut pattern, old_origin.x, old_origin.y);
-                            h.pattern = pattern;
-                        }
-                    }
-                    HatchPatternType::Custom => {}
-                }
-            }
-            return;
-        }
-        "style" => {
-            h.style = match value {
-                "Normal" => HatchStyleType::Normal,
-                "Outer" => HatchStyleType::Outer,
-                "Ignore" => HatchStyleType::Ignore,
-                _ => h.style,
-            };
-            return;
-        }
-        "fill_type" => {
-            let one_color = value == "One color";
-            if one_color && !h.gradient_color.is_single_color {
-                h.gradient_color.color_tint = 1.0;
-                h.gradient_color.is_single_color = true;
-                store_tinted_color(&mut h.gradient_color);
-            }
-            h.gradient_color.is_single_color = one_color;
-            return;
-        }
-        "gradient_type" => {
-            use crate::display::hatch_model::GradientKind;
-            if let Some((kind, invert)) = GradientKind::from_choice_label(value) {
-                h.gradient_color.name = kind.dxf_name(invert).to_string();
-            }
-            return;
-        }
-        "gradient_centered" => {
-            let centered = if value == "toggle" {
-                h.gradient_color.shift >= 0.5
-            } else {
-                value == "true"
-            };
-            h.gradient_color.shift = if centered { 0.0 } else { 1.0 };
-            return;
-        }
-        _ => {}
+    if apply_choice(h, field, value) {
+        return;
     }
     // The ISO pen width row shows a pen size such as `0.50 mm`, not a
     // length in the drawing's unit.
@@ -797,6 +692,116 @@ fn apply_geom_prop(h: &mut Hatch, field: &str, value: &str) {
         }
         "elevation" => h.elevation = v,
         _ => {}
+    }
+}
+
+/// Apply a row that is not a number, a switch or a choice from a list: `false`
+/// for any other row. These come before the number is read, which would reject
+/// their texts.
+fn apply_choice(h: &mut Hatch, field: &str, value: &str) -> bool {
+    use document::entities::{HatchPatternType, HatchStyleType};
+    match field {
+        // Background on/off (#415): off removes the HATCHBACKGROUNDCOLOR
+        // record entirely (no background), on seeds a white one for the
+        // colour picker to change.
+        "bg_enabled" => {
+            if background_color(h).is_some() {
+                clear_background_color(h);
+            } else {
+                set_background_color(h, &document::types::Color::ByLayer);
+            }
+        }
+        "double" => {
+            h.is_double = if value == "toggle" {
+                !h.is_double
+            } else {
+                value == "true" || value == t!("Yes").as_ref() || value.eq_ignore_ascii_case("yes")
+            };
+        }
+        "associative" => {
+            let requested = if value == "toggle" {
+                !h.is_associative
+            } else {
+                value == "true"
+            };
+            // An associative flag without source handles is inert and cannot
+            // update from boundary edits. Only enable it when a real
+            // relationship is available; disabling retains the handles so the
+            // user can turn it back on later.
+            if !requested || h.paths.iter().any(|path| !path.boundary_handles.is_empty()) {
+                h.is_associative = requested;
+            }
+        }
+        "pattern_type_label" => {
+            let requested = match value {
+                "Predefined" => HatchPatternType::Predefined,
+                "User Defined" => HatchPatternType::UserDefined,
+                "Custom" => HatchPatternType::Custom,
+                _ => h.pattern_type,
+            };
+            if requested != h.pattern_type {
+                change_pattern_type(h, requested);
+            }
+        }
+        "style" => {
+            h.style = match value {
+                "Normal" => HatchStyleType::Normal,
+                "Outer" => HatchStyleType::Outer,
+                "Ignore" => HatchStyleType::Ignore,
+                _ => h.style,
+            };
+        }
+        "fill_type" => {
+            let one_color = value == "One color";
+            if one_color && !h.gradient_color.is_single_color {
+                h.gradient_color.color_tint = 1.0;
+                h.gradient_color.is_single_color = true;
+                store_tinted_color(&mut h.gradient_color);
+            }
+            h.gradient_color.is_single_color = one_color;
+        }
+        "gradient_type" => {
+            use crate::display::hatch_model::GradientKind;
+            if let Some((kind, invert)) = GradientKind::from_choice_label(value) {
+                h.gradient_color.name = kind.dxf_name(invert).to_string();
+            }
+        }
+        "gradient_centered" => {
+            let centered = if value == "toggle" {
+                h.gradient_color.shift >= 0.5
+            } else {
+                value == "true"
+            };
+            h.gradient_color.shift = if centered { 0.0 } else { 1.0 };
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Give the fill the pattern type `requested`, with a pattern of that type.
+fn change_pattern_type(h: &mut Hatch, requested: document::entities::HatchPatternType) {
+    use document::entities::HatchPatternType;
+
+    let old_origin = h.pattern_origin();
+    h.pattern_type = requested;
+    h.is_solid = false;
+    match requested {
+        HatchPatternType::UserDefined => {
+            // Rebuild user-defined geometry from its parameters.
+            h.pattern = document::entities::HatchPattern::new("_USER");
+        }
+        HatchPatternType::Predefined => {
+            if let Some(entry) = crate::display::hatch_patterns::find("ANSI31") {
+                let mut pattern =
+                    crate::display::hatch_patterns::build_dxf_pattern(entry);
+                scale_pattern_geometry(&mut pattern, h.pattern_scale);
+                rotate_pattern_geometry(&mut pattern, h.pattern_angle);
+                translate_pattern_geometry(&mut pattern, old_origin.x, old_origin.y);
+                h.pattern = pattern;
+            }
+        }
+        HatchPatternType::Custom => {}
     }
 }
 
@@ -1274,14 +1279,12 @@ impl Grippable for Hatch {
                 self.rotate_pattern_about_origin(delta);
                 self.pattern_angle = angle;
             }
-            A::HatchScale => {
-                if value > 0.0 {
-                    if self.pattern_scale > 1e-12 {
-                        let factor = value / self.pattern_scale;
-                        self.scale_pattern_about_origin(factor);
-                    }
-                    self.pattern_scale = value;
+            A::HatchScale if value > 0.0 => {
+                if self.pattern_scale > 1e-12 {
+                    let factor = value / self.pattern_scale;
+                    self.scale_pattern_about_origin(factor);
                 }
+                self.pattern_scale = value;
             }
             _ => {}
         }
@@ -1322,7 +1325,7 @@ impl FallbackTess for Hatch {
                     BoundaryEdge::Polyline(poly) => {
                         key_verts.extend(poly.vertices.iter().map(|point| to_wcs(point.x, point.y)))
                     }
-                    _ => key_verts.extend([world[0], *world.last().unwrap()]),
+                    _ => key_verts.extend(world.first().into_iter().chain(world.last()).copied()),
                 }
                 match edge {
                     BoundaryEdge::CircularArc(arc) => snap_pts.push((
@@ -1386,16 +1389,14 @@ fn same_point(a: &document::types::Vector2, b: &document::types::Vector2) -> boo
 fn boundary_points(hatch: &Hatch) -> Vec<(BoundaryPoint, [f64; 2])> {
     let mut out = Vec::new();
     for (path_index, path) in hatch.paths.iter().enumerate() {
-        let mut pending_end: Option<usize> = None;
-        let mut first_start: Option<usize> = None;
-        let line = |edge: usize| match &path.edges[edge] {
-            BoundaryEdge::Line(line) => Some(line),
-            _ => None,
-        };
+        // The line whose end has no point yet, and the first line's start
+        // with the point it was given.
+        let mut pending_end: Option<(usize, &document::entities::LineEdge)> = None;
+        let mut first_start: Option<(usize, &document::types::Vector2)> = None;
         for (edge_index, edge) in path.edges.iter().enumerate() {
             if let BoundaryEdge::Line(current) = edge {
                 match pending_end {
-                    Some(previous) if same_point(&line(previous).unwrap().end, &current.start) => {
+                    Some((previous, line)) if same_point(&line.end, &current.start) => {
                         out.push((
                             BoundaryPoint::LineVertex {
                                 path: path_index,
@@ -1406,8 +1407,8 @@ fn boundary_points(hatch: &Hatch) -> Vec<(BoundaryPoint, [f64; 2])> {
                         ));
                     }
                     pending => {
-                        if let Some(previous) = pending {
-                            let end = &line(previous).unwrap().end;
+                        if let Some((previous, line)) = pending {
+                            let end = &line.end;
                             out.push((
                                 BoundaryPoint::LineVertex {
                                     path: path_index,
@@ -1418,7 +1419,7 @@ fn boundary_points(hatch: &Hatch) -> Vec<(BoundaryPoint, [f64; 2])> {
                             ));
                         }
                         if edge_index == 0 {
-                            first_start = Some(out.len());
+                            first_start = Some((out.len(), &current.start));
                         }
                         out.push((
                             BoundaryPoint::LineVertex {
@@ -1430,11 +1431,11 @@ fn boundary_points(hatch: &Hatch) -> Vec<(BoundaryPoint, [f64; 2])> {
                         ));
                     }
                 }
-                pending_end = Some(edge_index);
+                pending_end = Some((edge_index, current));
                 continue;
             }
-            if let Some(previous) = pending_end.take() {
-                let end = &line(previous).unwrap().end;
+            if let Some((previous, line)) = pending_end.take() {
+                let end = &line.end;
                 out.push((
                     BoundaryPoint::LineVertex {
                         path: path_index,
@@ -1494,11 +1495,11 @@ fn boundary_points(hatch: &Hatch) -> Vec<(BoundaryPoint, [f64; 2])> {
             }
         }
         // A closed chain: the last line ends where the first one starts.
-        if let Some(last) = pending_end {
-            let end = line(last).unwrap().end;
-            match first_start.map(|slot| (slot, &mut out[slot])) {
+        if let Some((last, line)) = pending_end {
+            let end = line.end;
+            match first_start.map(|(slot, start)| (start, &mut out[slot])) {
                 Some((
-                    _,
+                    start,
                     (
                         BoundaryPoint::LineVertex {
                             ending,
@@ -1507,7 +1508,7 @@ fn boundary_points(hatch: &Hatch) -> Vec<(BoundaryPoint, [f64; 2])> {
                         },
                         _,
                     ),
-                )) if ending.is_none() && same_point(&line(0).unwrap().start, &end) => {
+                )) if ending.is_none() && same_point(start, &end) => {
                     *ending = Some(last);
                 }
                 _ => out.push((

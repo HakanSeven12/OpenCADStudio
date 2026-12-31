@@ -243,7 +243,7 @@ fn the_faces_of_a_survey_are_painted_as_well() {
 #[test]
 fn what_is_seen_through_shows_what_is_behind_it_and_no_more() {
     let faces = Lot(11).triangles(36);
-    let glass = |index: &usize| index % 3 != 0;
+    let glass = |index: &usize| !index.is_multiple_of(3);
     for sight in sights() {
         let paint = |(look, corners): (usize, &Triangle)| Paint {
             corners: *corners,
@@ -276,7 +276,8 @@ fn what_is_seen_through_shows_what_is_behind_it_and_no_more() {
             let drawn: Vec<usize> = drawn.iter().map(|(fill, _)| looks[*fill]).collect();
             let last = drawn.iter().rposition(|face| !glass(face)).unwrap_or(0);
             let mut got = drawn[last..].to_vec();
-            (want.sort_unstable(), got.sort_unstable());
+            want.sort_unstable();
+            got.sort_unstable();
             assert_eq!(got, want, "at {at} {sight:?}");
         }
         assert!(told > 50, "{sight:?}: {told} points tell");

@@ -309,30 +309,7 @@ fn content_wires(
         .into_iter()
         .enumerate()
         .map(|(index, batch)| {
-            let (high, low) = crate::scene::convert::tessellate::points_to_ds(batch.points);
-            let mut wire = match batch.width {
-                None => {
-                    let mut wire = content_wire(name, Vec::new(), batch.color);
-                    if !high.is_empty() {
-                        wire.fill_tris = high;
-                        wire.fill_tris_low = low;
-                    }
-                    wire
-                }
-                Some(width) => {
-                    let mut wire = content_wire(name, high, batch.color);
-                    wire.points_low = low.into();
-                    if width < 0.0 {
-                        // A width in pixels (DGN line weights are not shown).
-                        wire.set_fixed_screen_width((-width) as f32);
-                    } else if width > 0.0 {
-                        wire.world_width = (width * scale) as f32;
-                    } else {
-                        wire.set_fixed_screen_width(1.0);
-                    }
-                    wire
-                }
-            };
+            let mut wire = batch_wire(batch, name, scale);
             // The first wire lowest and the last highest in the underlay's
             // depth range; a lone wire stays at the underlay's own depth.
             // The sheet's picture is drawn at that depth, so with one the
@@ -346,6 +323,35 @@ fn content_wires(
             wire
         })
         .collect()
+}
+
+/// The wire of one batch; `scale` is what a width of the sheet measures in the
+/// drawing.
+fn batch_wire(batch: Batch, name: &str, scale: f64) -> WireModel {
+    let (high, low) = crate::scene::convert::tessellate::points_to_ds(batch.points);
+    match batch.width {
+        None => {
+            let mut wire = content_wire(name, Vec::new(), batch.color);
+            if !high.is_empty() {
+                wire.fill_tris = high;
+                wire.fill_tris_low = low;
+            }
+            wire
+        }
+        Some(width) => {
+            let mut wire = content_wire(name, high, batch.color);
+            wire.points_low = low.into();
+            if width < 0.0 {
+                // A width in pixels (DGN line weights are not shown).
+                wire.set_fixed_screen_width((-width) as f32);
+            } else if width > 0.0 {
+                wire.world_width = (width * scale) as f32;
+            } else {
+                wire.set_fixed_screen_width(1.0);
+            }
+            wire
+        }
+    }
 }
 
 fn content_wire(name: &str, points: Vec<[f32; 3]>, color: [f32; 4]) -> WireModel {

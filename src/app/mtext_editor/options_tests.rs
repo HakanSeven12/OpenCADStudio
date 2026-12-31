@@ -228,37 +228,26 @@ fn the_mask_is_drawn_once_switched_on() {
             &scene.session.document,
             h,
             &entity,
-            false,
-            [1.0; 4],
-            0.0,
-            [0.0; 8],
-            1.0,
-            1.0,
-            None,
-            None,
-            [0.0, 0.0, 0.0, 1.0],
-            false,
-            Default::default(),
+            crate::scene::convert::tessellate::WireDraw::new([1.0; 4], [0.0, 0.0, 0.0, 1.0]),
         )
         .len()
     };
     // Plain text. Text with run-less strokes (a fraction rule, an
     // underline) takes the stroke route, which draws the mask with #2372.
-    for value in ["mask"] {
-        let (mut app, h) = existing(text(value));
-        let off = wires(&app, h);
-        let _ = app.update(Message::MText(MTextMsg::MaskToggle));
-        app.mtext_apply();
-        assert!(wires(&app, h) > off, "{value}: the fill adds geometry");
-        let _ = app.update(Message::MText(MTextMsg::MaskToggle));
-        app.mtext_apply();
-        assert_eq!(wires(&app, h), off, "{value}");
-        // The stored frame bit draws its rectangle on that route too.
-        let mut framed = text(value);
-        framed.background_fill_flags = 0x10;
-        let (app, h) = existing(framed);
-        assert!(wires(&app, h) > off, "{value}: frame");
-    }
+    let value = "mask";
+    let (mut app, h) = existing(text(value));
+    let off = wires(&app, h);
+    let _ = app.update(Message::MText(MTextMsg::MaskToggle));
+    app.mtext_apply();
+    assert!(wires(&app, h) > off, "{value}: the fill adds geometry");
+    let _ = app.update(Message::MText(MTextMsg::MaskToggle));
+    app.mtext_apply();
+    assert_eq!(wires(&app, h), off, "{value}");
+    // The stored frame bit draws its rectangle on that route too.
+    let mut framed = text(value);
+    framed.background_fill_flags = 0x10;
+    let (app, h) = existing(framed);
+    assert!(wires(&app, h) > off, "{value}: frame");
 }
 
 #[test]

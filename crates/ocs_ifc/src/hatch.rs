@@ -109,7 +109,7 @@ fn build_hatch(step_id: u32, bucket: &ElementBucket, loops: &[Vec<[f64; 2]>]) ->
                 depth += 1;
             }
         }
-        let mut boundary = if depth % 2 == 0 {
+        let mut boundary = if depth.is_multiple_of(2) {
             BoundaryPath::external()
         } else {
             BoundaryPath::new()
@@ -191,10 +191,10 @@ fn extract_closed_loops(segments: &[([f64; 2], [f64; 2])], tol: f64) -> Vec<Vec<
     // 3. Iteratively prune degree-1 (dangling) vertices.
     let mut queue: Vec<usize> = (0..adj.len()).filter(|&i| adj[i].len() == 1).collect();
     while let Some(u) = queue.pop() {
-        if adj[u].len() != 1 {
+        let [v] = adj[u][..] else {
             continue;
-        }
-        let v = adj[u].pop().unwrap();
+        };
+        adj[u].clear();
         if let Some(pos) = adj[v].iter().position(|&w| w == u) {
             adj[v].swap_remove(pos);
             if adj[v].len() == 1 {

@@ -59,20 +59,23 @@ impl Picture {
     }
 }
 
+/// What `cache` holds for `key`, which becomes its most recently used entry.
+fn recall<K: PartialEq, V: Clone>(cache: &mut VecDeque<(K, V)>, key: &K) -> Option<V> {
+    let pos = cache.iter().position(|(k, _)| k == key)?;
+    let entry = cache.remove(pos)?;
+    let hit = entry.1.clone();
+    cache.push_back(entry);
+    Some(hit)
+}
+
 /// Memoised [`picture`] lookup so zoom/pan reseeds skip Compound File parsing
 /// and `WMFC` chunk reassembly for an unchanged OLE payload.
 pub fn picture_cached(data: &[u8]) -> Option<Arc<Picture>> {
     static CACHE: OnceLock<Mutex<PictureCache>> = OnceLock::new();
     let key = fingerprint(data);
     let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
-    {
-        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(pos) = guard.iter().position(|(k, _)| *k == key) {
-            let (_, hit) = guard.remove(pos).expect("index found");
-            let out = Arc::clone(&hit);
-            guard.push_back((key, hit));
-            return Some(out);
-        }
+    if let Some(hit) = recall(&mut cache.lock().unwrap_or_else(|e| e.into_inner()), &key) {
+        return Some(hit);
     }
     let decoded = Arc::new(picture(data)?);
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -132,14 +135,8 @@ impl Picture {
         let clamped = long_side.clamp(1, gdi::TARGET_DIM);
         let key = (is_wmf, fingerprint(bytes), clamped);
         let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
-        {
-            let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(pos) = guard.iter().position(|(k, _)| *k == key) {
-                let (_, hit) = guard.remove(pos).expect("index found");
-                let out = hit.clone();
-                guard.push_back((key, hit));
-                return Some(out);
-            }
+        if let Some(hit) = recall(&mut cache.lock().unwrap_or_else(|e| e.into_inner()), &key) {
+            return Some(hit);
         }
         let rendered = self.render(gdi::Target {
             long_side: clamped,
@@ -253,5 +250,41 @@ mod tests {
         for raster in &drawn {
             assert!(Arc::ptr_eq(&raster.pixels, &drawn[0].pixels));
         }
+    }
+
+    /// Another program can save an embedded picture without its raster; the
+    /// metafile then shows it, the right way up and in its colours.
+    #[test]
+    fn the_metafile_of_an_embedded_picture_draws_the_picture() {
+        use crate::io::ole_embed::{build_embedded_ole, EmbeddedImage};
+        use document::compound_file::CompoundEntry;
+        use document::types::Vector3;
+        let source = image::RgbImage::from_fn(60, 40, |x, y| {
+            image::Rgb([(x * 4) as u8, (y * 6) as u8, 120])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        source.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let image = EmbeddedImage::from_bytes("a.png".into(), png.into_inner()).unwrap();
+        let mut ole =
+            build_embedded_ole(&image, Vector3::new(0.0, 40.0, 0.0), Vector3::new(60.0, 0.0, 0.0));
+        let file = ole.storage.compound_file.as_mut().unwrap();
+        file.root.entries.retain(|entry| match entry {
+            CompoundEntry::Stream(stream) => stream.name != "\u{1}Ole10Native",
+            _ => true,
+        });
+        let picture = picture(&ole.encoded_payload()).expect("a picture");
+        assert!(picture.is_metafile());
+        let drawn = picture.render_whole(60).expect("drawn");
+        assert_eq!((drawn.width, drawn.height), (60, 40));
+        let worst = drawn
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(source.pixels())
+            .flat_map(|(a, b)| (0..3).map(move |k| a[k].abs_diff(b[k])))
+            .max();
+        // A pixel is 4 or 6 shades from the next.
+        assert!(worst <= Some(6), "{worst:?}");
     }
 }

@@ -15,5 +15,7 @@
 //!   thread.
 
 pub mod client;
+#[cfg(all(test, feature = "host"))]
+pub(crate) mod client_tests;
 pub mod protocol;
 pub mod server;

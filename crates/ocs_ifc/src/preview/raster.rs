@@ -71,7 +71,7 @@ impl Ink {
     }
     fn finish(self, side: bool) -> Pixels {
         let mut pixels = vec![0u8; self.width * self.height * 4];
-        for (i, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+        for (i, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let mut k = self.data[i];
             if !cfg!(target_arch = "wasm32") && !side && i > self.width && i % self.width != 0 {
                 k = k.max(self.data[i - 1]).max(self.data[i - self.width]);

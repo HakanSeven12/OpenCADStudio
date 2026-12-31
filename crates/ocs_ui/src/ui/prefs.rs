@@ -920,6 +920,8 @@ pub fn resolve_system_theme() -> iced::Theme {
         let mut size = std::mem::size_of::<u32>() as u32;
         // ERROR_SUCCESS (0) with data 1 means the apps theme is Light; a
         // missing value (older Windows, wiped personalization) is Dark.
+        // SAFETY: both names are null-terminated, and `size` is the byte length
+        // of the writable `data`; all of them outlive the call.
         let light = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -1044,9 +1046,11 @@ mod grid_opacity_tests {
 
     #[test]
     fn the_opacities_survive_a_save_and_old_settings_load_without_them() {
-        let mut config = ModelSpaceThemeConfig::default();
-        config.grid_major_opacity = Some(33);
-        config.grid_axis_opacity = 44;
+        let config = ModelSpaceThemeConfig {
+            grid_major_opacity: Some(33),
+            grid_axis_opacity: 44,
+            ..ModelSpaceThemeConfig::default()
+        };
         let json = serde_json::to_string(&config).unwrap();
         let back: ModelSpaceThemeConfig = serde_json::from_str(&json).unwrap();
         assert_eq!((back.grid_major_opacity, back.grid_axis_opacity), (Some(33), 44));
@@ -1076,9 +1080,11 @@ mod hover_colour_tests {
 
     #[test]
     fn a_true_colour_wins_over_the_aci_index() {
-        let mut config = ModelSpaceThemeConfig::default();
-        config.hover_highlight_color = 1;
-        config.hover_highlight_rgb = Some([12, 200, 99]);
+        let mut config = ModelSpaceThemeConfig {
+            hover_highlight_color: 1,
+            hover_highlight_rgb: Some([12, 200, 99]),
+            ..ModelSpaceThemeConfig::default()
+        };
         assert_eq!(config.resolve_hover_rgb(), Some((12, 200, 99)));
         config.selection_highlight_rgb = Some([1, 2, 3]);
         let c = config.resolve_selection_color();
@@ -1092,8 +1098,10 @@ mod hover_colour_tests {
 
     #[test]
     fn true_colours_survive_a_save_and_old_settings_load_without_them() {
-        let mut config = ModelSpaceThemeConfig::default();
-        config.grip_hot_rgb = Some([10, 20, 30]);
+        let config = ModelSpaceThemeConfig {
+            grip_hot_rgb: Some([10, 20, 30]),
+            ..ModelSpaceThemeConfig::default()
+        };
         let json = serde_json::to_string(&config).unwrap();
         let back: ModelSpaceThemeConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(back.grip_hot_rgb, Some([10, 20, 30]));

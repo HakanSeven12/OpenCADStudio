@@ -1,8 +1,5 @@
 use super::*;
 
-mod selection_gesture_priority_tests {
-use super::*;
-
 #[test]
 fn selection_drag_filters_pointer_jitter() {
     let start = Point::new(100.0, 100.0);
@@ -47,5 +44,4 @@ fn quick_selection_click_anchors_where_the_button_went_down() {
         moved
     );
     assert_eq!(selection_click_position(moved, None, true, true), moved);
-}
 }

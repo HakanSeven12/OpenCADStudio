@@ -453,6 +453,70 @@ impl OpenCADStudio {
         self.continue_replace_run()
     }
 
+    /// Unlock the layers of a match for the run; they are locked again after it.
+    fn unlock_match_layers(&mut self, i: usize, key: FindMatchKey, layer: Option<String>) {
+        self.ensure_find_undo(i);
+        let layer_names: Vec<String> = {
+            let doc = &self.tabs[i].scene.session.document;
+            layer
+                .iter()
+                .chain(doc.get_entity(key.owner).map(|e| &e.common().layer))
+                .cloned()
+                .collect()
+        };
+        let doc = &mut self.tabs[i].scene.session.document;
+        for name in &layer_names {
+            if let Some(l) = doc.layers.get_mut(name) {
+                if l.flags.locked {
+                    l.flags.locked = false;
+                    if !self
+                        .dialogs.find_replace
+                        .pending_unlocked_layers
+                        .iter()
+                        .any(|n| n.eq_ignore_ascii_case(name))
+                    {
+                        self.dialogs.find_replace
+                            .pending_unlocked_layers
+                            .push(name.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    /// What was answered for changing texts in the definition `name`: the
+    /// answer for all of its kind, the one for this definition, and the
+    /// question to ask when there is neither.
+    fn definition_answer(
+        &self,
+        i: usize,
+        run: &ReplaceRun,
+        kind: &FindKind,
+        name: &str,
+    ) -> (bool, Option<bool>, FindPrompt) {
+        let (all, answers, prompt) = if *kind == FindKind::Xref {
+            let path = self.tabs[i]
+                .scene
+                .session.document
+                .block_records
+                .get(name)
+                .map(|r| r.xref_path.clone())
+                .unwrap_or_default();
+            (run.all_xrefs, &run.xrefs, FindPrompt::Xref(path))
+        } else {
+            (run.all_blocks, &run.blocks, FindPrompt::Block(name.to_string()))
+        };
+        let key_name = match &prompt {
+            FindPrompt::Xref(path) => path.clone(),
+            _ => name.to_string(),
+        };
+        let decided = answers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(&key_name))
+            .map(|(_, yes)| *yes);
+        (all, decided, prompt)
+    }
+
     /// Go on with the replacement until it needs an answer or is done.
     fn continue_replace_run(&mut self) -> Task<Message> {
         let i = self.active_tab;
@@ -485,33 +549,7 @@ impl OpenCADStudio {
                         continue;
                     }
                     Some(LockChoice::Unlock) => {
-                        self.ensure_find_undo(i);
-                        let layer_names: Vec<String> = {
-                            let doc = &self.tabs[i].scene.session.document;
-                            layer
-                                .iter()
-                                .chain(doc.get_entity(key.owner).map(|e| &e.common().layer))
-                                .cloned()
-                                .collect()
-                        };
-                        let doc = &mut self.tabs[i].scene.session.document;
-                        for name in &layer_names {
-                            if let Some(l) = doc.layers.get_mut(name) {
-                                if l.flags.locked {
-                                    l.flags.locked = false;
-                                    if !self
-                                        .dialogs.find_replace
-                                        .pending_unlocked_layers
-                                        .iter()
-                                        .any(|n| n.eq_ignore_ascii_case(name))
-                                    {
-                                        self.dialogs.find_replace
-                                            .pending_unlocked_layers
-                                            .push(name.clone());
-                                    }
-                                }
-                            }
-                        }
+                        self.unlock_match_layers(i, key, layer);
                     }
                     Some(LockChoice::Keep) => {}
                 }
@@ -519,26 +557,8 @@ impl OpenCADStudio {
             // Texts in an external reference or a block definition.
             let definition = block_name_of(&self.tabs[i].scene, key);
             if let Some(name) = definition.clone() {
-                let (all, answers, prompt) = if result.kind == FindKind::Xref {
-                    let path = self.tabs[i]
-                        .scene
-                        .session.document
-                        .block_records
-                        .get(&name)
-                        .map(|r| r.xref_path.clone())
-                        .unwrap_or_default();
-                    (run.all_xrefs, &run.xrefs, FindPrompt::Xref(path))
-                } else {
-                    (run.all_blocks, &run.blocks, FindPrompt::Block(name.clone()))
-                };
-                let key_name = match &prompt {
-                    FindPrompt::Xref(path) => path.clone(),
-                    _ => name.clone(),
-                };
-                let decided = answers
-                    .iter()
-                    .find(|(n, _)| n.eq_ignore_ascii_case(&key_name))
-                    .map(|(_, yes)| *yes);
+                let (all, decided, prompt) =
+                    self.definition_answer(i, &run, &result.kind, &name);
                 match (all, decided) {
                     (true, _) | (_, Some(true)) => {}
                     (_, Some(false)) => {
@@ -962,30 +982,48 @@ impl Walk<'_> {
 
     fn push(
         &mut self,
-        owner: Handle,
-        target: Handle,
-        part: FindPart,
+        key: FindMatchKey,
         kind: FindKind,
         location: &str,
         value: &str,
         height: f64,
     ) {
         // Formatted texts are searched and listed as they read.
-        let value = &shown_text(self.doc, target, part, value);
+        let value = &shown_text(self.doc, key.target, key.part, value);
         if crate::app::text_match::str_ranges(value, self.pattern, &self.matching).is_empty() {
             return;
         }
         self.out.push(FindResult {
-            key: FindMatchKey {
-                owner,
-                target,
-                part,
-            },
+            key,
             location: location.to_string(),
             kind,
             text: one_line(value),
             height,
         });
+    }
+
+    /// The hyperlink of an object: its text and its address.
+    fn links(&mut self, owner: Handle, target: Handle, entity: &EntityType, location: &str) {
+        if let Some(link) = crate::scene::hyperlink::Link::of(entity) {
+            if self.opts.link_texts && !link.text.is_empty() {
+                self.push(
+                    FindMatchKey { owner, target, part: FindPart::LinkText },
+                    FindKind::LinkText,
+                    location,
+                    &link.text,
+                    0.0,
+                );
+            }
+            if self.opts.links && !link.url.is_empty() {
+                self.push(
+                    FindMatchKey { owner, target, part: FindPart::LinkUrl },
+                    FindKind::Link,
+                    location,
+                    &link.url,
+                    0.0,
+                );
+            }
+        }
     }
 
     fn entity(
@@ -1008,18 +1046,14 @@ impl Walk<'_> {
         };
         match entity {
             EntityType::Text(t) if self.opts.texts => self.push(
-                owner,
-                target,
-                FindPart::Text,
+                FindMatchKey { owner, target, part: FindPart::Text },
                 inner(FindKind::Text),
                 location,
                 &t.value,
                 t.height,
             ),
             EntityType::MText(t) if self.opts.texts => self.push(
-                owner,
-                target,
-                FindPart::Text,
+                FindMatchKey { owner, target, part: FindPart::Text },
                 inner(FindKind::MText),
                 location,
                 &t.value,
@@ -1030,9 +1064,7 @@ impl Walk<'_> {
                     if !text.trim().is_empty() && text.trim() != "<>" {
                         let height = dim_text_height(self.doc, &d.base().style_name);
                         self.push(
-                            owner,
-                            target,
-                            FindPart::Text,
+                            FindMatchKey { owner, target, part: FindPart::Text },
                             inner(FindKind::Dimension),
                             location,
                             text,
@@ -1043,9 +1075,7 @@ impl Walk<'_> {
             }
             EntityType::MultiLeader(ml) if self.opts.dimensions && ml.context.has_text_contents => {
                 self.push(
-                    owner,
-                    target,
-                    FindPart::Text,
+                    FindMatchKey { owner, target, part: FindPart::Text },
                     inner(FindKind::MLeader),
                     location,
                     &ml.context.text_string,
@@ -1059,9 +1089,7 @@ impl Walk<'_> {
                         if let Some(text) = table.cell_text(row, col) {
                             let text = text.to_string();
                             self.push(
-                                owner,
-                                target,
-                                FindPart::Cell(row, col),
+                                FindMatchKey { owner, target, part: FindPart::Cell(row, col) },
                                 inner(FindKind::Table),
                                 location,
                                 &text,
@@ -1074,30 +1102,7 @@ impl Walk<'_> {
             _ => {}
         }
         if within.is_none() {
-            if let Some(link) = crate::scene::hyperlink::Link::of(entity) {
-                if self.opts.link_texts && !link.text.is_empty() {
-                    self.push(
-                        owner,
-                        target,
-                        FindPart::LinkText,
-                        FindKind::LinkText,
-                        location,
-                        &link.text,
-                        0.0,
-                    );
-                }
-                if self.opts.links && !link.url.is_empty() {
-                    self.push(
-                        owner,
-                        target,
-                        FindPart::LinkUrl,
-                        FindKind::Link,
-                        location,
-                        &link.url,
-                        0.0,
-                    );
-                }
-            }
+            self.links(owner, target, entity, location);
         }
         if let EntityType::Insert(insert) = entity {
             if self.opts.attributes && within.is_none() {
@@ -1111,9 +1116,7 @@ impl Walk<'_> {
                     }
                     let value = attribute.get_value().to_string();
                     self.push(
-                        owner,
-                        insert.common.handle,
-                        FindPart::Attribute(index),
+                        FindMatchKey { owner, target: insert.common.handle, part: FindPart::Attribute(index) },
                         FindKind::Attribute,
                         location,
                         &value,

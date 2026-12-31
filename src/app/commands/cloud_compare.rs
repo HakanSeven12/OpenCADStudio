@@ -513,7 +513,7 @@ impl OpenCADStudio {
             let folder = self.tabs[i].current_path.as_deref().and_then(Path::parent);
             let design = if work.by_objects {
                 let sources: Vec<Source> = work.chosen().into_iter().filter_map(|(h, pick)| source_of(document, folder, h, pick)).collect();
-                Some(Design::Objects(sources)).filter(|_| !work.chosen().is_empty())
+                (!work.chosen().is_empty()).then_some(Design::Objects(sources))
             } else {
                 let surface = work.surface.as_ref().and_then(|s| surface_now(document, s));
                 surface.and_then(|surface| Some(Design::Surface { tin: crate::entities::civil::current_tin(document, surface.0)?, surface }))

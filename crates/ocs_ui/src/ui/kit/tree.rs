@@ -30,6 +30,7 @@ pub struct TreeRow<'a> {
     air: f32,
     wraps: bool,
     heads_group: bool,
+    italic: bool,
     selected: bool,
     active: bool,
     muted: bool,
@@ -79,6 +80,7 @@ pub fn tree_row<'a>(label: impl Into<String>) -> TreeRow<'a> {
         air: 0.0,
         wraps: false,
         heads_group: false,
+        italic: false,
         selected: false,
         active: true,
         muted: false,
@@ -178,6 +180,12 @@ impl<'a> TreeRow<'a> {
     pub fn heads_group(mut self) -> Self {
         self.heads_group = true;
         self.line_h(km::GROUP_ROW_H)
+    }
+
+    /// Write the label in italics.
+    pub fn italic(mut self, italic: bool) -> Self {
+        self.italic = italic;
+        self
     }
 
     /// Paint the row as the selected one.
@@ -292,21 +300,7 @@ impl<'a> TreeRow<'a> {
             .align_y(iced::Center)
             .height(line_h);
         if let Some((open, toggle)) = self.fold {
-            let caret = if open {
-                crate::ui::icons::themed_arrow_down(km::CARET)
-            } else {
-                crate::ui::icons::themed_arrow_right(km::CARET)
-            };
-            lead = lead.push(
-                button(container(caret).center(Length::Fill))
-                    .on_press(toggle)
-                    // Tab passes over the parts of a row.
-                    .focusable(false)
-                    .width(Length::Fixed(caret_w))
-                    .height(Length::Fixed(row_h))
-                    .padding(0)
-                    .style(|_: &Theme, _| button::Style::default()),
-            );
+            lead = lead.push(caret_button(open, toggle, caret_w, row_h));
         } else if self.caret_room {
             lead = lead.push(Space::new().width(caret_w));
         }
@@ -324,6 +318,7 @@ impl<'a> TreeRow<'a> {
         let face = Face {
             muted: self.muted,
             heads_group: self.heads_group,
+            italic: self.italic,
             tint: self.tint,
         };
         let wraps = self.wraps && self.note.is_none();
@@ -417,6 +412,24 @@ impl<'a> TreeRow<'a> {
     }
 }
 
+/// The arrow that folds a row's children, `width` wide.
+fn caret_button<'a>(open: bool, toggle: Message, width: f32, row_h: f32) -> Element<'a, Message> {
+    let caret = if open {
+        crate::ui::icons::themed_arrow_down(km::CARET)
+    } else {
+        crate::ui::icons::themed_arrow_right(km::CARET)
+    };
+    button(container(caret).center(Length::Fill))
+        .on_press(toggle)
+        // Tab passes over the parts of a row.
+        .focusable(false)
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(row_h))
+        .padding(0)
+        .style(|_: &Theme, _| button::Style::default())
+        .into()
+}
+
 /// A row of a list without tree guides: its background lights up under the
 /// pointer when it reacts to a press, and shows whether it is selected.
 fn flat_row<'a>(
@@ -451,6 +464,7 @@ fn flat_row<'a>(
 struct Face<'a> {
     muted: bool,
     heads_group: bool,
+    italic: bool,
     tint: Option<Tint<'a>>,
 }
 
@@ -458,6 +472,7 @@ impl<'a> Face<'a> {
     const NOTE: Self = Self {
         muted: true,
         heads_group: false,
+        italic: false,
         tint: None,
     };
 
@@ -489,11 +504,14 @@ impl<'a> Face<'a> {
                     None => chrome::text(theme),
                 }),
             });
+        let mut font = iced::Font::DEFAULT;
         if self.heads_group {
-            shown.font(iced::Font::DEFAULT.weight(iced::font::Weight::Bold))
-        } else {
-            shown
+            font.weight = iced::font::Weight::Bold;
         }
+        if self.italic {
+            font.style = iced::font::Style::Italic;
+        }
+        shown.font(font)
     }
 
     /// The width `value` takes on one line of a row.

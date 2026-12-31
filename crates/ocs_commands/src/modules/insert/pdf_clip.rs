@@ -93,6 +93,12 @@ pub fn clip_to_photo(image: &mut RasterImage) -> Result<(), String> {
     Ok(())
 }
 
+impl Default for PdfClipCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PdfClipCommand {
     pub fn new() -> Self {
         Self::for_kind(UnderlayType::Pdf)

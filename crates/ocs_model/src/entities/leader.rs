@@ -126,9 +126,7 @@ fn to_render(leader: &Leader) -> RenderEntity {
     }
 
     // Landing line at last vertex
-    if draws_hookline(leader) && verts.len() >= 2 {
-        let last = verts.last().unwrap();
-        let prev = &verts[verts.len() - 2];
+    if let ([.., prev, last], true) = (&verts[..], draws_hookline(leader)) {
         // Landing runs along the leader's horizontal direction (UCS X for
         // UCS-placed leaders, world X otherwise), on the side the leader
         // approaches from.

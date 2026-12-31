@@ -66,18 +66,7 @@ impl OpenCADStudio {
                 }
                 self.text_style_go_on(crate::ui::style::textstyle::Pending::Delete)
             }
-            TextStyleMsg::Context(name) => {
-                if self.style_editor_blocked(crate::app::StyleKind::Text) {
-                    return Task::none();
-                }
-                let task = if name == self.text_style_manager.textstyle_selected {
-                    Task::none()
-                } else {
-                    self.text_style_go_on(crate::ui::style::textstyle::Pending::Select(name.clone()))
-                };
-                self.text_style_manager.textstyle_context = Some(name);
-                task
-            }
+            TextStyleMsg::Context(name) => self.on_text_style_context(name),
             TextStyleMsg::Edit { field, value } => {
                 let draft = &mut self.text_style_manager.textstyle_draft;
                 match field {
@@ -94,89 +83,10 @@ impl OpenCADStudio {
                     !self.text_style_manager.textstyle_usage_open;
                 Task::none()
             }
-            TextStyleMsg::Toggle(field) => {
-                if self.selected_textstyle_is_read_only() {
-                    return Task::none();
-                }
-                let s = &mut self.text_style_manager.textstyle_draft.style;
-                match field {
-                    "backward" => s.flags.backward = !s.flags.backward,
-                    "upside_down" => s.flags.upside_down = !s.flags.upside_down,
-                    "vertical" => s.is_vertical = !s.is_vertical,
-                    "annotative" => s.annotative = !s.annotative,
-                    "orientation" => {
-                        self.text_style_manager.textstyle_draft.orientation = !self.text_style_manager.textstyle_draft.orientation
-                    }
-                    "use_big_font" => {
-                        self.text_style_manager.textstyle_draft.toggle_big_font();
-                        // Turned on with no big font named, the first big
-                        // font of the list is taken.
-                        if self.text_style_manager.textstyle_draft.big_font_on
-                            && self.text_style_manager.textstyle_draft.style.big_font_file.trim().is_empty()
-                        {
-                            let mut big_fonts: Vec<String> =
-                                crate::io::font_repo::folder_shx_fonts()
-                                    .into_iter()
-                                    .filter(|file| {
-                                        crate::io::font_repo::font_file_path(file, None)
-                                            .is_some_and(|path| {
-                                                crate::scene::text::shx::is_bigfont(&path)
-                                            })
-                                    })
-                                    .collect();
-                            big_fonts.sort_by_key(|file| file.to_ascii_lowercase());
-                            if let Some(first) = big_fonts.into_iter().next() {
-                                self.text_style_manager.textstyle_draft.style.big_font_file = first;
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-                Task::none()
-            }
+            TextStyleMsg::Toggle(field) => self.on_text_style_toggle(field),
             TextStyleMsg::Apply => self.on_text_style_apply(),
-            TextStyleMsg::Font(event) => {
-                if self.selected_textstyle_is_read_only() {
-                    return Task::none();
-                }
-                self.text_style_manager.textstyle_bigfont_picker.open = false;
-                let is_toggle = matches!(event, crate::ui::font_picker::FontPickerEvent::Toggle);
-                let doc = &self.tabs[self.active_tab].scene.session.document;
-                match self.text_style_manager.textstyle_font_picker.update(event, doc, false) {
-                    // A stroke font replaces the system font, which would
-                    // otherwise keep taking precedence.
-                    Some(FontChoice::Stroke(file)) => self.text_style_manager.textstyle_draft.pick_stroke_font(file),
-                    Some(FontChoice::TrueType(family)) => {
-                        self.text_style_manager.textstyle_draft.pick_system_font(family)
-                    }
-                    Some(FontChoice::StyleDefault) | None => {}
-                }
-                if is_toggle && self.text_style_manager.textstyle_font_picker.open {
-                    return iced::widget::operation::focus(iced::widget::Id::new(
-                        crate::ui::font_picker::FONT_PICKER_SEARCH_ID,
-                    ));
-                }
-                Task::none()
-            }
-            TextStyleMsg::BigFont(event) => {
-                if self.selected_textstyle_is_read_only() || !self.text_style_manager.textstyle_draft.big_font_on {
-                    return Task::none();
-                }
-                self.text_style_manager.textstyle_font_picker.open = false;
-                let is_toggle = matches!(event, crate::ui::font_picker::FontPickerEvent::Toggle);
-                let doc = &self.tabs[self.active_tab].scene.session.document;
-                if let Some(picked) = self.text_style_manager.textstyle_bigfont_picker.update_bigfont(event, doc) {
-                    if let FontChoice::Stroke(file) = picked {
-                        self.text_style_manager.textstyle_draft.style.big_font_file = file;
-                    }
-                }
-                if is_toggle && self.text_style_manager.textstyle_bigfont_picker.open {
-                    return iced::widget::operation::focus(iced::widget::Id::new(
-                        crate::ui::font_picker::FONT_PICKER_SEARCH_ID,
-                    ));
-                }
-                Task::none()
-            }
+            TextStyleMsg::Font(event) => self.on_text_style_font(event),
+            TextStyleMsg::BigFont(event) => self.on_text_style_big_font(event),
             TextStyleMsg::FaceStyle(face) => {
                 if !self.selected_textstyle_is_read_only() {
                     self.text_style_manager.textstyle_draft.set_face(face.bold(), face.italic());
@@ -184,6 +94,115 @@ impl OpenCADStudio {
                 Task::none()
             }
         }
+    }
+
+    /// A right click on a text style: select it and show its actions.
+    fn on_text_style_context(&mut self, name: String) -> Task<Message> {
+        if self.style_editor_blocked(crate::app::StyleKind::Text) {
+            return Task::none();
+        }
+        let task = if name == self.text_style_manager.textstyle_selected {
+            Task::none()
+        } else {
+            self.text_style_go_on(crate::ui::style::textstyle::Pending::Select(name.clone()))
+        };
+        self.text_style_manager.textstyle_context = Some(name);
+        task
+    }
+
+    /// Flip a boolean flag on the selected text style (backward / upside_down /
+    /// vertical / annotative), applied immediately.
+    fn on_text_style_toggle(&mut self, field: &'static str) -> Task<Message> {
+        if self.selected_textstyle_is_read_only() {
+            return Task::none();
+        }
+        let s = &mut self.text_style_manager.textstyle_draft.style;
+        match field {
+            "backward" => s.flags.backward = !s.flags.backward,
+            "upside_down" => s.flags.upside_down = !s.flags.upside_down,
+            "vertical" => s.is_vertical = !s.is_vertical,
+            "annotative" => s.annotative = !s.annotative,
+            "orientation" => {
+                self.text_style_manager.textstyle_draft.orientation = !self.text_style_manager.textstyle_draft.orientation
+            }
+            "use_big_font" => {
+                self.text_style_manager.textstyle_draft.toggle_big_font();
+                // Turned on with no big font named, the first big
+                // font of the list is taken.
+                if self.text_style_manager.textstyle_draft.big_font_on
+                    && self.text_style_manager.textstyle_draft.style.big_font_file.trim().is_empty()
+                {
+                    let mut big_fonts: Vec<String> =
+                        crate::io::font_repo::folder_shx_fonts()
+                            .into_iter()
+                            .filter(|file| {
+                                crate::io::font_repo::font_file_path(file, None)
+                                    .is_some_and(|path| {
+                                        crate::scene::text::shx::is_bigfont(&path)
+                                    })
+                            })
+                            .collect();
+                    big_fonts.sort_by_key(|file| file.to_ascii_lowercase());
+                    if let Some(first) = big_fonts.into_iter().next() {
+                        self.text_style_manager.textstyle_draft.style.big_font_file = first;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// The font picker: open, search or pick a stroke or TrueType font.
+    fn on_text_style_font(
+        &mut self,
+        event: crate::ui::font_picker::FontPickerEvent,
+    ) -> Task<Message> {
+        if self.selected_textstyle_is_read_only() {
+            return Task::none();
+        }
+        self.text_style_manager.textstyle_bigfont_picker.open = false;
+        let is_toggle = matches!(event, crate::ui::font_picker::FontPickerEvent::Toggle);
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        match self.text_style_manager.textstyle_font_picker.update(event, doc, false) {
+            // A stroke font replaces the system font, which would
+            // otherwise keep taking precedence.
+            Some(FontChoice::Stroke(file)) => self.text_style_manager.textstyle_draft.pick_stroke_font(file),
+            Some(FontChoice::TrueType(family)) => {
+                self.text_style_manager.textstyle_draft.pick_system_font(family)
+            }
+            Some(FontChoice::StyleDefault) | None => {}
+        }
+        if is_toggle && self.text_style_manager.textstyle_font_picker.open {
+            return iced::widget::operation::focus(iced::widget::Id::new(
+                crate::ui::font_picker::FONT_PICKER_SEARCH_ID,
+            ));
+        }
+        Task::none()
+    }
+
+    /// The big font picker: open, search or pick a double-byte SHX font.
+    fn on_text_style_big_font(
+        &mut self,
+        event: crate::ui::font_picker::FontPickerEvent,
+    ) -> Task<Message> {
+        if self.selected_textstyle_is_read_only() || !self.text_style_manager.textstyle_draft.big_font_on {
+            return Task::none();
+        }
+        self.text_style_manager.textstyle_font_picker.open = false;
+        let is_toggle = matches!(event, crate::ui::font_picker::FontPickerEvent::Toggle);
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        if let Some(FontChoice::Stroke(file)) =
+            self.text_style_manager.textstyle_bigfont_picker.update_bigfont(event, doc)
+        {
+            self.text_style_manager.textstyle_draft.style.big_font_file = file;
+        }
+        if is_toggle && self.text_style_manager.textstyle_bigfont_picker.open {
+            return iced::widget::operation::focus(iced::widget::Id::new(
+                crate::ui::font_picker::FONT_PICKER_SEARCH_ID,
+            ));
+        }
+        Task::none()
     }
 }
 
@@ -760,71 +779,8 @@ impl OpenCADStudio {
 impl OpenCADStudio {
     pub(super) fn update_scale_manager(&mut self, msg: ScaleManagerMsg) -> Task<Message> {
         match msg {
-            ScaleManagerMsg::Open => {
-                let i = self.active_tab;
-                self.scale_list.scale_popup_open = false;
-                // Snapshot so New / Copy / Delete / edits revert if closed
-                // without Apply.
-                self.scale_stage_begin();
-                self.scale_list.scale_reset_asking = false;
-                self.scale_list.scale_delete_asking = false;
-                self.scale_list.scale_edit_adding = false;
-                // Fallback scales are virtual (no real objects), so they can't
-                // be edited or renamed. Materialise the standard set into real
-                // staged objects so the manager behaves like a drawing with its
-                // own list; the stage reverts them on close unless applied.
-                if self.tabs[i].scene.ensure_real_scale_list() {
-                    self.scale_stage_materialized();
-                }
-                self.scale_list.scale_rename = None;
-                let cur = self.tabs[i].scene.displayed_annotation_scale_name();
-                // Select the current scale, or the first one if it isn't listed.
-                if self.tabs[i].scene.session.scale_paper_drawing(&cur).is_some() {
-                    self.load_scale_editor(&cur);
-                } else if let Some((first, _, _)) =
-                    self.tabs[i].scene.scale_list().into_iter().next()
-                {
-                    self.load_scale_editor(&first);
-                }
-                self.scale_list.scale_manager_multi = vec![self.scale_list.scale_manager_selected.clone()];
-                self.active_modal = Some(crate::app::ModalKind::ScaleManager);
-                Task::none()
-            }
-            ScaleManagerMsg::Select(name) => {
-                // Ctrl toggles a row, Shift picks the run from the last
-                // clicked row, a plain click picks the row alone.
-                let i = self.active_tab;
-                let order = self.tabs[i].scene.scale_names_in_list_order();
-                let at = |n: &str| order.iter().position(|o| o.eq_ignore_ascii_case(n));
-                let anchor = self.scale_list.scale_manager_selected.clone();
-                if self.keys.shift_down && !anchor.is_empty() {
-                    if let (Some(a), Some(b)) = (at(&anchor), at(&name)) {
-                        let (a, b) = if a <= b { (a, b) } else { (b, a) };
-                        self.scale_list.scale_manager_multi = order[a..=b].to_vec();
-                    }
-                    return Task::none();
-                }
-                if self.keys.ctrl_down {
-                    if let Some(pos) = self
-                        .scale_list.scale_manager_multi
-                        .iter()
-                        .position(|s| s.eq_ignore_ascii_case(&name))
-                    {
-                        self.scale_list.scale_manager_multi.remove(pos);
-                        // Edit and Move act on the selected row: the last
-                        // one still picked, not the one just dropped.
-                        if let Some(last) = self.scale_list.scale_manager_multi.last().cloned() {
-                            self.load_scale_editor(&last);
-                        }
-                        return Task::none();
-                    }
-                    self.scale_list.scale_manager_multi.push(name.clone());
-                } else {
-                    self.scale_list.scale_manager_multi = vec![name.clone()];
-                }
-                self.load_scale_editor(&name);
-                Task::none()
-            }
+            ScaleManagerMsg::Open => self.on_scale_manager_open(),
+            ScaleManagerMsg::Select(name) => self.on_scale_manager_select(name),
             ScaleManagerMsg::PaperBuf(s) => {
                 if self.scale_card_units_locked() {
                     return Task::none();
@@ -841,18 +797,7 @@ impl OpenCADStudio {
                 self.scale_list.scale_edit_error = None;
                 Task::none()
             }
-            ScaleManagerMsg::New => {
-                // Add opens the card with a fresh name and 1 : 1; the scale
-                // joins the list's end only when the card is applied.
-                // The name starts empty as the reference's Add Scale does.
-                self.scale_list.scale_edit_adding = true;
-                self.scale_list.scale_edit_error = None;
-                self.scale_list.scale_rename_buf = String::new();
-                self.scale_list.scale_rename = Some(String::new());
-                self.scale_list.scale_manager_paper_buf = "1".into();
-                self.scale_list.scale_manager_drawing_buf = "1".into();
-                iced::widget::operation::focus(crate::ui::style::scale_manager::rename_input_id())
-            }
+            ScaleManagerMsg::New => self.on_scale_manager_new(),
             ScaleManagerMsg::Edit => {
                 let name = self.scale_list.scale_manager_selected.clone();
                 if name.is_empty() || self.scale_list.scale_manager_multi.len() > 1 {
@@ -868,24 +813,7 @@ impl OpenCADStudio {
                 self.load_scale_editor(&selected);
                 Task::none()
             }
-            ScaleManagerMsg::Copy => {
-                // Duplicate the selected scale under a unique name (staged).
-                self.scale_apply_current();
-                let i = self.active_tab;
-                let sel = self.scale_list.scale_manager_selected.clone();
-                if !sel.is_empty() {
-                    let (paper, drawing) = self.tabs[i]
-                        .scene
-                        .session.scale_paper_drawing(&sel)
-                        .unwrap_or((1.0, 1.0));
-                    let name = self.unique_scale_name(&sel);
-                    if self.tabs[i].scene.add_scale(&name, paper, drawing) {
-                        self.load_scale_editor(&name);
-                        self.scale_stage_mark();
-                    }
-                }
-                Task::none()
-            }
+            ScaleManagerMsg::Copy => self.on_scale_manager_copy(),
             ScaleManagerMsg::Move(step) => {
                 if self.scale_list.scale_manager_multi.len() > 1 {
                     return Task::none();
@@ -901,36 +829,7 @@ impl OpenCADStudio {
                 self.scale_list.scale_reset_asking = true;
                 Task::none()
             }
-            ScaleManagerMsg::ResetChoice(choice) => {
-                self.scale_list.scale_reset_asking = false;
-                if choice < 3 {
-                    // Reset takes effect at once, as the reference's does:
-                    // the scales in use stay, the rest go, the chosen default
-                    // list is added after them.
-                    let i = self.active_tab;
-                    let keep: Vec<String> = self.tabs[i]
-                        .scene
-                        .scale_names_in_list_order()
-                        .into_iter()
-                        .filter(|name| self.anno_scale_referenced(i, name))
-                        .collect();
-                    self.tabs[i]
-                        .scene
-                        .reset_scale_list_to(&keep, choice != 1, choice != 0);
-                    self.scale_stage_mark();
-                    self.scale_stage_commit();
-                    let first = self.tabs[i]
-                        .scene
-                        .scale_names_in_list_order()
-                        .into_iter()
-                        .next();
-                    if let Some(first) = first {
-                        self.scale_list.scale_manager_multi = vec![first.clone()];
-                        self.load_scale_editor(&first);
-                    }
-                }
-                Task::none()
-            }
+            ScaleManagerMsg::ResetChoice(choice) => self.on_scale_manager_reset_choice(choice),
             ScaleManagerMsg::Ok => {
                 self.scale_stage_commit();
                 self.close_active_modal();
@@ -944,67 +843,211 @@ impl OpenCADStudio {
                 self.scale_stage_commit();
                 Task::none()
             }
-            ScaleManagerMsg::Delete => {
-                // Staged: reverted on close unless OK commits it. A scale in
-                // use is never deleted; with some in use among the picked
-                // ones the window asks before dropping the rest.
-                let i = self.active_tab;
-                let picked = self.scale_list.scale_manager_multi.clone();
-                let used = picked
-                    .iter()
-                    .filter(|name| self.anno_scale_referenced(i, name))
-                    .count();
-                if picked.is_empty() || used == picked.len() {
-                    return Task::none();
-                }
-                if used > 0 {
-                    self.scale_list.scale_delete_asking = true;
-                    return Task::none();
-                }
-                self.update(Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)))
+            ScaleManagerMsg::Delete => self.on_scale_manager_delete(),
+            ScaleManagerMsg::DeleteChoice(delete) => self.on_scale_manager_delete_choice(delete),
+            ScaleManagerMsg::SetCurrent => self.on_scale_manager_set_current(),
+        }
+    }
+
+    /// Open the annotation-scale manager (from the scale popup's Manage row).
+    fn on_scale_manager_open(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        self.scale_list.scale_popup_open = false;
+        // Snapshot so New / Copy / Delete / edits revert if closed
+        // without Apply.
+        self.scale_stage_begin();
+        self.scale_list.scale_reset_asking = false;
+        self.scale_list.scale_delete_asking = false;
+        self.scale_list.scale_edit_adding = false;
+        // Fallback scales are virtual (no real objects), so they can't
+        // be edited or renamed. Materialise the standard set into real
+        // staged objects so the manager behaves like a drawing with its
+        // own list; the stage reverts them on close unless applied.
+        if self.tabs[i].scene.ensure_real_scale_list() {
+            self.scale_stage_materialized();
+        }
+        self.scale_list.scale_rename = None;
+        let cur = self.tabs[i].scene.displayed_annotation_scale_name();
+        // Select the current scale, or the first one if it isn't listed.
+        if self.tabs[i].scene.session.scale_paper_drawing(&cur).is_some() {
+            self.load_scale_editor(&cur);
+        } else if let Some((first, _, _)) =
+            self.tabs[i].scene.scale_list().into_iter().next()
+        {
+            self.load_scale_editor(&first);
+        }
+        self.scale_list.scale_manager_multi = vec![self.scale_list.scale_manager_selected.clone()];
+        self.active_modal = Some(crate::app::ModalKind::ScaleManager);
+        Task::none()
+    }
+
+    /// Select a scale row in the manager (loads it into the editor).
+    fn on_scale_manager_select(&mut self, name: String) -> Task<Message> {
+        // Ctrl toggles a row, Shift picks the run from the last
+        // clicked row, a plain click picks the row alone.
+        let i = self.active_tab;
+        let order = self.tabs[i].scene.scale_names_in_list_order();
+        let at = |n: &str| order.iter().position(|o| o.eq_ignore_ascii_case(n));
+        let anchor = self.scale_list.scale_manager_selected.clone();
+        if self.keys.shift_down && !anchor.is_empty() {
+            if let (Some(a), Some(b)) = (at(&anchor), at(&name)) {
+                let (a, b) = if a <= b { (a, b) } else { (b, a) };
+                self.scale_list.scale_manager_multi = order[a..=b].to_vec();
             }
-            ScaleManagerMsg::DeleteChoice(delete) => {
-                self.scale_list.scale_delete_asking = false;
-                if delete {
-                    let i = self.active_tab;
-                    let picked = std::mem::take(&mut self.scale_list.scale_manager_multi);
-                    let unused: Vec<String> = picked
-                        .into_iter()
-                        .filter(|name| !self.anno_scale_referenced(i, name))
-                        .collect();
-                    let mut removed = false;
-                    for name in &unused {
-                        removed |= self.tabs[i].scene.remove_scale(name);
-                    }
-                    if removed {
-                        self.scale_list.scale_manager_selected.clear();
-                        self.scale_list.scale_manager_paper_buf.clear();
-                        self.scale_list.scale_manager_drawing_buf.clear();
-                        self.scale_stage_mark();
-                    }
+            return Task::none();
+        }
+        if self.keys.ctrl_down {
+            if let Some(pos) = self
+                .scale_list.scale_manager_multi
+                .iter()
+                .position(|s| s.eq_ignore_ascii_case(&name))
+            {
+                self.scale_list.scale_manager_multi.remove(pos);
+                // Edit and Move act on the selected row: the last
+                // one still picked, not the one just dropped.
+                if let Some(last) = self.scale_list.scale_manager_multi.last().cloned() {
+                    self.load_scale_editor(&last);
                 }
-                Task::none()
+                return Task::none();
             }
-            ScaleManagerMsg::SetCurrent => {
-                // Set Current takes effect immediately, exactly like the scale
-                // pill — it isn't part of the staged list transaction, so it is
-                // never rolled back when the manager closes.
-                let i = self.active_tab;
-                let sel = self.scale_list.scale_manager_selected.clone();
-                let previous = self.tabs[i].scene.displayed_annotation_scale_handle();
-                if let Some(scale) = self.tabs[i].scene.set_annotation_scale_named(&sel) {
-                    if self.anno_scale.annotation_auto_scale > 0 {
-                        self.tabs[i].scene.add_annotation_scale_to_objects(
-                            scale,
-                            previous,
-                            self.anno_scale.annotation_auto_scale as u8,
-                        );
-                    }
-                    self.tabs[i].dirty = true;
-                }
-                Task::none()
+            self.scale_list.scale_manager_multi.push(name.clone());
+        } else {
+            self.scale_list.scale_manager_multi = vec![name.clone()];
+        }
+        self.load_scale_editor(&name);
+        Task::none()
+    }
+
+    /// Add a new scale to the list (staged) and select it for editing.
+    fn on_scale_manager_new(&mut self) -> Task<Message> {
+        // Add opens the card with a fresh name and 1 : 1; the scale
+        // joins the list's end only when the card is applied.
+        // The name starts empty as the reference's Add Scale does.
+        self.scale_list.scale_edit_adding = true;
+        self.scale_list.scale_edit_error = None;
+        self.scale_list.scale_rename_buf = String::new();
+        self.scale_list.scale_rename = Some(String::new());
+        self.scale_list.scale_manager_paper_buf = "1".into();
+        self.scale_list.scale_manager_drawing_buf = "1".into();
+        iced::widget::operation::focus(crate::ui::style::scale_manager::rename_input_id())
+    }
+
+    /// Duplicate the selected scale under a unique name (staged).
+    fn on_scale_manager_copy(&mut self) -> Task<Message> {
+        // Duplicate the selected scale under a unique name (staged).
+        self.scale_apply_current();
+        let i = self.active_tab;
+        let sel = self.scale_list.scale_manager_selected.clone();
+        if !sel.is_empty() {
+            let (paper, drawing) = self.tabs[i]
+                .scene
+                .session.scale_paper_drawing(&sel)
+                .unwrap_or((1.0, 1.0));
+            let name = self.unique_scale_name(&sel);
+            if self.tabs[i].scene.add_scale(&name, paper, drawing) {
+                self.load_scale_editor(&name);
+                self.scale_stage_mark();
             }
         }
+        Task::none()
+    }
+
+    /// Restore the metric (0), imperial (1) or both (2) lists; 3 cancels.
+    fn on_scale_manager_reset_choice(&mut self, choice: u8) -> Task<Message> {
+        self.scale_list.scale_reset_asking = false;
+        if choice < 3 {
+            // Reset takes effect at once, as the reference's does:
+            // the scales in use stay, the rest go, the chosen default
+            // list is added after them.
+            let i = self.active_tab;
+            let keep: Vec<String> = self.tabs[i]
+                .scene
+                .scale_names_in_list_order()
+                .into_iter()
+                .filter(|name| self.anno_scale_referenced(i, name))
+                .collect();
+            self.tabs[i]
+                .scene
+                .reset_scale_list_to(&keep, choice != 1, choice != 0);
+            self.scale_stage_mark();
+            self.scale_stage_commit();
+            let first = self.tabs[i]
+                .scene
+                .scale_names_in_list_order()
+                .into_iter()
+                .next();
+            if let Some(first) = first {
+                self.scale_list.scale_manager_multi = vec![first.clone()];
+                self.load_scale_editor(&first);
+            }
+        }
+        Task::none()
+    }
+
+    /// Delete the selected scale.
+    fn on_scale_manager_delete(&mut self) -> Task<Message> {
+        // Staged: reverted on close unless OK commits it. A scale in
+        // use is never deleted; with some in use among the picked
+        // ones the window asks before dropping the rest.
+        let i = self.active_tab;
+        let picked = self.scale_list.scale_manager_multi.clone();
+        let used = picked
+            .iter()
+            .filter(|name| self.anno_scale_referenced(i, name))
+            .count();
+        if picked.is_empty() || used == picked.len() {
+            return Task::none();
+        }
+        if used > 0 {
+            self.scale_list.scale_delete_asking = true;
+            return Task::none();
+        }
+        self.update(Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)))
+    }
+
+    /// The delete question: drop the picked scales not in use, or not.
+    fn on_scale_manager_delete_choice(&mut self, delete: bool) -> Task<Message> {
+        self.scale_list.scale_delete_asking = false;
+        if delete {
+            let i = self.active_tab;
+            let picked = std::mem::take(&mut self.scale_list.scale_manager_multi);
+            let unused: Vec<String> = picked
+                .into_iter()
+                .filter(|name| !self.anno_scale_referenced(i, name))
+                .collect();
+            let mut removed = false;
+            for name in &unused {
+                removed |= self.tabs[i].scene.remove_scale(name);
+            }
+            if removed {
+                self.scale_list.scale_manager_selected.clear();
+                self.scale_list.scale_manager_paper_buf.clear();
+                self.scale_list.scale_manager_drawing_buf.clear();
+                self.scale_stage_mark();
+            }
+        }
+        Task::none()
+    }
+
+    /// Set the selected scale as the current annotation scale.
+    fn on_scale_manager_set_current(&mut self) -> Task<Message> {
+        // Set Current takes effect immediately, exactly like the scale
+        // pill — it isn't part of the staged list transaction, so it is
+        // never rolled back when the manager closes.
+        let i = self.active_tab;
+        let sel = self.scale_list.scale_manager_selected.clone();
+        let previous = self.tabs[i].scene.displayed_annotation_scale_handle();
+        if let Some(scale) = self.tabs[i].scene.set_annotation_scale_named(&sel) {
+            if self.anno_scale.annotation_auto_scale > 0 {
+                self.tabs[i].scene.add_annotation_scale_to_objects(
+                    scale,
+                    previous,
+                    self.anno_scale.annotation_auto_scale as u8,
+                );
+            }
+            self.tabs[i].dirty = true;
+        }
+        Task::none()
     }
 }
 

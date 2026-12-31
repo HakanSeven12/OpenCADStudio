@@ -286,6 +286,116 @@ pub fn view_window<'a>(
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     // ── Name Row ─────────────────────────────────────────────────────────────
+    let name_column = name_fields(state);
+
+    // The name card carries a live preview of the selected objects, or of
+    // the existing definition the name picks.
+    let preview = container(super::block_palette::preview_canvas(&state.preview, 86.0))
+        .padding(3)
+        .width(Length::Fixed(150.0))
+        .height(Length::Fixed(92.0))
+        .style(crate::ui::window::pdf_dialogs::well_style);
+    let name_section = container(row![name_column, preview].spacing(12).align_y(iced::Center))
+        .id(NAME_CARD_ID)
+        .padding([8, 10])
+        .width(Fill)
+        .style(crate::ui::window::pdf_dialogs::card_style);
+
+    // ── Group: Base Point ─────────────────────────────────────────────────────
+    let base_point_group = base_point_card(state);
+
+    // ── Group: Objects ────────────────────────────────────────────────────────
+    let objects_group = objects_card(state);
+
+    // ── Group: Behavior ───────────────────────────────────────────────────────
+    let behavior_group = behavior_card(state);
+
+    // ── Group: Settings (Column 1 Bottom) ─────────────────────────────────────
+    let settings_group = settings_card(state);
+
+    // ── Group: Description (Column 2 Bottom) ──────────────────────────────────
+    let description_group = description_card(state);
+
+    // ── Layout Assembly: Left Column & Right Column ───────────────────────────
+    let left_column = column![base_point_group, settings_group,]
+        .spacing(6)
+        .width(Length::FillPortion(1));
+
+    let top_right_row = row![objects_group, behavior_group,].spacing(6).width(Fill);
+
+    let right_column = column![top_right_row, description_group,]
+        .spacing(6)
+        .width(Length::FillPortion(2));
+
+    let main_body = row![left_column, right_column].spacing(6).width(Fill);
+
+    // ── Footer Bar ────────────────────────────────────────────────────────────
+    let actions = row![
+        button(text("?").size(12))
+            .on_press(Message::BlockDef(BlockDefMsg::Help))
+            .style(button_style(false))
+            .padding([3, 10]),
+        Space::new().width(Fill),
+        dialog_button(t!("Cancel"), Message::CloseModal, false),
+        dialog_button(t!("OK"), Message::BlockDef(BlockDefMsg::Apply), true),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+
+    // ── Open in the block editor ─────────────────────────────────────────────
+    let editor_card = container(
+        column![
+            row![
+                iced::widget::toggler(state.open_in_editor)
+                    .on_toggle(|v0| Message::BlockDef(BlockDefMsg::OpenInEditor(v0)))
+                    .size(16.0),
+                text(t!("Open in block editor after creating")).size(11),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            text(t!(
+                "Specify On-screen, the object option, Allow exploding and this switch are remembered for the next time."
+            ))
+            .size(10)
+            .style(muted_style),
+        ]
+        .spacing(4),
+    )
+    .padding([8, 10])
+    .width(Fill)
+    .style(crate::ui::window::pdf_dialogs::card_style);
+
+    // ── Error Banner ──────────────────────────────────────────────────────────
+    // The optional bands keep a slot of their own when hidden: a child list
+    // that changes length moves the fields after it to other widget-tree
+    // indices, and the field being typed in loses its focus (#5364).
+    let empty_slot: Element<'a, Message> = if state.empty_prompt {
+        empty_band()
+    } else {
+        Space::new().into()
+    };
+    let name_rows = column![name_section, empty_slot].spacing(if state.empty_prompt { 6 } else { 0 });
+    let main_column = column![name_rows]
+        .push(main_body)
+        .push(editor_card)
+        .push(actions)
+        .spacing(6)
+        .padding([8, 10])
+        .width(sizing.width);
+
+    let err_slot = error_slot(state);
+
+    let main_content = column![err_slot, main_column].width(sizing.width).into();
+
+    // ── Confirm Redefinition Guard ────────────────────────────────────────────
+    if state.confirm_redefine.is_some() {
+        return redefine_guard(main_content);
+    }
+
+    main_content
+}
+
+fn name_fields<'a>(state: &'a BlockDefinitionState) -> iced::widget::Column<'a, Message> {
     let name_combo = combo_box(
         &state.name_combo,
         t!("Block name").as_ref(),
@@ -335,21 +445,10 @@ pub fn view_window<'a>(
     if let Some(hint) = name_hint {
         name_column = name_column.push(hint);
     }
+    name_column
+}
 
-    // The name card carries a live preview of the selected objects, or of
-    // the existing definition the name picks.
-    let preview = container(super::block_palette::preview_canvas(&state.preview, 86.0))
-        .padding(3)
-        .width(Length::Fixed(150.0))
-        .height(Length::Fixed(92.0))
-        .style(crate::ui::window::pdf_dialogs::well_style);
-    let name_section = container(row![name_column, preview].spacing(12).align_y(iced::Center))
-        .id(NAME_CARD_ID)
-        .padding([8, 10])
-        .width(Fill)
-        .style(crate::ui::window::pdf_dialogs::card_style);
-
-    // ── Group: Base Point ─────────────────────────────────────────────────────
+fn base_point_card<'a>(state: &'a BlockDefinitionState) -> Element<'a, Message> {
     let base_onscreen = labeled_checkbox(
         t!("Specify On-screen"),
         state.base_point_specify_onscreen,
@@ -399,7 +498,7 @@ pub fn view_window<'a>(
         .align_y(iced::Center)
     };
 
-    let base_point_group = group(
+    group(
         t!("Base point").into_owned(),
         column![
             base_onscreen,
@@ -412,9 +511,10 @@ pub fn view_window<'a>(
         ]
         .spacing(3),
         Length::Fixed(152.0),
-    );
+    )
+}
 
-    // ── Group: Objects ────────────────────────────────────────────────────────
+fn objects_card<'a>(state: &'a BlockDefinitionState) -> Element<'a, Message> {
     let objects_onscreen = labeled_checkbox(
         t!("Specify On-screen"),
         state.objects_specify_onscreen,
@@ -493,7 +593,7 @@ pub fn view_window<'a>(
         .into()
     };
 
-    let objects_group = group(
+    group(
         t!("Objects").into_owned(),
         column![
             objects_onscreen,
@@ -506,9 +606,10 @@ pub fn view_window<'a>(
         ]
         .spacing(2),
         Length::Fixed(152.0),
-    );
+    )
+}
 
-    // ── Group: Behavior ───────────────────────────────────────────────────────
+fn behavior_card<'a>(state: &'a BlockDefinitionState) -> Element<'a, Message> {
     let annotative_cb = labeled_checkbox(
         t!("Annotative"),
         state.annotative,
@@ -559,7 +660,7 @@ pub fn view_window<'a>(
         |v0| Message::BlockDef(BlockDefMsg::AllowExploding(v0)),
     );
 
-    let behavior_group = group(
+    group(
         t!("Behavior").into_owned(),
         column![
             annotative_cb,
@@ -572,9 +673,10 @@ pub fn view_window<'a>(
         ]
         .spacing(3),
         Length::Fixed(152.0),
-    );
+    )
+}
 
-    // ── Group: Settings (Column 1 Bottom) ─────────────────────────────────────
+fn settings_card(state: &BlockDefinitionState) -> Element<'_, Message> {
     let unit_options: Vec<UnitChoice> = units::all()
         .map(|(code, label)| UnitChoice { code, label })
         .collect();
@@ -602,7 +704,7 @@ pub fn view_window<'a>(
     .style(button_style(false))
     .padding([3, 14]);
 
-    let settings_group = group(
+    group(
         t!("Settings").into_owned(),
         column![
             text(t!("Block unit:")).size(10).style(muted_style),
@@ -616,9 +718,10 @@ pub fn view_window<'a>(
         ]
         .spacing(3),
         Length::Fixed(102.0),
-    );
+    )
+}
 
-    // ── Group: Description (Column 2 Bottom) ──────────────────────────────────
+fn description_card(state: &BlockDefinitionState) -> Element<'_, Message> {
     let desc_editor = text_editor(&state.description_content)
         .on_action(|v0| Message::BlockDef(BlockDefMsg::DescriptionAction(v0)))
         .placeholder(&state.desc_placeholder)
@@ -644,80 +747,15 @@ pub fn view_window<'a>(
             }
         });
 
-    let description_group = group(
+    group(
         t!("Description").into_owned(),
         desc_editor,
         Length::Fixed(102.0),
-    );
-
-    // ── Layout Assembly: Left Column & Right Column ───────────────────────────
-    let left_column = column![base_point_group, settings_group,]
-        .spacing(6)
-        .width(Length::FillPortion(1));
-
-    let top_right_row = row![objects_group, behavior_group,].spacing(6).width(Fill);
-
-    let right_column = column![top_right_row, description_group,]
-        .spacing(6)
-        .width(Length::FillPortion(2));
-
-    let main_body = row![left_column, right_column].spacing(6).width(Fill);
-
-    // ── Footer Bar ────────────────────────────────────────────────────────────
-    let actions = row![
-        button(text("?").size(12))
-            .on_press(Message::BlockDef(BlockDefMsg::Help))
-            .style(button_style(false))
-            .padding([3, 10]),
-        Space::new().width(Fill),
-        dialog_button(t!("Cancel"), Message::CloseModal, false),
-        dialog_button(t!("OK"), Message::BlockDef(BlockDefMsg::Apply), true),
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
-
-    // ── Open in the block editor ─────────────────────────────────────────────
-    let editor_card = container(
-        column![
-            row![
-                iced::widget::toggler(state.open_in_editor)
-                    .on_toggle(|v0| Message::BlockDef(BlockDefMsg::OpenInEditor(v0)))
-                    .size(16.0),
-                text(t!("Open in block editor after creating")).size(11),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-            text(t!(
-                "Specify On-screen, the object option, Allow exploding and this switch are remembered for the next time."
-            ))
-            .size(10)
-            .style(muted_style),
-        ]
-        .spacing(4),
     )
-    .padding([8, 10])
-    .width(Fill)
-    .style(crate::ui::window::pdf_dialogs::card_style);
+}
 
-    // ── Error Banner ──────────────────────────────────────────────────────────
-    // The optional bands keep a slot of their own when hidden: a child list
-    // that changes length moves the fields after it to other widget-tree
-    // indices, and the field being typed in loses its focus (#5364).
-    let empty_slot: Element<'a, Message> = if state.empty_prompt {
-        empty_band()
-    } else {
-        Space::new().into()
-    };
-    let name_rows = column![name_section, empty_slot].spacing(if state.empty_prompt { 6 } else { 0 });
-    let main_column = column![name_rows]
-        .push(main_body)
-        .push(editor_card)
-        .push(actions)
-        .spacing(6)
-        .padding([8, 10])
-        .width(sizing.width);
-
-    let err_slot: Element<'a, Message> = if let Some(err) = &state.error_message {
+fn error_slot(state: &BlockDefinitionState) -> Element<'_, Message> {
+    if let Some(err) = &state.error_message {
         let err_banner = container(
             row![
                 crate::ui::icons::semantic(ICON_WARN, 16.0),
@@ -758,64 +796,59 @@ pub fn view_window<'a>(
             .into()
     } else {
         Space::new().into()
-    };
-
-    let main_content = column![err_slot, main_column].width(sizing.width).into();
-
-    // ── Confirm Redefinition Guard ────────────────────────────────────────────
-    if let Some(name) = &state.confirm_redefine {
-        let _ = name;
-        let question = t!("The block definition has changed. Do you want to redefine it ?");
-        let shield = mouse_area(
-            container(Space::new())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|theme: &Theme| container::Style {
-                    background: Some(Background::Color(
-                        theme.palette().background.strongest.color.scale_alpha(0.55),
-                    )),
-                    ..Default::default()
-                }),
-        )
-        .on_press(Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)));
-
-        let panel = container(
-            column![
-                text(question)
-                    .size(13)
-                    .align_x(iced::alignment::Horizontal::Center),
-                Space::new().height(16),
-                row![
-                    dialog_button(
-                        t!("Redefine"),
-                        Message::BlockDef(BlockDefMsg::ConfirmRedefine(true)),
-                        false
-                    ),
-                    // Default / safe focus on "No"
-                    dialog_button(t!("No"), Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)), true),
-                ]
-                .spacing(12)
-                .align_y(iced::Center),
-            ]
-            .spacing(0)
-            .align_x(iced::alignment::Horizontal::Center),
-        )
-        .padding([20, 24])
-        .style(container::rounded_box);
-
-        return stack![
-            main_content,
-            shield,
-            container(panel)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .center_x(Fill)
-                .center_y(Fill),
-        ]
-        .into();
     }
+}
 
-    main_content
+/// The question, over the dimmed dialog, before a definition is replaced.
+fn redefine_guard(main_content: Element<'_, Message>) -> Element<'_, Message> {
+    let question = t!("The block definition has changed. Do you want to redefine it ?");
+    let shield = mouse_area(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|theme: &Theme| container::Style {
+                background: Some(Background::Color(
+                    theme.palette().background.strongest.color.scale_alpha(0.55),
+                )),
+                ..Default::default()
+            }),
+    )
+    .on_press(Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)));
+
+    let panel = container(
+        column![
+            text(question)
+                .size(13)
+                .align_x(iced::alignment::Horizontal::Center),
+            Space::new().height(16),
+            row![
+                dialog_button(
+                    t!("Redefine"),
+                    Message::BlockDef(BlockDefMsg::ConfirmRedefine(true)),
+                    false
+                ),
+                // Default / safe focus on "No"
+                dialog_button(t!("No"), Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)), true),
+            ]
+            .spacing(12)
+            .align_y(iced::Center),
+        ]
+        .spacing(0)
+        .align_x(iced::alignment::Horizontal::Center),
+    )
+    .padding([20, 24])
+    .style(container::rounded_box);
+
+    stack![
+        main_content,
+        shield,
+        container(panel)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Fill)
+            .center_y(Fill),
+    ]
+    .into()
 }
 
 /// The Block Definition dialog: the messages it sends the application.

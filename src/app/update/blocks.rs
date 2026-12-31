@@ -625,34 +625,7 @@ impl OpenCADStudio {
             None => msg,
         };
         match msg {
-            WblockMsg::Save(block_name) => {
-                if self.lifecycle.read_only {
-                    self.command_line.push_error(
-                        crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
-                    );
-                    return Task::none();
-                }
-                let name = block_name.clone();
-                let title = if block_name == "-" {
-                    crate::t!("Create Drawing File").into_owned()
-                } else {
-                    crate::t!("Save Block As").into_owned()
-                };
-                Task::perform(
-                    async move {
-                        let path = crate::sys::file_dialog()
-                            .set_title(&title)
-                            .set_file_name("block.dwg")
-                            .add_filter(crate::t!("DWG Files").as_ref(), &["dwg"])
-                            .add_filter(crate::t!("DXF Files").as_ref(), &["dxf"])
-                            .save_file()
-                            .await
-                            .map(|h| crate::sys::handle_path(&h));
-                        (name, path)
-                    },
-                    |(name, path)| Message::Wblock(WblockMsg::SaveResult(name, path)),
-                )
-            }
+            WblockMsg::Save(block_name) => self.on_wblock_save(block_name),
             WblockMsg::SaveResult(block_name, Some(path)) if block_name == "-" => {
                 self.dispatch_command(&format!("_-WBLOCKFILE {}", path.display()))
             }
@@ -693,136 +666,172 @@ impl OpenCADStudio {
                 self.active_modal = None;
                 self.on_qselect_open()
             }
-            WblockMsg::BrowsePath => {
-                let default_name = if let Some(state) = self.dialogs.wblock.as_ref() {
-                    let p = std::path::Path::new(&state.file_path);
-                    p.file_name()
-                        .and_then(|f| f.to_str())
-                        .unwrap_or("new_block.dwg")
-                        .to_string()
-                } else {
-                    "new_block.dwg".to_string()
-                };
-                Task::perform(
-                    async move {
-                        let path = crate::sys::file_dialog()
-                            .set_title(crate::t!("Save Block As").as_ref())
-                            .set_file_name(&default_name)
-                            .add_filter(crate::t!("DWG Files").as_ref(), &["dwg"])
-                            .add_filter(crate::t!("DXF Files").as_ref(), &["dxf"])
-                            .save_file()
-                            .await
-                            .map(|h| crate::sys::handle_path(&h));
-                        path
-                    },
-                    |v0| Message::Wblock(WblockMsg::BrowsePathResult(v0)),
-                )
-            }
+            WblockMsg::BrowsePath => self.on_wblock_browse_path(),
             WblockMsg::Help => {
                 self.command_line.push_info(
                     crate::t!("WBLOCK writes objects, a block, or the entire drawing to a new drawing file.").as_ref(),
                 );
                 Task::none()
             }
-            WblockMsg::Apply => {
-                if self.lifecycle.read_only {
-                    self.dialogs.wblock = None;
-                    self.active_modal = None;
-                    self.command_line.push_error(
-                        crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
-                    );
-                    return Task::none();
-                }
-                let Some(state) = self.dialogs.wblock.as_mut() else {
-                    return Task::none();
-                };
-                use crate::ui::window::wblock::{WblockObjectMode, WblockSourceMode};
-                match state.source_mode {
-                    WblockSourceMode::Block => {
-                        let name = state.block_name.trim();
-                        if name.is_empty() {
-                            state.error_message = Some(
-                                crate::t!("Please select or enter a block name.").into_owned(),
-                            );
-                            return Task::none();
-                        }
-                        let i = self.active_tab;
-                        if self.tabs[i]
-                            .scene
-                            .session.document
-                            .block_records
-                            .get(name)
-                            .is_none()
-                        {
-                            state.error_message = Some(
-                                crate::tf!("Block \"{}\" does not exist in drawing.", name)
-                                    .into_owned(),
-                            );
-                            return Task::none();
-                        }
-                    }
-                    WblockSourceMode::Objects => {
-                        if state.selected_handles.is_empty() {
-                            state.error_message = Some(
-                                crate::t!("No objects selected. You must select objects to define a block.")
-                                    .into_owned(),
-                            );
-                            return Task::none();
-                        }
-                    }
-                    WblockSourceMode::EntireDrawing => {}
-                }
-
-                let path_str = state.file_path.trim().to_string();
-                if path_str.is_empty() {
-                    state.error_message =
-                        Some(crate::t!("Please specify a file name and path.").into_owned());
-                    return Task::none();
-                }
-
-                let mut path = std::path::PathBuf::from(path_str);
-                if path.extension().is_none() {
-                    path.set_extension("dwg");
-                }
-
-                let i = self.active_tab;
-                if let Some(current_path) = self.tabs[i].current_path.as_ref() {
-                    if current_path == &path {
-                        state.error_message = Some(
-                            crate::t!("Cannot write to the current drawing file.").into_owned(),
-                        );
-                        return Task::none();
-                    }
-                }
-
-                let state = self.dialogs.wblock.take().unwrap();
-                self.active_modal = None;
-                use crate::modules::insert::block_cmdline::WblockSource;
-                use crate::ui::window::block_definition::BlockObjectMode;
-                let mode = match state.object_mode {
-                    WblockObjectMode::Retain => BlockObjectMode::Retain,
-                    WblockObjectMode::Convert => BlockObjectMode::Convert,
-                    WblockObjectMode::Delete => BlockObjectMode::Delete,
-                };
-                crate::modules::insert::block_cmdline::defaults().wblock_mode = mode;
-                self.absorb_command_settings();
-                self.persist_settings_if_changed();
-                let source = match state.source_mode {
-                    WblockSourceMode::Block => {
-                        WblockSource::Block(state.block_name.trim().to_string())
-                    }
-                    WblockSourceMode::EntireDrawing => WblockSource::Drawing,
-                    WblockSourceMode::Objects => WblockSource::Objects {
-                        handles: state.selected_handles.clone(),
-                        base: state.parse_base_point(),
-                        mode,
-                    },
-                };
-                self.wblock_write(i, source, path, state.unit)
-            }
+            WblockMsg::Apply => self.on_wblock_apply(),
             // `WblockState::edit` applied the rest, or no dialog is open.
             _ => Task::none(),
         }
+    }
+
+    /// Trigger the WBLOCK save dialog for `block_name` (or `*` = selection).
+    fn on_wblock_save(&mut self, block_name: String) -> Task<Message> {
+        if self.lifecycle.read_only {
+            self.command_line.push_error(
+                crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+            );
+            return Task::none();
+        }
+        let name = block_name.clone();
+        let title = if block_name == "-" {
+            crate::t!("Create Drawing File").into_owned()
+        } else {
+            crate::t!("Save Block As").into_owned()
+        };
+        Task::perform(
+            async move {
+                let path = crate::sys::file_dialog()
+                    .set_title(&title)
+                    .set_file_name("block.dwg")
+                    .add_filter(crate::t!("DWG Files").as_ref(), &["dwg"])
+                    .add_filter(crate::t!("DXF Files").as_ref(), &["dxf"])
+                    .save_file()
+                    .await
+                    .map(|h| crate::sys::handle_path(&h));
+                (name, path)
+            },
+            |(name, path)| Message::Wblock(WblockMsg::SaveResult(name, path)),
+        )
+    }
+
+    fn on_wblock_browse_path(&mut self) -> Task<Message> {
+        let default_name = if let Some(state) = self.dialogs.wblock.as_ref() {
+            let p = std::path::Path::new(&state.file_path);
+            p.file_name()
+                .and_then(|f| f.to_str())
+                .unwrap_or("new_block.dwg")
+                .to_string()
+        } else {
+            "new_block.dwg".to_string()
+        };
+        Task::perform(
+            async move {
+                let path = crate::sys::file_dialog()
+                    .set_title(crate::t!("Save Block As").as_ref())
+                    .set_file_name(&default_name)
+                    .add_filter(crate::t!("DWG Files").as_ref(), &["dwg"])
+                    .add_filter(crate::t!("DXF Files").as_ref(), &["dxf"])
+                    .save_file()
+                    .await
+                    .map(|h| crate::sys::handle_path(&h));
+                path
+            },
+            |v0| Message::Wblock(WblockMsg::BrowsePathResult(v0)),
+        )
+    }
+
+    fn on_wblock_apply(&mut self) -> Task<Message> {
+        if self.lifecycle.read_only {
+            self.dialogs.wblock = None;
+            self.active_modal = None;
+            self.command_line.push_error(
+                crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+            );
+            return Task::none();
+        }
+        let Some(state) = self.dialogs.wblock.as_mut() else {
+            return Task::none();
+        };
+        use crate::ui::window::wblock::{WblockObjectMode, WblockSourceMode};
+        match state.source_mode {
+            WblockSourceMode::Block => {
+                let name = state.block_name.trim();
+                if name.is_empty() {
+                    state.error_message = Some(
+                        crate::t!("Please select or enter a block name.").into_owned(),
+                    );
+                    return Task::none();
+                }
+                let i = self.active_tab;
+                if self.tabs[i]
+                    .scene
+                    .session.document
+                    .block_records
+                    .get(name)
+                    .is_none()
+                {
+                    state.error_message = Some(
+                        crate::tf!("Block \"{}\" does not exist in drawing.", name)
+                            .into_owned(),
+                    );
+                    return Task::none();
+                }
+            }
+            WblockSourceMode::Objects => {
+                if state.selected_handles.is_empty() {
+                    state.error_message = Some(
+                        crate::t!("No objects selected. You must select objects to define a block.")
+                            .into_owned(),
+                    );
+                    return Task::none();
+                }
+            }
+            WblockSourceMode::EntireDrawing => {}
+        }
+
+        let path_str = state.file_path.trim().to_string();
+        if path_str.is_empty() {
+            state.error_message =
+                Some(crate::t!("Please specify a file name and path.").into_owned());
+            return Task::none();
+        }
+
+        let mut path = std::path::PathBuf::from(path_str);
+        if path.extension().is_none() {
+            path.set_extension("dwg");
+        }
+
+        let i = self.active_tab;
+        if let Some(current_path) = self.tabs[i].current_path.as_ref() {
+            if current_path == &path {
+                state.error_message = Some(
+                    crate::t!("Cannot write to the current drawing file.").into_owned(),
+                );
+                return Task::none();
+            }
+        }
+
+        let Some(state) = self.dialogs.wblock.take() else {
+            return Task::none();
+        };
+        self.active_modal = None;
+        use crate::modules::insert::block_cmdline::WblockSource;
+        use crate::ui::window::block_definition::BlockObjectMode;
+        let mode = match state.object_mode {
+            WblockObjectMode::Retain => BlockObjectMode::Retain,
+            WblockObjectMode::Convert => BlockObjectMode::Convert,
+            WblockObjectMode::Delete => BlockObjectMode::Delete,
+        };
+        crate::modules::insert::block_cmdline::defaults().wblock_mode = mode;
+        self.absorb_command_settings();
+        self.persist_settings_if_changed();
+        let source = match state.source_mode {
+            WblockSourceMode::Block => {
+                WblockSource::Block(state.block_name.trim().to_string())
+            }
+            WblockSourceMode::EntireDrawing => WblockSource::Drawing,
+            WblockSourceMode::Objects => WblockSource::Objects {
+                handles: state.selected_handles.clone(),
+                base: state.parse_base_point(),
+                mode,
+            },
+        };
+        self.wblock_write(i, source, path, state.unit)
     }
 }
 
@@ -868,21 +877,7 @@ impl OpenCADStudio {
                 self.attr_editor_preview();
                 Task::none()
             }
-            AttrMsg::EditorTemplate { idx, template } => {
-                if let Some(r) = self.attribute_editor.attr_editor_rows.get_mut(idx) {
-                    if let Some(fields) = r.field.as_mut() {
-                        fields.template = template;
-                        r.value = fields.render(|f| f.value.clone());
-                        r.field_changed = true;
-                        // The last field taken out leaves plain text.
-                        if fields.is_empty() {
-                            r.field = None;
-                        }
-                    }
-                }
-                self.attr_editor_preview();
-                Task::none()
-            }
+            AttrMsg::EditorTemplate { idx, template } => self.on_attr_editor_template(idx, template),
             AttrMsg::EditorCaret(at) => {
                 self.attribute_editor.attr_editor_caret = Some(at);
                 Task::none()
@@ -894,18 +889,7 @@ impl OpenCADStudio {
                 self.attr_editor_preview();
                 Task::none()
             }
-            AttrMsg::EditorJustify(label) => {
-                if let Some((h, v)) =
-                    crate::ui::window::attribute_editor::justify_from_label(&label)
-                {
-                    if let Some(r) = self.attr_row_selected_mut() {
-                        r.h_align = h;
-                        r.v_align = v;
-                    }
-                }
-                self.attr_editor_preview();
-                Task::none()
-            }
+            AttrMsg::EditorJustify(label) => self.on_attr_editor_justify(label),
             AttrMsg::EditorHeight(s) => {
                 if let Some(r) = self.attr_row_selected_mut() {
                     r.height = s;
@@ -970,26 +954,7 @@ impl OpenCADStudio {
                 self.attr_editor_preview();
                 Task::none()
             }
-            AttrMsg::EditorColor(label) => {
-                if label == crate::ui::window::attribute_editor::SELECT_COLOR {
-                    let current = self
-                        .attribute_editor.attr_editor_rows
-                        .get(self.attribute_editor.attr_editor_selected)
-                        .map(|r| r.color)
-                        .unwrap_or(document::types::Color::ByLayer);
-                    return self.update(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
-                        crate::app::ColorPickTarget::AttrEditor,
-                        current,
-                    )));
-                }
-                if let Some(c) = crate::ui::window::attribute_editor::color_from_label(&label) {
-                    if let Some(r) = self.attr_row_selected_mut() {
-                        r.color = c;
-                    }
-                }
-                self.attr_editor_preview();
-                Task::none()
-            }
+            AttrMsg::EditorColor(label) => self.on_attr_editor_color(label),
             AttrMsg::EditorLineweight(lw) => {
                 if let Some(r) = self.attr_row_selected_mut() {
                     r.line_weight = lw;
@@ -1010,5 +975,56 @@ impl OpenCADStudio {
             | AttrMsg::EditorAnnotative(_)
             | AttrMsg::EditorColorValue(_) => self.on_attr_editor_msg(Message::Attr(msg)),
         }
+    }
+
+    /// Live edit of a value with fields: its template.
+    fn on_attr_editor_template(&mut self, idx: usize, template: String) -> Task<Message> {
+        if let Some(r) = self.attribute_editor.attr_editor_rows.get_mut(idx) {
+            if let Some(fields) = r.field.as_mut() {
+                fields.template = template;
+                r.value = fields.render(|f| f.value.clone());
+                r.field_changed = true;
+                // The last field taken out leaves plain text.
+                if fields.is_empty() {
+                    r.field = None;
+                }
+            }
+        }
+        self.attr_editor_preview();
+        Task::none()
+    }
+
+    fn on_attr_editor_justify(&mut self, label: String) -> Task<Message> {
+        if let Some((h, v)) =
+            crate::ui::window::attribute_editor::justify_from_label(&label)
+        {
+            if let Some(r) = self.attr_row_selected_mut() {
+                r.h_align = h;
+                r.v_align = v;
+            }
+        }
+        self.attr_editor_preview();
+        Task::none()
+    }
+
+    fn on_attr_editor_color(&mut self, label: String) -> Task<Message> {
+        if label == crate::ui::window::attribute_editor::SELECT_COLOR {
+            let current = self
+                .attribute_editor.attr_editor_rows
+                .get(self.attribute_editor.attr_editor_selected)
+                .map(|r| r.color)
+                .unwrap_or(document::types::Color::ByLayer);
+            return self.update(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
+                crate::app::ColorPickTarget::AttrEditor,
+                current,
+            )));
+        }
+        if let Some(c) = crate::ui::window::attribute_editor::color_from_label(&label) {
+            if let Some(r) = self.attr_row_selected_mut() {
+                r.color = c;
+            }
+        }
+        self.attr_editor_preview();
+        Task::none()
     }
 }

@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 const MAX_LINES: usize = 2_000;
 /// Diagnostic marker lines (gesture clears, drag tracking, press/release
@@ -15,90 +15,114 @@ const MAX_DIAGNOSTIC_LINES: usize = 240;
 /// The frames that took longest to draw, longest first: they are what a
 /// report of a stutter needs, and the ring is overwritten within seconds.
 const MAX_SLOW_FRAMES: usize = 10;
-static SLOW_FRAMES: Mutex<Vec<(f64, String)>> = Mutex::new(Vec::new());
-/// The frames that a pan or zoom waited for longest: they show a step that is
-/// slow outside the drawing itself, which [`SLOW_FRAMES`] can't.
-static LATE_FRAMES: Mutex<Vec<(f64, String)>> = Mutex::new(Vec::new());
+
+/// The lines kept for the panel and its Copy button.
+struct Log {
+    lines: VecDeque<String>,
+    diagnostics: VecDeque<String>,
+    slow_frames: Vec<(f64, String)>,
+    /// The frames that a pan or zoom waited for longest: they show a step that
+    /// is slow outside the drawing itself, which `slow_frames` can't.
+    late_frames: Vec<(f64, String)>,
+}
+
+static LOG: Mutex<Log> = Mutex::new(Log {
+    lines: VecDeque::new(),
+    diagnostics: VecDeque::new(),
+    slow_frames: Vec::new(),
+    late_frames: Vec::new(),
+});
+
+/// What is measured for the frame that comes next.
+struct Frame {
+    pointer_moves: usize,
+    last_pointer_move: Option<iced::time::Instant>,
+    first_pointer_move: Option<iced::time::Instant>,
+    scroll_zooms: usize,
+    /// The first pointer move or zoom step that no frame shows yet.
+    first_input: Option<iced::time::Instant>,
+    prepare_us: u64,
+    update_us: u64,
+    /// When the frame before was done.
+    last_frame: Option<iced::time::Instant>,
+    view_finish: Option<iced::time::Instant>,
+    draw_spans: DrawSpans,
+    last_gap: String,
+}
+
+static FRAME: Mutex<Frame> = Mutex::new(Frame {
+    pointer_moves: 0,
+    last_pointer_move: None,
+    first_pointer_move: None,
+    scroll_zooms: 0,
+    first_input: None,
+    prepare_us: 0,
+    update_us: 0,
+    last_frame: None,
+    view_finish: None,
+    draw_spans: DrawSpans { scene: None, overlay: None },
+    last_gap: String::new(),
+});
 
 static UI_ENABLED: AtomicBool = AtomicBool::new(false);
 static ENV_ENABLED: OnceLock<bool> = OnceLock::new();
-static LINES: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
-static DIAGNOSTIC_LINES: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
-static POINTER_MOVES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static LAST_POINTER_MOVE: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
-static FIRST_POINTER_MOVE: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
-static SCROLL_ZOOMS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// The first pointer move or zoom step that no frame shows yet.
-static FIRST_INPUT: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
-static PREPARE_TIME_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static UPDATE_TIME_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static LAST_FRAME_INSTANT: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
-static VIEW_FINISH_INSTANT: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
 #[cfg(not(target_arch = "wasm32"))]
 static STDERR_TX: OnceLock<std::sync::mpsc::SyncSender<String>> = OnceLock::new();
 
-fn lines() -> &'static Mutex<VecDeque<String>> {
-    LINES.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_LINES)))
+fn log() -> MutexGuard<'static, Log> {
+    LOG.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn diagnostic_lines() -> &'static Mutex<VecDeque<String>> {
-    DIAGNOSTIC_LINES.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_DIAGNOSTIC_LINES)))
-}
-
-fn note_input(now: iced::time::Instant) {
-    FIRST_INPUT.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(now);
+fn frame() -> MutexGuard<'static, Frame> {
+    FRAME.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Record a pointer move event received in update.
 pub fn note_pointer_move() {
     if enabled() {
         let now = iced::time::Instant::now();
-        POINTER_MOVES.fetch_add(1, Ordering::Relaxed);
-        note_input(now);
-        *LAST_POINTER_MOVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
-        let mut first = FIRST_POINTER_MOVE.lock().unwrap_or_else(|e| e.into_inner());
-        if first.is_none() {
-            *first = Some(now);
-        }
+        let mut frame = frame();
+        frame.pointer_moves += 1;
+        frame.first_input.get_or_insert(now);
+        frame.last_pointer_move = Some(now);
+        frame.first_pointer_move.get_or_insert(now);
     }
 }
 
 /// Whether pointer movement is waiting to be attributed to the next rendered frame.
 pub fn has_pending_pointer_moves() -> bool {
-    POINTER_MOVES.load(Ordering::Relaxed) > 0
+    frame().pointer_moves > 0
 }
 
 /// Record a zoom event received in update.
 pub fn note_scroll_zoom() {
     if enabled() {
-        SCROLL_ZOOMS.fetch_add(1, Ordering::Relaxed);
-        note_input(iced::time::Instant::now());
+        let mut frame = frame();
+        frame.scroll_zooms += 1;
+        frame.first_input.get_or_insert(iced::time::Instant::now());
     }
 }
 
 /// Accumulate time spent handling an update message in this batch.
 pub fn note_update_time(duration_us: u64) {
     if enabled() {
-        UPDATE_TIME_US.fetch_add(duration_us, Ordering::Relaxed);
+        frame().update_us += duration_us;
     }
 }
 
 /// Record the time a frame took to prepare its views.
 pub fn note_prepare_time(prepare_ms: f64) {
     if enabled() {
-        PREPARE_TIME_US.store((prepare_ms * 1000.0) as u64, Ordering::Relaxed);
+        frame().prepare_us = (prepare_ms * 1000.0) as u64;
     }
 }
 
 /// Mark when view() finishes, to time the layout/draw gap until prepare().
 pub fn note_view_finish() {
     if enabled() {
-        let mut guard = VIEW_FINISH_INSTANT
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        *guard = Some(iced::time::Instant::now());
-        drop(guard);
-        *DRAW_SPANS.lock().unwrap_or_else(|e| e.into_inner()) = DrawSpans::default();
+        let mut frame = frame();
+        frame.view_finish = Some(iced::time::Instant::now());
+        frame.draw_spans = DrawSpans::default();
     }
 }
 
@@ -110,13 +134,10 @@ struct DrawSpans {
     overlay: Option<iced::time::Instant>,
 }
 
-static DRAW_SPANS: Mutex<DrawSpans> = Mutex::new(DrawSpans { scene: None, overlay: None });
-static LAST_GAP: Mutex<String> = Mutex::new(String::new());
-
 /// A drawing view was made ready to draw from `started` until now.
 pub fn note_scene_drawn(started: iced::time::Instant) {
     if enabled() {
-        let mut spans = DRAW_SPANS.lock().unwrap_or_else(|e| e.into_inner());
+        let spans = &mut frame().draw_spans;
         let first = spans.scene.map_or(started, |(first, _)| first);
         spans.scene = Some((first, iced::time::Instant::now()));
     }
@@ -125,8 +146,7 @@ pub fn note_scene_drawn(started: iced::time::Instant) {
 /// The markers over the drawing are drawn.
 pub fn note_overlay_drawn() {
     if enabled() {
-        let mut spans = DRAW_SPANS.lock().unwrap_or_else(|e| e.into_inner());
-        spans.overlay = Some(iced::time::Instant::now());
+        frame().draw_spans.overlay = Some(iced::time::Instant::now());
     }
 }
 
@@ -137,11 +157,9 @@ pub fn take_view_to_prepare() -> Option<(f64, String)> {
     if !enabled() {
         return None;
     }
-    let viewed = VIEW_FINISH_INSTANT
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take()?;
-    let spans = std::mem::take(&mut *DRAW_SPANS.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut frame = frame();
+    let viewed = frame.view_finish.take()?;
+    let spans = std::mem::take(&mut frame.draw_spans);
     let now = iced::time::Instant::now();
     let ms = |from: iced::time::Instant, to: iced::time::Instant| {
         to.saturating_duration_since(from).as_secs_f64() * 1000.0
@@ -156,7 +174,7 @@ pub fn take_view_to_prepare() -> Option<(f64, String)> {
             ms(over, now),
         )
     });
-    LAST_GAP.lock().unwrap_or_else(|e| e.into_inner()).clone_from(&parts);
+    frame.last_gap.clone_from(&parts);
     Some((ms(viewed, now), parts))
 }
 
@@ -165,33 +183,25 @@ pub fn note_frame_render(encode_ms: f64) {
     if !enabled() {
         return;
     }
-    let moves = POINTER_MOVES.swap(0, Ordering::Relaxed);
-    let input_to_render_ms = if moves > 0 {
-        LAST_POINTER_MOVE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-            .map(|last_move| last_move.elapsed().as_secs_f64() * 1000.0)
+    let mut frame = frame();
+    let moves = std::mem::take(&mut frame.pointer_moves);
+    let (input_to_render_ms, oldest_input_to_render_ms) = if moves > 0 {
+        let waited = |since: iced::time::Instant| since.elapsed().as_secs_f64() * 1000.0;
+        (
+            frame.last_pointer_move.take().map(waited),
+            frame.first_pointer_move.take().map(waited),
+        )
     } else {
-        None
+        (None, None)
     };
-    let oldest_input_to_render_ms = if moves > 0 {
-        FIRST_POINTER_MOVE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-            .map(|first_move| first_move.elapsed().as_secs_f64() * 1000.0)
-    } else {
-        None
-    };
-    let zooms = SCROLL_ZOOMS.swap(0, Ordering::Relaxed);
-    let update_us = UPDATE_TIME_US.swap(0, Ordering::Relaxed);
-    let prepare_ms = PREPARE_TIME_US.swap(0, Ordering::Relaxed) as f64 / 1000.0;
-    let gap = std::mem::take(&mut *LAST_GAP.lock().unwrap_or_else(|e| e.into_inner()));
-    let first_input = FIRST_INPUT.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let mut guard = LAST_FRAME_INSTANT.lock().unwrap_or_else(|e| e.into_inner());
+    let zooms = std::mem::take(&mut frame.scroll_zooms);
+    let update_us = std::mem::take(&mut frame.update_us);
+    let prepare_ms = std::mem::take(&mut frame.prepare_us) as f64 / 1000.0;
+    let gap = std::mem::take(&mut frame.last_gap);
+    let first_input = frame.first_input.take();
     let now = iced::time::Instant::now();
-    let prev = guard.replace(now);
+    let prev = frame.last_frame.replace(now);
+    drop(frame);
     if let Some(prev) = prev {
         let interval_ms = (now - prev).as_secs_f64() * 1000.0;
         let update_ms = update_us as f64 / 1000.0;
@@ -205,7 +215,7 @@ pub fn note_frame_render(encode_ms: f64) {
                 let line = format!(
                     "[perf] frame-late input={waited:.2}ms interval={interval_ms:.2}ms moves={moves} zooms={zooms} update={update_ms:.2}ms prepare={prepare_ms:.2}ms encode={encode_ms:.2}ms {gap}"
                 );
-                keep_slowest(&LATE_FRAMES, waited, &line);
+                keep_slowest(&mut log().late_frames, waited, line);
             }
             record(format_args!(
                 "[perf] frame-interval {:>7.1}ms moves_batched={:<3} zooms={:<2} update_batch={:.2}ms encode={:.2}ms",
@@ -249,7 +259,9 @@ pub fn record(args: fmt::Arguments<'_>) {
     if !enabled() {
         return;
     }
-    keep(args.to_string(), &lines(), MAX_LINES);
+    let line = args.to_string();
+    echo(&line);
+    keep(line, &mut log().lines, MAX_LINES);
 }
 
 /// Like [`record`], but the line also lands in the eviction-proof diagnostic
@@ -259,8 +271,12 @@ pub fn record_diagnostic(args: fmt::Arguments<'_>) {
         return;
     }
     let line = args.to_string();
-    keep(line.clone(), &lines(), MAX_LINES);
-    keep(line, &diagnostic_lines(), MAX_DIAGNOSTIC_LINES);
+    // One line on stderr for each ring it is kept in.
+    echo(&line);
+    echo(&line);
+    let mut log = log();
+    keep(line.clone(), &mut log.lines, MAX_LINES);
+    keep(line, &mut log.diagnostics, MAX_DIAGNOSTIC_LINES);
 }
 
 /// Record what a frame that took `encode_ms` drew. The slowest of them stay
@@ -270,21 +286,23 @@ pub fn record_frame_draws(encode_ms: f64, args: fmt::Arguments<'_>) {
         return;
     }
     let line = format!("[perf] frame-draws encode={encode_ms:.2}ms {args}");
-    keep_slowest(&SLOW_FRAMES, encode_ms, &line);
-    keep(line, &lines(), MAX_LINES);
+    echo(&line);
+    let mut log = log();
+    keep_slowest(&mut log.slow_frames, encode_ms, line.clone());
+    keep(line, &mut log.lines, MAX_LINES);
 }
 
-/// Keeps `line` in `sink` if its time is among the longest there.
-fn keep_slowest(sink: &Mutex<Vec<(f64, String)>>, ms: f64, line: &str) {
-    let mut slow = sink.lock().unwrap_or_else(|e| e.into_inner());
+/// Keeps `line` in `slow` if its time is among the longest there.
+fn keep_slowest(slow: &mut Vec<(f64, String)>, ms: f64, line: String) {
     let at = slow.partition_point(|(kept, _)| *kept >= ms);
     if at < MAX_SLOW_FRAMES {
-        slow.insert(at, (ms, line.to_string()));
+        slow.insert(at, (ms, line));
         slow.truncate(MAX_SLOW_FRAMES);
     }
 }
 
-fn keep(line: String, sink: &Mutex<VecDeque<String>>, max: usize) {
+/// Write one line to stderr.
+fn echo(line: &str) {
     // Terminal writes can block the UI/render thread when its pipe is slow.
     // PERF is diagnostic and must not create the hitch it is measuring.
     #[cfg(not(target_arch = "wasm32"))]
@@ -300,11 +318,14 @@ fn keep(line: String, sink: &Mutex<VecDeque<String>>, max: usize) {
                 });
             tx
         });
-        let _ = tx.try_send(line.clone());
+        let _ = tx.try_send(line.to_string());
     }
     #[cfg(target_arch = "wasm32")]
     eprintln!("{line}");
-    let mut entries = sink.lock().unwrap_or_else(|e| e.into_inner());
+}
+
+/// Keeps `line` at the end of `entries`, which hold `max` lines at most.
+fn keep(line: String, entries: &mut VecDeque<String>, max: usize) {
     if entries.len() == max {
         entries.pop_front();
     }
@@ -313,25 +334,24 @@ fn keep(line: String, sink: &Mutex<VecDeque<String>>, max: usize) {
 
 /// Plain-text snapshot used by the panel and its Copy button.
 pub fn snapshot_text() -> String {
-    let entries = lines().lock().unwrap_or_else(|e| e.into_inner());
-    let diagnostics = diagnostic_lines().lock().unwrap_or_else(|e| e.into_inner());
-    let mut text = entries
+    let log = log();
+    let mut text = log
+        .lines
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join("\n");
-    if !diagnostics.is_empty() {
+    if !log.diagnostics.is_empty() {
         text.push_str("\n-- diagnostic markers (eviction-proof) --\n");
         text.push_str(
-            &diagnostics
+            &log.diagnostics
                 .iter()
                 .map(String::as_str)
                 .collect::<Vec<_>>()
                 .join("\n"),
         );
     }
-    for (title, sink) in [("slowest frames", &SLOW_FRAMES), ("longest waits after a pan or zoom", &LATE_FRAMES)] {
-        let slow = sink.lock().unwrap_or_else(|e| e.into_inner());
+    for (title, slow) in [("slowest frames", &log.slow_frames), ("longest waits after a pan or zoom", &log.late_frames)] {
         if !slow.is_empty() {
             text.push_str(&format!("\n-- {title} --"));
             for (_, line) in slow.iter() {
@@ -347,7 +367,7 @@ pub fn snapshot_text() -> String {
 /// to Copy, while rendering a large monolithic text widget on every mouse event
 /// is avoided.
 pub fn snapshot_tail_text(max_lines: usize) -> String {
-    let entries = lines().lock().unwrap_or_else(|e| e.into_inner());
+    let entries = &log().lines;
     let skip = entries.len().saturating_sub(max_lines);
     entries
         .iter()
@@ -358,13 +378,11 @@ pub fn snapshot_tail_text(max_lines: usize) -> String {
 }
 
 pub fn clear() {
-    lines().lock().unwrap_or_else(|e| e.into_inner()).clear();
-    diagnostic_lines()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
-    SLOW_FRAMES.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    LATE_FRAMES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    let mut log = log();
+    log.lines.clear();
+    log.diagnostics.clear();
+    log.slow_frames.clear();
+    log.late_frames.clear();
 }
 
 #[macro_export]

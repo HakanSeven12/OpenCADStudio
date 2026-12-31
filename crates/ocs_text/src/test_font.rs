@@ -183,8 +183,10 @@ impl TestFont {
         font.extend(body);
         // The checksum tells two fonts apart ([`FaceKey`](super::ttf_glyph)).
         let words = font
-            .chunks_exact(4)
-            .map(|word| u32::from_be_bytes(word.try_into().unwrap()));
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| u32::from_be_bytes(*word));
         let sum = words.fold(0_u32, u32::wrapping_add);
         let adjustment = head_at + 8..head_at + 12;
         font[adjustment].copy_from_slice(&0xB1B0_AFBA_u32.wrapping_sub(sum).to_be_bytes());

@@ -601,7 +601,9 @@ impl OpenCADStudio {
             match installed {
                 Ok(snapshot) => Some(snapshot),
                 Err(error) => {
-                    crate::io::xref::ifc_slice::continuity::transaction::commit_candidate(&mut self.tabs[i].scene.session.document,before.expect("IFC pre-placement state"));
+                    if let Some(before) = before {
+                        crate::io::xref::ifc_slice::continuity::transaction::commit_candidate(&mut self.tabs[i].scene.session.document,before);
+                    }
                     self.discard_last_undo_entry(i);
                     self.command_line.push_error(&error);
                     self.tabs[i].active_cmd=None;
@@ -621,42 +623,7 @@ impl OpenCADStudio {
             insert.block_name = name.clone();
         }
         if let Some(content) = source_content {
-            let doc = &mut self.tabs[i].scene.session.document;
-            if let Some(record) = doc.block_records.get(&name) {
-                let handle = record.handle;
-                let path = record.xref_path.clone();
-                if let Some(guid) = content.fingerprint_guid().filter(|_| {
-                    !doc.file_dependencies
-                        .iter()
-                        .any(|d| d.feature.eq_ignore_ascii_case("Acad:XRef") && d.file_name == path)
-                }) {
-                    doc.file_dependencies
-                        .push(document::acadrust::document::FileDependency {
-                            feature: "Acad:XRef".into(),
-                            file_name: path,
-                            found_path: String::new(),
-                            fingerprint_guid: Some(format!("{{{}}}", guid.to_ascii_uppercase())),
-                            version_guid: None,
-                            timestamp: 0,
-                            file_size: 0,
-                            affects_graphics: true,
-                            reference_count: 1,
-                        });
-                }
-                if let Some(session) = self.tabs[i]
-                    .ifccad_session
-                    .as_ref()
-                    .filter(|s| s.external_source(handle).is_none())
-                {
-                    if let Err(error) = session.register_external_source(
-                        &self.tabs[i].scene.session.document,
-                        handle,
-                        content,
-                    ) {
-                        log::error!("{error}");
-                    }
-                }
-            }
+            self.record_attached_source(i, &name, content);
         }
         // Resolving merged the reference's layers and linetypes — mirror
         // them into the Layers panel and ribbon dropdowns now (#407).
@@ -682,6 +649,47 @@ impl OpenCADStudio {
         // only in the palette: a status query right after an attach would
         // otherwise answer with the pre-attach snapshot.
         self.refresh_xref_report(i);
+    }
+
+    /// Keeps the attached source's content and fingerprint with the definition
+    /// `name`.
+    fn record_attached_source(&mut self, i: usize, name: &str, content: document::ifccad::IfccadExternalSourceContent) {
+        let doc = &mut self.tabs[i].scene.session.document;
+        if let Some(record) = doc.block_records.get(name) {
+            let handle = record.handle;
+            let path = record.xref_path.clone();
+            if let Some(guid) = content.fingerprint_guid().filter(|_| {
+                !doc.file_dependencies
+                    .iter()
+                    .any(|d| d.feature.eq_ignore_ascii_case("Acad:XRef") && d.file_name == path)
+            }) {
+                doc.file_dependencies
+                    .push(document::acadrust::document::FileDependency {
+                        feature: "Acad:XRef".into(),
+                        file_name: path,
+                        found_path: String::new(),
+                        fingerprint_guid: Some(format!("{{{}}}", guid.to_ascii_uppercase())),
+                        version_guid: None,
+                        timestamp: 0,
+                        file_size: 0,
+                        affects_graphics: true,
+                        reference_count: 1,
+                    });
+            }
+            if let Some(session) = self.tabs[i]
+                .ifccad_session
+                .as_ref()
+                .filter(|s| s.external_source(handle).is_none())
+            {
+                if let Err(error) = session.register_external_source(
+                    &self.tabs[i].scene.session.document,
+                    handle,
+                    content,
+                ) {
+                    log::error!("{error}");
+                }
+            }
+        }
     }
 
     #[cfg(test)]
@@ -1664,7 +1672,7 @@ mod xref_attach_read_tests {
         let i = app.active_tab;
         app.tabs[i].current_path = Some(std::path::Path::new(&path).with_file_name("host.dwg"));
         let (request, entity) = attach(&path);
-        let mut deferred = document::tables::BlockRecord::new(&path_to_block_name(&path));
+        let mut deferred = document::tables::BlockRecord::new(path_to_block_name(&path));
         let doc = &mut app.tabs[i].scene.session.document;
         deferred.handle = doc.allocate_handle();
         deferred.flags.is_xref = true;

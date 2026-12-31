@@ -274,7 +274,7 @@ fn a_shot_at_the_centre_of_a_curved_pipe() {
     let arc = Vertex { east: E + 5.0, north: N, level: 10.0, bulge: 1.0 };
     let end = Vertex { east: E + 15.0, north: N, level: 9.9, bulge: 0.0 };
     let curved = Pipe { name: "C".into(), line: DesignString::new(&[arc, end], false).unwrap() };
-    let c = check(&[shot("c", 10.0, 0.0, Some(9.9))], &[curved.clone()], &Settings::default());
+    let c = check(&[shot("c", 10.0, 0.0, Some(9.9))], std::slice::from_ref(&curved), &Settings::default());
     assert_eq!((c.rows.len(), c.unmatched), (0, 1));
     let straight = line("S", &[(10.0, 2.0, 9.0), (20.0, 2.0, 8.9)]);
     let wide = Settings { search: 3.0, ..Settings::default() };

@@ -65,12 +65,14 @@ fn stretched(entity: EntityType, expected: &[i32]) -> EntityType {
 
 #[test]
 fn stretch_leader_vertices() {
-    let mut l = document::entities::Leader::default();
-    l.vertices = vec![
-        Vector3::ZERO,
-        Vector3::new(10., 9., 0.),
-        Vector3::new(10., 10., 0.),
-    ];
+    let l = document::entities::Leader {
+        vertices: vec![
+            Vector3::ZERO,
+            Vector3::new(10., 9., 0.),
+            Vector3::new(10., 10., 0.),
+        ],
+        ..Default::default()
+    };
     let EntityType::Leader(l) = stretched(EntityType::Leader(Box::new(l)), &[1, 2]) else {
         panic!()
     };
@@ -138,12 +140,16 @@ fn stretch_face_corners() {
 #[test]
 fn stretch_construction_line_origins() {
     let base = Vector3::new(10., 14., 0.);
-    let mut ray = document::entities::Ray::default();
-    ray.base_point = base;
-    ray.direction = Vector3::UNIT_Y;
-    let mut line = document::entities::XLine::default();
-    line.base_point = base;
-    line.direction = Vector3::UNIT_Y;
+    let ray = document::entities::Ray {
+        base_point: base,
+        direction: Vector3::UNIT_Y,
+        ..Default::default()
+    };
+    let line = document::entities::XLine {
+        base_point: base,
+        direction: Vector3::UNIT_Y,
+        ..Default::default()
+    };
     let EntityType::Ray(r) = stretched(EntityType::Ray(ray), &[0]) else {
         panic!()
     };
@@ -386,11 +392,13 @@ fn stretch_image_pins_opposite_corner_and_preserves_aspect() {
 #[test]
 fn stretch_arc_dimension_extension() {
     use document::entities::{Dimension, DimensionArc};
-    let mut arc = DimensionArc::default();
-    arc.center_point = Vector3::new(6., 4., 0.);
-    arc.first_extension_point = Vector3::new(10., 4., 0.);
-    arc.second_extension_point = Vector3::new(2., 4., 0.);
-    arc.definition_point = Vector3::new(9., 9., 0.);
+    let mut arc = DimensionArc {
+        center_point: Vector3::new(6., 4., 0.),
+        first_extension_point: Vector3::new(10., 4., 0.),
+        second_extension_point: Vector3::new(2., 4., 0.),
+        definition_point: Vector3::new(9., 9., 0.),
+        ..Default::default()
+    };
     arc.base.text_middle_point = Vector3::new(6., 10., 0.);
     let EntityType::Dimension(d) = stretched(
         EntityType::Dimension(Box::new(Dimension::Arc(arc))),
@@ -407,11 +415,13 @@ fn stretch_arc_dimension_extension() {
 #[test]
 fn stretch_jogged_radius_keeps_jog_offset() {
     use document::entities::{Dimension, DimensionLargeRadial};
-    let mut r = DimensionLargeRadial::default();
-    r.definition_point = Vector3::new(10., 13., 0.);
-    r.chord_point = Vector3::new(11., 13., 0.);
-    r.override_center = Vector3::new(7., 13., 0.);
-    r.jog_point = Vector3::new(9., 13., 0.);
+    let mut r = DimensionLargeRadial {
+        definition_point: Vector3::new(10., 13., 0.),
+        chord_point: Vector3::new(11., 13., 0.),
+        override_center: Vector3::new(7., 13., 0.),
+        jog_point: Vector3::new(9., 13., 0.),
+        ..Default::default()
+    };
     r.base.text_middle_point = r.definition_point;
     let EntityType::Dimension(d) = stretched(
         EntityType::Dimension(Box::new(Dimension::LargeRadial(r))),

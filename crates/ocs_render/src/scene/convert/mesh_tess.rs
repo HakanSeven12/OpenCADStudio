@@ -30,7 +30,6 @@ fn make_mesh_lod_set(
         Vec::new(),
         triangle_colors,
         color,
-        None,
     );
     let mut edge_verts = Vec::with_capacity(2 * edges.len());
     let mut edge_verts_low = Vec::with_capacity(2 * edges.len());

@@ -34,7 +34,7 @@ fn on(t: &[[Vector3; 3]], x: f64, y: f64) -> Option<f64> {
         let d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
         let u = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / d;
         let v = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / d;
-        (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then(|| u * a.z + v * b.z + (1.0 - u - v) * c.z)
+        (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then_some(u * a.z + v * b.z + (1.0 - u - v) * c.z)
     })
 }
 
@@ -96,7 +96,7 @@ fn nothing_inside_and_bad_outlines_are_refused() {
     let far = ring(&[(100.0, 0.0), (110.0, 0.0), (110.0, 10.0)]);
     assert!(clip_surface(&surface, 1.0, &[far], &[]).unwrap_err().0.contains("no triangles inside"));
     let all = ring(&[(5.0, 5.0), (9.0, 5.0), (9.0, 9.0), (5.0, 9.0)]);
-    assert!(clip_surface(&surface, 1.0, &[all.clone()], &[all]).is_err());
+    assert!(clip_surface(&surface, 1.0, std::slice::from_ref(&all), std::slice::from_ref(&all)).is_err());
     let bow = ring(&[(5.0, 5.0), (9.0, 9.0), (9.0, 5.0), (5.0, 9.0)]);
     assert!(clip_surface(&surface, 1.0, &[bow], &[]).is_err());
     let flat = ring(&[(5.0, 5.0), (9.0, 5.0), (7.0, 5.0)]);

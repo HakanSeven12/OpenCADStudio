@@ -1348,6 +1348,24 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
             .unwrap_or(Value::Nil))
     });
 
+    // `ACAD` lists the support folders, as routines that look for files there expect.
+    env.def_subr("GETENV", |args, _| {
+        let name = match args {
+            [Value::Str(name)] => name,
+            [other] => return Err(LispError::TypeError { expected: "string variable name", actual: other.to_string() }),
+            _ => return Err(LispError::WrongArgCount { expected: "1 (varname)", actual: args.len() }),
+        };
+        if let Some(value) = lisp_core::builtins::io::get_env_var(name) {
+            return Ok(Value::Str(value));
+        }
+        if !name.eq_ignore_ascii_case("ACAD") {
+            return Ok(Value::Nil);
+        }
+        made_records::ensure_linetype_file();
+        let folders = search_folders().map(|dir| dir.to_string_lossy().into_owned());
+        Ok(Value::Str(folders.join(";")))
+    });
+
     // Host-aware FINDFILE: the name as given, then the drawing's folder, the
     // Support folder and the scripts folder.
     env.def_subr("FINDFILE", |args, env| {
@@ -2854,6 +2872,17 @@ pub fn is_host_setvar_supported(key: &str) -> bool {
     )
 }
 
+/// Sets a variable in the program without its command line: a reactor sets
+/// variables while the user's command runs, which must go on (#6470).
+fn set_in_place(host: &mut dyn HostApi, key: &str, value: &DxfValue) {
+    let value = match value {
+        DxfValue::Int(n) => HostSettingValue::Number(*n as f64),
+        DxfValue::Real(n) => HostSettingValue::Number(*n),
+        other => HostSettingValue::Text(dxf_to_str(other)),
+    };
+    let _ = host.set_system_variable(key, value);
+}
+
 /// Apply a system variable change to the live OpenCAD Studio host across IPC.
 pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> Result<DxfValue, String> {
     match key {
@@ -2888,7 +2917,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
                 return Err("ANGBASE requires a numeric angle".to_string());
             };
             let _ = write_header_var(host.document_mut(), key, &DxfValue::Real(rad));
-            let _ = host.execute_command(&format!("SETVAR ANGBASE {}\n", rad.to_degrees()));
+            set_in_place(host, key, &DxfValue::Real(rad.to_degrees()));
             Ok(DxfValue::Real(rad))
         }
         "CHAMFERD" | "POLARANG" => {
@@ -2896,7 +2925,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             let Some(rad) = dxf_to_f64(val).filter(|a| a.is_finite()) else {
                 return Err(format!("{key} requires a numeric angle"));
             };
-            let _ = host.execute_command(&format!("SETVAR {key} {}\n", rad.to_degrees()));
+            set_in_place(host, key, &DxfValue::Real(rad.to_degrees()));
             Ok(DxfValue::Real(rad))
         }
         "SNAPANG" => {
@@ -2910,7 +2939,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
         "CECOLOR" => {
             let raw_str = dxf_to_str(val);
             if let Some((col_opt, canonical)) = parse_cecolor_str(&raw_str) {
-                let _ = host.execute_command(&format!("COLOR {}\n", canonical));
+                set_in_place(host, key, &DxfValue::Str(canonical.clone()));
                 if let Some(c) = col_opt {
                     host.document_mut().header.current_entity_color = c;
                 }
@@ -2921,7 +2950,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
         }
         "CELTYPE" => {
             let lt_name = dxf_to_str(val).trim().to_string();
-            let _ = host.execute_command(&format!("LINETYPE SET {}\n", lt_name));
+            set_in_place(host, key, &DxfValue::Str(lt_name.clone()));
             host.document_mut().header.current_linetype_name = lt_name.clone();
             Ok(DxfValue::Str(lt_name))
         }
@@ -2948,7 +2977,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             let set = write_header_var(host.document_mut(), key, val)
                 .ok_or_else(|| format!("Table style '{}' not found", dxf_to_str(val)))?;
             // The host also shows the current style in its ribbon.
-            let _ = host.execute_command(&format!("SETVAR CTABLESTYLE {}\n", dxf_to_str(&set)));
+            set_in_place(host, key, &set);
             Ok(set)
         }
         _ => {
@@ -2958,8 +2987,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             }
             // Whatever the host answers for is the program's to change.
             if is_host_setvar_supported(key) || host.system_variable(key).is_some() {
-                let token = dxf_to_str(&final_val);
-                let _ = host.execute_command(&format!("SETVAR {} {}\n", key, token));
+                set_in_place(host, key, &final_val);
             }
             Ok(final_val)
         }
@@ -6333,9 +6361,106 @@ impl CadBridge for OpenCadRustBridge {
 
     fn entity_extents(&self, handle: u64) -> Option<Result<([f64; 3], [f64; 3]), String>> {
         self.flush_host_writes_now();
-        with_document(|doc| extents::of_handle(doc, handle))
-            .ok()
-            .flatten()
+        if let Some(active) = active_interactive() {
+            if let Ok(guard) = active.doc_snapshot.lock() {
+                if let Some(doc) = guard.as_ref() {
+                    let measure = |ent: &EntityType| {
+                        with_host(|h| h.entity_bounds(ent))
+                            .map_err(|e| e.to_string())?
+                    };
+                    return extents::of_handle_with_measurer(doc, handle, Some(&measure));
+                }
+            }
+        }
+        with_host(|host| {
+            let doc = host.document();
+            let measure = |ent: &EntityType| host.entity_bounds(ent);
+            extents::of_handle_with_measurer(doc, handle, Some(&measure))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn text_box(&self, records: &[(i16, DxfValue)]) -> Option<([f64; 3], [f64; 3])> {
+        let value = records
+            .iter()
+            .find(|(c, _)| *c == 1)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        if value.is_empty() {
+            return Some(([0.0; 3], [0.0; 3]));
+        }
+        let dxf_num = |code: i16| {
+            records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+                DxfValue::Real(r) => Some(*r),
+                DxfValue::Int(n) => Some(*n as f64),
+                _ => None,
+            })
+        };
+        let dxf_int = |code: i16| {
+            records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+                DxfValue::Int(n) => Some(*n),
+                DxfValue::Real(r) => Some(*r as i64),
+                _ => None,
+            })
+        };
+        let explicit_style = records.iter().find(|(c, _)| *c == 7).and_then(|(_, v)| match v {
+            DxfValue::Str(s) if !s.is_empty() => Some(s.as_str()),
+            _ => None,
+        });
+        let explicit_height = dxf_num(40).filter(|h| *h > 0.0);
+        let explicit_width = dxf_num(41).filter(|w| *w > 0.0);
+        let explicit_oblique = dxf_num(51);
+        let generation_flags = dxf_int(71).unwrap_or(0) as i16;
+        let default_style = match self.get_var("TEXTSTYLE") {
+            Ok(DxfValue::Str(s)) if !s.is_empty() => s,
+            _ => "Standard".to_string(),
+        };
+        let default_height = match self.get_var("TEXTSIZE") {
+            Ok(DxfValue::Real(r)) if r > 0.0 => r,
+            Ok(DxfValue::Int(n)) if n > 0 => n as f64,
+            _ => 2.5,
+        };
+        let style_name = explicit_style.unwrap_or(default_style.as_str()).to_string();
+        let (style_height, style_width, style_oblique) = with_document(|doc| {
+            doc.text_styles
+                .get(&style_name)
+                .map(|s| {
+                    (
+                        (s.height > 0.0).then_some(s.height),
+                        (s.width_factor > 0.0).then_some(s.width_factor),
+                        Some(s.oblique_angle),
+                    )
+                })
+                .unwrap_or((None, None, None))
+        })
+        .unwrap_or((None, None, None));
+        let mut text = ocs_plugin_api::host::codec::entities::Text::with_value(
+            value,
+            ocs_plugin_api::host::codec::types::Vector3::ZERO,
+        );
+        text.style = style_name;
+        text.height = explicit_height.or(style_height).unwrap_or(default_height);
+        text.width_factor = explicit_width.or(style_width).unwrap_or(1.0);
+        text.oblique_angle = explicit_oblique.or(style_oblique).unwrap_or(0.0);
+        text.generation_flags = generation_flags;
+        text.rotation = 0.0;
+        text.horizontal_alignment =
+            ocs_plugin_api::host::codec::entities::TextHorizontalAlignment::Left;
+        text.vertical_alignment =
+            ocs_plugin_api::host::codec::entities::TextVerticalAlignment::Baseline;
+        text.alignment_point = None;
+        text.normal = ocs_plugin_api::host::codec::types::Vector3::UNIT_Z;
+        with_host(|host| match host.entity_bounds(&EntityType::Text(Box::new(text))) {
+            Ok(Some((min, max))) => Some(([min[0], min[1], 0.0], [max[0], max[1], 0.0])),
+            Ok(None) => Some(([0.0; 3], [0.0; 3])),
+            Err(_) => None,
+        })
+        .ok()
+        .flatten()
     }
 
     fn block_members(&self, name: &str) -> Option<Vec<u64>> {
@@ -8986,6 +9111,10 @@ impl CadBridge for OpenCadRustBridge {
             let mut registered = self.registered_apps.iter().filter(|_| table.eq_ignore_ascii_case("APPID"));
             registered.find(|n| n.eq_ignore_ascii_case(symbol)).map(|n| appid_record(n))
         })
+    }
+
+    fn load_linetype(&mut self, name: &str, file: &str) -> Result<(), String> {
+        made_records::load_linetype(name, file)
     }
 
     fn tbl_search_setnext(&mut self, table: &str, symbol: &str, set_next: bool) -> Option<Vec<(i16, DxfValue)>> {
@@ -12500,6 +12629,16 @@ fn prompt_command_line_text(
     Ok(text)
 }
 
+/// Runs `S::STARTUP`, the function a routine defines to run once a drawing and
+/// the files loaded with it are ready.
+const RUN_S_STARTUP: &str = "(progn (if s::startup (s::startup)) (princ))";
+
+fn run_s_startup_headless() {
+    if let Err(e) = eval_lisp_str_unspanned_headless(RUN_S_STARTUP) {
+        emit_interactive_output(&format!("S::STARTUP: {e}"));
+    }
+}
+
 /// Automatically load all `.lsp` / `.lisp` files in `scripts/` and `scripts/autoload/` on startup.
 pub fn auto_load_lisp_scripts(host: &mut dyn HostApi) -> usize {
     let Ok(dir) = ensure_scripts_dir() else {
@@ -12559,6 +12698,7 @@ pub fn auto_load_lisp_scripts(host: &mut dyn HostApi) -> usize {
         let _ = load_lisp_file(&path.to_string_lossy(), host);
     }
     let _ = crate::appload::auto_load_startup_scripts(host);
+    let _ = eval_lisp_expr(RUN_S_STARTUP, host);
     let after_count = get_registered_commands()
         .lock()
         .unwrap()
@@ -12574,7 +12714,9 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
         get_initialized_tabs().lock().unwrap_or_else(|e| e.into_inner()).insert(tab_id);
     }
     let Ok(dir) = ensure_scripts_dir() else {
-        return crate::appload::auto_load_startup_scripts_headless();
+        let loaded = crate::appload::auto_load_startup_scripts_headless();
+        run_s_startup_headless();
+        return loaded;
     };
     let mut files_to_load = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -12625,6 +12767,7 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
         let _ = load_lisp_file_headless(&path);
     }
     let _ = crate::appload::auto_load_startup_scripts_headless();
+    run_s_startup_headless();
     let after_count = get_registered_commands()
         .lock()
         .unwrap()
@@ -13036,6 +13179,18 @@ mod tests {
             eval_str("(reverse seen)", &mut env).unwrap().to_string(),
             r#"((:VLR-COMMANDENDED "LINE") (:VLR-COMMANDWILLSTART "MOVE") (:VLR-PICKFIRSTMODIFIED))"#
         );
+    }
+    /// Routines hook themselves in with S::STARTUP (#6470).
+    #[test]
+    fn s_startup_runs_after_the_files_of_a_drawing() {
+        run_s_startup_headless();
+        let code = "(progn (setq s_startup_runs 0) (defun-q s::startup nil (setq s_startup_runs (1+ s_startup_runs))) (setq s::startup (append s::startup '((setq s_startup_runs (+ 10 s_startup_runs))))))";
+        eval_lisp_str_headless(code).unwrap();
+        run_s_startup_headless();
+        let runs = eval_lisp_str_headless("s_startup_runs");
+        eval_lisp_str_headless("(setq s::startup nil)").unwrap();
+        assert_eq!(runs, Ok(Some("11".to_string())));
+        run_s_startup_headless();
     }
 
     #[test]
@@ -18189,9 +18344,9 @@ mod ssget_early_filter_tests {
         impl PluginRequestSender for RecordingSender {
             fn request(&self, req: PluginRequest) -> Result<PluginResponse, PluginRequestError> {
                 match req {
-                    PluginRequest::ExecuteCommand(cmd) => {
-                        self.0.lock().unwrap().push(cmd);
-                        Ok(PluginResponse::Bool(true))
+                    PluginRequest::SetSystemVariable { name, value } => {
+                        self.0.lock().unwrap().push(format!("{name} {value:?}"));
+                        Ok(PluginResponse::SystemVariableResult(Ok(value)))
                     }
                     _ => Err(PluginRequestError("unused".into())),
                 }
@@ -18221,8 +18376,8 @@ mod ssget_early_filter_tests {
         assert_eq!(
             dimzin_cmds.len(),
             1,
-            "repeated DIMZIN toggles should coalesce to one final SETVAR, got: {dimzin_cmds:?}"
+            "repeated DIMZIN toggles should coalesce to one final write, got: {dimzin_cmds:?}"
         );
-        assert!(dimzin_cmds[0].contains("DIMZIN 8"), "{dimzin_cmds:?}");
+        assert_eq!(dimzin_cmds[0], "DIMZIN Number(8.0)");
     }
 }

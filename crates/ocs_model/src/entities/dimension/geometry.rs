@@ -389,6 +389,7 @@ pub fn dimension_geometry(
     params: DimLineParams,
     suppress: SuppressFlags,
 ) -> DimGeom {
+    let drawing = DimDrawing { arrows: [arrow1, arrow2], params, suppress };
     let lv = |v| vec3_local(v);
     let mut g = DimGeom::new();
     match dim {
@@ -399,15 +400,11 @@ pub fn dimension_geometry(
             let axis = normalized_or(second - first, Vec3::X);
             append_linear_dimension(
                 &mut g,
-                first,
-                second,
+                [first, second],
                 def,
                 axis,
-                arrow1,
-                arrow2,
-                params,
-                suppress,
                 d.ext_line_rotation as f32,
+                drawing,
             );
         }
         Dimension::Linear(d) => {
@@ -417,99 +414,14 @@ pub fn dimension_geometry(
             let axis = Vec3::new(d.rotation.cos() as f32, d.rotation.sin() as f32, 0.0);
             append_linear_dimension(
                 &mut g,
-                first,
-                second,
+                [first, second],
                 def,
                 normalized_or(axis, Vec3::X),
-                arrow1,
-                arrow2,
-                params,
-                suppress,
                 d.ext_line_rotation as f32,
+                drawing,
             );
         }
-        Dimension::Radius(d) => {
-            let center = lv(d.angle_vertex);
-            let point = lv(d.definition_point);
-            let text = params.text_position;
-            // Jogged radius dimensions use a shortened zig-zag leader.
-            let jogged = dim
-                .base()
-                .common
-                .extended_data
-                .get_record("OCS_JOGGED")
-                .is_some();
-            if jogged {
-                let delta = point - center;
-                let dist = delta.length();
-                let u = normalized_or(delta, Vec3::X);
-                let perp = Vec3::new(-u.y, u.x, 0.0);
-                let half = (dist * 0.06).max(1e-3);
-                let mid = center + u * (dist * 0.5);
-                let a = mid - u * half + perp * half;
-                let b = mid + u * half - perp * half;
-                if !suppress.dim2 {
-                    add_segment(&mut g.dim_lines, center, a);
-                    add_segment(&mut g.dim_lines, a, b);
-                    add_segment(&mut g.dim_lines, b, point);
-                }
-            }
-            let radius = (point - center).length();
-            let text_is_outside = text.distance(center) > radius + 1e-5;
-            if params.constraint {
-                // A dimensional constraint reads on its own dimension line,
-                // which runs from the centre to the arc point and breaks
-                // where the text sits on it. Text that no longer fits inside
-                // is reached by a leader from the arc point, and the
-                // arrowhead stays on the arc either way.
-                if !jogged && !suppress.dim2 {
-                    add_segment_with_text_break(&mut g.dim_lines, center, point, params.text_break);
-                }
-                if text_is_outside && !suppress.dim2 {
-                    append_radial_leader(&mut g, point, point - center, text, &params);
-                }
-                if !suppress.dim2 {
-                    // The arrowhead's tip is on the arc, its body inside.
-                    append_dim_arrow(
-                        &mut g,
-                        point,
-                        normalized_or(center - point, Vec3::X),
-                        arrow1,
-                    );
-                }
-                // The centre mark belongs to a radius drawn without its
-                // inside line; the line itself already marks the centre.
-                if jogged || suppress.dim2 {
-                    append_center_mark(&mut g, center, params.dimcen, radius);
-                }
-            } else {
-                // Text inside the arc: the dimension line runs from the arc
-                // point to the centre. Text outside: only a leader from the
-                // arc point to the text, unless DIMTOFL asks for the inside
-                // line as well.
-                let inside_line = !jogged && !suppress.dim2 && (!text_is_outside || params.dimtofl);
-                if inside_line {
-                    add_segment(&mut g.dim_lines, center, point);
-                }
-                if text_is_outside && !suppress.dim2 {
-                    append_radial_leader(&mut g, point, point - center, text, &params);
-                }
-                if !suppress.dim2 {
-                    // The arrowhead sits on the arc with its body toward the text.
-                    let body = if text_is_outside {
-                        point - center
-                    } else {
-                        center - point
-                    };
-                    append_dim_arrow(&mut g, point, normalized_or(body, Vec3::X), arrow1);
-                }
-                // The centre mark only goes with a radius whose dimension
-                // line does not reach the centre.
-                if text_is_outside && !inside_line {
-                    append_center_mark(&mut g, center, params.dimcen, radius);
-                }
-            }
-        }
+        Dimension::Radius(d) => append_radius_dimension(&mut g, d, arrow1, params, suppress),
         Dimension::Diameter(d) => {
             let chord = lv(d.angle_vertex);
             let far_chord = lv(d.definition_point);
@@ -518,77 +430,10 @@ pub fn dimension_geometry(
                 chord,
                 far_chord,
                 lv(d.base.text_middle_point),
-                arrow1,
-                arrow2,
-                params,
-                suppress,
+                drawing,
             );
         }
-        Dimension::Angular2Ln(d) => {
-            // A two-line angular dimension stores two LINES, not two rays:
-            // `first_point`→`second_point` is one, `angle_vertex`→
-            // `definition_point` the other, and the angle is between them at
-            // their intersection. Reading `angle_vertex` as the centre and the
-            // other two as rays measures something else entirely — an angle of
-            // ten degrees came out as two hundred and seventy.
-            let (p1, p2) = (lv(d.first_point), lv(d.second_point));
-            let (p3, p4) = (lv(d.angle_vertex), lv(d.definition_point));
-            let arc_point = lv(d.dimension_arc);
-            match two_line_angle_frame(p1, p2, p3, p4, arc_point) {
-                Some((vertex, start, end)) => {
-                    // An extension line runs from a side's nearer end out to
-                    // the arc only where the arc lies beyond that side; where
-                    // the arc crosses the side itself there is nothing to add.
-                    let radius = arc_radius(vertex, arc_point);
-                    let side = |angle: f32| -> (Vec3, bool) {
-                        let dir = Vec3::new(angle.cos(), angle.sin(), 0.0);
-                        let deviation =
-                            |a: Vec3, b: Vec3| normalized_or(b - a, dir).cross(dir).length();
-                        let (a, b) = if deviation(p1, p2) <= deviation(p3, p4) {
-                            (p1, p2)
-                        } else {
-                            (p3, p4)
-                        };
-                        let along = |p: Vec3| (p - vertex).dot(dir);
-                        let (lo, hi) = (along(a).min(along(b)), along(a).max(along(b)));
-                        let arc_end = vertex + dir * radius;
-                        let near = if a.distance(arc_end) <= b.distance(arc_end) {
-                            a
-                        } else {
-                            b
-                        };
-                        (near, radius >= lo - 1e-6 && radius <= hi + 1e-6)
-                    };
-                    let (first, first_covered) = side(start);
-                    let (second, second_covered) = side(end);
-                    let suppress = SuppressFlags {
-                        ext1: suppress.ext1 || first_covered,
-                        ext2: suppress.ext2 || second_covered,
-                        dim1: suppress.dim1,
-                        dim2: suppress.dim2,
-                    };
-                    append_angular_dimension(
-                        &mut g,
-                        vertex,
-                        first,
-                        second,
-                        arc_point,
-                        arrow1,
-                        arrow2,
-                        Some((start, end)),
-                        params,
-                        suppress,
-                    )
-                }
-                // Parallel lines have no vertex and so no angle to draw; the
-                // extension lines alone say where the dimension was.
-                None => {
-                    add_segment(&mut g.ext_lines, p1, p2);
-                    g.ext2_start = Some(g.ext_lines.len());
-                    add_segment(&mut g.ext_lines, p3, p4);
-                }
-            }
-        }
+        Dimension::Angular2Ln(d) => append_two_line_angle(&mut g, d, arrow1, arrow2, params, suppress),
         Dimension::Angular3Pt(d) => {
             let vertex = lv(d.angle_vertex);
             let first = lv(d.first_point);
@@ -605,69 +450,22 @@ pub fn dimension_geometry(
             append_angular_dimension(
                 &mut g,
                 vertex,
-                first,
-                second,
+                [first, second],
                 arc_point,
-                arrow1,
-                arrow2,
                 explicit_sweep,
-                params,
-                suppress,
+                drawing,
             );
         }
-        Dimension::Ordinate(d) => {
-            if !suppress.ext1 {
-                let fixed_length = params.dimfxlon.then_some(params.dimfxl.max(0.0) as f64);
-                let points = ordinate_leader_points(
-                    d,
-                    (params.arrow_len * 2.0) as f64,
-                    params.dimexo as f64,
-                    fixed_length,
-                );
-                for pair in points.windows(2) {
-                    let start = lv(pair[0]);
-                    let end = lv(pair[1]);
-                    if (end - start).length_squared() > 1e-12 {
-                        add_segment(&mut g.ext_lines, start, end);
-                    }
-                }
-                // Text above or below the leader (DIMTAD) stands beside its
-                // last leg past the end: the leg carries on under the text to
-                // its far edge. Text centred on the leader leaves it at the end.
-                if params.text_lifted {
-                    let (x_axis, y_axis) = d.local_axes();
-                    let axis = if d.is_ordinate_type_x { y_axis } else { x_axis };
-                    let delta = d.leader_endpoint - d.feature_location;
-                    let along = if delta.dot(&axis) < 0.0 { -axis } else { axis };
-                    let along = normalized_or(
-                        Vec3::new(along.x as f32, along.y as f32, along.z as f32),
-                        Vec3::X,
-                    );
-                    let end = lv(d.leader_endpoint);
-                    let half_text = params
-                        .text_break
-                        .map(|text| text.half_width)
-                        .unwrap_or(params.text_width * 0.5);
-                    let reach = (params.text_position - end).dot(along) + half_text;
-                    if reach > 1e-6 {
-                        add_segment(&mut g.ext_lines, end, end + along * reach);
-                    }
-                }
-            }
-        }
+        Dimension::Ordinate(d) => append_ordinate_dimension(&mut g, d, params, suppress),
         Dimension::Arc(d) => {
             let explicit_sweep = arc_dimension_angles(d);
             append_angular_dimension(
                 &mut g,
                 lv(d.center_point),
-                lv(d.first_extension_point),
-                lv(d.second_extension_point),
+                [lv(d.first_extension_point), lv(d.second_extension_point)],
                 lv(d.definition_point),
-                arrow1,
-                arrow2,
                 explicit_sweep,
-                params,
-                suppress,
+                drawing,
             );
             if d.has_leader {
                 add_segment(
@@ -677,73 +475,290 @@ pub fn dimension_geometry(
                 );
             }
         }
-        Dimension::LargeRadial(d) => {
-            let chord = lv(d.chord_point);
-            let jog = lv(d.jog_point);
-            let override_center = lv(d.override_center);
-            let (near, far) = jogged_radial_break(chord, jog, override_center, d.jog_angle as f32);
-            let axis = normalized_or(chord - override_center, Vec3::X);
-            let available = chord.distance(override_center);
-            let arrows_outside = if params.ticks || params.arrow_len <= 1.0e-6 {
-                false
-            } else if available < params.arrow_len {
-                true
-            } else if available < params.text_width + params.arrow_len {
-                if params.dimtix {
-                    true
-                } else {
-                    match params.dimatfit {
-                        0 | 1 => true,
-                        2 => false,
-                        _ => params.text_width <= available,
-                    }
-                }
-            } else {
-                false
-            };
-            let true_center = lv(d.definition_point);
-            let radius = chord.distance(true_center);
-            let text_outside = params.text_position.distance(true_center) > radius + 1.0e-5;
-            let draw_inside_line = !arrows_outside || params.dimtofl;
-            if draw_inside_line && !suppress.dim2 {
-                add_segment_with_text_break(&mut g.dim_lines, chord, near, params.text_break);
-                add_segment_with_text_break(&mut g.dim_lines, near, far, params.text_break);
-                add_segment_with_text_break(
-                    &mut g.dim_lines,
-                    far,
-                    override_center,
-                    params.text_break,
-                );
+        Dimension::LargeRadial(d) => append_jogged_radius(&mut g, d, arrow1, params, suppress),
+    }
+    g
+}
+
+/// A radius whose centre is off the sheet: the line breaks at the jog and ends at
+/// the stand-in centre.
+fn append_jogged_radius(
+    g: &mut DimGeom,
+    d: &DimensionLargeRadial,
+    arrow1: &ArrowKind,
+    params: DimLineParams,
+    suppress: SuppressFlags,
+) {
+    let chord = vec3_local(d.chord_point);
+    let jog = vec3_local(d.jog_point);
+    let override_center = vec3_local(d.override_center);
+    let (near, far) = jogged_radial_break(chord, jog, override_center, d.jog_angle as f32);
+    let axis = normalized_or(chord - override_center, Vec3::X);
+    let available = chord.distance(override_center);
+    let arrows_outside = if params.ticks || params.arrow_len <= 1.0e-6 {
+        false
+    } else if available < params.arrow_len {
+        true
+    } else if available < params.text_width + params.arrow_len {
+        if params.dimtix {
+            true
+        } else {
+            match params.dimatfit {
+                0 | 1 => true,
+                2 => false,
+                _ => params.text_width <= available,
             }
-            if arrows_outside && !suppress.dim2 {
-                add_segment(
-                    &mut g.dim_lines,
-                    chord,
-                    chord + axis * (params.arrow_len * 2.0),
-                );
+        }
+    } else {
+        false
+    };
+    let true_center = vec3_local(d.definition_point);
+    let radius = chord.distance(true_center);
+    let text_outside = params.text_position.distance(true_center) > radius + 1.0e-5;
+    let draw_inside_line = !arrows_outside || params.dimtofl;
+    if draw_inside_line && !suppress.dim2 {
+        add_segment_with_text_break(&mut g.dim_lines, chord, near, params.text_break);
+        add_segment_with_text_break(&mut g.dim_lines, near, far, params.text_break);
+        add_segment_with_text_break(
+            &mut g.dim_lines,
+            far,
+            override_center,
+            params.text_break,
+        );
+    }
+    if arrows_outside && !suppress.dim2 {
+        add_segment(
+            &mut g.dim_lines,
+            chord,
+            chord + axis * (params.arrow_len * 2.0),
+        );
+    }
+    if !suppress.dim2 {
+        append_dim_arrow(
+            g,
+            chord,
+            if arrows_outside { axis } else { -axis },
+            arrow1,
+        );
+    }
+    if text_outside && params.text_movement == 0 && !suppress.dim2 {
+        add_segment_with_text_break(
+            &mut g.dim_lines,
+            chord,
+            params.text_position,
+            params.text_break,
+        );
+    }
+    if arrows_outside || text_outside {
+        append_center_mark(g, true_center, params.dimcen, radius);
+    }
+}
+
+/// An ordinate: the leader from the feature to the text.
+fn append_ordinate_dimension(
+    g: &mut DimGeom,
+    d: &DimensionOrdinate,
+    params: DimLineParams,
+    suppress: SuppressFlags,
+) {
+    if !suppress.ext1 {
+        let fixed_length = params.dimfxlon.then_some(params.dimfxl.max(0.0) as f64);
+        let points = ordinate_leader_points(
+            d,
+            (params.arrow_len * 2.0) as f64,
+            params.dimexo as f64,
+            fixed_length,
+        );
+        for pair in points.windows(2) {
+            let start = vec3_local(pair[0]);
+            let end = vec3_local(pair[1]);
+            if (end - start).length_squared() > 1e-12 {
+                add_segment(&mut g.ext_lines, start, end);
             }
-            if !suppress.dim2 {
-                append_dim_arrow(
-                    &mut g,
-                    chord,
-                    if arrows_outside { axis } else { -axis },
-                    arrow1,
-                );
-            }
-            if text_outside && params.text_movement == 0 && !suppress.dim2 {
-                add_segment_with_text_break(
-                    &mut g.dim_lines,
-                    chord,
-                    params.text_position,
-                    params.text_break,
-                );
-            }
-            if arrows_outside || text_outside {
-                append_center_mark(&mut g, true_center, params.dimcen, radius);
+        }
+        // Text above or below the leader (DIMTAD) stands beside its
+        // last leg past the end: the leg carries on under the text to
+        // its far edge. Text centred on the leader leaves it at the end.
+        if params.text_lifted {
+            let (x_axis, y_axis) = d.local_axes();
+            let axis = if d.is_ordinate_type_x { y_axis } else { x_axis };
+            let delta = d.leader_endpoint - d.feature_location;
+            let along = if delta.dot(&axis) < 0.0 { -axis } else { axis };
+            let along = normalized_or(
+                Vec3::new(along.x as f32, along.y as f32, along.z as f32),
+                Vec3::X,
+            );
+            let end = vec3_local(d.leader_endpoint);
+            let half_text = params
+                .text_break
+                .map(|text| text.half_width)
+                .unwrap_or(params.text_width * 0.5);
+            let reach = (params.text_position - end).dot(along) + half_text;
+            if reach > 1e-6 {
+                add_segment(&mut g.ext_lines, end, end + along * reach);
             }
         }
     }
-    g
+}
+
+/// The angle between two lines.
+fn append_two_line_angle(
+    g: &mut DimGeom,
+    d: &DimensionAngular2Ln,
+    arrow1: &ArrowKind,
+    arrow2: &ArrowKind,
+    params: DimLineParams,
+    suppress: SuppressFlags,
+) {
+    // A two-line angular dimension stores two LINES, not two rays:
+    // `first_point`→`second_point` is one, `angle_vertex`→
+    // `definition_point` the other, and the angle is between them at
+    // their intersection. Reading `angle_vertex` as the centre and the
+    // other two as rays measures something else entirely — an angle of
+    // ten degrees came out as two hundred and seventy.
+    let (p1, p2) = (vec3_local(d.first_point), vec3_local(d.second_point));
+    let (p3, p4) = (vec3_local(d.angle_vertex), vec3_local(d.definition_point));
+    let arc_point = vec3_local(d.dimension_arc);
+    match two_line_angle_frame(p1, p2, p3, p4, arc_point) {
+        Some((vertex, start, end)) => {
+            // An extension line runs from a side's nearer end out to
+            // the arc only where the arc lies beyond that side; where
+            // the arc crosses the side itself there is nothing to add.
+            let radius = arc_radius(vertex, arc_point);
+            let side = |angle: f32| -> (Vec3, bool) {
+                let dir = Vec3::new(angle.cos(), angle.sin(), 0.0);
+                let deviation =
+                    |a: Vec3, b: Vec3| normalized_or(b - a, dir).cross(dir).length();
+                let (a, b) = if deviation(p1, p2) <= deviation(p3, p4) {
+                    (p1, p2)
+                } else {
+                    (p3, p4)
+                };
+                let along = |p: Vec3| (p - vertex).dot(dir);
+                let (lo, hi) = (along(a).min(along(b)), along(a).max(along(b)));
+                let arc_end = vertex + dir * radius;
+                let near = if a.distance(arc_end) <= b.distance(arc_end) {
+                    a
+                } else {
+                    b
+                };
+                (near, radius >= lo - 1e-6 && radius <= hi + 1e-6)
+            };
+            let (first, first_covered) = side(start);
+            let (second, second_covered) = side(end);
+            let suppress = SuppressFlags {
+                ext1: suppress.ext1 || first_covered,
+                ext2: suppress.ext2 || second_covered,
+                dim1: suppress.dim1,
+                dim2: suppress.dim2,
+            };
+            append_angular_dimension(
+                g,
+                vertex,
+                [first, second],
+                arc_point,
+                Some((start, end)),
+                DimDrawing { arrows: [arrow1, arrow2], params, suppress },
+            )
+        }
+        // Parallel lines have no vertex and so no angle to draw; the
+        // extension lines alone say where the dimension was.
+        None => {
+            add_segment(&mut g.ext_lines, p1, p2);
+            g.ext2_start = Some(g.ext_lines.len());
+            add_segment(&mut g.ext_lines, p3, p4);
+        }
+    }
+}
+
+/// A radius: the line from the centre or the leader to the text, the arrowhead on
+/// the arc and the centre mark.
+fn append_radius_dimension(
+    g: &mut DimGeom,
+    d: &DimensionRadius,
+    arrow1: &ArrowKind,
+    params: DimLineParams,
+    suppress: SuppressFlags,
+) {
+    let center = vec3_local(d.angle_vertex);
+    let point = vec3_local(d.definition_point);
+    let text = params.text_position;
+    // Jogged radius dimensions use a shortened zig-zag leader.
+    let jogged = d.base
+        .common
+        .extended_data
+        .get_record("OCS_JOGGED")
+        .is_some();
+    if jogged {
+        let delta = point - center;
+        let dist = delta.length();
+        let u = normalized_or(delta, Vec3::X);
+        let perp = Vec3::new(-u.y, u.x, 0.0);
+        let half = (dist * 0.06).max(1e-3);
+        let mid = center + u * (dist * 0.5);
+        let a = mid - u * half + perp * half;
+        let b = mid + u * half - perp * half;
+        if !suppress.dim2 {
+            add_segment(&mut g.dim_lines, center, a);
+            add_segment(&mut g.dim_lines, a, b);
+            add_segment(&mut g.dim_lines, b, point);
+        }
+    }
+    let radius = (point - center).length();
+    let text_is_outside = text.distance(center) > radius + 1e-5;
+    if params.constraint {
+        // A dimensional constraint reads on its own dimension line,
+        // which runs from the centre to the arc point and breaks
+        // where the text sits on it. Text that no longer fits inside
+        // is reached by a leader from the arc point, and the
+        // arrowhead stays on the arc either way.
+        if !jogged && !suppress.dim2 {
+            add_segment_with_text_break(&mut g.dim_lines, center, point, params.text_break);
+        }
+        if text_is_outside && !suppress.dim2 {
+            append_radial_leader(g, point, point - center, text, &params);
+        }
+        if !suppress.dim2 {
+            // The arrowhead's tip is on the arc, its body inside.
+            append_dim_arrow(
+                g,
+                point,
+                normalized_or(center - point, Vec3::X),
+                arrow1,
+            );
+        }
+        // The centre mark belongs to a radius drawn without its
+        // inside line; the line itself already marks the centre.
+        if jogged || suppress.dim2 {
+            append_center_mark(g, center, params.dimcen, radius);
+        }
+    } else {
+        // Text inside the arc: the dimension line runs from the arc
+        // point to the centre. Text outside: only a leader from the
+        // arc point to the text, unless DIMTOFL asks for the inside
+        // line as well.
+        let inside_line = !jogged && !suppress.dim2 && (!text_is_outside || params.dimtofl);
+        if inside_line {
+            add_segment(&mut g.dim_lines, center, point);
+        }
+        if text_is_outside && !suppress.dim2 {
+            append_radial_leader(g, point, point - center, text, &params);
+        }
+        if !suppress.dim2 {
+            // The arrowhead sits on the arc with its body toward the text.
+            let body = if text_is_outside {
+                point - center
+            } else {
+                center - point
+            };
+            append_dim_arrow(g, point, normalized_or(body, Vec3::X), arrow1);
+        }
+        // The centre mark only goes with a radius whose dimension
+        // line does not reach the centre.
+        if text_is_outside && !inside_line {
+            append_center_mark(g, center, params.dimcen, radius);
+        }
+    }
 }
 
 pub fn add_segment_with_text_break(
@@ -833,18 +848,24 @@ pub fn jogged_radial_break(
     }
 }
 
+/// How a dimension's lines are drawn: the arrowheads of its first and second
+/// end, its sizes and the lines it leaves out.
+#[derive(Clone, Copy)]
+pub struct DimDrawing<'a> {
+    pub arrows: [&'a ArrowKind; 2],
+    pub params: DimLineParams,
+    pub suppress: SuppressFlags,
+}
+
 pub fn append_linear_dimension(
     g: &mut DimGeom,
-    first: Vec3,
-    second: Vec3,
+    [first, second]: [Vec3; 2],
     def: Vec3,
     axis: Vec3,
-    arrow1: &ArrowKind,
-    arrow2: &ArrowKind,
-    params: DimLineParams,
-    suppress: SuppressFlags,
     ext_line_rotation: f32,
+    drawing: DimDrawing,
 ) {
+    let DimDrawing { arrows: [arrow1, arrow2], params, suppress } = drawing;
     let perp = Vec3::new(-axis.y, axis.x, 0.0);
     let dim_line_pos = def.dot(perp);
     // ext_line_rotation (DIMEDIT "Oblique", DXF 52): the extension lines'
@@ -863,41 +884,7 @@ pub fn append_linear_dimension(
     let offset2 = dim_line_pos - second.dot(perp);
     let d1 = first + ext_dir * offset1;
     let d2 = second + ext_dir * offset2;
-    let sign1 = if offset1 >= 0.0 { 1.0_f32 } else { -1.0 };
-    let sign2 = if offset2 >= 0.0 { 1.0_f32 } else { -1.0 };
-    let along1 = offset1.abs() * ext_dir.length();
-    let along2 = offset2.abs() * ext_dir.length();
-    let ext_dir = normalized_or(ext_dir, perp);
-
-    // DIMFXLON / DIMFXL: fixed extension-line length from the dim line back
-    // toward (but not past) the definition point. Otherwise grow from the
-    // def point with DIMEXO gap, extending DIMEXE past the dim line.
-    // When oblique, lengths are measured along ext_dir instead of perp.
-    let (ext1_start, ext1_end, ext2_start, ext2_end) = if params.dimfxlon {
-        let fxl = params.dimfxl.max(0.0);
-        // Never past the DIMEXO gap at the definition point: a length longer
-        // than the line itself would otherwise shoot far beyond the object.
-        let fxl1 = fxl.min((along1 - params.dimexo).max(0.0));
-        let fxl2 = fxl.min((along2 - params.dimexo).max(0.0));
-        let s1 = d1 - ext_dir * (sign1 * fxl1);
-        let e1 = d1 + ext_dir * (sign1 * params.dimexe);
-        let s2 = d2 - ext_dir * (sign2 * fxl2);
-        let e2 = d2 + ext_dir * (sign2 * params.dimexe);
-        (s1, e1, s2, e2)
-    } else {
-        (
-            first + ext_dir * (sign1 * params.dimexo),
-            d1 + ext_dir * (sign1 * params.dimexe),
-            second + ext_dir * (sign2 * params.dimexo),
-            d2 + ext_dir * (sign2 * params.dimexe),
-        )
-    };
-    if !suppress.ext1 {
-        add_segment(&mut g.ext_lines, ext1_start, ext1_end);
-    }
-    if !suppress.ext2 {
-        add_segment(&mut g.ext_lines, ext2_start, ext2_end);
-    }
+    append_linear_extensions(g, [first, second], [d1, d2], [offset1, offset2], ext_dir, params, suppress);
 
     // DIMDLE: the dim line overshoots the ext line by `dimdle` at each end
     // drawn with a tick; an arrowhead end stops at its extension line.
@@ -930,25 +917,7 @@ pub fn append_linear_dimension(
     // and a hook instead of the dimension line itself.
     let hooks_out_horizontally =
         params.horizontal_text && !params.ticks && dir_d1_to_d2.y.abs() > 1e-3;
-    let text_hits_an_arrow = text_span.is_some_and(|(lo, hi)| {
-        let center = (lo + hi) * 0.5;
-        center > 0.0
-            && center < gap as f64
-            && (lo < params.arrow_len as f64 || hi > (gap - params.arrow_len) as f64)
-    });
-    let arrows_outside = if params.ticks || params.arrow_len <= 1e-6 {
-        false
-    } else if gap < 2.0 * params.arrow_len || text_hits_an_arrow {
-        true
-    } else if gap < text_extent + 2.0 * params.arrow_len {
-        match params.dimatfit {
-            0 | 1 => true,
-            2 => false,
-            _ => text_extent <= gap,
-        }
-    } else {
-        false
-    };
+    let arrows_outside = linear_arrows_outside(gap, text_span, text_extent, params);
 
     let line_dir = normalized_or(d2_out - d1_out, axis);
     let line_len = (d2_out - d1_out).length();
@@ -1023,9 +992,100 @@ pub fn append_linear_dimension(
     append_dim_arrow(g, d1, if out1 { -toward_d2 } else { toward_d2 }, arrow1);
     append_dim_arrow(g, d2, if out2 { toward_d2 } else { -toward_d2 }, arrow2);
 
-    // Horizontal text outside the extension lines of a dimension that is not
-    // horizontal itself: the dimension line runs on to the text's height and
-    // turns a hook one arrow long toward the text, which sits against it.
+    append_text_hook(g, [d1, d2], dir_d1_to_d2, params, suppress);
+}
+
+/// Whether the arrowheads of a linear dimension go outside its extension
+/// lines, `gap` apart. `text_span` is where the text lies along the line and
+/// `text_extent` how much of it the text takes.
+fn linear_arrows_outside(
+    gap: f32,
+    text_span: Option<(f64, f64)>,
+    text_extent: f32,
+    params: DimLineParams,
+) -> bool {
+    let text_hits_an_arrow = text_span.is_some_and(|(lo, hi)| {
+        let center = (lo + hi) * 0.5;
+        center > 0.0
+            && center < gap as f64
+            && (lo < params.arrow_len as f64 || hi > (gap - params.arrow_len) as f64)
+    });
+    if params.ticks || params.arrow_len <= 1e-6 {
+        false
+    } else if gap < 2.0 * params.arrow_len || text_hits_an_arrow {
+        true
+    } else if gap < text_extent + 2.0 * params.arrow_len {
+        match params.dimatfit {
+            0 | 1 => true,
+            2 => false,
+            _ => text_extent <= gap,
+        }
+    } else {
+        false
+    }
+}
+
+/// The extension lines of a linear dimension from the measured points toward
+/// `d1` and `d2` on its dimension line. `ext_dir` advances one unit across the
+/// line per step of `offset1` and `offset2`.
+fn append_linear_extensions(
+    g: &mut DimGeom,
+    [first, second]: [Vec3; 2],
+    [d1, d2]: [Vec3; 2],
+    [offset1, offset2]: [f32; 2],
+    ext_dir: Vec3,
+    params: DimLineParams,
+    suppress: SuppressFlags,
+) {
+    let sign1 = if offset1 >= 0.0 { 1.0_f32 } else { -1.0 };
+    let sign2 = if offset2 >= 0.0 { 1.0_f32 } else { -1.0 };
+    let along1 = offset1.abs() * ext_dir.length();
+    let along2 = offset2.abs() * ext_dir.length();
+    // Zero for points that differ only in height; it then stays zero.
+    let ext_dir = normalized_or(ext_dir, ext_dir);
+
+    // DIMFXLON / DIMFXL: fixed extension-line length from the dim line back
+    // toward (but not past) the definition point. Otherwise grow from the
+    // def point with DIMEXO gap, extending DIMEXE past the dim line.
+    // When oblique, lengths are measured along ext_dir instead of perp.
+    let (ext1_start, ext1_end, ext2_start, ext2_end) = if params.dimfxlon {
+        let fxl = params.dimfxl.max(0.0);
+        // Never past the DIMEXO gap at the definition point: a length longer
+        // than the line itself would otherwise shoot far beyond the object.
+        let fxl1 = fxl.min((along1 - params.dimexo).max(0.0));
+        let fxl2 = fxl.min((along2 - params.dimexo).max(0.0));
+        let s1 = d1 - ext_dir * (sign1 * fxl1);
+        let e1 = d1 + ext_dir * (sign1 * params.dimexe);
+        let s2 = d2 - ext_dir * (sign2 * fxl2);
+        let e2 = d2 + ext_dir * (sign2 * params.dimexe);
+        (s1, e1, s2, e2)
+    } else {
+        (
+            first + ext_dir * (sign1 * params.dimexo),
+            d1 + ext_dir * (sign1 * params.dimexe),
+            second + ext_dir * (sign2 * params.dimexo),
+            d2 + ext_dir * (sign2 * params.dimexe),
+        )
+    };
+    if !suppress.ext1 {
+        add_segment(&mut g.ext_lines, ext1_start, ext1_end);
+    }
+    if !suppress.ext2 {
+        add_segment(&mut g.ext_lines, ext2_start, ext2_end);
+    }
+}
+
+/// Horizontal text outside the extension lines of a dimension that is not
+/// horizontal itself: the dimension line runs on to the text's height and
+/// turns a hook one arrow long toward the text, which sits against it.
+fn append_text_hook(
+    g: &mut DimGeom,
+    [d1, d2]: [Vec3; 2],
+    dir_d1_to_d2: Vec3,
+    params: DimLineParams,
+    suppress: SuppressFlags,
+) {
+    let gap = (d2 - d1).length();
     if params.text_movement != 2
         && params.horizontal_text
         && !params.ticks
@@ -1152,11 +1212,9 @@ pub fn append_diameter_dimension(
     chord: Vec3,
     far_chord: Vec3,
     text_anchor: Vec3,
-    arrow1: &ArrowKind,
-    arrow2: &ArrowKind,
-    params: DimLineParams,
-    suppress: SuppressFlags,
+    drawing: DimDrawing,
 ) {
+    let DimDrawing { arrows: [arrow1, arrow2], params, suppress } = drawing;
     let axis = normalized_or(far_chord - chord, Vec3::X);
     let diameter = chord.distance(far_chord);
     if diameter <= 1e-6 {
@@ -1192,14 +1250,11 @@ pub fn append_diameter_dimension(
     let text_along = (params.text_position - chord).dot(axis);
     let text_outside = text_along < 0.0 || text_along > diameter;
 
-    let arrows_outside = if params.ticks || params.arrow_len <= 1e-6 {
+    // Outside the circle the leader carries the text, and the arrowheads keep
+    // the circle.
+    let arrows_outside = if params.ticks || params.arrow_len <= 1e-6 || text_is_outside {
         false
-    } else if text_is_outside {
-        // The leader carries the text; the arrowheads keep the circle.
-        false
-    } else if text_outside {
-        true
-    } else if diameter < 2.0 * params.arrow_len {
+    } else if text_outside || diameter < 2.0 * params.arrow_len {
         true
     } else if diameter < params.text_width + 2.0 * params.arrow_len {
         match params.dimatfit {
@@ -1266,7 +1321,10 @@ pub fn append_diameter_dimension(
             );
         }
     } else if params.text_movement == 0 {
-        if text_outside && !suppressed {
+        if text_outside && !suppressed && params.horizontal_text && text_is_outside {
+            // As a radius: a hook that carries the horizontal text (#6474).
+            append_radial_leader(g, tip, direction, params.text_position, &params);
+        } else if text_outside && !suppressed {
             let leader_length = (text_anchor - tip).dot(direction);
 
             if leader_length > 1e-6 {
@@ -1632,15 +1690,12 @@ pub fn angular_dimension_frame(dim: &Dimension) -> Option<(Vec3, f32, f32, f32)>
 pub fn append_angular_dimension(
     g: &mut DimGeom,
     vertex: Vec3,
-    first: Vec3,
-    second: Vec3,
+    [first, second]: [Vec3; 2],
     arc_point: Vec3,
-    arrow1: &ArrowKind,
-    arrow2: &ArrowKind,
     explicit_sweep: Option<(f32, f32)>,
-    params: DimLineParams,
-    suppress: SuppressFlags,
+    drawing: DimDrawing,
 ) {
+    let DimDrawing { arrows: [arrow1, arrow2], params, suppress } = drawing;
     let radius = arc_radius(vertex, arc_point);
     if radius <= 1e-6 {
         add_segment(&mut g.ext_lines, vertex, first);
@@ -1699,19 +1754,7 @@ pub fn append_angular_dimension(
     }
 
     let arc_length = radius * delta.abs();
-    let arrows_outside = if params.ticks || params.arrow_len <= 1.0e-6 {
-        false
-    } else if arc_length < params.arrow_len * 2.0 {
-        true
-    } else if arc_length < params.text_width + params.arrow_len * 2.0 {
-        match params.dimatfit {
-            0 | 1 => true,
-            2 => false,
-            _ => params.text_width <= arc_length,
-        }
-    } else {
-        false
-    };
+    let arrows_outside = arc_arrows_outside(arc_length, params);
     let draw_inside_line = !arrows_outside || params.dimtofl;
     let [arc_extension1, arc_extension2] =
         params
@@ -1756,33 +1799,7 @@ pub fn append_angular_dimension(
         }
     }
 
-    if let Some(text_break) = params.text_break {
-        let text_angle = (text_break.center.y - vertex.y).atan2(text_break.center.x - vertex.x);
-        let into = (text_angle - start).rem_euclid(std::f32::consts::TAU);
-        if into > delta.abs() + 1.0e-6 {
-            let back_to_start = (start - text_angle).rem_euclid(std::f32::consts::TAU);
-            let forward_from_end = (text_angle - end).rem_euclid(std::f32::consts::TAU);
-            if back_to_start <= forward_from_end && !suppress.dim1 {
-                append_sampled_arc_with_text_break(
-                    &mut g.dim_lines,
-                    vertex,
-                    radius,
-                    text_angle,
-                    start,
-                    params.text_break,
-                );
-            } else if !suppress.dim2 {
-                append_sampled_arc_with_text_break(
-                    &mut g.dim_lines,
-                    vertex,
-                    radius,
-                    end,
-                    text_angle,
-                    params.text_break,
-                );
-            }
-        }
-    }
+    append_arc_to_text(g, (vertex, radius), (start, end), delta, params, suppress);
 
     let start_tangent = Vec3::new(-start.sin(), start.cos(), 0.0) * direction;
     let end_tangent = Vec3::new(-end.sin(), end.cos(), 0.0) * direction;
@@ -1810,6 +1827,62 @@ pub fn append_angular_dimension(
             },
             arrow2,
         );
+    }
+}
+
+/// Whether the arrowheads of an arc dimension `arc_length` long go outside its
+/// extension lines, as DIMATFIT says when the text and they do not fit.
+fn arc_arrows_outside(arc_length: f32, params: DimLineParams) -> bool {
+    if params.ticks || params.arrow_len <= 1.0e-6 {
+        false
+    } else if arc_length < params.arrow_len * 2.0 {
+        true
+    } else if arc_length < params.text_width + params.arrow_len * 2.0 {
+        match params.dimatfit {
+            0 | 1 => true,
+            2 => false,
+            _ => params.text_width <= arc_length,
+        }
+    } else {
+        false
+    }
+}
+
+/// The arc runs on to a text that sits beyond one of its ends.
+fn append_arc_to_text(
+    g: &mut DimGeom,
+    (vertex, radius): (Vec3, f32),
+    (start, end): (f32, f32),
+    delta: f32,
+    params: DimLineParams,
+    suppress: SuppressFlags,
+) {
+    if let Some(text_break) = params.text_break {
+        let text_angle = (text_break.center.y - vertex.y).atan2(text_break.center.x - vertex.x);
+        let into = (text_angle - start).rem_euclid(std::f32::consts::TAU);
+        if into > delta.abs() + 1.0e-6 {
+            let back_to_start = (start - text_angle).rem_euclid(std::f32::consts::TAU);
+            let forward_from_end = (text_angle - end).rem_euclid(std::f32::consts::TAU);
+            if back_to_start <= forward_from_end && !suppress.dim1 {
+                append_sampled_arc_with_text_break(
+                    &mut g.dim_lines,
+                    vertex,
+                    radius,
+                    text_angle,
+                    start,
+                    params.text_break,
+                );
+            } else if !suppress.dim2 {
+                append_sampled_arc_with_text_break(
+                    &mut g.dim_lines,
+                    vertex,
+                    radius,
+                    end,
+                    text_angle,
+                    params.text_break,
+                );
+            }
+        }
     }
 }
 

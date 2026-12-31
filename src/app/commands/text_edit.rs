@@ -1,5 +1,7 @@
 //! JUSTIFYTEXT, SCALETEXT and TEXTALIGN (Annotate > Text).
 
+use super::keynotes::first_word;
+use super::{AppCommandPrefix, AppCommandStart};
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::annotate::text_edit::{
@@ -11,65 +13,95 @@ use crate::modules::draw::select::SelectObjectsCommand;
 use document::{EntityType, Handle};
 use iced::Task;
 
-impl OpenCADStudio {
-    pub(super) fn dispatch_text_edit(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let (verb, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
-        let rest = rest.trim();
-        match verb.trim_start_matches('.').to_ascii_uppercase().as_str() {
-            name @ ("JUSTIFYTEXT" | "SCALETEXT") => {
-                let preselected = self.selected_text(i);
-                if !preselected.is_empty() {
-                    return Some(self.start_text_prompt(i, name, preselected));
-                }
-                let pending = if name == "JUSTIFYTEXT" {
-                    "_JUSTIFYTEXTSEL"
-                } else {
-                    "_SCALETEXTSEL"
-                };
-                let command =
-                    SelectObjectsCommand::filtered(name, pending, "Select objects:", is_text);
-                Some(self.start_count_command(i, Box::new(command)))
-            }
-            name @ ("_JUSTIFYTEXTSEL" | "_SCALETEXTSEL") => {
-                let handles = self.selected_text(i);
-                // Nothing selected ends the command quietly.
-                if handles.is_empty() {
-                    return Some(Task::none());
-                }
-                let name = if name == "_JUSTIFYTEXTSEL" {
-                    "JUSTIFYTEXT"
-                } else {
-                    "SCALETEXT"
-                };
-                Some(self.start_text_prompt(i, name, handles))
-            }
-            "_JUSTIFYTEXTAPPLY" => {
-                let (option, list) = rest.split_once(' ').unwrap_or((rest, ""));
-                if let Some(j) = Justify::parse(option) {
-                    let handles = parse_handles(list);
-                    self.replace_texts(i, "JUSTIFYTEXT", &handles, |doc, e| justified(e, doc, j));
-                }
-                self.tabs[i].scene.session.deselect_all();
-                Some(Task::none())
-            }
-            "_SCALETEXTAPPLY" => {
-                self.apply_scaletext(i, rest);
-                Some(Task::none())
-            }
-            "TEXTALIGN" => {
-                self.tabs[i].scene.session.deselect_all();
-                self.command_line
-                    .push_output(&TextAlignCommand::current_settings());
-                Some(self.start_count_command(i, Box::new(TextAlignCommand::new())))
-            }
-            "_TEXTALIGNAPPLY" => {
-                self.apply_textalign(i, rest);
-                Some(Task::none())
-            }
-            _ => None,
-        }
+/// JUSTIFYTEXT and SCALETEXT: the prompt for the selected text, or the
+/// question for it.
+fn start_text_change(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &'static str,
+    pending: &str,
+) -> Option<Task<Message>> {
+    let preselected = app.selected_text(i);
+    if !preselected.is_empty() {
+        return Some(app.start_text_prompt(i, name, preselected));
     }
+    let command = SelectObjectsCommand::filtered(name, pending, "Select objects:", is_text);
+    Some(app.start_count_command(i, Box::new(command)))
+}
 
+/// The text picked at `Select objects:` goes to the prompt of `name`.
+fn change_selected_text(app: &mut OpenCADStudio, i: usize, name: &str) -> Option<Task<Message>> {
+    let handles = app.selected_text(i);
+    // Nothing selected ends the command quietly.
+    if handles.is_empty() {
+        return Some(Task::none());
+    }
+    Some(app.start_text_prompt(i, name, handles))
+}
+
+fn start_justifytext(app: &mut OpenCADStudio, _: &str, i: usize) -> Option<Task<Message>> {
+    start_text_change(app, i, "JUSTIFYTEXT", "_JUSTIFYTEXTSEL")
+}
+
+fn justifytext_selected(app: &mut OpenCADStudio, _: &str, i: usize) -> Option<Task<Message>> {
+    change_selected_text(app, i, "JUSTIFYTEXT")
+}
+
+/// `_JUSTIFYTEXTAPPLY <option> <handles>`.
+fn justifytext_apply(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let (option, list) = first_word(first_word(command_text).1);
+    if let Some(j) = Justify::parse(option) {
+        let handles = parse_handles(list);
+        app.replace_texts(i, "JUSTIFYTEXT", &handles, |doc, e| justified(e, doc, j));
+    }
+    app.tabs[i].scene.session.deselect_all();
+    Some(Task::none())
+}
+
+fn start_scaletext(app: &mut OpenCADStudio, _: &str, i: usize) -> Option<Task<Message>> {
+    start_text_change(app, i, "SCALETEXT", "_SCALETEXTSEL")
+}
+
+fn scaletext_selected(app: &mut OpenCADStudio, _: &str, i: usize) -> Option<Task<Message>> {
+    change_selected_text(app, i, "SCALETEXT")
+}
+
+fn scaletext_apply(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.apply_scaletext(i, first_word(command_text).1);
+    Some(Task::none())
+}
+
+fn start_textalign(app: &mut OpenCADStudio, _: &str, i: usize) -> Option<Task<Message>> {
+    app.tabs[i].scene.session.deselect_all();
+    app.command_line
+        .push_output(&TextAlignCommand::current_settings());
+    Some(app.start_count_command(i, Box::new(TextAlignCommand::new())))
+}
+
+fn textalign_apply(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.apply_textalign(i, first_word(command_text).1);
+    Some(Task::none())
+}
+
+inventory::submit!(AppCommandStart::new(&["JUSTIFYTEXT"], start_justifytext));
+inventory::submit!(AppCommandPrefix { prefix: "JUSTIFYTEXT ", start: start_justifytext });
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_JUSTIFYTEXTSEL"]),
+    start: justifytext_selected,
+});
+inventory::submit!(AppCommandPrefix { prefix: "_JUSTIFYTEXTAPPLY ", start: justifytext_apply });
+inventory::submit!(AppCommandStart::new(&["SCALETEXT"], start_scaletext));
+inventory::submit!(AppCommandPrefix { prefix: "SCALETEXT ", start: start_scaletext });
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_SCALETEXTSEL"]),
+    start: scaletext_selected,
+});
+inventory::submit!(AppCommandPrefix { prefix: "_SCALETEXTAPPLY ", start: scaletext_apply });
+inventory::submit!(AppCommandStart::new(&["TEXTALIGN"], start_textalign));
+inventory::submit!(AppCommandPrefix { prefix: "TEXTALIGN ", start: start_textalign });
+inventory::submit!(AppCommandPrefix { prefix: "_TEXTALIGNAPPLY ", start: textalign_apply });
+
+impl OpenCADStudio {
     /// The selected TEXT and MTEXT, in selection order.
     fn selected_text(&self, i: usize) -> Vec<Handle> {
         let scene = &self.tabs[i].scene;
@@ -140,7 +172,8 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.deselect_all();
         let doc = &self.tabs[i].scene.session.document;
         // The height each object gets; `None` leaves it out.
-        let target: Box<dyn Fn(&document::Document, &EntityType) -> Option<f64>> = match mode {
+        type Height<'a> = Box<dyn Fn(&document::Document, &EntityType) -> Option<f64> + 'a>;
+        let target: Height<'_> = match mode {
             "H" => {
                 let h = crate::entities::common::parse_typed_length(value).unwrap_or(0.0);
                 Box::new(move |_, _| Some(h))
@@ -257,8 +290,3 @@ impl OpenCADStudio {
         self.tabs[i].scene.session.deselect_all();
     }
 }
-
-inventory::submit!(crate::app::commands::AppCommandFamily {
-    order: 330,
-    dispatch: |app, cmd, i| app.dispatch_text_edit(cmd, i),
-});

@@ -30,6 +30,12 @@ pub(crate) struct Prepared {
     pub(crate) work: Work,
 }
 
+/// What the work was given, and what it found or why it found nothing.
+type Worked = (Prepared, Result<Results, String>);
+
+/// The work to run off the window's thread.
+type OffThread = Box<dyn FnOnce() + Send>;
+
 /// A run worked out in the background, then kept for Write.
 pub(crate) struct Job {
     id: u64,
@@ -40,7 +46,7 @@ pub(crate) struct Job {
     key: String,
     stop: Arc<AtomicBool>,
     percent: Arc<AtomicU16>,
-    result: Arc<Mutex<Option<(Prepared, Result<Results, String>)>>>,
+    result: Arc<Mutex<Option<Worked>>>,
     /// Worked out and shown, ready to write.
     finished: Option<(Prepared, Results)>,
 }
@@ -225,7 +231,7 @@ impl OpenCADStudio {
 
     /// The panel's Work out: starts the job, returning the work to run off the
     /// window's thread.
-    fn section_volumes_start(&mut self, i: usize, request: &Request) -> Result<(u64, Box<dyn FnOnce() + Send>), String> {
+    fn section_volumes_start(&mut self, i: usize, request: &Request) -> Result<(u64, OffThread), String> {
         let prepared = self.section_volumes_prepare(i, request)?;
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);

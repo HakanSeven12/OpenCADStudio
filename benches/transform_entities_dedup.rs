@@ -68,7 +68,7 @@ fn build_fixture(with_constraints: bool) -> (Scene, Vec<Handle>) {
             others.push(scene.add_entity(EntityType::Line(line)));
         }
         let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
-        for pair in others.chunks_exact(2) {
+        for pair in others.as_chunks::<2>().0 {
             set.add(
                 ConstraintKind::Parallel,
                 vec![ParametricRef::whole(pair[0]), ParametricRef::whole(pair[1])],

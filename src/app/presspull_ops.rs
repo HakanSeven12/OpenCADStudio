@@ -21,6 +21,36 @@ struct PreparedPresspull {
     display: (MeshLodSet, Vec<Wire>, [f64; 3]),
 }
 
+/// The solid `target` changes, when it may be changed: `None` starts a new one.
+fn pull_owner(
+    scene: &crate::scene::Scene,
+    target: &PresspullTarget,
+) -> Result<Option<Handle>, String> {
+    let owner = match &target.kind {
+        PresspullTargetKind::Profile {
+            source,
+            entity,
+            owner,
+        } => {
+            if let Some(source) = source {
+                if scene.is_layer_locked(*source)
+                    || scene.session.document.get_entity(*source) != Some(entity)
+                {
+                    return Err(
+                        "PRESSPULL: a selected source changed. Select it again.".into()
+                    );
+                }
+            }
+            *owner
+        }
+        PresspullTargetKind::Face { handle, .. } => Some(*handle),
+    };
+    if owner.is_some_and(|handle| scene.is_layer_locked(handle)) {
+        return Err("PRESSPULL: the solid is on a locked layer.".into());
+    }
+    Ok(owner)
+}
+
 fn extrusion_history(
     entity: &EntityType,
     direction: DVec3,
@@ -138,28 +168,7 @@ impl super::OpenCADStudio {
         let mut results: Vec<(Option<Handle>, EntityType, Brep, SolidHistoryOperation)> =
             Vec::new();
         for target in targets {
-            let owner = match &target.kind {
-                PresspullTargetKind::Profile {
-                    source,
-                    entity,
-                    owner,
-                } => {
-                    if let Some(source) = source {
-                        if scene.is_layer_locked(*source)
-                            || scene.session.document.get_entity(*source) != Some(entity)
-                        {
-                            return Err(
-                                "PRESSPULL: a selected source changed. Select it again.".into()
-                            );
-                        }
-                    }
-                    *owner
-                }
-                PresspullTargetKind::Face { handle, .. } => Some(*handle),
-            };
-            if owner.is_some_and(|handle| scene.is_layer_locked(handle)) {
-                return Err("PRESSPULL: the solid is on a locked layer.".into());
-            }
+            let owner = pull_owner(scene, target)?;
             let previous =
                 owner.and_then(|handle| results.iter().position(|result| result.0 == Some(handle)));
             let current = previous
@@ -169,7 +178,7 @@ impl super::OpenCADStudio {
                 PresspullTargetKind::Profile { entity, .. } => {
                     let (plane, loops, closed) = presspull_model::profile_geometry(entity)
                         .ok_or("PRESSPULL: the profile could not be recovered exactly.")?;
-                    if owner.is_some() {
+                    if let Some(owner) = owner {
                         let current = current
                             .ok_or("PRESSPULL: the original solid could not be restored.")?;
                         if !closed {
@@ -189,7 +198,7 @@ impl super::OpenCADStudio {
                             history,
                             scene
                                 .session.document
-                                .get_entity(owner.unwrap())
+                                .get_entity(owner)
                                 .cloned()
                                 .ok_or("PRESSPULL: the original solid no longer exists.")?,
                         )
@@ -217,7 +226,7 @@ impl super::OpenCADStudio {
                         (body, history, entity)
                     }
                 }
-                PresspullTargetKind::Face { face, offset, .. } => {
+                PresspullTargetKind::Face { handle, face, offset, .. } => {
                     let current =
                         current.ok_or("PRESSPULL: the original solid could not be restored.")?;
                     // Earlier targets in the same batch may have rebuilt face keys.
@@ -239,7 +248,7 @@ impl super::OpenCADStudio {
                         history,
                         scene
                             .session.document
-                            .get_entity(owner.unwrap())
+                            .get_entity(*handle)
                             .cloned()
                             .ok_or("PRESSPULL: the original solid no longer exists.")?,
                     )
@@ -301,9 +310,12 @@ impl super::OpenCADStudio {
                 self.tabs[i].scene.delete_solid_history(handle);
                 self.tabs[i].scene.update_entity(result.entity);
                 handle
+            } else if let Some(handle) = self.commit_entity_handle(result.entity) {
+                handle
             } else {
-                self.commit_entity_handle(result.entity)
-                    .expect("validated solid/surface insertion")
+                self.command_line
+                    .push_error("PRESSPULL: a new solid could not be added to the drawing.");
+                continue;
             };
             self.tabs[i]
                 .scene

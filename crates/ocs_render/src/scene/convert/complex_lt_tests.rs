@@ -801,13 +801,7 @@ fn a_walked_block_child_keeps_its_snaps_on_hidden_geometry() {
 fn cached_stations(document: &Document, inserts: &[Insert], start: [f64; 2]) -> Vec<Vec<f64>> {
     let cache = crate::scene::cache::block_cache::BlockCache::build(
         document,
-        1.0,
-        None,
-        true,
-        [0.0, 0.0, 0.0, 1.0],
-        None,
-        &Default::default(),
-        Default::default(),
+        crate::scene::cache::block_cache::BlockBuild::new(&Default::default()),
     );
     inserts
         .iter()
@@ -874,13 +868,7 @@ fn copies_inheriting_different_complex_linetypes_keep_them_apart() {
 
     let cache = crate::scene::cache::block_cache::BlockCache::build(
         &document,
-        1.0,
-        None,
-        true,
-        [0.0, 0.0, 0.0, 1.0],
-        None,
-        &Default::default(),
-        Default::default(),
+        crate::scene::cache::block_cache::BlockBuild::new(&Default::default()),
     );
     let quads = |insert: &Insert| -> usize {
         crate::scene::tessellate_entity(

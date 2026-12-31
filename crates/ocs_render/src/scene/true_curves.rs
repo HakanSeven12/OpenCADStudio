@@ -211,14 +211,22 @@ pub fn curve_drawn_by(curves: &[Curve], segment: Line) -> Option<&Curve> {
         .map(|(_, curve)| curve)
 }
 
+/// What a ring encloses.
+pub struct RingMeasure {
+    pub area: f64,
+    pub perimeter: f64,
+    /// The centre of gravity of the area.
+    pub centre: [f64; 2],
+}
+
 /// The area inside `ring`, a boundary found among the segments of `sources`,
-/// and its perimeter, both along the true curves.
+/// its perimeter and its centre, all along the true curves.
 pub fn ring_measure(
     ring: &[[f64; 2]],
     sources: &FxHashMap<Handle, BoundarySource>,
     blocks: &BlockCurves,
     plane: WorkingPlane,
-) -> (f64, f64) {
+) -> RingMeasure {
     let near = sources_near_rings(&[ring.to_vec()], sources, WELD_TOLERANCE);
     let mut block_curves: FxHashMap<Handle, Vec<Curve>> = FxHashMap::default();
     let count = ring.len();
@@ -254,6 +262,15 @@ pub fn ring_measure(
         .map(|point| [point[0] - points[0][0], point[1] - points[0][1]])
         .collect();
     let mut total = (signed_area(&from_first), 0.0);
+    // The first moments of the polygon, about its first point.
+    let mut moment = [0.0; 2];
+    for (index, a) in from_first.iter().enumerate() {
+        let b = from_first[(index + 1) % count];
+        let twice = a[0] * b[1] - b[0] * a[1];
+        for axis in 0..2 {
+            moment[axis] += (a[axis] + b[axis]) * twice / 6.0;
+        }
+    }
     for (index, edge) in edges.iter().enumerate() {
         let (start, end) = (points[index], points[(index + 1) % count]);
         let (length, area) = match edge {
@@ -261,8 +278,21 @@ pub fn ring_measure(
             Some(edge) => edge.curve.piece_measure(start, end),
         };
         total = (total.0 + area, total.1 + length);
+        // The piece between the chord and the curve: one drawn segment is so
+        // short that the curve is a parabola there, two fifths of whose
+        // height up lies its centre.
+        let chord = [end[0] - start[0], end[1] - start[1]];
+        let square = chord[0] * chord[0] + chord[1] * chord[1];
+        if area != 0.0 && square > 0.0 {
+            let out = [chord[1], -chord[0]];
+            for axis in 0..2 {
+                let middle = (start[axis] + end[axis]) * 0.5 - points[0][axis];
+                moment[axis] += area * (middle + 0.6 * area / square * out[axis]);
+            }
+        }
     }
-    (total.0.abs(), total.1)
+    let centre = [0, 1].map(|axis| points[0][axis] + if total.0 != 0.0 { moment[axis] / total.0 } else { 0.0 });
+    RingMeasure { area: total.0.abs(), perimeter: total.1, centre }
 }
 
 /// The curve that an edge of a ring follows. An edge with none is straight.

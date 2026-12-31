@@ -283,7 +283,7 @@ pub fn alignment_curve(e: &EntityType) -> Option<Curve> {
             }
         }
     }
-    (vertices.len() >= 2).then(|| Curve::Polyline(ocs_geom::geom2d::Polyline { vertices, closed: false }))
+    (vertices.len() >= 2).then_some(Curve::Polyline(ocs_geom::geom2d::Polyline { vertices, closed: false }))
 }
 
 /// Whether `e` is a lot line or a feature line.
@@ -318,7 +318,7 @@ pub fn site_line_curve(document: &document::Document, e: &EntityType) -> Option<
             run.pop();
         }
         let vertices = run.iter().map(|v| ocs_geom::geom2d::PolylineVertex { position: [v.point.x, v.point.y], bulge: v.bulge }).collect::<Vec<_>>();
-        (vertices.len() >= 2).then(|| Curve::Polyline(ocs_geom::geom2d::Polyline { vertices, closed }))
+        (vertices.len() >= 2).then_some(Curve::Polyline(ocs_geom::geom2d::Polyline { vertices, closed }))
     })
 }
 

@@ -77,23 +77,8 @@ struct Candidate {
     priority: u8,
 }
 
-/// The chainages to work at.
-///
-/// The range is limited to the alignment, because there is nothing to work
-/// on outside it. The round chainages are the whole multiples of the
-/// spacing inside the range, the ends of the range, and the chainage of
-/// every vertex of the strings in use: the chainage where the alignment is
-/// square to the vertex.
-pub fn stations<'a, I>(
-    alignment: &dyn Alignment,
-    start: &String3d,
-    others: I,
-    settings: &StationSettings,
-) -> Result<Vec<Station>, Error>
-where
-    I: IntoIterator<Item = &'a String3d>,
-{
-    // The numbers are checked before any of them is made.
+/// Says what is wrong with the settings.
+fn check(settings: &StationSettings) -> Result<(), Error> {
     if !(settings.from.is_finite() && settings.to.is_finite()) {
         return Err(Error::Settings("the chainage range must be numbers".into()));
     }
@@ -123,6 +108,61 @@ where
             ));
         }
     }
+    Ok(())
+}
+
+/// The candidates, in order, that are at least the smallest gap apart: of
+/// two that are nearer the one that counts most is kept.
+fn thinned(candidates: Vec<Candidate>, smallest_gap: f64) -> Vec<Candidate> {
+    let mut kept: Vec<Candidate> = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        match kept.last() {
+            None => kept.push(candidate),
+            Some(last) => {
+                let apart = candidate.chainage - last.chainage;
+                if apart.abs() < SAME {
+                    // The same chainage twice: only one of them is worked
+                    // at, and the one that counts most is the one kept.
+                    if candidate.priority > last.priority {
+                        kept.pop();
+                        kept.push(candidate);
+                    }
+                } else if apart >= smallest_gap {
+                    kept.push(candidate);
+                } else if candidate.priority > last.priority {
+                    // The nearer one is not worth keeping on its own.
+                    kept.pop();
+                    kept.push(candidate);
+                } else if candidate.priority == PRIORITY_START_END {
+                    // The start line is shorter than the smallest gap:
+                    // both of its ends are worked at, for the work is
+                    // measured along it and has to start and end with it.
+                    kept.push(candidate);
+                }
+            }
+        }
+    }
+    kept
+}
+
+/// The chainages to work at.
+///
+/// The range is limited to the alignment, because there is nothing to work
+/// on outside it. The round chainages are the whole multiples of the
+/// spacing inside the range, the ends of the range, and the chainage of
+/// every vertex of the strings in use: the chainage where the alignment is
+/// square to the vertex.
+pub fn stations<'a, I>(
+    alignment: &dyn Alignment,
+    start: &String3d,
+    others: I,
+    settings: &StationSettings,
+) -> Result<Vec<Station>, Error>
+where
+    I: IntoIterator<Item = &'a String3d>,
+{
+    // The numbers are checked before any of them is made.
+    check(settings)?;
     let first = settings.from.max(alignment.start());
     let last = settings.to.min(alignment.end());
     if last < first {
@@ -232,34 +272,7 @@ where
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(b.priority.cmp(&a.priority))
     });
-    let mut kept: Vec<Candidate> = Vec::with_capacity(candidates.len());
-    for candidate in candidates {
-        match kept.last() {
-            None => kept.push(candidate),
-            Some(last) => {
-                let apart = candidate.chainage - last.chainage;
-                if apart.abs() < SAME {
-                    // The same chainage twice: only one of them is worked
-                    // at, and the one that counts most is the one kept.
-                    if candidate.priority > last.priority {
-                        kept.pop();
-                        kept.push(candidate);
-                    }
-                } else if apart >= settings.smallest_gap {
-                    kept.push(candidate);
-                } else if candidate.priority > last.priority {
-                    // The nearer one is not worth keeping on its own.
-                    kept.pop();
-                    kept.push(candidate);
-                } else if candidate.priority == PRIORITY_START_END {
-                    // The start line is shorter than the smallest gap:
-                    // both of its ends are worked at, for the work is
-                    // measured along it and has to start and end with it.
-                    kept.push(candidate);
-                }
-            }
-        }
-    }
+    let kept = thinned(candidates, settings.smallest_gap);
     if kept.len() > settings.max_stations {
         return Err(Error::Settings(format!(
             "too many chainages to work at: the most is {}",

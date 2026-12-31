@@ -190,6 +190,11 @@ mod windows_impl {
     const APP_REGISTRY_NAME: &str = "Open CAD Studio";
 
     pub(super) fn set_default() -> Result<String, String> {
+        // SAFETY: the pointers given to COM are null where it allows that, or
+        // point to values that live past the call. `obj` is used only after
+        // CoCreateInstance succeeded with a non-null pointer, through the
+        // vtable of the interface that was asked for, and is released once.
+        // CoUninitialize balances only a CoInitializeEx that succeeded here.
         unsafe {
             let co = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
             // S_OK (0) / S_FALSE (1) mean we initialised COM and must balance it
@@ -271,6 +276,7 @@ mod windows_impl {
             r"Software\Open CAD Studio",
         ] {
             let w = wide(key);
+            // SAFETY: `w` is a NUL-terminated text that outlives the call.
             unsafe {
                 RegDeleteTreeW(HKEY_CURRENT_USER, w.as_ptr());
             }
@@ -281,6 +287,7 @@ mod windows_impl {
             format!(r"Software\Classes\.dwg\ShellEx\{THUMB_IID}"),
         ] {
             let w = wide(&key);
+            // SAFETY: `w` is a NUL-terminated text that outlives the call.
             unsafe {
                 RegDeleteTreeW(HKEY_CURRENT_USER, w.as_ptr());
             }
@@ -300,6 +307,8 @@ mod windows_impl {
     fn set_string(subkey: &str, value: Option<&str>, data: &str) -> Result<(), String> {
         let subkey_w = wide(subkey);
         let mut hkey: HKEY = std::ptr::null_mut();
+        // SAFETY: `subkey_w` is NUL-terminated and `hkey` is writable; both
+        // outlive the call, and the null arguments are optional.
         let rc = unsafe {
             RegCreateKeyExW(
                 HKEY_CURRENT_USER,
@@ -322,7 +331,10 @@ mod windows_impl {
         // cbData counts bytes including the trailing NUL that `wide` appended.
         let cb = (data_w.len() * std::mem::size_of::<u16>()) as u32;
         let rc =
+            // SAFETY: `hkey` was opened above. The name is null or NUL-terminated,
+            // `cb` is the size of `data_w` in bytes, and both outlive the call.
             unsafe { RegSetValueExW(hkey, name_ptr, 0, REG_SZ, data_w.as_ptr() as *const u8, cb) };
+        // SAFETY: `hkey` was opened above and is not used after this.
         unsafe { RegCloseKey(hkey) };
         if rc != 0 {
             return Err(format!("RegSetValueExW failed ({rc}) for {subkey}"));
@@ -424,6 +436,7 @@ mod windows_impl {
         // Backups keep the system's generic icon so they stand apart from the
         // drawings next to them (#2875).
         let bak_icon = wide(r"Software\Classes\OpenCADStudio.BAK\DefaultIcon");
+        // SAFETY: `bak_icon` is a NUL-terminated text that outlives the call.
         unsafe {
             RegDeleteTreeW(HKEY_CURRENT_USER, bak_icon.as_ptr());
         }
@@ -1011,6 +1024,8 @@ mod macos_impl {
     }
 
     fn cfstr(s: &str) -> CFStringRef {
+        // SAFETY: the pointer and length are those of `s`, whose bytes the call
+        // copies, and `str` is always valid UTF-8.
         unsafe {
             CFStringCreateWithBytes(
                 kCFAllocatorDefault,
@@ -1035,12 +1050,15 @@ mod macos_impl {
                 last_err = Some("could not build the content-type string".to_string());
                 continue;
             }
+            // SAFETY: `ct` and `bundle` are live strings, checked for null above.
             let st = unsafe { LSSetDefaultRoleHandlerForContentType(ct, KLS_ROLES_ALL, bundle) };
+            // SAFETY: `ct` was created here and is not used after this.
             unsafe { CFRelease(ct as *const c_void) };
             if st != 0 {
                 last_err = Some(format!("LaunchServices error {st} for {uti}"));
             }
         }
+        // SAFETY: `bundle` was created here and is not used after this.
         unsafe { CFRelease(bundle as *const c_void) };
         match last_err {
             None => Ok("Open CAD Studio is now the default for .dwg and .dxf files.".to_string()),

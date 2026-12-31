@@ -39,8 +39,8 @@ pub struct PatFamily {
     pub dashes: Vec<f32>,
 }
 
-/// The standard gradient fill shapes. Spherical / Hemispherical run from the
-/// boundary centre outward; the others run along `angle_deg`.
+/// The standard gradient fill shapes; [`GradientBox::contours`] says how each
+/// runs over its fill.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GradientKind {
     Linear,
@@ -65,11 +65,6 @@ impl GradientKind {
         (GradientKind::Hemispherical, true),
         (GradientKind::Curved, true),
     ];
-
-    /// Radial fills shade from the boundary centre outward.
-    pub fn radial(self) -> bool {
-        matches!(self, GradientKind::Spherical | GradientKind::Hemispherical)
-    }
 
     pub fn choice_label(self, inverted: bool) -> &'static str {
         match (self, inverted) {
@@ -128,14 +123,22 @@ impl GradientKind {
         }
     }
 
-    /// Shape selector for the GPU shader (`grad_kind` low bits).
-    pub fn shader_kind(self) -> u32 {
-        match self {
-            GradientKind::Linear => 0,
-            GradientKind::Cylinder => 1,
-            GradientKind::Spherical => 2,
-            GradientKind::Hemispherical => 3,
-            GradientKind::Curved => 4,
+    /// How much of the second colour a gradient shows at `share` of the way
+    /// over its [`GradientContours`]. A linear one runs evenly, and starts up
+    /// to a quarter of the way in when it is shifted; the others rise as a
+    /// sine. Inverted shapes swap the colours.
+    pub fn blend(self, invert: bool, shift: f32, share: f64) -> f64 {
+        let share = share.clamp(0.0, 1.0);
+        let second = if self == GradientKind::Linear {
+            let start = (shift as f64).clamp(0.0, 1.0) / 4.0;
+            start + (1.0 - start) * share
+        } else {
+            (std::f64::consts::FRAC_PI_2 * share).sin()
+        };
+        if invert {
+            1.0 - second
+        } else {
+            second
         }
     }
 }
@@ -274,6 +277,7 @@ pub struct HatchModel {
     ///   2) the GPU pipeline can pre-shift the quad in hatch-local
     ///      space (so the fragment shader's `xz` varying stays small)
     ///      and add `world_origin` back inside the view_proj multiply.
+    ///
     /// Reconstruct WCS-relative coords as `(world_origin.x + v.x as f64,
     /// world_origin.y + v.y as f64)`.
     pub world_origin: [f64; 2],
@@ -325,6 +329,11 @@ pub struct HatchModel {
     pub draw_depth: f32,
 }
 
+/// A fill's own plane, the outline in it and the point of the plane the drawn
+/// frame runs from (the outline's box centre, so the frame's numbers stay
+/// small).
+type PlaneFrame<'a> = (FillPlane, &'a [[f32; 2]], [f64; 2]);
+
 impl HatchModel {
     /// Height of the fill over a boundary vertex (`world_origin`-relative
     /// XY). The boundary is the fill plane seen from above, so each vertex
@@ -344,10 +353,8 @@ impl HatchModel {
 
     /// A fill that does not lie level is drawn in its own plane, where its
     /// pattern is laid out too: seen from above, a FRONT or RIGHT hatch is a
-    /// line with no area (#4896). The plane, the outline in it and the point
-    /// of the plane the drawn frame runs from (the outline's box centre, so
-    /// the frame's numbers stay small).
-    fn plane_frame(&self) -> Option<(FillPlane, &[[f32; 2]], [f64; 2])> {
+    /// line with no area (#4896).
+    fn plane_frame(&self) -> Option<PlaneFrame<'_>> {
         if self.lies_level() {
             return None;
         }
@@ -510,107 +517,16 @@ pub struct GradientBox {
 }
 
 impl GradientBox {
-    /// The local point at (`u`, `w`).
-    pub fn local(&self, u: f64, w: f64) -> [f64; 2] {
-        [
-            self.center[0] + u * self.cos - w * self.sin,
-            self.center[1] + u * self.sin + w * self.cos,
-        ]
-    }
-
-    /// Where between its two colours a gradient of `kind` is at (`u`, `w`):
-    /// 0 is the first colour, 1 the second.
-    ///
-    /// The shapes are those BricsCAD V26 plots, measured on its PDF output
-    /// over boxes of 50×30, 30×50, 40×40 and 80×20 at 0°, 30°, 90° and 180°
-    /// (the colour mixes match within 1–2 %, a shifted curved one within
-    /// about 5 %). With `A`/`B` the half extents along/across the angle and
-    /// `M` the larger: linear runs from −A to A; cylinder rises as a sine to
-    /// the middle and falls back; spherical falls off as a cosine from the
-    /// middle to a circle of radius M; hemispherical is the top of a sphere
-    /// of twice the half diagonal whose centre lies a half diagonal below
-    /// the middle; curved runs across the angle with parabolic contours.
-    /// `shift` (0 centred … 1 shifted) moves the light towards the upper
-    /// left of the angle's frame. Inverted shapes swap the colours.
-    pub fn mix(&self, kind: GradientKind, invert: bool, shift: f32, u: f64, w: f64) -> f64 {
-        let (a, b, d) = (self.half_u, self.half_w, self.half_diagonal);
-        let m = a.max(b);
-        let shift = (shift as f64).clamp(0.0, 1.0);
-        let rise = |x: f64| (std::f64::consts::FRAC_PI_2 * x.clamp(0.0, 1.0)).sin();
-        let t = match kind {
-            GradientKind::Linear => {
-                let start = shift / 4.0;
-                start + (1.0 - start) * ((u + a) / (2.0 * a)).clamp(0.0, 1.0)
-            }
-            GradientKind::Cylinder => {
-                let peak = -shift * a / 2.0;
-                if u < peak {
-                    rise((u + a) / (peak + a))
-                } else {
-                    rise((a - u) / (a - peak))
-                }
-            }
-            GradientKind::Spherical => {
-                let offset = shift * m / 2.0;
-                rise(1.0 - (u + offset).hypot(w - offset) / m)
-            }
-            GradientKind::Hemispherical => {
-                let (cu, cw) = (-0.745 * shift * d, -1.034 * d + 0.307 * shift * d);
-                rise(1.0 - (u - cu).hypot(w - cw) / (2.018 * d))
-            }
-            GradientKind::Curved => {
-                let q = (a / m) * (a / m);
-                let (u, w) = (u + 0.631 * shift * a, w - 0.124 * shift * b);
-                rise(
-                    (b * (1.0 + 0.133 * q) - w) / (b * (2.0 + 0.198 * q))
-                        - 0.0708 * q * (u / a) * (u / a),
-                )
-            }
-        };
-        if invert {
-            1.0 - t
-        } else {
-            t
-        }
-    }
-}
-
-impl HatchModel {
-    pub fn gradient_frame(
-        &self,
-        angle_deg: f32,
-        shift: f32,
-    ) -> Option<ocs_geom::geom2d::GradientFrame> {
-        let boundary: Vec<[f64; 2]> = match self.gradient_outline() {
-            Some(whole) => self.in_drawn_frame(whole),
-            None => {
-                let outline = self.drawn_outline();
-                outline.iter().map(|point| point.map(f64::from)).collect()
-            }
-        };
-        ocs_geom::geom2d::gradient_frame(
-            &boundary,
-            (angle_deg as f64).to_radians(),
-            shift as f64,
-            Tolerance::default(),
-        )
-    }
-
-    /// The frame a gradient at `angle_deg` is shaded in; `None` for a
-    /// boundary without area along or across the angle.
-    pub fn gradient_box(&self, angle_deg: f32) -> Option<GradientBox> {
-        if let HatchPattern::Gradient { frame: Some(GradientArea::Frame(frame)), .. } = &self.pattern {
-            return Some(*frame);
-        }
+    /// The frame of a gradient at `angle_deg` over `outline`, whose paths
+    /// non-finite points separate; `None` when it has no area along or across
+    /// the angle.
+    pub fn over(outline: impl IntoIterator<Item = [f64; 2]>, angle_deg: f32) -> Option<Self> {
         let (sin, cos) = (angle_deg as f64).to_radians().sin_cos();
         let mut u = [f64::INFINITY, f64::NEG_INFINITY];
         let mut w = u;
         let mut x = u;
         let mut y = u;
-        let whole = self.gradient_outline().map(|whole| whole.as_slice()).unwrap_or_default();
-        let whole = whole.iter().map(|at| [at[0], at[1]]);
-        let own = (whole.len() == 0).then(|| self.boundary.iter().map(|point| point.map(f64::from)));
-        for [px, py] in whole.chain(own.into_iter().flatten()) {
+        for [px, py] in outline {
             if !(px.is_finite() && py.is_finite()) {
                 continue;
             }
@@ -633,6 +549,166 @@ impl HatchModel {
             half_w,
             half_diagonal: ((x[1] - x[0]) / 2.0).hypot((y[1] - y[0]) / 2.0),
         })
+    }
+
+    /// The local point at (`u`, `w`).
+    pub fn local(&self, u: f64, w: f64) -> [f64; 2] {
+        [
+            self.center[0] + u * self.cos - w * self.sin,
+            self.center[1] + u * self.sin + w * self.cos,
+        ]
+    }
+
+    /// The frame's `u` and `w` of a local point: [`Self::local`] the other way.
+    pub fn along(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let (dx, dy) = (x - self.center[0], y - self.center[1]);
+        [dx * self.cos + dy * self.sin, dy * self.cos - dx * self.sin]
+    }
+
+    /// Where between its two colours a gradient of `kind` is at (`u`, `w`):
+    /// 0 is the first colour, 1 the second.
+    pub fn mix(&self, kind: GradientKind, invert: bool, shift: f32, u: f64, w: f64) -> f64 {
+        kind.blend(invert, shift, self.contours(kind, shift).share(u, w))
+    }
+
+    /// The lines a gradient of `kind` keeps one colour along.
+    ///
+    /// The shapes are those BricsCAD V26 plots, measured on its PDF output
+    /// over boxes of 50×30, 30×50, 40×40 and 80×20 at 0°, 30°, 90° and 180°
+    /// (the colour mixes match within 1–2 %, a shifted curved one within
+    /// about 5 %). With `A`/`B` the half extents along/across the angle and
+    /// `M` the larger: linear runs from −A to A; cylinder rises as a sine to
+    /// the middle and falls back; spherical falls off as a cosine from the
+    /// middle to a circle of radius M; hemispherical is the top of a sphere
+    /// of twice the half diagonal whose centre lies a half diagonal below
+    /// the middle; curved runs across the angle with parabolic contours.
+    /// `shift` (0 centred … 1 shifted) moves the light towards the upper
+    /// left of the angle's frame.
+    pub fn contours(&self, kind: GradientKind, shift: f32) -> GradientContours {
+        let (a, b, d) = (self.half_u, self.half_w, self.half_diagonal);
+        let m = a.max(b);
+        let shift = (shift as f64).clamp(0.0, 1.0);
+        match kind {
+            GradientKind::Linear => GradientContours::Lines { start: -a, peak: a, end: a },
+            GradientKind::Cylinder => {
+                GradientContours::Lines { start: -a, peak: -shift * a / 2.0, end: a }
+            }
+            GradientKind::Spherical => {
+                let offset = shift * m / 2.0;
+                GradientContours::Circles { center: [-offset, offset], radius: m }
+            }
+            GradientKind::Hemispherical => GradientContours::Circles {
+                center: [-0.745 * shift * d, -1.034 * d + 0.307 * shift * d],
+                radius: 2.018 * d,
+            },
+            GradientKind::Curved => {
+                let q = (a / m) * (a / m);
+                let reach = b * (2.0 + 0.198 * q);
+                GradientContours::Parabolas {
+                    axis: -0.631 * shift * a,
+                    start: b * (1.0 + 0.133 * q) + 0.124 * shift * b,
+                    reach,
+                    bend: 0.0708 * reach / (m * m),
+                }
+            }
+        }
+    }
+}
+
+/// The lines a gradient keeps one colour along, in the `u` and `w` of its
+/// frame. Each stands for the share of the way to its last line, from 0 to 1;
+/// [`GradientKind::blend`] says what colour that is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GradientContours {
+    /// Straight lines across the angle: from `start` along `u` to `peak`, and
+    /// from `end` back to it.
+    Lines { start: f64, peak: f64, end: f64 },
+    /// Circles about `center`, from `radius` down to the centre.
+    Circles { center: [f64; 2], radius: f64 },
+    /// Parabolas open downwards, `w = start - share * reach - bend * (u - axis)²`.
+    Parabolas { axis: f64, start: f64, reach: f64, bend: f64 },
+}
+
+impl GradientContours {
+    /// The share of the way at (`u`, `w`), kept between 0 and 1.
+    pub fn share(&self, u: f64, w: f64) -> f64 {
+        let share = match *self {
+            Self::Lines { start, peak, .. } if u < peak => (u - start) / (peak - start),
+            Self::Lines { peak, end, .. } if end > peak => (end - u) / (end - peak),
+            Self::Lines { .. } => 1.0,
+            Self::Circles { center, radius } => 1.0 - (u - center[0]).hypot(w - center[1]) / radius,
+            Self::Parabolas { axis, start, reach, bend } => {
+                (start - w - bend * (u - axis) * (u - axis)) / reach
+            }
+        };
+        share.clamp(0.0, 1.0)
+    }
+
+    /// How far the colour runs at most.
+    pub fn length(&self) -> f64 {
+        match *self {
+            Self::Lines { start, peak, end } => (peak - start).max(end - peak),
+            Self::Circles { radius, .. } => radius,
+            Self::Parabolas { reach, .. } => reach,
+        }
+    }
+
+    /// The part of the frame past the contour at `share`, where the colour is
+    /// further on: a convex polygon, counter-clockwise, cut off `extent` from
+    /// the middle of the frame. Each lies within those of the smaller shares.
+    pub fn past(&self, share: f64, extent: f64) -> Vec<[f64; 2]> {
+        const ROUND: usize = 64;
+        const BENT: usize = 12;
+        match *self {
+            Self::Lines { start, peak, end } => {
+                let from = start + (peak - start) * share;
+                let to = if end > peak { end + (peak - end) * share } else { extent };
+                vec![[from, -extent], [to, -extent], [to, extent], [from, extent]]
+            }
+            Self::Circles { center, radius } => (0..ROUND)
+                .map(|step| {
+                    let (sin, cos) = (std::f64::consts::TAU * step as f64 / ROUND as f64).sin_cos();
+                    let r = radius * (1.0 - share);
+                    [center[0] + r * cos, center[1] + r * sin]
+                })
+                .collect(),
+            Self::Parabolas { axis, start, reach, bend } => {
+                let top = (0..=BENT).map(|step| {
+                    let u = extent - 2.0 * extent * step as f64 / BENT as f64;
+                    [u, start - share * reach - bend * (u - axis) * (u - axis)]
+                });
+                let low = top.clone().fold(-extent, |low, [_, w]| low.min(w));
+                [[-extent, low], [extent, low]].into_iter().chain(top).collect()
+            }
+        }
+    }
+}
+
+impl HatchModel {
+    /// The frame a gradient at `angle_deg` is shaded in; `None` for a
+    /// boundary without area along or across the angle.
+    pub fn gradient_box(&self, angle_deg: f32) -> Option<GradientBox> {
+        if let HatchPattern::Gradient { frame: Some(GradientArea::Frame(frame)), .. } = &self.pattern {
+            return Some(*frame);
+        }
+        match self.gradient_outline() {
+            Some(whole) => GradientBox::over(whole.iter().map(|at| [at[0], at[1]]), angle_deg),
+            None => GradientBox::over(self.boundary.iter().map(|at| at.map(f64::from)), angle_deg),
+        }
+    }
+
+    /// [`Self::gradient_box`] in the frame the fill is drawn in on the screen
+    /// ([`Self::drawn_outline`]): its own plane where it does not lie level.
+    pub fn drawn_gradient_box(&self, angle_deg: f32) -> Option<GradientBox> {
+        if self.plane_frame().is_none() {
+            return self.gradient_box(angle_deg);
+        }
+        match self.gradient_outline() {
+            Some(whole) => GradientBox::over(self.in_drawn_frame(whole), angle_deg),
+            None => {
+                GradientBox::over(self.drawn_outline().iter().map(|at| at.map(f64::from)), angle_deg)
+            }
+        }
     }
 
     /// Turns a gradient to `angle_deg` (`None` keeps its angle) and keeps the
@@ -811,19 +887,11 @@ impl HatchModel {
         !probe.pattern_segments().is_empty()
     }
 
-    fn pattern_segments_with_dot_length(&self, plot_dot_length: Option<f64>) -> Vec<[[f64; 2]; 2]> {
-        let HatchPattern::Pattern(families) = &self.pattern else {
-            return Vec::new();
-        };
-        if self.boundary.is_empty() || families.is_empty() {
-            return Vec::new();
-        }
+    /// The boundary as edges, split on NaN sentinels. Each sub-path is closed
+    /// (last → first edge) so even-odd inside-tests work for islands / holes.
+    fn boundary_edges(&self) -> Vec<([f64; 2], [f64; 2])> {
         let ox = self.world_origin[0];
         let oy = self.world_origin[1];
-
-        // ── Build edge list from boundary, splitting on NaN sentinels.
-        //    Each sub-path is closed (last → first edge) so even-odd
-        //    inside-tests work for islands / holes.
         let mut edges: Vec<([f64; 2], [f64; 2])> = Vec::new();
         let mut sub_start: Option<[f64; 2]> = None;
         let mut prev: Option<[f64; 2]> = None;
@@ -856,6 +924,19 @@ impl HatchModel {
                 edges.push((p, s));
             }
         }
+        edges
+    }
+
+    fn pattern_segments_with_dot_length(&self, plot_dot_length: Option<f64>) -> Vec<[[f64; 2]; 2]> {
+        let HatchPattern::Pattern(families) = &self.pattern else {
+            return Vec::new();
+        };
+        if self.boundary.is_empty() || families.is_empty() {
+            return Vec::new();
+        }
+        let ox = self.world_origin[0];
+        let oy = self.world_origin[1];
+        let edges = self.boundary_edges();
         if edges.is_empty() {
             return Vec::new();
         }
@@ -894,13 +975,6 @@ impl HatchModel {
         let angle_offset = self.angle_offset as f64;
         let mut segments: Vec<[[f64; 2]; 2]> = Vec::new();
 
-        // Hard cap to keep pathological patterns / huge boundaries bounded.
-        // `k` is i64: at UTM with a fine spacing the index legitimately reaches
-        // ~1e7 and an out-of-range `as i32` saturates silently, collapsing the
-        // range to a bogus run of lines from i32::MIN.
-        const MAX_LINES_PER_FAMILY: i64 = 4096;
-        const MAX_SEGMENTS_TOTAL: usize = 200_000;
-
         let cos_off = angle_offset.cos();
         let sin_off = angle_offset.sin();
         for family in families {
@@ -931,38 +1005,13 @@ impl HatchModel {
                 ox + (fx0 * cos_off - fy0 * sin_off) * scale,
                 oy + (fx0 * sin_off + fy0 * cos_off) * scale,
             ];
-            let mut p_min = f64::INFINITY;
-            let mut p_max = f64::NEG_INFINITY;
-            for &[cx, cy] in &[
-                [min_x, min_y],
-                [max_x, min_y],
-                [min_x, max_y],
-                [max_x, max_y],
-            ] {
-                let p = (cx - origin[0]) * perp_x + (cy - origin[1]) * perp_y;
-                p_min = p_min.min(p);
-                p_max = p_max.max(p);
-            }
-            // A step against the perpendicular turns the two ends round; they
-            // are ordered before the range is widened, or it loses the
-            // outermost lines instead.
-            let (first, last) = (p_min / step_perp, p_max / step_perp);
-            let k_lo = first.min(last).floor() as i64 - 1;
-            let mut k_hi = first.max(last).ceil() as i64 + 1;
-            // Cap the line COUNT (span), not the absolute index. A hatch far
-            // from the pattern origin (0,0) — e.g. a fine-spaced fill at large
-            // drawing coordinates — has large-magnitude k at both ends but a
-            // small span. Clamping the absolute index to ±MAX_LINES_PER_FAMILY
-            // would invert the range (k_lo > k_hi) and emit nothing, silently
-            // dropping the whole fill.
-            if k_hi.saturating_sub(k_lo) > MAX_LINES_PER_FAMILY {
-                k_hi = k_lo.saturating_add(MAX_LINES_PER_FAMILY);
-            }
+            let bounds = [[min_x, min_y], [max_x, max_y]];
+            let lines = lines_over(bounds, origin, [perp_x, perp_y], step_perp);
 
             let period: f64 = family.dashes.iter().map(|d| d.abs() as f64).sum::<f64>() * scale;
             let has_dashes = !family.dashes.is_empty() && period > 1e-6;
 
-            for k in k_lo..=k_hi {
+            for k in lines {
                 if segments.len() >= MAX_SEGMENTS_TOTAL {
                     return segments;
                 }
@@ -1003,59 +1052,129 @@ impl HatchModel {
                         let p1 = [lx + t1 * cos_a, ly + t1 * sin_a];
                         segments.push([p0, p1]);
                     } else {
-                        // Walk the dash sequence along this clipped span with
-                        // absolute phase (so the pattern aligns across spans,
-                        // matching the GPU shader). Positive entries are
-                        // dashes, negative are gaps, and a zero-length entry is
-                        // a round-capped point.
-                        let n = family.dashes.len();
-                        let dot_len = plot_dot_length.unwrap_or_else(|| (period * 0.06).max(1e-3));
-                        let phase = t0.rem_euclid(period);
-                        // Start at the period boundary at or before t0; the
-                        // span clip below drops anything before t0.
-                        let mut seg_t = t0 - phase;
-                        let mut idx = 0usize;
-                        let max_iters = (((t1 - t0) / period).ceil() as usize + 2) * n + 8;
-                        let mut iters = 0usize;
-                        while seg_t < t1 && iters < max_iters {
-                            let d = family.dashes[idx] as f64;
-                            let dl = d.abs() * scale;
-                            if d > 0.0 {
-                                let a = seg_t.max(t0);
-                                let b = (seg_t + dl).min(t1);
-                                if b > a {
-                                    segments.push([
-                                        [lx + a * cos_a, ly + a * sin_a],
-                                        [lx + b * cos_a, ly + b * sin_a],
-                                    ]);
-                                }
-                            } else if d == 0.0 && seg_t >= t0 - 1e-6 && seg_t <= t1 + 1e-6 {
-                                if plot_dot_length == Some(0.0) {
-                                    let point = [lx + seg_t * cos_a, ly + seg_t * sin_a];
-                                    segments.push([point, point]);
-                                } else {
-                                    let a = (seg_t - dot_len * 0.5).max(t0);
-                                    let b = (seg_t + dot_len * 0.5).min(t1);
-                                    if b > a {
-                                        segments.push([
-                                            [lx + a * cos_a, ly + a * sin_a],
-                                            [lx + b * cos_a, ly + b * sin_a],
-                                        ]);
-                                    }
-                                }
-                            }
-                            seg_t += dl;
-                            idx = (idx + 1) % n;
-                            iters += 1;
-                            if segments.len() >= MAX_SEGMENTS_TOTAL {
-                                return segments;
-                            }
+                        let walk = DashWalk { dashes: &family.dashes, scale, period, plot_dot_length };
+                        walk.push([lx, ly], [cos_a, sin_a], span, &mut segments);
+                        if segments.len() >= MAX_SEGMENTS_TOTAL {
+                            return segments;
                         }
                     }
                 }
             }
         }
         segments
+    }
+}
+
+// Hard cap to keep pathological patterns / huge boundaries bounded.
+const MAX_LINES_PER_FAMILY: i64 = 4096;
+const MAX_SEGMENTS_TOTAL: usize = 200_000;
+
+/// The numbers of the lines of one family that cross the box `[min, max]`.
+/// They are i64: at UTM with a fine spacing the index legitimately reaches
+/// ~1e7 and an out-of-range `as i32` saturates silently, collapsing the
+/// range to a bogus run of lines from i32::MIN.
+fn lines_over(
+    [[min_x, min_y], [max_x, max_y]]: [[f64; 2]; 2],
+    origin: [f64; 2],
+    [perp_x, perp_y]: [f64; 2],
+    step_perp: f64,
+) -> std::ops::RangeInclusive<i64> {
+    let mut p_min = f64::INFINITY;
+    let mut p_max = f64::NEG_INFINITY;
+    for &[cx, cy] in &[
+        [min_x, min_y],
+        [max_x, min_y],
+        [min_x, max_y],
+        [max_x, max_y],
+    ] {
+        let p = (cx - origin[0]) * perp_x + (cy - origin[1]) * perp_y;
+        p_min = p_min.min(p);
+        p_max = p_max.max(p);
+    }
+    // A step against the perpendicular turns the two ends round; they
+    // are ordered before the range is widened, or it loses the
+    // outermost lines instead.
+    let (first, last) = (p_min / step_perp, p_max / step_perp);
+    let k_lo = first.min(last).floor() as i64 - 1;
+    let mut k_hi = first.max(last).ceil() as i64 + 1;
+    // Cap the line COUNT (span), not the absolute index. A hatch far
+    // from the pattern origin (0,0) — e.g. a fine-spaced fill at large
+    // drawing coordinates — has large-magnitude k at both ends but a
+    // small span. Clamping the absolute index to ±MAX_LINES_PER_FAMILY
+    // would invert the range (k_lo > k_hi) and emit nothing, silently
+    // dropping the whole fill.
+    if k_hi.saturating_sub(k_lo) > MAX_LINES_PER_FAMILY {
+        k_hi = k_lo.saturating_add(MAX_LINES_PER_FAMILY);
+    }
+    k_lo..=k_hi
+}
+
+/// The dashes of one pattern family, `period` long in all.
+struct DashWalk<'a> {
+    dashes: &'a [f32],
+    scale: f64,
+    period: f64,
+    plot_dot_length: Option<f64>,
+}
+
+impl DashWalk<'_> {
+    /// Add the dashes and points on the stretch `span` of the line through
+    /// `[lx, ly]`, up to the segment cap.
+    fn push(
+        &self,
+        [lx, ly]: [f64; 2],
+        [cos_a, sin_a]: [f64; 2],
+        [t0, t1]: [f64; 2],
+        segments: &mut Vec<[[f64; 2]; 2]>,
+    ) {
+        // Walk the dash sequence along this clipped span with
+        // absolute phase (so the pattern aligns across spans,
+        // matching the GPU shader). Positive entries are
+        // dashes, negative are gaps, and a zero-length entry is
+        // a round-capped point.
+        let n = self.dashes.len();
+        let dot_len = self.plot_dot_length.unwrap_or_else(|| (self.period * 0.06).max(1e-3));
+        let phase = t0.rem_euclid(self.period);
+        // Start at the period boundary at or before t0; the
+        // span clip below drops anything before t0.
+        let mut seg_t = t0 - phase;
+        let mut idx = 0usize;
+        let max_iters = (((t1 - t0) / self.period).ceil() as usize + 2) * n + 8;
+        let mut iters = 0usize;
+        while seg_t < t1 && iters < max_iters {
+            let d = self.dashes[idx] as f64;
+            let dl = d.abs() * self.scale;
+            if d > 0.0 {
+                let a = seg_t.max(t0);
+                let b = (seg_t + dl).min(t1);
+                if b > a {
+                    segments.push([
+                        [lx + a * cos_a, ly + a * sin_a],
+                        [lx + b * cos_a, ly + b * sin_a],
+                    ]);
+                }
+            } else if d == 0.0 && seg_t >= t0 - 1e-6 && seg_t <= t1 + 1e-6 {
+                if self.plot_dot_length == Some(0.0) {
+                    let point = [lx + seg_t * cos_a, ly + seg_t * sin_a];
+                    segments.push([point, point]);
+                } else {
+                    let a = (seg_t - dot_len * 0.5).max(t0);
+                    let b = (seg_t + dot_len * 0.5).min(t1);
+                    if b > a {
+                        segments.push([
+                            [lx + a * cos_a, ly + a * sin_a],
+                            [lx + b * cos_a, ly + b * sin_a],
+                        ]);
+                    }
+                }
+            }
+            seg_t += dl;
+            idx = (idx + 1) % n;
+            iters += 1;
+            if segments.len() >= MAX_SEGMENTS_TOTAL {
+                return;
+            }
+        }
     }
 }
 
@@ -1744,6 +1863,39 @@ mod tests {
                 .map(|[start, end]| (end - start).abs())
                 .sum();
             assert!((covered - 60.0).abs() < 1.0e-6, "line at {y}: {covered} of 60 covered");
+        }
+    }
+
+    /// What lies past a contour is bounded by points at that share of the way,
+    /// and by the frame's cut-off, where the colour is further on.
+    #[test]
+    fn what_lies_past_a_contour_is_bounded_by_it() {
+        let frame = GradientBox {
+            center: [100.0, -40.0],
+            cos: 0.8,
+            sin: 0.6,
+            half_u: 25.0,
+            half_w: 15.0,
+            half_diagonal: 27.0,
+        };
+        let [u, w] = frame.along(frame.local(7.0, -3.0));
+        assert!((u - 7.0).abs() < 1e-9 && (w + 3.0).abs() < 1e-9);
+        for (kind, _) in GradientKind::CHOICES {
+            for (shift, share) in [(0.0, 0.25), (0.0, 0.7), (0.6, 0.25), (0.6, 0.7)] {
+                let contours = frame.contours(kind, shift);
+                let outline = contours.past(share, 30.0);
+                let shares: Vec<f64> =
+                    outline.iter().map(|&[u, w]| contours.share(u, w)).collect();
+                assert!(shares.iter().all(|s| *s > share - 1e-9), "{kind:?}: {shares:?}");
+                let on_it = shares.iter().filter(|s| (**s - share).abs() < 1e-9).count();
+                assert!(on_it >= 2, "{kind:?}: {shares:?}");
+                // Counter-clockwise.
+                let area: f64 = (0..outline.len())
+                    .map(|k| (outline[k], outline[(k + 1) % outline.len()]))
+                    .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+                    .sum();
+                assert!(area > 0.0, "{kind:?}");
+            }
         }
     }
 

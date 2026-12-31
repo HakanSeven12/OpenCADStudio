@@ -702,147 +702,8 @@ fn edit_card<'a>(state: &'a AttManState, row_: &'a AttManRow) -> Element<'a, Mes
             .width(Length::Fixed(230.0));
             row![fields, modes].spacing(18).into()
         }
-        EditTab::Text => {
-            let justify_list: Element<'a, Message> = if def.is_multiline {
-                crate::ui::read_only::field(&t!(justify(def).label()), 11.0, Fill)
-            } else {
-                pick_list(
-                    Some(JustifyItem(justify(def))),
-                    Justify::ALL.map(JustifyItem).to_vec(),
-                    |j: &JustifyItem| j.to_string(),
-                )
-                .on_select(|j: JustifyItem| msg(AttManMsg::Justify(j.0)))
-                .text_size(11)
-                .padding([3, 8])
-                .width(Fill)
-                .into()
-            };
-            let left = column![
-                choice_row(
-                    t!("Text Style").into_owned(),
-                    style_name(def),
-                    state.styles.clone(),
-                    Some(AttManMsg::Style),
-                ),
-                row![
-                    text(t!("Justification"))
-                        .size(11)
-                        .style(muted_style)
-                        .width(Length::Fixed(96.0)),
-                    justify_list
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-                field_row(
-                    t!("Height").into_owned(),
-                    &state.drafts.height,
-                    Some(AttManMsg::Height)
-                ),
-                field_row(
-                    t!("Rotation").into_owned(),
-                    &state.drafts.rotation,
-                    Some(AttManMsg::Rotation)
-                ),
-            ]
-            .spacing(6)
-            .width(Fill);
-            let right = column![
-                field_row(
-                    t!("Width factor").into_owned(),
-                    &state.drafts.width,
-                    Some(AttManMsg::Width)
-                ),
-                field_row(
-                    t!("Oblique angle").into_owned(),
-                    &state.drafts.oblique,
-                    Some(AttManMsg::Oblique)
-                ),
-                field_row(
-                    t!("Boundary width").into_owned(),
-                    &state.drafts.boundary,
-                    def.is_multiline
-                        .then_some(AttManMsg::Boundary as fn(String) -> AttManMsg),
-                ),
-                row![
-                    pill(
-                        t!("Annotative").into_owned(),
-                        def.flags.annotative,
-                        Some(msg(AttManMsg::Annotative(!def.flags.annotative))),
-                    ),
-                    pill(
-                        t!("Backwards").into_owned(),
-                        def.text_generation_flags & 0x2 != 0,
-                        Some(msg(AttManMsg::Backwards(
-                            def.text_generation_flags & 0x2 == 0
-                        ))),
-                    ),
-                    pill(
-                        t!("Upside down").into_owned(),
-                        def.text_generation_flags & 0x4 != 0,
-                        Some(msg(AttManMsg::UpsideDown(
-                            def.text_generation_flags & 0x4 == 0
-                        ))),
-                    ),
-                ]
-                .spacing(6),
-            ]
-            .spacing(6)
-            .width(Fill);
-            row![left, right].spacing(18).into()
-        }
-        EditTab::Properties => {
-            let mut linetypes = vec!["ByLayer".to_string(), "ByBlock".to_string()];
-            linetypes.extend(state.linetypes.iter().cloned());
-            let linetype = if def.common.linetype.is_empty() {
-                "ByLayer".to_string()
-            } else {
-                def.common.linetype.clone()
-            };
-            row![
-                column![
-                    choice_row(
-                        t!("Layer").into_owned(),
-                        def.common.layer.clone(),
-                        state.layers.clone(),
-                        Some(AttManMsg::Layer),
-                    ),
-                    choice_row(
-                        t!("Linetype").into_owned(),
-                        linetype,
-                        linetypes,
-                        Some(AttManMsg::Linetype),
-                    ),
-                ]
-                .spacing(6)
-                .width(Fill),
-                column![
-                    choice_row(
-                        t!("Color").into_owned(),
-                        color_label(def.common.color),
-                        COLORS.iter().map(|c| c.to_string()).collect(),
-                        Some(AttManMsg::Color),
-                    ),
-                    choice_row(
-                        t!("Lineweight").into_owned(),
-                        lineweight_label(def.common.line_weight),
-                        lineweight_options(),
-                        Some(AttManMsg::Lineweight),
-                    ),
-                    // The definition carries no plot style of its own, so the
-                    // row reports the default and offers no choice.
-                    choice_row(
-                        t!("Plot style").into_owned(),
-                        "ByLayer".to_string(),
-                        vec!["ByLayer".to_string()],
-                        None,
-                    ),
-                ]
-                .spacing(6)
-                .width(Fill),
-            ]
-            .spacing(18)
-            .into()
-        }
+        EditTab::Text => text_tab(state, row_),
+        EditTab::Properties => properties_tab(state, row_),
     };
     let live = prefs().live;
     panel(
@@ -858,6 +719,151 @@ fn edit_card<'a>(state: &'a AttManState, row_: &'a AttManRow) -> Element<'a, Mes
         ]
         .spacing(10),
     )
+}
+
+fn text_tab<'a>(state: &'a AttManState, row_: &'a AttManRow) -> Element<'a, Message> {
+    let def = &row_.def;
+    let justify_list: Element<'a, Message> = if def.is_multiline {
+        crate::ui::read_only::field(&t!(justify(def).label()), 11.0, Fill)
+    } else {
+        pick_list(
+            Some(JustifyItem(justify(def))),
+            Justify::ALL.map(JustifyItem).to_vec(),
+            |j: &JustifyItem| j.to_string(),
+        )
+        .on_select(|j: JustifyItem| msg(AttManMsg::Justify(j.0)))
+        .text_size(11)
+        .padding([3, 8])
+        .width(Fill)
+        .into()
+    };
+    let left = column![
+        choice_row(
+            t!("Text Style").into_owned(),
+            style_name(def),
+            state.styles.clone(),
+            Some(AttManMsg::Style),
+        ),
+        row![
+            text(t!("Justification"))
+                .size(11)
+                .style(muted_style)
+                .width(Length::Fixed(96.0)),
+            justify_list
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+        field_row(
+            t!("Height").into_owned(),
+            &state.drafts.height,
+            Some(AttManMsg::Height)
+        ),
+        field_row(
+            t!("Rotation").into_owned(),
+            &state.drafts.rotation,
+            Some(AttManMsg::Rotation)
+        ),
+    ]
+    .spacing(6)
+    .width(Fill);
+    let right = column![
+        field_row(
+            t!("Width factor").into_owned(),
+            &state.drafts.width,
+            Some(AttManMsg::Width)
+        ),
+        field_row(
+            t!("Oblique angle").into_owned(),
+            &state.drafts.oblique,
+            Some(AttManMsg::Oblique)
+        ),
+        field_row(
+            t!("Boundary width").into_owned(),
+            &state.drafts.boundary,
+            def.is_multiline
+                .then_some(AttManMsg::Boundary as fn(String) -> AttManMsg),
+        ),
+        row![
+            pill(
+                t!("Annotative").into_owned(),
+                def.flags.annotative,
+                Some(msg(AttManMsg::Annotative(!def.flags.annotative))),
+            ),
+            pill(
+                t!("Backwards").into_owned(),
+                def.text_generation_flags & 0x2 != 0,
+                Some(msg(AttManMsg::Backwards(
+                    def.text_generation_flags & 0x2 == 0
+                ))),
+            ),
+            pill(
+                t!("Upside down").into_owned(),
+                def.text_generation_flags & 0x4 != 0,
+                Some(msg(AttManMsg::UpsideDown(
+                    def.text_generation_flags & 0x4 == 0
+                ))),
+            ),
+        ]
+        .spacing(6),
+    ]
+    .spacing(6)
+    .width(Fill);
+    row![left, right].spacing(18).into()
+}
+
+fn properties_tab<'a>(state: &'a AttManState, row_: &'a AttManRow) -> Element<'a, Message> {
+    let def = &row_.def;
+    let mut linetypes = vec!["ByLayer".to_string(), "ByBlock".to_string()];
+    linetypes.extend(state.linetypes.iter().cloned());
+    let linetype = if def.common.linetype.is_empty() {
+        "ByLayer".to_string()
+    } else {
+        def.common.linetype.clone()
+    };
+    row![
+        column![
+            choice_row(
+                t!("Layer").into_owned(),
+                def.common.layer.clone(),
+                state.layers.clone(),
+                Some(AttManMsg::Layer),
+            ),
+            choice_row(
+                t!("Linetype").into_owned(),
+                linetype,
+                linetypes,
+                Some(AttManMsg::Linetype),
+            ),
+        ]
+        .spacing(6)
+        .width(Fill),
+        column![
+            choice_row(
+                t!("Color").into_owned(),
+                color_label(def.common.color),
+                COLORS.iter().map(|c| c.to_string()).collect(),
+                Some(AttManMsg::Color),
+            ),
+            choice_row(
+                t!("Lineweight").into_owned(),
+                lineweight_label(def.common.line_weight),
+                lineweight_options(),
+                Some(AttManMsg::Lineweight),
+            ),
+            // The definition carries no plot style of its own, so the
+            // row reports the default and offers no choice.
+            choice_row(
+                t!("Plot style").into_owned(),
+                "ByLayer".to_string(),
+                vec!["ByLayer".to_string()],
+                None,
+            ),
+        ]
+        .spacing(6)
+        .width(Fill),
+    ]
+    .spacing(18)
+    .into()
 }
 
 pub fn view<'a>(
@@ -907,62 +913,10 @@ pub fn view<'a>(
         .into_iter()
         .filter(|c| prefs.columns & c.bit() != 0)
         .collect();
-    let mut column_chips = row![text(t!("Columns:")).size(11).style(muted_style)]
-        .spacing(6)
-        .align_y(iced::Center);
-    let shown = if state.more_columns {
-        Column::ALL.len()
-    } else {
-        Column::FIRST
-    };
-    for c in &Column::ALL[..shown] {
-        let on = prefs.columns & c.bit() != 0;
-        column_chips = column_chips.push(pill(
-            t!(c.label()).into_owned(),
-            on,
-            Some(msg(AttManMsg::Column(*c, !on))),
-        ));
-    }
-    column_chips = column_chips.push(pill(
-        if state.more_columns {
-            "−".to_string()
-        } else {
-            format!("+{}", Column::ALL.len() - Column::FIRST)
-        },
-        false,
-        Some(msg(AttManMsg::MoreColumns)),
-    ));
+    let column_chips = column_picker(state, prefs);
     let count = state.rows.len();
     let at = state.selected;
-    let actions = column![
-        icon_button(
-            ICON_UP,
-            0.0,
-            at.filter(|i| *i > 0).map(|_| msg(AttManMsg::MoveUp)),
-            false
-        ),
-        icon_button(
-            ICON_UP,
-            std::f32::consts::PI,
-            at.filter(|i| i + 1 < count)
-                .map(|_| msg(AttManMsg::MoveDown)),
-            false
-        ),
-        icon_button(
-            crate::ui::icons::MORE,
-            0.0,
-            at.map(|_| msg(AttManMsg::ToggleEdit)),
-            false
-        ),
-        // The last attribute of a block cannot be removed.
-        icon_button(
-            crate::ui::icons::CLOSE,
-            0.0,
-            at.filter(|_| count > 1).map(|_| msg(AttManMsg::Remove)),
-            true
-        ),
-    ]
-    .spacing(6);
+    let actions = row_actions(count, at);
     let table_card = panel(
         row![
             column![
@@ -1047,6 +1001,69 @@ pub fn view<'a>(
             ..Default::default()
         })
         .into()
+}
+
+/// The chips that show or hide the table's columns.
+fn column_picker<'a>(state: &AttManState, prefs: AttManPrefs) -> iced::widget::Row<'a, Message> {
+    let mut column_chips = row![text(t!("Columns:")).size(11).style(muted_style)]
+        .spacing(6)
+        .align_y(iced::Center);
+    let shown = if state.more_columns {
+        Column::ALL.len()
+    } else {
+        Column::FIRST
+    };
+    for c in &Column::ALL[..shown] {
+        let on = prefs.columns & c.bit() != 0;
+        column_chips = column_chips.push(pill(
+            t!(c.label()).into_owned(),
+            on,
+            Some(msg(AttManMsg::Column(*c, !on))),
+        ));
+    }
+    column_chips = column_chips.push(pill(
+        if state.more_columns {
+            "−".to_string()
+        } else {
+            format!("+{}", Column::ALL.len() - Column::FIRST)
+        },
+        false,
+        Some(msg(AttManMsg::MoreColumns)),
+    ));
+    column_chips
+}
+
+/// Moving, editing and removing the picked row.
+fn row_actions<'a>(count: usize, at: Option<usize>) -> iced::widget::Column<'a, Message> {
+    column![
+        icon_button(
+            ICON_UP,
+            0.0,
+            at.filter(|i| *i > 0).map(|_| msg(AttManMsg::MoveUp)),
+            false
+        ),
+        icon_button(
+            ICON_UP,
+            std::f32::consts::PI,
+            at.filter(|i| i + 1 < count)
+                .map(|_| msg(AttManMsg::MoveDown)),
+            false
+        ),
+        icon_button(
+            crate::ui::icons::MORE,
+            0.0,
+            at.map(|_| msg(AttManMsg::ToggleEdit)),
+            false
+        ),
+        // The last attribute of a block cannot be removed.
+        icon_button(
+            crate::ui::icons::CLOSE,
+            0.0,
+            at.filter(|_| count > 1).map(|_| msg(AttManMsg::Remove)),
+            true
+        ),
+    ]
+    .spacing(6)
 }
 
 #[cfg(test)]

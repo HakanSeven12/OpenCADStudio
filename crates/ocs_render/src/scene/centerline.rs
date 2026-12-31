@@ -190,7 +190,8 @@ impl Scene {
         &self,
         changed: &rustc_hash::FxHashSet<Handle>,
     ) -> Vec<Handle> {
-        if self.memos.associative_centerline_source_cache.borrow().is_none() {
+        let mut cache = self.memos.associative_centerline_source_cache.borrow_mut();
+        let index = cache.get_or_insert_with(|| {
             let mut by_source: HashMap<Handle, Vec<Handle>> = HashMap::default();
             let mut order: HashMap<Handle, usize> = HashMap::default();
             for (position, entity) in self.session.document.entities().enumerate() {
@@ -212,11 +213,8 @@ impl Scene {
                     }
                 }
             }
-            *self.memos.associative_centerline_source_cache.borrow_mut() =
-                Some(CenterLineSourceIndex { by_source, order });
-        }
-        let cache = self.memos.associative_centerline_source_cache.borrow();
-        let index = cache.as_ref().expect("associative centre line index");
+            CenterLineSourceIndex { by_source, order }
+        });
         let mut seen = rustc_hash::FxHashSet::default();
         let mut handles = Vec::new();
         for source in changed {

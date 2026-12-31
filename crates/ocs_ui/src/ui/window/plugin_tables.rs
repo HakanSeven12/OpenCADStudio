@@ -61,9 +61,9 @@ impl TableUiState {
         self.drafts.insert((row, column), text);
     }
 
-    /// Commit a draft under the typed-commit rule: `Ok(value)` carries
+    /// Commit a draft under the typed-commit rule: `Some(value)` carries
     /// the typed cell (the existing cell's type governs the parse);
-    /// `Err(())` keeps the draft (a failed Number/Bool parse is not a
+    /// `None` keeps the draft (a failed Number/Bool parse is not a
     /// commit). The draft clears ONLY on success — the user's text
     /// survives until the plugin canonicalizes.
     pub fn commit_draft(
@@ -71,25 +71,25 @@ impl TableUiState {
         row: StableId,
         column: StableId,
         stored: Option<&CellValue>,
-    ) -> Result<CellValue, ()> {
-        let draft = self.drafts.remove(&(row, column)).ok_or(())?;
+    ) -> Option<CellValue> {
+        let draft = self.drafts.remove(&(row, column))?;
         let text = draft.trim().to_owned();
         match stored {
             Some(CellValue::Number(_)) => crate::ui::window::plugin_dialog::plugin_number(&text)
                 .map(CellValue::Number)
-                .ok_or(())
-                .map_err(|_| {
+                .or_else(|| {
                     self.drafts.insert((row, column), draft);
+                    None
                 }),
             Some(CellValue::Bool(_)) => match text.as_str() {
-                "true" => Ok(CellValue::Bool(true)),
-                "false" => Ok(CellValue::Bool(false)),
+                "true" => Some(CellValue::Bool(true)),
+                "false" => Some(CellValue::Bool(false)),
                 _ => {
                     self.drafts.insert((row, column), draft);
-                    Err(())
+                    None
                 }
             },
-            Some(CellValue::Text(_)) | None => Ok(CellValue::Text(text)),
+            Some(CellValue::Text(_)) | None => Some(CellValue::Text(text)),
         }
     }
 
@@ -125,12 +125,7 @@ pub fn table_view<'a>(
         );
     }
     let mut grid = column![header].spacing(2);
-    let mut count = 0usize;
-    for row_id in &surface.order {
-        if count >= MAX_RENDER_ROWS {
-            break;
-        }
-        count += 1;
+    for row_id in surface.order.iter().take(MAX_RENDER_ROWS) {
         let Some(cells) = surface.rows.get(row_id) else {
             continue;
         };

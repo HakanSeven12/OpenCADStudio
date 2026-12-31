@@ -116,8 +116,7 @@ fn an_edit_that_leaves_the_tree_inputs_alone_skips_the_rebuild() {
     );
     reset_expensive_runs();
     app.edit_layers(i, "TEST NOOP", &["L2".to_string()], |layer| {
-        let color = layer.color;
-        layer.color = color;
+        *layer = layer.clone();
     });
     app.refresh_layer_counts();
     assert_eq!(

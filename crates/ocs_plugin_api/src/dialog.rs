@@ -1200,7 +1200,9 @@ pub fn check_host_paged_table(
 /// The id of row `row` of the `ListBox` `list` (API v78), for
 /// disabling that one row: in a def's `disabled` list, or as the key of a
 /// [`DialogValue::Enabled`] update. It also keys `row_colors` and
-/// [`DialogValue::RowAccent`] (API v85). A row's id follows its index, so a
+/// [`DialogValue::RowAccent`] (API v85), and `italic_rows` and
+/// [`DialogValue::RowItalic`] (API v119), and a row's own entry in `tooltips`
+/// and [`DialogValue::RowTooltip`] (API v120). A row's id follows its index, so a
 /// [`DialogValue::ChoiceOptions`] update that moves rows needs new ones.
 pub fn list_row_id(list: &str, row: usize) -> String {
     format!("{list}#{row}")
@@ -1465,6 +1467,10 @@ pub struct DialogDef {
     /// and not for the same dialog with other rows.
     #[serde(default, deserialize_with = "deserialize_bool_default")]
     pub fit_window: bool,
+    /// The rows of `ListBox` controls written in italics, by [`list_row_id`]
+    /// (API v119), also in a tree. It changes only how the row looks.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub italic_rows: Vec<String>,
 }
 
 impl DialogDef {
@@ -1491,6 +1497,7 @@ impl DialogDef {
             blocking: false,
             person_only: Vec::new(),
             fit_window: false,
+            italic_rows: Vec::new(),
         }
     }
 
@@ -1564,6 +1571,12 @@ impl DialogDef {
     /// Adds an RGB accent to the row identified by [`list_row_id`] (API v85).
     pub fn row_color(mut self, id: impl Into<String>, rgb: [u8; 3]) -> Self {
         self.row_colors.insert(id.into(), rgb);
+        self
+    }
+
+    /// Writes the row identified by [`list_row_id`] in italics (API v119).
+    pub fn italic_row(mut self, id: impl Into<String>) -> Self {
+        self.italic_rows.push(id.into());
         self
     }
 
@@ -1738,6 +1751,10 @@ pub struct PanelDef {
     /// not for those in it.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub person_only: Vec<String>,
+    /// The rows of `ListBox` controls written in italics, by [`list_row_id`]
+    /// (API v119), also in a tree. It changes only how the row looks.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub italic_rows: Vec<String>,
 }
 
 impl PanelDef {
@@ -1763,6 +1780,7 @@ impl PanelDef {
             steps: HashMap::new(),
             pointer: HashMap::new(),
             person_only: Vec::new(),
+            italic_rows: Vec::new(),
         }
     }
 
@@ -1861,6 +1879,12 @@ impl PanelDef {
     /// Adds an RGB accent to the row identified by [`list_row_id`] (API v85).
     pub fn with_row_color(mut self, id: impl Into<String>, rgb: [u8; 3]) -> Self {
         self.row_colors.insert(id.into(), rgb);
+        self
+    }
+
+    /// Writes the row identified by [`list_row_id`] in italics (API v119).
+    pub fn with_italic_row(mut self, id: impl Into<String>) -> Self {
+        self.italic_rows.push(id.into());
         self
     }
 
@@ -2053,6 +2077,16 @@ pub enum DialogValue {
     /// [`DialogControl::Svg`], which the host scales, they are parts of the
     /// picture: `[0, 0]` its top left and `[1, 1]` its bottom right corner.
     PreviewPoints(#[serde(deserialize_with = "budgeted_preview_points")] Vec<[f32; 2]>),
+    /// Writes a row of a `ListBox` in italics, or upright again (API v119,
+    /// wire tag 22). Its key is the row's [`list_row_id`], also with
+    /// `:italic` after it, so one update can carry the row's accent too. A
+    /// display update only.
+    RowItalic(bool),
+    /// Gives a row of a `ListBox` a tooltip of its own, or takes it away
+    /// (API v120, wire tag 23). Its key is the row's [`list_row_id`], also
+    /// with `:tooltip` after it. A row without one shows the list's. A
+    /// display update only.
+    RowTooltip(Option<String>),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -2086,7 +2120,7 @@ pub struct PanelKpi {
 /// `cell_errors` and `kpis`. The v7 `UpdatePanel` request keeps its bare
 /// value map — its bytes never changed — and the new request is appended at
 /// the enum's tail, so an older plugin's payloads decode unchanged.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UpdatePanelValues {
     pub values: HashMap<String, DialogValue>,
     /// Field-level reasons of the op a cell commit ran; shown with the
@@ -2116,16 +2150,6 @@ where
         )));
     }
     Ok(entries)
-}
-
-impl Default for UpdatePanelValues {
-    fn default() -> Self {
-        Self {
-            values: HashMap::new(),
-            cell_errors: Vec::new(),
-            kpis: Vec::new(),
-        }
-    }
 }
 
 impl UpdatePanelValues {
@@ -2826,6 +2850,8 @@ mod tests {
             (10, DialogValue::Visible(true)),
             (19, DialogValue::Invalid(true)),
             (20, DialogValue::ScrollToRow(3)),
+            (22, DialogValue::RowItalic(true)),
+            (23, DialogValue::RowTooltip(Some("An object".into()))),
         ];
 
         for (expected_discriminant, val) in cases {
@@ -3012,11 +3038,11 @@ mod tests {
         // (API v96), the steps of the wheel (API v97), the previews that
         // report the pointer (API v114), the blocking window, the controls
         // only a person can use and the fitted window (API v115).
-        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8 + 8 + 1 + 8 + 1]).unwrap();
+        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8 + 8 + 1 + 8 + 1 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(v92_dialog).unwrap(), dialog);
         let old_dialog = v92_dialog.strip_suffix(empty.as_slice()).unwrap();
         let no_icon = bincode::serialize(&None::<OwnedIconKind>).unwrap();
-        let v96_panel = panel_bytes.strip_suffix(&[0; 8 + 8 + 8]).unwrap();
+        let v96_panel = panel_bytes.strip_suffix(&[0; 8 + 8 + 8 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(v96_panel).unwrap(), panel);
         let v92_panel = v96_panel.strip_suffix(no_icon.as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(v92_panel).unwrap(), panel);
@@ -3060,7 +3086,7 @@ mod tests {
         // (API v115).
         let old = bytes
             .strip_suffix(
-                [empty.as_slice(), &[0; 2], &[0; 8], &[0], &[0; 8 + 8 + 8]]
+                [empty.as_slice(), &[0; 2], &[0; 8], &[0], &[0; 8 + 8 + 8 + 8]]
                     .concat()
                     .as_slice(),
             )
@@ -3348,10 +3374,10 @@ mod tests {
         let dialog = DialogDef::new("Title block");
         let panel = PanelDef::new("sheet", "Sheet");
         let bytes = bincode::serialize(&dialog).unwrap();
-        let old = bytes.strip_suffix(&[0; 8 + 1 + 8 + 1]).unwrap();
+        let old = bytes.strip_suffix(&[0; 8 + 1 + 8 + 1 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(old).unwrap(), dialog);
         let bytes = bincode::serialize(&panel).unwrap();
-        let old = bytes.strip_suffix(&[0; 8]).unwrap();
+        let old = bytes.strip_suffix(&[0; 8 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
         assert!(dialog.pointer.is_empty() && panel.pointer.is_empty());
 
@@ -3384,10 +3410,10 @@ mod tests {
         let dialog = DialogDef::new("Permission").pointer("picture", PointerUse::Click);
         let panel = PanelDef::new("sources", "Sources").with_pointer("picture", PointerUse::Click);
         let bytes = bincode::serialize(&dialog).unwrap();
-        let v114 = bytes.strip_suffix(&[0; 1 + 8 + 1]).unwrap();
+        let v114 = bytes.strip_suffix(&[0; 1 + 8 + 1 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(v114).unwrap(), dialog);
         let bytes = bincode::serialize(&panel).unwrap();
-        let v114 = bytes.strip_suffix(&[0; 8]).unwrap();
+        let v114 = bytes.strip_suffix(&[0; 8 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(v114).unwrap(), panel);
 
         let dialog = dialog.blocking(true).person_only(CONFIRM_ID);
@@ -3406,13 +3432,35 @@ mod tests {
     fn fit_window_v115_wire_tail_is_pinned() {
         let dialog = DialogDef::new("Place").person_only(CONFIRM_ID);
         let bytes = bincode::serialize(&dialog).unwrap();
-        let older = bytes.strip_suffix(&[0]).unwrap();
+        let older = bytes.strip_suffix(&[0; 1 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(older).unwrap(), dialog);
 
         let dialog = dialog.fit_window(true);
         let fitted = bincode::serialize(&dialog).unwrap();
-        assert_eq!(fitted, [older, &[1]].concat());
+        assert_eq!(fitted, [older, &[1], &[0; 8]].concat());
         assert_eq!(bincode::deserialize::<DialogDef>(&fitted).unwrap(), dialog);
+    }
+
+    /// API v119: the rows in italics end both definitions.
+    #[cfg(feature = "host")]
+    #[test]
+    fn italic_rows_v119_wire_tail_is_pinned() {
+        let id = list_row_id("objects", 1);
+        let dialog = DialogDef::new("Objects").fit_window(true);
+        let bytes = bincode::serialize(&dialog).unwrap();
+        let v118 = bytes.strip_suffix(&[0; 8]).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(v118).unwrap(), dialog);
+        let panel = PanelDef::new("browse", "Objects").with_person_only("allow");
+        let bytes = bincode::serialize(&panel).unwrap();
+        let v118 = bytes.strip_suffix(&[0; 8]).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(v118).unwrap(), panel);
+
+        let (dialog, panel) = (dialog.italic_row(&id), panel.with_italic_row(&id));
+        let bytes = bincode::serialize(&dialog).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(&bytes).unwrap(), dialog);
+        let bytes = bincode::serialize(&panel).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(&bytes).unwrap(), panel);
+        assert_eq!((&dialog.italic_rows[0], &panel.italic_rows[0]), (&id, &id));
     }
 
     /// API v51 (stage S08): the host-paged table binding appends at the

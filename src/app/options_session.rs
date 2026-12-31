@@ -56,6 +56,7 @@ impl OpenCADStudio {
         let mut config = self.current_config();
         config.dock.tool_windows.clear();
         config.dock.detached.clear();
+        config.main_window = None;
         OptionsSnapshot {
             config,
             header,
@@ -270,13 +271,13 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
         S::WindowElements => {
             // Whether the menu bar and the ribbon show, and the place of the
             // Quick Access Toolbar, belong to the workspace.
-            reset!(settings: menu_bar_position, status_bar_hidden);
+            reset!(settings: menu_bar_position, status_bar_hidden, remember_window);
             let (layout, default) = (&mut config.ribbon.layout, default.ribbon.layout);
             layout.centered = default.centered;
             layout.wheel_switches_tabs = default.wheel_switches_tabs;
             layout.animated_tips = default.animated_tips;
         }
-        S::CommandLine => reset!(settings: cliprompt_lines, autocomplete, command_descriptions,
+        S::CommandLine => reset!(settings: cliprompt_lines, autocomplete, command_descriptions, suggestions_at_command_line,
             suggestion_kinds_hidden,
             command_line_follow_active_tab, commandline_fade_ms, command_line_opacity,
             command_line_font, command_line_font_size),
@@ -452,7 +453,6 @@ mod tests {
         let mut user = before.clone();
         user.qat = Some(QatDef {
             items: vec![ToolbarItem::Control(ControlKind::Layer, Some(300))],
-            ..Default::default()
         });
         app.set_user_cui(user);
         // The place of the toolbar goes straight into the workspace.

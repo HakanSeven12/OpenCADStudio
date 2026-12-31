@@ -70,7 +70,7 @@ impl Section {
             }
         }
         let [area, x, y, xx, yy, xy] = sum;
-        if !(area > 0.0) || sum.iter().any(|value| !value.is_finite()) {
+        if area <= 0.0 || sum.iter().any(|value| !value.is_finite()) {
             return None;
         }
         let (cx, cy) = (x / area, y / area);

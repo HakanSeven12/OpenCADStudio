@@ -112,62 +112,7 @@ pub fn view_window<'a>(
             .iter()
             .find(|state| state.name.eq_ignore_ascii_case(selected))
     });
-    let rows: Vec<Element<'_, Message>> = shown_states(&states, filter)
-        .into_iter()
-        .map(|state| {
-            let is_selected =
-                selected.is_some_and(|selected| state.name.eq_ignore_ascii_case(selected));
-            let subtitle = if state.description.is_empty() {
-                t!("%{n} layers", n = state.layers.len()).to_string()
-            } else {
-                state.description.clone()
-            };
-            button(
-                column![
-                    text(state.name.clone()).size(12),
-                    text(subtitle).size(10).style(muted),
-                ]
-                .spacing(2),
-            )
-            .on_press(Message::LayerState(LayerStateMsg::ManagerSelect(state.name.clone())))
-            .style(list_style(is_selected))
-            .padding([6, 9])
-            .width(sizing.width)
-            .into()
-        })
-        .collect();
-
-    let empty: Element<'_, Message> = container(
-        column![
-            text(if states.is_empty() {
-                t!("No layer states in this drawing")
-            } else {
-                t!("No matching layer states")
-            })
-            .size(11)
-            .style(muted),
-            text(t!("Choose New to capture the current layer settings."))
-                .size(10)
-                .style(muted),
-        ]
-        .spacing(4),
-    )
-    .padding(14)
-    .into();
-
-    let state_list: Element<'_, Message> = if rows.is_empty() {
-        empty
-    } else {
-        scrollable(column(rows).spacing(2))
-            .id(list_id())
-            .on_scroll(|viewport| {
-                Message::LayerState(LayerStateMsg::ManagerListScrolled(ListView::from_viewport(
-                    viewport,
-                )))
-            })
-            .height(sizing.height)
-            .into()
-    };
+    let state_list = state_list(&states, selected, filter, sizing);
 
     let left = container(
         column![
@@ -200,42 +145,7 @@ pub fn view_window<'a>(
         left: 12.0,
     });
 
-    let details = if let Some(state) = selected_state {
-        column![
-            text(t!("Saved state details")).size(13),
-            row![
-                text(t!("Layers")).size(10).style(muted).width(LABEL_WIDTH),
-                text(state.layers.len().to_string()).size(11),
-            ]
-            .spacing(8),
-            row![
-                text(t!("Current layer"))
-                    .size(10)
-                    .style(muted)
-                    .width(LABEL_WIDTH),
-                text(if state.current_layer.is_empty() {
-                    "—".to_string()
-                } else {
-                    state.current_layer.clone()
-                })
-                .size(11),
-            ]
-            .spacing(8),
-            text(t!("Restored properties")).size(10).style(muted),
-            text(mask_summary(state.mask)).size(11),
-        ]
-        .spacing(7)
-    } else {
-        column![
-            text(t!("New layer state")).size(13),
-            text(t!(
-                "Save captures the current settings of every layer in the drawing."
-            ))
-            .size(11)
-            .style(muted),
-        ]
-        .spacing(7)
-    };
+    let details = state_details(selected_state);
 
     let restore = if selected_state.is_some() {
         button(text(t!("Restore")).size(11))
@@ -312,6 +222,110 @@ pub fn view_window<'a>(
         .width(sizing.width)
         .height(sizing.height)
         .into()
+}
+
+fn state_details(selected_state: Option<&LayerState>) -> iced::widget::Column<'static, Message> {
+    if let Some(state) = selected_state {
+        column![
+            text(t!("Saved state details")).size(13),
+            row![
+                text(t!("Layers")).size(10).style(muted).width(LABEL_WIDTH),
+                text(state.layers.len().to_string()).size(11),
+            ]
+            .spacing(8),
+            row![
+                text(t!("Current layer"))
+                    .size(10)
+                    .style(muted)
+                    .width(LABEL_WIDTH),
+                text(if state.current_layer.is_empty() {
+                    "—".to_string()
+                } else {
+                    state.current_layer.clone()
+                })
+                .size(11),
+            ]
+            .spacing(8),
+            text(t!("Restored properties")).size(10).style(muted),
+            text(mask_summary(state.mask)).size(11),
+        ]
+        .spacing(7)
+    } else {
+        column![
+            text(t!("New layer state")).size(13),
+            text(t!(
+                "Save captures the current settings of every layer in the drawing."
+            ))
+            .size(11)
+            .style(muted),
+        ]
+        .spacing(7)
+    }
+}
+
+/// The states the filter lets through, or why there are none.
+fn state_list<'a>(
+    states: &[LayerState],
+    selected: Option<&str>,
+    filter: &str,
+    sizing: crate::ui::modal::ModalSizing,
+) -> Element<'a, Message> {
+    let rows: Vec<Element<'_, Message>> = shown_states(states, filter)
+        .into_iter()
+        .map(|state| {
+            let is_selected =
+                selected.is_some_and(|selected| state.name.eq_ignore_ascii_case(selected));
+            let subtitle = if state.description.is_empty() {
+                t!("%{n} layers", n = state.layers.len()).to_string()
+            } else {
+                state.description.clone()
+            };
+            button(
+                column![
+                    text(state.name.clone()).size(12),
+                    text(subtitle).size(10).style(muted),
+                ]
+                .spacing(2),
+            )
+            .on_press(Message::LayerState(LayerStateMsg::ManagerSelect(state.name.clone())))
+            .style(list_style(is_selected))
+            .padding([6, 9])
+            .width(sizing.width)
+            .into()
+        })
+        .collect();
+
+    let empty: Element<'_, Message> = container(
+        column![
+            text(if states.is_empty() {
+                t!("No layer states in this drawing")
+            } else {
+                t!("No matching layer states")
+            })
+            .size(11)
+            .style(muted),
+            text(t!("Choose New to capture the current layer settings."))
+                .size(10)
+                .style(muted),
+        ]
+        .spacing(4),
+    )
+    .padding(14)
+    .into();
+
+    if rows.is_empty() {
+        empty
+    } else {
+        scrollable(column(rows).spacing(2))
+            .id(list_id())
+            .on_scroll(|viewport| {
+                Message::LayerState(LayerStateMsg::ManagerListScrolled(ListView::from_viewport(
+                    viewport,
+                )))
+            })
+            .height(sizing.height)
+            .into()
+    }
 }
 
 fn mask_for(property: LayerStateProperty) -> LayerStateMask {

@@ -379,14 +379,15 @@ fn solve_tridiagonal_system<const N: usize>(
             return None;
         }
         modified_upper[row] = upper[row] / pivot;
-        for axis in 0..N {
-            right[row][axis] =
-                (right[row][axis] - lower[row] * right[row - 1][axis]) / pivot;
+        let before = right[row - 1];
+        for (value, before) in right[row].iter_mut().zip(before) {
+            *value = (*value - lower[row] * before) / pivot;
         }
     }
     for row in (0..count - 1).rev() {
-        for axis in 0..N {
-            right[row][axis] -= modified_upper[row] * right[row + 1][axis];
+        let after = right[row + 1];
+        for (value, after) in right[row].iter_mut().zip(after) {
+            *value -= modified_upper[row] * after;
         }
     }
     Some(())

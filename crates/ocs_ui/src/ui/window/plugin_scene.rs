@@ -11,6 +11,9 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use crate::ui::window::plugin_panel::PluginPanelMsg;
 
+/// The prims of a scene, with the owner, panel and revision they are of.
+type Projection = ((String, String, u64), Arc<Vec<ScenePrim>>);
+
 thread_local! {
     /// Retained projection cache (api v29, S03): the projected prim list
     /// for the LAST rendered (owner, panel, scene revision). Keyed by the
@@ -20,7 +23,7 @@ thread_local! {
     /// cache. Bounded by design: one entry per thread; a newer revision of
     /// any panel replaces it (patched-away revisions are dead state), so
     /// the cache never grows with panel count or history.
-    static PROJECTION_CACHE: RefCell<Option<((String, String, u64), Arc<Vec<ScenePrim>>)>> =
+    static PROJECTION_CACHE: RefCell<Option<Projection>> =
         const { RefCell::new(None) };
 }
 
@@ -291,9 +294,7 @@ impl canvas::Program<Message> for SceneCanvas {
         cursor: mouse::Cursor,
     ) -> Option<iced::widget::Action<Message>> {
         use crate::ui::panel_events::Pointer;
-        let Some(point) = cursor.position_in(bounds) else {
-            return None;
-        };
+        let point = cursor.position_in(bounds)?;
         let message_for = |pointer: Pointer| {
             Some(iced::widget::Action::publish(
                 Message::PluginPanel(PluginPanelMsg::SurfacePointer {
@@ -396,7 +397,7 @@ fn paint_prim(
             ..
         } => {
             frame.fill_text(canvas::Text {
-                content: content.clone().into(),
+                content: content.clone(),
                 position: shifted(*x, *y),
                 color: scene_color(theme, *color),
                 size: (*size).into(),

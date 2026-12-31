@@ -30,22 +30,8 @@ pub(crate) fn system_charset() -> u8 {
     }
 }
 
+use crate::io::code_page_encoding;
 use crate::sys::ansi_code_page;
-
-/// The encoding of a Windows code page.
-fn code_page_encoding(page: u32) -> &'static encoding_rs::Encoding {
-    let label = match page {
-        874 => "windows-874",
-        932 => "shift_jis",
-        936 => "gbk",
-        949 => "euc-kr",
-        950 => "big5",
-        1250..=1258 => return encoding_rs::Encoding::for_label(format!("windows-{page}").as_bytes())
-            .unwrap_or(encoding_rs::WINDOWS_1252),
-        _ => "windows-1252",
-    };
-    encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::WINDOWS_1252)
-}
 
 /// The text of a text file's bytes.
 fn decode(bytes: &[u8]) -> String {
@@ -211,37 +197,57 @@ struct RtfFont {
     pitch: u8,
 }
 
+/// Reads Rich Text into MTEXT source.
+struct RtfReader {
+    fonts: Vec<(usize, RtfFont)>,
+    colors: Vec<Option<(u8, u8, u8)>>,
+    stack: Vec<RtfState>,
+    out: String,
+    /// What the output is in now, written before each character as it changes.
+    written: Option<RtfState>,
+    base_size: Option<u32>,
+    ansi: &'static encoding_rs::Encoding,
+    pending_skip: usize,
+    /// The table being read (`font`, `color`), with its unfinished entry.
+    table: Option<&'static str>,
+    font_entry: Option<(usize, RtfFont)>,
+    rgb: (u8, u8, u8),
+    rgb_set: bool,
+}
+
 /// A Rich Text file's text as MTEXT source.
 fn rtf_source(bytes: &[u8]) -> String {
-    let text: String = bytes.iter().map(|&b| char::from(b)).collect();
-    let chars: Vec<char> = text.chars().collect();
-    let mut fonts: Vec<(usize, RtfFont)> = Vec::new();
-    let mut colors: Vec<Option<(u8, u8, u8)>> = Vec::new();
-    let mut stack: Vec<RtfState> = vec![RtfState {
-        skip: 1,
-        ..Default::default()
-    }];
-    let mut out = String::new();
-    // What the output is in now, written before each character as it changes.
-    let mut written: Option<RtfState> = None;
-    let mut base_size: Option<u32> = None;
-    let mut ansi = code_page_encoding(ansi_code_page());
-    let mut pending_skip = 0usize;
-    let mut i = 0;
-    // Font table and colour table parsing state.
-    let mut table: Option<&'static str> = None;
-    let mut font_entry: Option<(usize, RtfFont)> = None;
-    let mut rgb = (0u8, 0u8, 0u8);
-    let mut rgb_set = false;
+    let chars: Vec<char> = bytes.iter().map(|&b| char::from(b)).collect();
+    RtfReader {
+        fonts: Vec::new(),
+        colors: Vec::new(),
+        stack: vec![RtfState {
+            skip: 1,
+            ..Default::default()
+        }],
+        out: String::new(),
+        written: None,
+        base_size: None,
+        ansi: code_page_encoding(ansi_code_page()),
+        pending_skip: 0,
+        table: None,
+        font_entry: None,
+        rgb: (0, 0, 0),
+        rgb_set: false,
+    }
+    .read(&chars)
+}
 
-    let emit = |out: &mut String, written: &mut Option<RtfState>, state: &RtfState, base: Option<u32>, c: &str, fonts: &[(usize, RtfFont)], colors: &[Option<(u8, u8, u8)>]| {
-        if written.as_ref() != Some(state) {
-            if written.is_some() {
-                out.push('}');
+impl RtfReader {
+    /// Write `c` in `state`, opening a new group when that is a change.
+    fn emit(&mut self, state: &RtfState, c: &str) {
+        if self.written.as_ref() != Some(state) {
+            if self.written.is_some() {
+                self.out.push('}');
             }
-            out.push('{');
-            if let Some((_, font)) = fonts.iter().find(|(n, _)| *n == state.font) {
-                out.push_str(&format!(
+            self.out.push('{');
+            if let Some((_, font)) = self.fonts.iter().find(|(n, _)| *n == state.font) {
+                self.out.push_str(&format!(
                     "\\f{}|b{}|i{}|c{}|p{};",
                     font.name.trim(),
                     u8::from(state.bold),
@@ -255,237 +261,250 @@ fn rtf_source(bytes: &[u8]) -> String {
                 ));
             }
             if state.underline {
-                out.push_str("\\L");
+                self.out.push_str("\\L");
             }
-            if let Some(Some(rgb)) = colors.get(state.color).filter(|_| state.color > 0) {
+            if let Some(Some(rgb)) = self.colors.get(state.color).filter(|_| state.color > 0) {
                 match aci_of(*rgb) {
-                    Some(n) => out.push_str(&format!("\\C{n};")),
-                    None => out.push_str(&format!(
+                    Some(n) => self.out.push_str(&format!("\\C{n};")),
+                    None => self.out.push_str(&format!(
                         "\\c{};",
                         u32::from(rgb.0) | (u32::from(rgb.1) << 8) | (u32::from(rgb.2) << 16)
                     )),
                 }
             }
-            if let (Some(base), size) = (base, state.size) {
+            if let (Some(base), size) = (self.base_size, state.size) {
                 if size > 0 && size != base {
                     let factor = f64::from(size) / f64::from(base);
-                    out.push_str(&format!(
+                    self.out.push_str(&format!(
                         "\\H{}x;",
                         super::raw_span::number((factor * 1e6).round() / 1e6)
                     ));
                 }
             }
-            *written = Some(state.clone());
+            self.written = Some(state.clone());
         }
-        out.push_str(c);
-    };
+        self.out.push_str(c);
+    }
 
-    while i < chars.len() {
-        let c = chars[i];
-        match c {
-            '{' => {
-                let mut next = stack.last().cloned().unwrap_or_default();
-                if chars.get(i + 1) == Some(&'\\') && chars.get(i + 2) == Some(&'*') {
-                    next.hidden = true;
-                }
-                stack.push(next);
-                i += 1;
+    /// Apply the control word `word` with its number.
+    fn control_word(&mut self, word: &str, number: Option<i64>) {
+        let Some(state) = self.stack.last_mut() else {
+            return;
+        };
+        match word {
+            "fonttbl" => {
+                self.table = Some("font");
+                state.hidden = true;
             }
-            '}' => {
-                if let Some((n, font)) = font_entry.take() {
-                    fonts.push((n, font));
-                }
-                stack.pop();
-                if stack.is_empty() {
-                    break;
-                }
-                if table.is_some() && !stack.last().is_some_and(|s| s.hidden) {
-                    table = None;
-                }
-                i += 1;
+            "colortbl" => {
+                self.table = Some("color");
+                state.hidden = true;
             }
-            '\\' => {
-                let next = chars.get(i + 1).copied().unwrap_or(' ');
-                if matches!(next, '\\' | '{' | '}') {
-                    let state = stack.last().cloned().unwrap_or_default();
+            "stylesheet" | "info" | "pict" | "header" | "footer" | "listtable"
+            | "listoverridetable" | "generator" => state.hidden = true,
+            "ansicpg" => {
+                if let Some(n) = number {
+                    self.ansi = code_page_encoding(n as u32);
+                }
+            }
+            "f" if self.table == Some("font") => {
+                self.font_entry = Some((
+                    number.unwrap_or(0) as usize,
+                    RtfFont {
+                        name: String::new(),
+                        charset: None,
+                        pitch: 0,
+                    },
+                ));
+            }
+            "froman" if self.table == Some("font") => {
+                if let Some(f) = self.font_entry.as_mut() {
+                    f.1.pitch = 18;
+                }
+            }
+            "fswiss" if self.table == Some("font") => {
+                if let Some(f) = self.font_entry.as_mut() {
+                    f.1.pitch = 34;
+                }
+            }
+            "fcharset" => {
+                if let Some(f) = self.font_entry.as_mut() {
+                    f.1.charset = number.map(|n| n as u16);
+                }
+            }
+            "red" => {
+                self.rgb.0 = number.unwrap_or(0) as u8;
+                self.rgb_set = true;
+            }
+            "green" => {
+                self.rgb.1 = number.unwrap_or(0) as u8;
+                self.rgb_set = true;
+            }
+            "blue" => {
+                self.rgb.2 = number.unwrap_or(0) as u8;
+                self.rgb_set = true;
+            }
+            "f" => state.font = number.unwrap_or(0) as usize,
+            "fs" => {
+                state.size = number.unwrap_or(24) as u32;
+                self.base_size.get_or_insert(state.size);
+            }
+            "b" => state.bold = number != Some(0),
+            "i" => state.italic = number != Some(0),
+            "ul" => state.underline = number != Some(0),
+            "ulnone" => state.underline = false,
+            "cf" => state.color = number.unwrap_or(0) as usize,
+            "plain" => {
+                state.bold = false;
+                state.italic = false;
+                state.underline = false;
+                state.color = 0;
+            }
+            "uc" => state.skip = number.unwrap_or(1) as usize,
+            "u" => {
+                let state = state.clone();
+                if let Some(c) = number
+                    .map(|n| if n < 0 { n + 65536 } else { n })
+                    .and_then(|n| char::from_u32(n as u32))
+                {
                     if !state.hidden {
-                        let s = escape(&next.to_string());
-                        emit(&mut out, &mut written, &state, base_size, &s, &fonts, &colors);
+                        self.emit(&state, &escape(&c.to_string()));
                     }
-                    i += 2;
-                    continue;
                 }
-                if next == '\'' {
-                    let hex: String = chars.iter().skip(i + 2).take(2).collect();
-                    i += 4;
-                    if pending_skip > 0 {
-                        pending_skip -= 1;
+                self.pending_skip = state.skip;
+            }
+            "par" | "line" => {
+                let state = state.clone();
+                if !state.hidden {
+                    self.emit(&state, "\\P");
+                }
+            }
+            "tab" => {
+                let state = state.clone();
+                if !state.hidden {
+                    self.emit(&state, "\t");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn read(mut self, chars: &[char]) -> String {
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            match c {
+                '{' => {
+                    let mut next = self.stack.last().cloned().unwrap_or_default();
+                    if chars.get(i + 1) == Some(&'\\') && chars.get(i + 2) == Some(&'*') {
+                        next.hidden = true;
+                    }
+                    self.stack.push(next);
+                    i += 1;
+                }
+                '}' => {
+                    if let Some((n, font)) = self.font_entry.take() {
+                        self.fonts.push((n, font));
+                    }
+                    self.stack.pop();
+                    if self.stack.is_empty() {
+                        break;
+                    }
+                    if self.table.is_some() && !self.stack.last().is_some_and(|s| s.hidden) {
+                        self.table = None;
+                    }
+                    i += 1;
+                }
+                '\\' => {
+                    let next = chars.get(i + 1).copied().unwrap_or(' ');
+                    if matches!(next, '\\' | '{' | '}') {
+                        let state = self.stack.last().cloned().unwrap_or_default();
+                        if !state.hidden {
+                            let s = escape(&next.to_string());
+                            self.emit(&state, &s);
+                        }
+                        i += 2;
                         continue;
                     }
-                    let state = stack.last().cloned().unwrap_or_default();
-                    if let (Ok(byte), false) = (u8::from_str_radix(&hex, 16), state.hidden) {
-                        let decoded = ansi.decode_without_bom_handling(&[byte]).0.into_owned();
-                        if let Some(font) = font_entry.as_mut() {
-                            font.1.name.push_str(&decoded);
-                        } else {
-                            emit(&mut out, &mut written, &state, base_size, &escape(&decoded), &fonts, &colors);
+                    if next == '\'' {
+                        let hex: String = chars.iter().skip(i + 2).take(2).collect();
+                        i += 4;
+                        if self.pending_skip > 0 {
+                            self.pending_skip -= 1;
+                            continue;
                         }
-                    }
-                    continue;
-                }
-                // A control word and its number.
-                let mut k = i + 1;
-                while k < chars.len() && chars[k].is_ascii_alphabetic() {
-                    k += 1;
-                }
-                let word: String = chars[i + 1..k].iter().collect();
-                let mut m = k;
-                if m < chars.len() && (chars[m] == '-' || chars[m].is_ascii_digit()) {
-                    m += 1;
-                    while m < chars.len() && chars[m].is_ascii_digit() {
-                        m += 1;
-                    }
-                }
-                let number: Option<i64> = chars[k..m].iter().collect::<String>().parse().ok();
-                if m < chars.len() && chars[m] == ' ' {
-                    m += 1;
-                }
-                if word.is_empty() {
-                    // `\*` and other symbols.
-                    i = k + 1;
-                    continue;
-                }
-                i = m;
-                let state = stack.last_mut().expect("rtf group");
-                match word.as_str() {
-                    "fonttbl" => {
-                        table = Some("font");
-                        state.hidden = true;
-                    }
-                    "colortbl" => {
-                        table = Some("color");
-                        state.hidden = true;
-                    }
-                    "stylesheet" | "info" | "pict" | "header" | "footer" | "listtable"
-                    | "listoverridetable" | "generator" => state.hidden = true,
-                    "ansicpg" => {
-                        if let Some(n) = number {
-                            ansi = code_page_encoding(n as u32);
-                        }
-                    }
-                    "f" if table == Some("font") => {
-                        font_entry = Some((
-                            number.unwrap_or(0) as usize,
-                            RtfFont {
-                                name: String::new(),
-                                charset: None,
-                                pitch: 0,
-                            },
-                        ));
-                    }
-                    "froman" if table == Some("font") => {
-                        if let Some(f) = font_entry.as_mut() {
-                            f.1.pitch = 18;
-                        }
-                    }
-                    "fswiss" if table == Some("font") => {
-                        if let Some(f) = font_entry.as_mut() {
-                            f.1.pitch = 34;
-                        }
-                    }
-                    "fcharset" => {
-                        if let Some(f) = font_entry.as_mut() {
-                            f.1.charset = number.map(|n| n as u16);
-                        }
-                    }
-                    "red" => {
-                        rgb.0 = number.unwrap_or(0) as u8;
-                        rgb_set = true;
-                    }
-                    "green" => {
-                        rgb.1 = number.unwrap_or(0) as u8;
-                        rgb_set = true;
-                    }
-                    "blue" => {
-                        rgb.2 = number.unwrap_or(0) as u8;
-                        rgb_set = true;
-                    }
-                    "f" => state.font = number.unwrap_or(0) as usize,
-                    "fs" => {
-                        state.size = number.unwrap_or(24) as u32;
-                        base_size.get_or_insert(state.size);
-                    }
-                    "b" => state.bold = number != Some(0),
-                    "i" => state.italic = number != Some(0),
-                    "ul" => state.underline = number != Some(0),
-                    "ulnone" => state.underline = false,
-                    "cf" => state.color = number.unwrap_or(0) as usize,
-                    "plain" => {
-                        state.bold = false;
-                        state.italic = false;
-                        state.underline = false;
-                        state.color = 0;
-                    }
-                    "uc" => state.skip = number.unwrap_or(1) as usize,
-                    "u" => {
-                        let state = state.clone();
-                        if let Some(c) = number
-                            .map(|n| if n < 0 { n + 65536 } else { n })
-                            .and_then(|n| char::from_u32(n as u32))
-                        {
-                            if !state.hidden {
-                                emit(&mut out, &mut written, &state, base_size, &escape(&c.to_string()), &fonts, &colors);
+                        let state = self.stack.last().cloned().unwrap_or_default();
+                        if let (Ok(byte), false) = (u8::from_str_radix(&hex, 16), state.hidden) {
+                            let decoded = self.ansi.decode_without_bom_handling(&[byte]).0.into_owned();
+                            if let Some(font) = self.font_entry.as_mut() {
+                                font.1.name.push_str(&decoded);
+                            } else {
+                                self.emit(&state, &escape(&decoded));
                             }
                         }
-                        pending_skip = state.skip;
+                        continue;
                     }
-                    "par" | "line" => {
-                        let state = state.clone();
-                        if !state.hidden {
-                            emit(&mut out, &mut written, &state, base_size, "\\P", &fonts, &colors);
+                    // A control word and its number.
+                    let mut k = i + 1;
+                    while k < chars.len() && chars[k].is_ascii_alphabetic() {
+                        k += 1;
+                    }
+                    let word: String = chars[i + 1..k].iter().collect();
+                    let mut m = k;
+                    if m < chars.len() && (chars[m] == '-' || chars[m].is_ascii_digit()) {
+                        m += 1;
+                        while m < chars.len() && chars[m].is_ascii_digit() {
+                            m += 1;
                         }
                     }
-                    "tab" => {
-                        let state = state.clone();
-                        if !state.hidden {
-                            emit(&mut out, &mut written, &state, base_size, "\t", &fonts, &colors);
-                        }
+                    let number: Option<i64> = chars[k..m].iter().collect::<String>().parse().ok();
+                    if m < chars.len() && chars[m] == ' ' {
+                        m += 1;
                     }
-                    _ => {}
+                    if word.is_empty() {
+                        // `\*` and other symbols.
+                        i = k + 1;
+                        continue;
+                    }
+                    i = m;
+                    if self.stack.is_empty() {
+                        break;
+                    }
+                    self.control_word(&word, number);
                 }
-            }
-            '\r' | '\n' => i += 1,
-            ';' if table == Some("color") => {
-                colors.push(rgb_set.then_some(rgb));
-                rgb = (0, 0, 0);
-                rgb_set = false;
-                i += 1;
-            }
-            ';' if table == Some("font") => {
-                if let Some(f) = font_entry.take() {
-                    fonts.push(f);
+                '\r' | '\n' => i += 1,
+                ';' if self.table == Some("color") => {
+                    self.colors.push(self.rgb_set.then_some(self.rgb));
+                    self.rgb = (0, 0, 0);
+                    self.rgb_set = false;
+                    i += 1;
                 }
-                i += 1;
-            }
-            c => {
-                i += 1;
-                if pending_skip > 0 {
-                    pending_skip -= 1;
-                    continue;
+                ';' if self.table == Some("font") => {
+                    if let Some(f) = self.font_entry.take() {
+                        self.fonts.push(f);
+                    }
+                    i += 1;
                 }
-                if let Some(font) = font_entry.as_mut() {
-                    font.1.name.push(c);
-                    continue;
-                }
-                let state = stack.last().cloned().unwrap_or_default();
-                if !state.hidden {
-                    emit(&mut out, &mut written, &state, base_size, &escape(&c.to_string()), &fonts, &colors);
+                c => {
+                    i += 1;
+                    if self.pending_skip > 0 {
+                        self.pending_skip -= 1;
+                        continue;
+                    }
+                    if let Some(font) = self.font_entry.as_mut() {
+                        font.1.name.push(c);
+                        continue;
+                    }
+                    let state = self.stack.last().cloned().unwrap_or_default();
+                    if !state.hidden {
+                        self.emit(&state, &escape(&c.to_string()));
+                    }
                 }
             }
         }
+        if self.written.is_some() {
+            self.out.push('}');
+        }
+        self.out
     }
-    if written.is_some() {
-        out.push('}');
-    }
-    out
 }

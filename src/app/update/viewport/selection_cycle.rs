@@ -71,18 +71,14 @@ impl OpenCADStudio {
         hits.extend(scene::pick::hit_test::insert_hatch_hits_all(
             p,
             scene.insert_hatches_for_click().as_ref(),
-            view,
-            eye,
-            bounds,
+            PaneView { bounds, view_rot: view, eye },
             aperture_px,
             &draw_depth,
             candidate_handles,
         ));
         hits.extend(scene.solid_hits_all(
             p,
-            view,
-            eye,
-            bounds,
+            crate::scene::PickView { view_rot: view, eye, bounds },
             candidate_handles,
             aperture_px,
             !self.tabs[i].wireframe,
@@ -96,9 +92,7 @@ impl OpenCADStudio {
                 context,
                 candidates,
                 candidate_handles,
-                None,
-                0.0,
-                0.0,
+                ClickTiming::default(),
             );
             hits.splice(0..0, top);
         }
@@ -334,6 +328,30 @@ impl OpenCADStudio {
         // The badge goes with the cycle: the click has chosen.
         self.status_ui.cycle_point = None;
         self.engage_grip(i, edit, press);
+    }
+
+    /// Where the badge for overlapping objects shows (canvas pixels): at the
+    /// cursor. While the cursor moves, the badge keeps to it until the next
+    /// hover pick tells whether objects still overlap there, as the rollover
+    /// highlight does.
+    pub(in crate::app) fn selection_cycle_badge(&self, i: usize) -> Option<Point> {
+        let tab = &self.tabs[i];
+        let cursor = {
+            let selection = tab.scene.selection.borrow();
+            (!selection.input.pointer_away)
+                .then_some(selection.input.last_move_pos)
+                .flatten()?
+        };
+        let (id, found_at) = self.status_ui.cycle_point?;
+        let pick_due = || {
+            let epochs = &tab.scene.epochs;
+            self.status_ui.cycle_vertices_at == (epochs.camera_generation, epochs.geometry_epoch)
+                && (self.pointer_pulses.hover_dwell.as_ref()).is_some_and(|dwell| dwell.tab == i)
+        };
+        (self.status_ui.cycle_hits.len() >= 2
+            && id == tab.id
+            && (found_at == cursor || self.selection_cycle_holds(i, cursor) || pick_due()))
+        .then_some(cursor)
     }
 
     /// Whether what the cycle lit is still what to pick at `cursor` (canvas

@@ -286,12 +286,12 @@ mod tests {
     #[test]
     fn two_picks_make_the_second_follow_the_first() {
         let mut command = EqualConstraintCommand::new();
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(line()); }
         assert!(matches!(
             command.on_entity_pick(Handle::new(7), DVec3::ZERO),
             CmdResult::NeedPoint
         ));
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(line()); }
         let CmdResult::Edit(DocumentEdit::AddEqualConstraint {
             first,
             others,
@@ -310,7 +310,7 @@ mod tests {
     fn the_first_pick_keeps_a_selection_halo() {
         let mut command = EqualConstraintCommand::new();
         assert!(command.persistent_preview_wires().is_empty());
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(line()); }
         command.on_entity_pick(Handle::new(7), DVec3::ZERO);
         let halos = command.persistent_preview_wires();
         assert_eq!(halos.len(), 1);
@@ -325,9 +325,9 @@ mod tests {
             command.on_text_input("M"),
             Some(CmdResult::NeedPoint)
         ));
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(line()); }
         command.on_entity_pick(Handle::new(7), DVec3::ZERO);
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(line()));
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(line()); }
         let CmdResult::Edit(DocumentEdit::AddEqualConstraint {
             others, multiple, ..
         }) = command.on_entity_pick(Handle::new(8), DVec3::ZERO)

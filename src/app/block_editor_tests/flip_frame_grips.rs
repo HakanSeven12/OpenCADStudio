@@ -542,16 +542,18 @@ fn coupled_flip_document() -> (document::Document, Handle, Handle) {
         Vector3::new(12., 2., 0.),
     )
     .unwrap();
-    actions::create_with_options(
+    actions::create_with_frame_points(
         doc,
         def,
         actions::Kind::Stretch,
         linear,
         Some(actions::XyKeyPoint::End),
         &targets,
-        DVec3::ZERO,
-        Some([DVec3::new(0.5, -5., 0.), DVec3::new(12., 5., 0.)]),
-        None,
+        actions::ActionPlace {
+            location: DVec3::ZERO,
+            frame: Some(&[DVec3::new(0.5, -5., 0.), DVec3::new(12., 5., 0.)]),
+            array_offsets: None,
+        },
     )
     .unwrap();
     let mut flip_targets = targets;

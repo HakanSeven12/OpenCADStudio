@@ -277,13 +277,32 @@ impl OpenCADStudio {
             };
             window.placement.w = target.width;
             window.placement.h = target.height;
-            return iced::window::resize(window.id, target);
+            let resized = iced::window::resize(window.id, target);
+            // A window low on the screen must not grow behind the taskbar.
+            #[cfg(target_os = "windows")]
+            let resized = resized.chain(iced::window::run(window.id, fit_dialog_to_work_area).discard());
+            return resized;
         }
         #[allow(unreachable_code)]
         {
             let _ = (kind, page);
             Task::none()
         }
+    }
+
+    /// The Select Color panel is drawn over the dialog that opened it, inside
+    /// that dialog's window: a smaller window grows for as long as it is open.
+    fn fit_color_picker_window(&mut self) -> Task<Message> {
+        let shown = self.active_modal.filter(|_| self.colors.color_picker.is_some());
+        let before = std::mem::replace(&mut self.colors.color_picker_window, shown);
+        if before == shown {
+            return Task::none();
+        }
+        let back = before.map_or_else(Task::none, |kind| self.fit_tool_window_page(kind, None));
+        let grown = shown.map_or_else(Task::none, |kind| {
+            self.fit_tool_window_page(kind, Some(crate::ui::color_select::PICKER_SIZE))
+        });
+        back.chain(grown)
     }
 
     /// Fit tool `kind`'s window of its own to its content again, which
@@ -510,13 +529,23 @@ impl OpenCADStudio {
         self.tool_ui.tool_windows.iter().any(|tool| tool.kind == kind)
     }
 
+    /// Whether `kind` is Options and just opened another dialog (Plugins,
+    /// Units, …): it stays open behind that one instead of giving way to it.
+    fn options_waits(&self, kind: ModalKind) -> bool {
+        kind == ModalKind::Options
+            && self.active_modal.is_some()
+            && self.active_modal == self.options_dialog.options_child
+    }
+
     /// Make parked tool `kind` the active modal for the message about to run.
     /// Refused while a modal dialog (one that is not a tool) is up.
     pub(crate) fn enter_tool(&mut self, kind: ModalKind) -> bool {
         // A tool swapped in earlier in this update and closed since is gone.
         if let Some(focus) = self.tool_ui.tool_focus {
             if self.active_modal != Some(focus) {
-                self.tool_ui.tool_windows.retain(|tool| tool.kind != focus);
+                if !self.options_waits(focus) {
+                    self.tool_ui.tool_windows.retain(|tool| tool.kind != focus);
+                }
                 self.tool_ui.tool_focus = None;
             }
         }
@@ -628,7 +657,9 @@ impl OpenCADStudio {
     pub(crate) fn settle_tool_windows(&mut self) -> Task<Message> {
         if let Some(kind) = self.tool_ui.tool_focus {
             if self.active_modal != Some(kind) {
-                self.tool_ui.tool_windows.retain(|tool| tool.kind != kind);
+                if !self.options_waits(kind) {
+                    self.tool_ui.tool_windows.retain(|tool| tool.kind != kind);
+                }
                 self.tool_ui.tool_focus = None;
             }
         }
@@ -677,12 +708,12 @@ impl OpenCADStudio {
                 self.windows.pointer_feed = feed;
                 set_pointer_feed(feed);
             }
-            let reconciled = self.reconcile_os_windows();
+            let reconciled = self.reconcile_os_windows().chain(self.fit_color_picker_window());
             match self.tool_ui.tool_window_to_raise.take() {
                 Some(id) => {
                     let opener = self.windows.os_windows.iter().find(|w| w.id == id);
                     let owner = self.owner_of(opener.and_then(|w| w.opener));
-                    let forward = own_window(id, owner).chain(iced::window::gain_focus(id));
+                    let forward = own_window(id, owner).chain(come_forward(id));
                     Task::batch([reconciled, forward])
                 }
                 None => reconciled,
@@ -824,7 +855,7 @@ impl OpenCADStudio {
             let window_id = window.id;
             Some(
                 self.fold_pallet_window(window_id, false)
-                    .chain(iced::window::gain_focus(window_id)),
+                    .chain(come_forward(window_id)),
             )
         }
         #[cfg(target_arch = "wasm32")]
@@ -1102,7 +1133,7 @@ impl OpenCADStudio {
             self.windows.os_windows
                 .iter()
                 .find(|window| window.content == Detached::Tool(kind))
-                .map(|window| iced::window::gain_focus(window.id))
+                .map(|window| come_forward(window.id))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -1504,7 +1535,6 @@ impl OpenCADStudio {
         if self.windows.main_window == Some(id) {
             // Minimizing parks the window off screen: keep where it was.
             if at.x > -10000.0 && at.y > -10000.0 {
-                *MAIN_WINDOW_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
                 self.windows.main_window_at = Some(at);
             }
             return;
@@ -1650,106 +1680,8 @@ impl OpenCADStudio {
             .filter(|tool| tool.wants_window && tool.window.is_none())
             .filter_map(|tool| Some((tool.kind, tool.content_size?, tool.resize, tool.opener)))
             .collect();
-        // A dialog's window is never as big as the main window: content that
-        // fills what it is given measures the whole main window, and a window
-        // that size comes up maximized (#2917), which is then remembered.
-        let (main_w, main_h) = self.win_size;
-        let known = main_w > 0.0 && main_h > 0.0;
-        let fits = |w: f32, h: f32| !known || (w < main_w && h < main_h);
         for (kind, size, resize, opener) in tools {
-            // Whole pixels and a little slack: text laid out a fraction
-            // narrower than measured wraps a line lower.
-            let frame = window_frame(kind);
-            let natural_w = size.width.ceil() + frame;
-            let natural_h = size.height.ceil() + frame;
-            let placement = self
-                .dock_ui.dock
-                .tool_windows
-                .get(&tool_key(kind))
-                .copied()
-                .filter(|placement| placement.is_usable())
-                // A remembered size never makes the dialog smaller than its
-                // content needs: one saved before the dialog grew would hide
-                // what the dialog has added since (its buttons, a full page).
-                // The text editor's windows share one key, and so do all plugin
-                // dialogs, so a remembered size belongs to whichever of them was
-                // last open (a small dialog opened at a large one's size): they
-                // keep only its place. Create Feature Lines is one window for
-                // three forms of different sizes (drawn, from objects, from an
-                // alignment): each opens at its own size, in the same place;
-                // so do the Grading menu's windows, which share one key too.
-                .map(|placement| {
-                    let shared = kind == ModalKind::MTextDialog
-                        || kind == ModalKind::PluginDialog
-                        || kind == ModalKind::FeatureLineCreate
-                        || kind == ModalKind::Grading
-                        || kind.fixed_size();
-                    let (w, h) = if shared {
-                        (natural_w, natural_h)
-                    } else if fills_its_window(kind) {
-                        (placement.w, placement.h)
-                    } else {
-                        (placement.w.max(natural_w), placement.h.max(natural_h))
-                    };
-                    WindowPlacement { w, h, ..placement }
-                })
-                // A remembered size as big as the main window or bigger
-                // shrinks to just inside it instead of being dropped, which
-                // brought a dialog the user had enlarged back at its
-                // smallest (#4034).
-                .map(|placement| {
-                    let cap = |v: f32, main: f32| if !known || v < main { v } else { main * 0.95 };
-                    WindowPlacement {
-                        w: cap(placement.w, main_w),
-                        h: cap(placement.h, main_h),
-                        ..placement
-                    }
-                })
-                .unwrap_or_else(|| {
-                    let resize = if kind.fixed_size() { Vector::ZERO } else { resize };
-                    let w = natural_w + resize.x;
-                    let h = natural_h + resize.y;
-                    let (w, h) = if fills_its_window(kind) && known {
-                        // Laid out to fill whatever it gets: first at the
-                        // size it was made for, no bigger than most of the
-                        // main window, so its frame and the taskbar leave it
-                        // whole on a small screen (#4766).
-                        let (w, h) =
-                            opening_size(kind).map_or((w, h), |(ow, oh)| (w.max(ow), h.max(oh)));
-                        (w.min(main_w * 0.85), h.min(main_h * 0.85))
-                    } else if fits(w, h) {
-                        (w, h)
-                    } else {
-                        let cap = |v: f32, main: f32| if v < main { v } else { main * 0.8 };
-                        (cap(w, main_w), cap(h, main_h))
-                    };
-                    WindowPlacement {
-                        x: f32::NAN,
-                        y: f32::NAN,
-                        w,
-                        h,
-                    }
-                });
-            // A size remembered from before the least size grows to it.
-            let least = least_window_size(kind, placement);
-            let placement = WindowPlacement {
-                w: placement.w.max(least.width),
-                h: placement.h.max(least.height),
-                ..placement
-            };
-            // A dialog without a place of its own, and every prompt (save on
-            // exit and the like), comes up over the main window.
-            let placement =
-                if kind.fixed_size() || !placement.x.is_finite() || !placement.y.is_finite() {
-                    centred_over_main(
-                        placement,
-                        *MAIN_WINDOW_AT.lock().unwrap_or_else(|e| e.into_inner()),
-                        self.win_size,
-                        crate::ui::icons::scale_factor(),
-                    )
-                } else {
-                    placement
-                };
+            let (placement, least) = self.tool_window_placement(kind, size, resize);
             // A dialog opened from another dialog's window comes up in front
             // of it, not behind the window that was clicked (#2750).
             let (id, open) = open_window(
@@ -1809,8 +1741,123 @@ impl OpenCADStudio {
                     .chain(hide_titlebar_buttons(id)),
             );
         }
-        // Detached drawing tabs: opened as independent top-level peer windows
-        // (Level::Normal, unparented, reusing the single custom title bar).
+        self.open_detached_documents(&mut tasks);
+        Task::batch(tasks)
+    }
+
+    /// Where the window of `kind` opens and how big, with its least size:
+    /// its content measured `size`, and the user had resized it by `resize`.
+    fn tool_window_placement(
+        &self,
+        kind: ModalKind,
+        size: Size,
+        resize: Vector,
+    ) -> (WindowPlacement, Size) {
+        // A dialog's window is never as big as the main window: content that
+        // fills what it is given measures the whole main window, and a window
+        // that size comes up maximized (#2917), which is then remembered.
+        let (main_w, main_h) = self.win_size;
+        let known = main_w > 0.0 && main_h > 0.0;
+        let fits = |w: f32, h: f32| !known || (w < main_w && h < main_h);
+        // Whole pixels and a little slack: text laid out a fraction
+        // narrower than measured wraps a line lower.
+        let frame = window_frame(kind);
+        let natural_w = size.width.ceil() + frame;
+        let natural_h = size.height.ceil() + frame;
+        let placement = self
+            .dock_ui.dock
+            .tool_windows
+            .get(&tool_key(kind))
+            .copied()
+            .filter(|placement| placement.is_usable())
+            // A remembered size never makes the dialog smaller than its
+            // content needs: one saved before the dialog grew would hide
+            // what the dialog has added since (its buttons, a full page).
+            // The text editor's windows share one key, and so do all plugin
+            // dialogs, so a remembered size belongs to whichever of them was
+            // last open (a small dialog opened at a large one's size): they
+            // keep only its place. Create Feature Lines is one window for
+            // three forms of different sizes (drawn, from objects, from an
+            // alignment): each opens at its own size, in the same place;
+            // so do the Grading menu's windows, which share one key too.
+            .map(|placement| {
+                let shared = kind == ModalKind::MTextDialog
+                    || kind == ModalKind::PluginDialog
+                    || kind == ModalKind::FeatureLineCreate
+                    || kind == ModalKind::Grading
+                    || kind.fixed_size();
+                let (w, h) = if shared {
+                    (natural_w, natural_h)
+                } else if fills_its_window(kind) {
+                    (placement.w, placement.h)
+                } else {
+                    (placement.w.max(natural_w), placement.h.max(natural_h))
+                };
+                WindowPlacement { w, h, ..placement }
+            })
+            // A remembered size as big as the main window or bigger
+            // shrinks to just inside it instead of being dropped, which
+            // brought a dialog the user had enlarged back at its
+            // smallest (#4034).
+            .map(|placement| {
+                let cap = |v: f32, main: f32| if !known || v < main { v } else { main * 0.95 };
+                WindowPlacement {
+                    w: cap(placement.w, main_w),
+                    h: cap(placement.h, main_h),
+                    ..placement
+                }
+            })
+            .unwrap_or_else(|| {
+                let resize = if kind.fixed_size() { Vector::ZERO } else { resize };
+                let w = natural_w + resize.x;
+                let h = natural_h + resize.y;
+                let (w, h) = if fills_its_window(kind) && known {
+                    // Laid out to fill whatever it gets: first at the
+                    // size it was made for, no bigger than most of the
+                    // main window, so its frame and the taskbar leave it
+                    // whole on a small screen (#4766).
+                    let (w, h) =
+                        opening_size(kind).map_or((w, h), |(ow, oh)| (w.max(ow), h.max(oh)));
+                    (w.min(main_w * 0.85), h.min(main_h * 0.85))
+                } else if fits(w, h) {
+                    (w, h)
+                } else {
+                    let cap = |v: f32, main: f32| if v < main { v } else { main * 0.8 };
+                    (cap(w, main_w), cap(h, main_h))
+                };
+                WindowPlacement {
+                    x: f32::NAN,
+                    y: f32::NAN,
+                    w,
+                    h,
+                }
+            });
+        // A size remembered from before the least size grows to it.
+        let least = least_window_size(kind, placement);
+        let placement = WindowPlacement {
+            w: placement.w.max(least.width),
+            h: placement.h.max(least.height),
+            ..placement
+        };
+        // A dialog without a place of its own, and every prompt (save on
+        // exit and the like), comes up over the main window.
+        let placement =
+            if kind.fixed_size() || !placement.x.is_finite() || !placement.y.is_finite() {
+                centred_over_main(
+                    placement,
+                    self.windows.main_window_at,
+                    self.win_size,
+                    crate::ui::icons::scale_factor(),
+                )
+            } else {
+                placement
+            };
+        (placement, least)
+    }
+
+    /// Detached drawing tabs: opened as independent top-level peer windows
+    /// (Level::Normal, unparented, reusing the single custom title bar).
+    fn open_detached_documents(&mut self, tasks: &mut Vec<Task<Message>>) {
         let docs: Vec<(u64, WindowPlacement, String)> = self
             .windows
             .detached_tabs
@@ -1849,7 +1896,6 @@ impl OpenCADStudio {
                 .push(OsWindow::new(id, Detached::Document(tab_id), placement, None));
             tasks.push(open);
         }
-        Task::batch(tasks)
     }
 
     /// The title of window `id`.
@@ -2223,10 +2269,6 @@ pub(crate) fn float_os_windows(
     })
 }
 
-/// Where the main window was last moved to (logical, its top-left corner).
-#[cfg(not(target_arch = "wasm32"))]
-static MAIN_WINDOW_AT: std::sync::Mutex<Option<Point>> = std::sync::Mutex::new(None);
-
 /// `placement` centred over the main window (`at` = its logical top-left
 /// corner, `main` = its logical size, `scale` = its scale factor), so a
 /// dialog comes up on the monitor the app is on, not on the primary one
@@ -2279,6 +2321,26 @@ fn own_window(id: iced::window::Id, owner: Option<iced::window::Id>) -> Task<Mes
             })
         })
         .discard()
+}
+
+/// Bring window `id`, open already, to the front with the focus.
+#[cfg(not(target_arch = "wasm32"))]
+fn come_forward(id: iced::window::Id) -> Task<Message> {
+    come_forward_on(id, crate::sys::winit_uses_wayland())
+}
+
+/// On Wayland winit's `focus_window` does nothing: a window that is open
+/// already stayed behind the one it was asked for from (Plugins behind
+/// Options). Its attention request asks the compositor to activate the
+/// window, which puts it in front where the compositor allows that.
+#[cfg(not(target_arch = "wasm32"))]
+fn come_forward_on(id: iced::window::Id, wayland: bool) -> Task<Message> {
+    let focus = iced::window::gain_focus(id);
+    if !wayland {
+        return focus;
+    }
+    let attention = iced::window::UserAttention::Informational;
+    focus.chain(iced::window::request_user_attention(id, Some(attention)))
 }
 
 /// Brings the app forward with dialog `id` on top (Windows): the main
@@ -2466,7 +2528,7 @@ fn fit_dialog_to_work_area(window: &dyn iced::window::Window) {
 /// instead of out of reach (#4863). Elsewhere the window manager keeps a
 /// window on a screen itself.
 #[cfg(target_os = "windows")]
-fn on_a_screen(placement: WindowPlacement) -> bool {
+pub(super) fn on_a_screen(placement: WindowPlacement) -> bool {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL};
     let scale = crate::ui::icons::scale_factor();
@@ -2482,7 +2544,7 @@ fn on_a_screen(placement: WindowPlacement) -> bool {
 }
 
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
-fn on_a_screen(_placement: WindowPlacement) -> bool {
+pub(super) fn on_a_screen(_placement: WindowPlacement) -> bool {
     true
 }
 

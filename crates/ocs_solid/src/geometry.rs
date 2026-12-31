@@ -519,8 +519,9 @@ fn ellipse_through(points: &[[f64; 3]], normal: [f64; 3], tolerance: f64) -> Opt
         for row in 0..5 {
             if row != col {
                 let f = m[row][col] / m[col][col];
-                for k in col..6 {
-                    m[row][k] -= f * m[col][k];
+                let pivot = m[col];
+                for (value, pivot) in m[row].iter_mut().zip(pivot).skip(col) {
+                    *value -= f * pivot;
                 }
             }
         }
@@ -528,7 +529,7 @@ fn ellipse_through(points: &[[f64; 3]], normal: [f64; 3], tolerance: f64) -> Opt
     let [qa, qb, qc, qd, qe] = [0, 1, 2, 3, 4].map(|i| m[i][5] / m[i][i]);
     // An ellipse: 4AC − B² > 0. Its centre, where the gradient vanishes.
     let det = 4.0 * qa * qc - qb * qb;
-    if !(det > 0.0) {
+    if det.is_nan() || det <= 0.0 {
         return None;
     }
     let cx = (qb * qe - 2.0 * qc * qd) / det;

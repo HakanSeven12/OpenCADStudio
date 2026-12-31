@@ -371,3 +371,35 @@ fn a_fitted_dialog_stays_smaller_than_the_main_window() {
     let fitted = step_heights(true, steps, 1);
     assert!(fitted[1] > 600.0 && fitted[1] < 800.0, "{fitted:?}");
 }
+
+/// Select Color opens over the plugin's dialog: the colour list it came from
+/// closes, and the dialog's window grows to the panel, OK and all, for as long
+/// as it is open (#6476).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn select_color_has_its_room_in_the_window_of_a_small_dialog() {
+    use crate::app::ModalKind::PluginDialog as Kind;
+    use crate::ui::messages::{ColorPickTarget, ColorWindowMsg, ModalMsg};
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    app.windows.main_window = Some(iced::window::Id::unique());
+    app.win_size = (1200.0, 900.0);
+    app.open_plugin_dialog(DialogDef::new("Pipe"));
+    let _ = app.update_root(Message::Noop);
+    let own = iced::Size::new(260.0, 120.0);
+    let send = |app: &mut OpenCADStudio, msg: Message| {
+        let _ = app.update_root(Message::ToolWindow(Kind, Box::new(msg)));
+        app.windows.os_windows.first().map(|window| (window.placement.w, window.placement.h))
+    };
+    let before = send(&mut app, Message::Modal(ModalMsg::ContentResized(own))).expect("its window");
+    send(&mut app, Message::PluginDialog(PluginDialogMsg::CadColorToggle("color".into())));
+    let open = |app: &OpenCADStudio| app.plugins.plugin_dialog_state.as_ref().unwrap().host_pickers.color_open("color");
+    assert!(open(&app));
+    let target = ColorPickTarget::PluginControl { panel: None, id: "color".into() };
+    let color = document::types::Color::Index(1);
+    let grown = send(&mut app, Message::ColorWindow(ColorWindowMsg::OpenColorWindow(target, color))).unwrap();
+    assert!(!open(&app));
+    let room = crate::ui::color_select::PICKER_SIZE;
+    assert!(grown.0 >= room.width && grown.1 >= room.height && before.1 < room.height, "{before:?} {grown:?}");
+    assert_eq!(send(&mut app, Message::ColorWindow(ColorWindowMsg::CloseColorPicker)), Some(before));
+}

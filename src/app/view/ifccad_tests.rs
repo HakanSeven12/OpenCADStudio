@@ -25,12 +25,14 @@ fn save(app: &mut OpenCADStudio, tab: usize, ext: &str, purpose: SavePurpose) ->
     ));
     app.queue_native_save(
         tab,
-        path,
-        document::DxfVersion::AC1032,
-        purpose,
-        SaveContinuation::None,
-        false,
-        false,
+        crate::app::NativeSave {
+            path,
+            version: document::DxfVersion::AC1032,
+            purpose,
+            continuation: SaveContinuation::None,
+            set_current_path: false,
+            check_external_change: false,
+        },
     )
 }
 

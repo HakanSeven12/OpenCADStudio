@@ -1079,11 +1079,13 @@ mod tests {
     fn stubbed_text_uses_the_placement_owner_and_depth() {
         use crate::display::instance_model::{stub_wire, RenderInstance};
         use crate::scene::WireModel;
-        let mut leaf = WireModel::default();
-        leaf.render_instance = Some(Box::new(RenderInstance {
-            source_id: 3,
-            translation: [5.0, 6.0, 7.0],
-        }));
+        let mut leaf = WireModel {
+            render_instance: Some(Box::new(RenderInstance {
+                source_id: 3,
+                translation: [5.0, 6.0, 7.0],
+            })),
+            ..WireModel::default()
+        };
         leaf.set_depth_override(Some(0.25));
         let mut stub = stub_wire(
             std::sync::Arc::new(vec![leaf]),

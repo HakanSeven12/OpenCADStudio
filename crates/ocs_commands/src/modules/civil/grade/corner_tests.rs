@@ -433,10 +433,13 @@ fn joins_on_two_levels_one_after_another_are_said_once() {
     assert!(level[0].contains("13 joins where the two lines meet up to"), "{:?}", level);
 }
 
+/// The points of a made-up line and the radius of its tightest arc.
+type MadeUp = (Vec<(f64, f64, f64)>, f64);
+
 /// A made-up start line, open: a walk of pieces long and short, corners
 /// both ways up to 150 degrees, arcs tighter than the distance, chamfers
 /// and steps. None if it crosses itself.
-fn made_up_open(rng: &mut Rng, d: f64) -> Option<(Vec<(f64, f64, f64)>, f64)> {
+fn made_up_open(rng: &mut Rng, d: f64) -> Option<MadeUp> {
     let mut heading = rng.between(-PI, PI);
     let mut p = [0.0, 0.0];
     let mut pts: Vec<(f64, f64, f64)> = vec![(0.0, 0.0, 0.0)];
@@ -491,7 +494,7 @@ fn made_up_open(rng: &mut Rng, d: f64) -> Option<(Vec<(f64, f64, f64)>, f64)> {
 
 /// A made-up island: corners round a centre, some cut off with a chamfer,
 /// some sides bowed.
-fn made_up_closed(rng: &mut Rng, d: f64) -> Option<(Vec<(f64, f64, f64)>, f64)> {
+fn made_up_closed(rng: &mut Rng, d: f64) -> Option<MadeUp> {
     let k = 3 + (rng.between(0.0, 7.0) as usize);
     let mut angles: Vec<f64> = (0..k).map(|_| rng.between(0.0, TAU)).collect();
     angles.sort_by(f64::total_cmp);
@@ -541,7 +544,7 @@ fn made_up_closed(rng: &mut Rng, d: f64) -> Option<(Vec<(f64, f64, f64)>, f64)> 
 fn simple(pts: &[(f64, f64, f64)], closed: bool) -> bool {
     let start = line(pts);
     let len = start.length();
-    if !(len > 0.0) {
+    if len <= 0.0 || len.is_nan() {
         return false;
     }
     let n = 2000;

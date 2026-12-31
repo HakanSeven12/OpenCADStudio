@@ -57,8 +57,10 @@ pub fn path_bytes(path: &Path) -> Vec<u8> {
 /// The path in the format's bytes: the UTF-16 text up to its first NUL.
 pub fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
     let wide: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .take_while(|&unit| unit != 0)
         .collect();
     let text = String::from_utf16(&wide).ok()?;

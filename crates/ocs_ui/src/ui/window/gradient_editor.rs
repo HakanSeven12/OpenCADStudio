@@ -1,7 +1,7 @@
 //! Gradient flyout of the Graphic Attributes palette.
 
 use crate::ui::message::Message;
-use crate::scene::model::hatch_model::GradientKind;
+use crate::scene::model::hatch_model::{GradientBox, GradientKind};
 use crate::ui::kit;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::graphic_attributes::GraphicAttributesMsg;
@@ -210,42 +210,19 @@ fn preview_sized(
     } else {
         rgb(&state.color_2)
     };
-    let angle = state.angle_radians().unwrap_or(0.0);
-    let frame = ocs_geom::geom2d::gradient_frame(
-        &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-        angle,
-        if state.centered { 0.0 } else { 1.0 },
-        ocs_geom::geom2d::Tolerance::default(),
-    )?;
-    let (sin, cos) = angle.sin_cos();
-    let radial = state.kind.radial();
+    let angle = state.angle_radians().unwrap_or(0.0).to_degrees() as f32;
+    let shift = if state.centered { 0.0 } else { 1.0 };
+    // Over a square that the picture stretches, its first row the top.
+    let frame = GradientBox::over([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], angle)?;
+    let contours = frame.contours(state.kind, shift);
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
-        let py = y as f64 / (height - 1) as f64;
+        let py = 1.0 - y as f64 / (height - 1) as f64;
         for x in 0..width {
             let px = x as f64 / (width - 1) as f64;
-            let mut t = if radial {
-                ((px - frame.center[0]).hypot(py - frame.center[1]) / frame.radius).clamp(0.0, 1.0)
-                    as f32
-            } else {
-                (((px * cos + py * sin) - frame.projection_min) / frame.projection_span)
-                    .clamp(0.0, 1.0) as f32
-            };
-            if state.kind == GradientKind::Cylinder {
-                t = 1.0 - (2.0 * t - 1.0).abs();
-            } else if state.kind == GradientKind::Curved {
-                t *= t;
-            } else if state.kind == GradientKind::Hemispherical {
-                t = t.sqrt();
-            }
-            if state.inverted {
-                t = 1.0 - t;
-            }
-            pixels.extend_from_slice(&if radial {
-                mix_rgba(c2, c1, t)
-            } else {
-                mix_rgba(c1, c2, t)
-            });
+            let [u, w] = frame.along([px, py]);
+            let t = state.kind.blend(state.inverted, shift, contours.share(u, w));
+            pixels.extend_from_slice(&mix_rgba(c1, c2, t as f32));
         }
     }
     Some(iced::widget::image::Handle::from_rgba(
@@ -349,12 +326,6 @@ fn icon(kind: GradientKind, inverted: bool) -> &'static [u8] {
 }
 
 pub fn view(state: &GradientEditorState, dimmed: bool) -> Element<'_, Message> {
-    let label = |caption: std::borrow::Cow<'static, str>| {
-        text(caption)
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .width(LABEL_W)
-    };
     let segment = |caption, mode| {
         button(
             container(text(caption).size(ui_text::UI).line_height(ui_text::line()))
@@ -366,31 +337,6 @@ pub fn view(state: &GradientEditorState, dimmed: bool) -> Element<'_, Message> {
         .height(ROW_H)
         .padding(0)
         .style(kit::text_button_style(state.color_mode == mode))
-    };
-    let color_field = |caption, index, color: AcadColor| {
-        let (background, _) = crate::ui::properties::acad_color_display(color);
-        let picker = button(
-            row![
-                crate::ui::color_select::swatch(background),
-                text(crate::ui::color_select::color_display_name(color))
-                    .size(ui_text::UI)
-                    .line_height(ui_text::line()),
-            ]
-            .spacing(km::TOOL_GAP)
-            .align_y(iced::Center),
-        )
-        .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
-            crate::ui::messages::ColorPickTarget::Gradient(index),
-            color,
-        )))
-        .style(kit::box_button_style(false))
-        .height(ROW_H)
-        .padding([0.0, km::CELL_PAD_X])
-        .width(Fill);
-        row![label(caption), picker]
-            .spacing(km::TOOL_GAP)
-            .align_y(iced::Center)
-            .width(Fill)
     };
     let kinds = [
         (GradientKind::Linear, crate::t!("Linear")),
@@ -455,62 +401,8 @@ pub fn view(state: &GradientEditorState, dimmed: bool) -> Element<'_, Message> {
         crate::t!("Invert gradient"),
         kit::TipPosition::Bottom,
     ));
-    let colors: Element<'_, Message> = if state.color_mode == GradientColorMode::Two {
-        row![
-            color_field(crate::t!("Color 1"), 1, state.color_1),
-            color_field(crate::t!("Color 2"), 2, state.color_2)
-        ]
-        .spacing(km::TOOL_GAP)
-        .height(ROW_H)
-        .into()
-    } else {
-        row![
-            color_field(crate::t!("Color 1"), 1, state.color_1),
-            row![
-                label(crate::t!("Tone")),
-                slider(0..=100, (state.shade_tint * 100.0) as i32, |v| {
-                    msg(GradientMsg::ShadeTint(v as f32 / 100.0))
-                })
-                .width(Fill)
-            ]
-            .spacing(km::TOOL_GAP)
-            .align_y(iced::Center)
-            .width(Fill)
-        ]
-        .spacing(km::TOOL_GAP)
-        .height(ROW_H)
-        .align_y(iced::Center)
-        .into()
-    };
-    let angle = row![
-        label(crate::t!("Angle")),
-        crate::ui::style::panel_look::number_checked(
-            text_input("0.0°", &state.angle)
-                .on_input(|value| msg(GradientMsg::Angle(value)))
-                .size(ui_text::UI)
-                .line_height(ui_text::line())
-                .padding(kit::BOX_PAD)
-                .width(ANGLE_W),
-            &state.angle,
-            crate::entities::entry::EntryKind::Angle,
-            kit::combo_style,
-        ),
-        kit::tool_button(
-            crate::ui::icons::themed_undo(km::BAR_ICON, true),
-            crate::t!("Reset angle"),
-            Some(msg(GradientMsg::AngleReset)),
-            false,
-        ),
-        Space::new().width(Fill),
-        checkbox(state.centered)
-            .label(crate::t!("Centered"))
-            .on_toggle(|value| msg(GradientMsg::Centered(value)))
-            .size(km::CHECK)
-            .text_size(ui_text::UI)
-    ]
-    .spacing(km::TOOL_GAP)
-    .height(ROW_H)
-    .align_y(iced::Center);
+    let colors = color_rows(state);
+    let angle = angle_row(state);
     let types = row![label(crate::t!("Type")), type_row]
         .spacing(km::TOOL_GAP)
         .height(TYPE_H)
@@ -561,4 +453,129 @@ pub fn view(state: &GradientEditorState, dimmed: bool) -> Element<'_, Message> {
     mouse_area(panel)
         .interaction(iced::mouse::Interaction::Pointer)
         .into()
+}
+
+fn label<'a>(caption: std::borrow::Cow<'static, str>) -> iced::widget::Text<'a> {
+    text(caption)
+        .size(ui_text::UI)
+        .line_height(ui_text::line())
+        .width(LABEL_W)
+}
+
+fn color_field<'a>(
+    caption: std::borrow::Cow<'static, str>,
+    index: u8,
+    color: AcadColor,
+) -> iced::widget::Row<'a, Message> {
+    let (background, _) = crate::ui::properties::acad_color_display(color);
+    let picker = button(
+        row![
+            crate::ui::color_select::swatch(background),
+            text(crate::ui::color_select::color_display_name(color))
+                .size(ui_text::UI)
+                .line_height(ui_text::line()),
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center),
+    )
+    .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
+        crate::ui::messages::ColorPickTarget::Gradient(index),
+        color,
+    )))
+    .style(kit::box_button_style(false))
+    .height(ROW_H)
+    .padding([0.0, km::CELL_PAD_X])
+    .width(Fill);
+    row![label(caption), picker]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center)
+        .width(Fill)
+}
+
+/// Both colours of a two-colour gradient, or one colour and its tone.
+fn color_rows(state: &GradientEditorState) -> Element<'_, Message> {
+    if state.color_mode == GradientColorMode::Two {
+        row![
+            color_field(crate::t!("Color 1"), 1, state.color_1),
+            color_field(crate::t!("Color 2"), 2, state.color_2)
+        ]
+        .spacing(km::TOOL_GAP)
+        .height(ROW_H)
+        .into()
+    } else {
+        row![
+            color_field(crate::t!("Color 1"), 1, state.color_1),
+            row![
+                label(crate::t!("Tone")),
+                slider(0..=100, (state.shade_tint * 100.0) as i32, |v| {
+                    msg(GradientMsg::ShadeTint(v as f32 / 100.0))
+                })
+                .width(Fill)
+            ]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center)
+            .width(Fill)
+        ]
+        .spacing(km::TOOL_GAP)
+        .height(ROW_H)
+        .align_y(iced::Center)
+        .into()
+    }
+}
+
+fn angle_row(state: &GradientEditorState) -> iced::widget::Row<'_, Message> {
+    row![
+        label(crate::t!("Angle")),
+        crate::ui::style::panel_look::number_checked(
+            text_input("0.0°", &state.angle)
+                .on_input(|value| msg(GradientMsg::Angle(value)))
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .padding(kit::BOX_PAD)
+                .width(ANGLE_W),
+            &state.angle,
+            crate::entities::entry::EntryKind::Angle,
+            kit::combo_style,
+        ),
+        kit::tool_button(
+            crate::ui::icons::themed_undo(km::BAR_ICON, true),
+            crate::t!("Reset angle"),
+            Some(msg(GradientMsg::AngleReset)),
+            false,
+        ),
+        Space::new().width(Fill),
+        checkbox(state.centered)
+            .label(crate::t!("Centered"))
+            .on_toggle(|value| msg(GradientMsg::Centered(value)))
+            .size(km::CHECK)
+            .text_size(ui_text::UI)
+    ]
+    .spacing(km::TOOL_GAP)
+    .height(ROW_H)
+    .align_y(iced::Center)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The preview runs as the fill does: a gradient at 90° upwards, a curved
+    /// one at 0° down across the angle.
+    #[test]
+    fn the_preview_runs_the_way_the_fill_does() {
+        let (red, white) = (AcadColor::Rgb { r: 255, g: 0, b: 0 }, AcadColor::Rgb { r: 255, g: 255, b: 255 });
+        for (kind, angle, first_row_is_light) in
+            [(GradientKind::Linear, 90.0, true), (GradientKind::Curved, 0.0, false)]
+        {
+            let Some(iced::widget::image::Handle::Rgba { width, height, pixels, .. }) =
+                fill_preview(kind, false, red, white, angle)
+            else {
+                panic!("a picture");
+            };
+            let green = |row: u32| pixels[((row * width + width / 2) * 4 + 1) as usize];
+            let (top, bottom) = (green(0), green(height - 1));
+            assert_eq!(top > bottom, first_row_is_light, "{kind:?}: {top} over {bottom}");
+            assert!(top.abs_diff(bottom) > 200, "{kind:?}: {top} over {bottom}");
+        }
+    }
 }

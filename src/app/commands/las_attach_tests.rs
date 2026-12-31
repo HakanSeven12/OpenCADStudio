@@ -85,8 +85,8 @@ pub(super) fn drawn(app: &OpenCADStudio) -> ([[f64; 3]; 2], Vec<[u8; 4]>) {
         point_cloud::placed(document, data, [255; 3], None, &[], None).expect("points drawn");
     let mut span = [[f64::MAX; 3], [f64::MIN; 3]];
     for point in &placed.instances {
-        for k in 0..3 {
-            let at = f64::from(point.pos[k]) + f64::from(point.pos_low[k]);
+        for (k, (&pos, &low)) in point.pos.iter().zip(&point.pos_low).enumerate() {
+            let at = f64::from(pos) + f64::from(low);
             span[0][k] = span[0][k].min(at);
             span[1][k] = span[1][k].max(at);
         }

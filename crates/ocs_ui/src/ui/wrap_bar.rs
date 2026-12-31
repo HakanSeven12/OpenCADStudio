@@ -272,6 +272,85 @@ impl<'a> WrapBar<'a> {
     }
 }
 
+impl WrapBar<'_> {
+    /// Where a trail on the lead's own row starts.
+    fn trail_x(&self, width: f32, trail_w: f32, after_lead: f32) -> f32 {
+        if self.justify_end {
+            (width - trail_w).max(after_lead)
+        } else if self.center_trail {
+            let insets = self
+                .center_span
+                .as_ref()
+                .map_or((0.0, 0.0), CenterSpan::insets);
+            centered_in_span(width, trail_w, insets).max(after_lead)
+        } else {
+            after_lead
+        }
+    }
+
+    /// The middle block, `gap` wide from `x`, centred in a row `row_h` high.
+    fn middle_node(
+        &mut self,
+        tree: &mut widget::Tree,
+        renderer: &Renderer,
+        x: f32,
+        gap: f32,
+        row_h: f32,
+    ) -> Option<layout::Node> {
+        let middle = self.middle.as_mut()?;
+        let limits = layout::Limits::new(Size::new(gap, 0.0), Size::new(gap, row_h));
+        let mid_node =
+            middle
+                .as_widget_mut()
+                .layout(&mut tree.children[1], renderer, &limits);
+        let mid_y = ((row_h - mid_node.size().height) / 2.0).max(0.0);
+        Some(mid_node.move_to(Point::new(x, mid_y)))
+    }
+}
+
+/// The middle and the right end of a flow's last row; one without children
+/// of its own is one row.
+fn last_row(node: &layout::Node) -> Option<(f32, f32)> {
+    let size = node.size();
+    if node.children().is_empty() {
+        Some((size.height / 2.0, size.width))
+    } else {
+        let center = node
+            .children()
+            .iter()
+            .map(|child| child.bounds().center_y())
+            .reduce(f32::max);
+        center.map(|center| {
+            let right = node
+                .children()
+                .iter()
+                .map(|child| child.bounds())
+                .filter(|bounds| (bounds.center_y() - center).abs() < 0.5)
+                .map(|bounds| bounds.x + bounds.width)
+                .fold(0.0f32, f32::max);
+            (center, right)
+        })
+    }
+}
+
+/// The middle and the left end of a flow's first row.
+fn top_row(node: &layout::Node) -> Option<(f32, f32)> {
+    node.children()
+        .iter()
+        .map(|child| child.bounds().center_y())
+        .reduce(f32::min)
+        .map(|top| {
+            let left = node
+                .children()
+                .iter()
+                .map(|child| child.bounds())
+                .filter(|bounds| (bounds.center_y() - top).abs() < 0.5)
+                .map(|bounds| bounds.x)
+                .fold(f32::INFINITY, f32::min);
+            (top, left)
+        })
+}
+
 impl<'a> Widget<Message, Theme, Renderer> for WrapBar<'a> {
     fn diff(&mut self, tree: &mut widget::Tree) {
         let mut refs = self.refs_mut();
@@ -329,17 +408,7 @@ impl<'a> Widget<Message, Theme, Renderer> for WrapBar<'a> {
         if fits {
             // One row: lead left, trail packed after it or flush right.
             let after_lead = lead_sz.width + self.spacing;
-            let trail_x = if self.justify_end {
-                (width - trail_sz.width).max(after_lead)
-            } else if self.center_trail {
-                let insets = self
-                    .center_span
-                    .as_ref()
-                    .map_or((0.0, 0.0), CenterSpan::insets);
-                centered_in_span(width, trail_sz.width, insets).max(after_lead)
-            } else {
-                after_lead
-            };
+            let trail_x = self.trail_x(width, trail_sz.width, after_lead);
             lead_pos = Point::new(0.0, (row_h - lead_sz.height) / 2.0);
             trail_pos = Point::new(trail_x, (row_h - trail_sz.height) / 2.0);
             middle_x = lead_sz.width + self.spacing;
@@ -375,27 +444,7 @@ impl<'a> Widget<Message, Theme, Renderer> for WrapBar<'a> {
             middle_x = 0.0;
             middle_gap = 0.0;
 
-            // The middle and the right end of the lead's last row; a lead
-            // without children of its own is one row.
-            let lead_last_row = if lead_node.children().is_empty() {
-                Some((lead_sz.height / 2.0, lead_sz.width))
-            } else {
-                let center = lead_node
-                    .children()
-                    .iter()
-                    .map(|child| child.bounds().center_y())
-                    .reduce(f32::max);
-                center.map(|center| {
-                    let right = lead_node
-                        .children()
-                        .iter()
-                        .map(|child| child.bounds())
-                        .filter(|bounds| (bounds.center_y() - center).abs() < 0.5)
-                        .map(|bounds| bounds.x + bounds.width)
-                        .fold(0.0f32, f32::max);
-                    (center, right)
-                })
-            };
+            let lead_last_row = last_row(&lead_node);
             let shared_last_row = if self.justify_end && trail_sz.width <= width {
                 lead_last_row.and_then(|(center, last_right)| {
                     let trail_x = (width - trail_sz.width).max(0.0);
@@ -424,21 +473,7 @@ impl<'a> Widget<Message, Theme, Renderer> for WrapBar<'a> {
                 };
                 // A wrapped trail whose top row is short (a flow filled from
                 // the bottom) shares the lead's last row when it fits there.
-                let top_row = trail_node
-                    .children()
-                    .iter()
-                    .map(|child| child.bounds().center_y())
-                    .reduce(f32::min)
-                    .map(|top| {
-                        let left = trail_node
-                            .children()
-                            .iter()
-                            .map(|child| child.bounds())
-                            .filter(|bounds| (bounds.center_y() - top).abs() < 0.5)
-                            .map(|bounds| bounds.x)
-                            .fold(f32::INFINITY, f32::min);
-                        (top, left)
-                    });
+                let top_row = top_row(&trail_node);
                 let shared_top_row = match (self.justify_end, lead_last_row, top_row) {
                     (true, Some((center, last_right)), Some((top, left)))
                         if last_right + self.spacing <= trail_x + left =>
@@ -460,18 +495,7 @@ impl<'a> Widget<Message, Theme, Renderer> for WrapBar<'a> {
         let mut children: Vec<layout::Node> = Vec::with_capacity(3);
         children.push(lead_node.move_to(lead_pos));
 
-        if has_middle {
-            let mid_limits =
-                layout::Limits::new(Size::new(middle_gap, 0.0), Size::new(middle_gap, row_h));
-            let mut mid_node = self.middle.as_mut().unwrap().as_widget_mut().layout(
-                &mut tree.children[1],
-                renderer,
-                &mid_limits,
-            );
-            let mid_y = ((row_h - mid_node.size().height) / 2.0).max(0.0);
-            mid_node = mid_node.move_to(Point::new(middle_x, mid_y));
-            children.push(mid_node);
-        }
+        children.extend(self.middle_node(tree, renderer, middle_x, middle_gap, row_h));
 
         children.push(trail_node.move_to(trail_pos));
 
@@ -759,10 +783,11 @@ fn flow_rows(widths: &[f32], order: &[usize], max_w: f32, gap: f32, from_bottom:
     let mut place = |index: usize| {
         let width = widths[index];
         if x > 0.0 && x + width > max_w {
-            rows.push(Vec::new());
+            rows.push(vec![index]);
             x = 0.0;
+        } else if let Some(row) = rows.last_mut() {
+            row.push(index);
         }
-        rows.last_mut().expect("a row").push(index);
         x += width + gap;
     };
     if from_bottom {

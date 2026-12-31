@@ -275,9 +275,11 @@ mod tests {
         );
         scene.add_entity(EntityType::Line(line));
         let document = &mut scene.session.document;
-        let mut geo = GeoData::default();
-        geo.handle = document.allocate_handle();
-        geo.design_point = Vector3::new(500_000.0, 5_572_242.0, 0.0);
+        let geo = GeoData {
+            handle: document.allocate_handle(),
+            design_point: Vector3::new(500_000.0, 5_572_242.0, 0.0),
+            ..GeoData::default()
+        };
         document.objects.insert(geo.handle, ObjectType::GeoData(Box::new(geo)));
         scene.bump_geometry();
         scene

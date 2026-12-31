@@ -1140,9 +1140,7 @@ mod tests {
         let dictionary = doc.allocate_handle();
         let removed = doc.allocate_handle();
         let retained = doc.allocate_handle();
-        let mut placeholder = document::objects::PlaceHolder::default();
-        placeholder.handle = retained;
-        placeholder.owner = dictionary;
+        let placeholder = document::objects::PlaceHolder { handle: retained, owner: dictionary };
         doc.objects
             .insert(retained, ObjectType::PlaceHolder(placeholder));
         doc.objects.insert(
@@ -1157,11 +1155,13 @@ mod tests {
                 raw_dwg_version: Some(document::DxfVersion::AC1032),
             },
         );
-        let mut value = document::objects::DictionaryWithDefault::default();
-        value.handle = dictionary;
-        value.owner = root;
-        value.entries = vec![("removed".into(), removed), ("retained".into(), retained)];
-        value.default_handle = removed;
+        let value = document::objects::DictionaryWithDefault {
+            handle: dictionary,
+            owner: root,
+            entries: vec![("removed".into(), removed), ("retained".into(), retained)],
+            default_handle: removed,
+            ..Default::default()
+        };
         doc.objects
             .insert(dictionary, ObjectType::DictionaryWithDefault(value));
         assert!(prune_omitted_dxf_records(&mut doc));

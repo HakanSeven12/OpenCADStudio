@@ -111,19 +111,17 @@ fn reference_only_refusals_record_no_undo_step() {
     let handle = host.add_entity(reference_test_line(10.0, 0.0, Handle::NULL));
     // A locked layer is as unwritable for the designation as for every
     // other plugin write.
-    host.app.tabs[0]
+    if let Some(layer) = host.app.tabs[0]
         .scene
         .session.document
         .layers
-        .get_mut("0")
-        .map(|layer| layer.lock());
+        .get_mut("0") { layer.lock() }
     assert!(host.set_reference_only(handle, true).is_err());
-    host.app.tabs[0]
+    if let Some(layer) = host.app.tabs[0]
         .scene
         .session.document
         .layers
-        .get_mut("0")
-        .map(|layer| layer.unlock());
+        .get_mut("0") { layer.unlock() }
     assert!(
         !host.app.tabs[0].scene.session.is_reference_only(handle),
         "refusals must not partially apply the designation"

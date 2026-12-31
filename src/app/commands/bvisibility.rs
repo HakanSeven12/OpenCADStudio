@@ -13,6 +13,104 @@ use crate::modules::draw::modify::bvstate::{BvStateCommand, SEP};
 // `SETVAR ?` (`modules::registry::VariableNames`).
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["BVMODE"]));
 
+/// Writes the answers to the base-point prompt's options into the placed
+/// parameter; the first refusal is the answer.
+fn write_distance_parameter_options(
+    document: &mut Document,
+    definition: Handle,
+    parameter: Handle,
+    kind: crate::scene::block_distance_parameter::Kind,
+    options: &crate::modules::block_editor::distance_parameter::Options,
+) -> Option<&'static str> {
+    use crate::scene::block_authoring::metadata;
+    let labels = matches!(
+        kind,
+        crate::scene::block_distance_parameter::Kind::Linear
+            | crate::scene::block_distance_parameter::Kind::Polar
+            | crate::scene::block_distance_parameter::Kind::XY
+    );
+    let parameter_name = options.name.as_deref().filter(|_| labels);
+    let parameter_name = parameter_name
+        .map(|value| metadata::set_parameter_name(document, definition, parameter, value));
+    let description = options.description.as_deref().map(|value| {
+        metadata::set_text(
+            document,
+            definition,
+            parameter,
+            metadata::Field::Description,
+            value,
+        )
+    });
+    let distance_label = options
+        .distance_label
+        .as_deref()
+        .filter(|_| kind != crate::scene::block_distance_parameter::Kind::XY);
+    let distance_label = distance_label.map(|value| {
+        metadata::set_text(
+            document,
+            definition,
+            parameter,
+            metadata::Field::Name,
+            value,
+        )
+    });
+    let horizontal_label = options
+        .horizontal_label
+        .as_deref()
+        .filter(|_| kind == crate::scene::block_distance_parameter::Kind::XY);
+    let horizontal_label = horizontal_label.map(|value| {
+        metadata::set_text(
+            document,
+            definition,
+            parameter,
+            metadata::Field::Name,
+            value,
+        )
+    });
+    let vertical_label = options
+        .vertical_label
+        .as_deref()
+        .filter(|_| kind == crate::scene::block_distance_parameter::Kind::XY);
+    let vertical_label = vertical_label.map(|value| {
+        metadata::set_text(
+            document,
+            definition,
+            parameter,
+            metadata::Field::SecondaryName,
+            value,
+        )
+    });
+    let angle_label = options
+        .angle_label
+        .as_deref()
+        .filter(|_| kind == crate::scene::block_distance_parameter::Kind::Polar);
+    let angle_label = angle_label.map(|value| {
+        metadata::set_text(
+            document,
+            definition,
+            parameter,
+            metadata::Field::SecondaryName,
+            value,
+        )
+    });
+    let chain = options
+        .chain
+        .map(|value| metadata::set_chain(document, definition, parameter, value));
+    let palette = options
+        .palette
+        .map(|value| metadata::set_visible(document, definition, parameter, value));
+    parameter_name
+        .into_iter()
+        .chain(description)
+        .chain(distance_label)
+        .chain(angle_label)
+        .chain(horizontal_label)
+        .chain(vertical_label)
+        .chain(chain)
+        .chain(palette)
+        .find_map(Result::err)
+}
+
 impl OpenCADStudio {
     pub(in crate::app) fn handle_place_block_orientation_parameter(
         &mut self,
@@ -64,45 +162,54 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.push_undo_snapshot(i, format!("{} parameter", kind.name()));
-        let parameter = crate::scene::block_orientation_parameter::create_with_label(
+        let created = crate::scene::block_orientation_parameter::create_with_label(
             &mut self.tabs[i].scene.session.document,
             definition,
             kind,
-            vector(base),
-            vector(end),
-            vector(reference),
+            crate::scene::block_orientation_parameter::ParameterPoints {
+                base: vector(base),
+                end: vector(end),
+                reference: vector(reference),
+            },
             label_offset,
             options
                 .value_set
                 .as_ref()
                 .filter(|_| kind == crate::scene::block_orientation_parameter::Kind::Rotation),
-        )
-        .expect("validated parameter placement");
-        if let Some(count) = grips
+        );
+        let parameter = match created {
+            Ok(parameter) => parameter,
+            Err(error) => return self.parameter_not_placed(i, error),
+        };
+        let grip_error = grips
             .filter(|_| kind == crate::scene::block_orientation_parameter::Kind::Rotation)
             .filter(|count| *count != 1)
-        {
-            crate::scene::block_grips::config::set(
-                &mut self.tabs[i].scene.session.document,
-                definition,
-                parameter,
-                Some(count),
-            )
-            .expect("validated Rotation grip count");
-        }
+            .and_then(|count| {
+                crate::scene::block_grips::config::set(
+                    &mut self.tabs[i].scene.session.document,
+                    definition,
+                    parameter,
+                    Some(count),
+                )
+                .err()
+            });
         // A new Alignment parameter is Perpendicular; Tangent is the
         // explicit choice, so the type chosen is always written.
-        if kind == crate::scene::block_orientation_parameter::Kind::Alignment {
+        let alignment_error = if kind == crate::scene::block_orientation_parameter::Kind::Alignment
+        {
             crate::scene::block_orientation_parameter::set_alignment_type(
                 &mut self.tabs[i].scene.session.document,
                 definition,
                 parameter,
                 perpendicular,
             )
-            .expect("validated Alignment parameter placement");
-        }
+            .err()
+        } else {
+            None
+        };
         let option_error = {
             use crate::scene::block_authoring::metadata;
+            use crate::scene::block_orientation_parameter::Kind;
             let document = &mut self.tabs[i].scene.session.document;
             let description = options.description.as_deref().map(|value| {
                 metadata::set_text(
@@ -113,11 +220,7 @@ impl OpenCADStudio {
                     value,
                 )
             });
-            let named = matches!(
-                kind,
-                crate::scene::block_orientation_parameter::Kind::Rotation
-                    | crate::scene::block_orientation_parameter::Kind::Flip
-            );
+            let named = matches!(kind, Kind::Rotation | Kind::Flip);
             let parameter_name =
                 options.name.as_deref().filter(|_| named).map(|value| {
                     metadata::set_parameter_name(document, definition, parameter, value)
@@ -145,7 +248,7 @@ impl OpenCADStudio {
                 .chain(palette)
                 .find_map(Result::err)
         };
-        if let Some(error) = option_error {
+        if let Some(error) = grip_error.or(alignment_error).or(option_error) {
             self.command_line.push_error(crate::t!(error).as_ref());
         }
         self.tabs[i].scene.bump_block_definition(definition);
@@ -157,6 +260,14 @@ impl OpenCADStudio {
         self.command_line
             .push_output(crate::tf!("{} parameter placed.", crate::t!(kind.name())).as_ref());
         self.finish_parameter_set_placement(i, parameter)
+    }
+
+    /// Says why a parameter was not placed. What the attempt already wrote,
+    /// if anything, stays one undo step.
+    fn parameter_not_placed(&mut self, i: usize, error: &'static str) -> Task<Message> {
+        self.command_line.push_error(crate::t!(error).as_ref());
+        self.finish_pending_history(i);
+        Task::none()
     }
 
     pub(in crate::app) fn handle_place_block_distance_parameter(
@@ -201,13 +312,15 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.push_undo_snapshot(i, format!("{} parameter", kind.name()));
-        let parameter = crate::scene::block_distance_parameter::create_with(
+        let created = crate::scene::block_distance_parameter::create_with(
             &mut self.tabs[i].scene.session.document,
             definition,
             kind,
-            vector(base),
-            vector(end),
-            vector(label),
+            crate::scene::block_distance_parameter::ParameterPoints {
+                base: vector(base),
+                end: vector(end),
+                label: vector(label),
+            },
             options
                 .base_location
                 .filter(|_| kind == crate::scene::block_distance_parameter::Kind::Linear),
@@ -215,27 +328,31 @@ impl OpenCADStudio {
                 .value_set
                 .as_ref()
                 .filter(|_| kind == crate::scene::block_distance_parameter::Kind::Linear),
-        )
-        .expect("validated parameter placement");
-        if kind == crate::scene::block_distance_parameter::Kind::Polar {
-            crate::scene::block_distance_parameter::set_polar_value_sets(
-                &mut self.tabs[i].scene.session.document,
-                parameter,
-                options.value_set.as_ref(),
-                options.angle_value_set.as_ref(),
-            )
-            .expect("a placed polar parameter carries its value sets");
-        }
-        if kind == crate::scene::block_distance_parameter::Kind::XY {
-            crate::scene::block_distance_parameter::set_xy_value_sets(
-                &mut self.tabs[i].scene.session.document,
-                parameter,
-                options.value_set.as_ref(),
-                options.vertical_value_set.as_ref(),
-            )
-            .expect("a placed xy parameter carries its value sets");
-        }
-        if let Some(count) = grips
+        );
+        let parameter = match created {
+            Ok(parameter) => parameter,
+            Err(error) => return self.parameter_not_placed(i, error),
+        };
+        let value_sets = match kind {
+            crate::scene::block_distance_parameter::Kind::Linear => Ok(()),
+            crate::scene::block_distance_parameter::Kind::Polar => {
+                crate::scene::block_distance_parameter::set_polar_value_sets(
+                    &mut self.tabs[i].scene.session.document,
+                    parameter,
+                    options.value_set.as_ref(),
+                    options.angle_value_set.as_ref(),
+                )
+            }
+            crate::scene::block_distance_parameter::Kind::XY => {
+                crate::scene::block_distance_parameter::set_xy_value_sets(
+                    &mut self.tabs[i].scene.session.document,
+                    parameter,
+                    options.value_set.as_ref(),
+                    options.vertical_value_set.as_ref(),
+                )
+            }
+        };
+        let grip_error = grips
             .filter(|_| {
                 matches!(
                     kind,
@@ -244,106 +361,23 @@ impl OpenCADStudio {
                 )
             })
             .filter(|count| *count != 1)
-        {
-            crate::scene::block_grips::config::set(
-                &mut self.tabs[i].scene.session.document,
-                definition,
-                parameter,
-                Some(count),
-            )
-            .expect("validated XY grip count");
-        }
-        let option_error = {
-            use crate::scene::block_authoring::metadata;
-            let document = &mut self.tabs[i].scene.session.document;
-            let labels = matches!(
-                kind,
-                crate::scene::block_distance_parameter::Kind::Linear
-                    | crate::scene::block_distance_parameter::Kind::Polar
-                    | crate::scene::block_distance_parameter::Kind::XY
-            );
-            let parameter_name = options.name.as_deref().filter(|_| labels);
-            let parameter_name = parameter_name
-                .map(|value| metadata::set_parameter_name(document, definition, parameter, value));
-            let description = options.description.as_deref().map(|value| {
-                metadata::set_text(
-                    document,
+            .and_then(|count| {
+                crate::scene::block_grips::config::set(
+                    &mut self.tabs[i].scene.session.document,
                     definition,
                     parameter,
-                    metadata::Field::Description,
-                    value,
+                    Some(count),
                 )
+                .err()
             });
-            let distance_label = options
-                .distance_label
-                .as_deref()
-                .filter(|_| kind != crate::scene::block_distance_parameter::Kind::XY);
-            let distance_label = distance_label.map(|value| {
-                metadata::set_text(
-                    document,
-                    definition,
-                    parameter,
-                    metadata::Field::Name,
-                    value,
-                )
-            });
-            let horizontal_label = options
-                .horizontal_label
-                .as_deref()
-                .filter(|_| kind == crate::scene::block_distance_parameter::Kind::XY);
-            let horizontal_label = horizontal_label.map(|value| {
-                metadata::set_text(
-                    document,
-                    definition,
-                    parameter,
-                    metadata::Field::Name,
-                    value,
-                )
-            });
-            let vertical_label = options
-                .vertical_label
-                .as_deref()
-                .filter(|_| kind == crate::scene::block_distance_parameter::Kind::XY);
-            let vertical_label = vertical_label.map(|value| {
-                metadata::set_text(
-                    document,
-                    definition,
-                    parameter,
-                    metadata::Field::SecondaryName,
-                    value,
-                )
-            });
-            let angle_label = options
-                .angle_label
-                .as_deref()
-                .filter(|_| kind == crate::scene::block_distance_parameter::Kind::Polar);
-            let angle_label = angle_label.map(|value| {
-                metadata::set_text(
-                    document,
-                    definition,
-                    parameter,
-                    metadata::Field::SecondaryName,
-                    value,
-                )
-            });
-            let chain = options
-                .chain
-                .map(|value| metadata::set_chain(document, definition, parameter, value));
-            let palette = options
-                .palette
-                .map(|value| metadata::set_visible(document, definition, parameter, value));
-            parameter_name
-                .into_iter()
-                .chain(description)
-                .chain(distance_label)
-                .chain(angle_label)
-                .chain(horizontal_label)
-                .chain(vertical_label)
-                .chain(chain)
-                .chain(palette)
-                .find_map(Result::err)
-        };
-        if let Some(error) = option_error {
+        let option_error = write_distance_parameter_options(
+            &mut self.tabs[i].scene.session.document,
+            definition,
+            parameter,
+            kind,
+            &options,
+        );
+        if let Some(error) = value_sets.err().or(grip_error).or(option_error) {
             self.command_line.push_error(crate::t!(error).as_ref());
         }
         self.tabs[i].scene.bump_block_definition(definition);
@@ -385,17 +419,17 @@ impl OpenCADStudio {
                     session.br_handle,
                 )
             }
-            "ROTATION" | "R" | "ALIGNMENT" | "A" | "FLIP" | "F" => {
-                crate::scene::block_orientation_parameter::placement_error(
-                    &tab.scene.session.document,
-                    session.br_handle,
-                    crate::scene::block_orientation_parameter::Kind::parse(kind).unwrap(),
-                )
-            }
             "VISIBILITY" | "V" => {
                 visibility::placement_error(&tab.scene.session.document, session.br_handle)
             }
-            _ => Some("Invalid option keyword."),
+            other => match crate::scene::block_orientation_parameter::Kind::parse(other) {
+                Some(kind) => crate::scene::block_orientation_parameter::placement_error(
+                    &tab.scene.session.document,
+                    session.br_handle,
+                    kind,
+                ),
+                None => Some("Invalid option keyword."),
+            },
         }
     }
 
@@ -435,13 +469,16 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.push_undo_snapshot(i, "Point parameter");
-        let parameter = crate::scene::block_point_parameter::create(
+        let created = crate::scene::block_point_parameter::create(
             &mut self.tabs[i].scene.session.document,
             definition,
             document::types::Vector3::new(location.x, location.y, location.z),
             document::types::Vector3::new(label.x, label.y, label.z),
-        )
-        .expect("validated Point placement");
+        );
+        let parameter = match created {
+            Ok(parameter) => parameter,
+            Err(error) => return self.parameter_not_placed(i, error),
+        };
         let option_error = {
             use crate::scene::block_authoring::metadata;
             let document = &mut self.tabs[i].scene.session.document;
@@ -530,12 +567,14 @@ impl OpenCADStudio {
         }
         self.push_undo_snapshot(i, "Visibility parameter");
         let document = &mut self.tabs[i].scene.session.document;
-        let parameter = visibility::create(
+        let created = visibility::create(
             document,
             definition,
             document::types::Vector3::new(location.x, location.y, location.z),
-        )
-        .expect("validated visibility placement");
+        );
+        let Some(parameter) = created else {
+            return self.parameter_not_placed(i, "The parameter is unavailable.");
+        };
         self.tabs[i].scene.bump_block_definition(definition);
         self.tabs[i].dirty = true;
         self.tabs[i].active_cmd = None;
@@ -650,8 +689,11 @@ impl OpenCADStudio {
 
     pub(super) fn dispatch_bvisibility(&mut self, cmd: &str, _i: usize) -> Option<Task<Message>> {
         let variable = cmd.strip_prefix("SETVAR ").unwrap_or(cmd);
-        if variable == "BVMODE" || variable.starts_with("BVMODE ") {
-            let value = variable.strip_prefix("BVMODE").unwrap().trim();
+        if let Some(value) = variable
+            .strip_prefix("BVMODE")
+            .filter(|rest| rest.is_empty() || rest.starts_with(' '))
+        {
+            let value = value.trim();
             // Inline command probing may have opened the bare variable prompt.
             if !value.is_empty() && self.pending.pending_setvar.as_deref() == Some("BVMODE") {
                 self.pending.pending_setvar = None;
@@ -745,7 +787,7 @@ impl OpenCADStudio {
 
 fn start_bparameterset_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    let label = cmd.strip_prefix("BPARAMETERSET").unwrap().trim();
+    let label = crate::app::commands::words_after_verb(cmd);
     let Some(set) = crate::modules::block_editor::parameter_set::get(label) else {
         app.command_line
             .push_error(crate::t!("This Parameter Set is not supported yet.").as_ref());
@@ -796,7 +838,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 fn start_bactionbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    Some(app.start_action_bar_command(cmd.strip_prefix("BACTIONBAR").unwrap().trim()))
+    Some(app.start_action_bar_command(crate::app::commands::words_after_verb(cmd)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -811,7 +853,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 fn start_blookuptable_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
-    Some(app.open_lookup_table(cmd.strip_prefix("BLOOKUPTABLE").unwrap().trim()))
+    Some(app.open_lookup_table(crate::app::commands::words_after_verb(cmd)))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -829,7 +871,7 @@ fn start_bparameter_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
     let Some(block) = app.visibility_block(i, "BPARAMETER") else {
         return Some(Task::none());
     };
-    let parameter_type = cmd.strip_prefix("BPARAMETER").unwrap().trim();
+    let parameter_type = crate::app::commands::words_after_verb(cmd);
     if let Some(kind) =
         crate::modules::block_editor::single_parameter::Kind::parse(parameter_type)
     {

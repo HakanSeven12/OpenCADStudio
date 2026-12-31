@@ -80,7 +80,7 @@ impl Body {
             let flat: Vec<Vec<[f64; 3]>> =
                 rings.iter().map(|ring| ring.iter().map(|p| p.to_array()).collect()).collect();
             let cap = ocs_geom::space::polygon::triangulate_rings(&flat, ocs_geom::geom2d::Tolerance::default());
-            for face in cap.chunks_exact(3) {
+            for face in cap.as_chunks::<3>().0 {
                 let [a, b, c] = [face[0], face[1], face[2]].map(DVec3::from);
                 self.triangles.push(if (b - a).cross(c - a).dot(up) < 0.0 { [a, c, b] } else { [a, b, c] });
             }

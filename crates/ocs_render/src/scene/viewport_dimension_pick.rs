@@ -380,6 +380,48 @@ pub fn planar_pick_distance(entity: &EntityType, point: DVec3) -> Option<f64> {
     )
 }
 
+/// Distance to the particular feature accepted by a snap, rather than to the
+/// nearest curve. A circle's center is deliberately not on its circumference.
+pub fn feature_pick_distance(
+    entity: &EntityType,
+    point: DVec3,
+    kind: Option<crate::snap::SnapType>,
+) -> Option<f64> {
+    use crate::snap::SnapType as S;
+    let points: Vec<document::types::Vector3> = match kind {
+        Some(S::Center) => match entity {
+            EntityType::Circle(c) => vec![c.center_wcs()],
+            EntityType::Arc(a) => vec![a.center_wcs()],
+            EntityType::Ellipse(e) => vec![e.center],
+            _ => return None,
+        },
+        Some(S::Endpoint) => crate::scene::dimension_assoc::source_points(entity),
+        Some(S::Node) => match entity {
+            EntityType::Point(p) => vec![p.location],
+            _ => return None,
+        },
+        Some(S::Midpoint | S::Quadrant) => {
+            let planar = crate::entities::curve::entity_curve(entity)?;
+            ocs_geom::geom2d::snap::characteristic_points(&planar.curve)
+                .into_iter()
+                .filter(|p| match kind {
+                    Some(S::Midpoint) => p.kind == ocs_geom::geom2d::snap::SnapKind::Midpoint,
+                    _ => p.kind == ocs_geom::geom2d::snap::SnapKind::Quadrant,
+                })
+                .map(|p| {
+                    let p = planar.plane.point_at(p.point);
+                    document::types::Vector3::new(p[0], p[1], p[2])
+                })
+                .collect()
+        }
+        _ => return planar_pick_distance(entity, point),
+    };
+    points
+        .into_iter()
+        .map(|p| (DVec3::new(p.x, p.y, p.z) - point).truncate().length())
+        .min_by(f64::total_cmp)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,46 +474,4 @@ mod tests {
             );
         }
     }
-}
-
-/// Distance to the particular feature accepted by a snap, rather than to the
-/// nearest curve. A circle's center is deliberately not on its circumference.
-pub fn feature_pick_distance(
-    entity: &EntityType,
-    point: DVec3,
-    kind: Option<crate::snap::SnapType>,
-) -> Option<f64> {
-    use crate::snap::SnapType as S;
-    let points: Vec<document::types::Vector3> = match kind {
-        Some(S::Center) => match entity {
-            EntityType::Circle(c) => vec![c.center_wcs()],
-            EntityType::Arc(a) => vec![a.center_wcs()],
-            EntityType::Ellipse(e) => vec![e.center],
-            _ => return None,
-        },
-        Some(S::Endpoint) => crate::scene::dimension_assoc::source_points(entity),
-        Some(S::Node) => match entity {
-            EntityType::Point(p) => vec![p.location],
-            _ => return None,
-        },
-        Some(S::Midpoint | S::Quadrant) => {
-            let planar = crate::entities::curve::entity_curve(entity)?;
-            ocs_geom::geom2d::snap::characteristic_points(&planar.curve)
-                .into_iter()
-                .filter(|p| match kind {
-                    Some(S::Midpoint) => p.kind == ocs_geom::geom2d::snap::SnapKind::Midpoint,
-                    _ => p.kind == ocs_geom::geom2d::snap::SnapKind::Quadrant,
-                })
-                .map(|p| {
-                    let p = planar.plane.point_at(p.point);
-                    document::types::Vector3::new(p[0], p[1], p[2])
-                })
-                .collect()
-        }
-        _ => return planar_pick_distance(entity, point),
-    };
-    points
-        .into_iter()
-        .map(|p| (DVec3::new(p.x, p.y, p.z) - point).truncate().length())
-        .min_by(f64::total_cmp)
 }

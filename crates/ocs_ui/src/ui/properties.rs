@@ -8,9 +8,10 @@
 //! • Geometry   → text_input per coordinate / dimension field
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
-use std::{fmt, sync::Arc};
+use std::{borrow::Cow, fmt, sync::Arc};
 
 use crate::t;
+use crate::ui::kit::{with_name_column, NameColumn};
 use crate::ui::style::text as ui_text;
 use document::types::{Color as AcadColor, LineWeight};
 use document::Handle;
@@ -105,311 +106,6 @@ impl fmt::Display for SelectionGroup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.label)
     }
-}
-
-#[derive(Clone)]
-struct HatchPatternPreview {
-    pattern: crate::scene::model::hatch_model::HatchPattern,
-    padding: f32,
-    /// Turns the sample, in radians.
-    angle: f32,
-}
-
-impl canvas::Program<Message> for HatchPatternPreview {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &iced::Renderer,
-        theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
-
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let pad = self.padding;
-        let sample = canvas::Path::rectangle(
-            Point::new(pad, pad),
-            Size::new(
-                (bounds.width - pad * 2.0).max(0.0),
-                (bounds.height - pad * 2.0).max(0.0),
-            ),
-        );
-        frame.fill(&sample, crate::ui::style::chrome::surface(theme));
-
-        match &self.pattern {
-            HatchPattern::Solid => {
-                frame.fill(
-                    &sample,
-                    crate::ui::style::chrome::text(theme).scale_alpha(0.72),
-                );
-            }
-            HatchPattern::Gradient { .. } => {
-                frame.fill(&sample, crate::ui::style::chrome::lit(theme));
-            }
-            HatchPattern::Pattern(_) => {
-                let model = HatchModel {
-                    entity: None,
-                    effective_layer: None,
-                    pattern_origin: None,
-                    render_instance: None,
-                    world_origin: [0.0, 0.0],
-                    boundary: Arc::new(vec![
-                        [pad, pad],
-                        [bounds.width - pad, pad],
-                        [bounds.width - pad, bounds.height - pad],
-                        [pad, bounds.height - pad],
-                    ]),
-                    boundary_wcs: None,
-                    fill_plane: None,
-                    fill_plane_boundary: None,
-                    boundary_exterior: None,
-                    boundary_sources: None,
-                    boundary_paths: None,
-                    style: document::entities::HatchStyleType::Normal,
-                    pattern: self.pattern.clone(),
-                    name: String::new(),
-                    color: [1.0; 4],
-                    aci: 0,
-                    line_weight_px: 1.0,
-                    angle_offset: self.angle,
-                    scale: hatch_preview_scale(&self.pattern),
-                    draw_depth: 0.0,
-                };
-                let stroke = canvas::Stroke::default()
-                    .with_color(crate::ui::style::chrome::text(theme))
-                    .with_width(1.0);
-                for segment in model.pattern_segments() {
-                    frame.stroke(
-                        &canvas::Path::line(
-                            Point::new(segment[0][0] as f32, bounds.height - segment[0][1] as f32),
-                            Point::new(segment[1][0] as f32, bounds.height - segment[1][1] as f32),
-                        ),
-                        stroke,
-                    );
-                }
-            }
-        }
-
-        frame.stroke(
-            &sample,
-            canvas::Stroke::default()
-                .with_color(crate::ui::style::chrome::border(theme))
-                .with_width(1.0),
-        );
-        vec![frame.into_geometry()]
-    }
-}
-
-fn hatch_preview_scale(pattern: &crate::scene::model::hatch_model::HatchPattern) -> f32 {
-    use crate::scene::model::hatch_model::HatchPattern;
-
-    let HatchPattern::Pattern(families) = pattern else {
-        return 1.0;
-    };
-    let spacing = families
-        .iter()
-        .filter_map(|family| {
-            let spacing = family.dy.abs();
-            (spacing > 1.0e-4).then_some(spacing)
-        })
-        .fold(f32::INFINITY, f32::min);
-    if spacing.is_finite() {
-        (8.0 / spacing).clamp(0.01, 100.0)
-    } else {
-        1.0
-    }
-}
-
-pub fn hatch_pattern_preview(
-    pattern: crate::scene::model::hatch_model::HatchPattern,
-    height: f32,
-) -> Element<'static, Message> {
-    canvas(HatchPatternPreview {
-        pattern,
-        padding: 4.0,
-        angle: 0.0,
-    })
-    .width(Length::Fill)
-    .height(height)
-    .into()
-}
-
-/// A sample that fills its place to the edge, turned by `angle_deg`.
-pub fn hatch_pattern_swatch(
-    pattern: crate::scene::model::hatch_model::HatchPattern,
-    angle_deg: f32,
-    height: f32,
-) -> Element<'static, Message> {
-    canvas(HatchPatternPreview {
-        pattern,
-        padding: 0.5,
-        angle: angle_deg.to_radians(),
-    })
-    .width(Length::Fill)
-    .height(height)
-    .into()
-}
-
-pub fn compact_hatch_pattern_preview(
-    pattern: crate::scene::model::hatch_model::HatchPattern,
-) -> Element<'static, Message> {
-    canvas(HatchPatternPreview {
-        pattern,
-        padding: 0.5,
-        angle: 0.0,
-    })
-    .width(Length::Fill)
-    .height(ROW_H)
-    .into()
-}
-
-fn hatch_pattern_matches(
-    entry: &crate::scene::model::hatch_patterns::PatternEntry,
-    search: &str,
-) -> bool {
-    let query = search.trim();
-    query.is_empty()
-        || entry.name.to_lowercase().contains(&query.to_lowercase())
-        || entry
-            .description
-            .to_lowercase()
-            .contains(&query.to_lowercase())
-}
-
-pub fn filtered_hatch_patterns(
-    search: &str,
-) -> Vec<&'static crate::scene::model::hatch_patterns::PatternEntry> {
-    crate::scene::model::hatch_patterns::catalog()
-        .iter()
-        .filter(|entry| hatch_pattern_matches(entry, search))
-        .collect()
-}
-
-/// Messages of a hatch pattern picker; the Properties panel and the Graphic
-/// Attributes palette each route them to their own state.
-pub struct PatternPickerMessages {
-    pub search_id: &'static str,
-    pub on_search: fn(String) -> Message,
-    pub on_confirm: Message,
-    pub on_focus: fn(usize) -> Message,
-    pub on_changed: fn(String) -> Message,
-}
-
-pub fn hatch_pattern_picker_content<'a>(
-    search_value: &str,
-    focus: usize,
-    current: &str,
-    messages: PatternPickerMessages,
-) -> Element<'a, Message> {
-    let PatternPickerMessages {
-        search_id,
-        on_search,
-        on_confirm,
-        on_focus,
-        on_changed,
-    } = messages;
-    let search = text_input(t!("Search patterns…").as_ref(), search_value)
-        .id(iced::widget::Id::new(search_id))
-        .on_input(on_search)
-        .on_submit(on_confirm)
-        .size(ui_text::UI)
-        .line_height(crate::ui::style::text::line())
-        .padding([5, 7])
-        .width(Length::Fill);
-
-    let mut grid = column![].spacing(6);
-    let visible = filtered_hatch_patterns(search_value);
-    for (row_index, pair) in visible.chunks(2).enumerate() {
-        let mut cards = row![].spacing(6);
-        for (column_index, entry) in pair.iter().enumerate() {
-            let index = row_index * 2 + column_index;
-            let selected = current.eq_ignore_ascii_case(&entry.name);
-            let focused = focus == index;
-            let name = entry.name.clone();
-            let preview = hatch_pattern_preview(entry.gpu.clone(), PATTERN_PREVIEW_H);
-            let card = button(
-                column![
-                    preview,
-                    container(
-                        text(crate::ui::text_util::elide(&entry.name, 20))
-                            .size(ui_text::UI)
-                            .line_height(crate::ui::style::text::line())
-                    )
-                    .width(Length::Fill)
-                    .align_x(iced::Center),
-                ]
-                .spacing(3),
-            )
-            .on_press(on_changed(name))
-            .style(move |theme: &Theme, status| {
-                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                let pair = if selected {
-                    iced::theme::palette::Pair::new(
-                        crate::ui::style::chrome::lit(theme),
-                        crate::ui::style::chrome::strong(theme),
-                    )
-                } else if hovered || focused {
-                    iced::theme::palette::Pair::new(
-                        crate::ui::style::chrome::hover(theme),
-                        crate::ui::style::chrome::strong(theme),
-                    )
-                } else {
-                    iced::theme::palette::Pair::new(
-                        crate::ui::style::chrome::surface_raised(theme),
-                        crate::ui::style::chrome::text(theme),
-                    )
-                };
-                button::Style {
-                    background: Some(Background::Color(pair.color)),
-                    text_color: pair.text,
-                    border: Border {
-                        color: if selected || focused {
-                            crate::ui::style::chrome::accent(theme)
-                        } else {
-                            crate::ui::style::chrome::border(theme)
-                        },
-                        width: if selected || focused { 2.0 } else { 1.0 },
-                        radius: 4.0.into(),
-                    },
-                    ..Default::default()
-                }
-            })
-            .padding(5)
-            .width(PATTERN_CARD_W);
-            cards = cards.push(mouse_area(card).on_enter(on_focus(index)));
-        }
-        grid = grid.push(cards);
-    }
-
-    let results: Element<'_, Message> = if visible.is_empty() {
-        container(
-            text(t!("No matching patterns"))
-                .size(ui_text::UI)
-                .line_height(crate::ui::style::text::line())
-                .style(hint_text_style),
-        )
-        .padding(12)
-        .width(Length::Fill)
-        .center_x(Length::Fill)
-        .into()
-    } else {
-        scrollable(grid)
-            .height(Length::Fill)
-            .width(Length::Fill)
-            .into()
-    };
-    // Opaque: over the scroll bar and the gaps between cards the picker has
-    // no cursor of its own, and the drawing under it would take the pointer.
-    iced::widget::opaque(
-        container(column![search, results].spacing(7))
-            .style(container::bordered_box)
-            .padding(8)
-            .width(PATTERN_PICKER_W)
-            .height(Length::Fixed(PATTERN_PICKER_H)),
-    )
 }
 
 /// All standard CAD lineweight options for the combobox.
@@ -680,17 +376,54 @@ impl fmt::Display for LocalizedChoice {
     }
 }
 
-/// A choice row's option as shown: translated, except a Civil object's
-/// style names, which are the drawing's own names.
+/// Translate built-in choices, leaving the drawing's own names alone.
 pub(crate) fn choice_label(field: &str, raw: &str) -> String {
-    if field.starts_with("ext_civil_") && field.ends_with("_style") {
+    if (field.starts_with("ext_civil_") && field.ends_with("_style"))
+        || (field == "material" && !matches!(raw, "ByLayer" | "ByBlock" | "Global"))
+        || (field == "plot_style" && !matches!(raw, "ByLayer" | "ByBlock" | "ByColor" | "Normal"))
+        || (field == "view_plot_style_table" && raw != "None")
+        || field == "view_annotation_scale"
+    {
         raw.to_string()
     } else {
         LocalizedChoice::new(raw.to_string()).to_string()
     }
 }
 
+/// Editable choices can also be block names. Only transparency has
+/// translatable presets. The message sent on selection keeps the raw value.
+fn edit_choice_label<'a>(field: &str, raw: &'a str) -> Cow<'a, str> {
+    match (field, raw) {
+        ("transparency", "ByLayer" | "ByBlock") => t!(raw),
+        _ => Cow::Borrowed(raw),
+    }
+}
+
+/// Keep the model's mixed-value marker out of both the display and the edit buffer.
+fn property_input<'a>(
+    placeholder: &str,
+    current: &str,
+    typed: Option<&str>,
+) -> text_input::TextInput<'a, Message> {
+    if current == VARIES_LABEL {
+        text_input(t!("Varies").as_ref(), typed.unwrap_or_default())
+    } else {
+        text_input(placeholder, typed.unwrap_or(current))
+    }
+}
+
+fn display_value(raw: &str) -> Cow<'_, str> {
+    match raw {
+        VARIES_LABEL => t!("Varies"),
+        _ => Cow::Borrowed(raw),
+    }
+}
+
+mod patterns;
 mod quick;
+mod rows;
+pub use patterns::*;
+pub use rows::*;
 pub use quick::{BoxState, PropBox, RolloverMsg};
 
 // ── PropertiesPanel ───────────────────────────────────────────────────────
@@ -890,27 +623,21 @@ impl PropertiesPanel {
             if !open(section) {
                 continue;
             }
-            let mut idx = 0;
-            while idx < section.props.len() {
-                let group_len = if section.title == "View" {
-                    0
-                } else {
-                    coord_group_len(&section.props, idx)
-                };
-                if !shown(&section.props[idx]) {
-                    idx += group_len.max(1);
-                } else if group_len >= 2 {
-                    let base = coord_base(&section.props[idx].label);
+            for group in property_groups(section) {
+                let prop = &group[0];
+                if !shown(prop) {
+                    continue;
+                }
+                if group.len() > 1 {
+                    let base = coord_base(&prop.label);
                     let key = format!("{}:{}", section.title, base);
                     if self.expanded_groups.contains(&key) {
-                        for prop in &section.props[idx..idx + group_len] {
+                        for prop in group {
                             keys.extend(prop_field_keys(prop));
                         }
                     }
-                    idx += group_len;
                 } else {
-                    keys.extend(prop_field_keys(&section.props[idx]));
-                    idx += 1;
+                    keys.extend(prop_field_keys(prop));
                 }
             }
         }
@@ -995,10 +722,14 @@ impl PropertiesPanel {
         let content: Element<'_, Message> = if self.sections.is_empty() {
             crate::ui::kit::empty_state(t!("Select an object to view properties"))
         } else {
-            let mut col = column![].spacing(0);
-            for section in &self.sections {
-                col = col.push(self.render_section(section));
-            }
+            let names = NameColumn::Palette(self.palette_name_width(width));
+            let col = with_name_column(names, || {
+                column(
+                    self.sections
+                        .iter()
+                        .map(|section| self.render_section(section)),
+                )
+            });
             crate::ui::kit::scroll_area(col.width(Length::Fill))
                 .map(|message| tag_picker(false, message))
         };
@@ -1015,6 +746,48 @@ impl PropertiesPanel {
     }
 
     // ── Section renderer ──────────────────────────────────────────────────
+
+    /// Keep a common divider for all visible rows. Leave at least half the
+    /// space for editing values and let longer names wrap in a narrow dock.
+    fn palette_name_width(&self, width: f32) -> f32 {
+        use crate::ui::style::{kit_metrics as km, text_metrics};
+        let frame = km::GRID_INSET_L + km::GRID_INSET_R + km::INDENT + 3.0 * km::LINE;
+        let cells = (width - frame).max(0.0);
+        // The colour field needs a swatch and an arrow around its translated
+        // value. Keep the divider stable when a different colour is picked.
+        let by_layer = text_metrics::width(&t!("ByLayer"), ui_text::UI, false);
+        let values = (by_layer + quick::SWATCH_ROOM).clamp(cells * 0.5, cells * 0.6);
+        let limit = (cells - values).floor().min(km::NAME_COL_MOST_W);
+        let mut widest = km::NAME_COL_W;
+        for section in &self.sections {
+            if self.collapsed_sections.contains(&section.title) {
+                continue;
+            }
+            for group in property_groups(section) {
+                if widest >= limit {
+                    return limit;
+                }
+                let prop = &group[0];
+                let (name, extra) = match &prop.value {
+                    PropValue::ParamRow { .. }
+                    | PropValue::ParamAddRow
+                    | PropValue::ParamsVisibilityToggle(_)
+                    | PropValue::EntityLink { .. } => continue,
+                    PropValue::AttrText { tag, .. } => (tag.as_str(), 0.0),
+                    PropValue::PluginParam {
+                        name,
+                        editable: true,
+                        ..
+                    } => (name.as_str(), 0.0),
+                    _ if group.len() > 1 => (coord_base(&prop.label), km::CARET + km::TOOL_GAP),
+                    _ => (prop.label.as_str(), 0.0),
+                };
+                let text = text_metrics::width(name, ui_text::UI, false);
+                widest = widest.max(text + extra + 2.0 * km::CELL_PAD_X + 1.0);
+            }
+        }
+        widest.min(limit)
+    }
 
     fn render_section<'a>(&'a self, section: &'a PropSection) -> Element<'a, Message> {
         let collapsed = self.collapsed_sections.contains(&section.title);
@@ -1043,40 +816,31 @@ impl PropertiesPanel {
         let mut rows = Vec::new();
         // Consecutive "<Base> X / <Base> Y [/ <Base> Z]" text rows collapse
         // into one clickable summary row; clicking expands the components.
-        let mut idx = 0;
-        while idx < section.props.len() {
-            let group_len = if section.title == "View" {
-                0
-            } else {
-                coord_group_len(&section.props, idx)
-            };
-            if !shown(&section.props[idx]) {
-                idx += group_len.max(1);
+        for group in property_groups(section) {
+            let prop = &group[0];
+            if !shown(prop) {
                 continue;
             }
-            if group_len >= 2 {
-                let base = coord_base(&section.props[idx].label);
+            if group.len() > 1 {
+                let base = coord_base(&prop.label);
                 let key = format!("{}:{}", section.title, base);
                 let expanded = self.expanded_groups.contains(&key);
                 self.building_row(&section.title, base);
-                let joined = section.props[idx..idx + group_len]
+                let joined = group
                     .iter()
                     .map(prop_text_value)
                     .collect::<Vec<_>>()
                     .join(", ");
                 rows.push(render_group_row(base, key, expanded, joined));
                 if expanded {
-                    for prop in &section.props[idx..idx + group_len] {
+                    for prop in group {
                         self.building_row(&section.title, &prop.label);
                         rows.push(self.render_prop_row(prop, coord_component(&prop.label)));
                     }
                 }
-                idx += group_len;
             } else {
-                let prop = &section.props[idx];
                 self.building_row(&section.title, &prop.label);
                 rows.push(self.render_prop_row(prop, &prop.label));
-                idx += 1;
             }
         }
 
@@ -1092,6 +856,93 @@ impl PropertiesPanel {
         crate::ui::kit::building_row(Some(Message::Prop(PropMsg::RowSelect(key))), selected);
     }
 
+    /// A number of a dynamic block, typed in a field.
+    fn render_block_number_row<'a>(
+        &'a self,
+        label: &'a str,
+        key: crate::scene::model::object::BlockParameterKey,
+        value: &'a str,
+        description: &'a str,
+    ) -> Element<'a, Message> {
+        let field = FieldKey::BlockParameter(key);
+        let varies = crate::tr!("common", "varies");
+        let mixed = key.batch_generation.is_some() && value == varies;
+        let display = self
+            .edit_buf
+            .get(&field)
+            .map(String::as_str)
+            .unwrap_or(if mixed { "" } else { value });
+        let input = text_input(if mixed { &varies } else { "" }, display)
+            .id(self.field_id(&field))
+            .on_input(move |value| Message::Prop(PropMsg::BlockInput { key, value }))
+            .on_submit(Message::Prop(PropMsg::BlockCommit(key)))
+            .size(ui_text::UI)
+            .line_height(crate::ui::style::text::line())
+            .style(text_input_style)
+            .padding(crate::ui::kit::FIELD_PAD)
+            .width(Length::Fill);
+        let row = prop_row_with_active(
+            label,
+            input.into(),
+            self.active_field.as_ref() == Some(&field),
+        );
+        with_description(row, description)
+    }
+
+    /// A choice of a dynamic block, picked from a list.
+    fn render_block_choice_row<'a>(
+        &'a self,
+        label: &'a str,
+        key: crate::scene::model::object::BlockParameterKey,
+        selected: usize,
+        options: &'a [String],
+        description: &'a str,
+    ) -> Element<'a, Message> {
+        let quick = self.rendering_quick.get();
+        let open = self.open_block_picker == Some((key, quick));
+        let shown = choice_cell_text(options, selected);
+        let head = crate::ui::kit::dropdown_head(
+            shown,
+            false,
+            open,
+            Message::Prop(PropMsg::BlockPickerToggle { key, quick }),
+        );
+        // A drawing can hold thousands of blocks: the rows and their
+        // width are built only while the list is open, not per frame.
+        let (rows, width) = if open {
+            let rows = options
+                .iter()
+                .enumerate()
+                .map(|(index, option)| {
+                    crate::ui::kit::dropdown_option(
+                        option.as_str(),
+                        option.as_str(),
+                        Message::Prop(PropMsg::BlockChoice { key, index }),
+                        index == selected,
+                    )
+                })
+                .collect();
+            (rows, self.list_width(options.iter().map(String::as_str)))
+        } else {
+            (Vec::new(), 0.0)
+        };
+        let list = crate::ui::dropdown_list::DropdownList::new(rows)
+            .selected((open && selected < options.len()).then_some(selected))
+            .on_escape(Message::Prop(PropMsg::BlockPickerDismiss { key, quick }));
+        // The overlay reports its own Escape before the global shortcut
+        // repeats it; a distinct dismiss message lets the later repeat
+        // be swallowed with the list already closed.
+        let value = crate::ui::kit::dropdown(
+            head,
+            list,
+            width,
+            Message::Prop(PropMsg::BlockPickerDismiss { key, quick }),
+            open,
+        );
+        let row = prop_row_widget(label, value);
+        with_description(row, description)
+    }
+
     /// Render one property row with an explicit display label (the grouped
     /// coordinate rows shorten "Position X" to "X").
     fn render_prop_row<'a>(
@@ -1105,38 +956,7 @@ impl PropertiesPanel {
                 value,
                 description,
             } => {
-                let field = FieldKey::BlockParameter(*key);
-                let varies = crate::tr!("common", "varies");
-                let mixed = key.batch_generation.is_some() && value == &varies;
-                let display = self
-                    .edit_buf
-                    .get(&field)
-                    .map(String::as_str)
-                    .unwrap_or(if mixed { "" } else { value });
-                let key = *key;
-                let input = text_input(if mixed { &varies } else { "" }, display)
-                    .id(self.field_id(&field))
-                    .on_input(move |value| Message::Prop(PropMsg::BlockInput { key, value }))
-                    .on_submit(Message::Prop(PropMsg::BlockCommit(key)))
-                    .size(ui_text::UI)
-                    .line_height(crate::ui::style::text::line())
-                    .style(text_input_style)
-                    .padding(crate::ui::kit::FIELD_PAD)
-                    .width(Length::Fill);
-                let row = prop_row_with_active(
-                    label,
-                    input.into(),
-                    self.active_field.as_ref() == Some(&field),
-                );
-                if description.is_empty() {
-                    row
-                } else {
-                    crate::ui::kit::tooltip(
-                        row,
-                        description.as_str(),
-                        crate::ui::kit::TipPosition::Top,
-                    )
-                }
+                self.render_block_number_row(label, *key, value, description)
             }
             PropValue::BlockChoice {
                 key,
@@ -1144,58 +964,7 @@ impl PropertiesPanel {
                 options,
                 description,
             } => {
-                let key = *key;
-                let quick = self.rendering_quick.get();
-                let open = self.open_block_picker == Some((key, quick));
-                let shown = choice_cell_text(options, *selected);
-                let head = crate::ui::kit::dropdown_head(
-                    shown,
-                    false,
-                    open,
-                    Message::Prop(PropMsg::BlockPickerToggle { key, quick }),
-                );
-                // A drawing can hold thousands of blocks: the rows and their
-                // width are built only while the list is open, not per frame.
-                let (rows, width) = if open {
-                    let rows = options
-                        .iter()
-                        .enumerate()
-                        .map(|(index, option)| {
-                            crate::ui::kit::dropdown_option(
-                                option.as_str(),
-                                option.as_str(),
-                                Message::Prop(PropMsg::BlockChoice { key, index }),
-                                index == *selected,
-                            )
-                        })
-                        .collect();
-                    (rows, self.list_width(options.iter().map(String::as_str)))
-                } else {
-                    (Vec::new(), 0.0)
-                };
-                let list = crate::ui::dropdown_list::DropdownList::new(rows)
-                    .selected((open && *selected < options.len()).then_some(*selected))
-                    .on_escape(Message::Prop(PropMsg::BlockPickerDismiss { key, quick }));
-                // The overlay reports its own Escape before the global shortcut
-                // repeats it; a distinct dismiss message lets the later repeat
-                // be swallowed with the list already closed.
-                let value = crate::ui::kit::dropdown(
-                    head,
-                    list,
-                    width,
-                    Message::Prop(PropMsg::BlockPickerDismiss { key, quick }),
-                    open,
-                );
-                let row = prop_row_widget(label, value);
-                if description.is_empty() {
-                    row
-                } else {
-                    crate::ui::kit::tooltip(
-                        row,
-                        description.as_str(),
-                        crate::ui::kit::TipPosition::Top,
-                    )
-                }
+                self.render_block_choice_row(label, *key, *selected, options, description)
             }
             PropValue::ColorChoice(color) => self.render_color_row(label, prop.field, *color, None),
             PropValue::NamedColorChoice { color, name } => {
@@ -1219,15 +988,7 @@ impl PropertiesPanel {
                 tooltip: description,
             } => {
                 let row = self.render_choice_row(label, prop.field, selected, options);
-                if description.is_empty() {
-                    row
-                } else {
-                    crate::ui::kit::tooltip(
-                        row,
-                        description.as_str(),
-                        crate::ui::kit::TipPosition::Top,
-                    )
-                }
+                with_description(row, description)
             }
             PropValue::EditChoice { value, options } => {
                 self.render_edit_choice_row(label, prop.field, value, options)
@@ -1246,6 +1007,9 @@ impl PropertiesPanel {
             }
             PropValue::ReadOnly(val) if prop.field == VIEW_TEMPLATE_EXCEPTIONS => {
                 render_template_exceptions_row(label, val)
+            }
+            PropValue::ReadOnly(val) if prop.field == "plot_style" && val != VARIES_LABEL => {
+                render_ro_row(label, &choice_label(prop.field, val))
             }
             PropValue::ReadOnly(val) => render_ro_row(label, val),
             PropValue::ReadOnlyWithTooltip { value, tooltip } => {
@@ -1302,7 +1066,7 @@ impl PropertiesPanel {
         };
         let combo = combo_box(
             &self.layer_combo,
-            VARIES_LABEL,
+            t!("Varies").as_ref(),
             selected.as_ref(),
             |v0| Message::Prop(PropMsg::LayerChanged(v0)),
         )
@@ -1512,7 +1276,7 @@ impl PropertiesPanel {
     fn render_lw_varies_row<'a>(&'a self, label: &'a str) -> Element<'a, Message> {
         let combo = combo_box(
             &self.lineweight_combo,
-            VARIES_LABEL,
+            t!("Varies").as_ref(),
             None,
             |item: LwItem| Message::Prop(PropMsg::LwChanged(item.0)),
         )
@@ -1540,7 +1304,7 @@ impl PropertiesPanel {
     ) -> Element<'a, Message> {
         let combo = combo_box(
             &self.lineweight_combo,
-            VARIES_LABEL,
+            t!("Varies").as_ref(),
             None,
             move |item: LwItem| Message::Prop(PropMsg::FieldLwChanged {
                 field,
@@ -1586,7 +1350,7 @@ impl PropertiesPanel {
         });
         let combo = combo_box(
             &self.linetype_combo,
-            VARIES_LABEL,
+            t!("Varies").as_ref(),
             selected.as_ref(),
             |item: LinetypeItem| Message::Prop(PropMsg::LinetypeChanged(item.name)),
         )
@@ -1635,7 +1399,7 @@ impl PropertiesPanel {
         let open = self.open_choice == Some((field, quick));
         let varies = current == VARIES_LABEL;
         let shown = if varies {
-            VARIES_LABEL.to_string()
+            t!("Varies").into_owned()
         } else {
             choice_label(field, current)
         };
@@ -1702,16 +1466,14 @@ impl PropertiesPanel {
         let link = self.property_links.get(field);
         let source = link.and_then(Option::as_ref);
         let typed = self.edit_buf.get(&key).map(String::as_str);
-        let display = typed
-            .or_else(|| source.filter(|_| active).map(String::as_str))
-            .unwrap_or(entity_val);
+        let display = typed.or_else(|| source.filter(|_| active).map(String::as_str));
         let placeholder = match field {
             "authoring_base_state_label" => crate::tr!("block-grip", "not-flipped"),
             "authoring_flipped_state_label" => crate::tr!("block-grip", "flipped"),
             "authoring_action_chain" => r#"["…", "…"]"#.to_owned(),
             _ => String::new(),
         };
-        let ti = text_input(&placeholder, display)
+        let ti = property_input(&placeholder, entity_val, display)
             .id(self.field_id(&FieldKey::Geom(field)))
             .on_input(move |v| Message::Prop(PropMsg::GeomInput { field, value: v }))
             .on_submit(Message::Prop(PropMsg::GeomCommit(field)))
@@ -1773,9 +1535,9 @@ impl PropertiesPanel {
         let key = FieldKey::Geom(field);
         let active = self.active_field.as_ref() == Some(&key);
         let typed = self.edit_buf.get(&key);
-        let display = typed.map(|s| s.as_str()).unwrap_or(entity_val);
+        let current = edit_choice_label(field, entity_val);
 
-        let input = text_input("", display)
+        let input = property_input("", &current, typed.map(String::as_str))
             .id(self.field_id(&FieldKey::Geom(field)))
             .on_input(move |v| Message::Prop(PropMsg::GeomInput { field, value: v }))
             .on_submit(Message::Prop(PropMsg::GeomCommit(field)))
@@ -1801,41 +1563,7 @@ impl PropertiesPanel {
             })
             .width(Length::Fill);
         let open = self.edit_choice_open == Some(field) && self.picker_here();
-        let caret = button(
-            container(if open {
-                crate::ui::icons::themed_arrow_up(9.0)
-            } else {
-                crate::ui::icons::themed_arrow_down(9.0)
-            })
-            .align_y(iced::Center),
-        )
-        .on_press(Message::Prop(PropMsg::EditChoiceToggle(field)))
-        .style(|theme: &Theme, status| {
-            let bg = match status {
-                button::Status::Hovered | button::Status::Pressed => Some(Background::Color(
-                    crate::ui::style::chrome::surface_raised(theme),
-                )),
-                _ => None,
-            };
-            let text_color = match status {
-                button::Status::Hovered | button::Status::Pressed => {
-                    crate::ui::style::chrome::strong(theme)
-                }
-                _ => crate::ui::style::chrome::text(theme),
-            };
-            button::Style {
-                background: bg,
-                text_color,
-                border: Border::default(),
-                ..Default::default()
-            }
-        })
-        .padding(Padding {
-            top: crate::ui::kit::FIELD_PAD_Y,
-            bottom: crate::ui::kit::FIELD_PAD_Y,
-            left: 3.0,
-            right: 4.0,
-        });
+        let caret = edit_choice_caret(field, open);
         // While its field is being edited the row reads as selected, so
         // its caret shows too.
         let caret: Element<'_, Message> = if active {
@@ -1870,24 +1598,26 @@ impl PropertiesPanel {
             .map(|s| s.to_lowercase());
         let mut rows = Vec::new();
         let mut initial_selected: Option<usize> = None;
+        let mut labels = Vec::new();
         // Rows are built only while the list is open (see `BlockChoice`).
         for opt in options.iter().filter(|_| open) {
+            let shown = edit_choice_label(field, opt);
+            labels.push(shown.clone());
             if let Some(f) = &filter {
-                if !opt.to_lowercase().contains(f.as_str()) {
+                if !shown.to_lowercase().contains(f.as_str()) {
                     continue;
                 }
             }
-            let value = opt.clone();
             let msg = Message::Prop(PropMsg::GeomChoiceChanged {
                 field,
-                value: value.clone(),
+                value: opt.clone(),
             });
-            if typed.is_some_and(|t| t.eq_ignore_ascii_case(opt.as_str())) {
+            if typed.is_some_and(|t| t.eq_ignore_ascii_case(&shown) || t.eq_ignore_ascii_case(opt)) {
                 initial_selected = Some(rows.len());
             }
             rows.push(crate::ui::kit::dropdown_option(
-                opt.as_str(),
-                value,
+                shown.as_ref(),
+                shown.as_ref(),
                 msg,
                 false,
             ));
@@ -1904,7 +1634,7 @@ impl PropertiesPanel {
                 head.into(),
                 list,
                 if open {
-                    self.list_width(options.iter().map(|o| o.as_str()))
+                    self.list_width(labels.iter().map(|label| label.as_ref()))
                 } else {
                     0.0
                 },
@@ -1989,7 +1719,7 @@ impl PropertiesPanel {
         let field = PLUGIN_EDIT_FIELD;
         let open = self.open_choice == Some((field, quick))
             && self.open_plugin_choice.as_deref() == Some(key);
-        let shown = if mixed { VARIES_LABEL.to_string() } else { current.to_string() };
+        let shown = if mixed { t!("Varies").into_owned() } else { current.to_string() };
         let head = crate::ui::kit::dropdown_head(
             shown,
             mixed,
@@ -2042,15 +1772,11 @@ impl PropertiesPanel {
         entity_val: &'a str,
     ) -> Element<'a, Message> {
         let key = attr_edit_key(tag, nth);
-        let display = self
-            .edit_buf
-            .get(&key)
-            .map(|s| s.as_str())
-            .unwrap_or(entity_val);
+        let typed = self.edit_buf.get(&key).map(String::as_str);
 
         let active = self.active_field.as_ref() == Some(&key);
         let tag_for_input = tag.to_string();
-        let ti = text_input("", display)
+        let ti = property_input("", entity_val, typed)
             .id(self.field_id(&key))
             .on_input(move |v| Message::Prop(PropMsg::AttrInput {
                 tag: tag_for_input.clone(),
@@ -2090,7 +1816,7 @@ impl PropertiesPanel {
             .map(|s| s.as_str())
             .unwrap_or(name);
         let name_active = self.active_field.as_ref() == Some(&name_key);
-        let name_input = text_input("name", name_display)
+        let name_input = text_input(t!("name").as_ref(), name_display)
             .id(self.field_id(&name_key))
             .on_input(move |v| Message::Prop(PropMsg::ParamInput {
                 index,
@@ -2114,7 +1840,7 @@ impl PropertiesPanel {
             .map(|s| s.as_str())
             .unwrap_or(formula);
         let formula_active = self.active_field.as_ref() == Some(&formula_key);
-        let formula_input = text_input("formula", formula_display)
+        let formula_input = text_input(t!("formula").as_ref(), formula_display)
             .id(self.field_id(&formula_key))
             .on_input(move |v| Message::Prop(PropMsg::ParamInput {
                 index,
@@ -2211,7 +1937,7 @@ impl PropertiesPanel {
     ) -> Element<'a, Message> {
         let head = button(
             row![
-                text(crate::ui::text_util::elide(current, 16))
+                text(crate::ui::text_util::elide(&display_value(current), 16))
                     .size(ui_text::UI)
                     .line_height(crate::ui::style::text::line())
                     .width(Length::Fill),
@@ -2279,486 +2005,6 @@ impl PropertiesPanel {
 }
 
 // ── Standalone helpers ────────────────────────────────────────────────────
-
-/// A boolean toggle button row (for "Invisible" etc.).
-fn render_stepper_row<'a>(label: &'a str, display: &'a str) -> Element<'a, Message> {
-    let arrow = |glyph: &'static str, delta: i8| {
-        button(
-            text(glyph)
-                .size(ui_text::UI)
-                .line_height(crate::ui::style::text::line()),
-        )
-        .on_press(Message::Prop(PropMsg::VertexStep(delta)))
-        .padding([0, 6])
-        .style(|theme: &Theme, status| {
-            let pair = crate::ui::kit::cell_field_pair(theme, status);
-            button::Style {
-                background: Some(Background::Color(pair.color)),
-                border: Border {
-                    color: crate::ui::style::chrome::border(theme),
-                    width: crate::ui::style::kit_metrics::line(),
-                    radius: 2.0.into(),
-                },
-                text_color: pair.text,
-                ..Default::default()
-            }
-        })
-    };
-    let widget = iced::widget::row![
-        arrow("◀", -1),
-        text(display)
-            .size(ui_text::UI)
-            .line_height(crate::ui::style::text::line())
-            .width(Length::Fill)
-            .align_x(iced::Center),
-        arrow("▶", 1),
-    ]
-    .spacing(4)
-    .align_y(iced::Center);
-    prop_row_widget(label, widget.into())
-}
-
-fn render_bool_row<'a>(label: &'a str, field: &'static str, value: bool) -> Element<'a, Message> {
-    let btn_label = if value {
-        t!("Yes").into_owned()
-    } else {
-        t!("No").into_owned()
-    };
-    let btn = button(
-        text(btn_label)
-            .size(ui_text::UI)
-            .line_height(crate::ui::style::text::line())
-            .style(move |theme: &Theme| iced::widget::text::Style {
-                color: value.then_some(theme.palette().warning.base.color),
-            }),
-    )
-    .on_press(Message::Prop(PropMsg::BoolToggle(field)))
-    .style(move |theme: &Theme, status| {
-        let palette = theme.palette();
-        let pair = crate::ui::kit::cell_field_pair(theme, status);
-        button::Style {
-            background: Some(Background::Color(pair.color)),
-            border: Border {
-                color: crate::ui::style::chrome::border(theme),
-                width: crate::ui::style::kit_metrics::line(),
-                radius: 2.0.into(),
-            },
-            text_color: if value {
-                palette.warning.base.color
-            } else {
-                pair.text
-            },
-            ..Default::default()
-        }
-    })
-    .padding([2, 6])
-    .width(Length::Fill);
-
-    prop_row_widget(label, btn.into())
-}
-
-// ── Collapsible coordinate groups (Position / Start / Scale …) ────────────
-
-/// The X/Y/Z suffix rank of a coordinate row label, with its base ("Position
-/// X" → ("Position", 0)). `None` for non-coordinate labels.
-fn coord_suffix(label: &str) -> Option<(&str, usize)> {
-    for (rank, suf) in [" X", " Y", " Z"].iter().enumerate() {
-        if let Some(base) = label.strip_suffix(suf) {
-            if !base.is_empty() {
-                return Some((base, rank));
-            }
-        }
-    }
-    None
-}
-
-/// Length of the coordinate group starting at `idx`: consecutive text rows
-/// labelled "<Base> X", "<Base> Y" and optionally "<Base> Z". 0/1 = no group.
-pub fn coord_group_len(
-    props: &[crate::scene::model::object::Property],
-    idx: usize,
-) -> usize {
-    if matches!(props[idx].field, "pl3_vertex_x" | "pm_vx") {
-        return 0;
-    }
-    let groupable = |p: &crate::scene::model::object::Property| {
-        matches!(
-            p.value,
-            PropValue::EditText(_)
-                | PropValue::EditNumber(..)
-                | PropValue::ReadOnly(_)
-                | PropValue::ReadOnlyWithTooltip { .. }
-                | PropValue::BlockNumber { .. }
-        )
-    };
-    let Some((base, 0)) = coord_suffix(&props[idx].label) else {
-        return 0;
-    };
-    if !groupable(&props[idx]) {
-        return 0;
-    }
-    let mut len = 1;
-    while idx + len < props.len() && len < 3 {
-        match coord_suffix(&props[idx + len].label) {
-            Some((b, r)) if b == base && r == len && groupable(&props[idx + len]) => len += 1,
-            _ => break,
-        }
-    }
-    if len >= 2 {
-        len
-    } else {
-        0
-    }
-}
-
-pub fn coord_base(label: &str) -> &str {
-    coord_suffix(label).map(|(b, _)| b).unwrap_or(label)
-}
-
-/// Short component label for an expanded row ("Position X" → indented "X").
-pub fn coord_component(label: &str) -> &'static str {
-    match coord_suffix(label) {
-        Some((_, 0)) => "    X",
-        Some((_, 1)) => "    Y",
-        _ => "    Z",
-    }
-}
-
-/// Display string of a text-valued property (grouped rows are always
-/// EditText / ReadOnly — see `coord_group_len`).
-/// Whether typed text could be a drawing parameter's name: a letter or `_`
-/// first, then letters, digits and `_`.
-fn looks_like_name(text: &str) -> bool {
-    let mut chars = text.trim().chars();
-    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
-        && chars.all(|c| c.is_alphanumeric() || c == '_')
-}
-
-fn prop_text_value(prop: &crate::scene::model::object::Property) -> String {
-    match &prop.value {
-        PropValue::BlockNumber { value: s, .. }
-        | PropValue::EditText(s)
-        | PropValue::EditNumber(s, _)
-        | PropValue::ReadOnly(s)
-        | PropValue::ReadOnlyWithTooltip { value: s, .. } => s.clone(),
-        _ => String::new(),
-    }
-}
-
-/// The collapsed summary row of a coordinate group. The expand arrow leads
-/// the label cell (clicking the cell toggles); the value cell is the same
-/// read-only selectable field every other read-only row uses.
-fn render_group_row(
-    base: &str,
-    key: String,
-    expanded: bool,
-    joined: String,
-) -> Element<'_, Message> {
-    let toggle = Message::Prop(PropMsg::GroupToggle(key));
-    let name = button(
-        row![
-            if expanded {
-                crate::ui::icons::themed_arrow_down(crate::ui::style::kit_metrics::CARET)
-            } else {
-                crate::ui::icons::themed_arrow_right(crate::ui::style::kit_metrics::CARET)
-            },
-            crate::ui::kit::name_text(crate::ui::text_util::elide(base, name_chars())),
-        ]
-        .spacing(crate::ui::style::kit_metrics::TOOL_GAP)
-        .align_y(iced::Center),
-    )
-    .on_press(toggle)
-    .style(crate::ui::kit::cell_button_style)
-    .padding(0)
-    .width(Length::Fill);
-    let name = full_label_tooltip(name, base, name_chars());
-    // The field copies the value, so the locally-built `joined` is fine here.
-    let value = crate::ui::kit::read_only_field(&joined);
-    crate::ui::kit::row_view(
-        name,
-        value,
-        crate::ui::kit::row_selected(),
-        crate::ui::kit::row_select(),
-    )
-}
-fn render_annotative_scale_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
-    let field = crate::ui::kit::read_only_field(value);
-
-    let manage = button(
-        text("...")
-            .size(ui_text::UI)
-            .line_height(crate::ui::style::text::line()),
-    )
-    .on_press(Message::AnnoObject(AnnoObjectMsg::ScaleOpen))
-    .style(crate::ui::kit::cell_button_style)
-    .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]);
-    let manage = crate::ui::kit::on_selected_row(manage);
-
-    let controls = row![field, manage]
-        .align_y(iced::Center)
-        .width(Length::Fill);
-
-    prop_row_widget(label, controls.into())
-}
-/// How many settings of the viewports differ from their view template, with a
-/// button that takes them back to it.
-fn render_template_exceptions_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
-    let field = crate::ui::kit::read_only_field(value);
-    if value == "0" {
-        return prop_row_widget(label, field);
-    }
-    let back = button(crate::ui::icons::themed_undo(
-        crate::ui::style::kit_metrics::BAR_ICON,
-        true,
-    ))
-    .on_press(Message::Prop(PropMsg::BackToViewTemplate))
-    .style(crate::ui::kit::cell_button_style)
-    .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]);
-    let back = crate::ui::kit::tooltip(
-        back,
-        t!("Back to template"),
-        crate::ui::kit::TipPosition::Top,
-    );
-    let controls = row![field, back].align_y(iced::Center).width(Length::Fill);
-    prop_row_widget(label, controls.into())
-}
-fn render_hyperlink_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
-    let field = crate::ui::kit::read_only_field(value);
-    let manage = button(
-        text("...")
-            .size(ui_text::UI)
-            .line_height(crate::ui::style::text::line()),
-    )
-    .on_press(Message::Prop(PropMsg::HyperlinkOpen))
-    .style(crate::ui::kit::cell_button_style)
-    .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]);
-    let manage = crate::ui::kit::on_selected_row(manage);
-    let controls = row![field, manage]
-        .align_y(iced::Center)
-        .width(Length::Fill);
-    prop_row_widget(label, controls.into())
-}
-fn render_ro_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
-    // A read-only value is shown as a non-editable but selectable field: no
-    // on_input means the caret never appears, but the text can be selected
-    // (carrying the full, un-truncated value) and copied with Ctrl+C.
-    let field = crate::ui::kit::read_only_field(value);
-    prop_row_widget(label, field)
-}
-
-fn render_ro_with_tooltip_row<'a>(
-    label: &'a str,
-    value: &'a str,
-    tooltip_text: &'a str,
-) -> Element<'a, Message> {
-    let field = crate::ui::kit::read_only_field(value);
-    let wrapped = crate::ui::kit::tooltip(field, tooltip_text, crate::ui::kit::TipPosition::Top);
-    prop_row_widget(label, wrapped)
-}
-
-// ── Constraints section row (clickable entity link) ───────────────────────
-
-/// One persistent-constraint row in the Constraints properties section:
-/// `label` is the glyph + kind name + resolved value (e.g. "↔ Distance:
-/// hole_dia = 12.00"), rendered as the row's own clickable surface — there's
-/// no natural separate "value" for a constraint row, unlike a Layer/Color
-/// field, so this doesn't use the usual `prop_row_widget` label|value split.
-/// Clicking it selects every entity in `handles`; a conflicting/redundant
-/// constraint (mirrors the viewport glyph pill's own color cue) tints red.
-fn render_entity_link_row<'a>(
-    label: &'a str,
-    id: crate::scene::parametric_constraints::ConstraintId,
-    handles: Vec<Handle>,
-    conflicting: bool,
-) -> Element<'a, Message> {
-    let link = button(
-        text(label)
-            .size(ui_text::UI)
-            .line_height(crate::ui::style::text::line())
-            .width(Length::Fill),
-    )
-    .on_press(Message::Prop(PropMsg::ConstraintLinkClick(handles)))
-    .style(move |theme: &Theme, status| {
-        let palette = theme.palette();
-        let pair = if conflicting {
-            palette.danger.weak
-        } else {
-            crate::ui::kit::cell_field_pair(theme, status)
-        };
-        button::Style {
-            background: Some(Background::Color(pair.color)),
-            border: Border {
-                color: crate::ui::style::chrome::border(theme),
-                width: crate::ui::style::kit_metrics::line(),
-                radius: 2.0.into(),
-            },
-            text_color: pair.text,
-            ..Default::default()
-        }
-    })
-    .padding([3, 8])
-    .width(Length::Fill);
-    let delete = button(
-        text("\u{2715}")
-            .size(ui_text::UI)
-            .line_height(crate::ui::style::text::line()),
-    )
-    .on_press(Message::Prop(PropMsg::ConstraintDelete(id)))
-    .style(button::text)
-    .padding([2, 6]);
-    container(row![link, delete].spacing(2).align_y(iced::Center))
-        .width(Length::Fill)
-        .into()
-}
-
-// ── Parameters section: "+ Add parameter" row ──────────────────────────────
-
-/// The trailing "+ Add parameter" row: appends a fresh, uniquely-named
-/// parameter (`param1`, `param2`, …) the user then renames/redefines inline
-/// — avoids a separate "pending new row" concept, since every row always
-/// reflects a real committed table entry.
-fn render_param_add_row<'a>() -> Element<'a, Message> {
-    let btn = button(
-        row![
-            text("+")
-                .size(ui_text::UI)
-                .line_height(crate::ui::style::text::line()),
-            text(t!("Add parameter").into_owned())
-                .size(ui_text::UI)
-                .line_height(crate::ui::style::text::line())
-        ]
-        .spacing(6)
-        .align_y(iced::Center),
-    )
-    .on_press(Message::Prop(PropMsg::ParamAddNew))
-    .style(button::text)
-    .padding([4, 8])
-    .width(Length::Fill);
-    container(btn).width(Length::Fill).into()
-}
-
-// ── Parameters section: leading global visibility toggle ───────────────────
-
-/// The Parameters section's leading header row (no-selection page): a
-/// global on/off toggle for whether any constraint pill in the viewport
-/// shows its driven value/parameter-name text — lives next to the
-/// named-parameter table it governs.
-fn render_params_visibility_toggle_row<'a>(value: bool) -> Element<'a, Message> {
-    let btn_label = if value { t!("On") } else { t!("Off") }.into_owned();
-    let btn = button(
-        row![
-            crate::ui::icons::semantic(crate::ui::icons::layer_visible(value), 13.0),
-            text(btn_label)
-                .size(ui_text::UI)
-                .line_height(crate::ui::style::text::line()),
-        ]
-        .spacing(6)
-        .align_y(iced::Center),
-    )
-    .on_press(Message::Options(OptionsMsg::ShowConstraintValuesChanged(!value)))
-    .style(move |theme: &Theme, status| {
-        let pair = crate::ui::kit::cell_field_pair(theme, status);
-        button::Style {
-            background: Some(Background::Color(pair.color)),
-            border: Border {
-                color: crate::ui::style::chrome::border(theme),
-                width: crate::ui::style::kit_metrics::line(),
-                radius: 2.0.into(),
-            },
-            text_color: pair.text,
-            ..Default::default()
-        }
-    })
-    .padding([4, 8])
-    .width(Length::Fill);
-    // Same side padding as a property row's label column (`prop_row_with_active`),
-    // so "Values" does not touch the panel's left edge.
-    container(
-        row![
-            text(t!("Values").into_owned())
-                .size(ui_text::UI)
-                .line_height(crate::ui::style::text::line())
-                .width(Length::Fill),
-            btn
-        ]
-        .align_y(iced::Center),
-    )
-    .padding(Padding {
-        top: 0.0,
-        bottom: 0.0,
-        left: 6.0,
-        right: 6.0,
-    })
-    .width(Length::Fill)
-    .into()
-}
-
-/// Wrap a row's name column so hovering it shows the whole name when the
-/// column only fits the first `max` characters of `label`.
-fn full_label_tooltip<'a>(
-    label_col: impl Into<Element<'a, Message>>,
-    label: &'a str,
-    max: usize,
-) -> Element<'a, Message> {
-    if label.chars().count() <= max {
-        return label_col.into();
-    }
-    crate::ui::kit::tooltip(label_col, label, crate::ui::kit::TipPosition::Top)
-}
-
-/// Build a label | widget property row.
-/// Padding of a combo's right end: room for its arrow where that shows.
-fn caret_room() -> f32 {
-    if crate::ui::kit::row_selected() { 18.0 } else { 6.0 }
-}
-
-/// `combo` with the arrow of a list at its right end, on the selected row
-/// only, as the other lists of the palette have it. The arrow takes no clicks,
-/// and the layers are there on every row, so selecting one keeps its list open.
-fn with_caret<'a>(combo: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    let caret = crate::ui::kit::on_selected_row(crate::ui::icons::themed_arrow_down(9.0));
-    crate::ui::kit::marked(
-        combo,
-        container(caret)
-            .align_right(Length::Fill)
-            .center_y(Length::Fill)
-            .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]),
-    )
-}
-
-fn prop_row_widget<'a>(label: &'a str, widget: Element<'a, Message>) -> Element<'a, Message> {
-    prop_row_with_active(label, widget, false)
-}
-
-/// Like [`prop_row_widget`], with `active` set while the row's value is
-/// being edited: the row then reads as selected, as it does once its name
-/// is pressed (see [`crate::ui::kit::building_row`]).
-fn prop_row_with_active<'a>(
-    label: &'a str,
-    widget: Element<'a, Message>,
-    active: bool,
-) -> Element<'a, Message> {
-    let name = crate::ui::kit::name_text(crate::ui::text_util::elide(label, name_chars()));
-    let name = full_label_tooltip(name, label, name_chars());
-    crate::ui::kit::row_view(
-        name,
-        widget,
-        active || crate::ui::kit::row_selected(),
-        crate::ui::kit::row_select(),
-    )
-}
-
-/// Characters of a name that fit the fixed name column.
-const NAME_CHARS: usize = 20;
-
-/// Characters of a name that fit the column of the rows being built.
-fn name_chars() -> usize {
-    if crate::ui::kit::name_column_fits() {
-        usize::MAX
-    } else {
-        NAME_CHARS
-    }
-}
 
 // ── Color display helper ──────────────────────────────────────────────────
 
@@ -3072,621 +2318,7 @@ pub enum PropMsg {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::ui::properties::PropMsg;
-    use super::{
-        active_key_focused, attr_edit_key, build_field_key_map, choice_cell_text,
-        hatch_pattern_matches, hatch_preview_scale, prop_attr_field_id, prop_geom_field_id,
-        FieldKey,
-    };
-
-    /// A lookup that matches no row has no value, and the cell stays empty
-    /// rather than printing one of the table's own names.
-    #[test]
-    fn a_choice_cell_with_nothing_applied_shows_nothing() {
-        let options = vec!["Small".to_string(), "Large".to_string()];
-        assert_eq!(choice_cell_text(&options, usize::MAX), "");
-        assert_eq!(choice_cell_text(&options, 1), "Large");
-    }
-
-    /// The list holds values that drive the block's geometry; the rows it
-    /// covers must not show through it or the selection band, in any theme.
-    #[test]
-    fn dynamic_value_list_paints_opaque_in_every_theme() {
-        fn is_opaque(background: iced::Background) -> bool {
-            matches!(background, iced::Background::Color(color) if color.a == 1.0)
-        }
-
-        for theme in crate::ui::prefs::all_themes() {
-            let popup = crate::ui::kit::menu::frame_style(&theme);
-            assert!(
-                popup.background.is_some_and(is_opaque),
-                "{theme}: list surface must be opaque"
-            );
-            let head = iced::widget::container::bordered_box(&theme);
-            assert!(
-                head.background.is_some_and(is_opaque),
-                "{theme}: list head must be opaque"
-            );
-        }
-    }
-
-    #[test]
-    fn custom_scale_keeps_the_digits_and_enter_after_a_leading_point() {
-        use crate::entities::common::{parse_prop, PropKind};
-        use crate::ui::message::Message;
-        use iced::keyboard::{self, key, Key};
-        use iced_test::core::{renderer::Headless, shell, widget::operation::focusable, window};
-        use iced_test::runtime::user_interface::{Cache, UserInterface};
-
-        let _guard = crate::ui::headless_ui_lock();
-        let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
-            Default::default(),
-            Some("tiny-skia"),
-        ))
-        .expect("headless renderer");
-        let mut panel = super::PropertiesPanel::default();
-        let mut cache = Cache::default();
-        // Rebuild the actual row after each keystroke. The second point
-        // brings up the error tooltip, then Backspace clears it again.
-        let keys: [(key::Code, Key, &str); 5] = [
-            (key::Code::Period, Key::Character(".".into()), "."),
-            (key::Code::Digit5, Key::Character("5".into()), ".5"),
-            (key::Code::Period, Key::Character(".".into()), ".5."),
-            (key::Code::Backspace, Key::Named(key::Named::Backspace), ".5"),
-            (key::Code::Enter, Key::Named(key::Named::Enter), ".5"),
-        ];
-        for (code, key, expected) in keys {
-            let row = panel.render_edit_row("Custom scale", "vscale", "", Some(PropKind::Factor));
-            let mut ui = UserInterface::build(row, iced::Size::new(360.0, 40.0), cache, &mut renderer);
-            if panel.edit_buf.is_empty() {
-                ui.operate(&renderer, &mut focusable::focus(prop_geom_field_id("vscale")));
-            }
-            let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                text: match &key {
-                    Key::Character(c) => Some(c.clone()),
-                    _ => None,
-                },
-                key: key.clone(),
-                modified_key: key,
-                physical_key: keyboard::key::Physical::Code(code),
-                location: keyboard::Location::Standard,
-                modifiers: keyboard::Modifiers::empty(),
-                repeat: false,
-            });
-            let mut messages = Vec::new();
-            let (_, statuses) = ui.update(
-                &window::Headless,
-                &shell::Waker::noop(),
-                &[event],
-                iced::mouse::Cursor::Unavailable,
-                &mut renderer,
-                &mut messages,
-            );
-            assert_eq!(statuses, [iced::event::Status::Captured], "{code:?}");
-            cache = ui.into_cache();
-            if code == key::Code::Enter {
-                assert!(matches!(messages.as_slice(), [Message::Prop(PropMsg::GeomCommit("vscale"))]));
-            } else {
-                let [Message::Prop(PropMsg::GeomInput { field: "vscale", value })] = messages.as_slice()
-                else {
-                    panic!("Custom scale lost {code:?}");
-                };
-                assert_eq!(value, expected);
-                panel.edit_buf.insert(FieldKey::Geom("vscale"), value.clone());
-            }
-        }
-        assert_eq!(parse_prop(".5", PropKind::Factor), Some(0.5));
-        assert_eq!(parse_prop("-.5", PropKind::Factor), Some(-0.5));
-        assert_eq!(parse_prop(".", PropKind::Factor), None);
-    }
-
-    #[test]
-    fn transparency_input_keeps_focus_when_dropdown_opens_and_closes() {
-        use iced::advanced::widget::{tree, Tree};
-        type InputState = iced::widget::text_input::State<
-            <iced::Renderer as iced::advanced::text::Renderer>::Paragraph,
-        >;
-
-        fn input_state(tree: &mut Tree) -> &mut InputState {
-            if tree.tag == tree::Tag::of::<InputState>() {
-                return tree.state.downcast_mut::<InputState>();
-            }
-            let child = tree
-                .children
-                .iter_mut()
-                .find(|child| contains_input(child))
-                .expect("editable transparency input");
-            input_state(child)
-        }
-        fn contains_input(tree: &Tree) -> bool {
-            tree.tag == tree::Tag::of::<InputState>() || tree.children.iter().any(contains_input)
-        }
-
-        let mut panel = super::PropertiesPanel::default();
-        let options = vec!["ByLayer".into(), "ByBlock".into(), "50".into()];
-        let mut row =
-            panel.render_edit_choice_row("Transparency", "transparency", "ByLayer", &options);
-        let mut tree = Tree::new(row.as_widget());
-        tree.diff(row.as_widget_mut());
-        input_state(&mut tree).focus();
-        drop(row);
-        for open in [true, false, true] {
-            panel.edit_choice_open = open.then_some("transparency");
-            let mut row =
-                panel.render_edit_choice_row("Transparency", "transparency", "ByLayer", &options);
-            tree.diff(row.as_widget_mut());
-            assert!(
-                input_state(&mut tree).is_focused(),
-                "focus lost with dropdown open={open}"
-            );
-        }
-    }
-
-    /// Drive a generic choice row's open list with real key events and return
-    /// the messages it publishes.
-    fn choice_row_messages(
-        current: &str,
-        keys: &[(iced::keyboard::Key, iced::keyboard::key::Code)],
-    ) -> Vec<crate::ui::message::Message> {
-        use iced::futures::executor::block_on;
-        use iced::keyboard;
-        use iced_test::core::{renderer::Headless, shell, window};
-        use iced_test::runtime::user_interface::{Cache, UserInterface};
-
-        let _guard = crate::ui::headless_ui_lock();
-        let mut renderer = block_on(iced::Renderer::new(
-            iced_test::core::renderer::Settings::default(),
-            Some("tiny-skia"),
-        ))
-        .expect("headless renderer");
-
-        let options = vec!["Meters".to_string(), "Centimeters".to_string()];
-        let mut panel = super::PropertiesPanel::default();
-        panel.open_choice = Some(("bedit_units", false));
-        let row = panel.render_choice_row("Units", "bedit_units", current, &options);
-        let mut ui = UserInterface::build(
-            row,
-            iced::Size::new(360.0, 320.0),
-            Cache::default(),
-            &mut renderer,
-        );
-        let events: Vec<iced::Event> = keys
-            .iter()
-            .map(|(key, code)| {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: key.clone(),
-                    modified_key: key.clone(),
-                    physical_key: keyboard::key::Physical::Code(*code),
-                    location: keyboard::Location::Standard,
-                    modifiers: keyboard::Modifiers::empty(),
-                    text: None,
-                    repeat: false,
-                })
-            })
-            .collect();
-        let mut messages = Vec::new();
-        let _ = ui.update(
-            &window::Headless,
-            &shell::Waker::noop(),
-            &events,
-            iced::mouse::Cursor::Unavailable,
-            &mut renderer,
-            &mut messages,
-        );
-        messages
-    }
-
-    /// The hatch pattern picker keeps the pointer where it has no cursor of
-    /// its own (its frame, the scroll bar, the gaps between cards): the
-    /// drawing under the popup must not take it.
-    #[test]
-    fn the_hatch_pattern_picker_keeps_the_pointer_off_the_drawing() {
-        use iced::futures::executor::block_on;
-        use iced_test::core::{renderer::Headless, shell, window};
-        use iced_test::runtime::user_interface::{Cache, State, UserInterface};
-
-        let _guard = crate::ui::headless_ui_lock();
-        let mut renderer = block_on(iced::Renderer::new(
-            iced_test::core::renderer::Settings::default(),
-            Some("tiny-skia"),
-        ))
-        .expect("headless renderer");
-        let picker = super::hatch_pattern_picker_content(
-            "",
-            0,
-            "ANSI31",
-            super::PatternPickerMessages {
-                search_id: "test-hatch-pattern-search",
-                on_search: |v0| crate::ui::message::Message::Prop(PropMsg::HatchPatternSearchChanged(v0)),
-                on_confirm: crate::ui::message::Message::Prop(PropMsg::HatchPatternConfirm),
-                on_focus: |v0| crate::ui::message::Message::Prop(PropMsg::HatchPatternFocus(v0)),
-                on_changed: |v0| crate::ui::message::Message::Prop(PropMsg::HatchPatternChanged(v0)),
-            },
-        );
-        let mut ui = UserInterface::build(
-            picker,
-            iced::Size::new(super::PATTERN_PICKER_W, super::PATTERN_PICKER_H),
-            Cache::default(),
-            &mut renderer,
-        );
-        // On the frame's padding, beside the cards.
-        let at = iced::Point::new(2.0, super::PATTERN_PICKER_H / 2.0);
-        let mut messages = Vec::new();
-        let (state, _) = ui.update(
-            &window::Headless,
-            &shell::Waker::noop(),
-            &[iced::Event::Mouse(iced::mouse::Event::CursorMoved {
-                position: at,
-            })],
-            iced::mouse::Cursor::Available(at),
-            &mut renderer,
-            &mut messages,
-        );
-        let State::Updated {
-            mouse_interaction, ..
-        } = state
-        else {
-            panic!("the picker should update in place");
-        };
-        assert_ne!(mouse_interaction, iced::mouse::Interaction::None);
-    }
-
-    fn commits(messages: &[crate::ui::message::Message]) -> Vec<(&'static str, &str)> {
-        messages
-            .iter()
-            .filter_map(|msg| match msg {
-                crate::ui::message::Message::Prop(PropMsg::GeomChoiceChanged { field, value }) => {
-                    Some((*field, value.as_str()))
-                }
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The list under a generic choice row is keyboard-navigable: the arrows
-    /// move the highlight and Enter commits the highlighted row through the
-    /// same message a click sends.
-    #[test]
-    fn a_choice_list_moves_its_highlight_and_commits_on_enter() {
-        use iced::keyboard;
-
-        let messages = choice_row_messages(
-            "Meters",
-            &[
-                (
-                    keyboard::Key::Named(keyboard::key::Named::ArrowDown),
-                    keyboard::key::Code::ArrowDown,
-                ),
-                (
-                    keyboard::Key::Named(keyboard::key::Named::Enter),
-                    keyboard::key::Code::Enter,
-                ),
-            ],
-        );
-        assert_eq!(
-            commits(&messages),
-            vec![("bedit_units", "Centimeters")],
-            "the arrows move the highlight and Enter commits it"
-        );
-    }
-
-    /// A row shared by several entities has no single value. Its list opens
-    /// with no row highlighted, so a bare Enter writes nothing to them all.
-    #[test]
-    fn a_varies_choice_list_opens_with_no_highlight() {
-        use iced::keyboard;
-
-        let messages = choice_row_messages(
-            super::VARIES_LABEL,
-            &[(
-                keyboard::Key::Named(keyboard::key::Named::Enter),
-                keyboard::key::Code::Enter,
-            )],
-        );
-        assert!(
-            commits(&messages).is_empty(),
-            "Enter must not pick a value the row does not hold"
-        );
-    }
-
-    /// The lookup row's list opens on its cell, and an arrow key only moves
-    /// the highlight. Nothing is applied until Enter, so a Down press cannot
-    /// leave the value cell and the parameters the row drives out of step.
-    #[test]
-    fn a_block_choice_list_applies_nothing_until_enter() {
-        use iced::keyboard;
-
-        let down = (
-            keyboard::Key::Named(keyboard::key::Named::ArrowDown),
-            keyboard::key::Code::ArrowDown,
-        );
-        let enter = (
-            keyboard::Key::Named(keyboard::key::Named::Enter),
-            keyboard::key::Code::Enter,
-        );
-        assert!(
-            block_choice_picks(&block_choice_row_messages(&[down.clone()])).is_empty(),
-            "the arrow moves the highlight without applying a row"
-        );
-        // The list opens with its first row highlighted, so one Down lands on
-        // the second row and Enter applies exactly that row.
-        assert_eq!(
-            block_choice_picks(&block_choice_row_messages(&[down, enter.clone()])),
-            vec![1],
-            "Enter applies the highlighted row"
-        );
-        assert_eq!(
-            block_choice_picks(&block_choice_row_messages(&[enter])),
-            vec![0],
-            "a bare Enter applies the row the open list highlights"
-        );
-    }
-
-    /// Drive a lookup row's open list with real key events and return the
-    /// messages it publishes. The row holds no value yet, which is the state a
-    /// reference is in before any row has been applied.
-    fn block_choice_row_messages(
-        keys: &[(iced::keyboard::Key, iced::keyboard::key::Code)],
-    ) -> Vec<crate::ui::message::Message> {
-        use crate::scene::model::object::{
-            BlockParameterComponent, BlockParameterKey, PropValue, Property,
-        };
-        use iced::futures::executor::block_on;
-        use iced::keyboard;
-        use iced_test::core::{renderer::Headless, shell, window};
-        use iced_test::runtime::user_interface::{Cache, UserInterface};
-
-        let _guard = crate::ui::headless_ui_lock();
-        let mut renderer = block_on(iced::Renderer::new(
-            iced_test::core::renderer::Settings::default(),
-            Some("tiny-skia"),
-        ))
-        .expect("headless renderer");
-
-        let key = BlockParameterKey {
-            document: 1,
-            definition: document::Handle::from(1u64),
-            insert: document::Handle::from(2u64),
-            batch_generation: None,
-            editor_session: None,
-            parameter: document::Handle::from(3u64),
-            component: BlockParameterComponent::Distance,
-        };
-        let prop = Property {
-            label: "Lookup1".into(),
-            field: "dyn_lookup",
-            value: PropValue::BlockChoice {
-                key,
-                selected: usize::MAX,
-                options: vec!["90".into(), "180".into()],
-                description: String::new(),
-            },
-        };
-        let mut panel = super::PropertiesPanel::default();
-        panel.open_block_picker = Some((key, false));
-        let row = panel.render_prop_row(&prop, "Lookup1");
-        let mut ui = UserInterface::build(
-            row,
-            iced::Size::new(360.0, 320.0),
-            Cache::default(),
-            &mut renderer,
-        );
-        let events: Vec<iced::Event> = keys
-            .iter()
-            .map(|(key, code)| {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: key.clone(),
-                    modified_key: key.clone(),
-                    physical_key: keyboard::key::Physical::Code(*code),
-                    location: keyboard::Location::Standard,
-                    modifiers: keyboard::Modifiers::empty(),
-                    text: None,
-                    repeat: false,
-                })
-            })
-            .collect();
-        let mut messages = Vec::new();
-        let _ = ui.update(
-            &window::Headless,
-            &shell::Waker::noop(),
-            &events,
-            iced::mouse::Cursor::Unavailable,
-            &mut renderer,
-            &mut messages,
-        );
-        messages
-    }
-
-    fn block_choice_picks(messages: &[crate::ui::message::Message]) -> Vec<usize> {
-        messages
-            .iter()
-            .filter_map(|msg| match msg {
-                crate::ui::message::Message::Prop(PropMsg::BlockChoice { index, .. }) => Some(*index),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn sample_sections() -> Vec<crate::scene::model::object::PropSection> {
-        use crate::scene::model::object::{PropValue, Property};
-        vec![
-            crate::scene::model::object::PropSection {
-                title: "Geometry".into(),
-                props: vec![Property {
-                    label: "X".into(),
-                    field: "pos_x",
-                    value: PropValue::EditText("1.0".into()),
-                }],
-            },
-            crate::scene::model::object::PropSection {
-                title: "Attributes".into(),
-                props: vec![
-                    Property {
-                        label: "TITLE".into(),
-                        field: "0",
-                        value: PropValue::AttrText {
-                            tag: "TITLE".into(),
-                            nth: 0,
-                            value: "hello".into(),
-                        },
-                    },
-                    Property {
-                        label: "TITLE".into(),
-                        field: "0",
-                        value: PropValue::AttrText {
-                            tag: "TITLE".into(),
-                            nth: 1,
-                            value: "again".into(),
-                        },
-                    },
-                ],
-            },
-            crate::scene::model::object::PropSection {
-                title: "Reference".into(),
-                props: vec![Property {
-                    label: "Name".into(),
-                    field: "name",
-                    value: PropValue::EditChoice {
-                        value: "Door".into(),
-                        options: vec!["Door".into(), "Window".into()],
-                    },
-                }],
-            },
-        ]
-    }
-
-    #[test]
-    fn focus_transition_updates_the_active_field_highlight() {
-        // The highlight is keyed to real keyboard focus: it persists only while
-        // the focused widget is THAT field's text input, and clears when focus
-        // moves to any other widget (or nowhere).
-        //
-        // Focus on the active field's own input → row stays marked active.
-        let focused = prop_geom_field_id("pos_x");
-        assert!(active_key_focused(
-            Some(&FieldKey::Geom("pos_x")),
-            Some(&focused)
-        ));
-
-        // Focus moves to another property field → superseded (cleared here; the
-        // manual focus-setter then marks the new field active).
-        assert!(!active_key_focused(
-            Some(&FieldKey::Geom("pos_x")),
-            Some(&prop_geom_field_id("pos_y"))
-        ));
-
-        // Focus moves to a non-property widget / nothing → cleared.
-        assert!(!active_key_focused(
-            Some(&FieldKey::Geom("pos_x")),
-            Some(&prop_attr_field_id("TITLE", 0))
-        ));
-        assert!(!active_key_focused(Some(&FieldKey::Geom("pos_x")), None));
-
-        // No active field (or one whose input isn't focused) never reads active.
-        assert!(!active_key_focused(
-            None,
-            Some(&prop_geom_field_id("pos_x"))
-        ));
-    }
-
-    #[test]
-    fn prop_field_key_for_id_maps_focus_ids_to_active_keys() {
-        let sections = sample_sections();
-        let map = build_field_key_map(&sections);
-
-        // A focused geometry edit field maps back to its `&'static str` key,
-        // and round-trips through `active_key_focused`.
-        let geom_id = prop_geom_field_id("pos_x");
-        assert_eq!(map.get(&geom_id), Some(&FieldKey::Geom("pos_x")));
-        assert!(active_key_focused(map.get(&geom_id), Some(&geom_id)));
-
-        // A focused attribute edit field maps back to its tag key.
-        // Two attributes sharing a tag get distinct ids and keys.
-        for nth in [0, 1] {
-            let attr_id = prop_attr_field_id("TITLE", nth);
-            assert_eq!(map.get(&attr_id), Some(&attr_edit_key("TITLE", nth)));
-            assert!(active_key_focused(map.get(&attr_id), Some(&attr_id)));
-        }
-        assert_ne!(prop_attr_field_id("TITLE", 0), prop_attr_field_id("TITLE", 1));
-
-        // The caret-dropdown (EditChoice) is editable and maps to its field key.
-        let name_id = prop_geom_field_id("name");
-        assert_eq!(map.get(&name_id), Some(&FieldKey::Geom("name")));
-        assert!(active_key_focused(map.get(&name_id), Some(&name_id)));
-
-        // Unknown or non-property ids map to nothing.
-        assert_eq!(map.get(&prop_geom_field_id("nope")), None);
-        assert_eq!(map.get(&iced::widget::Id::new("elsewhere")), None);
-    }
-
-    /// The linetype field takes the press before the lineweight field below
-    /// it hears of it; the lineweight list closes all the same (#6233).
-    #[test]
-    fn opening_a_list_closes_the_one_open_below_it() {
-        use super::{Message, PropertiesPanel};
-        use crate::scene::model::object::{PropSection, PropValue, Property};
-        use iced_test::simulator::{click, Simulator};
-        let row = |label: &str, value| Property {
-            label: label.into(),
-            field: "",
-            value,
-        };
-        let mut panel = PropertiesPanel::empty();
-        let types = vec![super::LinetypeItem {
-            name: "ByLayer".into(),
-            art: String::new(),
-        }];
-        panel.linetype_items = types.clone();
-        panel.linetype_combo = super::combo_box::State::new(types);
-        panel.sections = vec![PropSection {
-            title: "General".into(),
-            props: vec![
-                row("Linetype", PropValue::LinetypeChoice("ByLayer".into())),
-                row("Lineweight", PropValue::LwChoice(super::LineWeight::ByLayer)),
-            ],
-        }];
-        let picked = |fields: &[&str]| {
-            let mut ui = Simulator::with_size(
-                iced::Settings::default(),
-                (400.0, 900.0),
-                panel.view(400.0, crate::ui::dock::Chrome::default()),
-            );
-            let mut low = 0.0_f32;
-            for name in fields {
-                let at = ui.find(*name).unwrap().visible_bounds().unwrap().center_y();
-                low = low.max(at);
-                ui.point_at(iced::Point::new(300.0, at));
-                let _ = ui.simulate(click());
-            }
-            // Far down the long lineweight list, past the linetype's.
-            ui.point_at(iced::Point::new(300.0, low + 200.0));
-            let _ = ui.simulate(click());
-            ui.into_messages()
-                .any(|m| matches!(m, Message::Prop(PropMsg::LwChanged(_))))
-        };
-        assert!(picked(&["Lineweight"]), "the list is where the test looks");
-        assert!(!picked(&["Lineweight", "Linetype"]), "the first list closed");
-    }
-
-    #[test]
-    fn hatch_picker_filters_names_and_descriptions() {
-        let ansi31 = crate::scene::model::hatch_patterns::find("ANSI31").unwrap();
-
-        assert!(hatch_pattern_matches(ansi31, "ansi"));
-        assert!(hatch_pattern_matches(ansi31, &ansi31.description));
-        assert!(!hatch_pattern_matches(ansi31, "definitely-not-a-pattern"));
-    }
-
-    #[test]
-    fn hatch_preview_scale_is_finite_and_visible() {
-        let ansi31 = crate::scene::model::hatch_patterns::find("ANSI31").unwrap();
-        let scale = hatch_preview_scale(&ansi31.gpu);
-
-        assert!(scale.is_finite());
-        assert!((0.01..=100.0).contains(&scale));
-    }
-}
+mod tests;
 
 /// Marks a dropdown toggle with the surface it came from (see
 /// `PropertiesPanel::picker_in_quick`).

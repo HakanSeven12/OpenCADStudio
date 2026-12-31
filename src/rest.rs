@@ -68,6 +68,7 @@ pub(crate) const RETRYABLE: &[&str] = &[
 /// launcher set one (so a script knows it in advance), otherwise 32 random
 /// bytes printed once on stderr when a listener starts. The GUI's private
 /// channel keeps its own per-session token in the user-only descriptor.
+/// Empty when the system gave no random bytes: then no client is let in.
 pub fn api_token() -> &'static str {
     static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TOKEN.get_or_init(|| {
@@ -78,7 +79,9 @@ pub fn api_token() -> &'static str {
             return token.trim().to_owned();
         }
         let mut secret = [0u8; 32];
-        getrandom::fill(&mut secret).expect("system random source");
+        if getrandom::fill(&mut secret).is_err() {
+            return String::new();
+        }
         secret.iter().map(|byte| format!("{byte:02x}")).collect()
     })
 }
@@ -86,7 +89,9 @@ pub fn api_token() -> &'static str {
 /// Tells a listener's user how to authenticate. A token the launcher chose
 /// is not echoed back.
 pub(crate) fn announce_token() {
-    if std::env::var("OCS_API_TOKEN").map_or(true, |token| token.trim().is_empty()) {
+    if api_token().is_empty() {
+        eprintln!("No random source for an API token: set OCS_API_TOKEN before launch.");
+    } else if std::env::var("OCS_API_TOKEN").map_or(true, |token| token.trim().is_empty()) {
         eprintln!(
             "API token (or set OCS_API_TOKEN before launch): {}",
             api_token()
@@ -103,7 +108,7 @@ pub(crate) fn token_matches(presented: Option<&str>) -> bool {
     let Some(presented) = presented.map(str::as_bytes) else {
         return false;
     };
-    constant_time_eq(presented, expected)
+    !expected.is_empty() && constant_time_eq(presented, expected)
 }
 
 /// The answer to a request without the session's token.
@@ -465,12 +470,64 @@ fn plan_inner(method: &str, rest: &[&str], request: &HttpRequest) -> Result<Plan
             json!({"ok": false, "code": "invalid_json", "error": format!("invalid JSON body: {error}")}),
         )
     })?;
-    let body = if raw.is_object() {
-        raw.clone()
-    } else {
-        json!({})
+    let empty = json!({});
+    let body = if raw.is_object() { &raw } else { &empty };
+    let planned = match rest.first() {
+        Some(&"layouts") => layout_plan(method, rest, body)?,
+        Some(&"entities") => entity_plan(method, rest, request, &raw, body)?,
+        _ => match session_plan(method, rest, request, body) {
+            Some(planned) => Some(planned),
+            None => content_plan(method, rest, request, body)?,
+        },
     };
+    if let Some(planned) = planned {
+        return Ok(planned);
+    }
     Ok(match (method, rest) {
+        ("POST", [op]) if crate::mcp_ops::is_rest_envelope_op(op) => Plan::Mutate {
+            op: (*op).to_string(),
+            fields: body.clone(),
+            created: 200,
+        },
+        ("POST", [op]) => {
+            let mut request_json = body.clone();
+            request_json["op"] = json!(op);
+            // Stamp protocol and a request id the way the GUI bridge's
+            // `prepare` does: the passthrough exists for ops only the
+            // protocol-1 envelope knows (`user_select`, `operation`,
+            // `cancel`), and unstamped they die as "unknown op" on the
+            // legacy path instead of answering with their real contract.
+            request_json["protocol"] = json!(1);
+            if request_json["request_id"]
+                .as_str()
+                .is_none_or(str::is_empty)
+            {
+                let serial = PASSTHROUGH_SERIAL.fetch_add(1, Ordering::Relaxed);
+                request_json["request_id"] = json!(format!("rest-{serial}"));
+            }
+            Plan::Run {
+                request: request_json,
+                created: 200,
+            }
+        }
+        (method, _) if matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE") => {
+            let path = request.path.trim_end_matches('/');
+            let path = if path.is_empty() { "/" } else { path };
+            Plan::Local(
+                404,
+                json!({"ok": false, "code": "unknown_route", "error": format!("No route {method} {path}")}),
+            )
+        }
+        _ => Plan::Local(
+            405,
+            json!({"ok": false, "code": "method_not_allowed", "error": format!("{method} not supported here")}),
+        ),
+    })
+}
+
+/// The routes of the session: documents, variables, commands, undo and output.
+fn session_plan(method: &str, rest: &[&str], request: &HttpRequest, body: &Value) -> Option<Plan> {
+    Some(match (method, rest) {
         ("GET", ["ready"]) | ("GET", []) | ("GET", [""]) => Plan::Ready,
         ("GET", ["capabilities"]) => Plan::Run {
             request: json!({"op":"capabilities"}),
@@ -532,217 +589,23 @@ fn plan_inner(method: &str, rest: &[&str], request: &HttpRequest) -> Result<Plan
         }
         ("POST", ["sysvars"]) => Plan::Mutate {
             op: "sysvar".into(),
-            fields: body,
+            fields: body.clone(),
             created: 200,
         },
-        ("POST", ["layouts"]) => Plan::Mutate {
-            op: "layout_create".into(),
-            fields: body,
-            created: 201,
-        },
-        ("GET", ["layouts"]) => Plan::Run {
-            request: json!({"op":"layouts"}),
-            created: 200,
-        },
-        ("GET", ["xrefs"]) => Plan::Run {
-            request: json!({"op":"xrefs"}),
-            created: 200,
-        },
-        ("PATCH", ["layouts", name]) => Plan::Mutate {
-            op: "layout_rename".into(),
-            fields: json!({"name": decode_segment(name)?, "new_name": body["new_name"]}),
-            created: 200,
-        },
-        ("DELETE", ["layouts", name]) => Plan::Mutate {
-            op: "layout_delete".into(),
-            fields: json!({"name": decode_segment(name)?}),
-            created: 200,
-        },
-        ("POST", ["layouts", name, "activate"]) => Plan::Mutate {
-            op: "layout_activate".into(),
-            fields: json!({"name": decode_segment(name)?}),
-            created: 200,
-        },
-        ("GET", ["layouts", layout, "page-setup"]) => Plan::Run {
-            request: json!({"op":"page_setup_get","layout":decode_segment(layout)?}),
-            created: 200,
-        },
-        ("PUT", ["layouts", layout, "page-setup"]) => {
-            let mut fields = body;
-            fields["layout"] = json!(decode_segment(layout)?);
-            Plan::Mutate {
-                op: "page_setup_set".into(),
-                fields,
-                created: 200,
-            }
-        }
-        ("POST", ["entities", "copy-to"]) => Plan::Mutate {
-            op: "entities_copy_to".into(),
-            fields: body,
-            created: 201,
-        },
-        ("POST", ["groups"]) => Plan::Mutate {
-            op: "group_create".into(),
-            fields: body,
-            created: 201,
-        },
-        ("POST", ["selection-sets"]) => Plan::Mutate {
-            op: "selection_set_save".into(),
-            fields: body,
-            created: 201,
-        },
-        ("GET", ["selection-sets", name]) => {
-            let select = request
-                .param("select")
-                .is_some_and(|v| v == "true" || v == "1");
-            Plan::Mutate {
-                op: "selection_set_load".into(),
-                fields: json!({"name": decode_segment(name)?, "select": select}),
-                created: 200,
-            }
-        }
-        ("GET", ["entities"]) => {
-            let mut request_json = json!({"op":"query"});
-            if let Some(v) = request.param("type") {
-                request_json["type"] = json!(v);
-            }
-            if let Some(v) = request.param("layer") {
-                request_json["layer"] = json!(v);
-            }
-            if let Some(v) = request.param("xdata_app") {
-                request_json["xdata_app"] = json!(v);
-            }
-            if let Some(v) = request.param("detail") {
-                request_json["detail"] = json!(v);
-            }
-            paging(request, &mut request_json)?;
-            if let Some(v) = request.param("fields") {
-                request_json["fields"] = json!(v.split(',').collect::<Vec<_>>());
-            }
-            if let Some(v) = request.param("handles") {
-                request_json["handles"] = json!(v.split(',').collect::<Vec<_>>());
-            }
-            if let Some(v) = request.param("bounds") {
-                let numbers: Vec<f64> = v.split(',').filter_map(|n| n.parse().ok()).collect();
-                if numbers.len() == 4 {
-                    request_json["bounds"] = json!(numbers);
-                }
-            }
-            if let Some(v) = request.param("near") {
-                let numbers: Vec<f64> = v.split(',').filter_map(|n| n.parse().ok()).collect();
-                request_json["near"] = json!(numbers);
-            }
-            if let Some(v) = request.param("contains_point") {
-                let numbers: Vec<f64> = v.split(',').filter_map(|n| n.parse().ok()).collect();
-                request_json["contains_point"] = json!(numbers);
-            }
-            if let Some(v) = request.param("intersections") {
-                request_json["intersections"] = json!(v.split(',').collect::<Vec<_>>());
-            }
-            if let Some(v) = request.param("where") {
-                match serde_json::from_str::<Value>(v) {
-                    Ok(filters) => request_json["where"] = filters,
-                    Err(error) => {
-                        return Ok(Plan::Local(
-                            400,
-                            json!({"ok": false, "code": "invalid_where", "error": format!("where must be a JSON array: {error}")}),
-                        ))
-                    }
-                }
-            }
-            Plan::Run {
-                request: request_json,
-                created: 200,
-            }
-        }
-        ("GET", ["entities", handle]) => Plan::Run {
-            request: json!({"op":"query","handles":[handle],"detail":"full"}),
-            created: 200,
-        },
-        ("POST", ["entities"]) => Plan::Mutate {
-            op: "entities_create".into(),
-            fields: body,
-            created: 201,
-        },
-        ("DELETE", ["entities"]) => {
-            let handles = match request.param("handles") {
-                Some(csv) => json!(csv.split(',').collect::<Vec<_>>()),
-                None => body["handles"].clone(),
-            };
-            Plan::Mutate {
-                op: "entities_delete".into(),
-                fields: json!({"handles": handles}),
-                created: 200,
-            }
-        }
-        ("POST", ["entities", "transform"]) => Plan::Mutate {
-            op: "entities_transform".into(),
-            fields: body,
-            created: 200,
-        },
-        ("GET", ["entities", handle, "xdata"]) => {
-            let mut request_json = json!({"protocol":1,"op":"xdata_get","handles":[handle]});
-            if let Some(app_name) = request.param("app") {
-                request_json["app"] = json!(app_name);
-            }
-            Plan::Run {
-                request: request_json,
-                created: 200,
-            }
-        }
-        ("PUT", ["entities", handle, "xdata", app_name]) => {
-            let data = if raw.is_null() { json!([]) } else { raw };
-            Plan::Mutate {
-                op: "xdata_set".into(),
-                fields: json!({"handles":[handle], "app": decode_segment(app_name)?, "data": data}),
-                created: 200,
-            }
-        }
-        ("DELETE", ["entities", handle, "xdata", app_name]) => Plan::Mutate {
-            op: "xdata_set".into(),
-            fields: json!({"handles":[handle], "app": decode_segment(app_name)?, "data": []}),
-            created: 200,
-        },
-        ("POST", ["blocks"]) => Plan::Mutate {
-            op: "block_define".into(),
-            fields: body,
-            created: 201,
-        },
-        ("DELETE", ["blocks", name]) => {
-            // `?force=true` mirrors the control op: it erases the referencing
-            // inserts instead of refusing a referenced definition.
-            let mut fields = json!({"name": decode_segment(name)?});
-            if request
-                .param("force")
-                .is_some_and(|value| value == "true" || value == "1")
-            {
-                fields["force"] = json!(true);
-            }
-            Plan::Mutate {
-                op: "block_delete".into(),
-                fields,
-                created: 200,
-            }
-        }
         ("POST", ["file-identity"]) => Plan::Mutate {
             op: "file_identity".into(),
-            fields: body,
+            fields: body.clone(),
             created: 200,
         },
         ("POST", ["plot"]) => Plan::Mutate {
             op: "plot".into(),
-            fields: body,
+            fields: body.clone(),
             created: 200,
         },
         ("POST", ["wblock"]) => Plan::Mutate {
             op: "wblock".into(),
-            fields: body,
+            fields: body.clone(),
             created: 200,
-        },
-        ("POST", ["images"]) => Plan::Mutate {
-            op: "embed_image".into(),
-            fields: body,
-            created: 201,
         },
         ("POST", ["commands"]) => {
             // The GUI channel refuses `run` without the tab's document_id.
@@ -780,6 +643,240 @@ fn plan_inner(method: &str, rest: &[&str], request: &HttpRequest) -> Result<Plan
                 created: 200,
             }
         }
+        ("GET", ["openapi"]) => Plan::Local(
+            200,
+            serde_json::from_str(include_str!("rest_openapi.json")).unwrap_or(json!({})),
+        ),
+        _ => return None,
+    })
+}
+
+/// The layout routes.
+fn layout_plan(method: &str, rest: &[&str], body: &Value) -> Result<Option<Plan>, Plan> {
+    Ok(Some(match (method, rest) {
+        ("POST", ["layouts"]) => Plan::Mutate {
+            op: "layout_create".into(),
+            fields: body.clone(),
+            created: 201,
+        },
+        ("GET", ["layouts"]) => Plan::Run {
+            request: json!({"op":"layouts"}),
+            created: 200,
+        },
+        ("PATCH", ["layouts", name]) => Plan::Mutate {
+            op: "layout_rename".into(),
+            fields: json!({"name": decode_segment(name)?, "new_name": body["new_name"]}),
+            created: 200,
+        },
+        ("DELETE", ["layouts", name]) => Plan::Mutate {
+            op: "layout_delete".into(),
+            fields: json!({"name": decode_segment(name)?}),
+            created: 200,
+        },
+        ("POST", ["layouts", name, "activate"]) => Plan::Mutate {
+            op: "layout_activate".into(),
+            fields: json!({"name": decode_segment(name)?}),
+            created: 200,
+        },
+        ("GET", ["layouts", layout, "page-setup"]) => Plan::Run {
+            request: json!({"op":"page_setup_get","layout":decode_segment(layout)?}),
+            created: 200,
+        },
+        ("PUT", ["layouts", layout, "page-setup"]) => {
+            let mut fields = body.clone();
+            fields["layout"] = json!(decode_segment(layout)?);
+            Plan::Mutate {
+                op: "page_setup_set".into(),
+                fields,
+                created: 200,
+            }
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// The entity routes.
+fn entity_plan(
+    method: &str,
+    rest: &[&str],
+    request: &HttpRequest,
+    raw: &Value,
+    body: &Value,
+) -> Result<Option<Plan>, Plan> {
+    Ok(Some(match (method, rest) {
+        ("POST", ["entities", "copy-to"]) => Plan::Mutate {
+            op: "entities_copy_to".into(),
+            fields: body.clone(),
+            created: 201,
+        },
+        ("GET", ["entities"]) => entity_query_plan(request)?,
+        ("GET", ["entities", handle]) => Plan::Run {
+            request: json!({"op":"query","handles":[handle],"detail":"full"}),
+            created: 200,
+        },
+        ("POST", ["entities"]) => Plan::Mutate {
+            op: "entities_create".into(),
+            fields: body.clone(),
+            created: 201,
+        },
+        ("DELETE", ["entities"]) => {
+            let handles = match request.param("handles") {
+                Some(csv) => json!(csv.split(',').collect::<Vec<_>>()),
+                None => body["handles"].clone(),
+            };
+            Plan::Mutate {
+                op: "entities_delete".into(),
+                fields: json!({"handles": handles}),
+                created: 200,
+            }
+        }
+        ("POST", ["entities", "transform"]) => Plan::Mutate {
+            op: "entities_transform".into(),
+            fields: body.clone(),
+            created: 200,
+        },
+        ("GET", ["entities", handle, "xdata"]) => {
+            let mut request_json = json!({"protocol":1,"op":"xdata_get","handles":[handle]});
+            if let Some(app_name) = request.param("app") {
+                request_json["app"] = json!(app_name);
+            }
+            Plan::Run {
+                request: request_json,
+                created: 200,
+            }
+        }
+        ("PUT", ["entities", handle, "xdata", app_name]) => {
+            let data = if raw.is_null() { json!([]) } else { raw.clone() };
+            Plan::Mutate {
+                op: "xdata_set".into(),
+                fields: json!({"handles":[handle], "app": decode_segment(app_name)?, "data": data}),
+                created: 200,
+            }
+        }
+        ("DELETE", ["entities", handle, "xdata", app_name]) => Plan::Mutate {
+            op: "xdata_set".into(),
+            fields: json!({"handles":[handle], "app": decode_segment(app_name)?, "data": []}),
+            created: 200,
+        },
+        _ => return Ok(None),
+    }))
+}
+
+/// The `query` that `GET entities` runs: one field per parameter of the address.
+fn entity_query_plan(request: &HttpRequest) -> Result<Plan, Plan> {
+    let mut request_json = json!({"op":"query"});
+    if let Some(v) = request.param("type") {
+        request_json["type"] = json!(v);
+    }
+    if let Some(v) = request.param("layer") {
+        request_json["layer"] = json!(v);
+    }
+    if let Some(v) = request.param("xdata_app") {
+        request_json["xdata_app"] = json!(v);
+    }
+    if let Some(v) = request.param("detail") {
+        request_json["detail"] = json!(v);
+    }
+    paging(request, &mut request_json)?;
+    if let Some(v) = request.param("fields") {
+        request_json["fields"] = json!(v.split(',').collect::<Vec<_>>());
+    }
+    if let Some(v) = request.param("handles") {
+        request_json["handles"] = json!(v.split(',').collect::<Vec<_>>());
+    }
+    if let Some(v) = request.param("bounds") {
+        let numbers: Vec<f64> = v.split(',').filter_map(|n| n.parse().ok()).collect();
+        if numbers.len() == 4 {
+            request_json["bounds"] = json!(numbers);
+        }
+    }
+    if let Some(v) = request.param("near") {
+        let numbers: Vec<f64> = v.split(',').filter_map(|n| n.parse().ok()).collect();
+        request_json["near"] = json!(numbers);
+    }
+    if let Some(v) = request.param("contains_point") {
+        let numbers: Vec<f64> = v.split(',').filter_map(|n| n.parse().ok()).collect();
+        request_json["contains_point"] = json!(numbers);
+    }
+    if let Some(v) = request.param("intersections") {
+        request_json["intersections"] = json!(v.split(',').collect::<Vec<_>>());
+    }
+    if let Some(v) = request.param("where") {
+        match serde_json::from_str::<Value>(v) {
+            Ok(filters) => request_json["where"] = filters,
+            Err(error) => {
+                return Ok(Plan::Local(
+                    400,
+                    json!({"ok": false, "code": "invalid_where", "error": format!("where must be a JSON array: {error}")}),
+                ))
+            }
+        }
+    }
+    Ok(Plan::Run {
+        request: request_json,
+        created: 200,
+    })
+}
+
+/// The routes of the drawing's other contents: groups, selection sets, blocks,
+/// images, tables and records.
+fn content_plan(
+    method: &str,
+    rest: &[&str],
+    request: &HttpRequest,
+    body: &Value,
+) -> Result<Option<Plan>, Plan> {
+    Ok(Some(match (method, rest) {
+        ("GET", ["xrefs"]) => Plan::Run {
+            request: json!({"op":"xrefs"}),
+            created: 200,
+        },
+        ("POST", ["groups"]) => Plan::Mutate {
+            op: "group_create".into(),
+            fields: body.clone(),
+            created: 201,
+        },
+        ("POST", ["selection-sets"]) => Plan::Mutate {
+            op: "selection_set_save".into(),
+            fields: body.clone(),
+            created: 201,
+        },
+        ("GET", ["selection-sets", name]) => {
+            let select = request
+                .param("select")
+                .is_some_and(|v| v == "true" || v == "1");
+            Plan::Mutate {
+                op: "selection_set_load".into(),
+                fields: json!({"name": decode_segment(name)?, "select": select}),
+                created: 200,
+            }
+        }
+        ("POST", ["blocks"]) => Plan::Mutate {
+            op: "block_define".into(),
+            fields: body.clone(),
+            created: 201,
+        },
+        ("DELETE", ["blocks", name]) => {
+            // `?force=true` mirrors the control op: it erases the referencing
+            // inserts instead of refusing a referenced definition.
+            let mut fields = json!({"name": decode_segment(name)?});
+            if request
+                .param("force")
+                .is_some_and(|value| value == "true" || value == "1")
+            {
+                fields["force"] = json!(true);
+            }
+            Plan::Mutate {
+                op: "block_delete".into(),
+                fields,
+                created: 200,
+            }
+        }
+        ("POST", ["images"]) => Plan::Mutate {
+            op: "embed_image".into(),
+            fields: body.clone(),
+            created: 201,
+        },
         ("GET", ["layers"]) => Plan::Run {
             request: json!({"op":"layers"}),
             created: 200,
@@ -802,49 +899,8 @@ fn plan_inner(method: &str, rest: &[&str], request: &HttpRequest) -> Result<Plan
                 created: 200,
             }
         }
-        ("GET", ["openapi"]) => Plan::Local(
-            200,
-            serde_json::from_str(include_str!("rest_openapi.json")).unwrap_or(json!({})),
-        ),
-        ("POST", [op]) if crate::mcp_ops::is_rest_envelope_op(op) => Plan::Mutate {
-            op: (*op).to_string(),
-            fields: body,
-            created: 200,
-        },
-        ("POST", [op]) => {
-            let mut request_json = body;
-            request_json["op"] = json!(op);
-            // Stamp protocol and a request id the way the GUI bridge's
-            // `prepare` does: the passthrough exists for ops only the
-            // protocol-1 envelope knows (`user_select`, `operation`,
-            // `cancel`), and unstamped they die as "unknown op" on the
-            // legacy path instead of answering with their real contract.
-            request_json["protocol"] = json!(1);
-            if request_json["request_id"]
-                .as_str()
-                .is_none_or(str::is_empty)
-            {
-                let serial = PASSTHROUGH_SERIAL.fetch_add(1, Ordering::Relaxed);
-                request_json["request_id"] = json!(format!("rest-{serial}"));
-            }
-            Plan::Run {
-                request: request_json,
-                created: 200,
-            }
-        }
-        (method, _) if matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE") => {
-            let path = request.path.trim_end_matches('/');
-            let path = if path.is_empty() { "/" } else { path };
-            Plan::Local(
-                404,
-                json!({"ok": false, "code": "unknown_route", "error": format!("No route {method} {path}")}),
-            )
-        }
-        _ => Plan::Local(
-            405,
-            json!({"ok": false, "code": "method_not_allowed", "error": format!("{method} not supported here")}),
-        ),
-    })
+        _ => return Ok(None),
+    }))
 }
 
 /// The headless executor: run a resolved plan against this server's private
@@ -1906,7 +1962,7 @@ mod tests {
     fn oversize_request_line_is_refused_with_431() {
         let (client, mut server) = loopback_pair();
         let mut payload = b"GET /".to_vec();
-        payload.extend(std::iter::repeat(b'A').take(1024 * 1024));
+        payload.extend(std::iter::repeat_n(b'A', 1024 * 1024));
         payload.extend_from_slice(b" HTTP/1.1\r\n\r\n");
         let writer = spawn_writer(&client, payload);
 
@@ -1931,7 +1987,7 @@ mod tests {
         let mut payload = b"GET /api/v1/state HTTP/1.1\r\n".to_vec();
         for _ in 0..80 {
             payload.extend_from_slice(b"X-Pad: ");
-            payload.extend(std::iter::repeat(b'a').take(1024));
+            payload.extend(std::iter::repeat_n(b'a', 1024));
             payload.extend_from_slice(b"\r\n");
         }
         payload.extend_from_slice(b"\r\n");

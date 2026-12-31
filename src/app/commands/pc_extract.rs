@@ -90,22 +90,13 @@ impl OpenCADStudio {
             .collect()
     }
 
-    pub(super) fn dispatch_pc_extract(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        use crate::command::CadCommand;
-        if cmd == "_PCSECTIONDLG" {
-            self.open_pc_section_dialog(i);
-            return Some(self.finish_dispatch(cmd));
-        }
-        if !matches!(
-            cmd,
-            "PCEXTRACTEDGE"
-                | "PCEXTRACTCORNER"
-                | "PCEXTRACTCENTERLINE"
-                | "PCEXTRACTSECTION"
-                | "-PCEXTRACTSECTION"
-        ) {
-            return None;
-        }
+    /// Starts the extraction `command` makes for the drawing's clouds.
+    fn start_pc_extract(
+        &mut self,
+        cmd: &str,
+        i: usize,
+        command: impl FnOnce(&Self, Clouds) -> Box<dyn CadCommand>,
+    ) -> Option<Task<Message>> {
         let clouds = self.extraction_clouds(i);
         if clouds.0.is_empty() {
             self.command_line.push_error(
@@ -113,16 +104,7 @@ impl OpenCADStudio {
             );
             return Some(self.finish_dispatch(cmd));
         }
-        let command: Box<dyn CadCommand> = match cmd {
-            "PCEXTRACTEDGE" => Box::new(PlanesCommand::new(false, clouds)),
-            "PCEXTRACTCORNER" => Box::new(PlanesCommand::new(true, clouds)),
-            "PCEXTRACTCENTERLINE" => Box::new(CenterlineCommand::new(clouds)),
-            _ => Box::new(SectionCommand::new(
-                cmd == "PCEXTRACTSECTION",
-                clouds,
-                self.extraction_sections(i),
-            )),
-        };
+        let command = command(self, clouds);
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(command);
         Some(self.finish_dispatch(cmd))
@@ -264,9 +246,34 @@ impl OpenCADStudio {
     }
 }
 
-inventory::submit!(crate::app::commands::AppCommandFamily {
-    order: 240,
-    dispatch: |app, cmd, i| app.dispatch_pc_extract(cmd, i),
+inventory::submit!(AppCommandStart::new(&["PCEXTRACTEDGE"], |app, cmd, i| {
+    app.start_pc_extract(cmd, i, |_, clouds| Box::new(PlanesCommand::new(false, clouds)))
+}));
+inventory::submit!(AppCommandStart::new(&["PCEXTRACTCORNER"], |app, cmd, i| {
+    app.start_pc_extract(cmd, i, |_, clouds| Box::new(PlanesCommand::new(true, clouds)))
+}));
+inventory::submit!(AppCommandStart::new(&["PCEXTRACTCENTERLINE"], |app, cmd, i| {
+    app.start_pc_extract(cmd, i, |_, clouds| Box::new(CenterlineCommand::new(clouds)))
+}));
+
+/// PCEXTRACTSECTION with its dialog, -PCEXTRACTSECTION at the prompt.
+fn start_pc_section(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let dialog = command_text == "PCEXTRACTSECTION";
+    app.start_pc_extract(command_text, i, |app, clouds| {
+        Box::new(SectionCommand::new(dialog, clouds, app.extraction_sections(i)))
+    })
+}
+
+inventory::submit!(AppCommandStart::new(
+    &["PCEXTRACTSECTION", "-PCEXTRACTSECTION"],
+    start_pc_section
+));
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| cmd == "_PCSECTIONDLG",
+    start: |app, cmd, i| {
+        app.open_pc_section_dialog(i);
+        Some(app.finish_dispatch(cmd))
+    },
 });
 
 #[cfg(test)]

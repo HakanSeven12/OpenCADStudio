@@ -147,9 +147,9 @@ fn balloons_go_to_the_nearest_room_beside_their_parts() {
     let all: Vec<_> = places.iter().chain(&fixed).copied().collect();
     assert_eq!(faults(&all, 4.0), [0; 3], "{all:?}");
     // Those facing the gap are in it, not around the outside.
-    for k in 0..3 {
-        assert!(places[k].1.x > 120.0 && places[k].1.x < 180.0, "{}", places[k].1);
-        assert!(places[k].1.distance(places[k].0) < 25.0);
+    for (tip, p) in &places[..3] {
+        assert!(p.x > 120.0 && p.x < 180.0, "{p}");
+        assert!(p.distance(*tip) < 25.0);
     }
 }
 

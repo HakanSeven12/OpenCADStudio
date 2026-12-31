@@ -8,8 +8,6 @@
 //! `RevcloudProps` xdata (1070 0, 1040 arc length), as the reference writes
 //! it, and the path is read back from the vertices for grip edits.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use document::entities::{LwPolyline, LwVertex};
 use document::xdata::{ExtendedDataRecord, XDataValue};
 use glam::DVec3;
@@ -93,17 +91,10 @@ pub fn view_arc_length(view_height: f64, aspect: f64) -> f64 {
 
 /// A uniform number in `[0, 1)`.
 fn random_unit() -> f64 {
-    static STATE: AtomicU64 = AtomicU64::new(0);
-    let mut x = STATE.load(Ordering::Relaxed);
-    if x == 0 {
-        let mut seed = [0_u8; 8];
-        let _ = getrandom::fill(&mut seed);
-        x = u64::from_le_bytes(seed) | 1;
-    }
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    STATE.store(x, Ordering::Relaxed);
+    let mut bytes = [0_u8; 8];
+    // Without a random source every chord is the shortest one.
+    let _ = getrandom::fill(&mut bytes);
+    let x = u64::from_le_bytes(bytes);
     (x >> 11) as f64 / (1_u64 << 53) as f64
 }
 
@@ -696,7 +687,9 @@ pub fn modified(
         })
     };
     // Keep the other part; it runs from `kept_from` to `kept_to`.
-    let (kept, new_path): (Vec<([f64; 2], f64)>, Vec<[f64; 2]>) = if on(&forward) {
+    /// Points, each with the bulge of the arc after it.
+    type Arcs = Vec<([f64; 2], f64)>;
+    let (kept, new_path): (Arcs, Vec<[f64; 2]>) = if on(&forward) {
         (backward, path.to_vec())
     } else {
         (forward, path.iter().rev().copied().collect())

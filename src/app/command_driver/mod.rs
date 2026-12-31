@@ -4,7 +4,9 @@
 //!
 //! `apply_cmd_result_inner` is a thin exhaustive `match` over [`CmdResult`]:
 //! every variant has an explicit arm and there is intentionally NO wildcard arm,
-//! so adding a variant fails to compile until it is routed here.
+//! so adding a variant fails to compile until it is routed here. The edits and
+//! requests it carries go on to `router.rs`, which sorts them into families the
+//! same way.
 //!
 //! # Handler signature rule (T5)
 //!
@@ -29,7 +31,9 @@
 //!
 //! There is intentionally NO wildcard arm in the router, so adding a
 //! [`CmdResult`] variant fails to compile until it is routed here. To add one:
-//! 1. add an explicit arm in `apply_cmd_result_inner` following the T5 rule;
+//! 1. add an explicit arm in `apply_cmd_result_inner` following the T5 rule; a
+//!    `DocumentEdit` or `HostRequest` gets a family in `router.rs` and its arm
+//!    in that family's function;
 //! 2. put the `handle_*` body in the owning file below (extend the `impl`
 //!    block there — never inline a body in the router);
 //! 3. if no file owns the new concern, extend this list and document the new
@@ -42,11 +46,13 @@
 //! more than one domain file live in `mod.rs`: `merge_dependencies` (also
 //! called from `app::update::dialog`), `restore_pre_cmd_tangent` (called from
 //! every domain file), and `entity_at_typed_point` (called from
-//! `utilities.rs`). Everything else lives in its domain file.
+//! `utilities/object_pick.rs`). Everything else lives in its domain file.
 //!
 //! # File ownership map
 //!
-//! - `utilities.rs` — generic pre-match helpers.
+//! - `router.rs` — the arms of `DocumentEdit` and `HostRequest`, by family.
+//! - `utilities.rs` — generic pre-match helpers; `utilities/line.rs` reads whole
+//!   command lines, `utilities/object_pick.rs` answers object prompts from them.
 //! - `parameters.rs` — parametric parameters, named-parameter editor rows,
 //!   dynamic dimensions, and the constraint-inference entry points
 //!   (`apply_continuous_constraints`, `apply_inferred_constraints`) shared by
@@ -99,6 +105,7 @@ mod mtext_preview_tests;
 mod typed_object_input_tests;
 mod parameters;
 mod property_match;
+mod router;
 mod solid3d;
 #[cfg(test)]
 mod tests;
@@ -124,6 +131,39 @@ fn leaves_objects_selected(command: &str) -> bool {
     verb == crate::modules::draw::select::IMPLIED_PATH_DONE
         || matches!(verb, "_SELECT_DONE" | "SELECTSIMILAR")
 }
+
+/// Whether `result` hands the selection on, so it is not dropped when the
+/// command that gave it ends.
+fn hands_selection_on(result: &CmdResult) -> bool {
+    matches!(
+        result,
+        CmdResult::Relaunch(..)
+            | CmdResult::Dispatch(..)
+            | CmdResult::Script(..)
+            // A picked path hands its set on through the selection step
+            // it completes, which decides what stays selected.
+            | CmdResult::SelectByPath { .. }
+            | CmdResult::Request(HostRequest::QSelectSample { .. })
+            | CmdResult::Request(HostRequest::FilterSample { .. })
+            | CmdResult::Request(HostRequest::MultiPlotFramePick(..))
+            | CmdResult::Request(HostRequest::MultiPlotWindowPick(..))
+            | CmdResult::Edit(DocumentEdit::SolidEdgeBlend { .. })
+            | CmdResult::Edit(DocumentEdit::SolidSubtract { .. })
+            | CmdResult::Edit(DocumentEdit::SliceEntities { .. })
+            | CmdResult::Edit(DocumentEdit::SliceSurfaceEntities { .. })
+            // An array arrow keeps the array selected for the next arrow.
+            | CmdResult::Edit(DocumentEdit::EditAssocArray { .. })
+            // A parameter grip keeps its references selected, as other grips do.
+            | CmdResult::Edit(DocumentEdit::EvaluateBlockParameter { insert: Some(_), .. })
+    )
+}
+
+/// A dialog's answer to an action, and the values of each panel the command
+/// updated meanwhile.
+type DialogAnswer = (
+    ocs_plugin_api::dialog::DialogActionResponse,
+    Vec<(String, std::collections::HashMap<String, ocs_plugin_api::dialog::DialogValue>)>,
+);
 
 impl OpenCADStudio {
     /// Applies one command result, then — when that result ended the active
@@ -225,13 +265,7 @@ impl OpenCADStudio {
         &mut self,
         i: usize,
         event: ocs_plugin_api::dialog::DialogEvent,
-    ) -> Option<(
-        ocs_plugin_api::dialog::DialogActionResponse,
-        Vec<(
-            String,
-            std::collections::HashMap<String, ocs_plugin_api::dialog::DialogValue>,
-        )>,
-    )> {
+    ) -> Option<DialogAnswer> {
         let mut command = self.tabs.get_mut(i)?.active_cmd.take()?;
         #[cfg(not(target_arch = "wasm32"))]
         let hosted = if command.plugin_command().is_some_and(|c| c.is_plugin_command()) {
@@ -298,31 +332,113 @@ impl OpenCADStudio {
             .unwrap_or_default();
         self.apply_panel_or_dialog_updates(panel_updates);
         if let CmdResult::ReturnPoint(pt) = result {
-            self.tabs[i].scene.clear_preview_wire();
-            if let Some(mut suspended) = self.tabs[i].suspended_cmd.take() {
-                self.point_input.last_point = Some(pt);
-                let next_res = suspended.on_point(pt);
-                self.tabs[i].active_cmd = Some(suspended);
-                result = next_res;
-                #[cfg(not(target_arch = "wasm32"))]
-                if matches!(result, CmdResult::PluginStep) {
-                    result = self.run_plugin_step(i);
-                }
-            } else {
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                self.restore_pre_cmd_tangent();
-                // MTP / M2P started from a hot grip: its midpoint places
-                // the grip, through the same path as a typed point.
-                if self.tabs[i].active_grip.is_some() {
-                    self.point_input.last_point = Some(pt);
-                    self.grip_edit.grip_point_override = Some(pt);
-                    self.command_line.input.clear();
-                    return self.on_command_submit();
-                }
-                return Task::none();
+            if let Some(task) = self.give_back_point(i, pt, &mut result) {
+                return task;
             }
         }
+        self.store_step_settings();
+        let was_active = self.tabs[self.active_tab].active_cmd.is_some();
+        // The set gathered for a command, which may be done as soon as it is
+        // handed over (LIST, CHPROP, DRAWORDER).
+        let handed_over = match &result {
+            CmdResult::Relaunch(command, handles) if !leaves_objects_selected(command) => {
+                Some(handles.clone())
+            }
+            _ => None,
+        };
+        let preserve_selection = hands_selection_on(&result);
+        let started_on = self.active_tab;
+        self.result_depth += 1;
+        let task = self.apply_cmd_result_inner(result);
+        self.result_depth -= 1;
+        // An unwinding panic skips the decrement, but nothing here catches
+        // it: the process ends instead of applying another result with the
+        // counter left high.
+        if outermost {
+            self.report_pending_network_moves(i);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.sync_plugin_drafting_base(self.active_tab);
+        }
+        let i = self.active_tab;
+        // A typed `<angle` does not outlive the command it was typed in.
+        if self.tabs[i].active_cmd.is_none() {
+            self.keys.angle_override = None;
+        }
+        // A transparent zoom that just finished hands control back to the
+        // command it interrupted before the "command ended" bookkeeping below.
+        self.resume_transparent_parent(i);
+        self.refresh_step_preview(i);
+        // The command the set was handed to is over, and nothing it opened
+        // still works on the set.
+        let hand_over_done = i == started_on
+            && self.active_modal.is_none()
+            && self.mtext_editor.is_none()
+            && self.text_inline.is_none()
+            && handed_over.is_some_and(|handles| {
+                let selected = &self.tabs[i].scene.session.selection_set.selected;
+                selected.len() == handles.len() && handles.iter().all(|h| selected.contains(h))
+            });
+        if was_active && (!preserve_selection || hand_over_done) {
+            self.drop_working_set(i);
+        }
+        // A command just ended (any terminal result) — if it was the draw
+        // command an ADDSELECTED launched, revert the template-property override
+        // so CLAYER / CECOLOR / … are left unchanged (#239). No-op otherwise.
+        if was_active && self.tabs[i].active_cmd.is_none() {
+            self.tabs[i].scene.set_hover_highlight(None);
+            self.command_line.set_step_options(Vec::new());
+            self.command_line.clear_contextual_suggestions();
+            self.restore_add_selected_defaults();
+            self.tabs[i].pending_pause_tokens = None;
+        }
+        let task = self.go_on_after_pause(i, pause_was_waiting, task);
+        // A macro waiting at a pause goes on after the user's input.
+        if std::mem::take(&mut self.scripts.waits_for_user) {
+            task.chain(Task::done(Message::Script(
+                crate::ui::messages::ScriptMsg::Pump,
+            )))
+        } else {
+            task
+        }
+    }
+
+    /// The point a modifier (FROM, MTP, a filter) found goes to the command it
+    /// interrupted, whose next result replaces `result`. With none waiting the
+    /// point places the hot grip or ends here, and the task is the answer.
+    fn give_back_point(
+        &mut self,
+        i: usize,
+        pt: glam::DVec3,
+        result: &mut CmdResult,
+    ) -> Option<Task<Message>> {
+        self.tabs[i].scene.clear_preview_wire();
+        if let Some(mut suspended) = self.tabs[i].suspended_cmd.take() {
+            self.point_input.last_point = Some(pt);
+            *result = suspended.on_point(pt);
+            self.tabs[i].active_cmd = Some(suspended);
+            #[cfg(not(target_arch = "wasm32"))]
+            if matches!(result, CmdResult::PluginStep) {
+                *result = self.run_plugin_step(i);
+            }
+            return None;
+        }
+        self.tabs[i].active_cmd = None;
+        self.tabs[i].snap_result = None;
+        self.restore_pre_cmd_tangent();
+        // MTP / M2P started from a hot grip: its midpoint places
+        // the grip, through the same path as a typed point.
+        if self.tabs[i].active_grip.is_some() {
+            self.point_input.last_point = Some(pt);
+            self.grip_edit.grip_point_override = Some(pt);
+            self.command_line.input.clear();
+            return Some(self.on_command_submit());
+        }
+        Some(Task::none())
+    }
+
+    /// Take over what the active command's step set in the drawing or the
+    /// profile: sketch, hatch and multiline settings, a drawing variable.
+    fn store_step_settings(&mut self) {
         let settings = self.tabs[self.active_tab]
             .active_cmd
             .as_ref()
@@ -402,56 +518,11 @@ impl OpenCADStudio {
                 tab.dirty = true;
             }
         }
-        let was_active = self.tabs[self.active_tab].active_cmd.is_some();
-        // The set gathered for a command, which may be done as soon as it is
-        // handed over (LIST, CHPROP, DRAWORDER).
-        let handed_over = match &result {
-            CmdResult::Relaunch(command, handles) if !leaves_objects_selected(command) => {
-                Some(handles.clone())
-            }
-            _ => None,
-        };
-        let preserve_selection = matches!(
-            &result,
-            CmdResult::Relaunch(..)
-                | CmdResult::Dispatch(..)
-                | CmdResult::Script(..)
-                // A picked path hands its set on through the selection step
-                // it completes, which decides what stays selected.
-                | CmdResult::SelectByPath { .. }
-                | CmdResult::Request(HostRequest::QSelectSample { .. })
-                | CmdResult::Request(HostRequest::FilterSample { .. })
-                | CmdResult::Request(HostRequest::MultiPlotFramePick(..))
-                | CmdResult::Request(HostRequest::MultiPlotWindowPick(..))
-                | CmdResult::Edit(DocumentEdit::SolidEdgeBlend { .. })
-                | CmdResult::Edit(DocumentEdit::SolidSubtract { .. })
-                | CmdResult::Edit(DocumentEdit::SliceEntities { .. })
-                | CmdResult::Edit(DocumentEdit::SliceSurfaceEntities { .. })
-                // An array arrow keeps the array selected for the next arrow.
-                | CmdResult::Edit(DocumentEdit::EditAssocArray { .. })
-                // A parameter grip keeps its references selected, as other grips do.
-                | CmdResult::Edit(DocumentEdit::EvaluateBlockParameter { insert: Some(_), .. })
-        );
-        let started_on = self.active_tab;
-        self.result_depth += 1;
-        let task = self.apply_cmd_result_inner(result);
-        self.result_depth -= 1;
-        // An unwinding panic skips the decrement, but nothing here catches
-        // it: the process ends instead of applying another result with the
-        // counter left high.
-        if outermost {
-            self.report_pending_network_moves(i);
-            #[cfg(not(target_arch = "wasm32"))]
-            self.sync_plugin_drafting_base(self.active_tab);
-        }
-        let i = self.active_tab;
-        // A typed `<angle` does not outlive the command it was typed in.
-        if self.tabs[i].active_cmd.is_none() {
-            self.keys.angle_override = None;
-        }
-        // A transparent zoom that just finished hands control back to the
-        // command it interrupted before the "command ended" bookkeeping below.
-        self.resume_transparent_parent(i);
+    }
+
+    /// The preview of the step now asked: selection highlights that outlive
+    /// their path go, and what the command replaces on screen is hidden.
+    fn refresh_step_preview(&mut self, i: usize) {
         // A path's preview highlights go with the path (Enter, Esc, the
         // command ending); a box still being drawn keeps its own.
         if self.tabs[i]
@@ -490,19 +561,11 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .set_command_preview_hidden(&preview_hidden);
-        // The command the set was handed to is over, and nothing it opened
-        // still works on the set.
-        let hand_over_done = i == started_on
-            && self.active_modal.is_none()
-            && self.mtext_editor.is_none()
-            && self.text_inline.is_none()
-            && handed_over.is_some_and(|handles| {
-                let selected = &self.tabs[i].scene.session.selection_set.selected;
-                selected.len() == handles.len() && handles.iter().all(|h| selected.contains(h))
-            });
-        if was_active
-            && (!preserve_selection || hand_over_done)
-            && self.table_edit_ui.table_cell_editor.is_none()
+    }
+
+    /// Drop the set a command worked on once it has ended.
+    fn drop_working_set(&mut self, i: usize) {
+        if self.table_edit_ui.table_cell_editor.is_none()
             && self.tabs[i].active_cmd.is_none()
             && !self.tabs[i].scene.session.selection_set.selected.is_empty()
         {
@@ -512,16 +575,16 @@ impl OpenCADStudio {
             self.tabs[i].scene.session.deselect_all();
             self.refresh_properties();
         }
-        // A command just ended (any terminal result) — if it was the draw
-        // command an ADDSELECTED launched, revert the template-property override
-        // so CLAYER / CECOLOR / … are left unchanged (#239). No-op otherwise.
-        if was_active && self.tabs[i].active_cmd.is_none() {
-            self.tabs[i].scene.set_hover_highlight(None);
-            self.command_line.set_step_options(Vec::new());
-            self.command_line.clear_contextual_suggestions();
-            self.restore_add_selected_defaults();
-            self.tabs[i].pending_pause_tokens = None;
-        }
+    }
+
+    /// Feed the words queued behind a pause, or go on with the routine that
+    /// waited at it.
+    fn go_on_after_pause(
+        &mut self,
+        i: usize,
+        pause_was_waiting: bool,
+        task: Task<Message>,
+    ) -> Task<Message> {
         let task = if pause_was_waiting
             && self.tabs[i].active_cmd.is_some()
             && self.tabs[i].pending_pause_tokens.is_some()
@@ -545,14 +608,7 @@ impl OpenCADStudio {
                 crate::plugin::try_dispatch(self, i, &line);
             }
         }
-        // A macro waiting at a pause goes on after the user's input.
-        if std::mem::take(&mut self.scripts.waits_for_user) {
-            task.chain(Task::done(Message::Script(
-                crate::ui::messages::ScriptMsg::Pump,
-            )))
-        } else {
-            task
-        }
+        task
     }
 
     /// Resolve the cell under `click` on table `handle` (or any table in the drawing
@@ -895,14 +951,6 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
             }
         }
-        let preserve_commit_style = self.tabs[i]
-            .active_cmd
-            .as_ref()
-            .is_some_and(|command| command.commit_preferences().is_some_and(|c| c.preserve_commit_style()));
-        let preserve_commit_layer = self.tabs[i]
-            .active_cmd
-            .as_ref()
-            .is_some_and(|command| command.commit_preferences().is_some_and(|c| c.preserve_commit_layer()));
         // Task produced by a command the arm dispatches; it must reach the
         // runtime or messages such as a chosen render mode are dropped.
         let mut dispatched = Task::none();
@@ -910,20 +958,6 @@ impl OpenCADStudio {
         // selection behind.
         let mut selection_left = false;
         match result {
-            CmdResult::Request(HostRequest::QSelectSample {
-                state,
-                tab_id,
-                handle,
-            }) => {
-                self.finish_qselect_sample(*state, tab_id, handle);
-            }
-            CmdResult::Request(HostRequest::FilterSample {
-                state,
-                tab_id,
-                handle,
-            }) => {
-                self.finish_filter_sample(*state, tab_id, handle);
-            }
             CmdResult::Request(HostRequest::QuickCalcPick(value)) => {
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
@@ -933,25 +967,8 @@ impl OpenCADStudio {
                     crate::ui::window::quick_calc::QuickCalcMsg::Picked(value),
                 ));
             }
-            CmdResult::Request(HostRequest::TableTemplatePick(handle)) => self.table_template_pick_done(handle),
-            CmdResult::Request(HostRequest::MultiPlotFramePick(handle)) => self.finish_multiplot_frame_pick(handle),
-            CmdResult::Request(HostRequest::MultiPlotWindowPick(corners)) => self.finish_multiplot_window_pick(corners),
             CmdResult::Request(HostRequest::DropMenu { handles, base, dest }) => {
                 dispatched = self.open_drop_menu(handles, base, dest);
-            }
-            CmdResult::Edit(DocumentEdit::SetLayerOn { layer, on }) => self.set_layer_on_from_command(i, &layer, on),
-            CmdResult::Edit(DocumentEdit::HideXrefLayer(layer)) => {
-                self.handle_done();
-                self.set_layer_on_from_command(i, &layer, false);
-            }
-            CmdResult::Edit(DocumentEdit::UnloadReference(key)) => {
-                self.handle_done();
-                self.unload_picked_reference(key);
-            }
-            CmdResult::Request(HostRequest::OpenTxt2MtxtSettings) => self.open_txt2mtxt_settings(),
-            CmdResult::Request(HostRequest::OpenMatchPropSettings(src)) => self.open_matchprop_settings(src),
-            CmdResult::Request(HostRequest::OpenAutoConstrainSettings) => {
-                self.handle_open_auto_constrain_settings();
             }
             // Resolved by `apply_cmd_result_outer` before it gets here.
             CmdResult::PluginStep => {}
@@ -970,665 +987,11 @@ impl OpenCADStudio {
             CmdResult::InterimWire(wire) => {
                 self.handle_interim_wire(wire);
             }
-            CmdResult::Edit(DocumentEdit::CommitEntity(entity)) => {
-                if let Some(task) = self.handle_commit_entity(entity, preserve_commit_layer) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CommitEntities(entities)) => {
-                if let Some(task) = self.handle_commit_entities(
-                    entities,
-                    preserve_commit_style,
-                    preserve_commit_layer,
-                ) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(entities)) => {
-                self.handle_commit_entities_and_exit(
-                    entities,
-                    preserve_commit_style,
-                    preserve_commit_layer,
-                );
-            }
-            CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(entities, message)) => {
-                self.handle_commit_entities_and_exit(
-                    entities,
-                    preserve_commit_style,
-                    preserve_commit_layer,
-                );
-                self.command_line.push_output(&message);
-            }
-            CmdResult::Edit(DocumentEdit::MviewCreate {
-                viewport,
-                preserve_view,
-            }) => {
-                self.handle_mview_create(viewport, preserve_view, None, false);
-            }
-            CmdResult::Edit(DocumentEdit::MviewPlace {
-                viewport,
-                scale,
-                lock,
-            }) => {
-                self.handle_mview_create(viewport, true, scale, lock);
-            }
-            CmdResult::Edit(DocumentEdit::MviewCreateClipped {
-                boundary,
-                boundary_handle,
-                target,
-            }) => {
-                if !target.is_null() {
-                    self.handle_vpclip(target, boundary, boundary_handle);
-                } else if let Some(task) =
-                    self.handle_mview_create_clipped(boundary, boundary_handle)
-                {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::WipeoutFromPolyline {
-                handle,
-                erase_source,
-            }) => {
-                if let Some(task) = self.handle_wipeout_from_polyline(handle, erase_source) {
-                    return task;
-                }
-            }
-            CmdResult::Request(HostRequest::MviewSwitchLayout(layout)) => return self.handle_mview_switch_layout(layout),
-            CmdResult::Request(HostRequest::MviewCancelToLayout(layout)) => {
-                return self.handle_mview_cancel_to_layout(layout)
-            }
-            CmdResult::Request(HostRequest::MviewPlaceOnLayout { layout, view }) => {
-                return self.handle_mview_place_on_layout(layout, *view)
-            }
-            CmdResult::Request(HostRequest::PlanSheets(request)) => {
-                self.plan_sheets_make(i, &request)
-            }
-            CmdResult::Request(HostRequest::MviewBackToModel { first_open }) => {
-                if first_open {
-                    let scene = &mut self.tabs[i].scene;
-                    let layout = scene.session.current_layout.clone();
-                    scene.add_layout_default_viewport(&layout);
-                }
-                return self.handle_mview_cancel_to_layout("Model".to_string());
-            }
-            CmdResult::Edit(DocumentEdit::TransformSelected(handles, transform)) => {
-                if let Some(task) = self.handle_transform_selected(handles, transform, false) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::TransformSelectedContinue(handles, transform)) => {
-                if let Some(task) = self.handle_transform_selected(handles, transform, true) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::MoveLayerCopies(handles, delta)) => {
-                let i = self.active_tab;
-                // Copy + layer + placement share the snapshot taken before copying.
-                self.tabs[i].scene.transform_entities(
-                    &handles,
-                    &crate::command::EntityTransform::Translate(delta),
-                );
-                self.tabs[i].dirty = true;
-                self.tabs[i].scene.clear_preview_wire();
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                self.refresh_properties();
-            }
-            CmdResult::Edit(DocumentEdit::CopySelected(handles, transform)) => {
-                // Every further copy is placed from the base point, so ortho,
-                // polar and a typed distance measure from it, not from the
-                // copy just made (#3519).
-                let i = self.active_tab;
-                if let Some(base) = self.tabs[i]
-                    .active_cmd
-                    .as_ref()
-                    .and_then(|c| c.point_step_details().and_then(|cap| cap.resolved_anchor()))
-                {
-                    self.point_input.last_point = Some(base);
-                    // The dynamic input boxes measure from the base too: the
-                    // point path anchored them on the copy just placed.
-                    self.sync_dyn_fields();
-                }
-                if let Some(task) = self.handle_copy_selected(handles, transform) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CopySelectedAndExit(handles, transform)) => {
-                if let Some(task) = self.handle_copy_selected(handles, transform) {
-                    return task;
-                }
-                let i = self.active_tab;
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                self.tabs[i].scene.clear_preview_wire();
-                self.restore_pre_cmd_tangent();
-                self.refresh_properties();
-            }
-            CmdResult::Request(HostRequest::CopyToClipboard { handles, base }) => {
-                self.handle_copy_to_clipboard(handles, base);
-            }
-            CmdResult::Edit(DocumentEdit::CommitAndExit(entity)) => {
-                if let Some(task) = self.handle_commit_and_exit(entity, preserve_commit_layer) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CommitAndReport(entity, message)) => {
-                let task = self.handle_commit_and_exit(entity, preserve_commit_layer);
-                self.command_line.push_output(&message);
-                if let Some(task) = task {
-                    return task;
-                }
-            }
-            result @ CmdResult::Edit(DocumentEdit::CommitDimension { .. }) => {
-                if let Some(task) = self.handle_commit_dimension(result) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CommitDimensionsAndExit(dimensions)) => {
-                self.handle_commit_dimensions_and_exit(dimensions);
-            }
-            CmdResult::Request(HostRequest::SetQuickDimensionSnapPriority(priority)) => {
-                self.handle_set_quick_dimension_snap_priority(priority);
-            }
-            CmdResult::Edit(DocumentEdit::AlignMLeaders {
-                handles,
-                reference,
-                mode,
-                spacing,
-                from,
-                to,
-            }) => {
-                self.handle_align_mleaders(handles, reference, mode, spacing, from, to);
-            }
-            CmdResult::Edit(DocumentEdit::CollectMLeaders {
-                handles,
-                point,
-                layout,
-            }) => {
-                self.handle_collect_mleaders(handles, point, layout);
-            }
-            result @ CmdResult::Edit(DocumentEdit::CommitSolid { .. }) => {
-                self.handle_commit_solid(result);
-            }
-            CmdResult::Edit(DocumentEdit::CommitAndEditText(entity)) => {
-                if let Some(task) = self.handle_commit_and_edit_text(entity) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CommitManyAndEditText {
-                entities,
-                edit_index,
-                open_editor,
-            }) => {
-                if let Some(task) =
-                    self.handle_commit_many_and_edit_text(entities, edit_index, open_editor)
-                {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CreateBlock {
-                handles,
-                name,
-                base,
-            }) => {
-                if let Some(task) = self.handle_create_block(handles, name, base) {
-                    return task;
-                }
-            }
-            result @ CmdResult::Edit(DocumentEdit::SetBlockParameterGrips { .. }) => {
-                return self.set_block_parameter_grips(result);
-            }
-            result @ CmdResult::Edit(DocumentEdit::SetBlockConstruction { .. }) => {
-                return self.set_block_construction(result);
-            }
-            result @ CmdResult::Edit(DocumentEdit::EditBlockAuthoring { .. }) => {
-                return self.handle_authoring_edit(result);
-            }
-            CmdResult::Request(HostRequest::SetBlockActionBars {
-                document,
-                definition,
-                mode,
-                parameters,
-            }) => {
-                return self.set_action_bars(document, definition, mode, parameters);
-            }
-            result @ CmdResult::Edit(DocumentEdit::AlignBlockReference { .. }) => {
-                return self.handle_block_alignment(result);
-            }
-            result @ (CmdResult::Edit(DocumentEdit::PlaceBlockAction { .. })
-            | CmdResult::Edit(DocumentEdit::EditBlockActionSet { .. })
-            | CmdResult::Edit(DocumentEdit::AssociateBlockAction { .. })
-            | CmdResult::Edit(DocumentEdit::EvaluateBlockParameter { .. })) => {
-                return self.handle_block_action_result(result);
-            }
-            result @ CmdResult::Edit(DocumentEdit::PlaceBlockSingleParameter { .. }) => {
-                return self.handle_place_block_single_parameter(result);
-            }
-            CmdResult::Request(HostRequest::OpenBlockLookupTable {
-                document,
-                definition,
-                name,
-            }) => {
-                return self.open_lookup_table_from_action(document, definition, name);
-            }
-            result @ CmdResult::Edit(DocumentEdit::PlaceBlockOrientationParameter { .. }) => {
-                return self.handle_place_block_orientation_parameter(result);
-            }
-            result @ CmdResult::Edit(DocumentEdit::PlaceBlockDistanceParameter { .. }) => {
-                return self.handle_place_block_distance_parameter(result);
-            }
-            result @ CmdResult::Edit(DocumentEdit::PlaceBlockPointParameter { .. }) => {
-                return self.handle_place_block_point_parameter(result);
-            }
-            CmdResult::Edit(DocumentEdit::PlaceBlockVisibilityParameter {
-                document_id,
-                definition,
-                location,
-            }) => {
-                return self.handle_place_block_visibility_parameter(
-                    document_id,
-                    definition,
-                    location,
-                );
-            }
-            CmdResult::Edit(DocumentEdit::CreateBlockWithOptions { options }) => {
-                if let Some(task) = self.handle_create_block_with_options(options) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CommitHatch(hatch)) => {
-                self.handle_commit_hatch(hatch);
-            }
-            CmdResult::Edit(DocumentEdit::CommitStyledHatch {
-                hatch,
-                color,
-                transparency,
-            }) => {
-                self.handle_commit_styled_hatch(hatch, color, transparency);
-            }
-            CmdResult::Edit(DocumentEdit::CommitHatchWithBoundaries {
-                hatch,
-                boundaries,
-                entity_style,
-            }) => {
-                self.handle_commit_hatch_with_boundaries(hatch, boundaries, entity_style);
-            }
-            CmdResult::Request(HostRequest::ShowHatchPanel) => {
-                self.hatch_ui.hatch_panel_shown = true;
-                self.hatch_reprompt();
-            }
-            CmdResult::Request(HostRequest::HatchBoundaryMissed(lead)) => self.hatch_boundary_missed(lead),
-            CmdResult::Request(HostRequest::HatchCloseGap) => return self.hatch_close_gap(),
-            CmdResult::Request(HostRequest::HatchReopenGap(changed)) => {
-                return self.hatch_reopen_gap(changed)
-            }
-            CmdResult::Request(HostRequest::HatchInherit(handle)) => self.hatch_inherit(handle),
-            CmdResult::Edit(DocumentEdit::CommitHatchContinue {
-                hatch,
-                entity_style,
-                message,
-            }) => {
-                self.handle_commit_hatch_continue(hatch, entity_style, message);
-            }
-            CmdResult::Edit(DocumentEdit::CommitHatches {
-                hatches,
-                entity_style,
-            }) => {
-                self.handle_commit_hatches(hatches, entity_style);
-            }
-            CmdResult::Edit(DocumentEdit::BatchCopy(handles, transforms)) => {
-                if let Some(task) = self.handle_batch_copy(handles, transforms) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::AssocArray {
-                handles,
-                spec,
-                base_point,
-            }) => {
-                self.handle_assoc_array(handles, spec, base_point);
-            }
-            CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, additions)) => {
-                if let Some(task) = self.handle_replace_many(replacements, additions) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::ReplaceManyContinue(replacements)) => {
-                if let Some(task) = self.handle_replace_many_continue(replacements) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::XClip { inserts, action }) => {
-                self.tabs[i].scene.clear_preview_wire();
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                self.apply_xclip(i, inserts, action);
-            }
-            CmdResult::Request(HostRequest::OpenPdfImportSettings) => self.open_pdf_import_settings(),
-            CmdResult::Request(HostRequest::PdfPassword {
-                path,
-                input,
-                stage,
-                remembered,
-                attach,
-            }) => return self.handle_pdf_password(path, input, stage, remembered, attach),
-            CmdResult::Edit(DocumentEdit::DgnImport(request)) => {
-                self.tabs[i].scene.clear_preview_wire();
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                return self.run_dgn_import(i, request);
-            }
-            CmdResult::Edit(DocumentEdit::PdfImportFile(import)) => {
-                self.tabs[i].scene.clear_preview_wire();
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                return self.run_pdf_import(
-                    i,
-                    crate::app::commands::pdf_import::PdfImportSource::File(import),
-                );
-            }
-            CmdResult::Request(HostRequest::ReadPdfForImport(path)) => {
-                let read = self.read_pdf_for_import_prompt(i, path);
-                return match self.handle_need_point() {
-                    Some(task) => Task::batch([read, task]),
-                    None => read,
-                };
-            }
-            CmdResult::Request(HostRequest::ReadDgnForImport(path)) => {
-                let read = self.read_dgn_for_import_prompt(i, path);
-                return match self.handle_need_point() {
-                    Some(task) => Task::batch([read, task]),
-                    None => read,
-                };
-            }
-            CmdResult::Request(HostRequest::ReadPointCloud(path, sender)) => {
-                let read = self.read_point_cloud_for_prompt(i, path, sender);
-                return match self.handle_need_point() {
-                    Some(task) => Task::batch([read, task]),
-                    None => read,
-                };
-            }
-            CmdResult::Edit(DocumentEdit::AttachPointCloud { placement, message }) => {
-                let label = self.history_label_from_active_cmd(i, "POINTCLOUDATTACH");
-                self.tabs[i].scene.clear_preview_wire();
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                self.command_line.push_output(&message);
-                self.restore_pre_cmd_tangent();
-                return self.attach_point_cloud(i, label, placement);
-            }
-            CmdResult::Edit(DocumentEdit::AttachPdfPages {
-                kind,
-                path,
-                pages,
-                auto_place,
-            }) => {
-                let label = self.history_label_from_active_cmd(i, "PDFATTACH");
-                self.tabs[i].scene.clear_preview_wire();
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                let placed = self.attach_pdf_pages(i, label, kind, &path, pages, auto_place);
-                self.restore_pre_cmd_tangent();
-                return placed;
-            }
-            CmdResult::Edit(DocumentEdit::PdfImport(request)) => {
-                self.tabs[i].scene.clear_preview_wire();
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                return self.run_pdf_import(
-                    i,
-                    crate::app::commands::pdf_import::PdfImportSource::Underlay(request),
-                );
-            }
-            CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish { handle, entity }) => {
-                if let Some(task) = self.handle_update_entity_and_finish(handle, entity) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::UpdateEntityAndReport {
-                handle,
-                entity,
-                message,
-            }) => {
-                let task = self.handle_update_entity_and_finish(handle, entity);
-                self.command_line.push_output(&message);
-                if let Some(task) = task {
-                    return task;
-                }
-            }
-            result @ CmdResult::Edit(DocumentEdit::AddParametricConstraint { .. }) => {
-                if let Some(task) = self.handle_add_parametric_constraint(result) {
-                    return task;
-                }
-            }
-            result @ CmdResult::Edit(DocumentEdit::AddEqualConstraint { .. }) => {
-                if let Some(task) = self.handle_add_equal_constraint(result) {
-                    return task;
-                }
-            }
-            CmdResult::Request(HostRequest::CheckConstraintPoint(pick)) => {
-                return self.handle_check_constraint_point(pick)
-            }
-            result @ CmdResult::Edit(DocumentEdit::AddDimensionalConstraint { .. }) => {
-                if let Some(task) = self.handle_add_dimensional_constraint(result) {
-                    return task;
-                }
-            }
             CmdResult::CancelWithMessage(message) => {
                 return self.handle_cancel_with_message(message)
             }
-            result @ CmdResult::Edit(DocumentEdit::AddRadialConstraint { .. }) => {
-                if let Some(task) = self.handle_add_radial_constraint(result) {
-                    return task;
-                }
-            }
-            result @ CmdResult::Edit(DocumentEdit::AddAngularConstraint { .. }) => {
-                if let Some(task) = self.handle_add_angular_constraint(result) {
-                    return task;
-                }
-            }
-            result @ CmdResult::Edit(DocumentEdit::MakeParallel { .. }) => return self.handle_make_parallel(result),
-            CmdResult::Edit(DocumentEdit::AddFixedConstraint(pick)) => return self.handle_add_fixed_constraint(pick),
-            CmdResult::Request(HostRequest::CheckHorizontalPoint { kind, pick }) => {
-                return self.handle_check_horizontal_point(kind, pick)
-            }
-            result @ CmdResult::Edit(DocumentEdit::AddHorizontalConstraint { .. }) => {
-                if let Some(task) = self.handle_add_horizontal_constraint(result) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::AddSymmetricConstraint {
-                selection,
-                axis,
-                label,
-            }) => {
-                if let Some(task) = self.handle_add_symmetric_constraint(selection, axis, label) {
-                    return task;
-                }
-            }
-            result @ CmdResult::Edit(DocumentEdit::AddPerpendicularConstraint { .. }) => {
-                if let Some(task) = self.handle_add_perpendicular_constraint(result) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::AddTangentConstraint {
-                first,
-                second,
-                label,
-            }) => {
-                if let Some(task) = self.handle_add_tangent_constraint(first, second, label) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::AddConcentricConstraint {
-                first,
-                second,
-                label,
-            }) => {
-                if let Some(task) = self.handle_add_concentric_constraint(first, second, label) {
-                    return task;
-                }
-            }
-            result @ CmdResult::Edit(DocumentEdit::AddCoincidentConstraint { .. }) => {
-                if let Some(task) = self.handle_add_coincident_constraint(result) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::AddAutoCoincidentConstraints { handles }) => {
-                self.handle_add_auto_coincident_constraints(handles);
-            }
-            result @ CmdResult::Edit(DocumentEdit::AddPointOnEntityConstraint { .. }) => {
-                if let Some(task) = self.handle_add_point_on_entity_constraint(result) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::AddEqualDistanceConstraint { points, label }) => {
-                if let Some(task) = self.handle_add_equal_distance_constraint(points, label) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::ReassociateCenterMark {
-                target,
-                source,
-                point,
-            }) => {
-                if let Some(task) = self.handle_reassociate_center_mark(target, source, point) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::ReassociateCenterLine {
-                target,
-                first,
-                second,
-            }) => {
-                if let Some(task) = self.handle_reassociate_center_line(target, first, second) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::FollowLine(edit)) => {
-                if let Some(task) = self.handle_follow_line(edit) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::EditDimensionBreak {
-                dimensions,
-                operation,
-            }) => {
-                self.handle_edit_dimension_break(dimensions, operation);
-            }
-            CmdResult::Edit(DocumentEdit::EditDimensionJog { dimension, point }) => {
-                self.handle_edit_dimension_jog(dimension, point);
-            }
-            CmdResult::Edit(DocumentEdit::ReassociateDimension {
-                dimension,
-                target,
-                last,
-            }) => {
-                self.handle_reassociate_dimension(dimension, target, last);
-            }
-            CmdResult::Edit(DocumentEdit::SpaceDimensions {
-                base,
-                others,
-                spacing,
-            }) => {
-                self.handle_space_dimensions(base, others, spacing);
-            }
-            CmdResult::Edit(DocumentEdit::DistributeDimensions {
-                base,
-                dimensions,
-                offset,
-            }) => {
-                self.handle_distribute_dimensions(base, dimensions, offset);
-            }
-            CmdResult::Edit(DocumentEdit::EditAssocArray { insert, changes }) => {
-                self.handle_edit_assoc_array(insert, changes);
-            }
-            CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities)) => {
-                if let Some(task) = self.handle_replace_entity(handle, new_entities) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CommitExplodedInsert { insert, keep_going }) => {
-                let i = self.active_tab;
-                if let document::EntityType::Insert(ins) = &insert {
-                    let name = ins.block_name.clone();
-                    self.record_block_insert(&name);
-                }
-                let pieces = crate::modules::draw::modify::explode::explode_entity(
-                    &insert,
-                    &self.tabs[i].scene.session.document,
-                );
-                if keep_going {
-                    if let Some(task) = self.handle_commit_entities(
-                        pieces,
-                        preserve_commit_style,
-                        preserve_commit_layer,
-                    ) {
-                        return task;
-                    }
-                } else {
-                    self.handle_commit_entities_and_exit(
-                        pieces,
-                        preserve_commit_style,
-                        preserve_commit_layer,
-                    );
-                }
-            }
-            CmdResult::Request(HostRequest::AttreqNeeded { block_name }) => {
-                if let Some(task) = self.handle_attreq_needed(block_name) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CommitLiveEntity(entity)) => {
-                self.handle_commit_live_entity(entity);
-            }
-            CmdResult::Edit(DocumentEdit::UpdateLiveEntity {
-                handle,
-                entity,
-                finish,
-            }) => {
-                self.handle_update_live_entity(handle, entity, finish);
-            }
-            CmdResult::Edit(DocumentEdit::FinalizeLiveEntity(handle)) => {
-                self.handle_finalize_live_entity(handle);
-            }
-            CmdResult::Edit(DocumentEdit::RemoveLiveEntity(handle)) => {
-                self.handle_remove_live_entity(handle);
-            }
             CmdResult::Done => {
                 self.handle_done();
-            }
-            CmdResult::Edit(DocumentEdit::AddCogoPoint { position, description, elevation, echo, then }) => {
-                self.add_created_cogo_point(position, description, elevation, echo);
-                if let Some(line) = then {
-                    self.command_line.push_output(&line);
-                }
-                let _ = self.handle_need_point();
-            }
-            CmdResult::Edit(DocumentEdit::ConvertCadPoint { handle, at, description, more }) => {
-                self.add_created_cogo_point(at, description, Some(at.z), false);
-                self.tabs[i].scene.erase_entities(&[handle]);
-                if more {
-                    let _ = self.handle_need_point();
-                } else {
-                    use crate::command::CadCommand;
-                    let next = crate::modules::civil::point_convert::selection();
-                    self.command_line.push_info(&next.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(next));
-                }
-            }
-            CmdResult::Edit(DocumentEdit::AddCogoPoints { points, lines, done }) => {
-                for line in &lines {
-                    self.command_line.push_output(line);
-                }
-                for (position, description, elevation) in points {
-                    self.add_created_cogo_point(position, description, elevation, false);
-                }
-                if done {
-                    self.handle_done();
-                } else {
-                    let _ = self.handle_need_point();
-                }
             }
             cancel @ (CmdResult::Cancel | CmdResult::CancelForSpaceChange) => {
                 self.handle_cancel(cancel);
@@ -1649,91 +1012,12 @@ impl OpenCADStudio {
             CmdResult::Script(script) => {
                 dispatched = self.handle_script(script);
             }
-            CmdResult::Request(HostRequest::EditTableCell { handle, point }) => {
-                if let Some(task) = self.handle_edit_table_cell(handle, point) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::MergeLayers { sources, target }) => {
-                self.handle_merge_layers(sources, target);
-            }
-            CmdResult::Edit(DocumentEdit::MatchEntityLayer { dest, src, copy }) => {
-                self.handle_match_entity_layer(dest, src, copy);
-            }
-            CmdResult::Edit(DocumentEdit::MatchProperties { dest, src }) => {
-                if let Some(task) = self.handle_match_properties(dest, src) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::PasteClipboard { base_pt }) => {
-                self.handle_paste_clipboard(base_pt);
-            }
-            CmdResult::Edit(DocumentEdit::PlaceLinkedTable(link)) => {
-                self.tabs[i].active_cmd = None;
-                self.tabs[i].snap_result = None;
-                self.tabs[i].scene.clear_preview_wire();
-                self.restore_pre_cmd_tangent();
-                self.place_linked_table(link);
-            }
             CmdResult::Edit(DocumentEdit::PlacePastedImage { image, embedded }) => {
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].snap_result = None;
                 self.tabs[i].scene.clear_preview_wire();
                 self.restore_pre_cmd_tangent();
                 dispatched = self.place_pasted_image(image, embedded);
-            }
-            CmdResult::Edit(DocumentEdit::CreateGroup { handles, name }) => {
-                if let Some(task) = self.handle_create_group(handles, name) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::DeleteGroups { handles }) => {
-                if let Some(task) = self.handle_delete_groups(handles) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::VpLayerOverride {
-                vp_handle,
-                layer,
-                channel,
-                value,
-            }) => {
-                self.handle_vp_layer_override(vp_handle, &layer, channel, &value);
-            }
-
-            CmdResult::Edit(DocumentEdit::VpLayerUpdate {
-                vp_handle,
-                freeze,
-                thaw,
-            }) => {
-                self.handle_vp_layer_update(vp_handle, freeze, thaw);
-            }
-
-            CmdResult::Request(HostRequest::ZoomToWindow { p1, p2 }) => {
-                self.handle_zoom_to_window(p1, p2);
-            }
-            CmdResult::Request(HostRequest::Show { p1, p2 }) => {
-                let i = self.active_tab;
-                self.tabs[i].scene.remember_current_view();
-                self.tabs[i]
-                    .scene
-                    .zoom_to_window(p1, p2);
-                // The step that asked can offer other options now, as HATCH
-                // does once a gap is on screen.
-                if let Some(command) = &self.tabs[i].active_cmd {
-                    let options = command.options();
-                    self.command_line.set_step_options(options);
-                }
-            }
-            CmdResult::Edit(DocumentEdit::CommitAndZoom { entity, p1, p2 }) => {
-                self.handle_commit_entities_and_exit(vec![entity], false, false);
-                self.handle_zoom_to_window(p1, p2);
-            }
-            CmdResult::Edit(DocumentEdit::ScaleViewports { handles, factor }) => {
-                self.handle_scale_viewports(handles, factor);
-            }
-            CmdResult::Request(HostRequest::TwistView(twist)) => {
-                self.handle_twist_view(twist);
             }
             CmdResult::Measurement(msg) => {
                 self.handle_measurement(msg);
@@ -1763,188 +1047,29 @@ impl OpenCADStudio {
             CmdResult::DeselectAndContinue => {
                 self.handle_deselect_and_continue();
             }
-            result @ CmdResult::Edit(DocumentEdit::AlignSelected { .. }) => {
-                self.handle_align_selected(result);
-            }
-            CmdResult::Edit(DocumentEdit::LengthenEntity {
-                handle,
-                pick_pt,
-                mode,
-            }) => {
-                if let Some(task) = self.handle_lengthen_entity(handle, pick_pt, mode) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::DivideEntity { handle, n, marker }) => {
-                self.handle_divide_entity(handle, n, marker);
-            }
-            result @ CmdResult::Edit(DocumentEdit::MeasureEntity { .. }) => {
-                self.handle_measure_entity(result);
-            }
-            CmdResult::Edit(DocumentEdit::PeditOp { handle, op }) => return self.handle_pedit_op(handle, op),
-            CmdResult::Edit(DocumentEdit::JoinToSource { source, handles }) => {
-                if let Some(task) = self.handle_join_to_source(source, handles) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::JoinEntities(handles)) => {
-                if let Some(task) = self.handle_join_entities(handles) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::BreakEntity { handle, p1, p2 }) => {
-                if let Some(task) = self.handle_break_entity(handle, p1, p2) {
-                    return task;
-                }
-            }
-            CmdResult::Edit(DocumentEdit::SetPlotWindow { p1, p2 }) => {
-                self.handle_set_plot_window(p1, p2);
-            }
-            CmdResult::Request(HostRequest::QuickPrint(handles)) => return self.handle_quick_print(handles),
-            CmdResult::Request(HostRequest::StretchWindow { state, action }) => {
-                self.handle_stretch_window(state, action);
-            }
-            CmdResult::Edit(DocumentEdit::StretchEntities {
-                handles,
-                whole,
-                areas,
-                excluded_points,
-                delta,
-            }) => {
-                if let Some(task) =
-                    self.handle_stretch_entities(handles, whole, areas, excluded_points, delta)
-                {
-                    return task;
-                }
-            }
-            // ── EXTRUDE ────────────────────────────────────────────────────
-            result @ CmdResult::Edit(DocumentEdit::ExtrudeEntities { .. }) => {
-                if let Some(task) = self.handle_extrude_entities(result) {
-                    return task;
-                }
-            }
-
-            // Carried out at once; the command then ends as any other does.
-            CmdResult::Edit(DocumentEdit::Surfacing(request)) => {
-                let _ = self.handle_surfacing(*request);
-            }
-
-            CmdResult::Edit(DocumentEdit::ThickenEntities { handles, distance }) => {
-                if let Some(task) = self.handle_thicken_entities(handles, distance) {
-                    return task;
-                }
-            }
-
-            result @ CmdResult::Request(HostRequest::PresspullPick { .. }) => {
-                self.handle_presspull_pick(result);
-            }
-            CmdResult::Edit(DocumentEdit::PresspullApply {
-                targets,
-                distance,
-                color: _,
-            }) => {
-                self.handle_presspull_apply(targets, distance);
-            }
-
-            // ── REVOLVE ────────────────────────────────────────────────────
-            result @ CmdResult::Edit(DocumentEdit::RevolveEntities { .. }) => {
-                if let Some(task) = self.handle_revolve_entities(result) {
-                    return task;
-                }
-            }
-            // ── SWEEP ─────────────────────────────────────────────────────
-            result @ CmdResult::Edit(DocumentEdit::SweepEntities { .. }) => {
-                self.handle_sweep_entities(result);
-            }
-
-            // ── LOFT ──────────────────────────────────────────────────────
-            result @ CmdResult::Edit(DocumentEdit::LoftEntities { .. }) => {
-                if let Some(task) = self.handle_loft_entities(result) {
-                    return task;
-                }
-            }
-
-            result @ CmdResult::Edit(DocumentEdit::SolidEdgeBlend { .. }) => {
-                return self.handle_solid_edge_blend(result)
-            }
-
-            CmdResult::Edit(DocumentEdit::SolidShell {
-                handle,
-                actions,
-                distance,
-            }) => return self.handle_solid_shell(handle, actions, distance),
-
-            CmdResult::Edit(DocumentEdit::SolidEdit(request)) => return self.handle_solid_edit(*request),
-
-            CmdResult::Edit(DocumentEdit::ExtractEdges(handles)) => return self.handle_extract_edges(handles),
-
-            CmdResult::Edit(DocumentEdit::SolidSubtract {
-                bases,
-                cutters,
-                convert_meshes,
-            }) => return self.handle_solid_subtract(bases, cutters, convert_meshes),
-
-            CmdResult::Edit(DocumentEdit::SliceEntities {
-                targets,
-                plane,
-                keep_point,
-            }) => return self.handle_slice_entities(targets, plane, keep_point),
-
-            CmdResult::Edit(DocumentEdit::SliceSurfaceEntities {
-                targets,
-                cutter,
-                keep_point,
-            }) => return self.handle_slice_surface_entities(targets, cutter, keep_point),
-
-            result @ CmdResult::Edit(DocumentEdit::HatcheditApply { .. }) => {
-                if let Some(task) = self.handle_hatchedit_apply(result) {
-                    return task;
-                }
-            }
-            result @ CmdResult::Request(HostRequest::OpenMTextEditor { .. }) => {
-                self.handle_open_mtext_editor(result);
-            }
-            CmdResult::Request(HostRequest::SuspendForMTextInput {
-                pos,
-                initial,
-                height,
-            }) => {
-                self.handle_suspend_for_mtext_input(pos, initial, height);
-            }
-            CmdResult::Request(HostRequest::SuspendForDimensionText { pos, initial }) => {
-                let height = self.tabs[self.active_tab]
-                    .scene
-                    .creation_dimension_text_height();
-                self.handle_suspend_for_mtext_input(pos, initial, height);
-            }
-            result @ CmdResult::Request(HostRequest::OpenTextEditor { .. }) => {
-                self.handle_open_text_editor(result);
-            }
-            CmdResult::Request(HostRequest::SuspendForTextInput { pos, entity }) => {
-                self.handle_suspend_for_text_input(pos, entity);
-            }
-            CmdResult::Request(HostRequest::EditTextEntity { handle }) => return self.handle_edit_text_entity(handle),
-            CmdResult::Request(HostRequest::SuspendForTextEdit { handle }) => {
-                return self.handle_suspend_for_text_edit(handle)
-            }
             CmdResult::UndoDocument => {
                 self.handle_undo_document();
-            }
-            CmdResult::Request(HostRequest::SetTexteditMode(val)) => {
-                self.handle_set_textedit_mode(val);
-            }
-            CmdResult::Edit(DocumentEdit::EditDimensions { handles, operation }) => {
-                self.handle_edit_dimensions(handles, operation);
-            }
-            CmdResult::Edit(DocumentEdit::DdeditEntity { handle, new_text }) => {
-                if let Some(task) = self.handle_ddedit_entity(handle, new_text) {
-                    return task;
-                }
             }
             CmdResult::ReturnPoint(_) => {
                 self.handle_return_point();
             }
+            result @ CmdResult::Edit(_) => {
+                if let Some(task) = self.apply_document_edit(result) {
+                    return task;
+                }
+            }
+            result @ CmdResult::Request(_) => {
+                if let Some(task) = self.answer_host_request(result) {
+                    return task;
+                }
+            }
         }
+        self.finish_applied_result(dispatched, selection_left)
+    }
+
+    /// The end of every result the router carried out itself: the ribbon tool
+    /// lets go, the typed input gets its focus and MULTIPLE starts over.
+    fn finish_applied_result(&mut self, dispatched: Task<Message>, selection_left: bool) -> Task<Message> {
         // When no command is running the ribbon tool button still has to
         // visually deactivate. Keyboard focus is assigned below to whichever
         // editor currently owns typed input. Re-read the active tab: a
@@ -2590,8 +1715,7 @@ impl OpenCADStudio {
         // display "LSPFLUSH is running …", or pollute recent-command history.
         if from_plugin {
             let pass = std::mem::replace(&mut self.plugins.plugin_frame_pass, true);
-            while lines.front().is_some_and(|l| Self::is_lisp_flush_line(l)) {
-                let flush_line = lines.pop_front().unwrap();
+            while let Some(flush_line) = lines.pop_front_if(|l| Self::is_lisp_flush_line(l)) {
                 let _ = crate::plugin::try_dispatch(self, self.active_tab, &flush_line);
             }
             self.plugins.plugin_frame_pass = pass;
@@ -2965,11 +2089,6 @@ impl OpenCADStudio {
     }
 }
 
-/// Clone one captured xdictionary subtree into `doc` with fresh handles,
-/// remapping every internal reference (and the owning entity, when known),
-/// returning the new root handle. `allocate_handle` advances the document's
-/// handle counter — `next_handle()` only peeks, so reusing it would hand every
-/// object the same handle and collapse the dictionary chain.
 /// The entity a typed coordinate lands on while an object is asked for:
 /// the nearest planar curve of the edited space within a small share of
 /// that space's extent, the way a pick box takes the object under a click.
@@ -2994,126 +2113,8 @@ fn entity_at_typed_point(
         extent = extent
             .max((bounds.max.x - bounds.min.x).abs())
             .max((bounds.max.y - bounds.min.y).abs());
-        // An alignment answers by its plan geometry.
-        // So do lot lines and feature lines, by their edges in their site.
-        let alignment = crate::modules::civil::point_intersect::alignment_curve(entity)
-            .or_else(|| crate::modules::civil::point_intersect::site_line_curve(document, entity))
-            .map(|curve| ocs_geom::geom2d::closest_point(&curve, [point.x, point.y]).distance);
-        // In an upright UCS the objects above and below the point are as near
-        // in plan as the one it is on: curves are measured in space there.
-        // A centre mark is more than the line it is stored as.
-        let marks_a_centre = matches!(entity, document::EntityType::Line(line)
-            if document::entities::CenterMarkAssociation::read(&line.common.extended_data).is_some());
-        let in_space = (upright && !marks_a_centre)
-            .then(|| spatial_pick_distance(entity, point))
-            .flatten();
-        let distance =
-            match alignment.or(in_space).or_else(|| crate::scene::viewport_dimension_pick::planar_pick_distance(entity, point)) {
-                Some(distance) => distance,
-                // A multileader answers by its leader lines and landings.
-                None if matches!(entity, document::EntityType::MultiLeader(_)) => match entity {
-                    document::EntityType::MultiLeader(ml) => {
-                        crate::modules::annotate::mleader_edit::mleader_pick_distance(
-                            ml,
-                            document::types::Vector3::new(point.x, point.y, point.z),
-                        )
-                    }
-                    _ => continue,
-                },
-                // A text answers by its extent, the way a click inside it picks
-                // it; a point by its location.
-                None if matches!(
-                    entity,
-                    document::EntityType::Text(_)
-                        | document::EntityType::MText(_)
-                        | document::EntityType::AttributeDefinition(_)
-                        | document::EntityType::Point(_)
-                ) =>
-                {
-                    let dx = (bounds.min.x - point.x)
-                        .max(point.x - bounds.max.x)
-                        .max(0.0);
-                    let dy = (bounds.min.y - point.y)
-                        .max(point.y - bounds.max.y)
-                        .max(0.0);
-                    dx.hypot(dy)
-                }
-                // An insert answers by the box of its expanded definition, the
-                // way a click on its box picks it.
-                None if matches!(entity, document::EntityType::Insert(_)) => {
-                    let document::EntityType::Insert(insert) = entity else {
-                        continue;
-                    };
-                    let Some(world) = crate::app::helpers::insert_world_bounds(document, insert)
-                    else {
-                        continue;
-                    };
-                    let dx = (world.min.x - point.x)
-                        .max(point.x - world.max.x)
-                        .max(0.0);
-                    let dy = (world.min.y - point.y)
-                        .max(point.y - world.max.y)
-                        .max(0.0);
-                    dx.hypot(dy)
-                }
-                // A COGO point answers by its location.
-                None if crate::entities::civil::cogo_point_position(entity, document).is_some() => {
-                    let p = crate::entities::civil::cogo_point_position(entity, document).unwrap_or_default();
-                    p.truncate().distance(point.truncate())
-                }
-                // A 3D polyline answers by its edges in plan.
-                None => match entity {
-                    document::EntityType::Polyline3D(p) => {
-                        let mut v: Vec<glam::DVec2> = p.vertices.iter().map(|v| glam::DVec2::new(v.position.x, v.position.y)).collect();
-                        if p.is_closed() && v.len() > 2 {
-                            v.push(v[0]);
-                        }
-                        let q = point.truncate();
-                        let Some(d) = v
-                            .windows(2)
-                            .map(|w| {
-                                let ab = w[1] - w[0];
-                                let t = ((q - w[0]).dot(ab) / ab.length_squared().max(1e-24)).clamp(0.0, 1.0);
-                                (w[0] + ab * t).distance(q)
-                            })
-                            .reduce(f64::min)
-                        else {
-                            continue;
-                        };
-                        d
-                    }
-                    // A sloping line answers by its plan too: the height under
-                    // a coordinate typed without one is not that of the line.
-                    document::EntityType::Line(_)
-                    | document::EntityType::Ray(_)
-                    | document::EntityType::XLine(_)
-                        if !upright =>
-                    {
-                        match straight_plan_distance(entity, point.truncate()) {
-                            Some(distance) => distance,
-                            None => continue,
-                        }
-                    }
-                    // A curve whose plane stands or slopes answers by its
-                    // distance in space.
-                    _ => match spatial_pick_distance(entity, point) {
-                        Some(distance) => distance,
-                        None => continue,
-                    },
-                },
-            };
-        // The others count the height between their box and the point.
-        let distance = if upright && alignment.is_none() && in_space.is_none() {
-            let (low, high) = match entity {
-                document::EntityType::Insert(insert) => {
-                    crate::app::helpers::insert_world_bounds(document, insert)
-                        .map_or((bounds.min.z, bounds.max.z), |world| (world.min.z, world.max.z))
-                }
-                _ => (bounds.min.z, bounds.max.z),
-            };
-            distance.hypot((low - point.z).max(point.z - high).max(0.0))
-        } else {
-            distance
+        let Some(distance) = typed_point_distance(document, entity, &bounds, point, upright) else {
+            continue;
         };
         // Of objects equally near, the one drawn last (on top) is found:
         // an alignment over its source polyline, a line over an alignment.
@@ -3125,6 +2126,124 @@ fn entity_at_typed_point(
     nearest
         .filter(|(distance, _)| *distance <= tolerance)
         .map(|(_, handle)| handle)
+}
+
+/// How far `point` is from `entity` the way a pick reads it, `bounds` being the
+/// entity's own box; `None` for what no point finds.
+fn typed_point_distance(
+    document: &document::Document,
+    entity: &document::EntityType,
+    bounds: &document::types::BoundingBox3D,
+    point: glam::DVec3,
+    upright: bool,
+) -> Option<f64> {
+    // An alignment answers by its plan geometry.
+    // So do lot lines and feature lines, by their edges in their site.
+    let alignment = crate::modules::civil::point_intersect::alignment_curve(entity)
+        .or_else(|| crate::modules::civil::point_intersect::site_line_curve(document, entity))
+        .map(|curve| ocs_geom::geom2d::closest_point(&curve, [point.x, point.y]).distance);
+    // In an upright UCS the objects above and below the point are as near
+    // in plan as the one it is on: curves are measured in space there.
+    // A centre mark is more than the line it is stored as.
+    let marks_a_centre = matches!(entity, document::EntityType::Line(line)
+        if document::entities::CenterMarkAssociation::read(&line.common.extended_data).is_some());
+    let in_space = (upright && !marks_a_centre)
+        .then(|| spatial_pick_distance(entity, point))
+        .flatten();
+    let distance =
+        match alignment.or(in_space).or_else(|| crate::scene::viewport_dimension_pick::planar_pick_distance(entity, point)) {
+            Some(distance) => distance,
+            // A multileader answers by its leader lines and landings.
+            None if matches!(entity, document::EntityType::MultiLeader(_)) => match entity {
+                document::EntityType::MultiLeader(ml) => {
+                    crate::modules::annotate::mleader_edit::mleader_pick_distance(
+                        ml,
+                        document::types::Vector3::new(point.x, point.y, point.z),
+                    )
+                }
+                _ => return None,
+            },
+            // A text answers by its extent, the way a click inside it picks
+            // it; a point by its location.
+            None if matches!(
+                entity,
+                document::EntityType::Text(_)
+                    | document::EntityType::MText(_)
+                    | document::EntityType::AttributeDefinition(_)
+                    | document::EntityType::Point(_)
+            ) =>
+            {
+                let dx = (bounds.min.x - point.x)
+                    .max(point.x - bounds.max.x)
+                    .max(0.0);
+                let dy = (bounds.min.y - point.y)
+                    .max(point.y - bounds.max.y)
+                    .max(0.0);
+                dx.hypot(dy)
+            }
+            // An insert answers by the box of its expanded definition, the
+            // way a click on its box picks it.
+            None if matches!(entity, document::EntityType::Insert(_)) => {
+                let document::EntityType::Insert(insert) = entity else {
+                    return None;
+                };
+                let world = crate::app::helpers::insert_world_bounds(document, insert)?;
+                let dx = (world.min.x - point.x)
+                    .max(point.x - world.max.x)
+                    .max(0.0);
+                let dy = (world.min.y - point.y)
+                    .max(point.y - world.max.y)
+                    .max(0.0);
+                dx.hypot(dy)
+            }
+            // A COGO point answers by its location.
+            None if crate::entities::civil::cogo_point_position(entity, document).is_some() => {
+                let p = crate::entities::civil::cogo_point_position(entity, document).unwrap_or_default();
+                p.truncate().distance(point.truncate())
+            }
+            // A 3D polyline answers by its edges in plan.
+            None => match entity {
+                document::EntityType::Polyline3D(p) => {
+                    let mut v: Vec<glam::DVec2> = p.vertices.iter().map(|v| glam::DVec2::new(v.position.x, v.position.y)).collect();
+                    if p.is_closed() && v.len() > 2 {
+                        v.push(v[0]);
+                    }
+                    let q = point.truncate();
+                    v.windows(2)
+                        .map(|w| {
+                            let ab = w[1] - w[0];
+                            let t = ((q - w[0]).dot(ab) / ab.length_squared().max(1e-24)).clamp(0.0, 1.0);
+                            (w[0] + ab * t).distance(q)
+                        })
+                        .reduce(f64::min)?
+                }
+                // A sloping line answers by its plan too: the height under
+                // a coordinate typed without one is not that of the line.
+                document::EntityType::Line(_)
+                | document::EntityType::Ray(_)
+                | document::EntityType::XLine(_)
+                    if !upright =>
+                {
+                    straight_plan_distance(entity, point.truncate())?
+                }
+                // A curve whose plane stands or slopes answers by its
+                // distance in space.
+                _ => spatial_pick_distance(entity, point)?,
+            },
+        };
+    // The others count the height between their box and the point.
+    if upright && alignment.is_none() && in_space.is_none() {
+        let (low, high) = match entity {
+            document::EntityType::Insert(insert) => {
+                crate::app::helpers::insert_world_bounds(document, insert)
+                    .map_or((bounds.min.z, bounds.max.z), |world| (world.min.z, world.max.z))
+            }
+            _ => (bounds.min.z, bounds.max.z),
+        };
+        Some(distance.hypot((low - point.z).max(point.z - high).max(0.0)))
+    } else {
+        Some(distance)
+    }
 }
 
 /// How far `point` lies in plan from a line, a ray or a construction line.

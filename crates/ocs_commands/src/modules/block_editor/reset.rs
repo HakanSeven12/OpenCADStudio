@@ -5,6 +5,7 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["RESETBLOCK"]
 });
 
+#[derive(Default)]
 pub struct ResetCommand {
     handles: Vec<Handle>,
 }

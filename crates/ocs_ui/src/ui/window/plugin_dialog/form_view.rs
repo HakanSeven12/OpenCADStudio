@@ -2,9 +2,10 @@
 //! form-style dock panels.
 
 use iced::widget::{
-    Space, button, checkbox, column, container, mouse_area, pick_list, row, rule, scrollable,
-    slider, text, text_input,
+    Button, Checkbox, Container, MouseArea, Slider, Space, button, checkbox, column, container,
+    mouse_area, pick_list, row, rule, scrollable, slider, text, text_input,
 };
+use iced::Padding;
 
 use super::*;
 use crate::ui::kit;
@@ -30,12 +31,19 @@ pub(crate) fn list_row_content<'a>(
         .into()
 }
 
+/// The font of a list row, upright or in italics (API v119).
+pub(crate) fn row_font(italic: bool) -> iced::Font {
+    let style = if italic { iced::font::Style::Italic } else { iced::font::Style::Normal };
+    iced::Font { style, ..iced::Font::DEFAULT }
+}
+
 /// A list row shown as a row of a tree (API v90). `press` and `right` are
 /// `None` on a disabled row, whose triangle still works.
 pub(crate) fn list_tree_row<'a>(
     label: &str,
     node: ocs_plugin_api::dialog::ListTreeRow,
     accent: Option<&[u8; 3]>,
+    italic: bool,
     selected: bool,
     press: Option<(Message, Message)>,
     toggle: Option<Message>,
@@ -45,6 +53,7 @@ pub(crate) fn list_tree_row<'a>(
     let mut row = crate::ui::kit::tree_row(label)
         .depth(node.depth.min(DEEPEST))
         .selected(selected)
+        .italic(italic)
         .muted(press.is_none());
     row = match (node.expanded, toggle) {
         (Some(open), Some(toggle)) => row.fold(open, toggle),
@@ -209,6 +218,9 @@ pub(crate) fn typed_table_cell<'a>(
     }
 }
 
+/// The label column of a field in a group.
+const LABEL_WIDTH: f32 = 110.0;
+
 /// Shared form-style control renderer used by modal dialogs (`panel_id == None`)
 /// and dockable side panels configured with `PanelStyle::Form` (`panel_id == Some(..)`).
 pub struct FormControlView<'a> {
@@ -267,6 +279,36 @@ pub struct FormControlView<'a> {
 pub type PluginPanelHostTables =
     HashMap<String, crate::ui::window::plugin_panel::HostTableViewState>;
 
+/// A button of a form, plain or styled.
+struct FormButton<'a> {
+    id: &'a str,
+    label: &'a str,
+    action: &'a Option<String>,
+    /// Drawn as a dialog's confirm button.
+    primary: bool,
+    align_h: Option<HorizontalAlign>,
+    width: Option<f32>,
+}
+
+/// A list of a form.
+struct FormList<'a> {
+    id: &'a str,
+    label: &'a str,
+    options: &'a [String],
+    multi_select: bool,
+    height: Option<f32>,
+}
+
+/// A table of a form, plain or typed.
+#[derive(Clone, Copy)]
+struct FormTable<'a> {
+    label: Option<&'a String>,
+    headers: &'a [String],
+    kinds: &'a [TableColumnKind],
+    allow_add: bool,
+    allow_delete: bool,
+}
+
 impl<'a> FormControlView<'a> {
     fn pointer_use(&self, id: &str, is_disabled: bool) -> Option<PointerUse> {
         self.pointer.get(id).copied().filter(|_| !is_disabled)
@@ -322,6 +364,146 @@ impl<'a> FormControlView<'a> {
         with_calendar(field, format, current, shown, on_date)
     }
 
+    /// A slider and the value it shows.
+    fn slider(
+        &self,
+        id: &str,
+        default: f64,
+        range: (f64, f64),
+        step: Option<f64>,
+        is_disabled: bool,
+    ) -> (Slider<'a, f64, Message>, f64) {
+        let (min, max) = range;
+        let panel_id = self.panel_id.map(str::to_string);
+        let (lo, hi) = if min.is_finite() && max.is_finite() {
+            (min.min(max), min.max(max))
+        } else {
+            (0.0, 100.0)
+        };
+        let fallback = if default.is_finite() { default } else { lo };
+        let val = self
+            .text_values
+            .get(id)
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|n| n.is_finite())
+            .unwrap_or(fallback)
+            .clamp(lo, hi);
+        let id_clone = id.to_string();
+        let pid = panel_id;
+        let mut sl = slider(lo..=hi, val, move |v| {
+            if is_disabled {
+                Message::Noop
+            } else if let Some(p) = pid.clone() {
+                Message::PluginPanel(PluginPanelMsg::SliderChange(p, id_clone.clone(), v))
+            } else {
+                Message::PluginDialog(PluginDialogMsg::SliderChange(id_clone.clone(), v))
+            }
+        })
+        .width(Fill);
+        if let Some(st) = step.filter(|s| s.is_finite() && *s > 0.0) {
+            sl = sl.step(st);
+        }
+        (sl, val)
+    }
+
+    /// A check box with its label.
+    fn checkbox(&self, id: &str, label: &'a str, is_disabled: bool) -> Checkbox<'a, Message> {
+        let current = self.bool_values.get(id).copied().unwrap_or(false);
+        let id_clone = id.to_string();
+        let pid = self.panel_id.map(str::to_string);
+        let mut cb = checkbox(current).label(label).size(14).text_size(12);
+        if !is_disabled {
+            cb = cb.on_toggle(move |checked| {
+                if let Some(p) = pid.clone() {
+                    Message::PluginPanel(PluginPanelMsg::BoolToggle(p, id_clone.clone(), checked))
+                } else {
+                    Message::PluginDialog(PluginDialogMsg::BoolToggle(id_clone.clone(), checked))
+                }
+            });
+        }
+        cb
+    }
+
+    /// The dropdown of a choice.
+    fn choice_picker(
+        &self,
+        id: &str,
+        options: &[String],
+        width: Length,
+        is_disabled: bool,
+    ) -> Element<'a, Message> {
+        let current_idx = self.choice_values.get(id).copied().unwrap_or(0);
+        let effective_options = self.dynamic_choice_options.get(id).map_or(options, Vec::as_slice);
+        let choice_opts: Vec<ChoiceOption> = effective_options
+            .iter()
+            .enumerate()
+            .map(|(i, opt)| ChoiceOption {
+                index: i,
+                label: opt.clone(),
+            })
+            .collect();
+        let selected = choice_opts.get(current_idx).cloned();
+        let id_clone = id.to_string();
+        let pid = self.panel_id.map(str::to_string);
+
+        let mut picker = pick_list(selected, choice_opts, |opt| opt.label.clone())
+            .padding([3, 6])
+            .text_size(12)
+            .style(marked_pick_list(iced::widget::pick_list::default, self.marks.is_invalid(id)))
+            .width(width);
+        if !is_disabled {
+            picker = picker.on_select(move |opt| {
+                if let Some(p) = pid.clone() {
+                    Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
+                        p,
+                        id_clone.clone(),
+                        opt.index,
+                        opt.label.clone(),
+                    ))
+                } else {
+                    Message::PluginDialog(PluginDialogMsg::ChoiceSelect(id_clone.clone(), opt.index))
+                }
+            });
+        }
+        picker.into()
+    }
+
+    /// The field of a file or folder path and the button that picks one.
+    fn path_field(
+        &self,
+        id: &str,
+        field_padding: impl Into<Padding>,
+        button_padding: impl Into<Padding>,
+        is_disabled: bool,
+    ) -> (Element<'a, Message>, Button<'a, Message>) {
+        let panel_id = self.panel_id.map(str::to_string);
+        let current = self.file_values.get(id).map(|s| s.as_str()).unwrap_or("");
+        let id_for_pick = id.to_string();
+        let pid_pick = panel_id.clone();
+
+        let mut input = text_input(self.hint(id), current)
+            .padding(field_padding)
+            .size(12)
+            .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
+            .on_submit_maybe(self.submit(id, is_disabled));
+        let on_input = (!is_disabled).then(|| file_text_change(&panel_id, id));
+        input = input.on_input_maybe(on_input.clone());
+        let input = kit::undoing(input, current, on_input);
+
+        let mut browse_btn = button(text(crate::tr!("plugin-dialog", "browse")).size(11))
+            .style(button_style(false))
+            .padding(button_padding);
+        if !is_disabled {
+            let msg = if let Some(p) = pid_pick {
+                Message::PluginPanel(PluginPanelMsg::FilePick(p, id_for_pick))
+            } else {
+                Message::PluginDialog(PluginDialogMsg::FilePick(id_for_pick))
+            };
+            browse_btn = browse_btn.on_press(msg);
+        }
+        (input, browse_btn)
+    }
+
     pub(super) fn view_field_item_bare(
         &self,
         control: &'a DialogControl,
@@ -337,7 +519,6 @@ impl<'a> FormControlView<'a> {
                 .id()
                 .is_some_and(|id| self.disabled_controls.contains(id));
         let panel_id = self.panel_id.map(str::to_string);
-        const LABEL_WIDTH: f32 = 110.0;
         match control {
             DialogControl::Date {
                 id, label, format, ..
@@ -410,34 +591,7 @@ impl<'a> FormControlView<'a> {
                 max,
                 step,
             } => {
-                let (lo, hi) = if min.is_finite() && max.is_finite() {
-                    (min.min(*max), min.max(*max))
-                } else {
-                    (0.0, 100.0)
-                };
-                let fallback = if default.is_finite() { *default } else { lo };
-                let val = self
-                    .text_values
-                    .get(id)
-                    .and_then(|s| s.trim().parse::<f64>().ok())
-                    .filter(|n| n.is_finite())
-                    .unwrap_or(fallback)
-                    .clamp(lo, hi);
-                let id_clone = id.clone();
-                let pid = panel_id.clone();
-                let mut sl = slider(lo..=hi, val, move |v| {
-                    if is_disabled {
-                        Message::Noop
-                    } else if let Some(p) = pid.clone() {
-                        Message::PluginPanel(PluginPanelMsg::SliderChange(p, id_clone.clone(), v))
-                    } else {
-                        Message::PluginDialog(PluginDialogMsg::SliderChange(id_clone.clone(), v))
-                    }
-                })
-                .width(Fill);
-                if let Some(st) = step.filter(|s| s.is_finite() && *s > 0.0) {
-                    sl = sl.step(st);
-                }
+                let (sl, val) = self.slider(id, *default, (*min, *max), *step, is_disabled);
                 row![
                     container(text(label).size(11)).width(Length::Fixed(LABEL_WIDTH)),
                     sl,
@@ -449,19 +603,7 @@ impl<'a> FormControlView<'a> {
                 .into()
             }
             DialogControl::Checkbox { id, label, .. } => {
-                let current = self.bool_values.get(id).copied().unwrap_or(false);
-                let id_clone = id.clone();
-                let pid = panel_id.clone();
-                let mut cb = checkbox(current).label(label).size(14).text_size(12);
-                if !is_disabled {
-                    cb = cb.on_toggle(move |checked| {
-                        if let Some(p) = pid.clone() {
-                            Message::PluginPanel(PluginPanelMsg::BoolToggle(p, id_clone.clone(), checked))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::BoolToggle(id_clone.clone(), checked))
-                        }
-                    });
-                }
+                let cb = self.checkbox(id, label, is_disabled);
 
                 row![Space::new().width(Length::Fixed(LABEL_WIDTH)), cb]
                     .spacing(8)
@@ -475,39 +617,7 @@ impl<'a> FormControlView<'a> {
                 if let Some(search) = self.search_choice(id, label, is_disabled) {
                     return search;
                 }
-                let current_idx = self.choice_values.get(id).copied().unwrap_or(0);
-                let effective_options = self.dynamic_choice_options.get(id).unwrap_or(options);
-                let choice_opts: Vec<ChoiceOption> = effective_options
-                    .iter()
-                    .enumerate()
-                    .map(|(i, opt)| ChoiceOption {
-                        index: i,
-                        label: opt.clone(),
-                    })
-                    .collect();
-                let selected = choice_opts.get(current_idx).cloned();
-                let id_clone = id.clone();
-                let pid = panel_id.clone();
-
-                let mut picker = pick_list(selected, choice_opts, |opt| opt.label.clone())
-                    .padding([3, 6])
-                    .text_size(12)
-                    .style(marked_pick_list(iced::widget::pick_list::default, self.marks.is_invalid(id)))
-                    .width(Fill);
-                if !is_disabled {
-                    picker = picker.on_select(move |opt| {
-                        if let Some(p) = pid.clone() {
-                            Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
-                                p,
-                                id_clone.clone(),
-                                opt.index,
-                                opt.label.clone(),
-                            ))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::ChoiceSelect(id_clone.clone(), opt.index))
-                        }
-                    });
-                }
+                let picker = self.choice_picker(id, options, Fill, is_disabled);
 
                 row![
                     container(text(label).size(11)).width(Length::Fixed(LABEL_WIDTH)),
@@ -518,63 +628,10 @@ impl<'a> FormControlView<'a> {
                 .width(Fill)
                 .into()
             }
-            DialogControl::Color { id, label, .. } => {
-                let rgb = self.color_values.get(id).copied().unwrap_or([255, 0, 0]);
-                let color_preview =
-                    container(Space::new().width(24).height(16)).style(move |theme: &Theme| {
-                        container::Style {
-                            background: Some(iced::Background::Color(iced::Color::from_rgb8(
-                                rgb[0], rgb[1], rgb[2],
-                            ))),
-                            border: iced::Border {
-                                color: theme.palette().background.neutral.color,
-                                width: 1.0,
-                                radius: 2.0.into(),
-                            },
-                            ..Default::default()
-                        }
-                    });
-
-                row![
-                    container(text(label).size(11)).width(Length::Fixed(LABEL_WIDTH)),
-                    row![
-                        color_preview,
-                        text(format!("RGB({}, {}, {})", rgb[0], rgb[1], rgb[2])).size(11)
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center)
-                ]
-                .spacing(8)
-                .align_y(iced::Alignment::Center)
-                .width(Fill)
-                .into()
-            }
+            DialogControl::Color { id, label, .. } => self.color_row(id, label),
             DialogControl::FilePicker { id, label, .. }
             | DialogControl::FolderPicker { id, label, .. } => {
-                let current = self.file_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let id_for_pick = id.clone();
-                let pid_pick = panel_id.clone();
-
-                let mut input = text_input(self.hint(id), current)
-                    .padding([3, 6])
-                    .size(12)
-                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
-                    .on_submit_maybe(self.submit(id, is_disabled));
-                let on_input = (!is_disabled).then(|| file_text_change(&panel_id, id));
-                input = input.on_input_maybe(on_input.clone());
-                let input = kit::undoing(input, current, on_input);
-
-                let mut browse_btn = button(text(crate::tr!("plugin-dialog", "browse")).size(11))
-                    .style(button_style(false))
-                    .padding([3, 6]);
-                if !is_disabled {
-                    let msg = if let Some(p) = pid_pick {
-                        Message::PluginPanel(PluginPanelMsg::FilePick(p, id_for_pick))
-                    } else {
-                        Message::PluginDialog(PluginDialogMsg::FilePick(id_for_pick))
-                    };
-                    browse_btn = browse_btn.on_press(msg);
-                }
+                let (input, browse_btn) = self.path_field(id, [3, 6], [3, 6], is_disabled);
 
                 row![
                     container(text(label).size(11)).width(Length::Fixed(LABEL_WIDTH)),
@@ -591,6 +648,39 @@ impl<'a> FormControlView<'a> {
         }
     }
 
+    /// A colour beside its label: its swatch and its RGB values.
+    fn color_row(&self, id: &'a str, label: &'a str) -> Element<'a, Message> {
+        let rgb = self.color_values.get(id).copied().unwrap_or([255, 0, 0]);
+        let color_preview =
+            container(Space::new().width(24).height(16)).style(move |theme: &Theme| {
+                container::Style {
+                    background: Some(iced::Background::Color(iced::Color::from_rgb8(
+                        rgb[0], rgb[1], rgb[2],
+                    ))),
+                    border: iced::Border {
+                        color: theme.palette().background.neutral.color,
+                        width: 1.0,
+                        radius: 2.0.into(),
+                    },
+                    ..Default::default()
+                }
+            });
+
+        row![
+            container(text(label).size(11)).width(Length::Fixed(LABEL_WIDTH)),
+            row![
+                color_preview,
+                text(format!("RGB({}, {}, {})", rgb[0], rgb[1], rgb[2])).size(11)
+            ]
+            .spacing(6)
+            .align_y(iced::Alignment::Center)
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center)
+        .width(Fill)
+        .into()
+    }
+
     pub(super) fn view_control_bare(
         &self,
         control: &'a DialogControl,
@@ -605,14 +695,35 @@ impl<'a> FormControlView<'a> {
             || control
                 .id()
                 .is_some_and(|id| self.disabled_controls.contains(id));
-        let panel_id = self.panel_id.map(str::to_string);
         match control {
-            DialogControl::Tabs {
-                id,
-                labels,
-                pages,
-                default_index,
-            } => self.tabs(id, labels, pages, *default_index, is_disabled),
+            DialogControl::Tabs { .. }
+            | DialogControl::Popup { .. }
+            | DialogControl::Row { .. }
+            | DialogControl::Column { .. }
+            | DialogControl::Sized { .. }
+            | DialogControl::Scroll { .. }
+            | DialogControl::Fields { .. } => self.view_layout(control, is_disabled),
+            DialogControl::InfoText { .. }
+            | DialogControl::Label { .. }
+            | DialogControl::StyledText { .. }
+            | DialogControl::Svg { .. }
+            | DialogControl::ImageButton { .. }
+            | DialogControl::Sketch { .. }
+            | DialogControl::Map { .. } => self.view_display(control, is_disabled),
+            DialogControl::Date { .. }
+            | DialogControl::Text { .. }
+            | DialogControl::Number { .. }
+            | DialogControl::Password { .. }
+            | DialogControl::Slider { .. }
+            | DialogControl::Checkbox { .. }
+            | DialogControl::Choice { .. }
+            | DialogControl::Color { .. }
+            | DialogControl::HostPicker { .. }
+            | DialogControl::CadColorPicker { .. }
+            | DialogControl::TextArea { .. }
+            | DialogControl::RadioGroup { .. }
+            | DialogControl::FilePicker { .. }
+            | DialogControl::FolderPicker { .. } => self.view_field(control, is_disabled),
             DialogControl::ListRow { id, .. } => list_row(
                 self.panel_id,
                 control,
@@ -620,174 +731,6 @@ impl<'a> FormControlView<'a> {
                 self.tooltips.contains_key(id),
                 is_disabled,
             ),
-            DialogControl::Popup {
-                id,
-                controls,
-                width,
-            } => self.popup(id, controls, *width, is_disabled),
-            DialogControl::HostPicker {
-                id,
-                label,
-                table,
-                default,
-            } => self.host_picker(id, label, *table, default, is_disabled),
-            DialogControl::CadColorPicker { id, label, default } => {
-                self.cad_color_picker(id, label, *default, is_disabled)
-            }
-            DialogControl::TextArea {
-                id, label, lines, ..
-            } => self.text_area(id, label, *lines, is_disabled),
-            DialogControl::Sketch {
-                id,
-                width,
-                height,
-                items,
-            } => {
-                let picture = sketch_view(self.sketches.get(id).unwrap_or(items), *width, *height);
-                preview(
-                    self.panel_id,
-                    id,
-                    self.pointer_use(id, is_disabled),
-                    picture,
-                    Units::Marks(*width),
-                )
-            }
-            DialogControl::Map { .. } => match self.maps {
-                Some(maps) => map::map_view(control, maps),
-                None => map::only_in_a_dialog(),
-            },
-            DialogControl::InfoText { text: msg, align_h }
-            | DialogControl::Label {
-                text: msg, align_h, ..
-            } => {
-                let display_msg = control
-                    .id()
-                    .and_then(|id| self.text_values.get(id))
-                    .map_or(msg.as_str(), String::as_str);
-                let mut t = text(display_msg)
-                    .size(12)
-                    .style(|theme: &Theme| text::Style {
-                        color: Some(crate::ui::style::readable::muted_text(theme)),
-                    });
-                if let Some(h) = align_h {
-                    match h {
-                        HorizontalAlign::Left => {
-                            t = t.align_x(iced::alignment::Horizontal::Left);
-                        }
-                        HorizontalAlign::Center => {
-                            t = t.align_x(iced::alignment::Horizontal::Center);
-                        }
-                        HorizontalAlign::Right => {
-                            t = t.align_x(iced::alignment::Horizontal::Right);
-                        }
-                    }
-                    container(t).width(Fill).into()
-                } else {
-                    t.into()
-                }
-            }
-            DialogControl::StyledText {
-                text: msg,
-                style,
-                align_h,
-            } => {
-                let size = if *style == TextStyle::Heading { 15 } else { 12 };
-                styled_text(text(msg).size(size), *style, *align_h)
-            }
-            DialogControl::Svg { id, height, .. } => {
-                let image = self.svg_handles.get(id);
-                let picture = svg_image(image, *height);
-                let Some(image) = image else { return picture };
-                let on = self.pointer_use(id, is_disabled);
-                preview(self.panel_id, id, on, picture, Units::Parts(image.clone()))
-            }
-            DialogControl::Row {
-                controls,
-                align_h,
-                align_v,
-            } => {
-                let mut row_el = row![].spacing(8);
-                match align_v {
-                    Some(VerticalAlign::Top) => {
-                        row_el = row_el.align_y(iced::alignment::Vertical::Top);
-                    }
-                    Some(VerticalAlign::Middle) => {
-                        row_el = row_el.align_y(iced::alignment::Vertical::Center);
-                    }
-                    Some(VerticalAlign::Bottom) => {
-                        row_el = row_el.align_y(iced::alignment::Vertical::Bottom);
-                    }
-                    None => {
-                        row_el = row_el.align_y(iced::Alignment::Center);
-                    }
-                }
-                for c in controls {
-                    if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
-                        continue;
-                    }
-                    row_el = row_el.push(self.view_control_inner(c, is_disabled));
-                }
-                match align_h {
-                    Some(HorizontalAlign::Left) => container(row_el)
-                        .width(Fill)
-                        .align_x(iced::alignment::Horizontal::Left)
-                        .into(),
-                    Some(HorizontalAlign::Center) => container(row_el)
-                        .width(Fill)
-                        .align_x(iced::alignment::Horizontal::Center)
-                        .into(),
-                    Some(HorizontalAlign::Right) => container(row_el)
-                        .width(Fill)
-                        .align_x(iced::alignment::Horizontal::Right)
-                        .into(),
-                    None => row_el.width(Fill).into(),
-                }
-            }
-            DialogControl::Sized { controls, width } => {
-                stacked(controls, self.hidden_controls, 8.0, |c| self.view_control_inner(c, is_disabled))
-                    .width(sized_width(*width))
-                    .into()
-            }
-            DialogControl::Scroll { controls, max_height } => scrolled(
-                stacked(controls, self.hidden_controls, 8.0, |c| self.view_control_inner(c, is_disabled)),
-                *max_height,
-            ),
-            DialogControl::Column {
-                controls,
-                align_h,
-                align_v,
-            } => {
-                let mut col_el = stacked(controls, self.hidden_controls, 8.0, |c| {
-                    self.view_control_inner(c, is_disabled)
-                });
-                match align_h {
-                    Some(HorizontalAlign::Left) => {
-                        col_el = col_el.align_x(iced::alignment::Horizontal::Left);
-                    }
-                    Some(HorizontalAlign::Center) => {
-                        col_el = col_el.align_x(iced::alignment::Horizontal::Center);
-                    }
-                    Some(HorizontalAlign::Right) => {
-                        col_el = col_el.align_x(iced::alignment::Horizontal::Right);
-                    }
-                    None => {}
-                }
-                match align_v {
-                    Some(VerticalAlign::Top) => container(col_el)
-                        .height(Fill)
-                        .align_y(iced::alignment::Vertical::Top)
-                        .into(),
-                    Some(VerticalAlign::Middle) => container(col_el)
-                        .height(Fill)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .into(),
-                    Some(VerticalAlign::Bottom) => container(col_el)
-                        .height(Fill)
-                        .align_y(iced::alignment::Vertical::Bottom)
-                        .into(),
-                    None => col_el.into(),
-                }
-            }
             DialogControl::Button {
                 id,
                 label,
@@ -812,200 +755,10 @@ impl<'a> FormControlView<'a> {
                         ..
                     }
                 );
-                let cid = id.clone();
-                let act = action.clone();
-                let pid = panel_id.clone();
-                let mut label_txt = text(label).size(12);
-                if let Some(h) = align_h {
-                    match h {
-                        HorizontalAlign::Left => {
-                            label_txt = label_txt.align_x(iced::alignment::Horizontal::Left);
-                        }
-                        HorizontalAlign::Center => {
-                            label_txt = label_txt.align_x(iced::alignment::Horizontal::Center);
-                        }
-                        HorizontalAlign::Right => {
-                            label_txt = label_txt.align_x(iced::alignment::Horizontal::Right);
-                        }
-                    }
-                } else if self.panel_id.is_some() {
-                    label_txt = label_txt.align_x(iced::alignment::Horizontal::Center);
-                }
-                if self.panel_id.is_some() && width.is_none() {
-                    label_txt = label_txt.width(Fill);
-                }
-                let mut btn = button(label_txt)
-                    .style(button_style(primary))
-                    .padding([5, 10]);
-                if !is_disabled {
-                    let msg = if let Some(p) = pid {
-                        Message::PluginPanel(PluginPanelMsg::ButtonClick(p, cid, act))
-                    } else {
-                        Message::PluginDialog(PluginDialogMsg::ButtonClick(cid, act))
-                    };
-                    btn = btn.on_press(msg);
-                }
-                if let Some(w) = width {
-                    btn = btn.width(Length::Fixed(*w));
-                } else if self.panel_id.is_some() {
-                    btn = btn.width(Fill);
-                }
-                btn.into()
-            }
-            DialogControl::Date {
-                id, label, format, ..
-            } => {
-                let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let input = text_input(self.hint(id), current)
-                    .padding(5)
-                    .size(12)
-                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
-                    .width(Fill)
-                    .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)))
-                    .on_submit_maybe(self.submit(id, is_disabled));
-                column![
-                    text(label).size(11),
-                    self.date_field(id, format, input, is_disabled)
-                ]
-                .spacing(4)
-                .width(Fill)
-                .into()
-            }
-            DialogControl::Text { id, label, .. } | DialogControl::Number { id, label, .. } => {
-                let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let mut input = text_input(self.hint(id), current)
-                    .padding(5)
-                    .size(12)
-                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
-                    .on_submit_maybe(self.submit(id, is_disabled));
-                let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
-                input = input.on_input_maybe(on_input.clone());
-                let steps = self.steps.get(id).map_or(&[][..], Vec::as_slice);
-                let input = kit::stepped(input, current, steps, on_input.clone());
-                let input = kit::undoing(input, current, on_input);
-
-                column![text(label).size(11), input]
-                    .spacing(4)
-                    .width(Fill)
-                    .into()
-            }
-            DialogControl::Password { id, label, .. } => {
-                let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let mut input = text_input(self.hint(id), current)
-                    .secure(true)
-                    .padding(5)
-                    .size(12)
-                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
-                    .on_submit_maybe(self.submit(id, is_disabled));
-                let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
-                input = input.on_input_maybe(on_input.clone());
-                let input = kit::undoing(input, current, on_input);
-                column![text(label).size(11), input]
-                    .spacing(4)
-                    .width(Fill)
-                    .into()
-            }
-            DialogControl::Slider {
-                id,
-                label,
-                default,
-                min,
-                max,
-                step,
-            } => {
-                let (lo, hi) = if min.is_finite() && max.is_finite() {
-                    (min.min(*max), min.max(*max))
-                } else {
-                    (0.0, 100.0)
-                };
-                let fallback = if default.is_finite() { *default } else { lo };
-                let val = self
-                    .text_values
-                    .get(id)
-                    .and_then(|s| s.trim().parse::<f64>().ok())
-                    .filter(|n| n.is_finite())
-                    .unwrap_or(fallback)
-                    .clamp(lo, hi);
-                let id_clone = id.clone();
-                let pid = panel_id.clone();
-                let mut sl = slider(lo..=hi, val, move |v| {
-                    if is_disabled {
-                        Message::Noop
-                    } else if let Some(p) = pid.clone() {
-                        Message::PluginPanel(PluginPanelMsg::SliderChange(p, id_clone.clone(), v))
-                    } else {
-                        Message::PluginDialog(PluginDialogMsg::SliderChange(id_clone.clone(), v))
-                    }
-                })
-                .width(Fill);
-                if let Some(st) = step.filter(|s| s.is_finite() && *s > 0.0) {
-                    sl = sl.step(st);
-                }
-                column![
-                    row![
-                        text(label).size(11),
-                        Space::new().width(Fill),
-                        text(format_slider_value(val)).size(11)
-                    ]
-                    .align_y(iced::Alignment::Center),
-                    sl
-                ]
-                .spacing(4)
-                .width(Fill)
-                .into()
-            }
-            DialogControl::RadioGroup {
-                id,
-                label,
-                options,
-                horizontal,
-                ..
-            } => {
-                let current_idx = self.choice_values.get(id).copied().unwrap_or(0);
-                let effective_options = self.dynamic_choice_options.get(id).unwrap_or(options);
-                let make_radio = |idx: usize, opt: &'a String| {
-                    let cid = id.clone();
-                    let pid = panel_id.clone();
-                    let opt_label = opt.clone();
-                    form_radio(opt.as_str(), idx, Some(current_idx), move |selected_idx| {
-                        if is_disabled {
-                            Message::Noop
-                        } else if let Some(p) = pid.clone() {
-                            Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
-                                p,
-                                cid.clone(),
-                                selected_idx,
-                                opt_label.clone(),
-                            ))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::ChoiceSelect(
-                                cid.clone(),
-                                selected_idx,
-                            ))
-                        }
-                    })
-                };
-                let group: Element<'a, Message> = if *horizontal {
-                    let mut r = row![].spacing(12).align_y(iced::Alignment::Center);
-                    for (idx, opt) in effective_options.iter().enumerate() {
-                        r = r.push(make_radio(idx, opt));
-                    }
-                    r.into()
-                } else {
-                    let mut c = column![].spacing(4);
-                    for (idx, opt) in effective_options.iter().enumerate() {
-                        c = c.push(make_radio(idx, opt));
-                    }
-                    c.into()
-                };
-                if label.is_empty() {
-                    group
-                } else {
-                    column![text(label).size(11), group]
-                        .spacing(4)
-                        .width(Fill)
-                        .into()
-                }
+                self.form_button(
+                    FormButton { id, label, action, primary, align_h: *align_h, width: *width },
+                    is_disabled,
+                )
             }
             DialogControl::ListBox {
                 id,
@@ -1014,354 +767,10 @@ impl<'a> FormControlView<'a> {
                 multi_select,
                 height,
                 ..
-            } => {
-                let effective_options = self.dynamic_choice_options.get(id).unwrap_or(options);
-                let single_idx = self.choice_values.get(id).copied();
-                let multi_sel = self.multi_choice_values.get(id);
-                let mut list_col = column![].spacing(2).width(Fill);
-                let owner = self.panel_id.unwrap_or("");
-                for (idx, opt) in effective_options.iter().enumerate() {
-                    let is_selected = if *multi_select {
-                        multi_sel.is_some_and(|v| v.contains(&idx))
-                    } else {
-                        single_idx == Some(idx)
-                    };
-                    let cid = id.clone();
-                    let pid = panel_id.clone();
-                    let row_id = ocs_plugin_api::dialog::list_row_id(id, idx);
-                    if let Some(node) = self.list_trees.get(id).and_then(|rows| rows.get(idx)) {
-                        let message = |kind: fn(String, String, usize) -> PluginPanelMsg,
-                                       own: fn(String, usize) -> PluginDialogMsg| {
-                            match &pid {
-                                Some(p) => Message::PluginPanel(kind(p.clone(), cid.clone(), idx)),
-                                None => Message::PluginDialog(own(cid.clone(), idx)),
-                            }
-                        };
-                        let enabled = !is_disabled && !self.disabled_controls.contains(&row_id);
-                        list_col = list_col.push(self.marks.row(owner, id, idx, list_tree_row(
-                            opt,
-                            *node,
-                            self.row_colors.get(&row_id),
-                            is_selected,
-                            enabled.then(|| {
-                                (
-                                    message(PluginPanelMsg::ListSelect, PluginDialogMsg::ListSelect),
-                                    message(PluginPanelMsg::ListRightClick, PluginDialogMsg::ListRightClick),
-                                )
-                            }),
-                            (!is_disabled)
-                                .then(|| message(PluginPanelMsg::ListToggle, PluginDialogMsg::ListToggle)),
-                        )));
-                        continue;
-                    }
-                    let content = list_row_content(
-                        text(opt.as_str()).size(12),
-                        self.row_colors.get(&row_id),
-                    );
-                    let mut item_btn = button(content)
-                        .width(Fill)
-                        .padding([4, 8])
-                        .style(move |theme: &Theme, status| {
-                            let palette = theme.palette();
-                            let bg = if is_selected {
-                                palette.primary.weak.color
-                            } else if matches!(status, button::Status::Hovered) {
-                                palette.background.strong.color
-                            } else {
-                                iced::Color::TRANSPARENT
-                            };
-                            button::Style {
-                                background: Some(iced::Background::Color(bg)),
-                                text_color: if matches!(status, button::Status::Disabled) {
-                                    palette.background.base.text.scale_alpha(0.5)
-                                } else {
-                                    palette.background.base.text
-                                },
-                                border: iced::Border {
-                                    radius: 2.0.into(),
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            }
-                        });
-                    let row_disabled = self.disabled_controls.contains(&row_id);
-                    if is_disabled || row_disabled {
-                        list_col = list_col.push(self.marks.row(owner, id, idx, item_btn));
-                        continue;
-                    }
-                    let (left, right) = if let Some(p) = pid {
-                        (
-                            Message::PluginPanel(PluginPanelMsg::ListSelect(p.clone(), cid.clone(), idx)),
-                            Message::PluginPanel(PluginPanelMsg::ListRightClick(p, cid, idx)),
-                        )
-                    } else {
-                        (
-                            Message::PluginDialog(PluginDialogMsg::ListSelect(cid.clone(), idx)),
-                            Message::PluginDialog(PluginDialogMsg::ListRightClick(cid, idx)),
-                        )
-                    };
-                    item_btn = item_btn.on_press(left);
-                    list_col =
-                        list_col.push(self.marks.row(owner, id, idx, iced::widget::mouse_area(item_btn).on_right_press(right)));
-                }
-                let box_h = height
-                    .filter(|h| h.is_finite())
-                    .unwrap_or(120.0)
-                    .clamp(48.0, 360.0);
-                let fills = self.panel_def.is_some_and(|def| def.fill_height(id).is_some());
-                let (box_h, outer_h) = if fills { (Fill, Fill) } else { (Length::Fixed(box_h), Length::Shrink) };
-                let list_box = container(Marks::list(owner, id, list_col).height(box_h))
-                    .padding(4)
-                    .width(Fill)
-                    .height(outer_h)
-                    .style(|theme: &Theme| {
-                        let palette = theme.palette();
-                        container::Style {
-                            background: Some(iced::Background::Color(
-                                palette.background.weak.color,
-                            )),
-                            border: iced::Border {
-                                color: palette.background.neutral.color,
-                                width: 1.0,
-                                radius: 4.0.into(),
-                            },
-                            ..Default::default()
-                        }
-                    });
-                if label.is_empty() {
-                    list_box.into()
-                } else {
-                    column![text(label).size(11), list_box]
-                        .spacing(4)
-                        .width(Fill)
-                        .height(outer_h)
-                        .into()
-                }
-            }
-            DialogControl::ImageButton {
-                id,
-                label,
-                height,
-                action,
-                ..
-            } => {
-                let cid = id.clone();
-                let pid = panel_id.clone();
-                let act = action.clone();
-                let img = svg_image(self.svg_handles.get(id), Some(height.unwrap_or(32.0)));
-                let content: Element<'a, Message> = if let Some(lbl) = label.as_deref().filter(|s| !s.is_empty()) {
-                    column![img, text(lbl).size(11)]
-                        .spacing(4)
-                        .align_x(iced::Alignment::Center)
-                        .into()
-                } else {
-                    img
-                };
-                let mut btn = button(content)
-                    .style(button_style(false))
-                    .padding([6, 10]);
-                if !is_disabled {
-                    let msg = if let Some(p) = pid {
-                        Message::PluginPanel(PluginPanelMsg::ButtonClick(p, cid, act))
-                    } else {
-                        Message::PluginDialog(PluginDialogMsg::ButtonClick(cid, act))
-                    };
-                    btn = btn.on_press(msg);
-                }
-                btn.into()
-            }
-            DialogControl::Checkbox { id, label, .. } => {
-                let current = self.bool_values.get(id).copied().unwrap_or(false);
-                let id_clone = id.clone();
-                let pid = panel_id.clone();
-                let mut cb = checkbox(current).label(label).size(14).text_size(12);
-                if !is_disabled {
-                    cb = cb.on_toggle(move |checked| {
-                        if let Some(p) = pid.clone() {
-                            Message::PluginPanel(PluginPanelMsg::BoolToggle(p, id_clone.clone(), checked))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::BoolToggle(id_clone.clone(), checked))
-                        }
-                    });
-                }
-                cb.into()
-            }
-            DialogControl::Choice {
-                id, label, options, ..
-            } => {
-                if let Some(search) = self.search_choice(id, label, is_disabled) {
-                    return search;
-                }
-                let current_idx = self.choice_values.get(id).copied().unwrap_or(0);
-                let effective_options = self.dynamic_choice_options.get(id).unwrap_or(options);
-                let choice_opts: Vec<ChoiceOption> = effective_options
-                    .iter()
-                    .enumerate()
-                    .map(|(i, opt)| ChoiceOption {
-                        index: i,
-                        label: opt.clone(),
-                    })
-                    .collect();
-                let selected = choice_opts.get(current_idx).cloned();
-                let id_clone = id.clone();
-                let pid = panel_id.clone();
-
-                let mut picker = pick_list(selected, choice_opts, |opt| opt.label.clone())
-                    .padding([3, 6])
-                    .text_size(12)
-                    .style(marked_pick_list(iced::widget::pick_list::default, self.marks.is_invalid(id)));
-                if !is_disabled {
-                    picker = picker.on_select(move |opt| {
-                        if let Some(p) = pid.clone() {
-                            Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
-                                p,
-                                id_clone.clone(),
-                                opt.index,
-                                opt.label.clone(),
-                            ))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::ChoiceSelect(id_clone.clone(), opt.index))
-                        }
-                    });
-                }
-
-                column![text(label).size(11), picker]
-                    .spacing(4)
-                    .width(Fill)
-                    .into()
-            }
-            DialogControl::Color { id, label, .. } => {
-                let rgb = self.color_values.get(id).copied().unwrap_or([255, 0, 0]);
-                let color_preview =
-                    container(Space::new().width(24).height(18)).style(move |theme: &Theme| {
-                        container::Style {
-                            background: Some(iced::Background::Color(iced::Color::from_rgb8(
-                                rgb[0], rgb[1], rgb[2],
-                            ))),
-                            border: iced::Border {
-                                color: theme.palette().background.neutral.color,
-                                width: 1.0,
-                                radius: 2.0.into(),
-                            },
-                            ..Default::default()
-                        }
-                    });
-
-                column![
-                    text(label).size(11),
-                    row![
-                        color_preview,
-                        text(format!("RGB({}, {}, {})", rgb[0], rgb[1], rgb[2])).size(11)
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Alignment::Center)
-                ]
-                .spacing(4)
-                .into()
-            }
-            DialogControl::FilePicker { id, label, .. }
-            | DialogControl::FolderPicker { id, label, .. } => {
-                let current = self.file_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let id_for_pick = id.clone();
-                let pid_pick = panel_id.clone();
-
-                let mut input = text_input(self.hint(id), current)
-                    .padding(5)
-                    .size(12)
-                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
-                    .on_submit_maybe(self.submit(id, is_disabled));
-                let on_input = (!is_disabled).then(|| file_text_change(&panel_id, id));
-                input = input.on_input_maybe(on_input.clone());
-                let input = kit::undoing(input, current, on_input);
-
-                let mut browse_btn = button(text(crate::tr!("plugin-dialog", "browse")).size(11))
-                    .style(button_style(false))
-                    .padding([4, 8]);
-                if !is_disabled {
-                    let msg = if let Some(p) = pid_pick {
-                        Message::PluginPanel(PluginPanelMsg::FilePick(p, id_for_pick))
-                    } else {
-                        Message::PluginDialog(PluginDialogMsg::FilePick(id_for_pick))
-                    };
-                    browse_btn = browse_btn.on_press(msg);
-                }
-
-                column![
-                    text(label).size(11),
-                    row![input, browse_btn]
-                        .spacing(6)
-                        .align_y(iced::Alignment::Center)
-                ]
-                .spacing(4)
-                .width(Fill)
-                .into()
-            }
-            DialogControl::Fields {
-                id,
-                title,
-                controls,
-                ..
-            } => {
-                let mut group_col = column![].spacing(6).width(Fill);
-                let is_collapsed = self.collapsed_sections.contains(id);
-
-                if let Some(t) = title {
-                    let id_for_toggle = id.clone();
-                    let pid = panel_id.clone();
-
-                    let toggle_msg = if let Some(p) = pid {
-                        Message::PluginPanel(PluginPanelMsg::SectionToggle(p, id_for_toggle))
-                    } else {
-                        Message::PluginDialog(PluginDialogMsg::SectionToggle(id_for_toggle))
-                    };
-                    let header_btn = button(
-                        row![
-                            if is_collapsed {
-                                crate::ui::icons::themed_arrow_right(10.0)
-                            } else {
-                                crate::ui::icons::themed_arrow_down(10.0)
-                            },
-                            text(t).size(12),
-                        ]
-                        .spacing(6)
-                        .align_y(iced::Alignment::Center),
-                    )
-                    .on_press(toggle_msg)
-                    .style(button::text)
-                    .padding([2, 4]);
-
-                    group_col = group_col.push(header_btn);
-                    if !is_collapsed {
-                        group_col = group_col.push(rule::horizontal(1));
-                    }
-                }
-
-                if !is_collapsed {
-                    let inner_items = stacked(controls, self.hidden_controls, 6.0, |c| {
-                        self.view_field_item(c, is_disabled)
-                    });
-                    group_col = group_col.push(inner_items.width(Fill));
-                }
-
-                container(group_col)
-                    .padding([8, 10])
-                    .style(|theme: &Theme| {
-                        let palette = theme.palette();
-                        container::Style {
-                            background: Some(iced::Background::Color(
-                                palette.background.weak.color,
-                            )),
-                            border: iced::Border {
-                                color: palette.background.neutral.color,
-                                width: 1.0,
-                                radius: 4.0.into(),
-                            },
-                            ..Default::default()
-                        }
-                    })
-                    .width(Fill)
-                    .into()
-            }
+            } => self.list_box(
+                FormList { id, label, options, multi_select: *multi_select, height: *height },
+                is_disabled,
+            ),
             DialogControl::Table {
                 id,
                 label,
@@ -1377,281 +786,17 @@ impl<'a> FormControlView<'a> {
                 allow_add,
                 allow_delete,
                 ..
-            } => {
-                let kinds = control.table_column_kinds();
-                let (sort, widths, on_sort) = self.table_columns(id);
-                let mut table_col = column![].spacing(6).width(Fill);
-
-                if let Some(lbl) = label {
-                    table_col = table_col.push(text(lbl).size(12));
-                }
-
-                let mut grid_col = column![].spacing(0).width(Fill);
-
-                // Table headers
-                let mut header_row = row![]
-                    .spacing(0)
-                    .align_y(iced::Alignment::Center)
-                    .width(Fill);
-                for (c_idx, h) in headers.iter().enumerate() {
-                    let title = header_title(text(h).size(11).into(), sort, c_idx);
-                    let header = container(title)
-                        .padding([5, 8])
-                        .width(column_width(widths, c_idx))
-                        .style(|theme: &Theme| container::Style {
-                            border: iced::Border {
-                                color: theme.palette().background.neutral.color.scale_alpha(0.3),
-                                width: 1.0,
-                                radius: 0.0.into(),
-                            },
-                            ..Default::default()
-                        });
-                    header_row = header_row.push(crate::ui::kit::tooltip(
-                        sortable(header.into(), on_sort(c_idx)),
-                        h.as_str(),
-                        crate::ui::kit::TipPosition::Bottom,
-                    ));
-                }
-                if *allow_delete {
-                    header_row = header_row.push(Space::new().width(Length::Fixed(28.0)));
-                }
-                grid_col = grid_col.push(
-                    container(header_row)
-                        .style(|theme: &Theme| {
-                            let palette = theme.palette();
-                            container::Style {
-                                background: Some(iced::Background::Color(
-                                    palette.background.weakest.color,
-                                )),
-                                border: iced::Border {
-                                    color: palette.background.neutral.color,
-                                    width: 1.0,
-                                    radius: 0.0.into(),
-                                },
-                                ..Default::default()
-                            }
-                        })
-                        .width(Fill),
-                );
-
-                // Table data rows
-                let current_rows = self.table_values.get(id);
-                let mut rows_list = column![].spacing(0).width(Fill);
-
-                if let Some(rows) = current_rows {
-                    for (shown, r_idx) in display_order(rows, sort).into_iter().enumerate() {
-                        let row_cells = &rows[r_idx];
-                        let mut r_widget = row![]
-                            .spacing(0)
-                            .align_y(iced::Alignment::Center)
-                            .width(Fill);
-                        for (c_idx, cell_text) in row_cells.iter().enumerate() {
-                            let mut ti = text_input("", cell_text.as_str())
-                                .style(|theme: &Theme, status| {
-                                    let palette = theme.palette();
-                                    match status {
-                                        text_input::Status::Focused { .. } => text_input::Style {
-                                            background: iced::Background::Color(
-                                                palette.background.base.color,
-                                            ),
-                                            border: iced::Border {
-                                                color: palette.primary.base.color,
-                                                width: 1.0,
-                                                radius: 2.0.into(),
-                                            },
-                                            icon: palette.background.base.text,
-                                            placeholder: crate::ui::style::readable::hint_text(
-                                                theme,
-                                            ),
-                                            value: palette.background.base.text,
-                                            selection: palette.primary.base.color.scale_alpha(0.5),
-                                        },
-                                        text_input::Status::Hovered => text_input::Style {
-                                            background: iced::Background::Color(
-                                                palette.background.weak.color,
-                                            ),
-                                            border: iced::Border {
-                                                color: palette.background.neutral.color,
-                                                width: 1.0,
-                                                radius: 2.0.into(),
-                                            },
-                                            icon: palette.background.base.text,
-                                            placeholder: crate::ui::style::readable::hint_text(
-                                                theme,
-                                            ),
-                                            value: palette.background.base.text,
-                                            selection: palette.primary.base.color.scale_alpha(0.5),
-                                        },
-                                        _ => text_input::Style {
-                                            background: iced::Background::Color(
-                                                iced::Color::TRANSPARENT,
-                                            ),
-                                            border: iced::Border {
-                                                color: iced::Color::TRANSPARENT,
-                                                width: 1.0,
-                                                radius: 0.0.into(),
-                                            },
-                                            icon: palette.background.base.text,
-                                            placeholder: crate::ui::style::readable::hint_text(
-                                                theme,
-                                            ),
-                                            value: palette.background.base.text,
-                                            selection: palette.primary.base.color.scale_alpha(0.5),
-                                        },
-                                    }
-                                })
-                                .padding([4, 6])
-                                .size(12)
-                                .width(Fill)
-                                .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
-                            let on_input =
-                                (!is_disabled).then(|| table_cell_change(&panel_id, id, r_idx, c_idx));
-                            ti = ti.on_input_maybe(on_input.clone());
-
-                            let cell = typed_table_cell(
-                                kinds.get(c_idx),
-                                cell_text,
-                                kit::undoing(ti, cell_text, on_input),
-                                is_disabled,
-                                12.0,
-                                table_cell_change(&panel_id, id, r_idx, c_idx),
-                                table_fill_column(&panel_id, id, r_idx, c_idx),
-                            );
-                            let cell_container = container(cell)
-                                .width(column_width(widths, c_idx))
-                                .style(|theme: &Theme| container::Style {
-                                    border: iced::Border {
-                                        color: theme
-                                            .palette()
-                                            .background
-                                            .neutral
-                                            .color
-                                            .scale_alpha(0.2),
-                                        width: 1.0,
-                                        radius: 0.0.into(),
-                                    },
-                                    ..Default::default()
-                                });
-                            r_widget = r_widget.push(cell_container);
-                        }
-                        if *allow_delete {
-                            let id_del = id.clone();
-                            let pid_del = panel_id.clone();
-                            let mut del_btn = button(crate::ui::icons::themed_secondary(
-                                crate::ui::icons::CLOSE,
-                                10.0,
-                            ))
-                            .style(button::text)
-                            .padding([3, 8]);
-                            if !is_disabled {
-                                let msg = if let Some(p) = pid_del {
-                                    Message::PluginPanel(PluginPanelMsg::TableRemoveRow(p, id_del, r_idx))
-                                } else {
-                                    Message::PluginDialog(PluginDialogMsg::TableRemoveRow(id_del, r_idx))
-                                };
-                                del_btn = del_btn.on_press(msg);
-                            }
-                            r_widget = r_widget.push(del_btn);
-                        }
-
-                        let row_container =
-                            container(r_widget).width(Fill).style(move |theme: &Theme| {
-                                let palette = theme.palette();
-                                let bg = if shown % 2 == 0 {
-                                    palette.background.base.color
-                                } else {
-                                    palette.background.weak.color
-                                };
-                                container::Style {
-                                    background: Some(iced::Background::Color(bg)),
-                                    border: iced::Border {
-                                        color: palette.background.neutral.color.scale_alpha(0.25),
-                                        width: 1.0,
-                                        radius: 0.0.into(),
-                                    },
-                                    ..Default::default()
-                                }
-                            });
-
-                        rows_list = rows_list.push(
-                            mouse_area(row_container)
-                                .on_press(table_row_click(&panel_id, id, r_idx)),
-                        );
-                    }
-                }
-
-                // Bounded like the dock panel tables: a full-height table of
-                // thousands of rows exhausts memory on every repaint.
-                let long_table =
-                    self.table_values.get(id).map_or(0, |rows| rows.len()) > TABLE_SHRINK_ROWS;
-                let scrollable_rows = scrollable(rows_list)
-                    .direction(scrollable::Direction::Vertical(
-                        scrollable::Scrollbar::default(),
-                    ))
-                    .height(if long_table {
-                        Length::Fixed(TABLE_MAX_HEIGHT_PX)
-                    } else {
-                        Length::Shrink
-                    })
-                    .width(Fill);
-
-                grid_col = grid_col.push(scrollable_rows);
-
-                let grid_container = container(grid_col)
-                    .style(|theme: &Theme| {
-                        let palette = theme.palette();
-                        container::Style {
-                            background: Some(iced::Background::Color(
-                                palette.background.base.color,
-                            )),
-                            border: iced::Border {
-                                color: palette.background.neutral.color,
-                                width: 1.0,
-                                radius: 4.0.into(),
-                            },
-                            ..Default::default()
-                        }
-                    })
-                    .width(Fill);
-
-                table_col = table_col.push(grid_container);
-
-                if *allow_add {
-                    let id_add = id.clone();
-                    let pid_add = panel_id.clone();
-                    let mut add_btn = button(text(crate::t!("Add row").into_owned()).size(11))
-                        .style(button_style(false))
-                        .padding([4, 10]);
-                    if !is_disabled {
-                        let msg = if let Some(p) = pid_add {
-                            Message::PluginPanel(PluginPanelMsg::TableAddRow(p, id_add))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::TableAddRow(id_add))
-                        };
-                        add_btn = add_btn.on_press(msg);
-                    }
-                    table_col = table_col.push(row![Space::new().width(Fill), add_btn].width(Fill));
-                }
-
-                container(table_col)
-                    .padding([8, 10])
-                    .style(|theme: &Theme| {
-                        let palette = theme.palette();
-                        container::Style {
-                            background: Some(iced::Background::Color(
-                                palette.background.weak.color,
-                            )),
-                            border: iced::Border {
-                                color: palette.background.neutral.color,
-                                width: 1.0,
-                                radius: 4.0.into(),
-                            },
-                            ..Default::default()
-                        }
-                    })
-                    .width(Fill)
-                    .into()
-            }
+            } => self.table(
+                id,
+                FormTable {
+                    label: label.as_ref(),
+                    headers,
+                    kinds: control.table_column_kinds(),
+                    allow_add: *allow_add,
+                    allow_delete: *allow_delete,
+                },
+                is_disabled,
+            ),
             DialogControl::HostPagedTable {
                 id,
                 label,
@@ -1680,6 +825,1028 @@ impl<'a> FormControlView<'a> {
                 }
             }
         }
+    }
+
+    /// A field the user types or picks a value in, under its label; nothing for any
+    /// other control.
+    fn view_field(&self, control: &'a DialogControl, is_disabled: bool) -> Element<'a, Message> {
+        let panel_id = self.panel_id.map(str::to_string);
+        match control {
+            DialogControl::Date {
+                id, label, format, ..
+            } => {
+                let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
+                let input = text_input(self.hint(id), current)
+                    .padding(5)
+                    .size(12)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
+                    .width(Fill)
+                    .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)))
+                    .on_submit_maybe(self.submit(id, is_disabled));
+                column![
+                    text(label).size(11),
+                    self.date_field(id, format, input, is_disabled)
+                ]
+                .spacing(4)
+                .width(Fill)
+                .into()
+            }
+            DialogControl::Text { id, label, .. } | DialogControl::Number { id, label, .. } => {
+                self.number_field(id, label, is_disabled)
+            }
+            DialogControl::Password { id, label, .. } => {
+                let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
+                let mut input = text_input(self.hint(id), current)
+                    .secure(true)
+                    .padding(5)
+                    .size(12)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
+                    .on_submit_maybe(self.submit(id, is_disabled));
+                let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
+                input = input.on_input_maybe(on_input.clone());
+                let input = kit::undoing(input, current, on_input);
+                column![text(label).size(11), input]
+                    .spacing(4)
+                    .width(Fill)
+                    .into()
+            }
+            DialogControl::Slider {
+                id,
+                label,
+                default,
+                min,
+                max,
+                step,
+            } => {
+                let (sl, val) = self.slider(id, *default, (*min, *max), *step, is_disabled);
+                column![
+                    row![
+                        text(label).size(11),
+                        Space::new().width(Fill),
+                        text(format_slider_value(val)).size(11)
+                    ]
+                    .align_y(iced::Alignment::Center),
+                    sl
+                ]
+                .spacing(4)
+                .width(Fill)
+                .into()
+            }
+            DialogControl::Checkbox { id, label, .. } => {
+                let cb = self.checkbox(id, label, is_disabled);
+                cb.into()
+            }
+            DialogControl::Choice {
+                id, label, options, ..
+            } => {
+                if let Some(search) = self.search_choice(id, label, is_disabled) {
+                    return search;
+                }
+                let picker = self.choice_picker(id, options, Length::Shrink, is_disabled);
+
+                column![text(label).size(11), picker]
+                    .spacing(4)
+                    .width(Fill)
+                    .into()
+            }
+            DialogControl::Color { id, label, .. } => self.color_field(id, label),
+            DialogControl::FilePicker { id, label, .. }
+            | DialogControl::FolderPicker { id, label, .. } => {
+                let (input, browse_btn) = self.path_field(id, 5, [4, 8], is_disabled);
+
+                column![
+                    text(label).size(11),
+                    row![input, browse_btn]
+                        .spacing(6)
+                        .align_y(iced::Alignment::Center)
+                ]
+                .spacing(4)
+                .width(Fill)
+                .into()
+            }
+            DialogControl::HostPicker {
+                id,
+                label,
+                table,
+                default,
+            } => self.host_picker(id, label, *table, default, is_disabled),
+            DialogControl::CadColorPicker { id, label, default } => {
+                self.cad_color_picker(id, label, *default, is_disabled)
+            }
+            DialogControl::TextArea {
+                id, label, lines, ..
+            } => self.text_area(id, label, *lines, is_disabled),
+            DialogControl::RadioGroup {
+                id,
+                label,
+                options,
+                horizontal,
+                ..
+            } => self.radio_group(id, label, options, *horizontal, is_disabled),
+            _ => Space::new().width(0).height(0).into(),
+        }
+    }
+
+    /// The controls that hold others; nothing for any other control.
+    fn view_layout(&self, control: &'a DialogControl, is_disabled: bool) -> Element<'a, Message> {
+        match control {
+            DialogControl::Tabs {
+                id,
+                labels,
+                pages,
+                default_index,
+            } => self.tabs(id, labels, pages, *default_index, is_disabled),
+            DialogControl::Popup {
+                id,
+                controls,
+                width,
+            } => self.popup(id, controls, *width, is_disabled),
+            DialogControl::Row {
+                controls,
+                align_h,
+                align_v,
+            } => self.control_row(controls, *align_h, *align_v, is_disabled),
+            DialogControl::Column {
+                controls,
+                align_h,
+                align_v,
+            } => self.control_column(controls, *align_h, *align_v, is_disabled),
+            DialogControl::Sized { controls, width } => {
+                stacked(controls, self.hidden_controls, 8.0, |c| self.view_control_inner(c, is_disabled))
+                    .width(sized_width(*width))
+                    .into()
+            }
+            DialogControl::Scroll { controls, max_height } => scrolled(
+                stacked(controls, self.hidden_controls, 8.0, |c| self.view_control_inner(c, is_disabled)),
+                *max_height,
+            ),
+            DialogControl::Fields {
+                id,
+                title,
+                controls,
+                ..
+            } => self.field_group(id, title.as_ref(), controls, is_disabled),
+            _ => Space::new().width(0).height(0).into(),
+        }
+    }
+
+    /// The controls that show something; nothing for any other control.
+    fn view_display(&self, control: &'a DialogControl, is_disabled: bool) -> Element<'a, Message> {
+        match control {
+            DialogControl::InfoText { text: msg, align_h }
+            | DialogControl::Label {
+                text: msg, align_h, ..
+            } => self.info_text(control, msg, *align_h),
+            DialogControl::StyledText {
+                text: msg,
+                style,
+                align_h,
+            } => {
+                let size = if *style == TextStyle::Heading { 15 } else { 12 };
+                styled_text(text(msg).size(size), *style, *align_h)
+            }
+            DialogControl::Svg { id, height, .. } => {
+                let image = self.svg_handles.get(id);
+                let picture = svg_image(image, *height);
+                let Some(image) = image else { return picture };
+                let on = self.pointer_use(id, is_disabled);
+                preview(self.panel_id, id, on, picture, Units::Parts(image.clone()))
+            }
+            DialogControl::ImageButton {
+                id,
+                label,
+                height,
+                action,
+                ..
+            } => self.image_button(id, label.as_deref(), *height, action, is_disabled),
+            DialogControl::Sketch {
+                id,
+                width,
+                height,
+                items,
+            } => {
+                let picture = sketch_view(self.sketches.get(id).unwrap_or(items), *width, *height);
+                preview(
+                    self.panel_id,
+                    id,
+                    self.pointer_use(id, is_disabled),
+                    picture,
+                    Units::Marks(*width),
+                )
+            }
+            DialogControl::Map { .. } => match self.maps {
+                Some(maps) => map::map_view(control, maps),
+                None => map::only_in_a_dialog(),
+            },
+            _ => Space::new().width(0).height(0).into(),
+        }
+    }
+
+    /// A line of muted text; a label shows the text the plugin last gave it.
+    fn info_text(
+        &self,
+        control: &'a DialogControl,
+        msg: &'a str,
+        align_h: Option<HorizontalAlign>,
+    ) -> Element<'a, Message> {
+        let display_msg = control
+            .id()
+            .and_then(|id| self.text_values.get(id))
+            .map_or(msg, String::as_str);
+        let mut t = text(display_msg)
+            .size(12)
+            .style(|theme: &Theme| text::Style {
+                color: Some(crate::ui::style::readable::muted_text(theme)),
+            });
+        if let Some(h) = align_h {
+            match h {
+                HorizontalAlign::Left => {
+                    t = t.align_x(iced::alignment::Horizontal::Left);
+                }
+                HorizontalAlign::Center => {
+                    t = t.align_x(iced::alignment::Horizontal::Center);
+                }
+                HorizontalAlign::Right => {
+                    t = t.align_x(iced::alignment::Horizontal::Right);
+                }
+            }
+            container(t).width(Fill).into()
+        } else {
+            t.into()
+        }
+    }
+
+    /// Controls side by side.
+    fn control_row(
+        &self,
+        controls: &'a [DialogControl],
+        align_h: Option<HorizontalAlign>,
+        align_v: Option<VerticalAlign>,
+        is_disabled: bool,
+    ) -> Element<'a, Message> {
+        let mut row_el = row![].spacing(8);
+        match align_v {
+            Some(VerticalAlign::Top) => {
+                row_el = row_el.align_y(iced::alignment::Vertical::Top);
+            }
+            Some(VerticalAlign::Middle) => {
+                row_el = row_el.align_y(iced::alignment::Vertical::Center);
+            }
+            Some(VerticalAlign::Bottom) => {
+                row_el = row_el.align_y(iced::alignment::Vertical::Bottom);
+            }
+            None => {
+                row_el = row_el.align_y(iced::Alignment::Center);
+            }
+        }
+        for c in controls {
+            if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
+                continue;
+            }
+            row_el = row_el.push(self.view_control_inner(c, is_disabled));
+        }
+        match align_h {
+            Some(HorizontalAlign::Left) => container(row_el)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Left)
+                .into(),
+            Some(HorizontalAlign::Center) => container(row_el)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .into(),
+            Some(HorizontalAlign::Right) => container(row_el)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .into(),
+            None => row_el.width(Fill).into(),
+        }
+    }
+
+    /// Controls one under another.
+    fn control_column(
+        &self,
+        controls: &'a [DialogControl],
+        align_h: Option<HorizontalAlign>,
+        align_v: Option<VerticalAlign>,
+        is_disabled: bool,
+    ) -> Element<'a, Message> {
+        let mut col_el = stacked(controls, self.hidden_controls, 8.0, |c| {
+            self.view_control_inner(c, is_disabled)
+        });
+        match align_h {
+            Some(HorizontalAlign::Left) => {
+                col_el = col_el.align_x(iced::alignment::Horizontal::Left);
+            }
+            Some(HorizontalAlign::Center) => {
+                col_el = col_el.align_x(iced::alignment::Horizontal::Center);
+            }
+            Some(HorizontalAlign::Right) => {
+                col_el = col_el.align_x(iced::alignment::Horizontal::Right);
+            }
+            None => {}
+        }
+        match align_v {
+            Some(VerticalAlign::Top) => container(col_el)
+                .height(Fill)
+                .align_y(iced::alignment::Vertical::Top)
+                .into(),
+            Some(VerticalAlign::Middle) => container(col_el)
+                .height(Fill)
+                .align_y(iced::alignment::Vertical::Center)
+                .into(),
+            Some(VerticalAlign::Bottom) => container(col_el)
+                .height(Fill)
+                .align_y(iced::alignment::Vertical::Bottom)
+                .into(),
+            None => col_el.into(),
+        }
+    }
+
+    /// A button, as wide as the plugin says or, in a panel, over its width.
+    fn form_button(&self, shown: FormButton<'a>, is_disabled: bool) -> Element<'a, Message> {
+        let FormButton { id, label, action, primary, align_h, width } = shown;
+        let cid = id.to_string();
+        let act = action.clone();
+        let pid = self.panel_id.map(str::to_string);
+        let mut label_txt = text(label).size(12);
+        if let Some(h) = align_h {
+            match h {
+                HorizontalAlign::Left => {
+                    label_txt = label_txt.align_x(iced::alignment::Horizontal::Left);
+                }
+                HorizontalAlign::Center => {
+                    label_txt = label_txt.align_x(iced::alignment::Horizontal::Center);
+                }
+                HorizontalAlign::Right => {
+                    label_txt = label_txt.align_x(iced::alignment::Horizontal::Right);
+                }
+            }
+        } else if self.panel_id.is_some() {
+            label_txt = label_txt.align_x(iced::alignment::Horizontal::Center);
+        }
+        if self.panel_id.is_some() && width.is_none() {
+            label_txt = label_txt.width(Fill);
+        }
+        let mut btn = button(label_txt)
+            .style(button_style(primary))
+            .padding([5, 10]);
+        if !is_disabled {
+            let msg = if let Some(p) = pid {
+                Message::PluginPanel(PluginPanelMsg::ButtonClick(p, cid, act))
+            } else {
+                Message::PluginDialog(PluginDialogMsg::ButtonClick(cid, act))
+            };
+            btn = btn.on_press(msg);
+        }
+        if let Some(w) = width {
+            btn = btn.width(Length::Fixed(w));
+        } else if self.panel_id.is_some() {
+            btn = btn.width(Fill);
+        }
+        btn.into()
+    }
+
+    /// A text or number field under its label.
+    fn number_field(&self, id: &'a str, label: &'a str, is_disabled: bool) -> Element<'a, Message> {
+        let panel_id = self.panel_id.map(str::to_string);
+        let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
+        let mut input = text_input(self.hint(id), current)
+            .padding(5)
+            .size(12)
+            .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
+            .on_submit_maybe(self.submit(id, is_disabled));
+        let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
+        input = input.on_input_maybe(on_input.clone());
+        let steps = self.steps.get(id).map_or(&[][..], Vec::as_slice);
+        let input = kit::stepped(input, current, steps, on_input.clone());
+        let input = kit::undoing(input, current, on_input);
+
+        column![text(label).size(11), input]
+            .spacing(4)
+            .width(Fill)
+            .into()
+    }
+
+    /// Radio buttons in a line or one under another, under their label.
+    fn radio_group(
+        &self,
+        id: &'a str,
+        label: &'a str,
+        options: &'a [String],
+        horizontal: bool,
+        is_disabled: bool,
+    ) -> Element<'a, Message> {
+        let panel_id = self.panel_id.map(str::to_string);
+        let current_idx = self.choice_values.get(id).copied().unwrap_or(0);
+        let effective_options = self.dynamic_choice_options.get(id).map_or(options, Vec::as_slice);
+        let make_radio = |idx: usize, opt: &'a String| {
+            let cid = id.to_string();
+            let pid = panel_id.clone();
+            let opt_label = opt.clone();
+            form_radio(opt.as_str(), idx, Some(current_idx), move |selected_idx| {
+                if is_disabled {
+                    Message::Noop
+                } else if let Some(p) = pid.clone() {
+                    Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
+                        p,
+                        cid.clone(),
+                        selected_idx,
+                        opt_label.clone(),
+                    ))
+                } else {
+                    Message::PluginDialog(PluginDialogMsg::ChoiceSelect(
+                        cid.clone(),
+                        selected_idx,
+                    ))
+                }
+            })
+        };
+        let group: Element<'a, Message> = if horizontal {
+            let mut r = row![].spacing(12).align_y(iced::Alignment::Center);
+            for (idx, opt) in effective_options.iter().enumerate() {
+                r = r.push(make_radio(idx, opt));
+            }
+            r.into()
+        } else {
+            let mut c = column![].spacing(4);
+            for (idx, opt) in effective_options.iter().enumerate() {
+                c = c.push(make_radio(idx, opt));
+            }
+            c.into()
+        };
+        if label.is_empty() {
+            group
+        } else {
+            column![text(label).size(11), group]
+                .spacing(4)
+                .width(Fill)
+                .into()
+        }
+    }
+
+    /// A list to pick a row or rows from, under its label.
+    fn list_box(&self, list: FormList<'a>, is_disabled: bool) -> Element<'a, Message> {
+        let FormList { id, label, options, multi_select, height } = list;
+        let panel_id = self.panel_id.map(str::to_string);
+        let effective_options = self.dynamic_choice_options.get(id).map_or(options, Vec::as_slice);
+        let single_idx = self.choice_values.get(id).copied();
+        let multi_sel = self.multi_choice_values.get(id);
+        let mut list_col = column![].spacing(2).width(Fill);
+        let owner = self.panel_id.unwrap_or("");
+        let by_row = self.marks.tips_by_row(id);
+        for (idx, opt) in effective_options.iter().enumerate() {
+            let is_selected = if multi_select {
+                multi_sel.is_some_and(|v| v.contains(&idx))
+            } else {
+                single_idx == Some(idx)
+            };
+            let cid = id.to_string();
+            let pid = panel_id.clone();
+            let row_id = ocs_plugin_api::dialog::list_row_id(id, idx);
+            if let Some(node) = self.list_trees.get(id).and_then(|rows| rows.get(idx)) {
+                let message = |kind: fn(String, String, usize) -> PluginPanelMsg,
+                               own: fn(String, usize) -> PluginDialogMsg| {
+                    match &pid {
+                        Some(p) => Message::PluginPanel(kind(p.clone(), cid.clone(), idx)),
+                        None => Message::PluginDialog(own(cid.clone(), idx)),
+                    }
+                };
+                let enabled = !is_disabled && !self.disabled_controls.contains(&row_id);
+                list_col = list_col.push(self.marks.row(owner, id, idx, by_row, list_tree_row(
+                    opt,
+                    *node,
+                    self.row_colors.get(&row_id),
+                    self.marks.is_italic(&row_id),
+                    is_selected,
+                    enabled.then(|| {
+                        (
+                            message(PluginPanelMsg::ListSelect, PluginDialogMsg::ListSelect),
+                            message(PluginPanelMsg::ListRightClick, PluginDialogMsg::ListRightClick),
+                        )
+                    }),
+                    (!is_disabled)
+                        .then(|| message(PluginPanelMsg::ListToggle, PluginDialogMsg::ListToggle)),
+                )));
+                continue;
+            }
+            let content = list_row_content(
+                text(opt.as_str()).size(12).font(row_font(self.marks.is_italic(&row_id))),
+                self.row_colors.get(&row_id),
+            );
+            let mut item_btn = button(content)
+                .width(Fill)
+                .padding([4, 8])
+                .style(move |theme: &Theme, status| {
+                    let palette = theme.palette();
+                    let bg = if is_selected {
+                        palette.primary.weak.color
+                    } else if matches!(status, button::Status::Hovered) {
+                        palette.background.strong.color
+                    } else {
+                        iced::Color::TRANSPARENT
+                    };
+                    button::Style {
+                        background: Some(iced::Background::Color(bg)),
+                        text_color: if matches!(status, button::Status::Disabled) {
+                            palette.background.base.text.scale_alpha(0.5)
+                        } else {
+                            palette.background.base.text
+                        },
+                        border: iced::Border {
+                            radius: 2.0.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                });
+            let row_disabled = self.disabled_controls.contains(&row_id);
+            if is_disabled || row_disabled {
+                list_col = list_col.push(self.marks.row(owner, id, idx, by_row, item_btn));
+                continue;
+            }
+            let (left, right) = if let Some(p) = pid {
+                (
+                    Message::PluginPanel(PluginPanelMsg::ListSelect(p.clone(), cid.clone(), idx)),
+                    Message::PluginPanel(PluginPanelMsg::ListRightClick(p, cid, idx)),
+                )
+            } else {
+                (
+                    Message::PluginDialog(PluginDialogMsg::ListSelect(cid.clone(), idx)),
+                    Message::PluginDialog(PluginDialogMsg::ListRightClick(cid, idx)),
+                )
+            };
+            item_btn = item_btn.on_press(left);
+            list_col =
+                list_col.push(self.marks.row(owner, id, idx, by_row, iced::widget::mouse_area(item_btn).on_right_press(right)));
+        }
+        let box_h = height
+            .filter(|h| h.is_finite())
+            .unwrap_or(120.0)
+            .clamp(48.0, 360.0);
+        let fills = self.panel_def.is_some_and(|def| def.fill_height(id).is_some());
+        let (box_h, outer_h) = if fills { (Fill, Fill) } else { (Length::Fixed(box_h), Length::Shrink) };
+        let list_box = container(Marks::list(owner, id, list_col).height(box_h))
+            .padding(4)
+            .width(Fill)
+            .height(outer_h)
+            .style(|theme: &Theme| {
+                let palette = theme.palette();
+                container::Style {
+                    background: Some(iced::Background::Color(
+                        palette.background.weak.color,
+                    )),
+                    border: iced::Border {
+                        color: palette.background.neutral.color,
+                        width: 1.0,
+                        radius: 4.0.into(),
+                    },
+                    ..Default::default()
+                }
+            });
+        if label.is_empty() {
+            list_box.into()
+        } else {
+            column![self.marks.tipped(by_row, id, id, text(label).size(11)), list_box]
+                .spacing(4)
+                .width(Fill)
+                .height(outer_h)
+                .into()
+        }
+    }
+
+    /// A picture that is a button, over its label if it has one.
+    fn image_button(
+        &self,
+        id: &'a str,
+        label: Option<&'a str>,
+        height: Option<f32>,
+        action: &Option<String>,
+        is_disabled: bool,
+    ) -> Element<'a, Message> {
+        let cid = id.to_string();
+        let pid = self.panel_id.map(str::to_string);
+        let act = action.clone();
+        let img = svg_image(self.svg_handles.get(id), Some(height.unwrap_or(32.0)));
+        let content: Element<'a, Message> = if let Some(lbl) = label.filter(|s| !s.is_empty()) {
+            column![img, text(lbl).size(11)]
+                .spacing(4)
+                .align_x(iced::Alignment::Center)
+                .into()
+        } else {
+            img
+        };
+        let mut btn = button(content)
+            .style(button_style(false))
+            .padding([6, 10]);
+        if !is_disabled {
+            let msg = if let Some(p) = pid {
+                Message::PluginPanel(PluginPanelMsg::ButtonClick(p, cid, act))
+            } else {
+                Message::PluginDialog(PluginDialogMsg::ButtonClick(cid, act))
+            };
+            btn = btn.on_press(msg);
+        }
+        btn.into()
+    }
+
+    /// A colour under its label: its swatch and its RGB values.
+    fn color_field(&self, id: &'a str, label: &'a str) -> Element<'a, Message> {
+        let rgb = self.color_values.get(id).copied().unwrap_or([255, 0, 0]);
+        let color_preview =
+            container(Space::new().width(24).height(18)).style(move |theme: &Theme| {
+                container::Style {
+                    background: Some(iced::Background::Color(iced::Color::from_rgb8(
+                        rgb[0], rgb[1], rgb[2],
+                    ))),
+                    border: iced::Border {
+                        color: theme.palette().background.neutral.color,
+                        width: 1.0,
+                        radius: 2.0.into(),
+                    },
+                    ..Default::default()
+                }
+            });
+
+        column![
+            text(label).size(11),
+            row![
+                color_preview,
+                text(format!("RGB({}, {}, {})", rgb[0], rgb[1], rgb[2])).size(11)
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+        ]
+        .spacing(4)
+        .into()
+    }
+
+    /// Fields in a frame, under a title that folds them.
+    fn field_group(
+        &self,
+        id: &'a str,
+        title: Option<&'a String>,
+        controls: &'a [DialogControl],
+        is_disabled: bool,
+    ) -> Element<'a, Message> {
+        let mut group_col = column![].spacing(6).width(Fill);
+        let is_collapsed = self.collapsed_sections.contains(id);
+
+        if let Some(t) = title {
+            let id_for_toggle = id.to_string();
+            let pid = self.panel_id.map(str::to_string);
+
+            let toggle_msg = if let Some(p) = pid {
+                Message::PluginPanel(PluginPanelMsg::SectionToggle(p, id_for_toggle))
+            } else {
+                Message::PluginDialog(PluginDialogMsg::SectionToggle(id_for_toggle))
+            };
+            let header_btn = button(
+                row![
+                    if is_collapsed {
+                        crate::ui::icons::themed_arrow_right(10.0)
+                    } else {
+                        crate::ui::icons::themed_arrow_down(10.0)
+                    },
+                    text(t).size(12),
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center),
+            )
+            .on_press(toggle_msg)
+            .style(button::text)
+            .padding([2, 4]);
+
+            group_col = group_col.push(header_btn);
+            if !is_collapsed {
+                group_col = group_col.push(rule::horizontal(1));
+            }
+        }
+
+        if !is_collapsed {
+            let inner_items = stacked(controls, self.hidden_controls, 6.0, |c| {
+                self.view_field_item(c, is_disabled)
+            });
+            group_col = group_col.push(inner_items.width(Fill));
+        }
+
+        container(group_col)
+            .padding([8, 10])
+            .style(|theme: &Theme| {
+                let palette = theme.palette();
+                container::Style {
+                    background: Some(iced::Background::Color(
+                        palette.background.weak.color,
+                    )),
+                    border: iced::Border {
+                        color: palette.background.neutral.color,
+                        width: 1.0,
+                        radius: 4.0.into(),
+                    },
+                    ..Default::default()
+                }
+            })
+            .width(Fill)
+            .into()
+    }
+
+    /// A table the user types in: its title, its header, its rows in a bounded
+    /// box, and Add row.
+    fn table(&self, id: &'a str, table: FormTable<'a>, is_disabled: bool) -> Element<'a, Message> {
+        let FormTable { label, allow_add, .. } = table;
+        let sort = self.table_sorts.get(id);
+        let mut table_col = column![].spacing(6).width(Fill);
+
+        if let Some(lbl) = label {
+            table_col = table_col.push(text(lbl).size(12));
+        }
+
+        let mut grid_col = column![].spacing(0).width(Fill);
+
+        // Table headers
+        grid_col = grid_col.push(self.table_header(id, table));
+
+        // Table data rows
+        let current_rows = self.table_values.get(id);
+        let mut rows_list = column![].spacing(0).width(Fill);
+
+        if let Some(rows) = current_rows {
+            for (shown, r_idx) in display_order(rows, sort).into_iter().enumerate() {
+                rows_list = rows_list.push(self.table_row(id, table, (shown, r_idx), &rows[r_idx], is_disabled));
+            }
+        }
+
+        // Bounded like the dock panel tables: a full-height table of
+        // thousands of rows exhausts memory on every repaint.
+        let long_table =
+            self.table_values.get(id).map_or(0, |rows| rows.len()) > TABLE_SHRINK_ROWS;
+        let scrollable_rows = scrollable(rows_list)
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::default(),
+            ))
+            .height(if long_table {
+                Length::Fixed(TABLE_MAX_HEIGHT_PX)
+            } else {
+                Length::Shrink
+            })
+            .width(Fill);
+
+        grid_col = grid_col.push(scrollable_rows);
+
+        let grid_container = container(grid_col)
+            .style(|theme: &Theme| {
+                let palette = theme.palette();
+                container::Style {
+                    background: Some(iced::Background::Color(
+                        palette.background.base.color,
+                    )),
+                    border: iced::Border {
+                        color: palette.background.neutral.color,
+                        width: 1.0,
+                        radius: 4.0.into(),
+                    },
+                    ..Default::default()
+                }
+            })
+            .width(Fill);
+
+        table_col = table_col.push(grid_container);
+
+        if allow_add {
+            let id_add = id.to_string();
+            let pid_add = self.panel_id.map(str::to_string);
+            let mut add_btn = button(text(crate::t!("Add row").into_owned()).size(11))
+                .style(button_style(false))
+                .padding([4, 10]);
+            if !is_disabled {
+                let msg = if let Some(p) = pid_add {
+                    Message::PluginPanel(PluginPanelMsg::TableAddRow(p, id_add))
+                } else {
+                    Message::PluginDialog(PluginDialogMsg::TableAddRow(id_add))
+                };
+                add_btn = add_btn.on_press(msg);
+            }
+            table_col = table_col.push(row![Space::new().width(Fill), add_btn].width(Fill));
+        }
+
+        container(table_col)
+            .padding([8, 10])
+            .style(|theme: &Theme| {
+                let palette = theme.palette();
+                container::Style {
+                    background: Some(iced::Background::Color(
+                        palette.background.weak.color,
+                    )),
+                    border: iced::Border {
+                        color: palette.background.neutral.color,
+                        width: 1.0,
+                        radius: 4.0.into(),
+                    },
+                    ..Default::default()
+                }
+            })
+            .width(Fill)
+            .into()
+    }
+
+    /// The titles of a table's columns, sorting it where the plugin lets them.
+    fn table_header(&self, id: &str, table: FormTable<'a>) -> Container<'a, Message> {
+        let FormTable { headers, allow_delete, .. } = table;
+        let (sort, widths, on_sort) = self.table_columns(id);
+        let mut header_row = row![]
+            .spacing(0)
+            .align_y(iced::Alignment::Center)
+            .width(Fill);
+        for (c_idx, h) in headers.iter().enumerate() {
+            let title = header_title(text(h).size(11).into(), sort, c_idx);
+            let header = container(title)
+                .padding([5, 8])
+                .width(column_width(widths, c_idx))
+                .style(|theme: &Theme| container::Style {
+                    border: iced::Border {
+                        color: theme.palette().background.neutral.color.scale_alpha(0.3),
+                        width: 1.0,
+                        radius: 0.0.into(),
+                    },
+                    ..Default::default()
+                });
+            header_row = header_row.push(crate::ui::kit::tooltip(
+                sortable(header.into(), on_sort(c_idx)),
+                h.as_str(),
+                crate::ui::kit::TipPosition::Bottom,
+            ));
+        }
+        if allow_delete {
+            header_row = header_row.push(Space::new().width(Length::Fixed(28.0)));
+        }
+        container(header_row)
+            .style(|theme: &Theme| {
+                let palette = theme.palette();
+                container::Style {
+                    background: Some(iced::Background::Color(
+                        palette.background.weakest.color,
+                    )),
+                    border: iced::Border {
+                        color: palette.background.neutral.color,
+                        width: 1.0,
+                        radius: 0.0.into(),
+                    },
+                    ..Default::default()
+                }
+            })
+            .width(Fill)
+    }
+
+    /// A row of a table: its cells, and the button that removes it. `at` is its
+    /// place among the rows shown and among the rows the plugin sent.
+    fn table_row(
+        &self,
+        id: &str,
+        table: FormTable<'a>,
+        at: (usize, usize),
+        row_cells: &'a [String],
+        is_disabled: bool,
+    ) -> MouseArea<'a, Message> {
+        let FormTable { kinds, allow_delete, .. } = table;
+        let (shown, r_idx) = at;
+        let panel_id = self.panel_id.map(str::to_string);
+        let widths = self.column_widths.get(id);
+        let mut r_widget = row![]
+            .spacing(0)
+            .align_y(iced::Alignment::Center)
+            .width(Fill);
+        for (c_idx, cell_text) in row_cells.iter().enumerate() {
+            let mut ti = text_input("", cell_text.as_str())
+                .style(table_cell_style)
+                .padding([4, 6])
+                .size(12)
+                .width(Fill)
+                .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
+            let on_input =
+                (!is_disabled).then(|| table_cell_change(&panel_id, id, r_idx, c_idx));
+            ti = ti.on_input_maybe(on_input.clone());
+
+            let cell = typed_table_cell(
+                kinds.get(c_idx),
+                cell_text,
+                kit::undoing(ti, cell_text, on_input),
+                is_disabled,
+                12.0,
+                table_cell_change(&panel_id, id, r_idx, c_idx),
+                table_fill_column(&panel_id, id, r_idx, c_idx),
+            );
+            let cell_container = container(cell)
+                .width(column_width(widths, c_idx))
+                .style(|theme: &Theme| container::Style {
+                    border: iced::Border {
+                        color: theme
+                            .palette()
+                            .background
+                            .neutral
+                            .color
+                            .scale_alpha(0.2),
+                        width: 1.0,
+                        radius: 0.0.into(),
+                    },
+                    ..Default::default()
+                });
+            r_widget = r_widget.push(cell_container);
+        }
+        if allow_delete {
+            let id_del = id.to_string();
+            let pid_del = panel_id.clone();
+            let mut del_btn = button(crate::ui::icons::themed_secondary(
+                crate::ui::icons::CLOSE,
+                10.0,
+            ))
+            .style(button::text)
+            .padding([3, 8]);
+            if !is_disabled {
+                let msg = if let Some(p) = pid_del {
+                    Message::PluginPanel(PluginPanelMsg::TableRemoveRow(p, id_del, r_idx))
+                } else {
+                    Message::PluginDialog(PluginDialogMsg::TableRemoveRow(id_del, r_idx))
+                };
+                del_btn = del_btn.on_press(msg);
+            }
+            r_widget = r_widget.push(del_btn);
+        }
+
+        let row_container =
+            container(r_widget).width(Fill).style(move |theme: &Theme| {
+                let palette = theme.palette();
+                let bg = if shown % 2 == 0 {
+                    palette.background.base.color
+                } else {
+                    palette.background.weak.color
+                };
+                container::Style {
+                    background: Some(iced::Background::Color(bg)),
+                    border: iced::Border {
+                        color: palette.background.neutral.color.scale_alpha(0.25),
+                        width: 1.0,
+                        radius: 0.0.into(),
+                    },
+                    ..Default::default()
+                }
+            });
+
+        mouse_area(row_container)
+            .on_press(table_row_click(&panel_id, id, r_idx))
+    }
+}
+
+/// A table cell's field: no frame until it is hovered or typed in.
+fn table_cell_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let palette = theme.palette();
+    match status {
+        text_input::Status::Focused { .. } => text_input::Style {
+            background: iced::Background::Color(
+                palette.background.base.color,
+            ),
+            border: iced::Border {
+                color: palette.primary.base.color,
+                width: 1.0,
+                radius: 2.0.into(),
+            },
+            icon: palette.background.base.text,
+            placeholder: crate::ui::style::readable::hint_text(
+                theme,
+            ),
+            value: palette.background.base.text,
+            selection: palette.primary.base.color.scale_alpha(0.5),
+        },
+        text_input::Status::Hovered => text_input::Style {
+            background: iced::Background::Color(
+                palette.background.weak.color,
+            ),
+            border: iced::Border {
+                color: palette.background.neutral.color,
+                width: 1.0,
+                radius: 2.0.into(),
+            },
+            icon: palette.background.base.text,
+            placeholder: crate::ui::style::readable::hint_text(
+                theme,
+            ),
+            value: palette.background.base.text,
+            selection: palette.primary.base.color.scale_alpha(0.5),
+        },
+        _ => text_input::Style {
+            background: iced::Background::Color(
+                iced::Color::TRANSPARENT,
+            ),
+            border: iced::Border {
+                color: iced::Color::TRANSPARENT,
+                width: 1.0,
+                radius: 0.0.into(),
+            },
+            icon: palette.background.base.text,
+            placeholder: crate::ui::style::readable::hint_text(
+                theme,
+            ),
+            value: palette.background.base.text,
+            selection: palette.primary.base.color.scale_alpha(0.5),
+        },
     }
 }
 

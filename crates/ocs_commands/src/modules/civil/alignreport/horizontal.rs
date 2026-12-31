@@ -99,19 +99,21 @@ pub enum Unread {
 }
 
 /// A clothoid's data, placed at the origin until its element places it.
-fn clothoid(parameter_a: f64, radius: f64, length: f64, turn: f64, spiral_in: bool) -> SpiralData {
+fn clothoid(parameter_a: f64, radius: f64, length: f64, turn: f64, spiral_in: bool) -> Result<SpiralData, Error> {
     let k = turn.signum() / radius;
     let (k_start, k_end) = if spiral_in { (0.0, k) } else { (k, 0.0) };
-    SpiralData {
+    // Refused only for a length or a radius that is not a positive number.
+    let transition = Transition::new(Shape::Clothoid, length, k_start, k_end, [0.0, 0.0], 0.0)
+        .map_err(|_| Error::NotFinite)?;
+    Ok(SpiralData {
         parameter_a,
         radius,
         length,
         turn,
         spiral_in,
         shape: Shape::Clothoid,
-        transition: Transition::new(Shape::Clothoid, length, k_start, k_end, [0.0, 0.0], 0.0)
-            .expect("a clothoid of a positive length and radius"),
-    }
+        transition,
+    })
 }
 
 /// What an element of the alignment is.
@@ -697,6 +699,161 @@ fn spiral_corner(
     })
 }
 
+/// A corner being turned: its vertex, the vertex after it and the headings
+/// into and out of it.
+struct Turning {
+    vertex: [f64; 2],
+    next_vertex: [f64; 2],
+    heading_in: f64,
+    heading_out: f64,
+}
+
+impl Turning {
+    /// Rounds the corner by an arc: the straight or arc `pending` runs up to
+    /// it, and the straight out of it is returned.
+    fn arc(&self, pending: &Element, radius: f64, elements: &mut Vec<Element>, corners: &mut Vec<CornerInfo>) -> Result<Element, Error> {
+        if !radius.is_finite() || radius <= 0.0 {
+            return Err(Error::BadRadius(radius));
+        }
+        let deflection = wrap_signed(self.heading_out - self.heading_in);
+        let tangent = radius * (deflection.abs() / 2.0).tan();
+        let shortened = shorten(pending, tangent);
+        let start = shortened.end;
+        let (vx, vy) = unit(self.heading_out);
+        let end = [self.vertex[0] + tangent * vx, self.vertex[1] + tangent * vy];
+        let normal = if deflection > 0.0 {
+            left_normal(self.heading_in)
+        } else {
+            right_normal(self.heading_in)
+        };
+        let centre = [
+            start[0] + radius * normal.0,
+            start[1] + radius * normal.1,
+        ];
+        let start_angle = (start[1] - centre[1]).atan2(start[0] - centre[0]);
+        let arc = ArcData {
+            centre,
+            radius,
+            turn: deflection,
+            start_angle,
+        };
+        elements.push(shortened);
+        let along = elements[elements.len() - 1].along_end;
+        let arc_element = arc_element(start, end, arc, along);
+        let arc_index = elements.len();
+        elements.push(arc_element);
+        let along = elements[elements.len() - 1].along_end;
+        corners.push(CornerInfo {
+            kind: CornerKind::Arc,
+            vertex: self.vertex,
+            along,
+            deflection,
+            side: Side::of_turn(deflection),
+            tangent_in: Some(tangent),
+            tangent_out: Some(tangent),
+            shift: Some(0.0),
+            radius: Some(radius),
+            arc_length: Some(radius * deflection.abs()),
+            spiral: None,
+            curve_elements: vec![arc_index],
+        });
+        straight_element(end, self.next_vertex, along)
+    }
+
+    /// Rounds the corner by an arc between spirals of the lengths given (0:
+    /// none), as [`arc`](Self::arc) does.
+    fn spiral(
+        &self,
+        pending: &Element,
+        [spiral_in_length, spiral_out_length]: [f64; 2],
+        radius: f64,
+        elements: &mut Vec<Element>,
+        corners: &mut Vec<CornerInfo>,
+    ) -> Result<Element, Error> {
+        if !radius.is_finite() || radius <= 0.0 {
+            return Err(Error::BadRadius(radius));
+        }
+        if spiral_in_length < 0.0 || spiral_out_length < 0.0 {
+            return Err(Error::BadRadius(radius));
+        }
+        let deflection = wrap_signed(self.heading_out - self.heading_in);
+        let corner = spiral_corner(
+            self.vertex,
+            self.heading_in,
+            self.heading_out,
+            spiral_in_length,
+            radius,
+            spiral_out_length,
+        )?;
+        let sign = corner.sign;
+        let mut curve_elements: Vec<usize> = Vec::new();
+        let mut spiral = None;
+        // The straight up to the start of the spiral.
+        let shortened = shorten(pending, corner.tangent_in);
+        elements.push(shortened);
+        let along = elements[elements.len() - 1].along_end;
+        if spiral_in_length > 0.0 {
+            let spiral_in = clothoid(corner.a_squared_in.sqrt(), radius, spiral_in_length, sign * corner.turn_in, true)?;
+            spiral = Some(spiral_in);
+            let bearing_in = bearing_of_heading(self.heading_in);
+            let bearing_out = bearing_of_heading(self.heading_in + sign * corner.turn_in);
+            let element = spiral_element(
+                corner.start,
+                corner.arc_start,
+                spiral_in,
+                bearing_in,
+                bearing_out,
+                along,
+            );
+            curve_elements.push(elements.len());
+            elements.push(element);
+        }
+        let along = elements[elements.len() - 1].along_end;
+        let arc = ArcData {
+            centre: corner.centre,
+            radius,
+            turn: sign * corner.turn_arc,
+            start_angle: corner.start_angle,
+        };
+        let arc_element = arc_element(corner.arc_start, corner.arc_end, arc, along);
+        curve_elements.push(elements.len());
+        elements.push(arc_element);
+        let along = elements[elements.len() - 1].along_end;
+        if spiral_out_length > 0.0 {
+            let spiral = clothoid(corner.a_squared_out.sqrt(), radius, spiral_out_length, sign * corner.turn_out, false)?;
+            let heading_arc_end = self.heading_in + sign * (corner.turn_in + corner.turn_arc);
+            let bearing_in = bearing_of_heading(heading_arc_end);
+            let bearing_out = bearing_of_heading(self.heading_out);
+            let element = spiral_element(
+                corner.arc_end,
+                corner.end,
+                spiral,
+                bearing_in,
+                bearing_out,
+                along,
+            );
+            curve_elements.push(elements.len());
+            elements.push(element);
+        }
+        let along = elements[elements.len() - 1].along_end;
+        corners.push(CornerInfo {
+            kind: CornerKind::Spiral,
+            vertex: self.vertex,
+            along,
+            deflection,
+            side: Side::of_turn(deflection),
+            tangent_in: Some(corner.tangent_in),
+            tangent_out: Some(corner.tangent_out),
+            shift: Some(corner.shift),
+            radius: Some(radius),
+            arc_length: Some(radius * corner.turn_arc.abs()),
+            spiral,
+            curve_elements,
+        });
+        straight_element(corner.end, self.next_vertex, along)
+    }
+}
+
 /// Builds the horizontal geometry of an alignment.
 pub fn build(alignment: &Alignment) -> Result<Horizontal, Error> {
     let vertices = &alignment.vertices;
@@ -726,6 +883,7 @@ pub fn build(alignment: &Alignment) -> Result<Horizontal, Error> {
         let next_vertex = vertices[index + 1];
         let heading_out = heading_between(vertex, next_vertex)?;
         let heading_in = heading_of_bearing(pending.bearing_out);
+        let turning = Turning { vertex, next_vertex, heading_in, heading_out };
         match alignment.corners[index - 1] {
             Corner::Sharp => {
                 let deflection = wrap_signed(heading_out - heading_in);
@@ -748,137 +906,15 @@ pub fn build(alignment: &Alignment) -> Result<Horizontal, Error> {
                 pending = straight_element(vertex, next_vertex, along)?;
             }
             Corner::Arc(radius) => {
-                if !radius.is_finite() || radius <= 0.0 {
-                    return Err(Error::BadRadius(radius));
-                }
-                let deflection = wrap_signed(heading_out - heading_in);
-                let tangent = radius * (deflection.abs() / 2.0).tan();
-                let shortened = shorten(&pending, tangent);
-                let start = shortened.end;
-                let (vx, vy) = unit(heading_out);
-                let end = [vertex[0] + tangent * vx, vertex[1] + tangent * vy];
-                let normal = if deflection > 0.0 {
-                    left_normal(heading_in)
-                } else {
-                    right_normal(heading_in)
-                };
-                let centre = [
-                    start[0] + radius * normal.0,
-                    start[1] + radius * normal.1,
-                ];
-                let start_angle = (start[1] - centre[1]).atan2(start[0] - centre[0]);
-                let arc = ArcData {
-                    centre,
-                    radius,
-                    turn: deflection,
-                    start_angle,
-                };
-                elements.push(shortened);
-                let along = elements[elements.len() - 1].along_end;
-                let arc_element = arc_element(start, end, arc, along);
-                let arc_index = elements.len();
-                elements.push(arc_element);
-                let along = elements[elements.len() - 1].along_end;
-                corners.push(CornerInfo {
-                    kind: CornerKind::Arc,
-                    vertex,
-                    along,
-                    deflection,
-                    side: Side::of_turn(deflection),
-                    tangent_in: Some(tangent),
-                    tangent_out: Some(tangent),
-                    shift: Some(0.0),
-                    radius: Some(radius),
-                    arc_length: Some(radius * deflection.abs()),
-                    spiral: None,
-                    curve_elements: vec![arc_index],
-                });
-                pending = straight_element(end, next_vertex, along)?;
+                pending = turning.arc(&pending, radius, &mut elements, &mut corners)?;
             }
             Corner::Spiral {
                 spiral_in: spiral_in_length,
                 radius,
                 spiral_out: spiral_out_length,
             } => {
-                if !radius.is_finite() || radius <= 0.0 {
-                    return Err(Error::BadRadius(radius));
-                }
-                if spiral_in_length < 0.0 || spiral_out_length < 0.0 {
-                    return Err(Error::BadRadius(radius));
-                }
-                let deflection = wrap_signed(heading_out - heading_in);
-                let corner = spiral_corner(
-                    vertex,
-                    heading_in,
-                    heading_out,
-                    spiral_in_length,
-                    radius,
-                    spiral_out_length,
-                )?;
-                let sign = corner.sign;
-                let mut curve_elements: Vec<usize> = Vec::new();
-                // The straight up to the start of the spiral.
-                let shortened = shorten(&pending, corner.tangent_in);
-                elements.push(shortened);
-                let along = elements[elements.len() - 1].along_end;
-                if spiral_in_length > 0.0 {
-                    let spiral = clothoid(corner.a_squared_in.sqrt(), radius, spiral_in_length, sign * corner.turn_in, true);
-                    let bearing_in = bearing_of_heading(heading_in);
-                    let bearing_out = bearing_of_heading(heading_in + sign * corner.turn_in);
-                    let element = spiral_element(
-                        corner.start,
-                        corner.arc_start,
-                        spiral,
-                        bearing_in,
-                        bearing_out,
-                        along,
-                    );
-                    curve_elements.push(elements.len());
-                    elements.push(element);
-                }
-                let along = elements[elements.len() - 1].along_end;
-                let arc = ArcData {
-                    centre: corner.centre,
-                    radius,
-                    turn: sign * corner.turn_arc,
-                    start_angle: corner.start_angle,
-                };
-                let arc_element = arc_element(corner.arc_start, corner.arc_end, arc, along);
-                curve_elements.push(elements.len());
-                elements.push(arc_element);
-                let along = elements[elements.len() - 1].along_end;
-                if spiral_out_length > 0.0 {
-                    let spiral = clothoid(corner.a_squared_out.sqrt(), radius, spiral_out_length, sign * corner.turn_out, false);
-                    let heading_arc_end = heading_in + sign * (corner.turn_in + corner.turn_arc);
-                    let bearing_in = bearing_of_heading(heading_arc_end);
-                    let bearing_out = bearing_of_heading(heading_out);
-                    let element = spiral_element(
-                        corner.arc_end,
-                        corner.end,
-                        spiral,
-                        bearing_in,
-                        bearing_out,
-                        along,
-                    );
-                    curve_elements.push(elements.len());
-                    elements.push(element);
-                }
-                let along = elements[elements.len() - 1].along_end;
-                corners.push(CornerInfo {
-                    kind: CornerKind::Spiral,
-                    vertex,
-                    along,
-                    deflection,
-                    side: Side::of_turn(deflection),
-                    tangent_in: Some(corner.tangent_in),
-                    tangent_out: Some(corner.tangent_out),
-                    shift: Some(corner.shift),
-                    radius: Some(radius),
-                    arc_length: Some(radius * corner.turn_arc.abs()),
-                    spiral: (spiral_in_length > 0.0).then(|| clothoid(corner.a_squared_in.sqrt(), radius, spiral_in_length, sign * corner.turn_in, true)),
-                    curve_elements,
-                });
-                pending = straight_element(corner.end, next_vertex, along)?;
+                let lengths = [spiral_in_length, spiral_out_length];
+                pending = turning.spiral(&pending, lengths, radius, &mut elements, &mut corners)?;
             }
             Corner::ArcToNext { mid } => {
                 let (arc, heading_arc) = three_point_arc(vertex, mid, next_vertex)?;

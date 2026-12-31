@@ -94,11 +94,14 @@ pub fn nurbs3(spline: &Spline) -> Option<NurbsCurve3> {
     Some(curve.with_periodicity(spline.flags.closed || spline.flags.periodic))
 }
 
+/// The control points, knots and weights of a NURBS.
+pub type NurbsParts = (Vec<[f64; 3]>, Vec<f64>, Vec<f64>);
+
 /// A periodic spline as a DWG keeps it, one period: `n` control points and
 /// `n + 1` knots. Returns the same curve as a plain NURBS: the first
 /// `degree` points repeat at the end and the knots run one period further
 /// on both sides. `None` for every other spline.
-pub fn unwrapped_periodic(spline: &Spline) -> Option<(Vec<[f64; 3]>, Vec<f64>, Vec<f64>)> {
+pub fn unwrapped_periodic(spline: &Spline) -> Option<NurbsParts> {
     let degree = usize::try_from(spline.degree).ok()?;
     let n = spline.control_points.len();
     let knots = &spline.knots;
@@ -134,7 +137,7 @@ fn clamped(
     points: Vec<[f64; 3]>,
     knots: Vec<f64>,
     weights: Vec<f64>,
-) -> Option<(Vec<[f64; 3]>, Vec<f64>, Vec<f64>)> {
+) -> Option<NurbsParts> {
     let n = points.len();
     if degree == 0 || n <= degree || weights.len() != n || knots.len() != n + degree + 1 {
         return None;
@@ -153,7 +156,7 @@ fn clamped(
         .map(|(p, w)| [p[0] * w, p[1] * w, p[2] * w, *w])
         .collect();
     let (start, end) = (knots[degree], knots[n]);
-    if !(end > start) {
+    if end.is_nan() || start.is_nan() || end <= start {
         return None;
     }
     let insert = |knots: &mut Vec<f64>, control: &mut Vec<[f64; 4]>, u: f64| {
@@ -255,7 +258,7 @@ pub fn spline_knot_points(spline: &Spline) -> Vec<glam::DVec3> {
         return Vec::new();
     };
     let (from, to) = curve.domain();
-    if !(from.is_finite() && to.is_finite()) || !(to > from) {
+    if !(from.is_finite() && to.is_finite()) || to <= from {
         return Vec::new();
     }
     let span = to - from;
@@ -1010,95 +1013,11 @@ fn properties(spline: &Spline) -> Vec<PropSection> {
     let can_show_control =
         control_vertices(spline).len() >= 2 && !(fit_method && spline.flags.periodic);
     let yes_no = |b: bool| if b { "Yes" } else { "No" };
-    let knot_param = match spline.knot_parameterization {
-        0 => "Chord",
-        1 => "Square Root",
-        2 => "Uniform",
-        15 => "Custom",
-        _ => "Custom",
-    };
     let current = crate::entities::dispatch::prop_current_vertex();
     let mut data_points = if show_fit {
-        let count = spline.fit_points.len();
-        let index = current.min(count.saturating_sub(1));
-        let point = spline.fit_points.get(index);
-        vec![
-            ro(
-                t!("Number of fit points").as_ref(),
-                "fit_pt_count",
-                count.to_string(),
-            ),
-            index_prop(
-                t!("Current fit point").as_ref(),
-                "current_fit_point",
-                index,
-                count,
-            ),
-            edit(
-                t!("Fit point X").as_ref(),
-                "fit_pt_x",
-                point.map(|value| value.x).unwrap_or(0.0),
-            ),
-            edit(
-                t!("Fit point Y").as_ref(),
-                "fit_pt_y",
-                point.map(|value| value.y).unwrap_or(0.0),
-            ),
-            edit(
-                t!("Fit point Z").as_ref(),
-                "fit_pt_z",
-                point.map(|value| value.z).unwrap_or(0.0),
-            ),
-            if matches!(spline.knot_parameterization, 0..=2) {
-                choice_prop(
-                    t!("Knot parameterization").as_ref(),
-                    "knot_param",
-                    knot_param,
-                    &["Chord", "Square Root", "Uniform"],
-                )
-            } else {
-                ro(
-                    t!("Knot parameterization").as_ref(),
-                    "knot_param",
-                    crate::i18n::translate(knot_param).into_owned(),
-                )
-            },
-        ]
+        fit_point_rows(spline, current)
     } else {
-        let controls = control_vertices(spline);
-        let count = controls.len();
-        let index = current.min(count.saturating_sub(1));
-        let point = controls.get(index);
-        let weight = spline.weights.get(index).copied().unwrap_or(1.0);
-        vec![
-            ro(
-                t!("Number of control points").as_ref(),
-                "ctrl_pt_count",
-                count.to_string(),
-            ),
-            index_prop(
-                t!("Current Control point").as_ref(),
-                "current_control_point",
-                index,
-                count,
-            ),
-            edit(
-                t!("Control point X").as_ref(),
-                "ctrl_pt_x",
-                point.map(|value| value.x).unwrap_or(0.0),
-            ),
-            edit(
-                t!("Control point Y").as_ref(),
-                "ctrl_pt_y",
-                point.map(|value| value.y).unwrap_or(0.0),
-            ),
-            edit(
-                t!("Control point Z").as_ref(),
-                "ctrl_pt_z",
-                point.map(|value| value.z).unwrap_or(0.0),
-            ),
-            edit_scalar(t!("Weight").as_ref(), "weight", weight),
-        ]
+        control_point_rows(spline, current)
     };
     data_points.push(if can_show_control {
         choice_prop(
@@ -1203,43 +1122,103 @@ fn properties(spline: &Spline) -> Vec<PropSection> {
     ]
 }
 
+/// Rows of the picked control point.
+fn control_point_rows(spline: &Spline, current: usize) -> Vec<Property> {
+    let controls = control_vertices(spline);
+    let count = controls.len();
+    let index = current.min(count.saturating_sub(1));
+    let point = controls.get(index);
+    let weight = spline.weights.get(index).copied().unwrap_or(1.0);
+    vec![
+        ro(
+            t!("Number of control points").as_ref(),
+            "ctrl_pt_count",
+            count.to_string(),
+        ),
+        index_prop(
+            t!("Current Control point").as_ref(),
+            "current_control_point",
+            index,
+            count,
+        ),
+        edit(
+            t!("Control point X").as_ref(),
+            "ctrl_pt_x",
+            point.map(|value| value.x).unwrap_or(0.0),
+        ),
+        edit(
+            t!("Control point Y").as_ref(),
+            "ctrl_pt_y",
+            point.map(|value| value.y).unwrap_or(0.0),
+        ),
+        edit(
+            t!("Control point Z").as_ref(),
+            "ctrl_pt_z",
+            point.map(|value| value.z).unwrap_or(0.0),
+        ),
+        edit_scalar(t!("Weight").as_ref(), "weight", weight),
+    ]
+}
+
+/// Rows of the picked fit point, and the knots the fit gives.
+fn fit_point_rows(spline: &Spline, current: usize) -> Vec<Property> {
+    let knot_param = match spline.knot_parameterization {
+        0 => "Chord",
+        1 => "Square Root",
+        2 => "Uniform",
+        15 => "Custom",
+        _ => "Custom",
+    };
+    let count = spline.fit_points.len();
+    let index = current.min(count.saturating_sub(1));
+    let point = spline.fit_points.get(index);
+    vec![
+        ro(
+            t!("Number of fit points").as_ref(),
+            "fit_pt_count",
+            count.to_string(),
+        ),
+        index_prop(
+            t!("Current fit point").as_ref(),
+            "current_fit_point",
+            index,
+            count,
+        ),
+        edit(
+            t!("Fit point X").as_ref(),
+            "fit_pt_x",
+            point.map(|value| value.x).unwrap_or(0.0),
+        ),
+        edit(
+            t!("Fit point Y").as_ref(),
+            "fit_pt_y",
+            point.map(|value| value.y).unwrap_or(0.0),
+        ),
+        edit(
+            t!("Fit point Z").as_ref(),
+            "fit_pt_z",
+            point.map(|value| value.z).unwrap_or(0.0),
+        ),
+        if matches!(spline.knot_parameterization, 0..=2) {
+            choice_prop(
+                t!("Knot parameterization").as_ref(),
+                "knot_param",
+                knot_param,
+                &["Chord", "Square Root", "Uniform"],
+            )
+        } else {
+            ro(
+                t!("Knot parameterization").as_ref(),
+                "knot_param",
+                crate::i18n::translate(knot_param).into_owned(),
+            )
+        },
+    ]
+}
+
 fn apply_geom_prop(spline: &mut Spline, field: &str, value: &str) {
-    match field {
-        "spline_method" => {
-            if value == "Fit" {
-                if prepare_fit_point_view(spline) {
-                    spline.cv_frame_visible = false;
-                }
-            } else if value == "Control Vertices"
-                && !spline.flags.periodic
-                && control_vertices(spline).len() >= 2
-            {
-                spline.cv_frame_visible = true;
-            }
-            return;
-        }
-        "knot_param" => {
-            if shows_fit_points(spline)
-                && !uses_fit_method(spline)
-                && !convert_to_fit_method(spline)
-            {
-                return;
-            }
-            spline.knot_parameterization = match value {
-                "Chord" => 0,
-                "Square Root" => 1,
-                "Uniform" => 2,
-                _ => return,
-            };
-            return;
-        }
-        "cv_frame" => {
-            spline.cv_frame_visible = value == "Show"
-                && !(uses_fit_method(spline) && spline.flags.periodic)
-                && control_vertices(spline).len() >= 2;
-            return;
-        }
-        _ => {}
+    if apply_method_option(spline, field, value) {
+        return;
     }
     if uses_fit_method(spline)
         && spline.flags.periodic
@@ -1363,6 +1342,46 @@ fn apply_geom_prop(spline: &mut Spline, field: &str, value: &str) {
         _ => {}
     }
     spline.flags.planar = crate::entities::curve::spline_is_planar(spline);
+}
+
+/// The choices that say how the spline is defined: `false` when `field` is none
+/// of them.
+fn apply_method_option(spline: &mut Spline, field: &str, value: &str) -> bool {
+    match field {
+        "spline_method" => {
+            if value == "Fit" {
+                if prepare_fit_point_view(spline) {
+                    spline.cv_frame_visible = false;
+                }
+            } else if value == "Control Vertices"
+                && !spline.flags.periodic
+                && control_vertices(spline).len() >= 2
+            {
+                spline.cv_frame_visible = true;
+            }
+        }
+        "knot_param" => {
+            if shows_fit_points(spline)
+                && !uses_fit_method(spline)
+                && !convert_to_fit_method(spline)
+            {
+                return true;
+            }
+            spline.knot_parameterization = match value {
+                "Chord" => 0,
+                "Square Root" => 1,
+                "Uniform" => 2,
+                _ => return true,
+            };
+        }
+        "cv_frame" => {
+            spline.cv_frame_visible = value == "Show"
+                && !(uses_fit_method(spline) && spline.flags.periodic)
+                && control_vertices(spline).len() >= 2;
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn apply_grip(spline: &mut Spline, grip_id: usize, apply: GripApply) {
@@ -1803,16 +1822,18 @@ mod tests {
 
     #[test]
     fn knot_points_evaluate_distinct_interior_knots() {
-        let mut spline = Spline::default();
-        spline.degree = 3;
-        spline.control_points = vec![
-            document::types::Vector3::new(0.0, 0.0, 0.0),
-            document::types::Vector3::new(1.0, 2.0, 0.0),
-            document::types::Vector3::new(3.0, 3.0, 1.0),
-            document::types::Vector3::new(5.0, 2.0, 0.0),
-            document::types::Vector3::new(6.0, 0.0, 1.0),
-        ];
-        spline.knots = vec![0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0];
+        let spline = Spline {
+            degree: 3,
+            control_points: vec![
+                document::types::Vector3::new(0.0, 0.0, 0.0),
+                document::types::Vector3::new(1.0, 2.0, 0.0),
+                document::types::Vector3::new(3.0, 3.0, 1.0),
+                document::types::Vector3::new(5.0, 2.0, 0.0),
+                document::types::Vector3::new(6.0, 0.0, 1.0),
+            ],
+            knots: vec![0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0],
+            ..Default::default()
+        };
         let pts = spline_knot_points(&spline);
         assert_eq!(pts.len(), 1, "one interior knot value: {pts:?}");
         let curve = nurbs3(&spline).expect("control-point spline builds");
@@ -1830,20 +1851,24 @@ mod tests {
         // Interpolated curves invent their own knots at the fit nodes, which
         // already snap as endpoints — re-offering them as knots would double
         // every marker.
-        let mut spline = Spline::default();
-        spline.degree = 3;
-        spline.fit_points = vec![
-            document::types::Vector3::new(0.0, 0.0, 0.0),
-            document::types::Vector3::new(4.0, 0.0, 1.0),
-            document::types::Vector3::new(4.0, 3.0, 2.0),
-        ];
+        let spline = Spline {
+            degree: 3,
+            fit_points: vec![
+                document::types::Vector3::new(0.0, 0.0, 0.0),
+                document::types::Vector3::new(4.0, 0.0, 1.0),
+                document::types::Vector3::new(4.0, 3.0, 2.0),
+            ],
+            ..Default::default()
+        };
         assert!(spline_knot_points(&spline).is_empty());
     }
 
     #[test]
     fn fit_bounds_accept_closed_curves_with_unset_tangents() {
-        let mut spline = Spline::default();
-        spline.degree = 3;
+        let mut spline = Spline {
+            degree: 3,
+            ..Default::default()
+        };
         spline.flags.closed = true;
         spline.control_points.push(document::types::Vector3::ZERO);
         spline.fit_points = vec![
@@ -1867,12 +1892,14 @@ mod tests {
 
     #[test]
     fn fit_tolerance_is_editable_and_rejects_invalid_values() {
-        let mut spline = Spline::default();
-        spline.fit_points = vec![
-            document::types::Vector3::ZERO,
-            document::types::Vector3::new(1.0, 0.0, 0.0),
-        ];
-        spline.fit_tolerance = 0.25;
+        let mut spline = Spline {
+            fit_points: vec![
+                document::types::Vector3::ZERO,
+                document::types::Vector3::new(1.0, 0.0, 0.0),
+            ],
+            fit_tolerance: 0.25,
+            ..Default::default()
+        };
 
         let tolerance = properties(&spline)
             .into_iter()
@@ -1891,11 +1918,13 @@ mod tests {
 
     #[test]
     fn tangent_properties_edit_only_the_stored_component() {
-        let mut spline = Spline::default();
-        spline.fit_points = vec![
-            document::types::Vector3::ZERO,
-            document::types::Vector3::new(1.0, 1.0, 0.0),
-        ];
+        let mut spline = Spline {
+            fit_points: vec![
+                document::types::Vector3::ZERO,
+                document::types::Vector3::new(1.0, 1.0, 0.0),
+            ],
+            ..Default::default()
+        };
 
         let start_y = properties(&spline)
             .into_iter()
@@ -1956,15 +1985,17 @@ mod tests {
 
     #[test]
     fn showing_derived_fit_points_does_not_change_the_curve() {
-        let mut spline = Spline::default();
-        spline.degree = 3;
-        spline.control_points = vec![
-            document::types::Vector3::new(0.0, 0.0, 0.0),
-            document::types::Vector3::new(1.0, 3.0, 0.0),
-            document::types::Vector3::new(4.0, 3.0, 0.0),
-            document::types::Vector3::new(5.0, 0.0, 0.0),
-        ];
-        spline.knots = ocs_geom::space::clamped_uniform_knots(3, 4);
+        let mut spline = Spline {
+            degree: 3,
+            control_points: vec![
+                document::types::Vector3::new(0.0, 0.0, 0.0),
+                document::types::Vector3::new(1.0, 3.0, 0.0),
+                document::types::Vector3::new(4.0, 3.0, 0.0),
+                document::types::Vector3::new(5.0, 0.0, 0.0),
+            ],
+            knots: ocs_geom::space::clamped_uniform_knots(3, 4),
+            ..Default::default()
+        };
         let before = nurbs3(&spline).unwrap().point_at(0.37);
 
         assert!(prepare_fit_point_view(&mut spline));

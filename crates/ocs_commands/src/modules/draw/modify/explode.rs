@@ -9,6 +9,7 @@ use glam::DVec3;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
 
+#[derive(Default)]
 pub struct ExplodeCommand;
 
 impl ExplodeCommand {

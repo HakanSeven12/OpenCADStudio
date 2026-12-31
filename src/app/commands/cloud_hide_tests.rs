@@ -53,7 +53,7 @@ fn drawn_in(app: &OpenCADStudio, tile: usize) -> Vec<Handle> {
         &scene.cloud_look_of(tile),
         None,
     );
-    set.entities.iter().copied().collect()
+    set.entities.to_vec()
 }
 
 fn selected(app: &OpenCADStudio) -> Vec<Handle> {

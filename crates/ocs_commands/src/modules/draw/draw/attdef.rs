@@ -540,6 +540,127 @@ impl AttdefCommand {
             .map(|s| s.name.clone())
     }
 
+    /// The Modes prompt: a keyword flips one mode, Enter goes on.
+    fn modes_text(&mut self, word: &str) -> Option<CmdResult> {
+        if word.is_empty() {
+            return Some(self.on_enter());
+        }
+        let bit = match word {
+            "I" | "INVISIBLE" => Some(AFLAG_INVISIBLE),
+            "C" | "CONSTANT" => Some(AFLAG_CONSTANT),
+            "V" | "VERIFY" => Some(AFLAG_VERIFY),
+            "P" | "PRESET" => Some(AFLAG_PRESET),
+            "L" | "LOCK" | "LOCKPOSITION" => Some(AFLAG_LOCK),
+            "M" | "MULTIPLE" | "MULTIPLELINES" => Some(AFLAG_MULTILINE),
+            "A" | "ANNOTATIVE" => None,
+            _ => return Some(CmdResult::ReportError("Invalid option keyword.".into())),
+        };
+        match bit {
+            Some(bit) => self.spec.aflags ^= bit,
+            None => self.spec.annotative = !self.spec.annotative,
+        }
+        {
+            let mut s = session();
+            s.aflags = self.spec.aflags;
+            s.annotative = self.spec.annotative;
+        }
+        Some(self.report(&modes_report(self.spec.aflags, self.spec.annotative)))
+    }
+
+    /// The text style prompt: a style name, `?` for the list, or Enter to keep
+    /// the current style.
+    fn style_text(&mut self, raw: &str) -> Option<CmdResult> {
+        let back = if self.step == Step::Style {
+            Step::Start
+        } else {
+            Step::Corner
+        };
+        if raw.is_empty() {
+            self.step = back;
+            return Some(if back == Step::Start {
+                self.report(&self.status())
+            } else {
+                CmdResult::NeedPoint
+            });
+        }
+        if raw == "?" {
+            let names: Vec<String> = self
+                .styles
+                .iter()
+                .filter(|s| !s.name.is_empty())
+                .map(|s| format!("Style name: \"{}\"  Font files: {}", s.name, s.font_file))
+                .collect();
+            return Some(self.report(&format!("Text styles:\n{}", names.join("\n"))));
+        }
+        match self.style_exists(raw) {
+            Some(name) => {
+                self.spec.style = name;
+                self.step = back;
+                Some(if back == Step::Start {
+                    self.report(&self.status())
+                } else {
+                    CmdResult::NeedPoint
+                })
+            }
+            None => Some(CmdResult::ReportError(format!(
+                "Cannot find text style \"{raw}\"."
+            ))),
+        }
+    }
+
+    /// An option keyword at the opposite corner of a multi-line definition.
+    fn corner_text(&mut self, word: &str) -> Option<CmdResult> {
+        match word {
+            "H" | "HEIGHT" => {
+                self.step = Step::MHeight;
+                Some(CmdResult::NeedPoint)
+            }
+            "J" | "JUSTIFY" => {
+                self.step = Step::MJustify;
+                Some(CmdResult::NeedPoint)
+            }
+            "L" | "LINE" | "LINESPACING" => {
+                self.step = Step::MSpacingType;
+                Some(CmdResult::NeedPoint)
+            }
+            "R" | "ROTATION" => {
+                self.step = Step::MRotation;
+                Some(CmdResult::NeedPoint)
+            }
+            "S" | "STYLE" => {
+                self.step = Step::MStyle;
+                Some(CmdResult::NeedPoint)
+            }
+            "W" | "WIDTH" => {
+                self.step = Step::MWidth;
+                Some(CmdResult::NeedPoint)
+            }
+            _ => Some(CmdResult::ReportError(
+                "2D point or option keyword required.".into(),
+            )),
+        }
+    }
+
+    /// The line spacing prompt.
+    fn spacing_text(&mut self, raw: &str) -> Option<CmdResult> {
+        use crate::entities::entry::{parse_entry, EntryKind};
+        let t = raw.trim_end_matches(['x', 'X']);
+        if raw.is_empty() {
+            self.step = Step::Corner;
+            return Some(CmdResult::NeedPoint);
+        }
+        match parse_entry(t, EntryKind::Scalar) {
+            Ok(v) if v > 0.0 => {
+                self.spec.line_spacing = v;
+                self.step = Step::Corner;
+                Some(CmdResult::NeedPoint)
+            }
+            _ => Some(CmdResult::ReportError(
+                "Value must be positive and nonzero.".into(),
+            )),
+        }
+    }
+
     fn report(&self, text: &str) -> CmdResult {
         CmdResult::ReportMeasurement(text.to_string())
     }
@@ -662,35 +783,10 @@ impl CadCommand for AttdefCommand {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         use crate::entities::common::{parse_typed_direction, parse_typed_length};
-        use crate::entities::entry::{parse_entry, EntryKind};
         let raw = text.trim();
         let word = raw.trim_start_matches('_').to_ascii_uppercase();
         match self.step {
-            Step::Modes => {
-                if word.is_empty() {
-                    return Some(self.on_enter());
-                }
-                let bit = match word.as_str() {
-                    "I" | "INVISIBLE" => Some(AFLAG_INVISIBLE),
-                    "C" | "CONSTANT" => Some(AFLAG_CONSTANT),
-                    "V" | "VERIFY" => Some(AFLAG_VERIFY),
-                    "P" | "PRESET" => Some(AFLAG_PRESET),
-                    "L" | "LOCK" | "LOCKPOSITION" => Some(AFLAG_LOCK),
-                    "M" | "MULTIPLE" | "MULTIPLELINES" => Some(AFLAG_MULTILINE),
-                    "A" | "ANNOTATIVE" => None,
-                    _ => return Some(CmdResult::ReportError("Invalid option keyword.".into())),
-                };
-                match bit {
-                    Some(bit) => self.spec.aflags ^= bit,
-                    None => self.spec.annotative = !self.spec.annotative,
-                }
-                {
-                    let mut s = session();
-                    s.aflags = self.spec.aflags;
-                    s.annotative = self.spec.annotative;
-                }
-                Some(self.report(&modes_report(self.spec.aflags, self.spec.annotative)))
-            }
+            Step::Modes => self.modes_text(&word),
             Step::Tag => {
                 if raw.is_empty() {
                     return Some(CmdResult::ReportError("Tag cannot be null".into()));
@@ -753,44 +849,7 @@ impl CadCommand for AttdefCommand {
                 }
                 None => Some(CmdResult::ReportError("Invalid option keyword.".into())),
             },
-            Step::Style | Step::MStyle => {
-                let back = if self.step == Step::Style {
-                    Step::Start
-                } else {
-                    Step::Corner
-                };
-                if raw.is_empty() {
-                    self.step = back;
-                    return Some(if back == Step::Start {
-                        self.report(&self.status())
-                    } else {
-                        CmdResult::NeedPoint
-                    });
-                }
-                if raw == "?" {
-                    let names: Vec<String> = self
-                        .styles
-                        .iter()
-                        .filter(|s| !s.name.is_empty())
-                        .map(|s| format!("Style name: \"{}\"  Font files: {}", s.name, s.font_file))
-                        .collect();
-                    return Some(self.report(&format!("Text styles:\n{}", names.join("\n"))));
-                }
-                match self.style_exists(raw) {
-                    Some(name) => {
-                        self.spec.style = name;
-                        self.step = back;
-                        Some(if back == Step::Start {
-                            self.report(&self.status())
-                        } else {
-                            CmdResult::NeedPoint
-                        })
-                    }
-                    None => Some(CmdResult::ReportError(format!(
-                        "Cannot find text style \"{raw}\"."
-                    ))),
-                }
-            }
+            Step::Style | Step::MStyle => self.style_text(raw),
             Step::Height | Step::MHeight => match parse_typed_length(raw) {
                 Some(v) if v > 0.0 => {
                     self.spec.height = v;
@@ -824,35 +883,7 @@ impl CadCommand for AttdefCommand {
                     "Requires valid numeric angle or second point.".into(),
                 )),
             },
-            Step::Corner => match word.as_str() {
-                "H" | "HEIGHT" => {
-                    self.step = Step::MHeight;
-                    Some(CmdResult::NeedPoint)
-                }
-                "J" | "JUSTIFY" => {
-                    self.step = Step::MJustify;
-                    Some(CmdResult::NeedPoint)
-                }
-                "L" | "LINE" | "LINESPACING" => {
-                    self.step = Step::MSpacingType;
-                    Some(CmdResult::NeedPoint)
-                }
-                "R" | "ROTATION" => {
-                    self.step = Step::MRotation;
-                    Some(CmdResult::NeedPoint)
-                }
-                "S" | "STYLE" => {
-                    self.step = Step::MStyle;
-                    Some(CmdResult::NeedPoint)
-                }
-                "W" | "WIDTH" => {
-                    self.step = Step::MWidth;
-                    Some(CmdResult::NeedPoint)
-                }
-                _ => Some(CmdResult::ReportError(
-                    "2D point or option keyword required.".into(),
-                )),
-            },
+            Step::Corner => self.corner_text(&word),
             Step::MJustify => {
                 // Multi-line definitions keep their attachment in the embedded
                 // MText; only the keyword is validated here.
@@ -874,23 +905,7 @@ impl CadCommand for AttdefCommand {
                     Some(CmdResult::ReportError("Invalid option keyword.".into()))
                 }
             }
-            Step::MSpacing => {
-                let t = raw.trim_end_matches(['x', 'X']);
-                if raw.is_empty() {
-                    self.step = Step::Corner;
-                    return Some(CmdResult::NeedPoint);
-                }
-                match parse_entry(t, EntryKind::Scalar) {
-                    Ok(v) if v > 0.0 => {
-                        self.spec.line_spacing = v;
-                        self.step = Step::Corner;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    _ => Some(CmdResult::ReportError(
-                        "Value must be positive and nonzero.".into(),
-                    )),
-                }
-            }
+            Step::MSpacing => self.spacing_text(raw),
             Step::MWidth => match parse_typed_length(raw) {
                 Some(v) if v >= 0.0 => {
                     self.spec.boundary_width = v;

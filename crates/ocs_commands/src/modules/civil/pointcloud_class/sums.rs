@@ -48,11 +48,11 @@ impl Sum {
         let d = less(&other.mean, &self.mean);
         let share = other.count / count;
         let cross = products(&d);
-        for k in 0..6 {
-            self.scatter[k] += other.scatter[k] + cross[k] * self.count * share;
+        for ((own, theirs), cross) in self.scatter.iter_mut().zip(&other.scatter).zip(&cross) {
+            *own += theirs + cross * self.count * share;
         }
-        for k in 0..3 {
-            self.mean[k] += d[k] * share;
+        for (mean, d) in self.mean.iter_mut().zip(&d) {
+            *mean += d * share;
         }
         self.count = count;
     }

@@ -2,9 +2,20 @@
 //! save buttons, the command line says what failed, and the view is not
 //! built again until the user asks for it.
 
-use super::TEST_VIEW_PANIC;
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::messages::WindowMsg;
+
+thread_local! {
+    /// A test sets it to make the next window view panic.
+    static TEST_VIEW_PANIC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Called by the view of a window.
+pub(super) fn panic_if_asked() {
+    if TEST_VIEW_PANIC.with(|panic| panic.replace(false)) {
+        panic!("test panic in view");
+    }
+}
 
 fn last_error(app: &OpenCADStudio) -> String {
     app.command_line

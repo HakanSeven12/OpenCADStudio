@@ -145,8 +145,10 @@ fn the_location_mark_and_camera_glyphs_stay_off_the_plot() {
         Vector3::new(20.0, 10.0, 0.0),
     )));
     let document = &mut scene.session.document;
-    let mut geo = GeoData::default();
-    geo.handle = document.allocate_handle();
+    let geo = GeoData {
+        handle: document.allocate_handle(),
+        ..Default::default()
+    };
     document.objects.insert(geo.handle, ObjectType::GeoData(Box::new(geo)));
     document.header.camera_display = true;
     let mut view = document::tables::View::new("Camera1");
@@ -1056,9 +1058,8 @@ fn fixture_page_setups_round_trip_through_the_dialog_unchanged() {
         assert_eq!(d.area, "Layout");
         assert_eq!(d.scale, "1:1", "{layout}: a 1:1 plot in either paper unit");
         assert_eq!(d.to_file, pdf, "{layout}");
-        assert_eq!(
-            super::plot_dialog_sheet_mm(d).0 > super::plot_dialog_sheet_mm(d).1,
-            true
+        assert!(
+            super::plot_dialog_sheet_mm(d).0 > super::plot_dialog_sheet_mm(d).1
         );
         assert!(
             d.lineweights && d.apply_plot_styles && d.paperspace_last,
@@ -1730,11 +1731,7 @@ cupsPrintQuality/Print Quality: *Normal High\n";
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterOptionsReset);
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterOptionsApply);
-    assert!(app
-        .plot_ui.plot_dialog
-        .driver_options
-        .get("OCS Test Printer")
-        .is_none());
+    assert!(!app.plot_ui.plot_dialog.driver_options.contains_key("OCS Test Printer"));
     // A failed listing is reported inside the editor, not lost.
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterProperties);
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterOptionsLoaded(
@@ -2310,14 +2307,14 @@ fn a_flat_shaded_box_is_lit_like_a_smooth_shaded_one() {
     assert_eq!(flat.len(), smooth.len());
     // Three faces show, each in its shade.
     let mut shades = std::collections::BTreeMap::new();
-    for pixel in smooth.chunks_exact(4) {
+    for pixel in smooth.as_chunks::<4>().0 {
         *shades.entry([pixel[0], pixel[1], pixel[2]]).or_insert(0usize) += 1;
     }
     shades.retain(|rgb, count| *rgb != [255; 3] && *count > 1000);
     assert!(shades.len() >= 3, "{shades:?}");
     let different = flat
-        .chunks_exact(4)
-        .zip(smooth.chunks_exact(4))
+        .as_chunks::<4>().0.iter()
+        .zip(smooth.as_chunks::<4>().0)
         .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 12))
         .count();
     // The pixels along the edges between two faces may differ.

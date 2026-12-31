@@ -143,6 +143,99 @@ pub fn view_window<'a>(
     state: &'a MultiPlotState,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
+    let detect_section = detect_section(state);
+
+    let selected_count = state.frames.iter().filter(|f| f.enabled).count();
+    let total_count = state.frames.len();
+    let summary = format!("{selected_count} / {total_count} {}", t!("frames selected"));
+
+    let sort_row = sort_row(state);
+
+    let frame_toolbar = row![
+        button(text(t!("Select all")).size(11))
+            .on_press(Message::MultiPlot(MultiPlotMsg::SelectAll))
+            .style(button::secondary)
+            .padding([3, 9]),
+        button(text(t!("Select none")).size(11))
+            .on_press(Message::MultiPlot(MultiPlotMsg::SelectNone))
+            .style(button::secondary)
+            .padding([3, 9]),
+        checkbox(state.show_preview)
+            .label(t!("Preview on canvas"))
+            .on_toggle(|v| Message::MultiPlot(MultiPlotMsg::TogglePreview(v)))
+            .size(15)
+            .text_size(11),
+        Space::new().width(Length::Fill),
+        text(summary).size(11).style(muted_style),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+
+    let list_body = frame_list(state);
+
+    let list_panel = container(list_body)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(4)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().background.weak.color)),
+            border: Border {
+                color: theme.palette().background.neutral.color,
+                width: 1.0,
+                radius: 4.0.into(),
+            },
+            ..Default::default()
+        });
+
+    let setup_section = setup_section(state);
+
+    let status: Element<'a, Message> = match &state.status_message {
+        Some(msg) => text(msg).size(11).style(muted_style).into(),
+        None => Space::new().width(0).into(),
+    };
+    let can_publish = selected_count > 0 && !state.publishing;
+    let publish_label = if state.publishing {
+        t!("Publishing…")
+    } else {
+        t!("Publish PDF…")
+    };
+    let footer = row![
+        status,
+        Space::new().width(Length::Fill),
+        form::dialog_button(t!("Cancel"), Message::MultiPlot(MultiPlotMsg::Close), false),
+        form::dialog_button_styled_opt(
+            publish_label,
+            crate::ui::style::form::on_enter_maybe(
+                can_publish.then_some(Message::MultiPlot(MultiPlotMsg::Publish))
+            ),
+            button::primary,
+        ),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+
+    container(
+        column![
+            detect_section,
+            form::hdivider(Length::Fill),
+            sort_row,
+            frame_toolbar,
+            list_panel,
+            form::hdivider(Length::Fill),
+            setup_section,
+            footer,
+        ]
+        .spacing(8)
+        .height(Length::Fill),
+    )
+    .padding(14)
+    .width(sizing.width)
+    .height(sizing.height)
+    .into()
+}
+
+/// How the frames are found: by a block's name or by a layer.
+fn detect_section(state: &MultiPlotState) -> iced::widget::Column<'_, Message> {
     let raw_choices: &[TargetChoice] = match state.detect_mode {
         FrameDetectMode::Block => &state.block_choices,
         FrameDetectMode::Layer => &state.layer_choices,
@@ -259,7 +352,10 @@ pub fn view_window<'a>(
             );
         }
     }
+    detect_section
+}
 
+fn sort_row(state: &MultiPlotState) -> iced::widget::Row<'_, Message> {
     let sort_options = vec![
         ChoiceItem {
             value: FrameSortOrder::LeftToRightTopToBottom,
@@ -282,11 +378,6 @@ pub fn view_window<'a>(
         .iter()
         .find(|o| o.value == state.sort_order)
         .cloned();
-
-    let selected_count = state.frames.iter().filter(|f| f.enabled).count();
-    let total_count = state.frames.len();
-    let summary = format!("{selected_count} / {total_count} {}", t!("frames selected"));
-
     let mut sort_row = row![
         text(t!("Page order")).size(11).style(muted_style).width(form::LABEL_WIDTH),
         pick_list(sort_selected, sort_options, |o| o.to_string())
@@ -321,27 +412,11 @@ pub fn view_window<'a>(
                 .width(Length::FillPortion(1)),
         );
     }
+    sort_row
+}
 
-    let frame_toolbar = row![
-        button(text(t!("Select all")).size(11))
-            .on_press(Message::MultiPlot(MultiPlotMsg::SelectAll))
-            .style(button::secondary)
-            .padding([3, 9]),
-        button(text(t!("Select none")).size(11))
-            .on_press(Message::MultiPlot(MultiPlotMsg::SelectNone))
-            .style(button::secondary)
-            .padding([3, 9]),
-        checkbox(state.show_preview)
-            .label(t!("Preview on canvas"))
-            .on_toggle(|v| Message::MultiPlot(MultiPlotMsg::TogglePreview(v)))
-            .size(15)
-            .text_size(11),
-        Space::new().width(Length::Fill),
-        text(summary).size(11).style(muted_style),
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
-
+fn frame_list<'a>(state: &'a MultiPlotState) -> Element<'a, Message> {
+    let total_count = state.frames.len();
     let frame_rows: Vec<Element<'a, Message>> = state
         .frames
         .iter()
@@ -407,7 +482,7 @@ pub fn view_window<'a>(
         })
         .collect();
 
-    let list_body: Element<'a, Message> = if frame_rows.is_empty() {
+    if frame_rows.is_empty() {
         container(
             text(t!(
                 "No frames yet. Click 'Pick Frame from Drawing…' and click any title block or border, or use '+ Add Window…'."
@@ -422,22 +497,11 @@ pub fn view_window<'a>(
         scrollable(column(frame_rows).spacing(1))
             .height(Length::Fill)
             .into()
-    };
+    }
+}
 
-    let list_panel = container(list_body)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(4)
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.weak.color)),
-            border: Border {
-                color: theme.palette().background.neutral.color,
-                width: 1.0,
-                radius: 4.0.into(),
-            },
-            ..Default::default()
-        });
-
+/// Paper, plot style, scale and where the sheets go.
+fn setup_section(state: &MultiPlotState) -> iced::widget::Column<'_, Message> {
     let selected_paper = paper_catalog::resolve(&state.paper)
         .unwrap_or_else(|| PaperSize::custom(297.0, 420.0, PaperUnits::Millimeters));
     let customs: Vec<PaperSize> = state.custom_papers.iter().map(|c| c.paper()).collect();
@@ -534,7 +598,7 @@ pub fn view_window<'a>(
     .spacing(12)
     .align_y(iced::Center);
 
-    let setup_section = column![
+    column![
         row![
             text(t!("Paper size")).size(11).style(muted_style).width(form::LABEL_WIDTH),
             pick_list(Some(paper_sel), paper_opts, |o| o.to_string())
@@ -576,49 +640,5 @@ pub fn view_window<'a>(
         .align_y(iced::Center),
         output_row,
     ]
-    .spacing(6);
-
-    let status: Element<'a, Message> = match &state.status_message {
-        Some(msg) => text(msg).size(11).style(muted_style).into(),
-        None => Space::new().width(0).into(),
-    };
-    let can_publish = selected_count > 0 && !state.publishing;
-    let publish_label = if state.publishing {
-        t!("Publishing…")
-    } else {
-        t!("Publish PDF…")
-    };
-    let footer = row![
-        status,
-        Space::new().width(Length::Fill),
-        form::dialog_button(t!("Cancel"), Message::MultiPlot(MultiPlotMsg::Close), false),
-        form::dialog_button_styled_opt(
-            publish_label,
-            crate::ui::style::form::on_enter_maybe(
-                can_publish.then_some(Message::MultiPlot(MultiPlotMsg::Publish))
-            ),
-            button::primary,
-        ),
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
-
-    container(
-        column![
-            detect_section,
-            form::hdivider(Length::Fill),
-            sort_row,
-            frame_toolbar,
-            list_panel,
-            form::hdivider(Length::Fill),
-            setup_section,
-            footer,
-        ]
-        .spacing(8)
-        .height(Length::Fill),
-    )
-    .padding(14)
-    .width(sizing.width)
-    .height(sizing.height)
-    .into()
+    .spacing(6)
 }

@@ -84,8 +84,10 @@ fn layer_zero_mtext_in_a_block_draws_its_bylayer_run_in_the_reference_layer_colo
 #[test]
 fn layer_zero_mleader_in_a_block_draws_its_bylayer_run_in_the_reference_layer_colour() {
     let (mut document, owner) = document_with_red_layer();
-    let mut leader = MultiLeader::default();
-    leader.content_type = LeaderContentType::MText;
+    let mut leader = MultiLeader {
+        content_type: LeaderContentType::MText,
+        ..MultiLeader::default()
+    };
     leader.context.text_string = TEXT.to_string();
     leader.context.text_height = 2.5;
     leader.path_type = MultiLeaderPathType::StraightLineSegments;

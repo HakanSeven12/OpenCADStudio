@@ -982,36 +982,7 @@ impl OpenCADStudio {
             .as_ref()
             .map(|picker| picker.target.clone())
         {
-            self.colors.color_picker = None;
-            if self.set_highlight_color(target, color) {
-                return Task::none();
-            }
-            let Some((r, g, b)) = crate::ui::color_select::math::color_rgb(color) else {
-                return Task::none();
-            };
-            // Hand the result to the same handler the typed hex field uses, so
-            // the picker and the field cannot drift apart on validation or
-            // persistence.
-            let hex = crate::app::config::rgb_to_hex([r, g, b]);
-            use crate::app::UiColor;
-            return Task::done(match target {
-                UiColor::ModelBackground => Message::Options(OptionsMsg::ModelSpaceBgChanged(hex)),
-                UiColor::PaperBackground => Message::Options(OptionsMsg::PaperSpaceBgChanged(hex)),
-                UiColor::DeskBackground => Message::Options(OptionsMsg::DeskSpaceBgChanged(hex)),
-                UiColor::Theme(index) => {
-                    Message::Options(OptionsMsg::ThemeColorChanged(index, hex))
-                }
-                UiColor::Crosshair => Message::Options(OptionsMsg::CrosshairColorChanged(hex)),
-                UiColor::SnapMarker => Message::Snap(SnapMsg::MarkerColorChanged(hex)),
-                UiColor::CommandText => Message::Options(OptionsMsg::CommandTextColorChanged(hex)),
-                // Handled by set_highlight_color above.
-                UiColor::SelectionHighlight
-                | UiColor::HoverHighlight
-                | UiColor::TrimHighlight
-                | UiColor::Grip
-                | UiColor::GripHot
-                | UiColor::GripHover => return Task::none(),
-            });
+            return self.pick_interface_color(target, color);
         }
         if matches!(
             self.colors.color_picker.as_ref().map(|picker| &picker.target),
@@ -1139,6 +1110,45 @@ impl OpenCADStudio {
         } else {
             Task::none()
         }
+    }
+
+    /// A colour of the interface goes to the handler of its typed hex field, so
+    /// the picker and the field cannot drift apart on validation or persistence.
+    fn pick_interface_color(
+        &mut self,
+        target: crate::app::UiColor,
+        color: document::types::Color,
+    ) -> Task<Message> {
+        self.colors.color_picker = None;
+        if self.set_highlight_color(target, color) {
+            return Task::none();
+        }
+        let Some((r, g, b)) = crate::ui::color_select::math::color_rgb(color) else {
+            return Task::none();
+        };
+        // Hand the result to the same handler the typed hex field uses, so
+        // the picker and the field cannot drift apart on validation or
+        // persistence.
+        let hex = crate::app::config::rgb_to_hex([r, g, b]);
+        use crate::app::UiColor;
+        Task::done(match target {
+            UiColor::ModelBackground => Message::Options(OptionsMsg::ModelSpaceBgChanged(hex)),
+            UiColor::PaperBackground => Message::Options(OptionsMsg::PaperSpaceBgChanged(hex)),
+            UiColor::DeskBackground => Message::Options(OptionsMsg::DeskSpaceBgChanged(hex)),
+            UiColor::Theme(index) => {
+                Message::Options(OptionsMsg::ThemeColorChanged(index, hex))
+            }
+            UiColor::Crosshair => Message::Options(OptionsMsg::CrosshairColorChanged(hex)),
+            UiColor::SnapMarker => Message::Snap(SnapMsg::MarkerColorChanged(hex)),
+            UiColor::CommandText => Message::Options(OptionsMsg::CommandTextColorChanged(hex)),
+            // Handled by set_highlight_color above.
+            UiColor::SelectionHighlight
+            | UiColor::HoverHighlight
+            | UiColor::TrimHighlight
+            | UiColor::Grip
+            | UiColor::GripHot
+            | UiColor::GripHover => return Task::none(),
+        })
     }
 }
 

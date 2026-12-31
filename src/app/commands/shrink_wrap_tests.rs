@@ -2,6 +2,7 @@
 
 use super::*;
 use document::entities::{Circle, Line, Point, Text};
+use document::Handle;
 
 const E: f64 = 500_000.0;
 const N: f64 = 6_900_000.0;

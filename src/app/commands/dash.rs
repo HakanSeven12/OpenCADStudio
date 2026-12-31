@@ -17,6 +17,8 @@ macro_rules! trp {
 use crate::io::xref_model::wildcard_match;
 use crate::ui::messages::LayoutMsg;
 
+mod dimstyle;
+
 /// Run a flow written as straight-line prompts (`?` returns the step).
 fn flow(
     f: impl Fn(&mut PromptAnswers) -> Result<PromptStep, PromptStep> + Send + 'static,
@@ -571,172 +573,11 @@ fn shape_font(font: &str) -> bool {
     ) || (!font.contains('.') && !crate::scene::text::sysfont::has_family(font))
 }
 
-fn dimstyle_flow(current: String, existing: Vec<String>) -> PromptFlow {
-    flow(move |q| {
-        let option = q.keyword(
-            crate::t!(
-                "-DIMSTYLE  Enter a dimension style option [ANnotative/Save/Restore/STatus/Variables/Compare/Rename/Delete/Apply/?] <Restore>:"
-            )
-            .into_owned(),
-            Some("RESTORE"),
-            &[
-                ("ANnotative", "ANNOTATIVE"),
-                ("Save", "SAVE"),
-                ("Restore", "RESTORE"),
-                ("STatus", "STATUS"),
-                ("Variables", "VARIABLES"),
-                ("Compare", "COMPARE"),
-                ("Rename", "RENAME"),
-                ("Delete", "DELETE"),
-                ("Apply", "APPLY"),
-                ("?", "?"),
-            ],
-        )?;
-        match option {
-            // A new style, annotative or not; -DIMSTYLE asks again after it.
-            "ANNOTATIVE" => {
-                let annotative = q.yes_no(
-                    crate::t!("-DIMSTYLE  Create annotative dimension style [Yes/No] <Yes>:")
-                        .into_owned(),
-                    true,
-                )?;
-                let name = q.text(
-                    crate::t!("-DIMSTYLE  Enter name for new dimension style or [?]:").into_owned(),
-                    None,
-                )?;
-                if name == "?" {
-                    return run("-DIMSTYLE", &["?", "*"]);
-                }
-                run(
-                    "-DIMSTYLE",
-                    &["ANNOTATIVE", &name, if annotative { "1" } else { "0" }],
-                )
-            }
-            "APPLY" => run("-DIMSTYLE", &["APPLY"]),
-            "SAVE" => {
-                let name = q.text(
-                    crate::t!("-DIMSTYLE  Enter name for new dimension style or [?]:").into_owned(),
-                    None,
-                )?;
-                if name == "?" {
-                    return run("-DIMSTYLE", &["?", "*"]);
-                }
-                if existing
-                    .iter()
-                    .any(|style| style.eq_ignore_ascii_case(&name))
-                    && !q.yes_no(
-                        crate::t!(
-                            "-DIMSTYLE  That name is already in use, redefine it? [Yes/No] <No>:"
-                        )
-                        .into_owned(),
-                        false,
-                    )?
-                {
-                    return Ok(PromptStep::Finish);
-                }
-                run("-DIMSTYLE", &[option, &name])
-            }
-            "RESTORE" => {
-                let name = q.text(
-                    crate::t!(
-                        "-DIMSTYLE  Enter a dimension style name, [?] or <select dimension>:"
-                    )
-                    .into_owned(),
-                    Some(String::new()),
-                )?;
-                if name == "?" {
-                    return run("-DIMSTYLE", &["?", "*"]);
-                }
-                if name.is_empty() {
-                    return run("-DIMSTYLE", &["RESTORE_PICK"]);
-                }
-                run("-DIMSTYLE", &[option, &name])
-            }
-            "VARIABLES" => {
-                let name = q.text(
-                    crate::t!(
-                        "-DIMSTYLE  Enter a dimension style name or [?] <%{name}>:",
-                        name = current
-                    )
-                    .into_owned(),
-                    Some(current.clone()),
-                )?;
-                if name == "?" {
-                    return run("-DIMSTYLE", &["?", "*"]);
-                }
-                run("-DIMSTYLE", &[option, &name])
-            }
-            "RENAME" => {
-                let old = q.text(
-                    crate::t!("-DIMSTYLE  Enter the dimension style name to rename:")
-                        .into_owned(),
-                    None,
-                )?;
-                if old == "?" {
-                    return run("-DIMSTYLE", &["?", "*"]);
-                }
-                let new_name = q.text(
-                    crate::t!("-DIMSTYLE  Enter the new name for the style:")
-                        .into_owned(),
-                    None,
-                )?;
-                run("-DIMSTYLE", &[option, &old, &new_name])
-            }
-            "DELETE" => {
-                let name = q.text(
-                    crate::t!("-DIMSTYLE  Enter the dimension style name to delete:")
-                        .into_owned(),
-                    None,
-                )?;
-                if name == "?" {
-                    return run("-DIMSTYLE", &["?", "*"]);
-                }
-                if !q.yes_no(
-                    crate::tf!("-DIMSTYLE  Delete style '{}'? [Yes/No] <No>:", name)
-                        .into_owned(),
-                    false,
-                )? {
-                    return Ok(PromptStep::Finish);
-                }
-                run("-DIMSTYLE", &[option, &name])
-            }
-            "STATUS" => run("-DIMSTYLE", &["VARIABLES", &current]),
-            "COMPARE" => {
-                let name = q.text(
-                    crate::t!(
-                        "-DIMSTYLE  Compare styles, first name or [?]:"
-                    )
-                    .into_owned(),
-                    None,
-                )?;
-                if name == "?" {
-                    return run("-DIMSTYLE", &["?", "*"]);
-                }
-                let other = q.text(
-                    crate::t!(
-                        "-DIMSTYLE  Compare styles, the second name:"
-                    )
-                    .into_owned(),
-                    None,
-                )?;
-                run("-DIMSTYLE", &[option, &name, &other])
-            }
-            _ => {
-                let names = q.text(
-                    crate::t!("-DIMSTYLE  Enter dimension style(s) to list <*>:").into_owned(),
-                    Some("*".into()),
-                )?;
-                run("-DIMSTYLE", &["?", &names])
-            }
-        }
-    })
-}
-
 fn layout_flow(current: String, next: String) -> PromptFlow {
     flow(move |q| {
         let option = q.keyword(
             crate::t!(
-                "-LAYOUT  Enter layout option [Copy/Delete/New/Template/Rename/Set/?] <Set>:"
+                "-LAYOUT  Enter layout option [Copy/Delete/New/Template/Rename/SAveas/Set/?] <Set>:"
             )
             .into_owned(),
             Some("SET"),
@@ -746,6 +587,7 @@ fn layout_flow(current: String, next: String) -> PromptFlow {
                 ("New", "NEW"),
                 ("Template", "TEMPLATE"),
                 ("Rename", "RENAME"),
+                ("SAveas", "SAVEAS"),
                 ("Set", "SET"),
                 ("?", "?"),
             ],
@@ -805,6 +647,15 @@ fn layout_flow(current: String, next: String) -> PromptFlow {
                 )?;
                 run("-LAYOUT", &[option, &old, &new])
             }
+            "SAVEAS" => {
+                let name = named(q, "-LAYOUT  Enter layout to save to template <%{name}>:")?;
+                // An empty name picks the file in a dialog.
+                let file = q.text(
+                    crate::t!("-LAYOUT  Enter template file to write <select a file>:").into_owned(),
+                    Some(String::new()),
+                )?;
+                run("-LAYOUT", &[option, &name, file.trim().trim_matches('"')])
+            }
             "SET" => {
                 let name = named(q, "-LAYOUT  Enter layout to make current <%{name}>:")?;
                 run("-LAYOUT", &[option, &name])
@@ -853,153 +704,7 @@ fn plot_flow(d: PlotDefaults) -> PromptFlow {
             Some("PDF".into()),
         )?;
         if detailed {
-            let paper = q.text(
-                crate::t!("-PLOT  Enter paper size <%{name}>:", name = d.paper).into_owned(),
-                Some(d.paper.clone()),
-            )?;
-            req.insert("paper".into(), paper.into());
-            q.keyword(
-                crate::t!("-PLOT  Enter paper units [Inches/Millimeters] <Millimeters>:")
-                    .into_owned(),
-                Some("MILLIMETERS"),
-                &[("Inches", "INCHES"), ("Millimeters", "MILLIMETERS")],
-            )?;
-            let landscape = d.orientation.eq_ignore_ascii_case("Landscape");
-            let orientation = q.keyword(
-                crate::t!(
-                    "-PLOT  Enter drawing orientation [Portrait/Landscape] <%{name}>:",
-                    name = d.orientation
-                )
-                .into_owned(),
-                Some(if landscape { "LANDSCAPE" } else { "PORTRAIT" }),
-                &[("Portrait", "PORTRAIT"), ("Landscape", "LANDSCAPE")],
-            )?;
-            req.insert("orientation".into(), orientation.into());
-            let upside_down = q.yes_no(
-                crate::t!("-PLOT  Plot upside down? [Yes/No] <No>:").into_owned(),
-                false,
-            )?;
-            req.insert("upside_down".into(), upside_down.into());
-            let (areas, default): (&[(&str, &str)], &str) = if model {
-                (
-                    &[
-                        ("Display", "DISPLAY"),
-                        ("Extents", "EXTENTS"),
-                        ("Limits", "LIMITS"),
-                        ("Window", "WINDOW"),
-                    ],
-                    "EXTENTS",
-                )
-            } else {
-                (
-                    &[
-                        ("Display", "DISPLAY"),
-                        ("Extents", "EXTENTS"),
-                        ("Layout", "LAYOUT"),
-                        ("Window", "WINDOW"),
-                    ],
-                    "LAYOUT",
-                )
-            };
-            let area = q.keyword(
-                crate::t!(
-                    "-PLOT  Enter plot area [Display/Extents/Limits/Layout/Window] <%{name}>:",
-                    name = default
-                )
-                .into_owned(),
-                Some(default),
-                areas,
-            )?;
-            req.insert("area".into(), area.to_ascii_lowercase().into());
-            if area == "WINDOW" {
-                let mut window = Vec::new();
-                for prompt in [
-                    "-PLOT  Enter lower left corner of window <0,0>:",
-                    "-PLOT  Enter upper right corner of window <0,0>:",
-                ] {
-                    let corner = q.text(crate::t!(prompt).into_owned(), Some("0,0".into()))?;
-                    let xy = parse_xy(&corner).ok_or(PromptStep::Retry("Invalid input."))?;
-                    window.extend(xy);
-                }
-                req.insert("window".into(), serde_json::json!(window));
-            }
-            let fit_default = if model { "Fit" } else { "1:1" };
-            let scale = q.text(
-                crate::t!(
-                    "-PLOT  Enter plot scale (Plotted Millimeters=Drawing Units) or [Fit] <%{name}>:",
-                    name = fit_default
-                )
-                .into_owned(),
-                Some(fit_default.into()),
-            )?;
-            if scale.to_ascii_uppercase().starts_with('F') {
-                req.insert("fit".into(), true.into());
-            } else {
-                let scale = scale.replace('=', ":");
-                let ratio = if scale.contains(':') {
-                    scale
-                } else {
-                    format!("1:{scale}")
-                };
-                req.insert("scale".into(), ratio.into());
-            }
-            let offset = q.text(
-                crate::t!("-PLOT  Enter plot offset (x,y) or [Center] <Center>:").into_owned(),
-                Some("Center".into()),
-            )?;
-            if offset.to_ascii_uppercase().starts_with('C') {
-                req.insert("center".into(), true.into());
-            } else {
-                let [x, y] = parse_xy(&offset).ok_or(PromptStep::Retry("Invalid input."))?;
-                req.insert("center".into(), false.into());
-                req.insert("offset_x".into(), x.into());
-                req.insert("offset_y".into(), y.into());
-            }
-            if q.yes_no(
-                crate::t!("-PLOT  Plot with plot styles? [Yes/No] <Yes>:").into_owned(),
-                true,
-            )? {
-                let style = q.text(
-                    crate::t!(
-                        "-PLOT  Enter plot style table name (enter . for none) <%{name}>:",
-                        name = d.style
-                    )
-                    .into_owned(),
-                    Some(d.style.clone()),
-                )?;
-                if !style.is_empty() && style != "." {
-                    req.insert("plot_style".into(), style.into());
-                }
-            }
-            let lineweights = q.yes_no(
-                crate::t!("-PLOT  Plot with lineweights? [Yes/No] <Yes>:").into_owned(),
-                true,
-            )?;
-            req.insert("lineweights".into(), lineweights.into());
-            if model {
-                q.keyword(
-                    crate::t!(
-                        "-PLOT  Enter shade plot setting [As displayed/legacy Wireframe/legacy Hidden/Visual styles/Rendered] <As displayed>:"
-                    )
-                    .into_owned(),
-                    Some("ASDISPLAYED"),
-                    &[
-                        ("As displayed", "ASDISPLAYED"),
-                        ("legacy Wireframe", "WIREFRAME"),
-                        ("legacy Hidden", "HIDDEN"),
-                        ("Visual styles", "VISUALSTYLES"),
-                        ("Rendered", "RENDERED"),
-                    ],
-                )?;
-            } else {
-                for prompt in [
-                    "-PLOT  Scale lineweights with plot scale? [Yes/No] <No>:",
-                    "-PLOT  Plot paper space first? [Yes/No] <No>:",
-                    "-PLOT  Hide paperspace objects? [Yes/No] <No>:",
-                ] {
-                    q.yes_no(crate::t!(prompt).into_owned(), false)?;
-                }
-            }
+            ask_plot_details(q, &mut req, &d, model)?;
         }
         let lower = device.to_ascii_lowercase();
         let ext = if lower.contains("svg") { "svg" } else { "pdf" };
@@ -1044,221 +749,393 @@ fn plot_flow(d: PlotDefaults) -> PromptFlow {
     })
 }
 
+/// The prompts of a detailed plot configuration, their answers into `req`.
+#[cfg(not(target_arch = "wasm32"))]
+fn ask_plot_details(
+    q: &mut PromptAnswers,
+    req: &mut serde_json::Map<String, serde_json::Value>,
+    d: &PlotDefaults,
+    model: bool,
+) -> Result<(), PromptStep> {
+    let paper = q.text(
+        crate::t!("-PLOT  Enter paper size <%{name}>:", name = d.paper).into_owned(),
+        Some(d.paper.clone()),
+    )?;
+    req.insert("paper".into(), paper.into());
+    q.keyword(
+        crate::t!("-PLOT  Enter paper units [Inches/Millimeters] <Millimeters>:")
+            .into_owned(),
+        Some("MILLIMETERS"),
+        &[("Inches", "INCHES"), ("Millimeters", "MILLIMETERS")],
+    )?;
+    let landscape = d.orientation.eq_ignore_ascii_case("Landscape");
+    let orientation = q.keyword(
+        crate::t!(
+            "-PLOT  Enter drawing orientation [Portrait/Landscape] <%{name}>:",
+            name = d.orientation
+        )
+        .into_owned(),
+        Some(if landscape { "LANDSCAPE" } else { "PORTRAIT" }),
+        &[("Portrait", "PORTRAIT"), ("Landscape", "LANDSCAPE")],
+    )?;
+    req.insert("orientation".into(), orientation.into());
+    let upside_down = q.yes_no(
+        crate::t!("-PLOT  Plot upside down? [Yes/No] <No>:").into_owned(),
+        false,
+    )?;
+    req.insert("upside_down".into(), upside_down.into());
+    ask_plot_area(q, req, model)?;
+    ask_plot_scale(q, req, model)?;
+    let offset = q.text(
+        crate::t!("-PLOT  Enter plot offset (x,y) or [Center] <Center>:").into_owned(),
+        Some("Center".into()),
+    )?;
+    if offset.to_ascii_uppercase().starts_with('C') {
+        req.insert("center".into(), true.into());
+    } else {
+        let [x, y] = parse_xy(&offset).ok_or(PromptStep::Retry("Invalid input."))?;
+        req.insert("center".into(), false.into());
+        req.insert("offset_x".into(), x.into());
+        req.insert("offset_y".into(), y.into());
+    }
+    if q.yes_no(
+        crate::t!("-PLOT  Plot with plot styles? [Yes/No] <Yes>:").into_owned(),
+        true,
+    )? {
+        let style = q.text(
+            crate::t!(
+                "-PLOT  Enter plot style table name (enter . for none) <%{name}>:",
+                name = d.style
+            )
+            .into_owned(),
+            Some(d.style.clone()),
+        )?;
+        if !style.is_empty() && style != "." {
+            req.insert("plot_style".into(), style.into());
+        }
+    }
+    let lineweights = q.yes_no(
+        crate::t!("-PLOT  Plot with lineweights? [Yes/No] <Yes>:").into_owned(),
+        true,
+    )?;
+    req.insert("lineweights".into(), lineweights.into());
+    if model {
+        q.keyword(
+            crate::t!(
+                "-PLOT  Enter shade plot setting [As displayed/legacy Wireframe/legacy Hidden/Visual styles/Rendered] <As displayed>:"
+            )
+            .into_owned(),
+            Some("ASDISPLAYED"),
+            &[
+                ("As displayed", "ASDISPLAYED"),
+                ("legacy Wireframe", "WIREFRAME"),
+                ("legacy Hidden", "HIDDEN"),
+                ("Visual styles", "VISUALSTYLES"),
+                ("Rendered", "RENDERED"),
+            ],
+        )?;
+    } else {
+        for prompt in [
+            "-PLOT  Scale lineweights with plot scale? [Yes/No] <No>:",
+            "-PLOT  Plot paper space first? [Yes/No] <No>:",
+            "-PLOT  Hide paperspace objects? [Yes/No] <No>:",
+        ] {
+            q.yes_no(crate::t!(prompt).into_owned(), false)?;
+        }
+    }
+    Ok(())
+}
+
+/// The plot area, with the corners of a window.
+#[cfg(not(target_arch = "wasm32"))]
+fn ask_plot_area(
+    q: &mut PromptAnswers,
+    req: &mut serde_json::Map<String, serde_json::Value>,
+    model: bool,
+) -> Result<(), PromptStep> {
+    let (areas, default): (&[(&str, &str)], &str) = if model {
+        (
+            &[
+                ("Display", "DISPLAY"),
+                ("Extents", "EXTENTS"),
+                ("Limits", "LIMITS"),
+                ("Window", "WINDOW"),
+            ],
+            "EXTENTS",
+        )
+    } else {
+        (
+            &[
+                ("Display", "DISPLAY"),
+                ("Extents", "EXTENTS"),
+                ("Layout", "LAYOUT"),
+                ("Window", "WINDOW"),
+            ],
+            "LAYOUT",
+        )
+    };
+    let area = q.keyword(
+        crate::t!(
+            "-PLOT  Enter plot area [Display/Extents/Limits/Layout/Window] <%{name}>:",
+            name = default
+        )
+        .into_owned(),
+        Some(default),
+        areas,
+    )?;
+    req.insert("area".into(), area.to_ascii_lowercase().into());
+    if area == "WINDOW" {
+        let mut window = Vec::new();
+        for prompt in [
+            "-PLOT  Enter lower left corner of window <0,0>:",
+            "-PLOT  Enter upper right corner of window <0,0>:",
+        ] {
+            let corner = q.text(crate::t!(prompt).into_owned(), Some("0,0".into()))?;
+            let xy = parse_xy(&corner).ok_or(PromptStep::Retry("Invalid input."))?;
+            window.extend(xy);
+        }
+        req.insert("window".into(), serde_json::json!(window));
+    }
+    Ok(())
+}
+
+/// The plot scale, or fitted to the paper.
+#[cfg(not(target_arch = "wasm32"))]
+fn ask_plot_scale(
+    q: &mut PromptAnswers,
+    req: &mut serde_json::Map<String, serde_json::Value>,
+    model: bool,
+) -> Result<(), PromptStep> {
+    let fit_default = if model { "Fit" } else { "1:1" };
+    let scale = q.text(
+        crate::t!(
+            "-PLOT  Enter plot scale (Plotted Millimeters=Drawing Units) or [Fit] <%{name}>:",
+            name = fit_default
+        )
+        .into_owned(),
+        Some(fit_default.into()),
+    )?;
+    if scale.to_ascii_uppercase().starts_with('F') {
+        req.insert("fit".into(), true.into());
+    } else {
+        let scale = scale.replace('=', ":");
+        let ratio = if scale.contains(':') {
+            scale
+        } else {
+            format!("1:{scale}")
+        };
+        req.insert("scale".into(), ratio.into());
+    }
+    Ok(())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn parse_xy(text: &str) -> Option<[f64; 2]> {
     let (x, y) = text.split_once(',')?;
     Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
 }
 
+/// What follows the command's name on its line.
+fn after_verb(cmd: &str) -> &str {
+    cmd.split_once(' ').map_or("", |(_, rest)| rest)
+}
+
+/// The answers of a finished prompt run, a JSON array.
+fn prompt_args(rest: &str) -> Vec<String> {
+    serde_json::from_str(rest).unwrap_or_default()
+}
+
 impl OpenCADStudio {
-    /// `-LAYER`, `-PURGE`, `-STYLE`, `-DIMSTYLE`, `-LAYOUT`, `-PLOT`: bare,
-    /// they start the prompt sequence; with the answers they finish it.
-    pub(super) fn dispatch_dash(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let (verb, rest) = cmd.split_once(' ').unwrap_or((cmd, ""));
-        let verb = if verb.eq_ignore_ascii_case("-LINETYPE") {
-            "-LINETYPE"
-        } else {
-            verb
-        };
-        let start = |app: &mut Self, command: ScriptPromptCommand| {
-            app.command_line.push_info(&command.prompt());
-            app.command_line.set_step_options(command.options());
-            app.tabs[i].active_cmd = Some(Box::new(command));
-        };
-        let args: Vec<String> = serde_json::from_str(rest).unwrap_or_default();
-        let arg = |n: usize| args.get(n).map(String::as_str).unwrap_or("");
+    /// Start `command`: its first prompt and the options to click.
+    fn start_script_prompt(&mut self, i: usize, command: ScriptPromptCommand) {
+        self.command_line.push_info(&command.prompt());
+        self.command_line.set_step_options(command.options());
+        self.tabs[i].active_cmd = Some(Box::new(command));
+    }
+
+    /// `-LAYER` keeps asking for options until an empty Enter.
+    fn start_dash_layer(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        let rest = after_verb(cmd);
         let mut task = Task::none();
-        match verb {
-            "-LAYER" => {
-                if !rest.is_empty() {
-                    task = self.dash_layer(i, &args);
-                }
-                // -LAYER keeps asking for options until an empty Enter.
-                let current = self.tabs[i]
-                    .scene
-                    .session.document
-                    .header
-                    .current_layer_name
-                    .clone();
-                start(
-                    self,
-                    ScriptPromptCommand::new("-LAYER", layer_flow(current)),
-                );
-            }
-            "-LINETYPE" => {
-                if rest.is_empty() {
-                    start(self, ScriptPromptCommand::new("-LINETYPE", linetype_flow()))
-                } else {
-                    // A prompt run arrives as a JSON array, a typed line as words.
-                    let args: Vec<String> =
-                        serde_json::from_str(rest).unwrap_or_else(|_| split_quoted(rest));
-                    task = self.dash_linetype(i, &args);
-                }
-            }
-            "-PURGE" => {
-                if rest.is_empty() {
-                    start(self, ScriptPromptCommand::new("-PURGE", purge_flow()))
-                } else {
-                    if matches!(
-                        arg(0),
-                        "ALL"
-                            | "BLOCKS"
-                            | "LAYERS"
-                            | "LINETYPES"
-                            | "STYLES"
-                            | "DIMSTYLES"
-                            | "MLEADERSTYLES"
-                            | "TABLESTYLES"
-                            | "MLINESTYLES"
-                            | "GROUPS"
-                            | "MATERIALS"
-                            | "REGAPPS"
-                            | "ZEROLENGTH"
-                            | "EMPTYTEXT"
-                            | "ORPHANED"
-                    ) {
-                        return Some(self.dispatch_command(&format!("PURGE {} {}", arg(0), arg(1))));
-                    }
-                    // ponytail: detail view, plot and visual styles
-                    // and shapes are not purged: their users are
-                    // not all known to the drawing model (raw passthrough data
-                    // can name them), so removing one could break the file. They
-                    // answer so a script keeps going.
-                    self.command_line
-                        .push_output(crate::tf!("PURGE: {} are not purged yet.", arg(0)).as_ref());
-                }
-            }
-            "-STYLE" => {
-                if rest.is_empty() {
-                    let doc = &self.tabs[i].scene.session.document;
-                    let styles = doc
-                        .text_styles
-                        .iter()
-                        .filter(|style| !style.name.is_empty())
-                        .map(|style| StyleDefaults {
-                            name: style.name.clone(),
-                            font: if !style.true_type_font.trim().is_empty() {
-                                style.true_type_font.trim().to_string()
-                            } else if style.big_font_file.trim().is_empty() {
-                                style.font_file.clone()
-                            } else {
-                                format!("{},{}", style.font_file, style.big_font_file)
-                            },
-                            height: style.height,
-                            width: style.width_factor,
-                            oblique: style.oblique_angle.to_degrees(),
-                            annotative: style.annotative,
-                            true_type: !style.true_type_font.trim().is_empty(),
-                            orientation: crate::scene::annotative::text_style_orientation(
-                                doc,
-                                style.handle,
-                            ),
-                        })
-                        .collect();
-                    let fonts = crate::ui::font_picker::catalogue(doc, false)
-                        .into_iter()
-                        .filter(|entry| entry.missing.is_none())
-                        .map(|entry| match entry.choice {
-                            crate::ui::font_picker::FontChoice::Stroke(file) => {
-                                let file = file.to_ascii_lowercase();
-                                file.strip_suffix(".shx").unwrap_or(&file).to_string()
-                            }
-                            crate::ui::font_picker::FontChoice::TrueType(family) => {
-                                family.to_ascii_lowercase()
-                            }
-                            crate::ui::font_picker::FontChoice::StyleDefault => String::new(),
-                        })
-                        .filter(|name| !name.is_empty())
-                        .collect();
-                    let context = StyleFlowContext {
-                        current: doc.header.current_text_style_name.clone(),
-                        styles,
-                        fonts,
-                    };
-                    start(
-                        self,
-                        ScriptPromptCommand::new("-STYLE", style_flow(context)),
-                    );
-                } else {
-                    self.dash_style(i, &args);
-                }
-            }
-            "-DIMSTYLE" => {
-                if rest.is_empty() {
-                    self.push_current_dimstyle(i);
-                    let doc = &self.tabs[i].scene.session.document;
-                    let current = doc.header.current_dimstyle_name.clone();
-                    let existing = doc.dim_styles.iter().map(|s| s.name.clone()).collect();
-                    let flow = dimstyle_flow(current, existing);
-                    start(self, ScriptPromptCommand::new("-DIMSTYLE", flow));
-                } else {
-                    // A prompt run arrives as a JSON array, the typed write
-                    // form of VARIABLES as words.
-                    let args: Vec<String> = serde_json::from_str(rest).unwrap_or_else(|_| {
-                        let mut words = split_quoted(rest);
-                        if let Some(option) = words.first_mut() {
-                            *option = "VARIABLES".to_string();
-                        }
-                        words
-                    });
-                    let arg = |n: usize| args.get(n).map(String::as_str).unwrap_or("");
-                    self.dash_dimstyle(i, &args);
-                    // After a new style from ANnotative the options come again.
-                    if arg(0) == "ANNOTATIVE" {
-                        self.push_current_dimstyle(i);
-                        let doc = &self.tabs[i].scene.session.document;
-                        let current = doc.header.current_dimstyle_name.clone();
-                        let existing = doc.dim_styles.iter().map(|s| s.name.clone()).collect();
-                        let flow = dimstyle_flow(current, existing);
-                        start(self, ScriptPromptCommand::new("-DIMSTYLE", flow));
-                    }
-                }
-            }
-            "-LAYOUT" | "LAYOUT" => {
-                if rest.is_empty() {
-                    let current = self.tabs[i].scene.session.current_layout.clone();
-                    let next = Self::next_layout_name(&self.tabs[i].scene.layout_names());
-                    start(
-                        self,
-                        ScriptPromptCommand::new("-LAYOUT", layout_flow(current, next)),
-                    );
-                } else {
-                    // A prompt run arrives as a JSON array, a typed line (the
-                    // menu's LAYOUT T) as words.
-                    let args: Vec<String> =
-                        serde_json::from_str(rest).unwrap_or_else(|_| split_quoted(rest));
-                    return Some(self.dash_layout(i, &args));
-                }
-            }
-            // The web plots through the PLOT dialog's download.
-            #[cfg(target_arch = "wasm32")]
-            "-PLOT" => {
-                return Some(Task::done(Message::Plot(
-                    crate::ui::window::plot::PlotMsg::DialogOpen,
-                )))
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            "-PLOT" if rest.is_empty() => {
-                let stem = self.tabs[i]
-                    .current_path
-                    .as_ref()
-                    .map(|path| path.with_extension("").to_string_lossy().into_owned())
-                    .unwrap_or_else(|| self.tabs[i].tab_title.clone());
-                let defaults = PlotDefaults {
-                    layout: self.tabs[i].scene.session.current_layout.clone(),
-                    stem,
-                    paper: self.plot_ui.plot_dialog.paper.clone(),
-                    orientation: self.plot_ui.plot_dialog.orientation.clone(),
-                    style: self.plot_ui.plot_dialog.style_name.clone(),
-                };
-                start(self, ScriptPromptCommand::new("-PLOT", plot_flow(defaults)));
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            "-PLOT" => self.dash_plot(rest),
-            _ => return None,
+        if !rest.is_empty() {
+            task = self.dash_layer(i, &prompt_args(rest));
         }
-        // A repeated Enter starts the command over, not its last answers.
-        Some(Task::batch([task, self.finish_dispatch(verb)]))
+        let current = self.tabs[i]
+            .scene
+            .session.document
+            .header
+            .current_layer_name
+            .clone();
+        self.start_script_prompt(
+            i,
+            ScriptPromptCommand::new("-LAYER", layer_flow(current)),
+        );
+        Some(Task::batch([task, self.finish_dispatch("-LAYER")]))
+    }
+
+    /// `-LINETYPE`.
+    fn start_dash_linetype(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        let rest = after_verb(cmd);
+        let mut task = Task::none();
+        if rest.is_empty() {
+            self.start_script_prompt(i, ScriptPromptCommand::new("-LINETYPE", linetype_flow()));
+        } else {
+            // A prompt run arrives as a JSON array, a typed line as words.
+            let args: Vec<String> =
+                serde_json::from_str(rest).unwrap_or_else(|_| split_quoted(rest));
+            task = self.dash_linetype(i, &args);
+        }
+        Some(Task::batch([task, self.finish_dispatch("-LINETYPE")]))
+    }
+
+    /// `-PURGE`.
+    fn start_dash_purge(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        let rest = after_verb(cmd);
+        if rest.is_empty() {
+            self.start_script_prompt(i, ScriptPromptCommand::new("-PURGE", purge_flow()));
+        } else {
+            let args = prompt_args(rest);
+            let arg = |n: usize| args.get(n).map(String::as_str).unwrap_or("");
+            if matches!(
+                arg(0),
+                "ALL"
+                    | "BLOCKS"
+                    | "LAYERS"
+                    | "LINETYPES"
+                    | "STYLES"
+                    | "DIMSTYLES"
+                    | "MLEADERSTYLES"
+                    | "TABLESTYLES"
+                    | "MLINESTYLES"
+                    | "GROUPS"
+                    | "MATERIALS"
+                    | "REGAPPS"
+                    | "ZEROLENGTH"
+                    | "EMPTYTEXT"
+                    | "ORPHANED"
+            ) {
+                return Some(self.dispatch_command(&format!("PURGE {} {}", arg(0), arg(1))));
+            }
+            // ponytail: detail view, plot and visual styles
+            // and shapes are not purged: their users are
+            // not all known to the drawing model (raw passthrough data
+            // can name them), so removing one could break the file. They
+            // answer so a script keeps going.
+            self.command_line
+                .push_output(crate::tf!("PURGE: {} are not purged yet.", arg(0)).as_ref());
+        }
+        Some(self.finish_dispatch("-PURGE"))
+    }
+
+    /// `-STYLE`.
+    fn start_dash_style(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        let rest = after_verb(cmd);
+        if rest.is_empty() {
+            let doc = &self.tabs[i].scene.session.document;
+            let styles = doc
+                .text_styles
+                .iter()
+                .filter(|style| !style.name.is_empty())
+                .map(|style| StyleDefaults {
+                    name: style.name.clone(),
+                    font: if !style.true_type_font.trim().is_empty() {
+                        style.true_type_font.trim().to_string()
+                    } else if style.big_font_file.trim().is_empty() {
+                        style.font_file.clone()
+                    } else {
+                        format!("{},{}", style.font_file, style.big_font_file)
+                    },
+                    height: style.height,
+                    width: style.width_factor,
+                    oblique: style.oblique_angle.to_degrees(),
+                    annotative: style.annotative,
+                    true_type: !style.true_type_font.trim().is_empty(),
+                    orientation: crate::scene::annotative::text_style_orientation(
+                        doc,
+                        style.handle,
+                    ),
+                })
+                .collect();
+            let fonts = crate::ui::font_picker::catalogue(doc, false)
+                .into_iter()
+                .filter(|entry| entry.missing.is_none())
+                .map(|entry| match entry.choice {
+                    crate::ui::font_picker::FontChoice::Stroke(file) => {
+                        let file = file.to_ascii_lowercase();
+                        file.strip_suffix(".shx").unwrap_or(&file).to_string()
+                    }
+                    crate::ui::font_picker::FontChoice::TrueType(family) => {
+                        family.to_ascii_lowercase()
+                    }
+                    crate::ui::font_picker::FontChoice::StyleDefault => String::new(),
+                })
+                .filter(|name| !name.is_empty())
+                .collect();
+            let context = StyleFlowContext {
+                current: doc.header.current_text_style_name.clone(),
+                styles,
+                fonts,
+            };
+            self.start_script_prompt(
+                i,
+                ScriptPromptCommand::new("-STYLE", style_flow(context)),
+            );
+        } else {
+            self.dash_style(i, &prompt_args(rest));
+        }
+        Some(self.finish_dispatch("-STYLE"))
+    }
+
+    /// `-LAYOUT` and `LAYOUT`.
+    fn start_dash_layout(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        let (verb, rest) = cmd.split_once(' ').unwrap_or((cmd, ""));
+        if rest.is_empty() {
+            let current = self.tabs[i].scene.session.current_layout.clone();
+            let next = Self::next_layout_name(&self.tabs[i].scene.layout_names());
+            self.start_script_prompt(
+                i,
+                ScriptPromptCommand::new("-LAYOUT", layout_flow(current, next)),
+            );
+        } else {
+            // A prompt run arrives as a JSON array, a typed line (the
+            // menu's LAYOUT T) as words.
+            let args: Vec<String> =
+                serde_json::from_str(rest).unwrap_or_else(|_| split_quoted(rest));
+            return Some(self.dash_layout(i, &args));
+        }
+        Some(self.finish_dispatch(verb))
+    }
+
+    /// The web plots through the PLOT dialog's download.
+    #[cfg(target_arch = "wasm32")]
+    fn start_dash_plot(&mut self, _cmd: &str, _i: usize) -> Option<Task<Message>> {
+        Some(Task::done(Message::Plot(
+            crate::ui::window::plot::PlotMsg::DialogOpen,
+        )))
+    }
+
+    /// `-PLOT`.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_dash_plot(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        let rest = after_verb(cmd);
+        if !rest.is_empty() {
+            self.dash_plot(rest);
+            return Some(self.finish_dispatch("-PLOT"));
+        }
+        let stem = self.tabs[i]
+            .current_path
+            .as_ref()
+            .map(|path| path.with_extension("").to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.tabs[i].tab_title.clone());
+        let defaults = PlotDefaults {
+            layout: self.tabs[i].scene.session.current_layout.clone(),
+            stem,
+            paper: self.plot_ui.plot_dialog.paper.clone(),
+            orientation: self.plot_ui.plot_dialog.orientation.clone(),
+            style: self.plot_ui.plot_dialog.style_name.clone(),
+        };
+        self.start_script_prompt(i, ScriptPromptCommand::new("-PLOT", plot_flow(defaults)));
+        Some(self.finish_dispatch("-PLOT"))
     }
 
     /// The document's layers named by a comma-separated, wildcard list;
@@ -1710,27 +1587,7 @@ impl OpenCADStudio {
             .clone();
         match arg(0).as_str() {
             "?" => {
-                let info: Vec<String> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .iter()
-                    .filter(|layer| listed(&layer.name, &arg(1)))
-                    .map(|layer| {
-                        let state = if layer.flags.frozen {
-                            "frozen"
-                        } else if layer.flags.off {
-                            "off"
-                        } else if layer.flags.locked {
-                            "locked"
-                        } else {
-                            "on"
-                        };
-                        format!("{}({})", layer.name, state)
-                    })
-                    .collect();
-                self.command_line
-                    .push_output(crate::tf!("Layers: {}", info.join(", ")).as_ref());
+                self.list_dash_layers(i, &arg(1));
             }
             "MAKE" => {
                 self.create_layers(i, &arg(1));
@@ -1818,33 +1675,7 @@ impl OpenCADStudio {
                 });
             }
             "MATERIAL" => {
-                let name = arg(1);
-                let material =
-                    if name.is_empty() || name.eq_ignore_ascii_case("BYLAYER") {
-                        document::Handle::NULL
-                    } else {
-                        let found = self.tabs[i].scene.session.document.objects.iter().find_map(
-                            |(handle, object)| match object {
-                                document::objects::ObjectType::Material(m)
-                                    if m.name.eq_ignore_ascii_case(&name) =>
-                                {
-                                    Some(*handle)
-                                }
-                                _ => None,
-                            },
-                        );
-                        let Some(handle) = found else {
-                            self.command_line.push_error(
-                                crate::tf!("LAYER: material '{}' not found.", name).as_ref(),
-                            );
-                            return Task::none();
-                        };
-                        handle
-                    };
-                let names = self.listed_layers(i, &arg(2));
-                self.edit_layers(i, "LAYER MATERIAL", &names, move |layer| {
-                    layer.material = material
-                });
+                self.set_layers_material(i, &arg(1), &arg(2));
             }
             "PSTYLE" => {
                 let style = arg(1);
@@ -1865,30 +1696,90 @@ impl OpenCADStudio {
                 });
             }
             option => {
-                let mut names = self.listed_layers(i, &arg(1));
-                if option == "FREEZE" && names.contains(&current) {
-                    self.command_line.push_error(
-                        crate::tf!(
-                            "Cannot freeze layer \"{}\". It is the CURRENT layer.",
-                            current
-                        )
-                        .as_ref(),
-                    );
-                    names.retain(|name| name != &current);
-                }
-                let edit: fn(&mut document::tables::Layer) = match option {
-                    "ON" => document::tables::Layer::turn_on,
-                    "OFF" => document::tables::Layer::turn_off,
-                    "FREEZE" => document::tables::Layer::freeze,
-                    "THAW" => document::tables::Layer::thaw,
-                    "LOCK" => document::tables::Layer::lock,
-                    _ => document::tables::Layer::unlock,
-                };
-                let label = format!("LAYER {option}");
-                self.edit_layers(i, &label, &names, edit);
+                self.set_layers_state(i, option, &arg(1), &current);
             }
         }
         Task::none()
+    }
+
+    /// -LAYER `?`: the layers matching `list` with their state.
+    fn list_dash_layers(&mut self, i: usize, list: &str) {
+        let info: Vec<String> = self.tabs[i]
+            .scene
+            .session.document
+            .layers
+            .iter()
+            .filter(|layer| listed(&layer.name, list))
+            .map(|layer| {
+                let state = if layer.flags.frozen {
+                    "frozen"
+                } else if layer.flags.off {
+                    "off"
+                } else if layer.flags.locked {
+                    "locked"
+                } else {
+                    "on"
+                };
+                format!("{}({})", layer.name, state)
+            })
+            .collect();
+        self.command_line
+            .push_output(crate::tf!("Layers: {}", info.join(", ")).as_ref());
+    }
+
+    /// -LAYER MATerial.
+    fn set_layers_material(&mut self, i: usize, name: &str, list: &str) {
+        let material =
+            if name.is_empty() || name.eq_ignore_ascii_case("BYLAYER") {
+                document::Handle::NULL
+            } else {
+                let found = self.tabs[i].scene.session.document.objects.iter().find_map(
+                    |(handle, object)| match object {
+                        document::objects::ObjectType::Material(m)
+                            if m.name.eq_ignore_ascii_case(name) =>
+                        {
+                            Some(*handle)
+                        }
+                        _ => None,
+                    },
+                );
+                let Some(handle) = found else {
+                    self.command_line.push_error(
+                        crate::tf!("LAYER: material '{}' not found.", name).as_ref(),
+                    );
+                    return;
+                };
+                handle
+            };
+        let names = self.listed_layers(i, list);
+        self.edit_layers(i, "LAYER MATERIAL", &names, move |layer| {
+            layer.material = material
+        });
+    }
+
+    /// -LAYER ON / OFF / Freeze / Thaw / LOck / Unlock.
+    fn set_layers_state(&mut self, i: usize, option: &str, list: &str, current: &str) {
+        let mut names = self.listed_layers(i, list);
+        if option == "FREEZE" && names.iter().any(|name| name == current) {
+            self.command_line.push_error(
+                crate::tf!(
+                    "Cannot freeze layer \"{}\". It is the CURRENT layer.",
+                    current
+                )
+                .as_ref(),
+            );
+            names.retain(|name| name != current);
+        }
+        let edit: fn(&mut document::tables::Layer) = match option {
+            "ON" => document::tables::Layer::turn_on,
+            "OFF" => document::tables::Layer::turn_off,
+            "FREEZE" => document::tables::Layer::freeze,
+            "THAW" => document::tables::Layer::thaw,
+            "LOCK" => document::tables::Layer::lock,
+            _ => document::tables::Layer::unlock,
+        };
+        let label = format!("LAYER {option}");
+        self.edit_layers(i, &label, &names, edit);
     }
 
     fn dash_style(&mut self, i: usize, args: &[String]) {
@@ -2055,532 +1946,6 @@ impl OpenCADStudio {
         }
     }
 
-    /// "Current dimension style: X   Annotative: No".
-    fn push_current_dimstyle(&mut self, i: usize) {
-        let doc = &self.tabs[i].scene.session.document;
-        let current = doc.header.current_dimstyle_name.clone();
-        let annotative = crate::scene::annotative::dim_style_is_annotative(doc, &current);
-        let yes_no = if annotative {
-            crate::t!("Yes")
-        } else {
-            crate::t!("No")
-        };
-        self.command_line.push_info(
-            crate::t!(
-                "-DIMSTYLE  Current dimension style: %{name}   Annotative: %{annotative}",
-                name = current,
-                annotative = yes_no
-            )
-            .as_ref(),
-        );
-    }
-
-    fn dash_dimstyle(&mut self, i: usize, args: &[String]) {
-        let arg = |n: usize| args.get(n).cloned().unwrap_or_default();
-        let name = arg(1);
-        match arg(0).as_str() {
-            // ANnotative: the current style saved under a new name, with the
-            // annotative setting asked for, and made current.
-            "ANNOTATIVE" => {
-                self.dash_dimstyle(i, &["SAVE".to_string(), name.clone()]);
-                let doc = &mut self.tabs[i].scene.session.document;
-                if let Some(style) = doc.dim_styles.get_mut(&name) {
-                    style.annotative = arg(2) == "1";
-                    self.tabs[i].scene.invalidate_dim_style_dependencies(&name);
-                }
-            }
-            // Apply: the picked dimensions take the current style and lose
-            // their overrides.
-            "APPLY" => {
-                use crate::modules::draw::select::SelectObjectsCommand;
-                let select = SelectObjectsCommand::with_prompt(
-                    "-DIMSTYLE",
-                    r#"-DIMSTYLE ["APPLY_PICKED"]"#,
-                    "Select objects:",
-                );
-                self.command_line.push_info(&select.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(select));
-            }
-            "APPLY_PICKED" => {
-                let scene = &self.tabs[i].scene;
-                let handles: Vec<document::Handle> = scene
-                    .selected_entities()
-                    .into_iter()
-                    .filter(|(handle, entity)| {
-                        matches!(entity, document::EntityType::Dimension(_))
-                            && !scene.is_layer_locked(*handle)
-                    })
-                    .map(|(handle, _)| handle)
-                    .collect();
-                if handles.is_empty() {
-                    return;
-                }
-                let current = scene.session.document.header.current_dimstyle_name.clone();
-                self.push_undo_snapshot(i, "DIMSTYLE APPLY");
-                for &handle in &handles {
-                    let doc = &mut self.tabs[i].scene.session.document;
-                    if let Some(document::EntityType::Dimension(dimension)) =
-                        doc.get_entity_mut(handle)
-                    {
-                        dimension.base_mut().style_name = current.clone();
-                    }
-                    crate::entities::dim_override::replace(doc, handle, Vec::new());
-                }
-                self.invalidate_property_targets(i, &handles);
-                self.tabs[i].scene.session.deselect_all();
-                self.tabs[i].dirty = true;
-                self.refresh_properties();
-            }
-            // Restore from a picked dimension's style.
-            "RESTORE_PICK" => {
-                use crate::modules::draw::select::SelectObjectsCommand;
-                let select = SelectObjectsCommand::with_prompt(
-                    "-DIMSTYLE",
-                    r#"-DIMSTYLE ["RESTORE_PICKED"]"#,
-                    "Select dimension:",
-                );
-                self.command_line.push_info(&select.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(select));
-            }
-            "RESTORE_PICKED" => {
-                let scene = &self.tabs[i].scene;
-                let style = scene
-                    .selected_entities()
-                    .into_iter()
-                    .find_map(|(_, entity)| match entity {
-                        document::EntityType::Dimension(dimension) => {
-                            Some(dimension.base().style_name.clone())
-                        }
-                        _ => None,
-                    });
-                self.tabs[i].scene.session.deselect_all();
-                if let Some(style) = style {
-                    self.dash_dimstyle(i, &["RESTORE".to_string(), style]);
-                }
-            }
-            "SAVE" => {
-                let doc = &self.tabs[i].scene.session.document;
-                let current = doc.header.current_dimstyle_name.clone();
-                let Some(mut style) = doc.dim_styles.get(&current).cloned() else {
-                    self.command_line
-                        .push_error(crate::tf!("DIMSTYLE: '{}' not found.", current).as_ref());
-                    return;
-                };
-                // The variables changed since the style was made current are
-                // part of what is saved.
-                let changed = self.tabs[i].scene.annotation_edits.dim_overrides.as_ref();
-                if let Some((_, values)) =
-                    changed.filter(|(owner, _)| owner.eq_ignore_ascii_case(&current))
-                {
-                    crate::entities::dim_override::apply_pairs(&mut style, values);
-                    // A text style override names its style by handle.
-                    if let Some(text) =
-                        doc.text_styles.iter().find(|text| text.handle == style.dimtxsty_handle)
-                    {
-                        style.dimtxsty = text.name.clone();
-                    }
-                }
-                style.dimdli = crate::scene::creation_style::drawing_dimdli(doc);
-                let undo =
-                    self.begin_dim_style_undo(i, "DIMSTYLE SAVE", std::slice::from_ref(&name));
-                let doc = &mut self.tabs[i].scene.session.document;
-                match doc.dim_styles.get_mut(&name) {
-                    Some(existing) => {
-                        style.name = existing.name.clone();
-                        style.handle = existing.handle;
-                        *existing = style;
-                    }
-                    None => {
-                        style.name = name.clone();
-                        style.handle = doc.allocate_handle();
-                        let _ = doc.dim_styles.add(style);
-                    }
-                }
-                // They are the saved style's own values now.
-                self.tabs[i].scene.annotation_edits.dim_overrides = None;
-                self.tabs[i].dirty = true;
-                self.tabs[i].scene.invalidate_dim_style_dependencies(&name);
-                self.commit_dim_style_undo(i, undo);
-                let _ = self.apply_ribbon_style_changed(crate::modules::StyleKey::DimStyle, name);
-            }
-            "RESTORE" => {
-                let found = self.tabs[i]
-                    .scene
-                    .session.document
-                    .dim_styles
-                    .iter()
-                    .find(|style| style.name.eq_ignore_ascii_case(&name))
-                    .map(|style| style.name.clone());
-                match found {
-                    Some(found) => {
-                        let _ =
-                            self.on_ribbon_style_changed(crate::modules::StyleKey::DimStyle, found);
-                        self.push_current_dimstyle(i);
-                    }
-                    None => self
-                        .command_line
-                        .push_error(crate::tf!("DIMSTYLE: '{}' not found.", name).as_ref()),
-                }
-            }
-            "RENAME" => {
-                let new_name = arg(2);
-                if new_name.trim().is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("Usage: -DIMSTYLE RENAME <old> <new>").as_ref(),
-                    );
-                    return;
-                }
-                let Some(old_name) = self
-                    .tabs[i]
-                    .scene
-                    .session.document
-                    .dim_styles
-                    .iter()
-                    .find(|style| style.name.eq_ignore_ascii_case(&name))
-                    .map(|style| style.name.clone())
-                else {
-                    self.command_line.push_error(
-                        crate::tf!("DIMSTYLE: '{}' not found.", name).as_ref(),
-                    );
-                    return;
-                };
-                if self
-                    .tabs[i]
-                    .scene
-                    .session.document
-                    .dim_styles
-                    .iter()
-                    .any(|style| style.name.eq_ignore_ascii_case(&new_name))
-                {
-                    self.command_line.push_error(
-                        crate::tf!("DIMSTYLE: '{}' is already in use.", new_name).as_ref(),
-                    );
-                    return;
-                }
-                // Whole-document snapshot: the table rekey and the restyle of
-                // the dimensions using the style land in one undo step.
-                self.push_undo_snapshot(i, "DIMSTYLE RENAME");
-                match self
-                    .tabs[i]
-                    .scene
-                    .session.document
-                    .dim_styles
-                    .rename(&old_name, new_name.clone())
-                {
-                    Ok(()) => {
-                        let restyle: Vec<document::Handle> = self.tabs[i]
-                            .scene
-                            .session.document
-                            .entities()
-                            .filter_map(|entity| match entity {
-                                document::EntityType::Dimension(dimension)
-                                    if dimension.base().style_name.eq_ignore_ascii_case(&old_name) =>
-                                {
-                                    Some(dimension.base().common.handle)
-                                }
-                                _ => None,
-                            })
-                            .collect();
-                        let mut restyled = 0usize;
-                        for handle in &restyle {
-                            if let Some(document::EntityType::Dimension(dimension)) =
-                                self.tabs[i].scene.session.document.get_entity_mut(*handle)
-                            {
-                                dimension.base_mut().style_name = new_name.clone();
-                                restyled += 1;
-                            }
-                            self.tabs[i].scene.invalidate_dim_block_recorded(*handle);
-                        }
-                        if self.tabs[i]
-                            .scene
-                            .session.document
-                            .header
-                            .current_dimstyle_name
-                            .eq_ignore_ascii_case(&old_name)
-                        {
-                            let _ = self.apply_ribbon_style_changed(
-                                crate::modules::StyleKey::DimStyle,
-                                new_name.clone(),
-                            );
-                        }
-                        self.tabs[i].dirty = true;
-                        self.tabs[i].scene.invalidate_dim_style_dependencies(&old_name);
-                        self.tabs[i].scene.invalidate_dim_style_dependencies(&new_name);
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "DIMSTYLE: '{}' renamed to '{}'{}.",
-                                old_name,
-                                new_name,
-                                if restyled > 0 {
-                                    format!(", {restyled} dimension(s) restyled")
-                                } else {
-                                    String::new()
-                                }
-                            )
-                            .as_ref(),
-                        );
-                    }
-                    Err(error) => {
-                        self.command_line.push_error(
-                            crate::tf!("DIMSTYLE: {}.", error).as_ref(),
-                        );
-                    }
-                }
-            }
-            "DELETE" => {
-                let Some(style_name) = self
-                    .tabs[i]
-                    .scene
-                    .session.document
-                    .dim_styles
-                    .iter()
-                    .find(|style| style.name.eq_ignore_ascii_case(&name))
-                    .map(|style| style.name.clone())
-                else {
-                    self.command_line.push_error(
-                        crate::tf!("DIMSTYLE: '{}' not found.", name).as_ref(),
-                    );
-                    return;
-                };
-                let current = self.tabs[i]
-                    .scene
-                    .session.document
-                    .header
-                    .current_dimstyle_name
-                    .clone();
-                if style_name.eq_ignore_ascii_case(&current) {
-                    self.command_line.push_error(
-                        crate::tf!(
-                            "DIMSTYLE: '{}' is the current style and cannot be deleted.",
-                            current
-                        )
-                        .as_ref(),
-                    );
-                    return;
-                }
-                let in_use = self.tabs[i]
-                    .scene
-                    .session.document
-                    .entities()
-                    .filter(|entity| {
-                        matches!(entity, document::EntityType::Dimension(dimension)
-                            if dimension.base().style_name.eq_ignore_ascii_case(&style_name))
-                    })
-                    .count();
-                if in_use > 0 {
-                    self.command_line.push_error(
-                        crate::tf!(
-                            "DIMSTYLE: '{}' is used by {} dimension(s); delete those first.",
-                            style_name,
-                            in_use
-                        )
-                        .as_ref(),
-                    );
-                    return;
-                }
-                let pending = self.begin_dim_style_undo(
-                    i,
-                    "DIMSTYLE DELETE",
-                    std::slice::from_ref(&style_name),
-                );
-                let _ = self.tabs[i].scene.session.document.dim_styles.remove(&style_name);
-                self.commit_dim_style_undo(i, pending);
-                self.tabs[i].dirty = true;
-                self.tabs[i].scene.invalidate_dim_style_dependencies(&style_name);
-                let _ =
-                    self.apply_ribbon_style_changed(crate::modules::StyleKey::DimStyle, current);
-                self.command_line.push_output(
-                    crate::tf!("DIMSTYLE: '{}' deleted.", style_name).as_ref(),
-                );
-            }
-            "VARIABLES" => {
-                if args.len() >= 4 {
-                    // Write form: VARIABLES <style> <var> <value>. The value
-                    // goes through the shared variable table: name lookup,
-                    // per-variable validation and an undo step.
-                    let variable = arg(2).to_ascii_uppercase();
-                    let Some(style_name) = self
-                        .tabs[i]
-                        .scene
-                        .session.document
-                        .dim_styles
-                        .iter()
-                        .find(|s| s.name.eq_ignore_ascii_case(&name))
-                        .map(|s| s.name.clone())
-                    else {
-                        self.command_line.push_error(
-                            crate::tf!("DIMSTYLE: '{}' not found.", name).as_ref(),
-                        );
-                        return;
-                    };
-                    let pending = self.begin_dim_style_undo(
-                        i,
-                        "DIMSTYLE VARIABLES",
-                        std::slice::from_ref(&style_name),
-                    );
-                    let result = {
-                        let doc = &mut self.tabs[i].scene.session.document;
-                        // Owned lookup tables: the closures that resolve block
-                        // and text-style names hold nothing borrowed from the
-                        // document, so the style table can be borrowed mutably.
-                        let block_names: std::collections::HashMap<String, (document::Handle, String)> =
-                            doc.block_records
-                                .iter()
-                                .map(|record| (record.name.to_lowercase(), (record.handle, record.name.clone())))
-                                .collect();
-                        let text_style_names: std::collections::HashMap<String, (document::Handle, String)> =
-                            doc.text_styles
-                                .iter()
-                                .map(|ts| (ts.name.to_lowercase(), (ts.handle, ts.name.clone())))
-                                .collect();
-                        let resolve_block = move |text: &str| block_names.get(&text.to_lowercase()).cloned();
-                        let resolve_style = move |text: &str| text_style_names.get(&text.to_lowercase()).cloned();
-                        let spacing = doc.dim_styles.get(&style_name).map(|s| s.dimdli);
-                        let set = doc.dim_styles.get_mut(&style_name).map(|s| crate::app::dim_variables::set(
-                                s,
-                                &variable,
-                                arg(3).trim(),
-                                &resolve_block,
-                                &resolve_style,
-                            ));
-                        if let Some(was) = spacing {
-                            crate::scene::creation_style::follow_style_dimdli(doc, &style_name, was);
-                        }
-                        set
-                    };
-                    match result {
-                        Some(Ok((_old, new_value))) => {
-                            self.commit_dim_style_undo(i, pending);
-                            self.tabs[i].dirty = true;
-                            self.tabs[i].scene.invalidate_dim_style_dependencies(&style_name);
-                            let _ = self.apply_ribbon_style_changed(
-                                crate::modules::StyleKey::DimStyle,
-                                style_name.clone(),
-                            );
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "DIMSTYLE: {} = {} in '{}'.",
-                                    variable,
-                                    new_value,
-                                    style_name
-                                )
-                                .as_ref(),
-                            );
-                        }
-                        Some(Err(reason)) => {
-                            self.commit_dim_style_undo(i, pending);
-                            self.command_line.push_error(
-                                crate::tf!("DIMSTYLE: {}.", reason).as_ref(),
-                            );
-                        }
-                        None => {
-                            self.commit_dim_style_undo(i, pending);
-                            self.command_line.push_error(
-                                crate::tf!("DIMSTYLE: '{}' not found.", style_name).as_ref(),
-                            );
-                        }
-                    }
-                    return;
-                }
-                let doc = &self.tabs[i].scene.session.document;
-                let Some(s) = doc.dim_styles.get(&name) else {
-                    self.command_line
-                        .push_error(crate::tf!("DIMSTYLE: '{}' not found.", name).as_ref());
-                    return;
-                };
-                self.command_line.push_output(&s.name.clone());
-                for line in crate::app::dim_variables::dump(s) {
-                    self.command_line.push_output(&line);
-                }
-            }
-            "COMPARE" => {
-                let first_name = name.clone();
-                let second_name = arg(2);
-                if second_name.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("Usage: -DIMSTYLE COMPARE <first> <second>").as_ref(),
-                    );
-                    return;
-                }
-                let doc = &self.tabs[i].scene.session.document;
-                let Some(first) = doc
-                    .dim_styles
-                    .iter()
-                    .find(|s| s.name.eq_ignore_ascii_case(&first_name))
-                    .cloned()
-                else {
-                    self.command_line.push_error(
-                        crate::tf!("DIMSTYLE: '{}' not found.", first_name).as_ref(),
-                    );
-                    return;
-                };
-                let Some(second) = doc
-                    .dim_styles
-                    .iter()
-                    .find(|s| s.name.eq_ignore_ascii_case(&second_name))
-                    .cloned()
-                else {
-                    self.command_line.push_error(
-                        crate::tf!("DIMSTYLE: '{}' not found.", second_name).as_ref(),
-                    );
-                    return;
-                };
-                let mut differences = 0;
-                for variable in crate::app::dim_variables::DIM_VARIABLES {
-                    let var = variable.name;
-                    if let Some((first, second)) =
-                        crate::app::dim_variables::difference(&first, &second, var)
-                    {
-                        differences += 1;
-                        self.command_line.push_output(
-                            crate::tf!(
-                                "{} {} vs {}",
-                                var,
-                                first,
-                                second
-                            )
-                            .as_ref(),
-                        );
-                    }
-                }
-                if differences == 0 {
-                    self.command_line.push_output(
-                        crate::tf!(
-                            "DIMSTYLE: '{}' and '{}' are identical.",
-                            first.name,
-                            second.name
-                        )
-                        .as_ref(),
-                    );
-                }
-            }
-            _ => {
-                let current = self.tabs[i]
-                    .scene
-                    .session.document
-                    .header
-                    .current_dimstyle_name
-                    .clone();
-                let names: Vec<String> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .dim_styles
-                    .iter()
-                    .filter(|style| listed(&style.name, &name))
-                    .map(|style| {
-                        if style.name.eq_ignore_ascii_case(&current) {
-                            format!("{} (current)", style.name)
-                        } else {
-                            style.name.clone()
-                        }
-                    })
-                    .collect();
-                self.command_line
-                    .push_output(crate::tf!("DimStyles: {}", names.join(", ")).as_ref());
-            }
-        }
-    }
-
     fn dash_layout(&mut self, i: usize, args: &[String]) -> Task<Message> {
         let arg = |n: usize| args.get(n).cloned().unwrap_or_default();
         let layouts = self.tabs[i].scene.layout_names();
@@ -2603,9 +1968,14 @@ impl OpenCADStudio {
             "T" => "TEMPLATE".to_string(),
             "R" => "RENAME".to_string(),
             "S" => "SET".to_string(),
+            "SA" => "SAVEAS".to_string(),
             other => other.to_string(),
         };
         match option.as_str() {
+            "SAVEAS" => match find(&arg(1)).filter(|name| name != "Model") {
+                Some(name) => self.save_layout_as_template(i, &name, &arg(2)),
+                None => missing(self, &arg(1)),
+            },
             "TEMPLATE" if arg(1).is_empty() => Task::perform(
                 async {
                     let handle = crate::sys::file_dialog()
@@ -2652,6 +2022,82 @@ impl OpenCADStudio {
         }
     }
 
+    /// One sheet as a template: the drawing without its model and its other
+    /// layouts, with all its styles, layers and blocks (#6444).
+    fn save_layout_as_template(&mut self, i: usize, name: &str, file: &str) -> Task<Message> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (i, name, file);
+            self.command_line.push_error(crate::t!("Not available").as_ref());
+            Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if self.lifecycle.read_only {
+                self.command_line.push_error(
+                    crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+                );
+                return Task::none();
+            }
+            if file.is_empty() && !self.lifecycle.headless {
+                let layout = name.to_string();
+                return Task::perform(
+                    async move {
+                        let handle = crate::sys::file_dialog()
+                            .add_filter(crate::t!("Drawing Template (*.dwt)").as_ref(), &["dwt"])
+                            .set_file_name(format!("{layout}.dwt"))
+                            .save_file()
+                            .await?;
+                        Some((layout, crate::sys::handle_path(&handle)))
+                    },
+                    |picked| match picked {
+                        Some((layout, path)) => Message::Command(format!(
+                            "-LAYOUT {}",
+                            serde_json::json!(["SAVEAS", layout, path.to_string_lossy()])
+                        )),
+                        None => Message::Noop,
+                    },
+                );
+            }
+            let mut path = std::path::PathBuf::from(file);
+            if path.extension().is_none() {
+                path.set_extension("dwt");
+            }
+            if file.is_empty() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwt")) {
+                self.command_line
+                    .push_error(crate::t!("-LAYOUT: enter the name of a .dwt file.").as_ref());
+                return Task::none();
+            }
+            let mut sheet = crate::scene::Scene::new();
+            sheet.session.document = self.tabs[i].scene.session.document.clone();
+            for other in sheet.layout_names() {
+                if other != name && other != "Model" {
+                    sheet.delete_layout(&other);
+                }
+            }
+            let model = sheet.layout_block_handle("Model");
+            let objects: Vec<document::Handle> = sheet
+                .session
+                .document
+                .entities()
+                .filter(|entity| entity.common().owner_handle == model)
+                .map(|entity| entity.common().handle)
+                .collect();
+            for handle in objects {
+                sheet.session.document.remove_entity(handle);
+            }
+            sheet.session.current_layout = name.to_string();
+            sheet.sync_active_space_to_document();
+            match crate::io::save(&sheet.session.document, &path) {
+                Ok(()) => self
+                    .command_line
+                    .push_output(crate::tf!("Layout \"{name}\" saved to {}", path.display()).as_ref()),
+                Err(error) => self.command_line.push_error(&format!("{}: {error}", path.display())),
+            }
+            Task::none()
+        }
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn dash_plot(&mut self, request: &str) {
         let Ok(request) = serde_json::from_str::<serde_json::Value>(request) else {
@@ -2676,9 +2122,83 @@ impl OpenCADStudio {
     }
 }
 
-inventory::submit!(crate::app::commands::AppCommandFamily {
-    order: 110,
-    dispatch: |app, cmd, i| app.dispatch_dash(cmd, i),
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-LAYER"],
+    |app, cmd, i| app.start_dash_layer(cmd, i)
+));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-LAYER ",
+    start: |app, cmd, i| app.start_dash_layer(cmd, i),
+});
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-PURGE"],
+    |app, cmd, i| app.start_dash_purge(cmd, i)
+));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-PURGE ",
+    start: |app, cmd, i| app.start_dash_purge(cmd, i),
+});
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-STYLE"],
+    |app, cmd, i| app.start_dash_style(cmd, i)
+));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-STYLE ",
+    start: |app, cmd, i| app.start_dash_style(cmd, i),
+});
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-DIMSTYLE"],
+    |app, cmd, i| app.start_dash_dimstyle(cmd, i)
+));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-DIMSTYLE ",
+    start: |app, cmd, i| app.start_dash_dimstyle(cmd, i),
+});
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-PLOT"],
+    |app, cmd, i| app.start_dash_plot(cmd, i)
+));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-PLOT ",
+    start: |app, cmd, i| app.start_dash_plot(cmd, i),
+});
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-LAYOUT", "LAYOUT"],
+    |app, cmd, i| app.start_dash_layout(cmd, i)
+));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "-LAYOUT ",
+    start: |app, cmd, i| app.start_dash_layout(cmd, i),
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "LAYOUT ",
+    start: |app, cmd, i| app.start_dash_layout(cmd, i),
+});
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["-LINETYPE"],
+    |app, cmd, i| app.start_dash_linetype(cmd, i)
+));
+
+// Any case, with or without words after it.
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| cmd
+        .split(' ')
+        .next()
+        .is_some_and(|verb| verb.eq_ignore_ascii_case("-LINETYPE")),
+    start: |app, cmd, i| app.start_dash_linetype(cmd, i),
 });
 
 #[cfg(test)]

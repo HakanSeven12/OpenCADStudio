@@ -80,9 +80,7 @@ impl OpenCADStudio {
         let hit = scene::pick::hit_test::click_hit(
             p,
             &click_candidates,
-            view_rot,
-            eye,
-            bounds,
+            PaneView { bounds, view_rot, eye },
             self.tabs[i].scene.lineweights_shown(),
             crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             &self.tabs[i].scene.draw_depth_map(),
@@ -95,9 +93,7 @@ impl OpenCADStudio {
             scene::pick::hit_test::click_hit_hatch(
                 p,
                 &hatches,
-                view_rot,
-                eye,
-                bounds,
+                PaneView { bounds, view_rot, eye },
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
@@ -107,9 +103,7 @@ impl OpenCADStudio {
             scene::pick::hit_test::click_hit_insert_hatch(
                 p,
                 self.tabs[i].scene.insert_hatches_for_click().as_ref(),
-                view_rot,
-                eye,
-                bounds,
+                PaneView { bounds, view_rot, eye },
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles.as_ref(),
@@ -119,9 +113,7 @@ impl OpenCADStudio {
             self.solid_select_hit(
                 i,
                 p,
-                view_rot,
-                eye,
-                bounds,
+                PaneView { bounds, view_rot, eye },
                 candidate_handles.as_ref(),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
             )

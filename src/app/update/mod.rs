@@ -325,428 +325,6 @@ impl OpenCADStudio {
         // zero, so the first glyph of each line cannot be clipped.
     }
 
-    /// Close the active in-canvas modal (Plan B), mirroring what closing the
-    /// old OS window did: a style editor discards its staged (un-applied)
-    /// changes, and the ribbon tool that launched the dialog is de-highlighted.
-    pub(in crate::app) fn close_active_modal(&mut self) {
-        self.mark_startup_modal_shown();
-        if let Some(kind) = self.active_modal {
-            self.style_manager.list_keys.remove(&kind);
-        }
-        use super::ModalKind::*;
-        let mut back_to_surface = false;
-        let mut back_to_traverse = false;
-        let mut back_to_grading = false;
-        let mut grading_surface_closed = false;
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.active_modal == Some(DocxDrop) {
-            self.dialogs.import_dialogs.docx_drop = None;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.active_modal == Some(SpreadsheetDrop) {
-            self.dialogs.import_dialogs.spreadsheet_drop = None;
-        }
-        // Closing the window of a running change cancels it.
-        if self.active_modal == Some(ChangeElevation) {
-            self.change_elevation_cancel();
-        }
-        if self.active_modal == Some(SectionVolumes) {
-            self.section_volumes_cancel();
-        }
-        if self.active_modal == Some(ShrinkWrap) {
-            self.shrink_wrap_closed();
-        }
-        if self.active_modal == Some(IfccadAlphaWarning) {
-            self.pending.pending_ifccad_alpha_save = None;
-            self.pending.pending_conversion_save = None;
-            self.save_warnings.conversion_losses.clear();
-            self.save_warnings.conversion_loss_allowed = false;
-            self.pending.pending_close = None;
-            self.save_dialog.save_dialog_for_unsaved = false;
-        }
-        // Closing the Array window any way but OK takes its preview back.
-        if self.active_modal == Some(ArrayClassic)
-            && self.dialogs.array_classic.take().is_some_and(|state| state.previewed.is_some())
-        {
-            self.undo_steps_reported(1, false);
-        }
-        if self.active_modal == Some(IfcPlan) {
-            self.dialogs.import_dialogs.ifc_plan = None;
-        }
-        // The window keeps the cloud it read for the attach.
-        if self.active_modal == Some(PointCloudAttach) {
-            self.point_ui.point_cloud_attach = None;
-        }
-        // The floating FILTER, Quick Select and Import layers windows close
-        // with their drawing (their ✕ and Esc go through their own Cancel).
-        if self.active_modal == Some(MultiPlot) {
-            self.clear_multiplot_preview();
-        }
-        if self.active_modal == Some(Filter) && self.dialogs.filter_dialog.take().is_some() {
-            self.filter_refresh_live();
-        }
-        if self.active_modal == Some(QuickSelect) {
-            self.qselect_clear_preview();
-            if let Some(state) = self.dialogs.qselect.take() {
-                self.dialogs.qselect_settings = Some((&state).into());
-            }
-        }
-        if self.active_modal == Some(LayerImport) {
-            self.layer_manager.layer_import = None;
-        }
-        if self.active_modal == Some(ViewTemplates) {
-            self.dialogs.view_templates = None;
-        }
-        if self.active_modal == Some(BlockEditorSettings) {
-            self.block_dialogs.block_editor_settings = None;
-        }
-        if self.active_modal == Some(VisualStyles) {
-            self.dialogs.visual_styles_crease = None;
-        }
-        if self.active_modal == Some(BlockCycleOrder) {
-            self.block_dialogs.block_cycle_order = None;
-        }
-        if self.active_modal == Some(GeometryCleanupSettings) {
-            self.palettes.geometry_cleanup.dialog = None;
-        }
-        // Plot Style opened from PLOT behaves as a child modal.
-        // Closing it restores the parent Plot dialog instead of returning
-        // to the drawing.
-        // Options opened from a PDF dialog returns to it.
-        if self.active_modal == Some(Options) {
-            if let Some(parent) = self.options_dialog.options_parent.take() {
-                self.options_dialog.options_saved = None;
-                self.options_dialog.options_restore_confirm = false;
-                self.active_modal = Some(parent);
-                return;
-            }
-        }
-        // The Cell Data Format window and the Text Style manager opened from
-        // the table style window return to it.
-        if self.active_modal == Some(TableCellFormat) && self.table_style_dialog.ts_format_return {
-            self.table_style_format_back(None);
-            return;
-        }
-        if self.active_modal == Some(TextStyle) && self.table_style_dialog.ts_text_return {
-            self.table_style_back_from_text_styles();
-            return;
-        }
-        // The Text Style manager opened from the multileader style window
-        // returns to it.
-        if self.active_modal == Some(TextStyle) && self.style_manager.style_parent_stage.is_some() {
-            if self.style_dialogs.dsd.edit.is_some() {
-                self.dim_style_back_from_text_styles();
-            } else {
-                self.mleader_style_back_from_text_styles();
-            }
-            return;
-        }
-        // The multileader and dimension style windows keep what they changed
-        // as one step.
-        if self.active_modal == Some(MLeaderStyle) {
-            self.mleader_style_close();
-        }
-        if self.active_modal == Some(DimStyle) {
-            self.dim_style_close();
-        }
-        if self.active_modal == Some(TableStyle)
-            && std::mem::take(&mut self.table_style_manager.tablestyle_parent_table)
-        {
-            self.return_to_table_insert();
-            return;
-        }
-        if self.active_modal == Some(Plotstyle) {
-            if let Some(baseline) = self.plot_style_panel.plotstyle_panel_baseline.take() {
-                self.plot_style_panel.active_plot_style = baseline;
-            }
-            if let Some((plot_offset, plot_resize)) =
-                self.plot_style_panel.plotstyle_parent_plot_geometry.take()
-            {
-                self.active_modal = Some(Plot);
-
-                self.reset_modal_geometry();
-                self.modal_frame.modal_offset = plot_offset;
-                self.modal_frame.modal_resize = plot_resize;
-
-                return;
-            }
-        }
-        if self.active_modal == Some(Plot) && self.print_all.print_all_options {
-            if let Some(previous) = self.print_all.print_all_options_prev.take() {
-                self.plot_ui.plot_dialog = previous;
-            }
-            if let Some(previous) = self.print_all.print_all_plot_style_prev.take() {
-                self.plot_style_panel.active_plot_style = previous;
-            }
-            if let Some(previous) = self.print_all.print_all_plot_window_prev.take() {
-                self.plot_ui.plot_window = previous;
-            }
-            if let Some(previous) = self.print_all.print_all_plot_setup_prev.take() {
-                self.plot_ui.plot_setup_template = previous;
-            }
-            self.print_all.print_all_options = false;
-            self.refresh_print_all_setups();
-            self.active_modal = Some(PrintAll);
-            self.reset_modal_geometry();
-            return;
-        }
-        // The text style window keeps what it did (New, Delete, Rename, Set
-        // Current, Apply) as one undo step; what Apply did not write was
-        // answered for before closing.
-        if self.active_modal == Some(TextStyle) {
-            self.text_style_manager.textstyle_card = None;
-            self.style_stage_commit();
-            self.style_manager.style_stage = None;
-        }
-        if matches!(
-            self.active_modal,
-            Some(TextStyle | DimStyle | TableStyle | MLeaderStyle | MlStyle | LinetypeManager)
-        ) {
-            self.style_stage_discard();
-        }
-        if self.active_modal == Some(StyleImport) {
-            self.style_import_cancel();
-            return;
-        }
-        if self.active_modal == Some(PointStyle) {
-            self.point_ui.point_style_tab_id = None;
-            self.point_ui.point_mode_buf = None;
-        }
-        if self.active_modal == Some(ScaleManager) {
-            self.scale_stage_discard();
-        }
-        if self.active_modal == Some(DraftingSettings) {
-            self.snap_ui.snap_popup_open = false;
-            self.drafting_settings.drafting_settings_close_confirm = false;
-            self.drafting_settings.drafting_settings_state = None;
-            self.drafting_settings.drafting_settings_saved = None;
-        }
-        if self.active_modal == Some(Options) {
-            self.options_dialog.options_saved = None;
-            self.options_dialog.options_restore_confirm = false;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.active_modal == Some(FileInUse) {
-            self.pending.pending_save_failure = None;
-            self.pending.pending_close = None;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.active_modal == Some(ExternalChange) {
-            self.pending.pending_external_change = None;
-            self.pending.pending_close = None;
-        }
-        match self.active_modal {
-            // Dismissing these via ✕ is the cancel/decline path.
-            Some(Unsaved) => self.pending.pending_close = None,
-            Some(BlockEditChanges) => self.cancel_block_edit_close(),
-            Some(AssocPrompt) => self.mark_assoc_prompted(),
-            // Cancel: leave the layer (and its objects) untouched.
-            Some(LayerDeleteWarning) => self.layer_manager.layer_delete_pending = None,
-            // ✕ is Cancel: what was not applied is taken back.
-            Some(AttributeEditor) => self.attr_editor_end(false),
-            Some(GeometricTolerance) => self.dialogs.geometric_tolerance = None,
-            Some(BlockDefinition) => self.block_dialogs.block_definition = None,
-            Some(AttMan) => self.attribute_dialogs.attman = None,
-            Some(BlockEditPicker) => self.block_dialogs.block_edit_picker = None,
-            Some(Rename) => self.dialogs.rename_dialog = None,
-            Some(Purge) => self.dialogs.purge_dialog = None,
-            Some(DrawingProperties) => self.dialogs.drawing_properties = None,
-            Some(GeographicLocation) => self.dialogs.geographic_location = None,
-            Some(PartsList) => self.dialogs.parts_list = None,
-            Some(PlanSheets) => self.dialogs.plan_sheets = None,
-            Some(ReviewNote) => self.dialogs.review_note = None,
-            Some(SelectSimilarSettings) => self.dialogs.select_similar_settings = None,
-            Some(BlockSaveAs) => self.block_dialogs.block_save_as = None,
-            Some(BlockVisibility) => self.block_dialogs.block_visibility = None,
-            Some(BlockLookup) => self.block_dialogs.block_lookup = None,
-            Some(BlockPropertiesTable) => self.block_dialogs.block_properties_table = None,
-            Some(PdfAttach) => self.pdf_dialogs.pdf_attach = None,
-            Some(UnderlayLayers) => self.dialogs.underlay_layers = None,
-            Some(PdfImportSettings) => self.pdf_dialogs.pdf_import_settings = None,
-            // OK or Cancel: TXT2MTXT asks for its selection again.
-            Some(Txt2MtxtSettings) => {
-                self.dialogs.txt2mtxt_dialog = None;
-                if let Some(prompt) = self.tabs[self.active_tab]
-                    .active_cmd
-                    .as_ref()
-                    .map(|command| command.prompt())
-                {
-                    self.command_line.push_info(&prompt);
-                }
-            }
-            // OK or Cancel: MATCHPROP asks for its destinations again.
-            Some(MatchPropSettings) => {
-                self.dialogs.matchprop_dialog = None;
-                if let Some(prompt) = self.tabs[self.active_tab]
-                    .active_cmd
-                    .as_ref()
-                    .map(|command| command.prompt())
-                {
-                    self.command_line.push_info(&prompt);
-                }
-            }
-            Some(PdfImportFile) => self.pdf_dialogs.pdf_import_file = None,
-            Some(ImportFile) => self.dialogs.import_dialogs.file = None,
-            Some(DgnImport) => self.dialogs.import_dialogs.dgn = None,
-            Some(TdsImport) => self.dialogs.import_dialogs.tds = None,
-            // Cancel and ✕ stop the import at this mesh in
-            // `Message::CloseModal`; closed for another window, the import
-            // is dropped.
-            Some(TdsMaterial) => self.dialogs.import_dialogs.tds_material = None,
-            // OK or ✕ dismisses this map; the next one follows.
-            // Cancel or ✕ leaves the cells as they were.
-            Some(TableCellWarning) => self.table_edit_ui.table_cell_warning = None,
-            Some(AnnotationScalePrompt) => self.anno_scale.anno_scale_prompt = None,
-            // Cancel or ✕ ends the command that asked (measured).
-            // Cancel or ✕ drops the window; what Apply wrote stays.
-            Some(PointGroup) => self.point_ui.point_tools.point_group = None,
-            Some(TraverseSettings) => self.palettes.traverse_settings = None,
-            // ✕ is Cancel: nothing is done and the rows stay.
-            Some(TraverseUnsaved) => self.palettes.traverse.pending = None,
-            // A message from the adjustment window closes back onto it.
-            Some(TraverseNotice) => {
-                self.palettes.traverse_notice = None;
-                back_to_traverse = self.palettes.traverse_adjust.is_some();
-                // A grading message closes onto the window it leads to.
-                back_to_grading = !self.dialogs.grading_dialogs.windows.is_empty();
-            }
-            Some(TraverseAdjust) => {
-                self.palettes.traverse_adjust = None;
-                // The adjustment's preview leaves with the window; the
-                // editor's labels stay.
-                self.traverse_adjust_preview();
-            }
-            // Settings close back onto the adjustment window.
-            Some(TraverseAdjustSettings) => {
-                self.palettes.traverse_adjust_settings = None;
-                back_to_traverse = self.palettes.traverse_adjust.is_some();
-            }
-            Some(PointSettings) => self.point_ui.point_tools.settings = None,
-            Some(CorridorPoints) => self.point_ui.point_tools.corridor = None,
-            Some(CreateSurface) => {
-                // A grading group's surface, made or not: the group goes on.
-                grading_surface_closed = self.dialogs.surface_dialogs.create.take().is_some_and(|w| matches!(w.purpose, crate::ui::window::surface_dialogs::Purpose::Grading(..)));
-            }
-            // The window on top closes back to the one under it.
-            Some(Grading) => back_to_grading = self.grading_window_closed(),
-            Some(GradingGroupSelect) => self.dialogs.surface_dialogs.grading = None,
-            Some(CorridorSurfaces) => self.dialogs.surface_dialogs.corridor = None,
-            Some(CropSurface) => self.dialogs.surface_dialogs.crop = None,
-            Some(ParcelCreate) => {
-                self.dialogs.parcel_dialogs.create = None;
-                // Cancel from the layout tools' form: back to the tools' prompt.
-                if self.palettes.parcel_layout.open {
-                    let _ = self.parcel_layout_tool("IDLE");
-                }
-            }
-            Some(ParcelRow) => self.dialogs.parcel_dialogs.row = None,
-            Some(FeatureLineCreate) => {
-                let d = &mut self.dialogs.feature_line_dialogs;
-                // A window over Create Feature Lines closes back to it.
-                match d.create.as_mut() {
-                    Some(w) if w.site_props.is_some() || w.template_edit.is_some() || w.layer_pick => {
-                        w.site_props = None;
-                        w.template_edit = None;
-                        w.layer_pick = false;
-                        return;
-                    }
-                    _ => d.create = None,
-                }
-            }
-            Some(FeatureLineList) => self.dialogs.feature_line_dialogs.list = None,
-            Some(FeatureLineCorridor) => self.dialogs.feature_line_dialogs.corridor = None,
-            Some(ParcelMisc) => {
-                self.dialogs.parcel_dialogs.site_edit = None;
-                self.dialogs.parcel_dialogs.table = None;
-                // Cancel in the Renumber tool's Site window: back to its path.
-                if self.dialogs.parcel_dialogs.renumber.take().is_some_and(|w| w.site_only) {
-                    self.parcel_renumber_resume(false);
-                }
-            }
-            Some(PointBlocks) => self.point_ui.point_tools.blocks = None,
-            // Cancel stops the conversion; the blocks made stay.
-            Some(BlockDuplicate) => self.finish_block_job(),
-            // Cancel stops the replacement; the points made stay.
-            Some(DuplicatePoint) => {
-                self.point_ui.point_tools.duplicate = None;
-                self.point_ui.point_tools.legacy_job = None;
-            }
-            Some(SurfaceDetail) => self.surface_detail = None,
-            Some(SurfaceList) => {
-                match self.surface_list.take() {
-                    // The point cloud list goes back to its window.
-                    Some(s) if s.clouds.is_some() => back_to_surface = true,
-                    Some(_) => {
-                        let _ = self.apply_cmd_result(crate::command::CmdResult::Cancel);
-                    }
-                    None => {}
-                }
-            }
-            // Esc or ✕ on the text style question changes the style, as Yes.
-            Some(MTextDialog) => {
-                if let Some(dialog) = self.mtext_ui.mtext_dialog.take() {
-                    self.mtext_style_question_closed(dialog);
-                }
-            }
-            // Cancel drops the typed value; the cell keeps its value and type.
-            Some(TableCellEntry) => self.table_edit_ui.table_cell_entry = None,
-            Some(HatchBoundaryWarning) => self.close_hatch_boundary_warning(),
-            Some(TdsMissingMap) => {
-                if !self.dialogs.import_dialogs.tds_maps.is_empty() {
-                    self.dialogs.import_dialogs.tds_maps.remove(0);
-                }
-            }
-            Some(XrefAttach) => self.xref_ui.xref_attach = None,
-            Some(WriteBlock) => self.dialogs.wblock = None,
-            Some(Hyperlink) => {
-                self.hyperlink_dialog.hyperlink_editor_handles.clear();
-                self.hyperlink_dialog.hyperlink_editor_block = None;
-                self.hyperlink_dialog.hyperlink_editor_url.clear();
-                self.hyperlink_dialog.hyperlink_editor_description.clear();
-                self.hyperlink_dialog.hyperlink_editor_mixed = false;
-                self.hyperlink_dialog.hyperlink_editor_dirty = false;
-                self.hyperlink_dialog.hyperlink_options = Default::default();
-            }
-            Some(LayerStateEditor) => self.layer_manager.layer_state.close_editor(),
-            Some(PluginDialog) => self.plugins.plugin_dialog_state = None,
-            Some(Recovery) => self.file_jobs.recovery_report = None,
-            _ => {}
-        }
-        // The tool that opened this dialog is done with it now. Keep the
-        // highlight only while an interactive command still runs (it owns
-        // it). Replaces the old per-modal deactivate_tool_if list, which
-        // missed every newly added dialog (CUI, Plugin Manager, Point
-        // Style, Attribute Editor…). (#355)
-        if self.tabs[self.active_tab].active_cmd.is_none() {
-            self.ribbon.deactivate_tool();
-        }
-        // A child of Options closes back to Options.
-        let child = self.options_dialog.options_child.take();
-        self.active_modal = match child.is_some() && child == self.active_modal {
-            true => Some(Options),
-            false => None,
-        };
-        // Recentre / reset the size of the next dialog and drop any drag.
-        self.reset_modal_geometry();
-        if back_to_surface {
-            self.active_modal = Some(CreateSurface);
-        }
-        if back_to_traverse {
-            self.active_modal = Some(TraverseAdjust);
-        }
-        if back_to_grading {
-            self.active_modal = Some(Grading);
-        }
-        if grading_surface_closed {
-            self.grading_resume();
-        }
-        // A 3D Studio import that just ran (or is stopped from its
-        // material window) reports each texture map it did not find.
-        if !self.dialogs.import_dialogs.tds_maps.is_empty() {
-            self.active_modal = Some(TdsMissingMap);
-        }
-    }
-
     /// Fire the focus-sweep once when a property field is active, so a
     /// click-away that moved focus off the field (viewport, toolbar, command
     /// line) clears the active-row highlight. Idle (`Task::none()`) unless a
@@ -1010,32 +588,7 @@ impl OpenCADStudio {
                 | Message::Pane(PaneMsg::Move(_, _))
                 | Message::ViewCube(ViewCubeMsg::CursorMoved(..))
         );
-        // A click in the drawing or typing a command hands the keys back
-        // from the Layer manager's table and the panel lists.
-        if matches!(
-            inner_msg,
-            Message::Viewport(ViewportMsg::LeftPressAt(_))
-                | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
-                | Message::Viewport(ViewportMsg::LeftPress)
-                | Message::Pane(PaneMsg::Press(_))
-                | Message::Pane(PaneMsg::PressAt(..))
-                | Message::CommandInput(_)
-                | Message::CommandLine(CommandLineMsg::AppendChar(_))
-        ) {
-            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                tab.layers.keys_active = false;
-            }
-            self.xref_ui.xref_manager.keys_active = false;
-            self.palettes.files_palette.keys_active = false;
-            self.panel_lists_release_keys();
-            // A click in the drawing between commands takes the next
-            // command's keys back from a clicked command line (#5757).
-            if !matches!(inner_msg, Message::CommandInput(_) | Message::CommandLine(_))
-                && self.tabs[self.active_tab].active_cmd.is_none()
-            {
-                self.command_line.claimed = false;
-            }
-        }
+        self.release_panel_keys(inner_msg);
         // The attribute editor checks a field as the cursor leaves it.
         if let Some(task) = self.attr_editor_leave_check(&msg) {
             return task;
@@ -1083,47 +636,9 @@ impl OpenCADStudio {
                 .map(|(_, panel)| self.dock_panel_wanted(panel));
             self.refresh_ribbon_toggles();
         }
-        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-            let notices = std::mem::take(&mut tab.scene.annotation_edits.center_notices);
-            for notice in notices {
-                self.command_line.push_output(&notice);
-            }
-            for notice in std::mem::take(&mut tab.scene.view_marks.notices) {
-                self.command_line.push_info(&notice);
-            }
-            tab.scene.watch_civil_followers();
-            for left in std::mem::take(&mut tab.scene.civil_follow.notices) {
-                self.command_line.push_error(&match left.reason {
-                    None => crate::tf!("Corridor {} is out of date: it keeps the sections the drawing holds, because rebuilding it here would lose some of them.", left.name),
-                    Some(reason) => crate::tf!("Corridor {} was not rebuilt: {}.", left.name, reason),
-                });
-            }
-            for failed in std::mem::take(&mut tab.scene.composite_rebuilds.notices) {
-                self.command_line.push_error(&crate::tf!(
-                    "Composite surface \"{}\" was not updated and keeps its old shape: {}.",
-                    failed.name,
-                    failed.reason
-                ));
-            }
-        }
+        self.report_scene_notices();
         self.refresh_surface_explorer();
-        // A window opened from Options (shortcuts, aliases, a colour, units,
-        // plot, plugins) is its child: closing it comes back to Options.
-        if from_options
-            && self.active_modal.is_some()
-            && self.active_modal != Some(super::ModalKind::Options)
-        {
-            self.options_dialog.options_child = self.active_modal;
-        } else if self.options_dialog.options_child.is_some()
-            && self.active_modal != self.options_dialog.options_child
-        {
-            // It closed some other way (OK, Apply): Options comes back too.
-            self.options_dialog.options_child = None;
-            if self.active_modal.is_none() {
-                self.active_modal = Some(super::ModalKind::Options);
-                self.reset_modal_geometry();
-            }
-        }
+        self.track_options_child(from_options);
         // What a message changed is only known while it is handled, also when
         // it returned early.
         self.block_dialogs.block_palette.change_hint = Default::default();
@@ -1158,44 +673,7 @@ impl OpenCADStudio {
         if !pointer_motion {
             self.sync_frame_dropdown();
         }
-        let block_editing = self
-            .tabs
-            .get(self.active_tab)
-            .is_some_and(|tab| tab.active_block_edit.is_some());
-        let testing = self
-            .tabs
-            .get(self.active_tab)
-            .is_some_and(|tab| tab.block_test.is_some());
-        if testing {
-            self.ribbon.set_block_editing(false);
-            self.ribbon.set_block_testing(true);
-        } else {
-            self.ribbon.set_block_testing(false);
-            self.ribbon.set_block_editing(block_editing);
-        }
-        let cells_picked = !testing
-            && !block_editing
-            && self
-                .tabs
-                .get(self.active_tab)
-                .is_some_and(|tab| tab.scene.session.selection_set.table_cells.is_some());
-        self.ribbon.set_table_cell_context(cells_picked);
-        // The Text Editor tab follows the in-place text editor, the Hatch
-        // tab the running hatch command or the one selected hatch.
-        if !pointer_motion {
-            // The Layout tab comes first: the tabs a selection or an editor
-            // opens go over it.
-            self.sync_layout_tab(testing || block_editing);
-            self.sync_text_editor_ribbon();
-            let blocked = testing
-                || block_editing
-                || cells_picked
-                || crate::ui::ribbon::text_editor::open();
-            self.sync_hatch_ribbon(blocked);
-            self.sync_power_dim_ribbon();
-            // The Image tab follows a selection of raster images only.
-            self.sync_image_tab(blocked);
-        }
+        self.sync_context_ribbon(pointer_motion);
         // The ribbon light follows the pane that is actually rendered, so a
         // session ending, a clean screen or another tab closes the light with it.
         self.ribbon.show_parameters_manager =
@@ -1374,373 +852,8 @@ impl OpenCADStudio {
             let tab = &self.tabs[self.active_tab];
             (started, tab.id, tab.scene.epochs.geometry_epoch)
         });
-        // The Select Color panel can open on top of another dialog, so it
-        // takes the keyboard first: Esc cancels, Enter confirms, the arrows
-        // walk the index palette, and every other keystroke is swallowed.
-        if self.colors.color_picker.is_some() {
-            use crate::ui::color_select::ColorPickerMsg;
-            match &msg {
-                Message::CommandLine(CommandLineMsg::Escape) => {
-                    return self.update(Message::ColorPicker(ColorPickerMsg::Cancel));
-                }
-                Message::CommandLine(CommandLineMsg::Finalize) => {
-                    return self.update(Message::ColorPicker(ColorPickerMsg::Ok));
-                }
-                Message::Shortcut(ShortcutMsg::Pressed(key)) => match key.rsplit('+').next() {
-                    Some("ESCAPE") => {
-                        return self.update(Message::ColorPicker(ColorPickerMsg::Cancel));
-                    }
-                    Some("ENTER" | "RETURN") => {
-                        return self.update(Message::ColorPicker(ColorPickerMsg::Ok));
-                    }
-                    Some("TAB") => {
-                        return crate::ui::color_select::picker::focus_step(
-                            !key.contains("SHIFT+"),
-                        );
-                    }
-                    _ => {}
-                },
-                Message::ArrowKeyPressed { direction, .. } => {
-                    return self.update(Message::ColorPicker(ColorPickerMsg::Arrow(*direction)));
-                }
-                _ => {}
-            }
-            if is_modal_blocked_key_msg(&msg) {
-                return Task::none();
-            }
-        }
-        // A modal dialog must capture the keyboard the same way it already
-        // captures the mouse. Otherwise keystrokes from the global key
-        // subscription leak past the modal into the command line and fire as
-        // commands once the dialog closes. While a modal is open, Escape
-        // closes it and every other keystroke-derived message is swallowed;
-        // the modal's own text fields keep working because they emit their own
-        // (non-blocked) messages. (#126)
-        self.note_style_list_keys(&msg);
-        if let Some(task) = self.modal_list_arrow(&msg) {
+        if let Some(task) = self.intercept_key(&msg) {
             return task;
-        }
-        // F3 and Shift+F3 do nothing while the Customize window is open.
-        if self.active_modal == Some(super::ModalKind::Cui)
-            && matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key))
-                if matches!(key.as_str(), "F3" | "SHIFT+F3"))
-        {
-            return Task::none();
-        }
-        // Esc while a toolbar is dragged puts it back where it was, and
-        // closes an open flyout.
-        if self.toolbars_ui.open_flyout.is_some()
-            && (matches!(msg, Message::CommandLine(CommandLineMsg::Escape))
-                || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ESCAPE")))
-        {
-            return self.update_toolbars(crate::ui::toolbars::Msg::FlyoutClose);
-        }
-        if self.toolbars_ui.gesture.is_some()
-            && (matches!(msg, Message::CommandLine(CommandLineMsg::Escape))
-                || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ESCAPE")))
-        {
-            return self.update_toolbars(crate::ui::toolbars::Msg::Cancel);
-        }
-        if let Some(kind) = self.active_modal {
-            // Tab and Shift+Tab move between the dialog's text fields; the
-            // key is not swallowed with the other shortcuts below.
-            if let Message::Shortcut(ShortcutMsg::Pressed(key)) = &msg {
-                if matches!(key.as_str(), "TAB" | "SHIFT+TAB") {
-                    return crate::ui::modal::dialog_focus_step(kind, key == "TAB");
-                }
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            if self.active_modal == Some(super::ModalKind::DocxDrop)
-                && (matches!(
-                    &msg,
-                    Message::CommandLine(CommandLineMsg::Submit | CommandLineMsg::Finalize)
-                ) || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key))
-                    if matches!(key.as_str(), "ENTER" | "RETURN")))
-            {
-                return self.choose_docx_drop(true);
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            if self.active_modal == Some(super::ModalKind::SpreadsheetDrop)
-                && (matches!(
-                    &msg,
-                    Message::CommandLine(CommandLineMsg::Submit | CommandLineMsg::Finalize)
-                ) || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key))
-                    if matches!(key.as_str(), "ENTER" | "RETURN")))
-            {
-                return self.choose_spreadsheet_drop(false);
-            }
-            // Customize: Enter imports what is ticked. Its other dialogs have
-            // a field that takes Enter itself.
-            if kind == super::ModalKind::Cui
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Submit))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER"))
-                && self.cui_editor.as_ref().is_some_and(|state| {
-                    use crate::ui::window::cui_editor::Dialog;
-                    matches!(state.dialog, Some(Dialog::Import(_)))
-                })
-            {
-                return self.update_cui_editor(crate::ui::window::cui_editor::Msg::DialogOk);
-            }
-            if self.active_modal == Some(super::ModalKind::Unsaved) {
-                let letter = match &msg {
-                    Message::CommandLine(CommandLineMsg::AppendChar(s))
-                        if s.chars().count() == 1 =>
-                    {
-                        s.chars().next().map(|c| c.to_ascii_uppercase())
-                    }
-                    Message::Shortcut(ShortcutMsg::Pressed(key)) if key.len() == 1 => {
-                        key.chars().next()
-                    }
-                    // Enter takes the default answer, Save.
-                    Message::CommandLine(CommandLineMsg::Submit) => Some('S'),
-                    Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER" => Some('S'),
-                    _ => None,
-                };
-                // In the quit list Enter applies the ticks as they are.
-                let enter = matches!(&msg, Message::CommandLine(CommandLineMsg::Submit))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER");
-                let answer = match letter {
-                    Some('S') if enter && self.quit_list_shown() => {
-                        Some(Message::UnsavedDialog(UnsavedDialogMsg::Apply))
-                    }
-                    Some('S') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Save)),
-                    Some('N') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Discard)),
-                    Some('C') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Cancel)),
-                    _ => None,
-                };
-                if let Some(answer) = answer {
-                    return self.update(answer);
-                }
-            }
-            if matches!(msg, Message::CommandLine(CommandLineMsg::Escape))
-                || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ESCAPE"))
-            {
-                // A question or short form open in the dialog takes Escape
-                // first: it closes, and the next Escape closes the dialog.
-                if let Some(cancel) = self.dialog_escape_answer(kind) {
-                    return self.update(cancel);
-                }
-                // Customize: Esc closes its open dialog or menu first; the
-                // next Esc closes the window.
-                if self.active_modal == Some(super::ModalKind::Cui) {
-                    if let Some(state) = self.cui_editor.as_ref() {
-                        let close = if state.dialog.is_some() {
-                            Some(crate::ui::window::cui_editor::Msg::Dialog(None))
-                        } else if state.tree_menu.is_some() || state.add_menu {
-                            Some(crate::ui::window::cui_editor::Msg::MenuClose)
-                        } else if state.list.is_some() {
-                            Some(crate::ui::window::cui_editor::Msg::List(None))
-                        } else {
-                            None
-                        };
-                        if let Some(close) = close {
-                            return self.update_cui_editor(close);
-                        }
-                        // On the keys and aliases pages it first takes out a
-                        // new row that is not finished.
-                        use crate::ui::window::cui_editor::Node;
-                        match state.node {
-                            Node::Aliases if self.alias_editor.alias_pending_add => {
-                                return self.update(Message::Alias(AliasMsg::EditorDraftCancel));
-                            }
-                            Node::Keyboard if self.shortcut_editor.shortcut_pending_add => {
-                                return self
-                                    .update(Message::Shortcut(ShortcutMsg::CaptureCancel));
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                if self.active_modal == Some(super::ModalKind::BlockDefinition) {
-                    if let Some(ref mut state) = self.block_dialogs.block_definition {
-                        if state.confirm_redefine.is_some() {
-                            state.confirm_redefine = None;
-                            return Task::none();
-                        }
-                        if state.error_message.is_some() {
-                            state.error_message = None;
-                            return Task::none();
-                        }
-                    }
-                }
-                if self.active_modal == Some(super::ModalKind::WriteBlock) {
-                    if let Some(ref mut state) = self.dialogs.wblock {
-                        if state.error_message.is_some() {
-                            state.error_message = None;
-                            return Task::none();
-                        }
-                    }
-                }
-                // Esc closes an open date field's calendar first; the next
-                // Esc closes the dialog (and drops what was typed).
-                if self.active_modal == Some(super::ModalKind::PluginDialog)
-                    && (self
-                        .plugins
-                        .plugin_dialog_state
-                        .as_mut()
-                        .is_some_and(|state| state.open_calendar.take().is_some())
-                        || self.escape_closed_a_calendar())
-                {
-                    return Task::none();
-                }
-                // Likewise a field that reports Enter, such as a search field:
-                // Esc empties it first, and the plugin hears of it.
-                if self.active_modal == Some(super::ModalKind::PluginDialog) {
-                    let state = self.plugins.plugin_dialog_state.as_ref();
-                    if let Some(id) = state.and_then(|state| state.field_to_empty()) {
-                        return self.update(Message::PluginDialog(PluginDialogMsg::TextChange(id, String::new())));
-                    }
-                }
-                return self.update(Message::CloseModal);
-            }
-            // Enter presses the dialog's default button.
-            if matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if matches!(key.rsplit('+').next(), Some("ENTER" | "RETURN")))
-            {
-                return match self.dialog_enter_answer(kind) {
-                    Some(answer) => self.update(answer),
-                    None => Task::none(),
-                };
-            }
-            // The help key opens the page of the dialog that is up.
-            if let Message::Shortcut(ShortcutMsg::Pressed(key)) = &msg {
-                if self
-                    .shortcut_editor
-                    .shortcut_bindings
-                    .get(key)
-                    .is_some_and(|action| action.eq_ignore_ascii_case("HELP"))
-                {
-                    let topic = self.help_context();
-                    return self.open_help(topic.as_deref());
-                }
-            }
-            if is_modal_blocked_key_msg(&msg) {
-                return Task::none();
-            }
-        }
-        // Tab in a Properties field applies it and moves to the next field
-        // (Shift+Tab: the previous one) instead of cycling Dynamic Input.
-        if let Message::Shortcut(ShortcutMsg::Pressed(key)) = &msg {
-            if matches!(key.as_str(), "TAB" | "SHIFT+TAB") {
-                if let Some(task) = self.prop_tab(key == "TAB") {
-                    return task;
-                }
-            }
-        }
-        // After a click in the Surface Explorer's list, ↑/↓ move through
-        // its rows and Ctrl+↑/↓ move a composite's source (#4772).
-        if let Message::ArrowKeyPressed {
-            direction: direction @ (crate::app::ArrowKey::Up | crate::app::ArrowKey::Down),
-            shortcut,
-            ..
-        } = &msg
-        {
-            let ctrl = shortcut.to_ascii_uppercase().contains("CTRL+");
-            if let Some(task) = self.surface_explorer_arrow(*direction, ctrl) {
-                return task;
-            }
-        }
-        // After a click in the Layer manager's table, ↑/↓ move through its
-        // rows (#2610).
-        if let Message::ArrowKeyPressed {
-            direction: direction @ (crate::app::ArrowKey::Up | crate::app::ArrowKey::Down),
-            extend_selection,
-            ..
-        } = &msg
-        {
-            let down = matches!(direction, crate::app::ArrowKey::Down);
-            if let Some(task) = self.layer_manager_arrow(down, *extend_selection) {
-                return task;
-            }
-            // After a click in the Files palette's or the External
-            // References list.
-            if let Some(task) = self.files_palette_arrow(*direction) {
-                return task;
-            }
-            if let Some(task) = self.xref_manager_arrow(*direction) {
-                return task;
-            }
-            if let Some(task) = self.panel_lists_arrow(*direction) {
-                return task;
-            }
-        }
-        // After a click in the Quick Profile pallet across an alignment, the
-        // arrows step along it.
-        if let Message::ArrowKeyPressed { direction, .. } = &msg {
-            if let Some(task) = self.quick_profile_arrow(*direction) {
-                return task;
-            }
-        }
-        // With Dynamic Input on, Down opens the running command's options at
-        // the cursor, the first one highlighted; arrows and Enter then drive
-        // that menu.
-        if let Message::ArrowKeyPressed {
-            direction: crate::app::ArrowKey::Down,
-            ..
-        }
-        | Message::CommandLine(CommandLineMsg::ArrowProbe {
-            direction: crate::app::ArrowKey::Down,
-            ..
-        }) = &msg
-        {
-            if !self.context_menu_open() {
-                if let Some(task) = self.open_dynamic_options() {
-                    return task;
-                }
-            }
-        }
-        // Enter (or Space) closes the overlapping-objects list keeping its
-        // pick instead of reaching the command line.
-        if self.selection_ui.cycle_candidates.is_some() && matches!(msg, Message::CommandLine(CommandLineMsg::Finalize)) {
-            return self.update_selection_cycle(crate::ui::popup::cycle_popup::SelectionCycleMsg::Accept);
-        }
-        // The open right-click context menu owns the keyboard the same way:
-        // arrows / Enter / mnemonic letters drive it, any other key closes it
-        // and falls through to the command line (the behaviour of commercial solutions).
-        if self.context_menu_open() {
-            if let Some(task) = self.intercept_context_menu_key(&msg) {
-                return task;
-            }
-        }
-        // The open quad cursor menu owns the keyboard the same way: Escape
-        // closes it, Enter picks the primary item, Tab cycles its panels and
-        // the digits 1–9 pick them; any other key closes it and falls
-        // through to the command line.
-        if self.quad_open() {
-            if let Some(task) = self.intercept_quad_key(&msg) {
-                return task;
-            }
-        }
-        if let Some(task) = self.rollover_key(&msg) {
-            return task;
-        }
-        // After a press in a panel, Tab steps through its fields.
-        if let Some(task) = self.panel_tab(&msg) {
-            return task;
-        }
-        // An open property list owns Escape, Enter and the arrows: without
-        // this they reach the command line or the viewport and dismiss the
-        // selection the list was opened for. A list whose panel is hidden or
-        // tucked away — collapsed on an auto-hiding edge, behind another
-        // group's tab, collapsed while floating — is not on screen, so it
-        // must not keep the guard on.
-        let panel = &self.tabs[self.active_tab].properties;
-        let shown = |quick: bool| {
-            if quick {
-                self.quick_properties_shown(self.active_tab)
-            } else {
-                let id = crate::ui::dock::PanelId::Properties;
-                self.dock_panel_visible(id) && self.dock_panel_on_screen(id)
-            }
-        };
-        let picker_shown = panel
-            .open_block_picker
-            .is_some_and(|(_, quick)| shown(quick))
-            || panel.open_choice.is_some_and(|(_, quick)| shown(quick));
-        if picker_shown || self.block_dialogs.block_picker_dismissed {
-            if let Some(task) = self.intercept_property_list_key(&msg) {
-                return task;
-            }
         }
         // A coalesced pointer move may still be owed an answer, and
         // `last_move_pos` carries the cursor for whoever asks next: a bare
@@ -1782,87 +895,7 @@ impl OpenCADStudio {
         if self.tabs[self.active_tab].active_cmd.is_none() {
             self.tool_ui.tool_palettes.placing = None;
         }
-        // After every message, mirror the active command step's prompt so
-        // its history line stays pinned (non-fading) until the step changes.
-        // A pending client pick (`user_select` / `getpoint`) pins its labeled
-        // request line the same way while no command owns the prompt.
-        // A plugin command waiting for its frame names itself (#3650).
-        let prompt = self
-            .plugin_frame_prompt()
-            .or_else(|| {
-                self.tabs[self.active_tab].active_cmd.as_ref().map(|c| {
-                    match (&self.point_ui.point_name, c.point_field()) {
-                        // The point name the point creation settings ask is
-                        // the step's line, not the command's own field.
-                        (crate::app::civil::PointName::Asking, Some(_)) => {
-                            crate::t!("Enter a point name:").into_owned()
-                        }
-                        _ => c.prompt(),
-                    }
-                })
-            })
-            // A step with nothing to ask yet keeps no line.
-            .filter(|prompt| !prompt.is_empty())
-            .or_else(|| self.palettes.graphic_attributes.fill_close_prompt())
-            .or_else(|| self.pending_pick_label());
-        // In Remove mode a selection step asks "Remove objects:" in place of
-        // its own wording, whatever the command, until Add turns it back.
-        let gathering = self.tabs[self.active_tab]
-            .active_cmd
-            .as_ref()
-            .is_some_and(|c| {
-                c.selection_gathering()
-                    .is_some_and(|cap| cap.is_selection_gathering())
-            });
-        let prompt = match prompt {
-            Some(p) if gathering && self.selection_ui.select_remove_mode => {
-                Some(match p.split_once("  ") {
-                    Some((cmd, _)) => crate::t!("%{cmd}  Remove objects:", cmd = cmd).into_owned(),
-                    None => crate::t!("Remove objects:").into_owned(),
-                })
-            }
-            other => other,
-        };
-        // A clicked box waiting for its opposite corner asks for it, with the
-        // paths that may take its place as its options.
-        let box_step = self.box_corner_step();
-        let prompt = match &box_step {
-            Some((text, _)) => Some(text.clone()),
-            None => prompt,
-        };
-        // After each "N found" line the selection step asks again, under it.
-        if std::mem::take(&mut self.selection_ui.selection_reprompt) && gathering {
-            self.command_line.set_step_prompt(None);
-        }
-        if self.tabs[self.active_tab].active_cmd.is_some() {
-            self.command_line.claim_used = self.command_line.claimed;
-        } else if std::mem::take(&mut self.command_line.claim_used) {
-            self.command_line.claimed = false;
-        }
-        self.command_line.set_step_prompt(prompt);
-        // Mirror the step's clickable options so they render as buttons (#304).
-        let opts = box_step
-            .map(|(_, options)| options)
-            .or_else(|| {
-                self.tabs[self.active_tab]
-                    .active_cmd
-                    .as_ref()
-                    .map(|c| c.options())
-            })
-            .or_else(|| {
-                self.palettes
-                    .graphic_attributes
-                    .pending_fill_close
-                    .as_ref()
-                    .map(|_| {
-                        vec![
-                            crate::command::CmdOption::new("Yes", "Y"),
-                            crate::command::CmdOption::new("No", "N"),
-                        ]
-                    })
-            })
-            .unwrap_or_default();
-        self.command_line.set_step_options(opts);
+        self.refresh_command_prompt();
         // The status bar's QUAD field mirrors the live quad display flags —
         // the bar has no other path to the app's settings, and one message
         // arriving is one chance too many to render a stale pill.
@@ -1875,44 +908,7 @@ impl OpenCADStudio {
         };
         // Persist UI preferences whenever a toggle changes them (issue #68).
         self.persist_settings_if_changed();
-        // The block panel watches the drawing's block list and rebuilds its
-        // thumbnails whenever the names change (BLOCK define, file open, …).
-        self.refresh_block_palette_if_stale();
-        if self.panels_shown.show_block_palette {
-            self.ensure_block_previews();
-        }
-        if self.block_gallery_open() {
-            self.ensure_gallery_previews();
-        }
-        // What this message changed is only known while it is handled.
-        self.block_dialogs.block_palette.change_hint = Default::default();
-        // The Reference Manager watches the active drawing and re-scans when
-        // the palette is open on another tab's entries.
-        self.refresh_xref_manager_if_stale();
-        // The palette can retain its selected row across opening or a refresh.
-        // Inspect that row on this boundary, just as an explicit first click does.
-        let task = if self.panels_shown.show_external_references
-            && self.xref_ui.xref_manager.ifc_details.is_none()
-        {
-            Task::batch([task, self.select_ifc_reference_details()])
-        } else {
-            task
-        };
-        // Count mode recolours its references after the drawing changes.
-        self.refresh_count_if_stale();
-        // The Geometry Cleanup palette scans its objects again; a large scan
-        // starts off the UI thread.
-        self.refresh_geometry_cleanup_if_stale();
-        // The Selection Sets palette builds its rows again when a set, a
-        // layer or an object changed.
-        self.refresh_named_selections_palette();
-        // What the Visibility States palette fades follows every change.
-        if self.palettes.bricscad_visibility.show_hidden {
-            self.apply_named_selection_reveal();
-        }
-        self.refresh_keynotes_palette();
-        self.refresh_view_templates_window();
-        let task = Task::batch([task, self.geometry_cleanup_start_job()]);
+        let task = self.refresh_watching_palettes(task);
         #[cfg(not(target_arch = "wasm32"))]
         let task = Task::batch([task, self.take_plugin_embed_picture_tasks()]);
         // Let V4 plugins observe selection changes that happened while handling
@@ -1933,43 +929,7 @@ impl OpenCADStudio {
         if self.tabs[self.active_tab].active_cmd.is_none() {
             self.selection_ui.selection_report = None;
         }
-        // OTRACK acquires tracking points only while a command or grip drag is
-        // running; drop them once neither is active so the temporary tracking
-        // points / vectors disappear when the command ends (issue #64). A grip
-        // drag's polar/ortho guide sets the vector with no tracking point, so
-        // it is dropped too (#1456), and so is an acquired Parallel
-        // reference, whose ∥ marker otherwise stays on the drawing (#4741).
-        let i = self.active_tab;
-        if self.tabs[i].active_cmd.is_none()
-            && self.tabs[i].active_grip.is_none()
-            && (!self.snapper.tracking_points.is_empty()
-                || self.otrack.otrack_active.is_some()
-                || self.snapper.parallel_ref.is_some())
-        {
-            self.snapper.clear_tracking();
-            self.otrack.otrack_active = None;
-            self.otrack.otrack_cross = None;
-            self.otrack.otrack_kind = None;
-        }
-        // The guides drawn as preview wires belong to the point prompt too. Most
-        // commands drop their whole preview as they end; one that does not left
-        // its tracking line in the drawing for good (#6374).
-        if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
-            let is_guide = |wire: &crate::scene::WireModel| {
-                matches!(&*wire.name, "__otrack_guide__" | "__polar_guide__")
-            };
-            if self.tabs[i].scene.previews.preview_wires.iter().any(is_guide) {
-                let mut wires = std::mem::take(&mut self.tabs[i].scene.previews.preview_wires);
-                wires.retain(|wire| !is_guide(wire));
-                self.tabs[i].scene.set_preview_wires(wires);
-            }
-        }
-        // The hovered-centre cue belongs to the point prompt that found it:
-        // kept past it, it came back at the next command's first prompt, in
-        // whichever drawing, until the cursor passed near it (#5641).
-        if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
-            self.snapper.centre_cue = None;
-        }
+        self.drop_idle_tracking();
         if let Some((started, tab_id, before)) = perf_edit_before {
             if let Some(tab) = self.tabs.iter().find(|tab| tab.id == tab_id) {
                 if tab.scene.epochs.geometry_epoch != before {
@@ -1982,28 +942,7 @@ impl OpenCADStudio {
             }
         }
         if let Some(started) = perf_started {
-            let elapsed_us = started.elapsed().as_micros() as u64;
-            crate::perf::note_update_time(elapsed_us);
-            let elapsed_ms = elapsed_us as f64 / 1000.0;
-            if elapsed_ms >= 5.0 {
-                let variant = perf_other_variant
-                    .as_deref()
-                    .map(|variant| format!(" variant={variant}"))
-                    .unwrap_or_default();
-                let line = format!(
-                    "[perf] update {:>7.1}ms message={perf_label}{variant} dispatch={:.2}ms settle={:.2}ms",
-                    elapsed_ms,
-                    perf_dispatch_ms,
-                    (elapsed_ms - perf_dispatch_ms).max(0.0),
-                );
-                // A new or opened drawing is one long step, and idle frames
-                // push it out of the ring before the text is copied (#6365).
-                if elapsed_ms >= 250.0 {
-                    crate::perf_record_diagnostic!("{line}");
-                } else {
-                    crate::perf_record!("{line}");
-                }
-            }
+            record_update_time(started, perf_label, perf_other_variant.as_deref(), perf_dispatch_ms);
         }
         #[cfg(target_arch = "wasm32")]
         crate::io::host_bridge::report_unsaved_changes(
@@ -2011,7 +950,7 @@ impl OpenCADStudio {
                 .iter()
                 .any(|tab| tab.dirty && tab.block_test.is_none()),
         );
-        if self.tabs[i].active_cmd.is_none() {
+        if self.tabs[self.active_tab].active_cmd.is_none() {
             self.block_dialogs.block_palette.placing = None;
         }
         self.control_settle();
@@ -2053,6 +992,9 @@ mod cui_pick;
 mod cui_ribbon;
 mod cui_workspaces;
 mod dispatch;
+mod message_keys;
+mod settle;
+use settle::record_update_time;
 mod documents;
 mod layers;
 mod mtext;
@@ -2077,7 +1019,7 @@ impl OpenCADStudio {
     /// Tell plugins the active tab's command when it changed since they
     /// were last told: after every message, and after a control request,
     /// which a headless instance serves outside `update` (#4659). A
-    /// command's name is `&'static str`, so this runs on every message — a
+    /// name is copied only when it changed, so this runs on every message — a
     /// mouse move included — without allocating.
     ///
     /// A command parked under a point modifier or a transparent command
@@ -2087,36 +1029,52 @@ impl OpenCADStudio {
     /// 10,10` — is told as starting and then ending.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn publish_command_state(&mut self) {
-        let now = self.tabs.get(self.active_tab).map(|tab| {
-            (
-                tab.id,
-                tab.suspended_cmd
-                    .as_ref()
-                    .or(tab.active_cmd.as_ref())
-                    .map(|command| command.name()),
-            )
-        });
         let ran = self.plugins.dispatched_command.take();
         let publish = crate::plugin::v4_support::publish_command_state_changed;
-        if let (Some((tab_id, verb)), Some((now_tab, None))) = (ran, now) {
-            let idle_before = match self.plugins.published_command {
-                Some((tab, command)) => tab != tab_id || command.is_none(),
-                None => true,
-            };
-            if tab_id == now_tab && idle_before {
-                publish(tab_id, Some(verb));
+        let Some((tab_id, now)) = self.command_for_plugins() else {
+            self.plugins.published_command = None;
+            return;
+        };
+        let before = self.plugins.published_command.as_ref();
+        if let (Some((ran_tab, verb)), None) = (ran, now) {
+            let idle_before = before.is_none_or(|(tab, command)| *tab != tab_id || command.is_none());
+            if ran_tab == tab_id && idle_before {
+                publish(tab_id, Some(crate::command::known_name(&verb).to_owned()));
                 publish(tab_id, None);
-                self.plugins.published_command = now;
+                self.plugins.published_command = Some((tab_id, None));
                 return;
             }
         }
-        if now == self.plugins.published_command {
+        if before.is_some_and(|(tab, command)| *tab == tab_id && command.as_deref() == now) {
             return;
         }
-        self.plugins.published_command = now;
-        if let Some((tab_id, command)) = now {
-            publish(tab_id, command.map(str::to_owned));
+        let now = now.map(str::to_owned);
+        self.plugins.published_command = Some((tab_id, now.clone()));
+        publish(tab_id, now);
+    }
+
+    /// The active tab and the command plugins are told runs in it. A command
+    /// that asks for its text in an editor (TEXT, MTEXT, a leader) runs until
+    /// the text is there, so a layer set for it is still set then (#6470).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn command_for_plugins(&self) -> Option<(u64, Option<&str>)> {
+        let tab = self.tabs.get(self.active_tab)?;
+        if let Some(command) = tab.suspended_cmd.as_ref().or(tab.active_cmd.as_ref()) {
+            return Some((tab.id, Some(crate::command::known_name(command.reported_name()))));
         }
+        let (asked, new, edit) = if let Some(editor) = &self.mtext_editor {
+            (editor.editing.is_none() || editor.joins_run.is_some(), "MTEXT", "MTEDIT")
+        } else if let Some(editor) = &self.text_inline {
+            (editor.editing.is_none(), "TEXT", "TEXTEDIT")
+        } else {
+            return Some((tab.id, None));
+        };
+        let running = match &self.plugins.published_command {
+            _ if !asked => edit,
+            Some((told, Some(command))) if *told == tab.id => command.as_str(),
+            _ => new,
+        };
+        Some((tab.id, Some(running)))
     }
 
     /// The colour the Select Color panel shows as "Current", and whether the

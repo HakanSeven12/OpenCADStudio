@@ -100,6 +100,7 @@ fn sheet(images: Vec<PlotImage>, options: PlotOptions) -> PlotPage {
         options,
         plot_style: None,
         geopdf: None,
+        stamp: None,
     }
 }
 

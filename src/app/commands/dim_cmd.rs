@@ -190,89 +190,146 @@ impl OpenCADStudio {
         );
     }
 
-    pub(super) fn dispatch_dim_cmd(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let (name, rest) = cmd.split_once(' ').unwrap_or((cmd, ""));
-        let name = name.trim_start_matches(['_', '.']).to_ascii_uppercase();
-        // `_POWERDIM_BASELINE` is DIM's step, going back to POWERDIM.
-        let power = name.starts_with("POWERDIM");
-        match name.strip_prefix("POWER").filter(|_| power).unwrap_or(&name) {
-            "DIM" if power => self.start_power_dim(i),
-            "DIM" => self.start_dim(i),
-            "DIM_UPDATE" if power => {
-                let command = PowerDimCommand::new("H7".to_string());
-                self.command_line.push_info(&command.prompt());
-                self.command_line.set_step_options(command.options());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            // Layer: DIMLAYER for the dimensions DIM makes next; the prompt
-            // repeats until Enter or eXit.
-            "DIM_LAYER" => {
-                let task = self.dispatch_command(&format!("DIMLAYER {}", rest.trim()));
-                let command = self.powered(i, DimCommand::at_layer(self.dim_layer_label(i)), power);
-                self.install_dim(i, command);
-                return Some(task);
-            }
-            "DIM_LAYER_LIST" => {
-                let names: Vec<String> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .layers
-                    .iter()
-                    .map(|layer| layer.name.clone())
-                    .collect();
-                for name in names {
-                    self.command_line.push_output(&name);
-                }
-                let command = self.powered(i, DimCommand::at_layer(self.dim_layer_label(i)), power);
-                self.install_dim(i, command);
-            }
-            "DIM_BASELINE" => {
-                self.dim_offset_settings(i);
-                let series = self
-                    .dim_baseline_command(i, true)
-                    .with_origin_picks(self.dimension_origin_picks(i));
-                let mut command = self.powered(i, DimCommand::new(self.dim_layer_label(i)), power);
-                command.adopt(Box::new(series), false);
-                self.install_dim(i, command);
-            }
-            "DIM_CONTINUE" => {
-                let series = self
-                    .dim_continue_command(i, true)
-                    .with_origin_picks(self.dimension_origin_picks(i));
-                let mut command = self.powered(i, DimCommand::new(self.dim_layer_label(i)), power);
-                command.adopt(Box::new(series), true);
-                self.install_dim(i, command);
-            }
-            "DIM_ALIGN" => {
-                use crate::modules::annotate::dimspace::DimSpaceCommand;
-                let command = DimSpaceCommand::aligning();
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "DIM_DISTRIBUTE" => {
-                use crate::modules::annotate::dim_distribute::DimDistributeCommand;
-                self.dim_offset_settings(i);
-                let command = DimDistributeCommand::new(self.current_dimdli(i));
-                self.command_line.push_info(&command.prompt());
-                self.command_line.set_step_options(command.options());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            // Undo: the last dimension goes, DIM goes on.
-            "DIM_UNDO" => {
-                let task = self.dispatch_command("U");
-                let command = self.powered(i, DimCommand::new(self.dim_layer_label(i)), power);
-                self.install_dim(i, command);
-                return Some(task);
-            }
-            _ => return None,
+    /// DIM's prompt again after a step, or POWERDIM's with `power`.
+    fn resume_dim(&mut self, i: usize, power: bool) {
+        let command = self.powered(i, DimCommand::new(self.dim_layer_label(i)), power);
+        self.install_dim(i, command);
+    }
+
+    /// Layer: DIMLAYER for the dimensions DIM makes next; the prompt repeats
+    /// until Enter or eXit.
+    fn dim_layer_step(&mut self, cmd: &str, i: usize) -> Task<Message> {
+        let layer = super::words_after_verb(cmd);
+        let task = self.dispatch_command(&format!("DIMLAYER {layer}"));
+        let command =
+            self.powered(i, DimCommand::at_layer(self.dim_layer_label(i)), is_power(cmd));
+        self.install_dim(i, command);
+        task
+    }
+
+    /// `?` at the Layer prompt: the layers' names, then the prompt again.
+    fn dim_layer_list_step(&mut self, cmd: &str, i: usize) {
+        let names: Vec<String> = self.tabs[i]
+            .scene
+            .session.document
+            .layers
+            .iter()
+            .map(|layer| layer.name.clone())
+            .collect();
+        for name in names {
+            self.command_line.push_output(&name);
         }
-        Some(Task::none())
+        let command =
+            self.powered(i, DimCommand::at_layer(self.dim_layer_label(i)), is_power(cmd));
+        self.install_dim(i, command);
+    }
+
+    fn dim_baseline_step(&mut self, cmd: &str, i: usize) {
+        self.dim_offset_settings(i);
+        let series = self
+            .dim_baseline_command(i, true)
+            .with_origin_picks(self.dimension_origin_picks(i));
+        let mut command =
+            self.powered(i, DimCommand::new(self.dim_layer_label(i)), is_power(cmd));
+        command.adopt(Box::new(series), false);
+        self.install_dim(i, command);
+    }
+
+    fn dim_continue_step(&mut self, cmd: &str, i: usize) {
+        let series = self
+            .dim_continue_command(i, true)
+            .with_origin_picks(self.dimension_origin_picks(i));
+        let mut command =
+            self.powered(i, DimCommand::new(self.dim_layer_label(i)), is_power(cmd));
+        command.adopt(Box::new(series), true);
+        self.install_dim(i, command);
     }
 }
 
-inventory::submit!(crate::app::commands::AppCommandFamily {
-    order: 80,
-    dispatch: |app, cmd, i| app.dispatch_dim_cmd(cmd, i),
+/// Whether the step `cmd` is POWERDIM's, not DIM's.
+fn is_power(cmd: &str) -> bool {
+    cmd.get(.."_POWERDIM".len()).is_some_and(|start| start.eq_ignore_ascii_case("_POWERDIM"))
+}
+
+inventory::submit!(super::AppCommandStart::new(&["DIM"], |app, _, i| {
+    app.start_dim(i);
+    Some(Task::none())
+}));
+inventory::submit!(super::AppCommandStart::new(&["POWERDIM"], |app, _, i| {
+    app.start_power_dim(i);
+    Some(Task::none())
+}));
+
+// The steps DIM and POWERDIM send (`DimCommand::hand_off`).
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_POWERDIM_UPDATE"]),
+    start: |app, _, i| {
+        let command = PowerDimCommand::new("H7".to_string());
+        app.command_line.push_info(&command.prompt());
+        app.command_line.set_step_options(command.options());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_DIM_LAYER ",
+    start: |app, cmd, i| Some(app.dim_layer_step(cmd, i)),
+});
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_POWERDIM_LAYER ",
+    start: |app, cmd, i| Some(app.dim_layer_step(cmd, i)),
+});
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_DIM_LAYER_LIST", "_POWERDIM_LAYER_LIST"]),
+    start: |app, cmd, i| {
+        app.dim_layer_list_step(cmd, i);
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_DIM_BASELINE", "_POWERDIM_BASELINE"]),
+    start: |app, cmd, i| {
+        app.dim_baseline_step(cmd, i);
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_DIM_CONTINUE", "_POWERDIM_CONTINUE"]),
+    start: |app, cmd, i| {
+        app.dim_continue_step(cmd, i);
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_DIM_ALIGN", "_POWERDIM_ALIGN"]),
+    start: |app, _, i| {
+        use crate::modules::annotate::dimspace::DimSpaceCommand;
+        let command = DimSpaceCommand::aligning();
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_DIM_DISTRIBUTE", "_POWERDIM_DISTRIBUTE"]),
+    start: |app, _, i| {
+        use crate::modules::annotate::dim_distribute::DimDistributeCommand;
+        app.dim_offset_settings(i);
+        let command = DimDistributeCommand::new(app.current_dimdli(i));
+        app.command_line.push_info(&command.prompt());
+        app.command_line.set_step_options(command.options());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        Some(Task::none())
+    },
+});
+// Undo: the last dimension goes, DIM goes on.
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_DIM_UNDO", "_POWERDIM_UNDO"]),
+    start: |app, cmd, i| {
+        let task = app.dispatch_command("U");
+        app.resume_dim(i, is_power(cmd));
+        Some(task)
+    },
 });
 
 #[cfg(test)]

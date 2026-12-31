@@ -99,7 +99,7 @@ fn kept_values(doc: &Document, viewport: Handle) -> Vec<&XRecordValue> {
 /// How far the viewport's list takes the assemblies apart.
 fn read_detail(app: &OpenCADStudio, i: usize, viewport: Handle) -> Detail {
     let mut detail = Detail::default();
-    for kept in kept_values(&app.tabs[i].scene.session.document, viewport).chunks_exact(4) {
+    for kept in kept_values(&app.tabs[i].scene.session.document, viewport).as_chunks::<4>().0 {
         match kept {
             [XRecordValue::Int16(level), XRecordValue::Int16(_), ..] => {
                 detail.level = usize::try_from(*level).ok().filter(|level| *level > 0);
@@ -114,7 +114,7 @@ fn read_detail(app: &OpenCADStudio, i: usize, viewport: Handle) -> Detail {
 /// What was set in the window for the viewport's parts, in the list's order.
 fn read_edits(app: &OpenCADStudio, i: usize, viewport: Handle) -> Vec<Row> {
     kept_values(&app.tabs[i].scene.session.document, viewport)
-        .chunks_exact(4)
+        .as_chunks::<4>().0.iter()
         .filter_map(|row| match row {
             [XRecordValue::Handle(block), XRecordValue::Int16(shown), XRecordValue::String(item), XRecordValue::String(name)] => {
                 Some(Row {
@@ -451,7 +451,7 @@ fn add_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle, found: &Vie
             fixed.push((DVec2::new(tip.x, tip.y), DVec2::new(middle.x, middle.y)));
         }
     }
-    let seen: Vec<((&Row, Handle), (&[DVec2], u32))> = rows
+    let seen: Vec<_> = rows
         .iter()
         .filter(|row| has_balloon(row))
         .filter_map(|row| {

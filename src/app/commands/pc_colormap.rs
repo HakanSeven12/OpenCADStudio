@@ -119,18 +119,18 @@ fn to_codec_ramp(ramp: &MapRamp) -> PointCloudColorRamp {
 }
 
 /// A new scheme identifier: a random GUID in the stored form.
-fn new_scheme_id() -> String {
+fn new_scheme_id() -> Result<String, getrandom::Error> {
     let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).expect("OS random source");
+    getrandom::fill(&mut bytes)?;
     let hex: String = bytes.iter().map(|b| format!("{b:02X}")).collect();
-    format!(
+    Ok(format!(
         "{}-{}-{}-{}-{}",
         &hex[0..8],
         &hex[8..12],
         &hex[12..16],
         &hex[16..20],
         &hex[20..32]
-    )
+    ))
 }
 
 /// `count` colours taken evenly along a scheme's blend.
@@ -289,41 +289,7 @@ impl OpenCADStudio {
                 }
             }
             PdfDialogMsg::MapNameCancel => state.naming = None,
-            PdfDialogMsg::MapNameOk => {
-                let Some((new, name)) = state.naming.take() else {
-                    return Task::none();
-                };
-                let name = name.trim().to_string();
-                let taken = state
-                    .ramps
-                    .iter()
-                    .any(|r| r.name.eq_ignore_ascii_case(&name))
-                    && !(!new && state.ramp().is_some_and(|r| r.name == name));
-                if name.is_empty() || taken {
-                    self.command_line.push_error(
-                        crate::t!("A color scheme with this name already exists.").as_ref(),
-                    );
-                    self.point_ui.point_cloud_color_map
-                        .as_mut()
-                        .map(|s| s.naming = Some((new, name)));
-                    return Task::none();
-                }
-                if new {
-                    let colors = state
-                        .ramp()
-                        .map(|r| r.colors.clone())
-                        .unwrap_or_else(|| vec![[255; 3], [0; 3]]);
-                    let id = new_scheme_id();
-                    state.ramps.push(MapRamp {
-                        id: id.clone(),
-                        name,
-                        colors,
-                    });
-                    state.slot_mut().scheme = id;
-                } else if let Some(ramp) = state.ramp_mut() {
-                    ramp.name = name;
-                }
-            }
+            PdfDialogMsg::MapNameOk => self.name_color_scheme(),
             // The last scheme stays; a slot naming a deleted one takes the first.
             PdfDialogMsg::MapDelete => {
                 if state.ramps.len() > 1 {
@@ -379,7 +345,8 @@ impl OpenCADStudio {
                 self.apply_point_cloud_color_map(i);
             }
             PdfDialogMsg::MapOk => {
-                if self.apply_point_cloud_color_map(i) {
+                let applied = self.apply_point_cloud_color_map(i);
+                if applied {
                     self.point_ui.point_cloud_color_map = None;
                     self.active_modal = None;
                 }
@@ -387,6 +354,51 @@ impl OpenCADStudio {
             _ => {}
         }
         Task::none()
+    }
+
+    /// The name typed: a new scheme with the colours of the one shown, or the
+    /// scheme renamed.
+    fn name_color_scheme(&mut self) {
+        let Some(state) = self.point_ui.point_cloud_color_map.as_mut() else {
+            return;
+        };
+        let Some((new, name)) = state.naming.take() else {
+            return;
+        };
+        let name = name.trim().to_string();
+        let taken = state
+            .ramps
+            .iter()
+            .any(|r| r.name.eq_ignore_ascii_case(&name))
+            && !(!new && state.ramp().is_some_and(|r| r.name == name));
+        if name.is_empty() || taken {
+            self.command_line.push_error(
+                crate::t!("A color scheme with this name already exists.").as_ref(),
+            );
+            state.naming = Some((new, name));
+            return;
+        }
+        if new {
+            let colors = state
+                .ramp()
+                .map(|r| r.colors.clone())
+                .unwrap_or_else(|| vec![[255; 3], [0; 3]]);
+            let id = match new_scheme_id() {
+                Ok(id) => id,
+                Err(error) => {
+                    self.command_line.push_error(&error.to_string());
+                    return;
+                }
+            };
+            state.ramps.push(MapRamp {
+                id: id.clone(),
+                name,
+                colors,
+            });
+            state.slot_mut().scheme = id;
+        } else if let Some(ramp) = state.ramp_mut() {
+            ramp.name = name;
+        }
     }
 
     /// Writes the dialog's schemes and the cloud's colouring as one undo

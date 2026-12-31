@@ -541,6 +541,9 @@ pub struct Linework {
     pub warnings: Vec<Warning>,
 }
 
+/// A shot: its number, its place and its control codes with their values.
+type CodedShot = (u32, [f64; 3], Vec<(Control, Option<f64>)>);
+
 /// Shots of one code and string number, in order, with their controls.
 struct Group {
     name: String,
@@ -548,7 +551,7 @@ struct Group {
     layer: String,
     rule: Rule,
     style: Style,
-    shots: Vec<(u32, [f64; 3], Vec<(Control, Option<f64>)>)>,
+    shots: Vec<CodedShot>,
     comments: Vec<String>,
 }
 
@@ -652,6 +655,128 @@ pub fn process(shots: &[Shot], table: &CodeTable) -> Linework {
     out
 }
 
+/// The shots with their places, without their control codes.
+fn plain(shots: &[CodedShot]) -> Vec<(u32, [f64; 3])> {
+    shots.iter().map(|(n, p, _)| (*n, *p)).collect()
+}
+
+/// A circle through the first 3 of `shots`; a line when they give none.
+fn edge_circle(shots: &[CodedShot], warn: &mut dyn FnMut(u32, String)) -> Piece {
+    let three = plain(&shots[..shots.len().min(3)]);
+    let circle = (three.len() == 3)
+        .then(|| circle3(three[0].1, three[1].1, three[2].1))
+        .flatten();
+    match circle {
+        Some((_, r, tilt, ring)) => Piece {
+            shape: Some((
+                ring.into_iter().map(straight).collect(),
+                true,
+                format!(
+                    "circle from 3 edge shots, diameter {:.3}, tilt {:.1}°",
+                    2.0 * r,
+                    tilt
+                ),
+            )),
+            shots: three,
+        },
+        None => {
+            warn(
+                three[0].0,
+                "a circle needs 3 shots on its edge, not in line; drawn as a line".into(),
+            );
+            Piece {
+                shots: three,
+                shape: None,
+            }
+        }
+    }
+}
+
+/// A circle round the first of `shots`, of the `radius` typed or through
+/// the shot after it; the shot alone when there is neither.
+fn centre_circle(shots: &[CodedShot], radius: Option<f64>, warn: &mut dyn FnMut(u32, String)) -> Piece {
+    let (number, at, _) = &shots[0];
+    if let Some(r) = radius
+        .map(f64::abs)
+        .filter(|r| *r > 0.0)
+    {
+        return Piece {
+            shots: plain(&shots[..1]),
+            shape: Some((
+                plan_circle(*at, r, at[2], 0.0),
+                true,
+                format!("circle from centre and radius {r:.3}"),
+            )),
+        };
+    }
+    if let Some((_, edge, _)) = shots.get(1) {
+        let r = (edge[0] - at[0]).hypot(edge[1] - at[1]);
+        if r > 0.0 {
+            let start = (edge[1] - at[1]).atan2(edge[0] - at[0]);
+            return Piece {
+                shots: plain(&shots[..2]),
+                shape: Some((
+                    plan_circle(*at, r, edge[2], start),
+                    true,
+                    format!("circle from centre and edge shot, diameter {:.3}", 2.0 * r),
+                )),
+            };
+        }
+    }
+    warn(
+        *number,
+        "a circle centre needs a radius or an edge shot; kept as a shot".into(),
+    );
+    Piece {
+        shots: plain(&shots[..1]),
+        shape: None,
+    }
+}
+
+/// A rectangle on the first 2 of `shots` and its `width`, or on 3 of them;
+/// a line when they give none.
+fn rectangle(shots: &[CodedShot], width: Option<f64>, warn: &mut dyn FnMut(u32, String)) -> Piece {
+    let need = if width.is_some() { 2 } else { 3 };
+    let sh = plain(&shots[..shots.len().min(need)]);
+    let side = sh
+        .get(1)
+        .map(|b| (b.1[0] - sh[0].1[0]).hypot(b.1[1] - sh[0].1[1]))
+        .unwrap_or(0.0);
+    if sh.len() < need || side <= 0.0 {
+        warn(
+            sh[0].0,
+            format!("a rectangle needs {need} shots; drawn as a line"),
+        );
+        return Piece {
+            shots: sh,
+            shape: None,
+        };
+    }
+    let (a, b) = (sh[0].1, sh[1].1);
+    let (rx, ry) = ((b[1] - a[1]) / side, -(b[0] - a[0]) / side); // right of a→b
+    let (w, zc, za) = match width {
+        Some(w) => (w, b[2], a[2]),
+        None => {
+            let c = sh[2].1;
+            ((c[0] - a[0]) * rx + (c[1] - a[1]) * ry, c[2], c[2])
+        }
+    };
+    let ring = [
+        a,
+        b,
+        [b[0] + w * rx, b[1] + w * ry, zc],
+        [a[0] + w * rx, a[1] + w * ry, za],
+    ];
+    Piece {
+        shape: Some((
+            ring.into_iter().map(straight).collect(),
+            true,
+            format!("rectangle {side:.3} x {:.3}", w.abs()),
+        )),
+        shots: sh,
+    }
+}
+
 /// The group's lines as its control codes split and shape them.
 fn pieces(g: &Group, warnings: &mut Vec<Warning>) -> Vec<Piece> {
     let mut out = Vec::new();
@@ -691,137 +816,19 @@ fn pieces(g: &Group, warnings: &mut Vec<Warning>) -> Vec<Piece> {
         let (number, at, controls) = &shots[i];
         let has = |c: Control| controls.iter().any(|(k, _)| *k == c);
         let value = |c: Control| controls.iter().find(|(k, _)| *k == c).and_then(|(_, v)| *v);
-        let plain = |range: std::ops::Range<usize>| {
-            shots[range]
-                .iter()
-                .map(|(n, p, _)| (*n, *p))
-                .collect::<Vec<_>>()
-        };
-        if has(Control::CircleEdge) {
+        if has(Control::CircleEdge) || has(Control::CircleCentre) || has(Control::Rectangle) {
             flush(&mut cur, &mut arcs, &mut out, &mut warn);
             open_arc = None;
-            let three = plain(i..(i + 3).min(shots.len()));
-            let circle = (three.len() == 3)
-                .then(|| circle3(three[0].1, three[1].1, three[2].1))
-                .flatten();
-            match circle {
-                Some((_, r, tilt, ring)) => out.push(Piece {
-                    shape: Some((
-                        ring.into_iter().map(straight).collect(),
-                        true,
-                        format!(
-                            "circle from 3 edge shots, diameter {:.3}, tilt {:.1}°",
-                            2.0 * r,
-                            tilt
-                        ),
-                    )),
-                    shots: three.clone(),
-                }),
-                None => {
-                    warn(
-                        *number,
-                        "a circle needs 3 shots on its edge, not in line; drawn as a line".into(),
-                    );
-                    out.push(Piece {
-                        shots: three.clone(),
-                        shape: None,
-                    });
-                }
-            }
-            i += three.len();
-            continue;
-        }
-        if has(Control::CircleCentre) {
-            flush(&mut cur, &mut arcs, &mut out, &mut warn);
-            open_arc = None;
-            if let Some(r) = value(Control::CircleCentre)
-                .map(f64::abs)
-                .filter(|r| *r > 0.0)
-            {
-                out.push(Piece {
-                    shots: plain(i..i + 1),
-                    shape: Some((
-                        plan_circle(*at, r, at[2], 0.0),
-                        true,
-                        format!("circle from centre and radius {r:.3}"),
-                    )),
-                });
-                i += 1;
-                continue;
-            }
-            if let Some((_, edge, _)) = shots.get(i + 1) {
-                let r = (edge[0] - at[0]).hypot(edge[1] - at[1]);
-                if r > 0.0 {
-                    let start = (edge[1] - at[1]).atan2(edge[0] - at[0]);
-                    out.push(Piece {
-                        shots: plain(i..i + 2),
-                        shape: Some((
-                            plan_circle(*at, r, edge[2], start),
-                            true,
-                            format!("circle from centre and edge shot, diameter {:.3}", 2.0 * r),
-                        )),
-                    });
-                    i += 2;
-                    continue;
-                }
-            }
-            warn(
-                *number,
-                "a circle centre needs a radius or an edge shot; kept as a shot".into(),
-            );
-            out.push(Piece {
-                shots: plain(i..i + 1),
-                shape: None,
-            });
-            i += 1;
-            continue;
-        }
-        if has(Control::Rectangle) {
-            flush(&mut cur, &mut arcs, &mut out, &mut warn);
-            open_arc = None;
-            let width = value(Control::Rectangle);
-            let need = if width.is_some() { 2 } else { 3 };
-            let sh = plain(i..(i + need).min(shots.len()));
-            let side = sh
-                .get(1)
-                .map(|b| (b.1[0] - sh[0].1[0]).hypot(b.1[1] - sh[0].1[1]))
-                .unwrap_or(0.0);
-            if sh.len() < need || side <= 0.0 {
-                warn(
-                    *number,
-                    format!("a rectangle needs {need} shots; drawn as a line"),
-                );
-                i += sh.len();
-                out.push(Piece {
-                    shots: sh,
-                    shape: None,
-                });
-                continue;
-            }
-            let (a, b) = (sh[0].1, sh[1].1);
-            let (rx, ry) = ((b[1] - a[1]) / side, -(b[0] - a[0]) / side); // right of a→b
-            let (w, zc, za) = match width {
-                Some(w) => (w, b[2], a[2]),
-                None => {
-                    let c = sh[2].1;
-                    ((c[0] - a[0]) * rx + (c[1] - a[1]) * ry, c[2], c[2])
-                }
+            let from = &shots[i..];
+            let piece = if has(Control::CircleEdge) {
+                edge_circle(from, &mut warn)
+            } else if has(Control::CircleCentre) {
+                centre_circle(from, value(Control::CircleCentre), &mut warn)
+            } else {
+                rectangle(from, value(Control::Rectangle), &mut warn)
             };
-            let ring = [
-                a,
-                b,
-                [b[0] + w * rx, b[1] + w * ry, zc],
-                [a[0] + w * rx, a[1] + w * ry, za],
-            ];
-            out.push(Piece {
-                shape: Some((
-                    ring.into_iter().map(straight).collect(),
-                    true,
-                    format!("rectangle {side:.3} x {:.3}", w.abs()),
-                )),
-                shots: sh,
-            });
-            i += need;
+            i += piece.shots.len();
+            out.push(piece);
             continue;
         }
         if has(Control::Start) && !cur.is_empty() {
@@ -1011,6 +1018,10 @@ fn plan_circle(c: [f64; 3], r: f64, z: f64, start: f64) -> Vec<Vertex> {
     ]
 }
 
+/// A 3D circle: centre, radius, tilt from level in degrees, and the points
+/// round it.
+pub type Circle3 = ([f64; 3], f64, f64, Vec<[f64; 3]>);
+
 /// The 3D circle through 3 points: centre, radius, tilt from level in
 /// degrees, and [`CIRCLE_SEGMENTS`] points round it starting at `a`.
 /// `None` when the points are in line.
@@ -1018,7 +1029,7 @@ pub fn circle3(
     a: [f64; 3],
     b: [f64; 3],
     c: [f64; 3],
-) -> Option<([f64; 3], f64, f64, Vec<[f64; 3]>)> {
+) -> Option<Circle3> {
     let sub = |p: [f64; 3], q: [f64; 3]| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
     let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
     let cross = |p: [f64; 3], q: [f64; 3]| {
@@ -1296,10 +1307,14 @@ pub fn unique_name(base: &str, taken: &mut std::collections::HashSet<String>) ->
     if taken.insert(base.to_uppercase()) {
         return base.to_string();
     }
-    (2..)
-        .map(|k| format!("{base} ({k})"))
-        .find(|name| taken.insert(name.to_uppercase()))
-        .expect("a free name")
+    let mut k = 2;
+    loop {
+        let name = format!("{base} ({k})");
+        if taken.insert(name.to_uppercase()) {
+            return name;
+        }
+        k += 1;
+    }
 }
 
 /// The report: lines and points per layer, then every warning with its

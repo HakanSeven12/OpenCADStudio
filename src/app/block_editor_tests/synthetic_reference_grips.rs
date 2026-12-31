@@ -100,16 +100,18 @@ fn swing_door() -> (OpenCADStudio, Handle, Handle, i32) {
     )
     .unwrap();
     config::set(doc, def, thickness, Some(1)).unwrap();
-    actions::create_with_options(
+    actions::create_with_frame_points(
         doc,
         def,
         Kind::Stretch,
         thickness,
         Some(XyKeyPoint::End),
         &leaf,
-        DVec3::ZERO,
-        Some([DVec3::new(-2., 2., 0.), DVec3::new(72., 8., 0.)]),
-        None,
+        actions::ActionPlace {
+            location: DVec3::ZERO,
+            frame: Some(&[DVec3::new(-2., 2., 0.), DVec3::new(72., 8., 0.)]),
+            array_offsets: None,
+        },
     )
     .unwrap();
     let id = actions::all_parameters(doc, def)
@@ -174,16 +176,18 @@ fn window() -> (OpenCADStudio, Handle, Handle, i32) {
             [DVec3::new(-10., -5., 0.), DVec3::new(10., 15., 0.)],
         ),
     ] {
-        actions::create_with_options(
+        actions::create_with_frame_points(
             doc,
             def,
             Kind::Stretch,
             width,
             Some(key),
             &targets,
-            DVec3::ZERO,
-            Some(frame),
-            None,
+            actions::ActionPlace {
+                location: DVec3::ZERO,
+                frame: Some(&frame),
+                array_offsets: None,
+            },
         )
         .unwrap();
     }
@@ -228,12 +232,21 @@ fn drag(app: &mut OpenCADStudio, insert: Handle, id: i32, role: usize, distance:
     target
 }
 
+/// A line's two ends.
+type LineEnds = (DVec3, DVec3);
+
+/// An arc's centre, radius, start and end angle.
+type ArcShape = (DVec3, f64, f64, f64);
+
+/// A line's two ends in the plane.
+type FlatEnds = ((f64, f64), (f64, f64));
+
 /// The evaluated geometry of `insert`, in block coordinates, as line end
 /// points and arcs (center, radius, start and end angle).
 fn geometry(
     doc: &document::Document,
     insert: Handle,
-) -> (Vec<(DVec3, DVec3)>, Vec<(DVec3, f64, f64, f64)>) {
+) -> (Vec<LineEnds>, Vec<ArcShape>) {
     let EntityType::Insert(reference) = doc.get_entity(insert).unwrap() else {
         panic!()
     };
@@ -251,7 +264,7 @@ fn geometry(
     (lines, arcs)
 }
 
-fn assert_lines(actual: &[(DVec3, DVec3)], expected: &[((f64, f64), (f64, f64))], context: &str) {
+fn assert_lines(actual: &[LineEnds], expected: &[FlatEnds], context: &str) {
     assert_eq!(actual.len(), expected.len(), "{context}: line count");
     for (index, ((a, b), (ea, eb))) in actual.iter().zip(expected).enumerate() {
         let ea = DVec3::new(ea.0, ea.1, 0.);
@@ -559,16 +572,18 @@ fn coupled_flip_synthetic() -> (OpenCADStudio, Handle, i32, i32, i32) {
     .unwrap();
 
     // Stretch action associated with Linear
-    actions::create_with_options(
+    actions::create_with_frame_points(
         doc,
         def,
         Kind::Stretch,
         linear,
         Some(XyKeyPoint::End),
         &[members[0], members[1], members[2]],
-        DVec3::ZERO,
-        Some([DVec3::new(90., -5., 0.), DVec3::new(110., 25., 0.)]),
-        None,
+        actions::ActionPlace {
+            location: DVec3::ZERO,
+            frame: Some(&[DVec3::new(90., -5., 0.), DVec3::new(110., 25., 0.)]),
+            array_offsets: None,
+        },
     )
     .unwrap();
 

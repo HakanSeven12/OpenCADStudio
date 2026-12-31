@@ -36,7 +36,9 @@ pub fn ensure_pasted_image_reactors(
         };
         let mut entity = document::EntityType::RasterImage(image.clone());
         scene.session.ensure_image_definition(&mut entity);
-        *scene.session.document.get_entity_mut(handle).expect("pasted image") = entity;
+        if let Some(pasted) = scene.session.document.get_entity_mut(handle) {
+            *pasted = entity;
+        }
     }
 }
 

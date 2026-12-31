@@ -732,6 +732,118 @@ fn walk_steps<'a>(
     }
 }
 
+/// The part of the graphics state that a pen comes from.
+#[derive(Clone)]
+struct PenState {
+    ctm: Affine,
+    width: f64,
+    rgb: [u8; 3],
+    /// Components of the stroke colour space (0 for a pattern).
+    components: usize,
+}
+
+/// The colour with these components in its colour space.
+fn color_rgb(v: &[f64]) -> [u8; 3] {
+    let c = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    match v {
+        [g] => [c(*g); 3],
+        [r, g, b] => [c(*r), c(*g), c(*b)],
+        [cy, m, y, k] => [
+            c((1.0 - cy) * (1.0 - k)),
+            c((1.0 - m) * (1.0 - k)),
+            c((1.0 - y) * (1.0 - k)),
+        ],
+        _ => [0, 0, 0],
+    }
+}
+
+/// How many components the colours of a colour space have, 0 for a pattern.
+fn color_components(name: &Name<'_>, resources: &hayro::hayro_syntax::page::Resources<'_>) -> usize {
+    use hayro::hayro_syntax::object::{Object, Stream};
+    match name.as_ref() {
+        b"DeviceGray" | b"G" | b"CalGray" => 1,
+        b"DeviceRGB" | b"RGB" => 3,
+        b"DeviceCMYK" | b"CMYK" => 4,
+        b"Pattern" => 0,
+        _ => match resources.get_color_space(name) {
+            Some(Object::Array(array)) => {
+                match array.iter::<Name<'_>>().next().as_ref().map(|f| f.as_ref()) {
+                    Some(b"ICCBased") => array
+                        .iter::<Stream<'_>>()
+                        .next()
+                        .and_then(|s| s.dict().get::<usize>(b"N"))
+                        .unwrap_or(3),
+                    Some(b"CalRGB") | Some(b"Lab") => 3,
+                    Some(b"Pattern") => 0,
+                    _ => 1,
+                }
+            }
+            Some(Object::Name(n)) if n.as_ref() == b"Pattern" => 0,
+            _ => 3,
+        },
+    }
+}
+
+fn number(v: &hayro::hayro_syntax::object::Number) -> f64 {
+    v.as_f64()
+}
+
+/// Adds to `path` what a path construction operator draws from the `current`
+/// point.
+fn trace_path(op: &TypedInstruction<'_, '_>, path: &mut BezPath, current: &mut Point) {
+    match op {
+        TypedInstruction::MoveTo(m) => {
+            let p = Point::new(number(&m.0), number(&m.1));
+            path.move_to(p);
+            *current = p;
+        }
+        // A segment or a close with no current point (no `m` before
+        // it, as in a damaged file) is left out, as the interpreter
+        // leaves it.
+        TypedInstruction::LineTo(_)
+        | TypedInstruction::CubicTo(_)
+        | TypedInstruction::CubicStartTo(_)
+        | TypedInstruction::CubicEndTo(_)
+        | TypedInstruction::ClosePath(_)
+            if path.elements().is_empty() => {}
+        TypedInstruction::LineTo(m) => {
+            let p = Point::new(number(&m.0), number(&m.1));
+            path.line_to(p);
+            *current = p;
+        }
+        TypedInstruction::CubicTo(c) => {
+            let p = Point::new(number(&c.4), number(&c.5));
+            path.curve_to(
+                Point::new(number(&c.0), number(&c.1)),
+                Point::new(number(&c.2), number(&c.3)),
+                p,
+            );
+            *current = p;
+        }
+        TypedInstruction::CubicStartTo(c) => {
+            let p = Point::new(number(&c.2), number(&c.3));
+            path.curve_to(*current, Point::new(number(&c.0), number(&c.1)), p);
+            *current = p;
+        }
+        TypedInstruction::CubicEndTo(c) => {
+            let p = Point::new(number(&c.2), number(&c.3));
+            path.curve_to(Point::new(number(&c.0), number(&c.1)), p, p);
+            *current = p;
+        }
+        TypedInstruction::ClosePath(_) => path.close_path(),
+        TypedInstruction::RectPath(r) => {
+            let (x, y, w, h) = (number(&r.0), number(&r.1), number(&r.2), number(&r.3));
+            path.move_to((x, y));
+            path.line_to((x + w, y));
+            path.line_to((x + w, y + h));
+            path.line_to((x, y + h));
+            path.close_path();
+            *current = Point::new(x, y);
+        }
+        _ => {}
+    }
+}
+
 /// The stroke colour and width current when each path the interpreter drew
 /// was painted, followed through the page's operators (the interpreter hands
 /// a fill only its fill colour). Left unset when the drawn paths do not match
@@ -741,55 +853,9 @@ fn assign_pens(
     initial: Affine,
     device: &mut Collector,
 ) {
-    use hayro::hayro_syntax::object::{Dict, Number, Object, Stream};
-    #[derive(Clone)]
-    struct State {
-        ctm: Affine,
-        width: f64,
-        rgb: [u8; 3],
-        /// Components of the stroke colour space (0 for a pattern).
-        components: usize,
-    }
-    fn to_rgb(v: &[f64]) -> [u8; 3] {
-        let c = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-        match v {
-            [g] => [c(*g); 3],
-            [r, g, b] => [c(*r), c(*g), c(*b)],
-            [cy, m, y, k] => [
-                c((1.0 - cy) * (1.0 - k)),
-                c((1.0 - m) * (1.0 - k)),
-                c((1.0 - y) * (1.0 - k)),
-            ],
-            _ => [0, 0, 0],
-        }
-    }
-    fn components(name: &Name<'_>, resources: &hayro::hayro_syntax::page::Resources<'_>) -> usize {
-        match name.as_ref() {
-            b"DeviceGray" | b"G" | b"CalGray" => 1,
-            b"DeviceRGB" | b"RGB" => 3,
-            b"DeviceCMYK" | b"CMYK" => 4,
-            b"Pattern" => 0,
-            _ => match resources.get_color_space(name) {
-                Some(Object::Array(array)) => {
-                    match array.iter::<Name<'_>>().next().as_ref().map(|f| f.as_ref()) {
-                        Some(b"ICCBased") => array
-                            .iter::<Stream<'_>>()
-                            .next()
-                            .and_then(|s| s.dict().get::<usize>(b"N"))
-                            .unwrap_or(3),
-                        Some(b"CalRGB") | Some(b"Lab") => 3,
-                        Some(b"Pattern") => 0,
-                        _ => 1,
-                    }
-                }
-                Some(Object::Name(n)) if n.as_ref() == b"Pattern" => 0,
-                _ => 3,
-            },
-        }
-    }
-    let f = |v: &Number| v.as_f64();
-    let pen = |s: &State| (s.rgb, s.width * s.ctm.determinant().abs().sqrt());
-    let mut stack = vec![State {
+    use hayro::hayro_syntax::object::Dict;
+    let pen = |s: &PenState| (s.rgb, s.width * s.ctm.determinant().abs().sqrt());
+    let mut stack = vec![PenState {
         ctm: Affine::IDENTITY,
         width: 1.0,
         rgb: [0, 0, 0],
@@ -830,10 +896,10 @@ fn assign_pens(
                 }
             }
             TypedInstruction::Transform(t) => {
-                let m = Affine::new([f(&t.0), f(&t.1), f(&t.2), f(&t.3), f(&t.4), f(&t.5)]);
+                let m = Affine::new([number(&t.0), number(&t.1), number(&t.2), number(&t.3), number(&t.4), number(&t.5)]);
                 stack[top].ctm *= m;
             }
-            TypedInstruction::LineWidth(w) => stack[top].width = f(&w.0),
+            TypedInstruction::LineWidth(w) => stack[top].width = number(&w.0),
             TypedInstruction::SetGraphicsState(gs) => {
                 let width = resources
                     .get_ext_g_state(gs.0)
@@ -843,80 +909,32 @@ fn assign_pens(
                 }
             }
             TypedInstruction::StrokeColorDeviceGray(g) => {
-                (stack[top].rgb, stack[top].components) = (to_rgb(&[f(&g.0)]), 1)
+                (stack[top].rgb, stack[top].components) = (color_rgb(&[number(&g.0)]), 1)
             }
             TypedInstruction::StrokeColorDeviceRgb(c) => {
-                (stack[top].rgb, stack[top].components) = (to_rgb(&[f(&c.0), f(&c.1), f(&c.2)]), 3)
+                (stack[top].rgb, stack[top].components) = (color_rgb(&[number(&c.0), number(&c.1), number(&c.2)]), 3)
             }
             TypedInstruction::StrokeColorCmyk(c) => {
                 (stack[top].rgb, stack[top].components) =
-                    (to_rgb(&[f(&c.0), f(&c.1), f(&c.2), f(&c.3)]), 4)
+                    (color_rgb(&[number(&c.0), number(&c.1), number(&c.2), number(&c.3)]), 4)
             }
             TypedInstruction::ColorSpaceStroke(cs) => {
-                stack[top].components = components(cs.0, resources);
+                stack[top].components = color_components(cs.0, resources);
                 stack[top].rgb = [0, 0, 0];
             }
             TypedInstruction::StrokeColor(c) => {
                 if stack[top].components != 0 {
-                    let v: Vec<f64> = c.0.iter().map(f).collect();
-                    stack[top].rgb = to_rgb(&v);
+                    let v: Vec<f64> = c.0.iter().map(number).collect();
+                    stack[top].rgb = color_rgb(&v);
                 }
             }
             TypedInstruction::StrokeColorNamed(c) => {
-                let v: Vec<f64> = c.0.iter().map(f).collect();
+                let v: Vec<f64> = c.0.iter().map(number).collect();
                 stack[top].rgb = if stack[top].components == 0 {
                     [0, 0, 0]
                 } else {
-                    to_rgb(&v)
+                    color_rgb(&v)
                 };
-            }
-            TypedInstruction::MoveTo(m) => {
-                let p = Point::new(f(&m.0), f(&m.1));
-                path.move_to(p);
-                current = p;
-            }
-            // A segment or a close with no current point (no `m` before
-            // it, as in a damaged file) is left out, as the interpreter
-            // leaves it.
-            TypedInstruction::LineTo(_)
-            | TypedInstruction::CubicTo(_)
-            | TypedInstruction::CubicStartTo(_)
-            | TypedInstruction::CubicEndTo(_)
-            | TypedInstruction::ClosePath(_)
-                if path.elements().is_empty() => {}
-            TypedInstruction::LineTo(m) => {
-                let p = Point::new(f(&m.0), f(&m.1));
-                path.line_to(p);
-                current = p;
-            }
-            TypedInstruction::CubicTo(c) => {
-                let p = Point::new(f(&c.4), f(&c.5));
-                path.curve_to(
-                    Point::new(f(&c.0), f(&c.1)),
-                    Point::new(f(&c.2), f(&c.3)),
-                    p,
-                );
-                current = p;
-            }
-            TypedInstruction::CubicStartTo(c) => {
-                let p = Point::new(f(&c.2), f(&c.3));
-                path.curve_to(current, Point::new(f(&c.0), f(&c.1)), p);
-                current = p;
-            }
-            TypedInstruction::CubicEndTo(c) => {
-                let p = Point::new(f(&c.2), f(&c.3));
-                path.curve_to(Point::new(f(&c.0), f(&c.1)), p, p);
-                current = p;
-            }
-            TypedInstruction::ClosePath(_) => path.close_path(),
-            TypedInstruction::RectPath(r) => {
-                let (x, y, w, h) = (f(&r.0), f(&r.1), f(&r.2), f(&r.3));
-                path.move_to((x, y));
-                path.line_to((x + w, y));
-                path.line_to((x + w, y + h));
-                path.line_to((x, y + h));
-                path.close_path();
-                current = Point::new(x, y);
             }
             TypedInstruction::EndPath(_) => path = BezPath::new(),
             TypedInstruction::StrokePath(_) | TypedInstruction::CloseAndStrokePath(_) => {
@@ -945,7 +963,7 @@ fn assign_pens(
                 calls.push((pen(&stack[top]), Some(fill)));
                 calls.push((pen(&stack[top]), None));
             }
-            _ => {}
+            _ => trace_path(op, &mut path, &mut current),
         }
     });
     if calls.len() != device.path_calls.len() {
@@ -1448,7 +1466,7 @@ impl<'a> Device<'a> for Collector {
                 let at = |x: f64, y: f64| pt(transform * Point::new(x, y));
                 if let Some(clip) = clip {
                     let mut any_visible = false;
-                    for (i, pixel) in rgba.chunks_exact_mut(4).enumerate() {
+                    for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                         let x = (i % w as usize) as f64 + 0.5;
                         let y = (i / w as usize) as f64 + 0.5;
                         if pixel[3] != 0 && !inside_convex(clip, at(x, y)) {

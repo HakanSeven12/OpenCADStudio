@@ -18,6 +18,12 @@ related: DDUNITS, DWGUNITS, UN
 | **Positive angles run clockwise** | Measures angles clockwise instead of counterclockwise. Sets [`ANGDIR`](ANGDIR-System-Variable). |
 | **Insertion scale › Unit** | What one drawing unit measures (for example Millimeters). Blocks and drawings inserted from elsewhere are scaled by it; Unitless inserts them unscaled. Sets [`INSUNITS`](INSUNITS-System-Variable). |
 
+## Script form
+`-UNITS` asks on the command line, in this order; Enter keeps the value shown.
+1. The length format by its number, then the decimal places. Architectural and fractional units ask for the smallest fraction instead (`16` for 1/16).
+2. The angle format by its number, then its decimal places.
+3. The direction of angle 0 in degrees, and whether angles run clockwise.
+
 ## Notes
 - The dialog only changes how numbers are written and how inserted content is scaled. It never moves or resizes geometry; use [`DWGUNITS`](DWGUNITS-Command) for that.
 - The settings are stored in the drawing.

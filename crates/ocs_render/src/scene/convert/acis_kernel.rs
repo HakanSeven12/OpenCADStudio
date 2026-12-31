@@ -38,6 +38,54 @@ pub fn tessellate_sat(
     )
 }
 
+/// The material each face names, by the record of the face.
+fn face_materials(document: &SatDocument) -> std::collections::HashMap<i32, document::Handle> {
+    document
+        .records
+        .iter()
+        .filter(|record| record.entity_type == "material-adesk-attrib")
+        .filter_map(|record| {
+            let owner = record.token_pointer(2)?.0;
+            let handle = record.token(3)?.as_integer()?;
+            (owner >= 0 && handle > 0).then(|| (owner, document::Handle::new(handle as u64)))
+        })
+        .collect()
+}
+
+/// The colour each face has of its own, by the record of the face. A true
+/// colour attribute outranks the index one beside it, which only holds its
+/// nearest index.
+fn face_colors(document: &SatDocument, alpha: f32) -> std::collections::HashMap<i32, [f32; 4]> {
+    document
+        .records
+        .iter()
+        .filter(|record| record.entity_type == "color-adesk-attrib")
+        .chain(
+            document
+                .records
+                .iter()
+                .filter(|record| record.entity_type == "truecolor-adesk-attrib"),
+        )
+        .filter_map(|record| {
+            let owner = record.token_pointer(2)?.0;
+            let mut value = record.token(3)?.as_integer()?;
+            if record.entity_type == "truecolor-adesk-attrib" {
+                value = (value & 0x00FF_FFFF) | 0x0100_0000;
+            }
+            let source = if (1..=255).contains(&value) {
+                document::Color::from_index(value as i16)
+            } else if value > 257 {
+                document::Color::from_true_color_value(value as i32)
+            } else {
+                return None;
+            };
+            let mut rgba = crate::scene::convert::tess_util::aci_to_rgba(&source);
+            rgba[3] = alpha;
+            Some((owner, rgba))
+        })
+        .collect()
+}
+
 /// [`tessellate_sat`] for bodies already lifted from `document`.
 #[allow(clippy::too_many_arguments)]
 pub fn tessellate_lifted(
@@ -70,46 +118,8 @@ pub fn tessellate_lifted(
     let mut triangle_materials = Vec::new();
     let mut triangle_colors = Vec::new();
     let mut curved_gens = Vec::new();
-    let face_materials: std::collections::HashMap<i32, document::Handle> = document
-        .records
-        .iter()
-        .filter(|record| record.entity_type == "material-adesk-attrib")
-        .filter_map(|record| {
-            let owner = record.token_pointer(2)?.0;
-            let handle = record.token(3)?.as_integer()?;
-            (owner >= 0 && handle > 0).then(|| (owner, document::Handle::new(handle as u64)))
-        })
-        .collect();
-    // A true colour attribute outranks the index one beside it, which only
-    // holds its nearest index.
-    let face_colors: std::collections::HashMap<i32, [f32; 4]> = document
-        .records
-        .iter()
-        .filter(|record| record.entity_type == "color-adesk-attrib")
-        .chain(
-            document
-                .records
-                .iter()
-                .filter(|record| record.entity_type == "truecolor-adesk-attrib"),
-        )
-        .filter_map(|record| {
-            let owner = record.token_pointer(2)?.0;
-            let mut value = record.token(3)?.as_integer()?;
-            if record.entity_type == "truecolor-adesk-attrib" {
-                value = (value & 0x00FF_FFFF) | 0x0100_0000;
-            }
-            let source = if (1..=255).contains(&value) {
-                document::Color::from_index(value as i16)
-            } else if value > 257 {
-                document::Color::from_true_color_value(value as i32)
-            } else {
-                return None;
-            };
-            let mut rgba = crate::scene::convert::tess_util::aci_to_rgba(&source);
-            rgba[3] = color[3];
-            Some((owner, rgba))
-        })
-        .collect();
+    let face_materials = face_materials(document);
+    let face_colors = face_colors(document, color[3]);
     // A face Solidcore cannot mesh leaves a hole, the same as one that never read — so both
     // are counted before calling the mesh whole.
     let mut undrawn = 0usize;
@@ -168,7 +178,6 @@ pub fn tessellate_lifted(
         triangle_materials,
         triangle_colors,
         color,
-        None,
     ));
     if let [single] = bodies {
         if ocs_solid::model::is_solid(&single.brep) {

@@ -161,7 +161,7 @@ fn a_file_of_another_writer_is_read() {
          0000ff995c7934043480000000000000010000003d54000000";
     for (text, version, format, classes) in [(FORMAT_3, 2, 3, [2, 6]), (FORMAT_7, 4, 7, [62, 66])] {
         let digits: Vec<u32> = text.chars().filter_map(|c| c.to_digit(16)).collect();
-        let bytes = digits.chunks_exact(2).map(|d| (d[0] * 16 + d[1]) as u8);
+        let bytes = digits.as_chunks::<2>().0.iter().map(|d| (d[0] * 16 + d[1]) as u8);
         let unpacked = cloud(&bytes.collect::<Vec<u8>>(), MOST_POINTS).expect("the file");
         let point = |at, intensity, class, rgb| TestPoint {
             at,

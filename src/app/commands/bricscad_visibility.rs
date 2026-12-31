@@ -207,21 +207,7 @@ impl OpenCADStudio {
                 }
             }
             VisMsg::NewParameterPick => {
-                let Some((name, state)) = panel.new_parameter.take() else {
-                    return Task::none();
-                };
-                let (name, state) = (name.trim().to_string(), state.trim().to_string());
-                if name.is_empty() || state.is_empty() {
-                    panel.new_parameter = Some((name, state));
-                    return Task::none();
-                }
-                panel.page = Some((name.clone(), state.clone()));
-                if self.visibility_states_owner(i).is_some() {
-                    self.pick_for_bricscad_visibility(
-                        i,
-                        &format!("_VISIBILITYSTATES{SEP}{name}{SEP}{state}{SEP}ADD"),
-                    );
-                }
+                self.pick_for_new_visibility_parameter(i);
             }
             VisMsg::NewState(parameter) => {
                 panel.new_state = Some((parameter, String::new()));
@@ -233,18 +219,7 @@ impl OpenCADStudio {
                 }
             }
             VisMsg::NewStateCommit => {
-                let Some((parameter, name)) = panel.new_state.take() else {
-                    return Task::none();
-                };
-                let name = name.trim().to_string();
-                if name.is_empty() {
-                    return Task::none();
-                }
-                if self.apply_bricscad_visibility(i, &parameter, &name, Action::NewState, &[]) {
-                    self.palettes.bricscad_visibility.page = Some((parameter, name));
-                } else {
-                    self.palettes.bricscad_visibility.new_state = Some((parameter, name));
-                }
+                self.commit_new_visibility_state(i);
             }
             VisMsg::Name(parameter, state, clone) => {
                 let name = state.clone().unwrap_or_else(|| parameter.clone());
@@ -264,27 +239,7 @@ impl OpenCADStudio {
                 }
             }
             VisMsg::NameCommit => {
-                let Some(naming) = panel.naming.clone() else {
-                    return Task::none();
-                };
-                let name = naming.name.trim();
-                let manage = if naming.clone {
-                    Manage::Clone(name)
-                } else {
-                    Manage::Rename(name)
-                };
-                let done = self.edit_visibility_states(i, |scene, owner| {
-                    let state = naming.state.as_deref();
-                    scene.manage_bricscad_visibility(owner, &naming.parameter, state, manage)
-                });
-                // A refused name stays to be corrected.
-                if done {
-                    let panel = &mut self.palettes.bricscad_visibility;
-                    panel.naming = None;
-                    if naming.state.is_some() {
-                        panel.page = Some((naming.parameter.clone(), name.to_string()));
-                    }
-                }
+                self.commit_visibility_name(i);
             }
             VisMsg::Delete(parameter, state) => {
                 panel.naming = None;
@@ -349,6 +304,69 @@ impl OpenCADStudio {
             }
         }
         Task::none()
+    }
+
+    /// Gives the parameter or state the name typed, or makes a copy of it so named.
+    fn commit_visibility_name(&mut self, i: usize) {
+        let panel = &mut self.palettes.bricscad_visibility;
+        let Some(naming) = panel.naming.clone() else {
+            return;
+        };
+        let name = naming.name.trim();
+        let manage = if naming.clone {
+            Manage::Clone(name)
+        } else {
+            Manage::Rename(name)
+        };
+        let done = self.edit_visibility_states(i, |scene, owner| {
+            let state = naming.state.as_deref();
+            scene.manage_bricscad_visibility(owner, &naming.parameter, state, manage)
+        });
+        // A refused name stays to be corrected.
+        if done {
+            let panel = &mut self.palettes.bricscad_visibility;
+            panel.naming = None;
+            if naming.state.is_some() {
+                panel.page = Some((naming.parameter.clone(), name.to_string()));
+            }
+        }
+    }
+
+    /// Adds the state just named; a refused name stays to be corrected.
+    fn commit_new_visibility_state(&mut self, i: usize) {
+        let panel = &mut self.palettes.bricscad_visibility;
+        let Some((parameter, name)) = panel.new_state.take() else {
+            return;
+        };
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        if self.apply_bricscad_visibility(i, &parameter, &name, Action::NewState, &[]) {
+            self.palettes.bricscad_visibility.page = Some((parameter, name));
+        } else {
+            self.palettes.bricscad_visibility.new_state = Some((parameter, name));
+        }
+    }
+
+    /// Asks for the objects the new parameter's first state starts with.
+    fn pick_for_new_visibility_parameter(&mut self, i: usize) {
+        let panel = &mut self.palettes.bricscad_visibility;
+        let Some((name, state)) = panel.new_parameter.take() else {
+            return;
+        };
+        let (name, state) = (name.trim().to_string(), state.trim().to_string());
+        if name.is_empty() || state.is_empty() {
+            panel.new_parameter = Some((name, state));
+            return;
+        }
+        panel.page = Some((name.clone(), state.clone()));
+        if self.visibility_states_owner(i).is_some() {
+            self.pick_for_bricscad_visibility(
+                i,
+                &format!("_VISIBILITYSTATES{SEP}{name}{SEP}{state}{SEP}ADD"),
+            );
+        }
     }
 }
 

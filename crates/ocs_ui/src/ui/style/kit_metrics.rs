@@ -280,6 +280,31 @@ pub const FORM_BUTTON_H: f32 = 22.0;
 pub const FORM_BUTTON_PAD_X: f32 = 8.0;
 pub const FORM_BUTTON_RADIUS: f32 = 2.0;
 
+/// The Customize window's columns: the tree's and the Command List's
+/// widths (the properties take the rest).
+pub const CUI_TREE_W: f32 = 290.0;
+pub const CUI_LIST_W: f32 = 270.0;
+/// The Properties page: the width of a column of ticks.
+pub const PROPS_TICK_W: f32 = 72.0;
+/// The room inside each column of the Customize window's surface: left
+/// and top, right and bottom.
+pub const CUI_COLUMN_PAD: [f32; 2] = [8.0, 6.0];
+/// The Customize preview: the room round it for its shadow, and how wide
+/// it fades out at its edges.
+pub const CUI_SHADOW_ROOM: f32 = 12.0;
+pub const CUI_FADE_W: f32 = 72.0;
+
+/// A row of a tree with indent guides: its height and corners, the indent
+/// per level and the width of a fold caret's cell.
+pub const TREE_ROW_H: f32 = 28.0;
+pub const TREE_ROW_RADIUS: f32 = 6.0;
+pub const TREE_INDENT: f32 = 16.0;
+pub const TREE_CARET_W: f32 = 18.0;
+/// The ⋯ button at such a row's end: its side, corners and icon.
+pub const MORE_BUTTON: f32 = 22.0;
+pub const MORE_RADIUS: f32 = 4.0;
+pub const MORE_ICON: f32 = 14.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,28 +335,3 @@ mod tests {
         }
     }
 }
-
-/// The Customize window's columns: the tree's and the Command List's
-/// widths (the properties take the rest).
-pub const CUI_TREE_W: f32 = 290.0;
-pub const CUI_LIST_W: f32 = 270.0;
-/// The Properties page: the width of a column of ticks.
-pub const PROPS_TICK_W: f32 = 72.0;
-/// The room inside each column of the Customize window's surface: left
-/// and top, right and bottom.
-pub const CUI_COLUMN_PAD: [f32; 2] = [8.0, 6.0];
-/// The Customize preview: the room round it for its shadow, and how wide
-/// it fades out at its edges.
-pub const CUI_SHADOW_ROOM: f32 = 12.0;
-pub const CUI_FADE_W: f32 = 72.0;
-
-/// A row of a tree with indent guides: its height and corners, the indent
-/// per level and the width of a fold caret's cell.
-pub const TREE_ROW_H: f32 = 28.0;
-pub const TREE_ROW_RADIUS: f32 = 6.0;
-pub const TREE_INDENT: f32 = 16.0;
-pub const TREE_CARET_W: f32 = 18.0;
-/// The ⋯ button at such a row's end: its side, corners and icon.
-pub const MORE_BUTTON: f32 = 22.0;
-pub const MORE_RADIUS: f32 = 4.0;
-pub const MORE_ICON: f32 = 14.0;

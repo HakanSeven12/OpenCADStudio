@@ -67,6 +67,32 @@ fn spec_json(spec: &graph::Spec) -> Value {
     })
 }
 
+/// The node type an `add` request names.
+fn requested_item(req: &Value) -> Parsed<PaletteItem> {
+    let name = req["type"]
+        .as_str()
+        .ok_or_else(|| failure("type_required", "Supply type: a node type from action library"))?;
+    // A name can be both (Point): `kind` picks one.
+    let object = ObjectKind::from_name(name).map(PaletteItem::Object);
+    let operation = ops::resolve(name).map(PaletteItem::Op);
+    Ok(match (req["kind"].as_str().map(str::to_ascii_lowercase).as_deref(), object, operation) {
+        (Some("object"), Some(item), _) | (Some("operation"), _, Some(item)) => item,
+        (None, Some(_), Some(_)) => {
+            return Err(failure(
+                "ambiguous_node_type",
+                format!("{name:?} is both an object and an operation; add kind: object or operation"),
+            ))
+        }
+        (None, Some(item), None) | (None, None, Some(item)) => item,
+        _ => {
+            return Err(failure(
+                "unknown_node_type",
+                format!("No node type {name:?}; see action library"),
+            ))
+        }
+    })
+}
+
 impl OpenCADStudio {
     pub(super) fn control_node_graph(&mut self, req: &Value) -> Result<Task<Message>, Value> {
         let action = req["action"]
@@ -90,28 +116,7 @@ impl OpenCADStudio {
                 }
             }
             "add" => {
-                let name = req["type"]
-                    .as_str()
-                    .ok_or_else(|| failure("type_required", "Supply type: a node type from action library"))?;
-                // A name can be both (Point): `kind` picks one.
-                let object = ObjectKind::from_name(name).map(PaletteItem::Object);
-                let operation = ops::resolve(name).map(PaletteItem::Op);
-                let item = match (req["kind"].as_str().map(str::to_ascii_lowercase).as_deref(), object, operation) {
-                    (Some("object"), Some(item), _) | (Some("operation"), _, Some(item)) => item,
-                    (None, Some(_), Some(_)) => {
-                        return Err(failure(
-                            "ambiguous_node_type",
-                            format!("{name:?} is both an object and an operation; add kind: object or operation"),
-                        ))
-                    }
-                    (None, Some(item), None) | (None, None, Some(item)) => item,
-                    _ => {
-                        return Err(failure(
-                            "unknown_node_type",
-                            format!("No node type {name:?}; see action library"),
-                        ))
-                    }
-                };
+                let item = requested_item(req)?;
                 let graph = &mut self.tabs[i].graph;
                 let position = match req["position"].as_array() {
                     Some(xy) => iced::Point::new(

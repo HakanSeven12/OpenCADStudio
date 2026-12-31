@@ -51,7 +51,7 @@ pub(in crate::app) struct AutoUpdate {
 /// What a job is for.
 enum Purpose {
     /// The view `spec` that `request` places.
-    Place { request: Request, spec: ViewSpec },
+    Place { request: Request, spec: Box<ViewSpec> },
     /// VIEWUPDATE.
     Update,
     /// The update when a layout opens.
@@ -60,7 +60,7 @@ enum Purpose {
 
 /// What a job worked out.
 enum Outcome {
-    View(Drawn),
+    View(Box<Drawn>),
     Update(Vec<UpdatedView>),
     /// The thread stopped without a result.
     Failed(String),
@@ -157,15 +157,15 @@ impl OpenCADStudio {
             spec.clone(),
             Purpose::Place {
                 request: request(),
-                spec: spec.clone(),
+                spec: Box::new(spec.clone()),
             },
         );
         let work: Work = Box::new(move |cancel| {
             let contents = draw_view(&model, &wanted, cancel);
-            Outcome::View(Drawn {
+            Outcome::View(Box::new(Drawn {
                 spec: wanted,
                 contents,
-            })
+            }))
         });
         Err(self.wait_for_views(i, name, purpose, work))
     }
@@ -334,9 +334,9 @@ impl OpenCADStudio {
         match purpose {
             Purpose::Place { request, spec } => {
                 let drawn = match outcome {
-                    Outcome::View(drawn) => drawn,
+                    Outcome::View(drawn) => *drawn,
                     Outcome::Failed(error) => Drawn {
-                        spec,
+                        spec: *spec,
                         contents: Err(error),
                     },
                     Outcome::Update(_) => return Task::none(),

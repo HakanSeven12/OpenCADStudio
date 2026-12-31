@@ -80,7 +80,7 @@ impl OpenCADStudio {
             _ => {
                 // The settings SETVAR reads and writes through one table.
                 let var = crate::app::sysvars::find(name)?;
-                let (shown, _) = (var.run)(self, i, &name.to_owned(), &None).ok()?;
+                let (shown, _) = (var.run)(self, i, name, &None).ok()?;
                 let text = shown.split_once('=').map_or("", |(_, value)| value.trim());
                 let value = crate::app::sysvars::typed_value(name, text);
                 Some(value.parse().map_or_else(|_| Text(text.to_owned()), Number))

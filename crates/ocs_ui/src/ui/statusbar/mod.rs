@@ -1,5 +1,6 @@
 //! Bottom status bar — Model/Layout tabs + OSNAP toggle + status info
 
+mod pills;
 pub mod spacemouse;
 pub mod status_menu;
 pub mod statusbar_config;
@@ -29,6 +30,7 @@ const MIN_TAB_STRIP_W: f32 = 240.0;
 pub const LAYOUT_RENAME_INPUT_ID: &str = "layout_rename_input";
 
 use crate::ui::message::Message;
+use pills::*;
 use crate::snap::Snapper;
 use crate::t;
 use crate::ui::statusbar::status_menu::Entry as StatusMenuEntry;
@@ -215,6 +217,27 @@ pub struct StatusBarReadout {
     pub modemacro: String,
 }
 
+/// What the bar shows of the drawing and the program.
+pub struct StatusBarState<'a> {
+    pub layout: StatusBarLayoutState<'a>,
+    pub modes: StatusBarModes,
+    pub readout: StatusBarReadout,
+    pub menu_data: StatusMenuData<'a>,
+    /// Remaining degrees of freedom for the current parametric scope.
+    /// `None` when the scope has no `ParametricConstraintSet` yet (nothing
+    /// constrained), so the badge stays invisible until it's actually
+    /// relevant.
+    pub parametric_dof: Option<usize>,
+    /// Number of redundant/conflicting constraints in the current scope.
+    /// Zero hides the pill entirely, so an ordinarily/fully-constrained
+    /// drawing sees no new clutter.
+    pub parametric_conflicts: usize,
+    /// What is drawing the scene. Only a degraded verdict shows anything.
+    pub gpu_status: &'a crate::scene::pipeline::GpuStatus,
+    /// The 3D mouse's pill, while there is one to show.
+    pub spacemouse: Option<Element<'a, Message>>,
+}
+
 #[derive(Clone, Default)]
 pub struct StatusBar {
     #[allow(dead_code)]
@@ -261,77 +284,20 @@ impl StatusBar {
     pub fn view<'a>(
         &'a self,
         snapper: &'a Snapper,
-        layout: StatusBarLayoutState<'a>,
-        modes: StatusBarModes,
-        readout: StatusBarReadout,
         // Which pills the user has chosen to show on the bar.
         config: &'a StatusBarConfig,
-        menu_data: StatusMenuData<'a>,
-        // Remaining degrees of freedom for the current parametric scope.
-        // `None` when the scope
-        // has no `ParametricConstraintSet` yet (nothing constrained), so the
-        // badge stays invisible until it's actually relevant.
-        parametric_dof: Option<usize>,
-        // Number of redundant/conflicting constraints in the current scope.
-        // Zero hides
-        // the pill entirely, so an ordinarily/fully-constrained drawing sees
-        // no new clutter.
-        parametric_conflicts: usize,
-        // What is drawing the scene. Only a degraded verdict shows anything.
-        gpu_status: &'a crate::scene::pipeline::GpuStatus,
-        spacemouse: Option<Element<'a, Message>>,
+        state: StatusBarState<'a>,
     ) -> Element<'a, Message> {
-        let StatusBarLayoutState {
-            layouts,
-            block_tabs,
-            current_layout,
-            active_block,
-            is_start,
-            rename_state,
-            viewport_scale,
-            viewport_count,
-            in_mspace,
-            show_layout_tabs,
-            layout_tabs_one_row,
-            last_layout,
-            annotation_scale,
-            scale_pill_enabled,
-            annotation_all_visible,
-            annotation_auto_add,
-            viewport_scale_synced,
-            viewport_locked,
-            lineweight_display,
-            constraint_status,
-            geo_system,
-            plugin_busy,
-            jobs_busy,
-            plugin_status,
-        } = layout;
-        let StatusBarModes {
-            grid,
-            grid_snap,
-            ortho_mode,
-            polar_mode,
-            polar_increment_deg,
-            dyn_input,
-            otrack,
-            dynamic_ucs,
-            isometric_drafting,
-            iso_plane,
-            clean_screen,
-            linear_format,
-            isolation_active,
-            transparency_display,
-            quick_properties,
-            rollover_tips,
-            selection_filter_active,
-            selection_cycling,
-            toolbars_locked,
-            lasso,
-            render_mode,
-            render_style_name,
-            view_direction,
-        } = modes;
+        let StatusBarState {
+            layout,
+            modes,
+            readout,
+            menu_data,
+            parametric_dof,
+            parametric_conflicts,
+            gpu_status,
+            spacemouse,
+        } = state;
         let StatusBarReadout {
             cursor_world,
             coords_mode,
@@ -339,120 +305,9 @@ impl StatusBar {
             picking,
             modemacro,
         } = readout;
-        let StatusMenuData {
-            layout_names,
-            polar_custom_input,
-            viewport_scale_input,
-            scale_is_model,
-            current_scale_name,
-            scale_list,
-            has_selection,
-            selection_types,
-            selection_filter,
-            sub_object_picks,
-            tooltip_hidden,
-            workspaces,
-            current_workspace,
-            menu_max_height,
-        } = menu_data;
-        let menu_max_height = self.menu_room(menu_max_height);
+        let tooltip_hidden = menu_data.tooltip_hidden;
+        let menu_max_height = self.menu_room(menu_data.menu_max_height);
 
-        // Leftmost hamburger: opens a dropdown listing Model + every layout, so
-        // a layout can be picked directly even when the tab strip is scrolled.
-        let menu_icon = if is_start {
-            crate::ui::icons::themed_disabled(crate::ui::icons::MENU, 16.0)
-        } else {
-            crate::ui::icons::themed_secondary(crate::ui::icons::MENU, 16.0)
-        };
-        let menu_button = button(menu_icon).style(button::subtle).padding([4, 8]);
-        let (layout_rows, layout_menu_w) =
-            statusbar_menu::layout_entries(
-                &layout_names,
-                current_layout,
-                show_layout_tabs.then_some(layout_tabs_one_row),
-                menu_max_height,
-            );
-        let menu_btn = if is_start {
-            tip(
-                menu_button.into(),
-                t!("Open or create a drawing to manage layouts."),
-            )
-        } else {
-            status_menu::menu_bar(
-                menu_tip(
-                    menu_button
-                        .on_press(Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)))
-                        .into(),
-                    t!("Model and layout list"),
-                    tooltip_hidden,
-                ),
-                layout_rows,
-                layout_menu_w,
-            )
-        };
-
-        let add_button = button(text("+").size(12))
-            .style(button::subtle)
-            .padding([4, 8]);
-        let add_btn = if is_start {
-            tip(
-                add_button.into(),
-                t!("Open or create a drawing to add a layout."),
-            )
-        } else {
-            add_button.on_press(Message::Layout(LayoutMsg::Create)).into()
-        };
-
-        // ── Right side ────────────────────────────────────────────────────
-        let osnap_active = snapper.is_active();
-
-        let vp_label = if viewport_count > 0 {
-            t!("%{n} VP", n = viewport_count).into_owned()
-        } else {
-            String::new()
-        };
-        // Scale pill: opens the scale picker popup.
-        // Model space: always interactive, shows annotation scale.
-        // Paper space: interactive only when a viewport is active/selected.
-        // Keep its text identical to the active drawing-defined scale. Rebuilding
-        // the label from the numeric factor turns an architectural
-        // `1/2" = 1'-0"` scale into `1:24`, mixing formats in the same control.
-        let scale_label = if current_scale_name.is_empty() {
-            active_scale_label(
-                scale_is_model,
-                annotation_scale,
-                viewport_scale,
-                &scale_list,
-            )
-            .unwrap_or_else(|| {
-                if scale_is_model {
-                    format_scale(Some(1.0 / annotation_scale as f64))
-                } else {
-                    format_scale(viewport_scale)
-                }
-            })
-        } else {
-            current_scale_name.clone()
-        };
-        let scale_element: Element<'_, Message> = if scale_pill_enabled {
-            status_menu::menu_bar(
-                menu_tip(
-                    popup_pill(&scale_label),
-                    t!("Annotation / Viewport Scale\nClick to change"),
-                    tooltip_hidden,
-                ),
-                crate::ui::popup::scale_popup::menu_entries(
-                    scale_is_model,
-                    &current_scale_name,
-                    viewport_scale,
-                    &scale_list,
-                    viewport_scale_input,
-                ),
-                if scale_is_model { 150.0 } else { 120.0 },
-            )
-        } else {
-            status_pill(scale_label)
-        };
         // Build the right-side pills, honouring the user's per-pill visibility.
         // They live in a flex-wrap flow (WrapFlow) so they spill onto extra rows
         // when the width can't hold them all on one line.
@@ -461,84 +316,13 @@ impl StatusBar {
         if !modemacro.is_empty() {
             pills.push(status_pill(modemacro));
         }
-        // Not a `StatusPill` and not hideable: it is there only while a
-        // plugin command runs, and leads so it is the first thing seen.
-        if let Some(busy) = plugin_busy {
-            let label = match busy.percent {
-                Some(percent) => crate::tr!(
-                    "plugin-busy",
-                    "pill-progress",
-                    command = busy.command.to_string(),
-                    percent = percent.to_string()
-                ),
-                None => crate::tr!("plugin-busy", "pill", command = busy.command.to_string()),
-            };
-            pills.push(tip(
-                busy_pill(crate::i18n::plain(label)),
-                crate::tr!("plugin-busy", "pill-tip").into(),
-            ));
-            if let Some(line) = busy.line {
-                pills.push(
-                    container(
-                        text(crate::ui::text_util::elide(line, BUSY_LINE_CHARS))
-                            .size(12)
-                            .style(|theme: &Theme| iced::widget::text::Style {
-                                color: Some(crate::ui::style::readable::muted_text(theme)),
-                            }),
-                    )
-                    .padding([4, 2])
-                    .into(),
-                );
-            }
-            match busy.cancel {
-                Some(false) => pills.push(tip(
-                    button(text(crate::tr!("plugin-busy", "cancel")).size(12))
-                        .on_press(Message::Plugin(PluginMsg::RunCancel))
-                        .padding([3, 8])
-                        .into(),
-                    crate::tr!("plugin-busy", "cancel-tip").into(),
-                )),
-                Some(true) => pills.push(busy_pill(crate::i18n::plain(crate::tr!(
-                    "plugin-busy",
-                    "cancel-asked"
-                )))),
-                None => {}
-            }
-        }
-        // Work running off the UI thread: sits next to the plugin pill, has
-        // no Cancel of its own.
-        if let Some(jobs) = jobs_busy {
-            let pill = match jobs.percent {
-                Some(percent) => busy_progress_pill(jobs.pill_text(), percent),
-                None => busy_pill(jobs.pill_text()),
-            };
-            pills.push(tip(pill, jobs.tip_text().into()));
-        }
-        for line in plugin_status {
-            pills.push(status_pill(crate::ui::text_util::elide(line, BUSY_LINE_CHARS)));
-        }
+        activity_pills(&mut pills, &layout);
         if vis(StatusPill::SpaceMouse) {
             if let Some(pill) = spacemouse {
                 pills.push(pill);
             }
         }
-        // Not a `StatusPill` and not hideable: the scene is on a software
-        // rasterizer or not drawn at all, and the popup that said so has been
-        // dismissed. This stays for the session and reopens it. Many people
-        // never read the command line, so this is the one place the fact
-        // remains visible.
-        if let Some(label) = gpu_pill_label(gpu_status) {
-            let detail = match gpu_status {
-                crate::scene::pipeline::GpuStatus::Software(adapter) => {
-                    format!("{}\n{}", adapter.name, crate::tr!("gpu", "pill-tip"))
-                }
-                _ => crate::tr!("gpu", "pill-tip"),
-            };
-            pills.push(tip(
-                warning_pill(label, Message::About(AboutMsg::GpuWarningOpen)),
-                detail.into(),
-            ));
-        }
+        pills.extend(gpu_pill(gpu_status));
         if vis(StatusPill::Coords) {
             let coords_label = format_coords(cursor_world, last_point, coords_mode, picking);
             let chars = self.coords_pill_chars(coords_mode, &coords_label);
@@ -547,378 +331,23 @@ impl StatusBar {
                 t!("Cursor coordinates ($COORDS)\nClick to cycle: static / live / polar"),
             ));
         }
-        // Not a `StatusPill` (so not user-hideable yet): invisible until the
-        // current scope actually has a ParametricConstraintSet, so a drawing
-        // that never uses parametric constraints sees no new clutter.
-        if let Some(dof) = parametric_dof {
-            let pill = if dof == 0 {
-                success_pill(crate::tf!("DOF: {dof}").into_owned())
-            } else {
-                status_pill(crate::tf!("DOF: {dof}").into_owned())
-            };
-            pills.push(tip(
-                pill,
-                if dof == 0 {
-                    t!("Fully constrained — no remaining degrees of freedom")
-                } else {
-                    t!("Remaining degrees of freedom in the current parametric constraint scope")
-                },
-            ));
-        }
-        if let Some(enabled) = constraint_status {
-            pills.push(tip(
-                toggle_pill(
-                    include_bytes!("../../../../../assets/icons/constrain/gc_fix.svg"),
-                    enabled,
-                    Message::BlockEditorSettings(BlockEditorSettingsMsg::ToggleBlockConstraintStatus),
-                ),
-                t!("Constraint status display (BCONSTATUSMODE)"),
-            ));
-        }
-        // Each click removes one flagged constraint.
-        if parametric_conflicts > 0 {
-            pills.push(
-                tip(
-                    action_pill(
-                        crate::tf!("⚠ {parametric_conflicts} conflicting").into_owned(),
-                        Message::ResolveOneParametricConflict,
-                    ),
-                    t!("One or more parametric constraints conflict or are redundant\nClick to remove one and re-solve"),
-                ),
-            );
-        }
-        if vis(StatusPill::Grid) {
-            pills.push(with_settings(
-                tip(
-                    toggle_pill(crate::ui::icons::GRID, grid, Message::StatusBar(StatusBarMsg::ToggleGrid)),
-                    t!("Toggle Grid"),
-                ),
-                t!("Grid Settings..."),
-                DraftingSettingsTab::SnapAndGrid,
-            ));
-        }
-        if vis(StatusPill::Snap) {
-            pills.push(with_settings(
-                tip(
-                    toggle_pill(crate::ui::icons::SNAP, grid_snap, Message::StatusBar(StatusBarMsg::ToggleGridSnap)),
-                    t!("Toggle Grid Snap"),
-                ),
-                t!("Snap Settings..."),
-                DraftingSettingsTab::SnapAndGrid,
-            ));
-        }
-        if vis(StatusPill::Ortho) {
-            pills.push(tip(
-                toggle_pill(crate::ui::icons::ST_ORTHO, ortho_mode, Message::StatusBar(StatusBarMsg::ToggleOrtho)),
-                t!("Orthogonal Mode\nF8"),
-            ));
-        }
-        if vis(StatusPill::Lwt) {
-            pills.push(tip(
-                toggle_pill(
-                    crate::ui::icons::ST_LWT,
-                    lineweight_display,
-                    Message::StatusBar(StatusBarMsg::ToggleLineweightDisplay),
-                ),
-                t!("Show Lineweight\nLWDISPLAY"),
-            ));
-        }
-        if vis(StatusPill::Polar) {
-            pills.push(polar_pill(
-                polar_mode,
-                polar_increment_deg,
-                tooltip_hidden,
-                crate::ui::popup::polar_popup::menu_entries(
-                    polar_increment_deg,
-                    polar_custom_input,
-                ),
-            ));
-        }
-        if vis(StatusPill::Dyn) {
-            pills.push(with_settings(
-                tip(
-                    toggle_pill(crate::ui::icons::ST_DYN, dyn_input, Message::StatusBar(StatusBarMsg::ToggleDynInput)),
-                    t!("Dynamic Input\nF12"),
-                ),
-                t!("Dynamic Input Settings..."),
-                DraftingSettingsTab::DynamicInput,
-            ));
-        }
-        if vis(StatusPill::Otrack) {
-            pills.push(with_settings(
-                tip(
-                    toggle_pill(crate::ui::icons::ST_OTRACK, otrack, Message::StatusBar(StatusBarMsg::ToggleOTrack)),
-                    t!("Object Snap Tracking\nF11"),
-                ),
-                t!("Object Snap Tracking Settings..."),
-                DraftingSettingsTab::ObjectSnap,
-            ));
-        }
-        if vis(StatusPill::Ducs) {
-            pills.push(tip(
-                toggle_pill(
-                    crate::ui::icons::ST_DUCS,
-                    dynamic_ucs,
-                    Message::StatusBar(StatusBarMsg::ToggleDynamicUcs),
-                ),
-                t!("Dynamic UCS\nF6"),
-            ));
-        }
-        if vis(StatusPill::Osnap) {
-            pills.push(osnap_btn(
-                osnap_active,
-                snapper.snap_enabled,
-                tooltip_hidden,
-                crate::ui::popup::snap_popup::menu_entries(snapper, isometric_drafting, iso_plane),
-            ));
-        }
-        // ── QUAD field (docs/quad-menu.md §3.6) ──────────────────────────
-        // One mastertoggle left of the pill's caret opens the display-option
-        // popup, both wired through `Message::Quad` / `Message::QuadOption`.
-        // The mirrored flags live on `StatusBar` (refreshed per message by
-        // the app). Hidden until turned on from the customization menu.
-        if vis(StatusPill::Quad) {
-            pills.push(quad_pill(
-                self.quad.on,
-                tooltip_hidden,
-                crate::ui::popup::quad_status::menu_entries(self.quad),
-            ));
-        }
-        if vis(StatusPill::Space) {
-            pills.push(
-                tip(
-                    space_mode_btn(current_layout, in_mspace),
-                    t!("PAPER: double-click viewport to enter MSPACE\nMODEL: click to switch to Model Space"),
-                ),
-            );
-        }
-        if vis(StatusPill::Scale) {
-            pills.push(scale_element);
-        }
-        if vis(StatusPill::AnnoVisibility) {
-            pills.push(tip(
-                toggle_pill(
-                    ST_ANNO_VISIBILITY,
-                    annotation_all_visible,
-                    Message::StatusBar(StatusBarMsg::ToggleAnnotationVisibility),
-                ),
-                t!("Show Annotation Objects"),
-            ));
-        }
-        if vis(StatusPill::AnnoAutoAdd) {
-            pills.push(tip(
-                toggle_pill(
-                    ST_ANNO_AUTO_ADD,
-                    annotation_auto_add,
-                    Message::StatusBar(StatusBarMsg::ToggleAnnotationAutoAdd),
-                ),
-                t!("Automatically Add Scales"),
-            ));
-        }
-        if vis(StatusPill::VpScaleSync) {
-            if let Some(synced) = viewport_scale_synced {
-                pills.push(tip(
-                    toggle_pill(
-                        ST_VP_SCALE_SYNC,
-                        synced,
-                        Message::Viewport(ViewportMsg::SyncViewportAnnotationScale),
-                    ),
-                    t!("Viewport / Annotation Scale Sync"),
-                ));
-            }
-        }
-        if vis(StatusPill::VpLock) {
-            if let Some(locked) = viewport_locked {
-                pills.push(tip(
-                    toggle_pill(crate::ui::icons::LOCK, locked, Message::StatusBar(StatusBarMsg::ToggleViewportLock)),
-                    t!("Lock/Unlock Viewport"),
-                ));
-            }
-        }
-        if vis(StatusPill::Units) {
-            pills.push(status_menu::menu_bar(
-                menu_tip(
-                    popup_pill(t!(crate::modules::draw::units::linear_format_short(
-                        linear_format
-                    ))),
-                    t!("Units (LUNITS)\nHow lengths are written\nClick to change"),
-                    tooltip_hidden,
-                ),
-                crate::ui::popup::units_popup::menu_entries(linear_format),
-                140.0,
-            ));
-        }
-        if vis(StatusPill::Geo) {
-            if let Some((name, details)) = geo_system {
-                pills.push(tip(popup_pill(name), details.into()));
-            }
-        }
-        if vis(StatusPill::Transparency) {
-            pills.push(tip(
-                toggle_pill(
-                    crate::ui::icons::ST_TRANSPARENCY,
-                    transparency_display,
-                    Message::StatusBar(StatusBarMsg::ToggleTransparencyDisplay),
-                ),
-                t!("Show Transparency\nForce opaque when off"),
-            ));
-        }
-        if vis(StatusPill::Isolate) {
-            pills.push(status_menu::menu_bar(
-                menu_tip(
-                    toggle_pill(
-                        crate::ui::icons::ST_ISOLATE,
-                        isolation_active,
-                        Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)),
-                    ),
-                    t!("Isolate Objects\nClick for Isolate / Hide / End"),
-                    tooltip_hidden,
-                ),
-                crate::ui::popup::isolate_popup::menu_entries(has_selection, isolation_active),
-                160.0,
-            ));
-        }
-        if vis(StatusPill::QuickProps) {
-            pills.push(with_settings(
-                tip(
-                    toggle_pill(
-                        crate::ui::icons::ST_QUICKPROPS,
-                        quick_properties,
-                        Message::StatusBar(StatusBarMsg::ToggleQuickProperties),
-                    ),
-                    t!("Quick Properties\nFloating panel on selection"),
-                ),
-                t!("Quick Properties Settings..."),
-                DraftingSettingsTab::QuickProperties,
-            ));
-        }
-        if vis(StatusPill::RolloverTips) {
-            pills.push(tip(
-                toggle_pill(
-                    crate::ui::icons::ST_ROLLOVERTIPS,
-                    rollover_tips,
-                    Message::StatusBar(StatusBarMsg::ToggleRolloverTips),
-                ),
-                crate::tr!("property-box", "button-tip").into(),
-            ));
-        }
-        if vis(StatusPill::SelFilter) {
-            pills.push(status_menu::menu_bar(
-                menu_tip(
-                    toggle_pill(
-                        crate::ui::icons::ST_FILTER,
-                        selection_filter_active,
-                        Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)),
-                    ),
-                    t!("Selection Filtering\nLimit which object types can be picked"),
-                    tooltip_hidden,
-                ),
-                crate::ui::popup::selection_filter_popup::menu_entries(
-                    &selection_types,
-                    selection_filter,
-                    sub_object_picks,
-                ),
-                180.0,
-            ));
-        }
-        if vis(StatusPill::SelCycle) {
-            pills.push(with_settings(
-                tip(
-                    toggle_pill(
-                        crate::ui::icons::ST_SELCYCLE,
-                        selection_cycling,
-                        Message::StatusBar(StatusBarMsg::ToggleSelectionCycling),
-                    ),
-                    t!("Selection Cycling\nRepeat-click to step through overlapping objects"),
-                ),
-                t!("Selection Cycling Settings..."),
-                DraftingSettingsTab::SelectionCycling,
-            ));
-        }
-        if vis(StatusPill::Lasso) {
-            pills.push(tip(
-                toggle_pill(
-                    crate::ui::icons::ST_LASSO,
-                    lasso,
-                    Message::StatusBar(StatusBarMsg::ToggleLasso),
-                ),
-                format!("{}\nPICKAUTO", t!("Allow Press and Drag for Lasso")).into(),
-            ));
-        }
-        if vis(StatusPill::Vp) && !vp_label.is_empty() {
-            pills.push(tip(
-                status_pill(vp_label),
-                t!("Viewport count in active layout"),
-            ));
-        }
-        if toolbars_locked {
-            pills.push(tip(
-                toggle_pill(
-                    crate::icon_assets::LOCK,
-                    true,
-                    Message::Toolbars(crate::ui::toolbars::Msg::Unlock),
-                ),
-                crate::tr!("toolbar", "statusbar-lockui").into(),
-            ));
-        }
-        if let (true, Some(current)) = (vis(StatusPill::ViewDirection), view_direction) {
-            pills.push(status_menu::menu_bar(
-                menu_tip(
-                    popup_pill(crate::ui::popup::view_direction_popup::view_name(current)),
-                    format!("{}\n{} -VIEW", t!("View Direction"), t!("Command:")).into(),
-                    tooltip_hidden,
-                ),
-                crate::ui::popup::view_direction_popup::menu_entries(current),
-                160.0,
-            ));
-        }
-        if vis(StatusPill::VisualStyle) {
-            let label = render_style_name.unwrap_or_else(|| {
-                t!(crate::modules::view::visual_style::label_for(render_mode)).into_owned()
-            });
-            pills.push(status_menu::menu_bar(
-                menu_tip(
-                    popup_pill(label),
-                    format!("{}\n{} VSCURRENT", t!("Visual Style"), t!("Command:")).into(),
-                    tooltip_hidden,
-                ),
-                crate::ui::popup::visual_style_popup::menu_entries(render_mode),
-                180.0,
-            ));
-        }
-        if vis(StatusPill::CleanScreen) {
-            pills.push(tip(
-                toggle_pill(
-                    crate::ui::icons::ST_CLEANSCREEN,
-                    clean_screen,
-                    Message::Panels(PanelsMsg::ToggleCleanScreen),
-                ),
-                t!("Clean Screen\nHide ribbon and panels"),
-            ));
-        }
-        if vis(StatusPill::Workspace) {
-            let title = workspaces
-                .iter()
-                .find(|ws| ws.name.eq_ignore_ascii_case(current_workspace))
-                .map_or_else(|| current_workspace.to_string(), |ws| ws.title.clone());
-            pills.push(status_menu::menu_bar(
-                menu_tip(
-                    workspace_btn(config.workspace_label.then_some(title.clone())),
-                    format!(
-                        "{}\n{title}",
-                        crate::tr!("toolbar", "workspace-switch")
-                    )
-                    .into(),
-                    tooltip_hidden,
-                ),
-                statusbar_menu::workspace_entries(
-                    workspaces,
-                    current_workspace,
-                    config.workspace_label,
-                ),
-                220.0,
-            ));
-        }
+        parametric_pills(
+            &mut pills,
+            parametric_dof,
+            layout.constraint_status,
+            parametric_conflicts,
+        );
+        self.drafting_pills(
+            &mut pills,
+            config,
+            snapper,
+            &modes,
+            layout.lineweight_display,
+            &menu_data,
+        );
+        annotation_pills(&mut pills, config, &layout, modes.linear_format, &menu_data);
+        selection_pills(&mut pills, config, &modes, &menu_data, layout.viewport_count);
+        view_pills(&mut pills, config, &modes, &menu_data);
         // Customization handle: opens the pill show/hide menu. It sits
         // beside the pills, not among them: a pill shown or hidden from this
         // menu shifted its place in the list, which handed the open menu's
@@ -964,62 +393,11 @@ impl StatusBar {
                     .into(),
             );
         }
-        left.push(menu_btn);
+        left.push(layout_menu(&layout, &menu_data, menu_max_height));
         // In one row: Model stays put, the other tabs scroll beside it.
         let mut strip: Vec<Element<'_, Message>> = Vec::new();
-        if show_layout_tabs {
-            // Paper layouts only: `layouts[0]` is always "Model". Derived once
-            // from the shared `Arc` and cloned (cheap refcount bump) per tab.
-            let reorderable_layouts: Arc<[String]> = Arc::from(layouts.get(1..).unwrap_or(&[]));
-            // Shared once per frame: block tabs carry no reorder set, so reuse
-            // one empty Arc (refcount bump) instead of allocating per tab.
-            let empty_reorderable: Arc<[String]> = Arc::from([] as [String; 0]);
-            let mut place = |tab: Element<'a, Message>, id: String, fixed: bool| {
-                if fixed || !layout_tabs_one_row {
-                    left.push(tab);
-                } else {
-                    strip.push(container(tab).id(iced::widget::Id::from(id)).into());
-                }
-            };
-            for (index, name) in layouts.iter().enumerate() {
-                let is_active = active_block.is_none() && name.as_str() == current_layout;
-                let renaming = rename_state
-                    .filter(|(orig, _)| orig.as_str() == name.as_str())
-                    .map(|(_, edit)| edit.as_str());
-                let switch_msg = Message::Layout(LayoutMsg::Switch(name.to_owned()));
-                let tab = space_tab(
-                    name.to_owned(),
-                    is_active,
-                    // The layout to go back to from Model.
-                    layout_tabs_one_row
-                        && current_layout == "Model"
-                        && last_layout == Some(name.as_str()),
-                    renaming,
-                    !is_start,
-                    reorderable_layouts.clone(),
-                    layout_tabs_one_row,
-                    switch_msg,
-                    LAYOUT_TAB_KEY,
-                );
-                place(tab, format!("{LAYOUT_TAB_KEY}:{name}"), index == 0);
-            }
-            for name in block_tabs.iter() {
-                let is_active = active_block.as_deref() == Some(name.as_str());
-                let switch_msg = Message::BlockEdit(BlockEditMsg::Switch(name.to_owned()));
-                let tab = space_tab(
-                    name.to_owned(),
-                    is_active,
-                    false,
-                    None,
-                    !is_start,
-                    empty_reorderable.clone(),
-                    layout_tabs_one_row,
-                    switch_msg,
-                    BLOCK_TAB_KEY,
-                );
-                place(tab, format!("{BLOCK_TAB_KEY}:{name}"), false);
-            }
-            place(add_btn, String::new(), false);
+        if layout.show_layout_tabs {
+            layout_tabs(&mut left, &mut strip, &layout);
         }
         let left_area = iced::widget::Row::with_children(left)
             .spacing(2.0)
@@ -1036,18 +414,7 @@ impl StatusBar {
         }
 
         container(wrap)
-            .style(|theme: &Theme| {
-                let palette = theme.palette();
-                container::Style {
-                    background: Some(Background::Color(palette.background.base.color)),
-                    border: Border {
-                        color: palette.background.neutral.color,
-                        width: 1.0,
-                        radius: 0.0.into(),
-                    },
-                    ..Default::default()
-                }
-            })
+            .style(bar_style)
             .width(Length::Fill)
             // One row matches the drawing (document) tab bar height so the three
             // horizontal strips — tabs, status bar, command line — line up.
@@ -1055,6 +422,20 @@ impl StatusBar {
             // second row when the width can't hold both blocks.
             .padding([0, 4])
             .into()
+    }
+}
+
+/// The bar's surface, with a hairline around it.
+fn bar_style(theme: &Theme) -> container::Style {
+    let palette = theme.palette();
+    container::Style {
+        background: Some(Background::Color(palette.background.base.color)),
+        border: Border {
+            color: palette.background.neutral.color,
+            width: 1.0,
+            radius: 0.0.into(),
+        },
+        ..Default::default()
     }
 }
 
@@ -1489,7 +870,8 @@ fn layout_tab_context_menu(name: String, one_row: bool) -> Element<'static, Mess
         Item::new(t!("Rename"), Message::Layout(LayoutMsg::RenameStart(name.clone()))),
         Item::new(t!("Delete"), Message::Layout(LayoutMsg::Delete(name.clone()))),
         Item::new(t!("Page Setup"), Message::Layout(LayoutMsg::PageSetup(name.clone()))),
-        Item::new(t!("Plot"), Message::Layout(LayoutMsg::Plot(name))),
+        Item::new(t!("Plot"), Message::Layout(LayoutMsg::Plot(name.clone()))),
+        Item::new(t!("Export Layout to Model..."), Message::Layout(LayoutMsg::Export(name))),
         Item::new(t!("Publish..."), Message::Command("PUBLISH".to_string())),
         Item::Separator,
         one_row_item(one_row),

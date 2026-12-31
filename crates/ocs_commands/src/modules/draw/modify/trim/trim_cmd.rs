@@ -578,6 +578,178 @@ impl crate::command::DragSelection for TrimCommand {
 
 // ══════════════════════════════════════════════════════════════════════════
 
+/// What a pick on a line cut at `ts` removes.
+fn line_hover(l: &LineEnt, ts: &[f64], pt: DVec3) -> Vec<WireModel> {
+    let ax = l.start.x;
+    let ay = l.start.y;
+    let bx = l.end.x;
+    let by = l.end.y;
+    let dx = bx - ax;
+    let dy = by - ay;
+    let len2 = dx * dx + dy * dy;
+    let t_click = if len2 > 1e-12 {
+        ((pt.x - ax) * dx + (pt.y - ay) * dy) / len2
+    } else {
+        0.5
+    };
+    let survivors = trim_line(l, ts, t_click);
+    trimmed_line_removed_preview(l, &survivors, t_click)
+        .map(|points| {
+            vec![WireModel::solid_f64(
+                "trim_rm_0".into(),
+                points,
+                TRIM_REMOVE_GRAY,
+                false,
+            )]
+        })
+        .unwrap_or_default()
+}
+
+/// The rings of a hatch that a pick removes whole.
+fn erased_hatch_outline(hatch: &document::entities::Hatch) -> Vec<WireModel> {
+    hatch
+        .paths
+        .iter()
+        .enumerate()
+        .filter_map(|(index, path)| {
+            let mut points = crate::scene::hatch_path_ring(path)?;
+            points.push(*points.first()?);
+            Some(WireModel::solid_f64(
+                format!("trim_hatch_erase_{index}"),
+                points
+                    .into_iter()
+                    .map(|p| [p[0], p[1], hatch.elevation])
+                    .collect(),
+                TRIM_REMOVE_GRAY,
+                false,
+            ))
+        })
+        .collect()
+}
+
+/// What a pick on a single curve removes, cut at `hover_cuts` when those are
+/// known and at `geos` otherwise. `None` when nothing cuts the curve.
+fn curve_hover(
+    entity: &EntityType,
+    handle: Handle,
+    pt: DVec3,
+    hover_cuts: Option<&Vec<f64>>,
+    geos: &[Geo],
+) -> Option<Vec<WireModel>> {
+    match entity {
+        EntityType::Arc(a) => {
+            let cx = a.center.x;
+            let cy = a.center.y;
+            let a0 = a.start_angle;
+            let a1 = a.end_angle;
+            let ts = hover_cuts
+                .cloned()
+                .unwrap_or_else(|| arc_seg_ts(cx, cy, a.radius, a0, a1, handle, geos));
+            if ts.is_empty() {
+                return None;
+            }
+            let click_angle = (pt.y - cy).atan2(pt.x - cx);
+            let t_click = arc_t(click_angle, a0, a1);
+            let survivors = trim_arc(a, &ts, t_click);
+            Some(trim_result_preview(entity, &survivors))
+        }
+        EntityType::Circle(c) => {
+            let cx = c.center.x;
+            let cy = c.center.y;
+            let ts = hover_cuts
+                .cloned()
+                .unwrap_or_else(|| arc_seg_ts(cx, cy, c.radius, 0.0, TAU, handle, geos));
+            if ts.len() < 2 {
+                return None;
+            }
+            let click_angle = (pt.y - cy).atan2(pt.x - cx);
+            let t_click = arc_t(click_angle, 0.0, TAU);
+            let survivors = trim_circle(c, &ts, t_click);
+            if survivors.is_empty() {
+                return None;
+            }
+            Some(trim_result_preview(entity, &survivors))
+        }
+        EntityType::Ray(r) => {
+            let curve = ray_curve(r);
+            let ts = hover_cuts
+                .cloned()
+                .unwrap_or_else(|| cut_params(&curve, handle, geos));
+            if ts.is_empty() {
+                return None;
+            }
+            let t_click = curve.parameter_at([pt.x, pt.y]);
+            let survivors = trim_ray(r, &ts, t_click);
+            Some(trim_result_preview(entity, &survivors))
+        }
+        EntityType::XLine(x) => {
+            let curve = xline_curve(x);
+            let ts = hover_cuts
+                .cloned()
+                .unwrap_or_else(|| cut_params(&curve, handle, geos));
+            if ts.is_empty() {
+                return None;
+            }
+            let t_click = curve.parameter_at([pt.x, pt.y]);
+            let survivors = trim_xline(x, &ts, t_click);
+            Some(trim_result_preview(entity, &survivors))
+        }
+        EntityType::Ellipse(e) => {
+            let a = (e.major_axis.x.powi(2) + e.major_axis.y.powi(2)).sqrt();
+            if a < 1e-9 {
+                return None;
+            }
+            let b = a * e.minor_axis_ratio;
+            if b < 1e-9 {
+                return None;
+            }
+            let (nx, ny) = (e.major_axis.x / a, e.major_axis.y / a);
+            let t0 = e.start_parameter;
+            let mut t1 = e.end_parameter;
+            if t1 <= t0 {
+                t1 += TAU;
+            }
+            let ts = hover_cuts.cloned().unwrap_or_else(|| {
+                ellipse_seg_ts(e.center.x, e.center.y, a, b, nx, ny, t0, t1, handle, geos)
+            });
+            if ts.is_empty() {
+                return None;
+            }
+            let rx = pt.x - e.center.x;
+            let ry = pt.y - e.center.y;
+            let xl = rx * nx + ry * ny;
+            let yl = -rx * ny + ry * nx;
+            let t_ell = ellipse_closest_parameter(a, b, xl, yl);
+            let t_click = arc_t(t_ell, t0, t1);
+            let survivors = trim_ellipse(e, &ts, t_click);
+            if survivors.is_empty() {
+                return None;
+            }
+            Some(trim_result_preview(entity, &survivors))
+        }
+        EntityType::Spline(s) => {
+            let ts = hover_cuts
+                .cloned()
+                .unwrap_or_else(|| spline_seg_ts(s, handle, geos));
+            if ts.is_empty() {
+                return None;
+            }
+            let t_click = spline_nearest_t(s, pt.x, pt.y)
+                .and_then(|t_actual| {
+                    let (t0, t1) = spline_range(s)?;
+                    Some(t_to_rel(t_actual, t0, t1))
+                })
+                .unwrap_or(0.5);
+            let survivors = trim_spline(s, &ts, t_click);
+            if survivors.is_empty() && is_closed_spline(s) {
+                return None;
+            }
+            Some(trim_result_preview(entity, &survivors))
+        }
+        _ => None,
+    }
+}
+
 impl TrimCommand {
     fn local_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if handle.is_null() {
@@ -774,6 +946,70 @@ impl TrimCommand {
         }
     }
 
+    /// What a Shift pick here extends.
+    fn extend_hover(&self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        if let Some(ext) = pick_extend_at(&self.all_entities, &self.geos, handle, pt.x, pt.y) {
+            if let Some(orig) = self
+                .all_entities
+                .iter()
+                .find(|e| e.common().handle == handle)
+            {
+                return extend_hover_wires(
+                    orig,
+                    &ext,
+                    &self.all_entities,
+                    handle,
+                    self.implied_edges,
+                );
+            }
+            return vec![WireModel::solid_f64(
+                "extend_prev".into(),
+                entity_pts(&ext),
+                WireModel::CYAN,
+                false,
+            )];
+        }
+        vec![]
+    }
+
+    /// What a pick here leaves of a polyline. `None` when nothing cuts it.
+    fn polyline_survivors(
+        &self,
+        p: &LwPolyline,
+        pt: DVec3,
+        hover_cuts: Option<&Vec<f64>>,
+        geos: &[Geo],
+    ) -> Option<Vec<EntityType>> {
+        let started = crate::perf::enabled().then(iced::time::Instant::now);
+        let cuts = hover_cuts
+            .cloned()
+            .unwrap_or_else(|| lwpoly_cut_params(p, geos));
+        let result = if self.quick {
+            quick_trim_lwpolyline(p, pt.x, pt.y, &cuts)
+        } else {
+            trim_lwpolyline_with_cuts(p, pt.x, pt.y, &cuts)
+        };
+        let ms = crate::perf::elapsed_ms(started);
+        if ms >= 8.0 {
+            crate::perf_record!("[perf] trim-hover-polyline {ms:.2}ms");
+        }
+        result
+    }
+
+    /// The cell of a hatch that a pick here removes.
+    fn hatch_hover(&self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        let started = crate::perf::enabled().then(iced::time::Instant::now);
+        let preview = self
+            .hatch_trim_at(handle, pt)
+            .map(|trim| trim.preview_wires())
+            .unwrap_or_default();
+        let ms = crate::perf::elapsed_ms(started);
+        if ms >= 8.0 {
+            crate::perf_record!("[perf] trim-hover-hatch {ms:.2}ms");
+        }
+        preview
+    }
+
     fn local_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
         match self.mode {
             TrimMode::SelectEdges => {
@@ -811,28 +1047,7 @@ impl TrimCommand {
         }
         if self.shift {
             // Shift held: preview the extend result instead.
-            if let Some(ext) = pick_extend_at(&self.all_entities, &self.geos, handle, pt.x, pt.y) {
-                if let Some(orig) = self
-                    .all_entities
-                    .iter()
-                    .find(|e| e.common().handle == handle)
-                {
-                    return extend_hover_wires(
-                        orig,
-                        &ext,
-                        &self.all_entities,
-                        handle,
-                        self.implied_edges,
-                    );
-                }
-                return vec![WireModel::solid_f64(
-                    "extend_prev".into(),
-                    entity_pts(&ext),
-                    WireModel::CYAN,
-                    false,
-                )];
-            }
-            return vec![];
+            return self.extend_hover(handle, pt);
         }
         if handle.is_null() {
             return vec![];
@@ -895,181 +1110,16 @@ impl TrimCommand {
                     }
                     return vec![];
                 }
-                let dx = bx - ax;
-                let dy = by - ay;
-                let len2 = dx * dx + dy * dy;
-                let t_click = if len2 > 1e-12 {
-                    ((pt.x - ax) * dx + (pt.y - ay) * dy) / len2
-                } else {
-                    0.5
-                };
-                let survivors = trim_line(l, &ts, t_click);
-                trimmed_line_removed_preview(l, &survivors, t_click)
-                    .map(|points| {
-                        vec![WireModel::solid_f64(
-                            "trim_rm_0".into(),
-                            points,
-                            TRIM_REMOVE_GRAY,
-                            false,
-                        )]
-                    })
-                    .unwrap_or_default()
-            }
-            EntityType::Arc(a) => {
-                let cx = a.center.x;
-                let cy = a.center.y;
-                let a0 = a.start_angle;
-                let a1 = a.end_angle;
-                let ts = hover_cuts
-                    .clone()
-                    .unwrap_or_else(|| arc_seg_ts(cx, cy, a.radius, a0, a1, handle, geos));
-                if ts.is_empty() {
-                    return vec![];
-                }
-                let click_angle = (pt.y - cy).atan2(pt.x - cx);
-                let t_click = arc_t(click_angle, a0, a1);
-                let survivors = trim_arc(a, &ts, t_click);
-                trim_result_preview(entity, &survivors)
-            }
-            EntityType::Circle(c) => {
-                let cx = c.center.x;
-                let cy = c.center.y;
-                let ts = hover_cuts
-                    .clone()
-                    .unwrap_or_else(|| arc_seg_ts(cx, cy, c.radius, 0.0, TAU, handle, geos));
-                if ts.len() < 2 {
-                    return vec![];
-                }
-                let click_angle = (pt.y - cy).atan2(pt.x - cx);
-                let t_click = arc_t(click_angle, 0.0, TAU);
-                let survivors = trim_circle(c, &ts, t_click);
-                if survivors.is_empty() {
-                    return vec![];
-                }
-                trim_result_preview(entity, &survivors)
-            }
-            EntityType::Ray(r) => {
-                let curve = ray_curve(r);
-                let ts = hover_cuts
-                    .clone()
-                    .unwrap_or_else(|| cut_params(&curve, handle, geos));
-                if ts.is_empty() {
-                    return vec![];
-                }
-                let t_click = curve.parameter_at([pt.x, pt.y]);
-                let survivors = trim_ray(r, &ts, t_click);
-                trim_result_preview(entity, &survivors)
-            }
-            EntityType::XLine(x) => {
-                let curve = xline_curve(x);
-                let ts = hover_cuts
-                    .clone()
-                    .unwrap_or_else(|| cut_params(&curve, handle, geos));
-                if ts.is_empty() {
-                    return vec![];
-                }
-                let t_click = curve.parameter_at([pt.x, pt.y]);
-                let survivors = trim_xline(x, &ts, t_click);
-                trim_result_preview(entity, &survivors)
-            }
-            EntityType::Ellipse(e) => {
-                let a = (e.major_axis.x.powi(2) + e.major_axis.y.powi(2)).sqrt();
-                if a < 1e-9 {
-                    return vec![];
-                }
-                let b = a * e.minor_axis_ratio;
-                if b < 1e-9 {
-                    return vec![];
-                }
-                let (nx, ny) = (e.major_axis.x / a, e.major_axis.y / a);
-                let t0 = e.start_parameter;
-                let mut t1 = e.end_parameter;
-                if t1 <= t0 {
-                    t1 += TAU;
-                }
-                let ts = hover_cuts.clone().unwrap_or_else(|| {
-                    ellipse_seg_ts(e.center.x, e.center.y, a, b, nx, ny, t0, t1, handle, geos)
-                });
-                if ts.is_empty() {
-                    return vec![];
-                }
-                let rx = pt.x - e.center.x;
-                let ry = pt.y - e.center.y;
-                let xl = rx * nx + ry * ny;
-                let yl = -rx * ny + ry * nx;
-                let t_ell = ellipse_closest_parameter(a, b, xl, yl);
-                let t_click = arc_t(t_ell, t0, t1);
-                let survivors = trim_ellipse(e, &ts, t_click);
-                if survivors.is_empty() {
-                    return vec![];
-                }
-                trim_result_preview(entity, &survivors)
-            }
-            EntityType::Spline(s) => {
-                let ts = hover_cuts
-                    .clone()
-                    .unwrap_or_else(|| spline_seg_ts(s, handle, geos));
-                if ts.is_empty() {
-                    return vec![];
-                }
-                let t_click = spline_nearest_t(s, pt.x, pt.y)
-                    .and_then(|t_actual| {
-                        let (t0, t1) = spline_range(s)?;
-                        Some(t_to_rel(t_actual, t0, t1))
-                    })
-                    .unwrap_or(0.5);
-                let survivors = trim_spline(s, &ts, t_click);
-                if survivors.is_empty() && is_closed_spline(s) {
-                    return vec![];
-                }
-                trim_result_preview(entity, &survivors)
+                line_hover(l, &ts, pt)
             }
             EntityType::Hatch(hatch) => {
                 if hatch_is_standalone_circle(hatch) {
-                    return hatch
-                        .paths
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(index, path)| {
-                            let mut points = crate::scene::hatch_path_ring(path)?;
-                            points.push(*points.first()?);
-                            Some(WireModel::solid_f64(
-                                format!("trim_hatch_erase_{index}"),
-                                points
-                                    .into_iter()
-                                    .map(|p| [p[0], p[1], hatch.elevation])
-                                    .collect(),
-                                TRIM_REMOVE_GRAY,
-                                false,
-                            ))
-                        })
-                        .collect();
+                    return erased_hatch_outline(hatch);
                 }
-                let started = crate::perf::enabled().then(iced::time::Instant::now);
-                let preview = self
-                    .hatch_trim_at(handle, pt)
-                    .map(|trim| trim.preview_wires())
-                    .unwrap_or_default();
-                let ms = crate::perf::elapsed_ms(started);
-                if ms >= 8.0 {
-                    crate::perf_record!("[perf] trim-hover-hatch {ms:.2}ms");
-                }
-                preview
+                self.hatch_hover(handle, pt)
             }
             EntityType::LwPolyline(p) => {
-                let started = crate::perf::enabled().then(iced::time::Instant::now);
-                let cuts = hover_cuts
-                    .clone()
-                    .unwrap_or_else(|| lwpoly_cut_params(p, geos));
-                let result = if self.quick {
-                    quick_trim_lwpolyline(p, pt.x, pt.y, &cuts)
-                } else {
-                    trim_lwpolyline_with_cuts(p, pt.x, pt.y, &cuts)
-                };
-                let ms = crate::perf::elapsed_ms(started);
-                if ms >= 8.0 {
-                    crate::perf_record!("[perf] trim-hover-polyline {ms:.2}ms");
-                }
+                let result = self.polyline_survivors(p, pt, hover_cuts.as_ref(), geos);
                 let Some(survivors) = result else {
                     return vec![];
                 };
@@ -1081,7 +1131,12 @@ impl TrimCommand {
                 };
                 trim_result_preview(entity, &survivors)
             }
-            _ => vec![],
+            _ => {
+                let Some(wires) = curve_hover(entity, handle, pt, hover_cuts.as_ref(), geos) else {
+                    return vec![];
+                };
+                wires
+            }
         };
         hover_wires = trim_removed_only(hover_wires);
         // Edge: Extend — explain cuts landing on an IMPLIED boundary with a

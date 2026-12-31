@@ -1,5 +1,7 @@
 use super::*;
 
+/// Return the part removed by this trim pick, found as the gap containing the
+/// cursor parameter between the surviving line segments.
 pub fn trimmed_line_removed_preview(
     orig: &LineEnt,
     survivors: &[EntityType],
@@ -278,11 +280,8 @@ pub fn trim_edge_glow(entity: &EntityType, candidate: bool) -> Vec<WireModel> {
     vec![WireModel::solid_f64("trim_edge".into(), points, color, false).into_halo(color)]
 }
 
-/// Trim/extend one entity at EVERY fence crossing: the pick is re-applied to
-/// the surviving pieces until no crossing bites (a fence across both
-/// overhanging ends of one line clears both). Returns `None` when nothing
-/// changed. Pieces carry NULL handles for the ReplaceMany placeholder flow.
-
+/// Live result preview of a fence / crossing pass: each affected original in
+/// gray, its surviving pieces in cyan — the same convention as the pick hover.
 pub fn fence_result_preview(
     all: &[EntityType],
     index: &ModifyEntityIndex,
@@ -349,11 +348,11 @@ fn tail_from_points(op: &[[f64; 3]], ep: &[[f64; 3]], name: &str) -> Option<Wire
     let to = op[op.len() - 1];
     let mut tail = Vec::new();
     if !coincident(to, ep[ep.len() - 1]) {
-        let i = path_positions(&ep, to).last().map_or(0.0, |at| at.floor()) as usize;
+        let i = path_positions(ep, to).last().map_or(0.0, |at| at.floor()) as usize;
         tail.push(to);
         tail.extend_from_slice(&ep[i + 1..]);
     } else if !coincident(from, ep[0]) {
-        let i = path_positions(&ep, from).first().map_or(0.0, |at| at.ceil()) as usize;
+        let i = path_positions(ep, from).first().map_or(0.0, |at| at.ceil()) as usize;
         tail.extend_from_slice(&ep[..i]);
         tail.push(from);
     }
@@ -367,7 +366,6 @@ fn tail_from_points(op: &[[f64; 3]], ep: &[[f64; 3]], name: &str) -> Option<Wire
 }
 
 /// Distance from `q` to the drawn (sampled) body of `e`.
-
 pub fn dist_to_drawn(e: &EntityType, q: [f64; 2]) -> f64 {
     let pts = fence_sample_xy(e);
     let mut best = f64::MAX;
@@ -389,23 +387,20 @@ pub fn dist_to_drawn(e: &EntityType, q: [f64; 2]) -> f64 {
 
 /// Endpoints of the surviving pieces that are NOT endpoints of the original —
 /// i.e. the actual cut points of a trim result.
-
 pub fn piece_cut_points(orig: &EntityType, pieces: &[EntityType]) -> Vec<[f64; 2]> {
     let op = entity_pts(orig);
-    if op.len() < 2 {
+    let [f, .., l] = op.as_slice() else {
         return vec![];
-    }
-    let f = op.first().unwrap();
-    let l = op.last().unwrap();
+    };
     let closed = (f[0] - l[0]).abs() < 1e-6 && (f[1] - l[1]).abs() < 1e-6;
     let ends: Vec<[f64; 3]> = if closed { vec![] } else { vec![*f, *l] };
     let mut out = Vec::new();
     for pe in pieces {
         let pp = entity_pts(pe);
-        if pp.len() < 2 {
+        let [first, .., last] = pp.as_slice() else {
             continue;
-        }
-        for q in [pp.first().unwrap(), pp.last().unwrap()] {
+        };
+        for q in [first, last] {
             let is_orig_end = ends.iter().any(|e| {
                 let dx = e[0] - q[0];
                 let dy = e[1] - q[1];
@@ -423,7 +418,6 @@ pub fn piece_cut_points(orig: &EntityType, pieces: &[EntityType]) -> Vec<[f64; 2
 /// boundary's drawn body, draw a dashed guide along the boundary's implied
 /// extension — from its drawn end to the cut — so the user sees WHICH edge
 /// causes the cut there. Lines get a straight guide, arcs follow the circle.
-
 pub fn implied_cut_guides(all: &[EntityType], target: Handle, cuts: &[[f64; 2]]) -> Vec<WireModel> {
     let mut out = Vec::new();
     'cuts: for (ci, cp) in cuts.iter().enumerate() {
@@ -520,7 +514,6 @@ pub fn implied_cut_guides(all: &[EntityType], target: Handle, cuts: &[[f64; 2]])
 /// Extend hover preview: the whole result in cyan, the added tail dashed and
 /// — with Edge: Extend on — a guide along the implied boundary that the new
 /// endpoint lands on.
-
 pub fn extend_hover_wires(
     orig: &EntityType,
     ext: &EntityType,

@@ -1,7 +1,7 @@
 use super::*;
 use crate::scene::assoc_array::{param_value, polar_params};
 
-const CENTER: DVec3 = DVec3::new(6_517_636.7716, 6_568_363.5077, 0.0);
+const CENTER: DVec3 = DVec3::new(6_517_636.771_6, 6_568_363.507_7, 0.0);
 
 fn source() -> WireModel {
     WireModel::solid_f64(

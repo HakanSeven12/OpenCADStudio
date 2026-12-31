@@ -3,18 +3,9 @@
 //! centre marks and centre lines, with the reference's prompts and checks.
 
 use crate::app::{Message, OpenCADStudio};
+use crate::scene::centerline::CenterLineSettings;
+use document::Document;
 use iced::Task;
-
-pub(crate) const NAMES: [&str; 8] = [
-    "CENTEREXE",
-    "CENTERLAYER",
-    "CENTERLTYPE",
-    "CENTERLTSCALE",
-    "CENTERLTYPEFILE",
-    "CENTERCROSSSIZE",
-    "CENTERCROSSGAP",
-    "CENTERMARKEXE",
-];
 
 /// A cross size or gap as typed: a positive length, a positive factor of
 /// the diameter (`0.1x`) or ByLinetype. Returns the factor when relative.
@@ -31,36 +22,142 @@ fn measure(value: &str) -> Option<Option<f64>> {
     (length.is_finite() && length > 0.0).then_some(None)
 }
 
-impl OpenCADStudio {
-    /// The value a CENTER* prompt shows between angle brackets.
-    fn center_variable_display(&self, name: &str, i: usize) -> String {
-        let settings = self.tabs[i].scene.centerline_settings();
-        let quoted = |value: &str| format!("\"{value}\"");
-        match name {
-            "CENTEREXE" => crate::entities::prompt_values::length(settings.extension),
-            "CENTERLTSCALE" => crate::entities::prompt_values::decimal(settings.linetype_scale),
-            "CENTERCROSSSIZE" => quoted(&settings.cross_size),
-            "CENTERCROSSGAP" => quoted(&settings.cross_gap),
-            "CENTERLTYPEFILE" => quoted(&settings.linetype_file),
-            "CENTERMARKEXE" => if settings.mark_extensions {
-                "ON"
-            } else {
-                "OFF"
-            }
-            .to_string(),
-            "CENTERLAYER" if settings.layer.trim() == "." || settings.layer.is_empty() => {
-                quoted(&crate::tr!("center-cmd", "var-use-current"))
-            }
-            "CENTERLAYER" => quoted(&settings.layer),
-            "CENTERLTYPE" if settings.linetype.trim() == "." => {
-                quoted(&crate::tr!("center-cmd", "var-use-current"))
-            }
-            _ => quoted(&settings.linetype),
-        }
-    }
+/// One of these variables: what its prompt shows between angle brackets, and
+/// what is wrong with a typed value, one line for each error.
+struct CenterVar {
+    name: &'static str,
+    show: fn(&CenterLineSettings) -> String,
+    errors: fn(&str, &mut Document) -> Vec<String>,
+}
 
-    fn center_variable_prompt(&mut self, name: &str, i: usize) {
-        let current = self.center_variable_display(name, i);
+const VARS: [CenterVar; 8] = [
+    CenterVar {
+        name: "CENTEREXE",
+        show: |settings| crate::entities::prompt_values::length(settings.extension),
+        errors: |value, _| match value.parse::<f64>() {
+            Ok(number) if number.is_finite() => Vec::new(),
+            _ => vec![crate::tr!("center-cmd", "var-numeric")],
+        },
+    },
+    CenterVar {
+        name: "CENTERLAYER",
+        show: |settings| {
+            if settings.layer.trim() == "." || settings.layer.is_empty() {
+                quoted(&crate::tr!("center-cmd", "var-use-current"))
+            } else {
+                quoted(&settings.layer)
+            }
+        },
+        errors: |value, _| {
+            if value.is_empty() {
+                vec![crate::tr!("center-cmd", "var-layer")]
+            } else {
+                Vec::new()
+            }
+        },
+    },
+    CenterVar {
+        name: "CENTERLTYPE",
+        show: |settings| {
+            if settings.linetype.trim() == "." {
+                quoted(&crate::tr!("center-cmd", "var-use-current"))
+            } else {
+                quoted(&settings.linetype)
+            }
+        },
+        errors: |value, document| {
+            let known = value.is_empty()
+                || value == "."
+                || value.eq_ignore_ascii_case("ByLayer")
+                || value.eq_ignore_ascii_case("ByBlock")
+                || document.line_types.contains(value)
+                || crate::io::linetypes::ensure_catalog_linetype(document, value);
+            if known {
+                Vec::new()
+            } else {
+                vec![crate::tr!("center-cmd", "var-ltype")]
+            }
+        },
+    },
+    CenterVar {
+        name: "CENTERLTSCALE",
+        show: |settings| crate::entities::prompt_values::decimal(settings.linetype_scale),
+        errors: |value, _| match value.parse::<f64>() {
+            Ok(number) if number.is_finite() && number > 0.0 => Vec::new(),
+            _ => vec![crate::tr!("center-cmd", "var-ltscale")],
+        },
+    },
+    CenterVar {
+        name: LINETYPE_FILE,
+        show: |settings| quoted(&settings.linetype_file),
+        errors: |_, _| Vec::new(),
+    },
+    CenterVar {
+        name: "CENTERCROSSSIZE",
+        show: |settings| quoted(&settings.cross_size),
+        errors: |value, _| match measure(value) {
+            Some(_) => Vec::new(),
+            None => vec![crate::tr!("center-cmd", "var-format")],
+        },
+    },
+    CenterVar {
+        name: "CENTERCROSSGAP",
+        show: |settings| quoted(&settings.cross_gap),
+        errors: |value, _| match measure(value) {
+            Some(Some(factor)) if factor > 0.45 => vec![
+                crate::tr!("center-cmd", "var-value"),
+                crate::tr!("center-cmd", "var-gap"),
+            ],
+            Some(_) => Vec::new(),
+            None => vec![crate::tr!("center-cmd", "var-format")],
+        },
+    },
+    CenterVar {
+        name: MARK_EXTENSIONS,
+        show: |settings| if settings.mark_extensions { "ON" } else { "OFF" }.to_string(),
+        errors: |value, _| match on_off(value) {
+            Some(_) => Vec::new(),
+            None => vec![crate::tr!("center-cmd", "var-markexe")],
+        },
+    },
+];
+
+const LINETYPE_FILE: &str = "CENTERLTYPEFILE";
+const MARK_EXTENSIONS: &str = "CENTERMARKEXE";
+
+pub(crate) const NAMES: [&str; VARS.len()] = {
+    let mut names = [""; VARS.len()];
+    let mut k = 0;
+    while k < names.len() {
+        names[k] = VARS[k].name;
+        k += 1;
+    }
+    names
+};
+
+fn quoted(value: &str) -> String {
+    format!("\"{value}\"")
+}
+
+/// `1`, `ON`, `0` or `OFF` as typed.
+fn on_off(value: &str) -> Option<bool> {
+    if value == "1" || value.eq_ignore_ascii_case("ON") {
+        Some(true)
+    } else if value == "0" || value.eq_ignore_ascii_case("OFF") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn variable(name: &str) -> Option<CenterVar> {
+    VARS.into_iter().find(|variable| variable.name == name)
+}
+
+impl OpenCADStudio {
+    fn center_variable_prompt(&mut self, variable: &CenterVar, i: usize) {
+        let name = variable.name;
+        let current = (variable.show)(&self.tabs[i].scene.centerline_settings());
         let prompt = if matches!(name, "CENTERLAYER" | "CENTERLTYPE") {
             crate::tr!(
                 "center-cmd",
@@ -84,95 +181,46 @@ impl OpenCADStudio {
         value: Option<&str>,
         i: usize,
     ) -> Task<Message> {
-        let name = name.to_ascii_uppercase();
-        let Some(value) = value.map(|value| value.trim().trim_matches('"').to_string()) else {
-            self.center_variable_prompt(&name, i);
+        let Some(variable) = variable(&name.to_ascii_uppercase()) else {
             return Task::none();
         };
-        let errors: Vec<String> = match name.as_str() {
-            "CENTEREXE" => match value.parse::<f64>() {
-                Ok(number) if number.is_finite() => Vec::new(),
-                _ => vec![crate::tr!("center-cmd", "var-numeric")],
-            },
-            "CENTERLTSCALE" => match value.parse::<f64>() {
-                Ok(number) if number.is_finite() && number > 0.0 => Vec::new(),
-                _ => vec![crate::tr!("center-cmd", "var-ltscale")],
-            },
-            "CENTERCROSSSIZE" => match measure(&value) {
-                Some(_) => Vec::new(),
-                None => vec![crate::tr!("center-cmd", "var-format")],
-            },
-            "CENTERCROSSGAP" => match measure(&value) {
-                Some(Some(factor)) if factor > 0.45 => vec![
-                    crate::tr!("center-cmd", "var-value"),
-                    crate::tr!("center-cmd", "var-gap"),
-                ],
-                Some(_) => Vec::new(),
-                None => vec![crate::tr!("center-cmd", "var-format")],
-            },
-            "CENTERMARKEXE" => match value.to_ascii_uppercase().as_str() {
-                "0" | "1" | "ON" | "OFF" => Vec::new(),
-                _ => vec![crate::tr!("center-cmd", "var-markexe")],
-            },
-            "CENTERLTYPE" => {
-                let document = &mut self.tabs[i].scene.session.document;
-                let known = value.is_empty()
-                    || value == "."
-                    || value.eq_ignore_ascii_case("ByLayer")
-                    || value.eq_ignore_ascii_case("ByBlock")
-                    || document.line_types.contains(&value)
-                    || crate::io::linetypes::ensure_catalog_linetype(document, &value);
-                if known {
-                    Vec::new()
-                } else {
-                    vec![crate::tr!("center-cmd", "var-ltype")]
-                }
-            }
-            "CENTERLAYER" => {
-                if value.is_empty() {
-                    vec![crate::tr!("center-cmd", "var-layer")]
-                } else {
-                    Vec::new()
-                }
-            }
-            "CENTERLTYPEFILE" => {
-                #[cfg(target_arch = "wasm32")]
-                if !value.is_empty()
-                    && !value.eq_ignore_ascii_case("acadiso.lin")
-                    && !value.eq_ignore_ascii_case("acad.lin")
-                {
-                    return Task::perform(
-                        crate::io::pick_linetype_file_web(),
-                        |v0| Message::FileImport(crate::ui::messages::FileImportMsg::CenterlineLinetypeFilePicked(v0)),
-                    );
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Ok(source) = std::fs::read_to_string(&value) {
-                    crate::io::linetypes::populate_document_from_source(
-                        &mut self.tabs[i].scene.session.document,
-                        &source,
-                        std::path::Path::new(&value).parent(),
-                    );
-                }
-                Vec::new()
-            }
-            _ => Vec::new(),
+        let Some(value) = value.map(|value| value.trim().trim_matches('"').to_string()) else {
+            self.center_variable_prompt(&variable, i);
+            return Task::none();
         };
+        if variable.name == LINETYPE_FILE {
+            #[cfg(target_arch = "wasm32")]
+            if !value.is_empty()
+                && !value.eq_ignore_ascii_case("acadiso.lin")
+                && !value.eq_ignore_ascii_case("acad.lin")
+            {
+                return Task::perform(
+                    crate::io::pick_linetype_file_web(),
+                    |v0| Message::FileImport(crate::ui::messages::FileImportMsg::CenterlineLinetypeFilePicked(v0)),
+                );
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Ok(source) = std::fs::read_to_string(&value) {
+                crate::io::linetypes::populate_document_from_source(
+                    &mut self.tabs[i].scene.session.document,
+                    &source,
+                    std::path::Path::new(&value).parent(),
+                );
+            }
+        }
+        let errors = (variable.errors)(&value, &mut self.tabs[i].scene.session.document);
         if !errors.is_empty() {
             for error in &errors {
                 self.command_line.push_error(error);
             }
-            self.center_variable_prompt(&name, i);
+            self.center_variable_prompt(&variable, i);
             return Task::none();
         }
-        let stored = match name.as_str() {
-            "CENTERMARKEXE" => match value.to_ascii_uppercase().as_str() {
-                "1" | "ON" => "1".to_string(),
-                _ => "0".to_string(),
-            },
+        let stored = match on_off(&value) {
+            Some(on) if variable.name == MARK_EXTENSIONS => u8::from(on).to_string(),
             _ => value,
         };
-        self.tabs[i].scene.set_centerline_setting(&name, &stored);
+        self.tabs[i].scene.set_centerline_setting(variable.name, &stored);
         self.tabs[i].dirty = true;
         Task::none()
     }

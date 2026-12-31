@@ -43,14 +43,11 @@ const MODEL_LINEWEIGHT_MAX_PX: f32 = 10.0;
 struct HatchUniforms {
     color:        vec4<f32>,  //  0
     color2:       vec4<f32>,  // 16
-    mode:         u32,        // 32: 0=pattern, 1=solid, 2=gradient
-    _reserved:    u32,        // 36
+    mode:         u32,        // 32: 0=pattern, 1=solid, 2-5=gradient (gradient.wgsl)
+    gradient_across: f32,     // 36: across in gradient.wgsl
     angle_offset: f32,        // 40
     scale:        f32,        // 44
-    grad_cos:     f32,        // 48
-    grad_sin:     f32,        // 52
-    grad_min:     f32,        // 56
-    grad_range:   f32,        // 60
+    gradient:     vec4<f32>,  // 48: shape in gradient.wgsl
     origin:       vec2<f32>,  // 64
     origin_low:   vec2<f32>,  // 72
     n_families:   u32,        // 80
@@ -316,41 +313,14 @@ fn family_coverage(fam: LineFamily, scale: f32) -> f32 {
         discard;
     }
 
-    let base_mode = h.mode & 0xFFu;
-    let gk = (h.mode >> 8u) & 15u;
-    let ginv = ((h.mode >> 8u) & 16u) != 0u;
-    if base_mode != 0u && fills_left_out() {
+    if h.mode != 0u && fills_left_out() {
         discard;
     }
-    if base_mode == 1u {
+    if h.mode == 1u {
         return shown(h.color);
-    } else if base_mode == 2u {
-        let proj = v.xz.x * h.grad_cos + v.xz.y * h.grad_sin;
-        let grad_range = select(h.grad_range, 1.0, abs(h.grad_range) <= 1e-12);
-        var t    = clamp((proj - h.grad_min) / grad_range, 0.0, 1.0);
-        // Shape profile: cylinder mirrors around the middle, curved eases in.
-        if gk == 1u {
-            t = 1.0 - abs(2.0 * t - 1.0);
-        } else if gk == 4u {
-            t = t * t;
-        }
-        if ginv {
-            t = 1.0 - t;
-        }
+    } else if h.mode != 0u {
+        let t = gradient_blend(h.mode, h.gradient, h.gradient_across, v.xz);
         return shown(mix(h.color, h.color2, t));
-    } else if base_mode == 3u {
-        // Radial gradient: centre is (grad_cos, grad_sin), radius is grad_range.
-        let d = length(v.xz - vec2<f32>(h.grad_cos, h.grad_sin));
-        let grad_range = select(h.grad_range, 1.0, abs(h.grad_range) <= 1e-12);
-        var t = clamp(d / grad_range, 0.0, 1.0);
-        if gk == 3u {
-            t = sqrt(t);
-        }
-        if ginv {
-            t = 1.0 - t;
-        }
-        // Radial stops run outside-in (colour 2 at the centre) — see hatch.wgsl.
-        return shown(mix(h.color2, h.color, t));
     }
 
 

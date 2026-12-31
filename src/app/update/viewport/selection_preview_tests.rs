@@ -739,7 +739,7 @@ fn a_point_step_takes_the_point_where_the_button_went_down() {
     );
 }
 
-const SURVEY_GRIP_CENTRE: glam::DVec3 = glam::DVec3::new(6_517_637.1566, 6_568_363.3497, 0.);
+const SURVEY_GRIP_CENTRE: glam::DVec3 = glam::DVec3::new(6_517_637.156_6, 6_568_363.349_7, 0.);
 
 fn survey_grip_view(app: &mut OpenCADStudio, size: (f32, f32)) {
     let i = app.active_tab;
@@ -1236,7 +1236,7 @@ fn the_rollover_leaves_out_locked_layers_when_picklocked_is_off() {
                 app.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.selection_gathering().map_or(false, |cap| cap.is_selection_gathering())),
+                    .is_some_and(|command| command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())),
                 "SELECT gathers a selection",
             );
         }
@@ -1720,15 +1720,19 @@ fn face_perpendicular_needs_base_and_interior_foot() {
     let cursor = Point::new(cursor.x, cursor.y);
 
     // Base below the face interior → foot straight above it.
-    let hit = app.tabs[i].scene.solid_face_snaps(
+    let view = crate::scene::PickView { view_rot, eye, bounds };
+    let modes = |face_perpendicular, face_nearest| crate::snap::SolidMeshSnapModes {
+        face_perpendicular,
+        face_nearest,
+        ..Default::default()
+    };
+    let hit = app.tabs[i].scene.solid_mesh_snaps(
         cursor,
-        view_rot,
-        eye,
-        bounds,
+        view,
         15.0,
         Some(glam::DVec3::new(2.0, 3.0, 0.0)),
-        true,
-        true,
+        modes(true, true),
+        None,
     );
     let hit = hit.expect("perpendicular foot missed");
     assert_eq!(hit.snap_type, crate::snap::SnapType::FacePerpendicular);
@@ -1741,19 +1745,17 @@ fn face_perpendicular_needs_base_and_interior_foot() {
     // No base → perpendicular cannot fire (nearest still can).
     let hit = app.tabs[i]
         .scene
-        .solid_face_snaps(cursor, view_rot, eye, bounds, 15.0, None, true, false);
+        .solid_mesh_snaps(cursor, view, 15.0, None, modes(true, false), None);
     assert!(hit.is_none(), "perp without a base must stay silent");
 
     // Neither mode wanted → silence.
-    let hit = app.tabs[i].scene.solid_face_snaps(
+    let hit = app.tabs[i].scene.solid_mesh_snaps(
         cursor,
-        view_rot,
-        eye,
-        bounds,
+        view,
         15.0,
         Some(glam::DVec3::new(2.0, 3.0, 0.0)),
-        false,
-        false,
+        modes(false, false),
+        None,
     );
     assert!(hit.is_none(), "unwanted modes must stay silent");
 }

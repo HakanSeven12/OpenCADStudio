@@ -147,6 +147,13 @@ pub fn acadrust_sources_compatible(a: &str, b: &str) -> bool {
     }
 }
 
+/// Whether a plugin's load error is its runner refusing a host of another
+/// wire schema (`runner::run_with_plugin`'s message, which plugins built
+/// against earlier hosts print too).
+pub fn is_wire_schema_mismatch(error: &str) -> bool {
+    error.contains("plugin reads codec types of wire schema") && error.contains("but the host writes")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,11 +301,4 @@ mod tests {
         let b = "git+https://github.com/HakanSeven12/opencadcodec.git?rev=94df2c3#94DF2C3F87FA051B16FFC3923F80E9247C85C5FD";
         assert!(acadrust_sources_compatible(a, b));
     }
-}
-
-/// Whether a plugin's load error is its runner refusing a host of another
-/// wire schema (`runner::run_with_plugin`'s message, which plugins built
-/// against earlier hosts print too).
-pub fn is_wire_schema_mismatch(error: &str) -> bool {
-    error.contains("plugin reads codec types of wire schema") && error.contains("but the host writes")
 }

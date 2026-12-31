@@ -47,6 +47,17 @@ enum Step {
         base: DVec3,
         ref_dist: f64,
     },
+    /// The Points option: the new length runs from one picked point to
+    /// another.
+    NewFirst {
+        base: DVec3,
+        ref_dist: f64,
+    },
+    NewSecond {
+        base: DVec3,
+        ref_dist: f64,
+        first: DVec3,
+    },
 }
 
 pub struct ScaleCommand {
@@ -126,11 +137,13 @@ impl CadCommand for ScaleCommand {
             Step::RefNew { ref_dist, .. } => {
                 let d = crate::entities::prompt_values::length(*ref_dist);
                 t!(
-                    "SCALE  Specify new length from base or type a length  [ref=%{d}]:",
+                    "SCALE  Specify new length from base, type a length or [Points]  [ref=%{d}]:",
                     d = d
                 )
                 .into_owned()
             }
+            Step::NewFirst { .. } => t!("SCALE  Specify first point of the new length:").into_owned(),
+            Step::NewSecond { .. } => t!("SCALE  Specify second point of the new length:").into_owned(),
         }
     }
 
@@ -142,6 +155,7 @@ impl CadCommand for ScaleCommand {
                 CmdOption::new(t!("Copy").as_ref(), "C"),
                 CmdOption::new(t!("Reference").as_ref(), "R"),
             ],
+            Step::RefNew { .. } => vec![CmdOption::new(t!("Points").as_ref(), "P")],
             _ => vec![],
         }
     }
@@ -181,6 +195,17 @@ impl CadCommand for ScaleCommand {
                     return CmdResult::NeedPoint;
                 }
                 self.commit(base, new_dist / *ref_dist)
+            }
+            Step::NewFirst { base, ref_dist } => {
+                self.step = Step::NewSecond { base: *base, ref_dist: *ref_dist, first: pt };
+                CmdResult::NeedPoint
+            }
+            Step::NewSecond { base, ref_dist, first } => {
+                let new_dist = first.distance(pt);
+                if new_dist <= f64::EPSILON {
+                    return CmdResult::NeedPoint;
+                }
+                self.commit(*base, new_dist / *ref_dist)
             }
         }
     }
@@ -233,9 +258,13 @@ impl CadCommand for ScaleCommand {
                 }
                 crate::command::refuse_value("Value must be positive and nonzero.")
             }
-            Step::RefSecond { .. } => None,
+            Step::RefSecond { .. } | Step::NewFirst { .. } | Step::NewSecond { .. } => None,
             Step::RefNew { base, ref_dist } => {
                 let (base, ref_dist) = (*base, *ref_dist);
+                if t.eq_ignore_ascii_case("p") || t.eq_ignore_ascii_case("points") {
+                    self.step = Step::NewFirst { base, ref_dist };
+                    return Some(CmdResult::NeedPoint);
+                }
                 let new_len = crate::entities::common::parse_typed_length(t)?;
                 let factor = new_len / ref_dist;
                 if !factor.is_finite() || factor <= 0.0 {
@@ -248,7 +277,12 @@ impl CadCommand for ScaleCommand {
     }
 
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
+        let mut from = None;
         let (base, factor): (DVec3, f64) = match &self.step {
+            Step::NewSecond { base, ref_dist, first } => {
+                from = Some(*first);
+                (*base, first.distance(pt) / ref_dist)
+            }
             // Default flow: scale live by the same factor a click gives.
             Step::Factor { base } => (*base, self.drag_factor(*base, pt)),
             // Reference flow, new-length step: factor = cursor_dist / ref_dist.
@@ -263,7 +297,7 @@ impl CadCommand for ScaleCommand {
                     false,
                 )];
             }
-            Step::Base | Step::RefFirst { .. } => return vec![],
+            Step::Base | Step::RefFirst { .. } | Step::NewFirst { .. } => return vec![],
         };
         let mut out: Vec<WireModel> = self
             .wire_models
@@ -272,7 +306,7 @@ impl CadCommand for ScaleCommand {
             .collect();
         out.push(WireModel::solid_f64(
             "rubber_band".into(),
-            vec![base.to_array(), pt.to_array()],
+            vec![from.unwrap_or(base).to_array(), pt.to_array()],
             WireModel::CYAN,
             false,
         ));

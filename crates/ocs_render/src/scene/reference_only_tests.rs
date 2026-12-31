@@ -49,9 +49,7 @@ fn click_at(point: [f64; 3], view: &WorldAsScreen, wires: &[WireModel]) -> Optio
     hit_test::click_hit(
         view.at(point),
         wires,
-        view.view_rot,
-        view.eye,
-        view.bounds,
+        hit_test::PaneView { bounds: view.bounds, view_rot: view.view_rot, eye: view.eye },
         false,
         8.0,
         &crate::scene::slot_table::DrawDepthMap::default(),

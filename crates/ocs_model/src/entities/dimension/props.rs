@@ -2,404 +2,58 @@
 
 use super::*;
 
-pub fn base_props(
-    base: &DimensionBase,
-    measurement: f64,
-) -> Vec<crate::entities::object::Property> {
-    vec![
-        crate::entities::object::Property {
-            label: t!("Text").into_owned(),
-            field: "text",
-            value: crate::entities::object::PropValue::PlainText(base.text.clone()),
-        },
-        crate::entities::object::Property {
-            label: t!("User Text").into_owned(),
-            field: "user_text",
-            value: crate::entities::object::PropValue::PlainText(
-                base.user_text.clone().unwrap_or_default(),
-            ),
-        },
-        crate::entities::object::Property {
-            label: t!("Style").into_owned(),
-            field: "style_name",
-            value: crate::entities::object::PropValue::PlainText(base.style_name.clone()),
-        },
-        edit(t!("Text X").as_ref(), "text_x", base.text_middle_point.x),
-        edit(t!("Text Y").as_ref(), "text_y", base.text_middle_point.y),
-        edit(t!("Text Z").as_ref(), "text_z", base.text_middle_point.z),
-        edit(
-            t!("Text Rotation (deg)").as_ref(),
-            "text_rotation",
-            base.text_rotation.to_degrees(),
-        ),
-        edit(
-            t!("Horizontal Dir (deg)").as_ref(),
-            "horizontal_direction",
-            base.horizontal_direction.to_degrees(),
-        ),
-        edit_factor(
-            t!("Line Spacing").as_ref(),
-            "line_spacing_factor",
-            base.line_spacing_factor,
-        ),
-        ro(
-            t!("Measurement").as_ref(),
-            "measurement",
-            format!("{:.4}", measurement),
-        ),
-    ]
-}
-
 pub fn properties(dim: &Dimension) -> Vec<PropSection> {
-    let compact_radial = match dim {
-        Dimension::Radius(radius) => Some((&radius.base, radius.leader_length)),
-        Dimension::Diameter(diameter) => Some((&diameter.base, diameter.leader_length)),
-        _ => None,
+    let style_row = |label: &str| Property {
+        label: label.to_string(),
+        field: "style_name",
+        value: PropValue::PlainText(dim.base().style_name.clone()),
     };
-    if let Some((base, leader_length)) = compact_radial {
-        return vec![PropSection {
-            title: t!("Misc").into_owned(),
-            props: vec![
-                Property {
-                    label: t!("Dimension style").into_owned(),
-                    field: "style_name",
-                    value: PropValue::PlainText(base.style_name.clone()),
-                },
-                edit(t!("Leader Length").as_ref(), "leader_length", leader_length),
-            ],
-        }];
-    }
-    if let Dimension::LargeRadial(d) = dim {
-        return vec![PropSection {
-            title: t!("Misc").into_owned(),
-            props: vec![Property {
-                label: t!("Dim style").into_owned(),
-                field: "style_name",
-                value: PropValue::PlainText(d.base.style_name.clone()),
-            }],
-        }];
-    }
-    let compact_linear = match dim {
-        Dimension::Linear(d) => Some((&d.base, d.rotation, d.ext_line_rotation)),
-        Dimension::Aligned(d) => Some((
-            &d.base,
+    let line_angles = |rotation: f64, ext_line_rotation: f64| {
+        vec![
+            style_row(&t!("Dimension style")),
+            edit_angle(
+                t!("Dim line angle").as_ref(),
+                "rotation",
+                rotation.to_degrees(),
+            ),
+            edit_angle(
+                t!("Extension line angle").as_ref(),
+                "ext_line_rotation",
+                ext_line_rotation.to_degrees(),
+            ),
+        ]
+    };
+    let leader_length = |length: f64| {
+        vec![
+            style_row(&t!("Dimension style")),
+            edit(t!("Leader Length").as_ref(), "leader_length", length),
+        ]
+    };
+    let props = match dim {
+        Dimension::Radius(d) => leader_length(d.leader_length),
+        Dimension::Diameter(d) => leader_length(d.leader_length),
+        Dimension::LargeRadial(_) => vec![style_row(&t!("Dim style"))],
+        Dimension::Linear(d) => line_angles(d.rotation, d.ext_line_rotation),
+        Dimension::Aligned(d) => line_angles(
             (d.second_point.y - d.first_point.y).atan2(d.second_point.x - d.first_point.x),
             d.ext_line_rotation,
-        )),
-        _ => None,
-    };
-    if let Some((base, rotation, ext_line_rotation)) = compact_linear {
-        return vec![PropSection {
-            title: t!("Misc").into_owned(),
-            props: vec![
-                crate::entities::object::Property {
-                    label: t!("Dimension style").into_owned(),
-                    field: "style_name",
-                    value: crate::entities::object::PropValue::PlainText(
-                        base.style_name.clone(),
-                    ),
-                },
-                edit_angle(
-                    t!("Dim line angle").as_ref(),
-                    "rotation",
-                    rotation.to_degrees(),
-                ),
-                edit_angle(
-                    t!("Extension line angle").as_ref(),
-                    "ext_line_rotation",
-                    ext_line_rotation.to_degrees(),
-                ),
-            ],
-        }];
-    }
-    if matches!(dim, Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_)) {
-        return vec![PropSection {
-            title: t!("Misc").into_owned(),
-            props: vec![crate::entities::object::Property {
-                label: t!("Dimension style").into_owned(),
-                field: "style_name",
-                value: crate::entities::object::PropValue::PlainText(
-                    dim.base().style_name.clone(),
-                ),
-            }],
-        }];
-    }
-    if let Dimension::Ordinate(d) = dim {
-        return vec![PropSection {
-            title: t!("Misc").into_owned(),
-            props: vec![
-                Property {
-                    label: t!("Dimension style").into_owned(),
-                    field: "style_name",
-                    value: PropValue::PlainText(d.base.style_name.clone()),
-                },
-                edit_angle(
-                    t!("Rotation").as_ref(),
-                    "ordinate_rotation",
-                    -d.base.horizontal_direction.to_degrees(),
-                ),
-            ],
-        }];
-    }
-    if let Dimension::Arc(d) = dim {
-        return vec![PropSection {
-            title: t!("Misc").into_owned(),
-            props: vec![Property {
-                label: t!("Dimension style").into_owned(),
-                field: "style_name",
-                value: PropValue::PlainText(d.base.style_name.clone()),
-            }],
-        }];
-    }
-    // The measurement in display units: an angular one stores radians.
-    let mut props = base_props(dim.base(), dim.measurement());
-    match dim {
-        Dimension::Aligned(d) => {
-            props.extend(linear_like_props(
-                d.first_point,
-                d.second_point,
-                d.definition_point,
-            ));
-            props.push(edit(
-                t!("Ext Rotation (deg)").as_ref(),
-                "ext_line_rotation",
-                d.ext_line_rotation.to_degrees(),
-            ));
+        ),
+        Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) | Dimension::Arc(_) => {
+            vec![style_row(&t!("Dimension style"))]
         }
-        Dimension::Linear(d) => {
-            props.extend(linear_like_props(
-                d.first_point,
-                d.second_point,
-                d.definition_point,
-            ));
-            props.push(edit_angle(
+        Dimension::Ordinate(d) => vec![
+            style_row(&t!("Dimension style")),
+            edit_angle(
                 t!("Rotation").as_ref(),
-                "rotation",
-                d.rotation.to_degrees(),
-            ));
-            props.push(edit(
-                t!("Ext Rotation (deg)").as_ref(),
-                "ext_line_rotation",
-                d.ext_line_rotation.to_degrees(),
-            ));
-        }
-        Dimension::Radius(d) => {
-            props.extend(radius_like_props(d.angle_vertex, d.definition_point));
-            props.push(edit(
-                t!("Leader Length").as_ref(),
-                "leader_length",
-                d.leader_length,
-            ));
-        }
-        Dimension::Diameter(d) => {
-            props.extend(radius_like_props(d.angle_vertex, d.definition_point));
-            props.push(edit(
-                t!("Leader Length").as_ref(),
-                "leader_length",
-                d.leader_length,
-            ));
-        }
-        Dimension::Angular2Ln(d) => {
-            props.extend(angular_props(
-                d.angle_vertex,
-                d.first_point,
-                d.second_point,
-                d.definition_point,
-            ));
-            props.push(edit(
-                t!("Arc X").as_ref(),
-                "dimension_arc_x",
-                d.dimension_arc.x,
-            ));
-            props.push(edit(
-                t!("Arc Y").as_ref(),
-                "dimension_arc_y",
-                d.dimension_arc.y,
-            ));
-            props.push(edit(
-                t!("Arc Z").as_ref(),
-                "dimension_arc_z",
-                d.dimension_arc.z,
-            ));
-        }
-        Dimension::Angular3Pt(d) => {
-            props.extend(angular_props(
-                d.angle_vertex,
-                d.first_point,
-                d.second_point,
-                d.definition_point,
-            ));
-        }
-        Dimension::Ordinate(d) => {
-            props.push(edit(
-                t!("Origin X").as_ref(),
-                "definition_x",
-                d.definition_point.x,
-            ));
-            props.push(edit(
-                t!("Origin Y").as_ref(),
-                "definition_y",
-                d.definition_point.y,
-            ));
-            props.push(edit(
-                t!("Origin Z").as_ref(),
-                "definition_z",
-                d.definition_point.z,
-            ));
-            props.push(edit(
-                t!("Feature X").as_ref(),
-                "feature_x",
-                d.feature_location.x,
-            ));
-            props.push(edit(
-                t!("Feature Y").as_ref(),
-                "feature_y",
-                d.feature_location.y,
-            ));
-            props.push(edit(
-                t!("Feature Z").as_ref(),
-                "feature_z",
-                d.feature_location.z,
-            ));
-            props.push(edit(
-                t!("Leader X").as_ref(),
-                "leader_x",
-                d.leader_endpoint.x,
-            ));
-            props.push(edit(
-                t!("Leader Y").as_ref(),
-                "leader_y",
-                d.leader_endpoint.y,
-            ));
-            props.push(edit(
-                t!("Leader Z").as_ref(),
-                "leader_z",
-                d.leader_endpoint.z,
-            ));
-            props.push(ro(
-                t!("Ordinate Type").as_ref(),
-                "ordinate_type",
-                if d.is_ordinate_type_x { "X" } else { "Y" },
-            ));
-        }
-        Dimension::Arc(d) => {
-            props.extend(angular_props(
-                d.center_point,
-                d.first_extension_point,
-                d.second_extension_point,
-                d.definition_point,
-            ));
-            props.push(edit(
-                t!("Arc Start (deg)").as_ref(),
-                "arc_start_parameter",
-                d.arc_start_parameter.to_degrees(),
-            ));
-            props.push(edit(
-                t!("Arc End (deg)").as_ref(),
-                "arc_end_parameter",
-                d.arc_end_parameter.to_degrees(),
-            ));
-            props.push(ro(
-                t!("Partial").as_ref(),
-                "is_partial",
-                d.is_partial.to_string(),
-            ));
-            props.push(ro(
-                t!("Has Leader").as_ref(),
-                "has_leader",
-                d.has_leader.to_string(),
-            ));
-            props.push(edit(
-                t!("Leader 1 X").as_ref(),
-                "leader1_x",
-                d.first_leader_point.x,
-            ));
-            props.push(edit(
-                t!("Leader 1 Y").as_ref(),
-                "leader1_y",
-                d.first_leader_point.y,
-            ));
-            props.push(edit(
-                t!("Leader 1 Z").as_ref(),
-                "leader1_z",
-                d.first_leader_point.z,
-            ));
-            props.push(edit(
-                t!("Leader 2 X").as_ref(),
-                "leader2_x",
-                d.second_leader_point.x,
-            ));
-            props.push(edit(
-                t!("Leader 2 Y").as_ref(),
-                "leader2_y",
-                d.second_leader_point.y,
-            ));
-            props.push(edit(
-                t!("Leader 2 Z").as_ref(),
-                "leader2_z",
-                d.second_leader_point.z,
-            ));
-        }
-        Dimension::LargeRadial(_) => unreachable!("handled by compact large-radial properties"),
-    }
+                "ordinate_rotation",
+                -d.base.horizontal_direction.to_degrees(),
+            ),
+        ],
+    };
     vec![PropSection {
-        title: t!("Geometry").into_owned(),
+        title: t!("Misc").into_owned(),
         props,
     }]
-}
-
-pub fn linear_like_props(
-    first: document::types::Vector3,
-    second: document::types::Vector3,
-    definition: document::types::Vector3,
-) -> Vec<crate::entities::object::Property> {
-    vec![
-        edit(t!("First X").as_ref(), "first_x", first.x),
-        edit(t!("First Y").as_ref(), "first_y", first.y),
-        edit(t!("First Z").as_ref(), "first_z", first.z),
-        edit(t!("Second X").as_ref(), "second_x", second.x),
-        edit(t!("Second Y").as_ref(), "second_y", second.y),
-        edit(t!("Second Z").as_ref(), "second_z", second.z),
-        edit(t!("Definition X").as_ref(), "definition_x", definition.x),
-        edit(t!("Definition Y").as_ref(), "definition_y", definition.y),
-        edit(t!("Definition Z").as_ref(), "definition_z", definition.z),
-    ]
-}
-
-pub fn radius_like_props(
-    center: document::types::Vector3,
-    point: document::types::Vector3,
-) -> Vec<crate::entities::object::Property> {
-    vec![
-        edit(t!("Center X").as_ref(), "center_x", center.x),
-        edit(t!("Center Y").as_ref(), "center_y", center.y),
-        edit(t!("Center Z").as_ref(), "center_z", center.z),
-        edit(t!("Point X").as_ref(), "point_x", point.x),
-        edit(t!("Point Y").as_ref(), "point_y", point.y),
-        edit(t!("Point Z").as_ref(), "point_z", point.z),
-    ]
-}
-
-pub fn angular_props(
-    vertex: document::types::Vector3,
-    first: document::types::Vector3,
-    second: document::types::Vector3,
-    definition: document::types::Vector3,
-) -> Vec<crate::entities::object::Property> {
-    vec![
-        edit(t!("Vertex X").as_ref(), "vertex_x", vertex.x),
-        edit(t!("Vertex Y").as_ref(), "vertex_y", vertex.y),
-        edit(t!("Vertex Z").as_ref(), "vertex_z", vertex.z),
-        edit(t!("First X").as_ref(), "first_x", first.x),
-        edit(t!("First Y").as_ref(), "first_y", first.y),
-        edit(t!("First Z").as_ref(), "first_z", first.z),
-        edit(t!("Second X").as_ref(), "second_x", second.x),
-        edit(t!("Second Y").as_ref(), "second_y", second.y),
-        edit(t!("Second Z").as_ref(), "second_z", second.z),
-        edit(t!("Definition X").as_ref(), "definition_x", definition.x),
-        edit(t!("Definition Y").as_ref(), "definition_y", definition.y),
-        edit(t!("Definition Z").as_ref(), "definition_z", definition.z),
-    ]
 }
 
 pub fn apply_base_prop(base: &mut DimensionBase, field: &str, value: &str) -> bool {

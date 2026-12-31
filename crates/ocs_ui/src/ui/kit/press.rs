@@ -18,7 +18,7 @@ struct PressFirst<'a> {
 
 /// What a press sends: a message, or one made from where it was.
 enum Sent<'a> {
-    Fixed(Message),
+    Fixed(Box<Message>),
     At(Box<dyn Fn(iced::Point, Size) -> Message + 'a>),
 }
 
@@ -32,7 +32,7 @@ pub fn press_first<'a>(
     Element::new(PressFirst {
         content: content.into(),
         button: Some(button),
-        message: Sent::Fixed(message),
+        message: Sent::Fixed(Box::new(message)),
     })
 }
 
@@ -92,7 +92,7 @@ impl Widget<Message, Theme, iced::Renderer> for PressFirst<'_> {
             };
             if let Some(p) = cursor.position_over(bounds).filter(|_| heard) {
                 shell.publish(match &self.message {
-                    Sent::Fixed(message) => message.clone(),
+                    Sent::Fixed(message) => message.as_ref().clone(),
                     Sent::At(at) => at(
                         iced::Point::new(p.x - bounds.x, p.y - bounds.y),
                         bounds.size(),

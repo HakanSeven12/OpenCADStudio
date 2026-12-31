@@ -197,7 +197,7 @@ pub(super) fn reduced(pixels: &[u8], from: [u32; 2], to: [u32; 2]) -> Vec<u8> {
             let mut line = Vec::with_capacity(columns.len() * 4);
             for (left, weights) in &columns {
                 let mut pixel = [0.0_f32; 4];
-                for (source, weight) in sums[left * 4..].chunks_exact(4).zip(weights) {
+                for (source, weight) in sums[left * 4..].as_chunks::<4>().0.iter().zip(weights) {
                     for (sum, channel) in pixel.iter_mut().zip(source) {
                         *sum += channel * weight;
                     }
@@ -269,8 +269,10 @@ mod tests {
         assert!(looks_photographic(&gradient));
         assert!(photo_jpeg(&gradient, width, height, 85).is_none());
         let photo: Vec<u8> = noise(width, height)
-            .chunks_exact(4)
-            .zip(gradient.chunks_exact(3))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(gradient.as_chunks::<3>().0)
             .flat_map(|(n, g)| [g[0] / 2 + n[0] % 24, g[1] / 2 + n[0] % 24, g[2] / 2 + n[0] % 24])
             .collect();
         assert!(photo_jpeg(&photo, width, height, 85).is_some());

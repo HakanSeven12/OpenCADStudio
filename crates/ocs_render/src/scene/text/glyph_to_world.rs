@@ -110,7 +110,5 @@ pub fn quad_uv_key(quad: &[TextVertex; 4]) -> u64 {
 /// iterate and classify quads themselves (the PDF text layer, the outline
 /// preflight).
 pub fn wire_quads(wire: &crate::scene::WireModel) -> impl Iterator<Item = &[TextVertex; 4]> {
-    wire.text_verts
-        .chunks_exact(4)
-        .map(|chunk| <&[TextVertex; 4]>::try_from(chunk).expect("chunks_exact(4)"))
+    wire.text_verts.as_chunks::<4>().0.iter()
 }

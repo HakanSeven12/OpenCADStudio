@@ -642,7 +642,7 @@ mod tests {
 
     #[test]
     fn close_plan_requires_both_bounds_and_precision() {
-        let mut camera = super::super::plan_for_upload_test();
+        let mut camera = super::super::plan_view_tests::plan_for_upload_test();
         let view = OverlayWindow::for_view(&camera).unwrap();
         let slot = |id, spacing| {
             Arc::new(OnceLock::from(Plan {
@@ -680,7 +680,7 @@ mod tests {
 
     #[test]
     fn close_plan_preserves_crossings_but_not_offscreen_connections() {
-        let view = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let view = OverlayWindow::for_view(&super::super::plan_view_tests::plan_for_upload_test()).unwrap();
         let mut lines = Lines::new(view.world_per_pixel);
         lines.region = Some(view.padded());
         let mut wire = line(vec![
@@ -731,7 +731,7 @@ mod tests {
 
     #[test]
     fn only_a_moving_overview_can_use_the_temporary_lines() {
-        let first = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let first = OverlayWindow::for_view(&super::super::plan_view_tests::plan_for_upload_test()).unwrap();
         let mut motion = Motion {
             last: Some(first),
             ready: Some(Arc::new(OnceLock::from(Plan {
@@ -765,13 +765,17 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn detail_restore_matches_normal_order_and_rejects_stale_inputs() {
-        let camera = super::super::plan_for_upload_test();
+        let camera = super::super::plan_view_tests::plan_for_upload_test();
         let view = OverlayWindow::for_view(&camera).unwrap();
         let window = view.padded();
-        let mut outside = WireModel::default();
-        outside.aabb = [300., 0., 301., 1.];
-        let mut crossing = WireModel::default();
-        crossing.aabb = [-500., -1., 500., 1.];
+        let outside = WireModel {
+            aabb: [300., 0., 301., 1.],
+            ..Default::default()
+        };
+        let crossing = WireModel {
+            aabb: [-500., -1., 500., 1.],
+            ..Default::default()
+        };
         let wires = Arc::new(vec![WireModel::default(), outside, crossing]);
         let order = Arc::new(OverlayOrder {
             shared: vec![vec![2, 1]],
@@ -797,7 +801,7 @@ mod tests {
 
     #[test]
     fn detail_restore_returns_resident_wires_earlier_but_never_mid_drag() {
-        let first = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let first = OverlayWindow::for_view(&super::super::plan_view_tests::plan_for_upload_test()).unwrap();
         let mut motion = Motion {
             last: Some(first),
             ready: Some(Arc::new(OnceLock::from(Plan {
@@ -846,7 +850,7 @@ mod tests {
 
     #[test]
     fn resident_detail_still_waits_for_the_end_of_interaction_lod() {
-        let view = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let view = OverlayWindow::for_view(&super::super::plan_view_tests::plan_for_upload_test()).unwrap();
         let start = Instant::now();
         let mut motion = Motion {
             last: Some(view),
@@ -885,7 +889,7 @@ mod tests {
 
     #[test]
     fn only_a_previewed_model_expansion_limits_the_next_upload() {
-        let view = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let view = OverlayWindow::for_view(&super::super::plan_view_tests::plan_for_upload_test()).unwrap();
         let mut motion = Motion {
             last: Some(view),
             model_tile: true,
@@ -915,7 +919,7 @@ mod tests {
 
     #[test]
     fn large_resident_zoom_out_avoids_a_full_draw_between_ticks() {
-        let first = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let first = OverlayWindow::for_view(&super::super::plan_view_tests::plan_for_upload_test()).unwrap();
         let mut motion = Motion {
             last: Some(first),
             ready: Some(Arc::new(OnceLock::from(Plan {

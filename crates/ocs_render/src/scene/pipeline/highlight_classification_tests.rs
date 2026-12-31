@@ -86,8 +86,7 @@ use super::*;
 
 #[test]
 fn a_hidden_frame_shows_highlighted_and_snap_geometry_does_not() {
-    let mut frame = WireModel::default();
-    frame.display_visible = false;
+    let mut frame = WireModel { display_visible: false, ..WireModel::default() };
     assert!(super::shows_highlighted(&frame));
     frame.snap_only = true;
     assert!(!super::shows_highlighted(&frame));

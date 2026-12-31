@@ -64,25 +64,20 @@ const FLAT: [f64; 3] = [0.0, 0.0, 1.0];
 const SLOPE: [f64; 3] = [0.0, -0.6, 0.8];
 const FRONT: [f64; 3] = [0.0, -1.0, 0.0];
 
-/// How far along its colours a gradient of the screen is at three places of the block, for
-/// a linear one; the middle and the reach of a round one.
+/// How far along its colours a gradient of the screen is at three places of the block.
 fn on_the_screen(fill: &HatchModel, normal: [f64; 3]) -> [f64; 3] {
     let HatchPattern::Gradient {
         angle_deg,
         shift,
         kind,
+        invert,
         ..
     } = fill.pattern
     else {
         panic!("a gradient");
     };
-    let frame = fill.gradient_frame(angle_deg, shift).expect("an area");
+    let frame = fill.drawn_gradient_box(angle_deg).expect("an area");
     let anchor = DVec2::from(fill.pattern_anchor());
-    if kind.radial() {
-        let middle = DVec2::from(frame.center) + anchor;
-        return [middle.x, middle.y, frame.radius];
-    }
-    let along = DVec2::from_angle(f64::from(angle_deg).to_radians());
     [[5.0, 0.0], [20.0, 0.0], [12.0, 20.0]].map(|at| {
         // The plane of the fill has the axes of the block.
         let at = if normal == FLAT {
@@ -90,7 +85,8 @@ fn on_the_screen(fill: &HatchModel, normal: [f64; 3]) -> [f64; 3] {
         } else {
             DVec2::from(at) + in_plane(fill)
         };
-        ((at - anchor).dot(along) - frame.projection_min) / frame.projection_span
+        let [u, w] = frame.along((at - anchor).to_array());
+        frame.mix(kind, invert, shift, u, w)
     })
 }
 
@@ -110,7 +106,7 @@ fn near(got: &[f64], want: &[f64]) -> bool {
 
 #[test]
 fn a_cut_gradient_keeps_its_colours_on_the_screen() {
-    for kind in ["LINEAR", "SPHERICAL"] {
+    for kind in ["LINEAR", "SPHERICAL", "CURVED"] {
         for normal in [FLAT, SLOPE, FRONT] {
             let fill = |cut: bool, deep: bool| {
                 let scene = drawing(kind, normal, cut, deep);

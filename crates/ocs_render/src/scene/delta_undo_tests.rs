@@ -12,12 +12,15 @@ fn line(x1: f64, y1: f64, x2: f64, y2: f64) -> EntityType {
     ))
 }
 
+/// An entity's handle, with its state before and after the change.
+type EntityDelta = (Handle, Option<Arc<EntityType>>, Option<Arc<EntityType>>);
+
 /// Build the delta the way `commit_undo_delta` does: pair each recorded
 /// before-image with the entity's current (after) state.
 fn build_delta(
     scene: &Scene,
     rec: UndoRecording,
-) -> Vec<(Handle, Option<Arc<EntityType>>, Option<Arc<EntityType>>)> {
+) -> Vec<EntityDelta> {
     rec.into_before_images()
         .into_iter()
         .map(|(h, before)| {

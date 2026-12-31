@@ -15,6 +15,183 @@ pub fn match_special_props(
 ) {
     use document::EntityType as E;
 
+    match_text_format(src, dst, opts);
+    match_dimension_style(src, dst, opts);
+
+    // Hatch pattern / gradient — everything but the boundary.
+    if let (true, E::Hatch(sh), E::Hatch(dh)) = (opts.has(MatchOpts::HATCH), src, dst as &mut E) {
+        dh.pattern = sh.pattern.clone();
+        dh.pattern_type = sh.pattern_type;
+        dh.pattern_angle = sh.pattern_angle;
+        dh.pattern_scale = sh.pattern_scale;
+        dh.is_solid = sh.is_solid;
+        dh.is_double = sh.is_double;
+        dh.style = sh.style;
+        dh.gradient_color = sh.gradient_color.clone();
+    }
+
+    // Polyline display style crosses lightweight and legacy 2D polylines.
+    // Per-vertex/tapered widths are resampled over the destination vertices;
+    // they must not be flattened into the source's constant-width field.
+    if let Some(style) =
+        PolylineMatchStyle::from_entity(src).filter(|_| opts.has(MatchOpts::POLYLINE))
+    {
+        style.apply_to(dst);
+    }
+
+    if let (true, E::Leader(sl), E::Leader(dl)) = (opts.has(MatchOpts::DIM), src, dst as &mut E) {
+        dl.arrow_enabled = sl.arrow_enabled;
+        dl.path_type = sl.path_type;
+        dl.hookline_direction = sl.hookline_direction;
+        dl.hookline_enabled = sl.hookline_enabled;
+        dl.override_color = sl.override_color;
+        dl.dimension_gap = sl.dimension_gap;
+        dl.arrowhead_type = sl.arrowhead_type;
+        dl.arrow_size = sl.arrow_size;
+        dl.byblock_color = sl.byblock_color;
+    }
+    if let (true, E::Tolerance(st), E::Tolerance(dt)) =
+        (opts.has(MatchOpts::DIM), src, dst as &mut E)
+    {
+        dt.dimension_style_handle = st.dimension_style_handle;
+        dt.text_height = st.text_height;
+        dt.dimension_gap = st.dimension_gap;
+    }
+
+    // Paper-space geometry and view position stay; viewport display/plot
+    // styling and effective scale follow the source.
+    if let (true, E::Viewport(sv), E::Viewport(dv)) =
+        (opts.has(MatchOpts::VIEWPORT), src, dst as &mut E)
+    {
+        match_viewport(sv, dv);
+    }
+
+    if let (true, E::Table(st), E::Table(dt)) = (opts.has(MatchOpts::TABLE), src, dst as &mut E) {
+        dt.table_style_handle = st.table_style_handle;
+        dt.base_style = st.base_style.clone();
+        dt.override_flag = st.override_flag;
+        dt.override_border_color = st.override_border_color;
+        dt.override_border_line_weight = st.override_border_line_weight;
+        dt.override_border_visibility = st.override_border_visibility;
+        dt.legacy_style_override = st.legacy_style_override.clone();
+        dt.legacy_border_colors = st.legacy_border_colors.clone();
+        dt.legacy_border_line_weights = st.legacy_border_line_weights.clone();
+        dt.legacy_border_visibility = st.legacy_border_visibility.clone();
+    }
+
+    // Multi-line style: the display switch, like the images below.
+    if let (true, E::MLine(sm), E::MLine(dm)) =
+        (opts.has(MatchOpts::DISPLAY), src, dst as &mut E)
+    {
+        dm.style_handle = sm.style_handle;
+        dm.style_name = sm.style_name.clone();
+        dm.style_element_count = sm.style_element_count;
+        dm.justification = sm.justification;
+        dm.scale_factor = sm.scale_factor;
+        // Stored segment offsets bake the old style into each vertex. Empty
+        // data deliberately selects the renderer's style-derived fallback.
+        for vertex in &mut dm.vertices {
+            vertex.segments.clear();
+        }
+    }
+
+    // MultiLeader style + every style-affecting override; content and
+    // geometry (leader points, text, block handle) stay.
+    if let (true, E::MultiLeader(sm), E::MultiLeader(dm)) =
+        (opts.has(MatchOpts::MLEADER), src, dst as &mut E)
+    {
+        match_multileader(sm, dm);
+    }
+
+    // External-reference identity, placement and clip geometry stay. Only
+    // display controls/appearance are matched, under the display switch.
+    if let (true, E::RasterImage(si), E::RasterImage(di)) =
+        (opts.has(MatchOpts::DISPLAY), src, dst as &mut E)
+    {
+        di.flags = si.flags;
+        di.clipping_enabled = si.clipping_enabled;
+        di.brightness = si.brightness;
+        di.contrast = si.contrast;
+        di.fade = si.fade;
+        di.clip_boundary.clip_mode = si.clip_boundary.clip_mode;
+    }
+    if let (true, E::Wipeout(sw), E::Wipeout(dw)) =
+        (opts.has(MatchOpts::DISPLAY), src, dst as &mut E)
+    {
+        dw.flags = sw.flags;
+        dw.clipping_enabled = sw.clipping_enabled;
+        dw.brightness = sw.brightness;
+        dw.contrast = sw.contrast;
+        dw.fade = sw.fade;
+        dw.clip_mode = sw.clip_mode;
+    }
+    if let (true, E::Underlay(su), E::Underlay(du)) =
+        (opts.has(MatchOpts::DISPLAY), src, dst as &mut E)
+    {
+        du.flags = su.flags;
+        du.contrast = su.contrast;
+        du.fade = su.fade;
+        du.clip_inverted = su.clip_inverted;
+    }
+
+    // Centre marks: size, gap, extension and whether extensions show; the
+    // source circle, rotation and grip-adjusted lengths stay. A relative
+    // size or gap keeps its ratio to the destination's own diameter.
+    // Centre lines are rebuilt from their source lines caller-side.
+    if let (true, E::Line(sl), E::Line(dl)) = (opts.has(MatchOpts::CENTER), src, dst as &mut E) {
+        match_center_mark(sl, dl);
+    }
+}
+
+/// The dimension style and the automatic text place, between dimensions, leaders
+/// and tolerances.
+fn match_dimension_style(
+    src: &document::EntityType,
+    dst: &mut document::EntityType,
+    opts: &MatchOpts,
+) {
+    use document::EntityType as E;
+
+    // Dimension style name crosses the three dim-styled families.
+    let dim_style = match src {
+        _ if !opts.has(MatchOpts::DIM) => None,
+        E::Dimension(d) => Some(d.base().style_name.clone()),
+        E::Leader(l) => Some(l.dimension_style.clone()),
+        E::Tolerance(t) => Some(t.dimension_style_name.clone()),
+        _ => None,
+    };
+    // Text placement: a source whose text sits where its style puts it
+    // sends the destination's text back to that automatic place (the style
+    // overrides carry DIMTAD / DIMJUST / DIMTMOVE ...). A moved source text
+    // has no portable meaning, so the destination keeps its own point.
+    if let (true, E::Dimension(sd), E::Dimension(dd)) = (opts.has(MatchOpts::DIM), src, dst as &mut E) {
+        if !sd.base().text_user_positioned {
+            let b = dd.base_mut();
+            b.text_middle_point = document::types::Vector3::ZERO;
+            b.insertion_point = document::types::Vector3::ZERO;
+            b.text_user_positioned = false;
+            b.attachment_point = sd.base().attachment_point;
+            b.text_rotation = sd.base().text_rotation;
+        }
+    }
+    if let Some(ds) = dim_style {
+        match dst {
+            E::Dimension(d) => d.base_mut().style_name = ds,
+            E::Leader(l) => l.dimension_style = ds,
+            E::Tolerance(t) => t.dimension_style_name = ds,
+            _ => {}
+        }
+    }
+}
+
+/// The text format, between TEXT, MTEXT and attributes.
+fn match_text_format(
+    src: &document::EntityType,
+    dst: &mut document::EntityType,
+    opts: &MatchOpts,
+) {
+    use document::EntityType as E;
+
     // Text-ish source formatting.
     let text_fmt = match src {
         _ if !opts.has(MatchOpts::TEXT) => None,
@@ -88,271 +265,137 @@ pub fn match_special_props(
         dm.background_color = sm.background_color;
         dm.background_transparency = sm.background_transparency;
     }
+}
 
-    // Dimension style name crosses the three dim-styled families.
-    let dim_style = match src {
-        _ if !opts.has(MatchOpts::DIM) => None,
-        E::Dimension(d) => Some(d.base().style_name.clone()),
-        E::Leader(l) => Some(l.dimension_style.clone()),
-        E::Tolerance(t) => Some(t.dimension_style_name.clone()),
-        _ => None,
-    };
-    // Text placement: a source whose text sits where its style puts it
-    // sends the destination's text back to that automatic place (the style
-    // overrides carry DIMTAD / DIMJUST / DIMTMOVE ...). A moved source text
-    // has no portable meaning, so the destination keeps its own point.
-    if let (true, E::Dimension(sd), E::Dimension(dd)) = (opts.has(MatchOpts::DIM), src, dst as &mut E) {
-        if !sd.base().text_user_positioned {
-            let b = dd.base_mut();
-            b.text_middle_point = document::types::Vector3::ZERO;
-            b.insertion_point = document::types::Vector3::ZERO;
-            b.text_user_positioned = false;
-            b.attachment_point = sd.base().attachment_point;
-            b.text_rotation = sd.base().text_rotation;
-        }
+/// The display and plot settings of a viewport and its scale.
+fn match_viewport(
+    sv: &document::entities::Viewport,
+    dv: &mut document::entities::Viewport,
+) {
+    let scale = crate::entities::viewport::vp_effective_scale(sv.custom_scale, sv.view_height, sv.height);
+    dv.custom_scale = scale;
+    if scale.abs() > 1e-9 {
+        dv.view_height = dv.height / scale;
     }
-    if let Some(ds) = dim_style {
-        match dst {
-            E::Dimension(d) => d.base_mut().style_name = ds,
-            E::Leader(l) => l.dimension_style = ds,
-            E::Tolerance(t) => t.dimension_style_name = ds,
-            _ => {}
-        }
-    }
+    dv.status.locked = sv.status.locked;
+    dv.status.hide_plot = sv.status.hide_plot;
+    dv.render_mode = sv.render_mode;
+    dv.style_sheet = sv.style_sheet.clone();
+    dv.shade_plot_mode = sv.shade_plot_mode;
+    dv.background_handle = sv.background_handle;
+    dv.shade_plot_handle = sv.shade_plot_handle;
+    dv.visual_style_handle = sv.visual_style_handle;
+    dv.default_lighting = sv.default_lighting;
+    dv.default_lighting_type = sv.default_lighting_type;
+    dv.brightness = sv.brightness;
+    dv.contrast = sv.contrast;
+    dv.ambient_color = sv.ambient_color;
+}
 
-    // Hatch pattern / gradient — everything but the boundary.
-    if let (true, E::Hatch(sh), E::Hatch(dh)) = (opts.has(MatchOpts::HATCH), src, dst as &mut E) {
-        dh.pattern = sh.pattern.clone();
-        dh.pattern_type = sh.pattern_type;
-        dh.pattern_angle = sh.pattern_angle;
-        dh.pattern_scale = sh.pattern_scale;
-        dh.is_solid = sh.is_solid;
-        dh.is_double = sh.is_double;
-        dh.style = sh.style;
-        dh.gradient_color = sh.gradient_color.clone();
-    }
+/// The style of a multileader and every override of it.
+fn match_multileader(
+    sm: &document::entities::MultiLeader,
+    dm: &mut document::entities::MultiLeader,
+) {
+    dm.style_handle = sm.style_handle;
+    dm.path_type = sm.path_type;
+    dm.line_color = sm.line_color;
+    dm.line_type_handle = sm.line_type_handle;
+    dm.line_weight = sm.line_weight;
+    dm.enable_landing = sm.enable_landing;
+    dm.enable_dogleg = sm.enable_dogleg;
+    dm.dogleg_length = sm.dogleg_length;
+    dm.arrowhead_handle = sm.arrowhead_handle;
+    dm.arrowhead_size = sm.arrowhead_size;
+    dm.text_style_handle = sm.text_style_handle;
+    dm.text_color = sm.text_color;
+    dm.text_frame = sm.text_frame;
+    dm.text_height = sm.text_height;
+    dm.text_left_attachment = sm.text_left_attachment;
+    dm.text_right_attachment = sm.text_right_attachment;
+    dm.text_top_attachment = sm.text_top_attachment;
+    dm.text_bottom_attachment = sm.text_bottom_attachment;
+    dm.text_attachment_direction = sm.text_attachment_direction;
+    dm.text_attachment_point = sm.text_attachment_point;
+    dm.text_alignment = sm.text_alignment;
+    dm.text_angle_type = sm.text_angle_type;
+    dm.text_direction_negative = sm.text_direction_negative;
+    dm.text_align_in_ipe = sm.text_align_in_ipe;
+    dm.block_content_color = sm.block_content_color;
+    dm.block_connection_type = sm.block_connection_type;
+    dm.block_scale = sm.block_scale;
+    dm.scale_factor = sm.scale_factor;
+    dm.property_override_flags = sm.property_override_flags;
+    dm.enable_annotation_scale = sm.enable_annotation_scale;
+    dm.extend_leader_to_text = sm.extend_leader_to_text;
+    dm.arrowhead_overrides = sm.arrowhead_overrides.clone();
 
-    // Polyline display style crosses lightweight and legacy 2D polylines.
-    // Per-vertex/tapered widths are resampled over the destination vertices;
-    // they must not be flattened into the source's constant-width field.
-    if let Some(style) =
-        PolylineMatchStyle::from_entity(src).filter(|_| opts.has(MatchOpts::POLYLINE))
-    {
-        style.apply_to(dst);
+    let sc = &sm.context;
+    let dc = &mut dm.context;
+    dc.scale_factor = sc.scale_factor;
+    dc.text_height = sc.text_height;
+    crate::entities::multileader::set_text_width(dm, sc.text_width);
+    let dc = &mut dm.context;
+    // The height stored beside a text says nothing of another one.
+    if dc.column_type == 0 {
+        dc.text_boundary_height = 0.0;
     }
+    dc.line_spacing_factor = sc.line_spacing_factor;
+    dc.line_spacing_style = sc.line_spacing_style;
+    dc.text_color = sc.text_color;
+    dc.text_attachment_point = sc.text_attachment_point;
+    dc.text_flow_direction = sc.text_flow_direction;
+    dc.text_alignment = sc.text_alignment;
+    dc.text_left_attachment = sc.text_left_attachment;
+    dc.text_right_attachment = sc.text_right_attachment;
+    dc.text_top_attachment = sc.text_top_attachment;
+    dc.text_bottom_attachment = sc.text_bottom_attachment;
+    dc.text_height_automatic = sc.text_height_automatic;
+    dc.word_break = sc.word_break;
+    dc.text_style_handle = sc.text_style_handle;
+    dc.block_content_scale = sc.block_content_scale;
+    dc.block_content_color = sc.block_content_color;
+    dc.block_connection_type = sc.block_connection_type;
+    dc.column_type = sc.column_type;
+    dc.column_width = sc.column_width;
+    dc.column_gutter = sc.column_gutter;
+    dc.column_flow_reversed = sc.column_flow_reversed;
+    dc.column_sizes = sc.column_sizes.clone();
+    dc.background_fill_enabled = sc.background_fill_enabled;
+    dc.background_mask_fill_on = sc.background_mask_fill_on;
+    dc.background_fill_color = sc.background_fill_color;
+    dc.background_scale_factor = sc.background_scale_factor;
+    dc.background_transparency = sc.background_transparency;
+    dc.arrowhead_size = sc.arrowhead_size;
+    dc.landing_gap = sc.landing_gap;
+    dc.scale_handle = sc.scale_handle;
+    for root in &mut dc.leader_roots {
+        root.text_attachment_direction = sm.text_attachment_direction;
+    }
+}
 
-    if let (true, E::Leader(sl), E::Leader(dl)) = (opts.has(MatchOpts::DIM), src, dst as &mut E) {
-        dl.arrow_enabled = sl.arrow_enabled;
-        dl.path_type = sl.path_type;
-        dl.hookline_direction = sl.hookline_direction;
-        dl.hookline_enabled = sl.hookline_enabled;
-        dl.override_color = sl.override_color;
-        dl.dimension_gap = sl.dimension_gap;
-        dl.arrowhead_type = sl.arrowhead_type;
-        dl.arrow_size = sl.arrow_size;
-        dl.byblock_color = sl.byblock_color;
-    }
-    if let (true, E::Tolerance(st), E::Tolerance(dt)) =
-        (opts.has(MatchOpts::DIM), src, dst as &mut E)
-    {
-        dt.dimension_style_handle = st.dimension_style_handle;
-        dt.text_height = st.text_height;
-        dt.dimension_gap = st.dimension_gap;
-    }
-
-    // Paper-space geometry and view position stay; viewport display/plot
-    // styling and effective scale follow the source.
-    if let (true, E::Viewport(sv), E::Viewport(dv)) =
-        (opts.has(MatchOpts::VIEWPORT), src, dst as &mut E)
-    {
-        let scale = crate::entities::viewport::vp_effective_scale(sv.custom_scale, sv.view_height, sv.height);
-        dv.custom_scale = scale;
-        if scale.abs() > 1e-9 {
-            dv.view_height = dv.height / scale;
-        }
-        dv.status.locked = sv.status.locked;
-        dv.status.hide_plot = sv.status.hide_plot;
-        dv.render_mode = sv.render_mode;
-        dv.style_sheet = sv.style_sheet.clone();
-        dv.shade_plot_mode = sv.shade_plot_mode;
-        dv.background_handle = sv.background_handle;
-        dv.shade_plot_handle = sv.shade_plot_handle;
-        dv.visual_style_handle = sv.visual_style_handle;
-        dv.default_lighting = sv.default_lighting;
-        dv.default_lighting_type = sv.default_lighting_type;
-        dv.brightness = sv.brightness;
-        dv.contrast = sv.contrast;
-        dv.ambient_color = sv.ambient_color;
-    }
-
-    if let (true, E::Table(st), E::Table(dt)) = (opts.has(MatchOpts::TABLE), src, dst as &mut E) {
-        dt.table_style_handle = st.table_style_handle;
-        dt.base_style = st.base_style.clone();
-        dt.override_flag = st.override_flag;
-        dt.override_border_color = st.override_border_color;
-        dt.override_border_line_weight = st.override_border_line_weight;
-        dt.override_border_visibility = st.override_border_visibility;
-        dt.legacy_style_override = st.legacy_style_override.clone();
-        dt.legacy_border_colors = st.legacy_border_colors.clone();
-        dt.legacy_border_line_weights = st.legacy_border_line_weights.clone();
-        dt.legacy_border_visibility = st.legacy_border_visibility.clone();
-    }
-
-    // Multi-line style: the display switch, like the images below.
-    if let (true, E::MLine(sm), E::MLine(dm)) =
-        (opts.has(MatchOpts::DISPLAY), src, dst as &mut E)
-    {
-        dm.style_handle = sm.style_handle;
-        dm.style_name = sm.style_name.clone();
-        dm.style_element_count = sm.style_element_count;
-        dm.justification = sm.justification;
-        dm.scale_factor = sm.scale_factor;
-        // Stored segment offsets bake the old style into each vertex. Empty
-        // data deliberately selects the renderer's style-derived fallback.
-        for vertex in &mut dm.vertices {
-            vertex.segments.clear();
-        }
-    }
-
-    // MultiLeader style + every style-affecting override; content and
-    // geometry (leader points, text, block handle) stay.
-    if let (true, E::MultiLeader(sm), E::MultiLeader(dm)) =
-        (opts.has(MatchOpts::MLEADER), src, dst as &mut E)
-    {
-        dm.style_handle = sm.style_handle;
-        dm.path_type = sm.path_type;
-        dm.line_color = sm.line_color;
-        dm.line_type_handle = sm.line_type_handle;
-        dm.line_weight = sm.line_weight;
-        dm.enable_landing = sm.enable_landing;
-        dm.enable_dogleg = sm.enable_dogleg;
-        dm.dogleg_length = sm.dogleg_length;
-        dm.arrowhead_handle = sm.arrowhead_handle;
-        dm.arrowhead_size = sm.arrowhead_size;
-        dm.text_style_handle = sm.text_style_handle;
-        dm.text_color = sm.text_color;
-        dm.text_frame = sm.text_frame;
-        dm.text_height = sm.text_height;
-        dm.text_left_attachment = sm.text_left_attachment;
-        dm.text_right_attachment = sm.text_right_attachment;
-        dm.text_top_attachment = sm.text_top_attachment;
-        dm.text_bottom_attachment = sm.text_bottom_attachment;
-        dm.text_attachment_direction = sm.text_attachment_direction;
-        dm.text_attachment_point = sm.text_attachment_point;
-        dm.text_alignment = sm.text_alignment;
-        dm.text_angle_type = sm.text_angle_type;
-        dm.text_direction_negative = sm.text_direction_negative;
-        dm.text_align_in_ipe = sm.text_align_in_ipe;
-        dm.block_content_color = sm.block_content_color;
-        dm.block_connection_type = sm.block_connection_type;
-        dm.block_scale = sm.block_scale;
-        dm.scale_factor = sm.scale_factor;
-        dm.property_override_flags = sm.property_override_flags;
-        dm.enable_annotation_scale = sm.enable_annotation_scale;
-        dm.extend_leader_to_text = sm.extend_leader_to_text;
-        dm.arrowhead_overrides = sm.arrowhead_overrides.clone();
-
-        let sc = &sm.context;
-        let dc = &mut dm.context;
-        dc.scale_factor = sc.scale_factor;
-        dc.text_height = sc.text_height;
-        crate::entities::multileader::set_text_width(dm, sc.text_width);
-        let dc = &mut dm.context;
-        // The height stored beside a text says nothing of another one.
-        if dc.column_type == 0 {
-            dc.text_boundary_height = 0.0;
-        }
-        dc.line_spacing_factor = sc.line_spacing_factor;
-        dc.line_spacing_style = sc.line_spacing_style;
-        dc.text_color = sc.text_color;
-        dc.text_attachment_point = sc.text_attachment_point;
-        dc.text_flow_direction = sc.text_flow_direction;
-        dc.text_alignment = sc.text_alignment;
-        dc.text_left_attachment = sc.text_left_attachment;
-        dc.text_right_attachment = sc.text_right_attachment;
-        dc.text_top_attachment = sc.text_top_attachment;
-        dc.text_bottom_attachment = sc.text_bottom_attachment;
-        dc.text_height_automatic = sc.text_height_automatic;
-        dc.word_break = sc.word_break;
-        dc.text_style_handle = sc.text_style_handle;
-        dc.block_content_scale = sc.block_content_scale;
-        dc.block_content_color = sc.block_content_color;
-        dc.block_connection_type = sc.block_connection_type;
-        dc.column_type = sc.column_type;
-        dc.column_width = sc.column_width;
-        dc.column_gutter = sc.column_gutter;
-        dc.column_flow_reversed = sc.column_flow_reversed;
-        dc.column_sizes = sc.column_sizes.clone();
-        dc.background_fill_enabled = sc.background_fill_enabled;
-        dc.background_mask_fill_on = sc.background_mask_fill_on;
-        dc.background_fill_color = sc.background_fill_color;
-        dc.background_scale_factor = sc.background_scale_factor;
-        dc.background_transparency = sc.background_transparency;
-        dc.arrowhead_size = sc.arrowhead_size;
-        dc.landing_gap = sc.landing_gap;
-        dc.scale_handle = sc.scale_handle;
-        for root in &mut dc.leader_roots {
-            root.text_attachment_direction = sm.text_attachment_direction;
-        }
-    }
-
-    // External-reference identity, placement and clip geometry stay. Only
-    // display controls/appearance are matched, under the display switch.
-    if let (true, E::RasterImage(si), E::RasterImage(di)) =
-        (opts.has(MatchOpts::DISPLAY), src, dst as &mut E)
-    {
-        di.flags = si.flags;
-        di.clipping_enabled = si.clipping_enabled;
-        di.brightness = si.brightness;
-        di.contrast = si.contrast;
-        di.fade = si.fade;
-        di.clip_boundary.clip_mode = si.clip_boundary.clip_mode;
-    }
-    if let (true, E::Wipeout(sw), E::Wipeout(dw)) =
-        (opts.has(MatchOpts::DISPLAY), src, dst as &mut E)
-    {
-        dw.flags = sw.flags;
-        dw.clipping_enabled = sw.clipping_enabled;
-        dw.brightness = sw.brightness;
-        dw.contrast = sw.contrast;
-        dw.fade = sw.fade;
-        dw.clip_mode = sw.clip_mode;
-    }
-    if let (true, E::Underlay(su), E::Underlay(du)) =
-        (opts.has(MatchOpts::DISPLAY), src, dst as &mut E)
-    {
-        du.flags = su.flags;
-        du.contrast = su.contrast;
-        du.fade = su.fade;
-        du.clip_inverted = su.clip_inverted;
-    }
-
-    // Centre marks: size, gap, extension and whether extensions show; the
-    // source circle, rotation and grip-adjusted lengths stay. A relative
-    // size or gap keeps its ratio to the destination's own diameter.
-    // Centre lines are rebuilt from their source lines caller-side.
-    if let (true, E::Line(sl), E::Line(dl)) = (opts.has(MatchOpts::CENTER), src, dst as &mut E) {
-        use document::entities::CenterMarkAssociation as Mark;
-        if let (Some(s), Some(mut d)) = (
-            Mark::read(&sl.common.extended_data),
-            Mark::read(&dl.common.extended_data),
-        ) {
-            let (sd, dd) = (s.radius * 2.0, d.radius * 2.0);
-            let scaled = |value: f64, relative: bool| {
-                if relative && sd > 1.0e-12 {
-                    value / sd * dd
-                } else {
-                    value
-                }
-            };
-            d.cross_size = scaled(s.cross_size, s.cross_size_relative);
-            d.cross_gap = scaled(s.cross_gap, s.cross_gap_relative);
-            d.cross_size_relative = s.cross_size_relative;
-            d.cross_gap_relative = s.cross_gap_relative;
-            d.extension_length = s.extension_length;
-            d.show_extensions = s.show_extensions;
-            crate::entities::centermark::update_carrier(dl, &d);
-        }
+/// The size, gap and extension of a centre mark.
+fn match_center_mark(sl: &document::entities::Line, dl: &mut document::entities::Line) {
+    use document::entities::CenterMarkAssociation as Mark;
+    if let (Some(s), Some(mut d)) = (
+        Mark::read(&sl.common.extended_data),
+        Mark::read(&dl.common.extended_data),
+    ) {
+        let (sd, dd) = (s.radius * 2.0, d.radius * 2.0);
+        let scaled = |value: f64, relative: bool| {
+            if relative && sd > 1.0e-12 {
+                value / sd * dd
+            } else {
+                value
+            }
+        };
+        d.cross_size = scaled(s.cross_size, s.cross_size_relative);
+        d.cross_gap = scaled(s.cross_gap, s.cross_gap_relative);
+        d.cross_size_relative = s.cross_size_relative;
+        d.cross_gap_relative = s.cross_gap_relative;
+        d.extension_length = s.extension_length;
+        d.show_extensions = s.show_extensions;
+        crate::entities::centermark::update_carrier(dl, &d);
     }
 }
 
@@ -520,14 +563,19 @@ pub fn match_layer_kernel(
         .get_entity(src)
         .map(|e| e.common().layer.clone())
         .ok_or(MatchLayerError::SourceNotFound)?;
+    Ok(set_layer_kernel(doc, dest, &layer))
+}
+
+/// Moves `dest` to the named layer; how many objects were found.
+pub fn set_layer_kernel(doc: &mut document::Document, dest: &[document::Handle], layer: &str) -> usize {
     let mut count = 0;
     for handle in dest {
         if let Some(e) = doc.get_entity_mut(*handle) {
-            e.as_entity_mut().set_layer(layer.clone());
+            e.as_entity_mut().set_layer(layer.to_string());
             count += 1;
         }
     }
-    Ok(count)
+    count
 }
 
 thread_local! {
@@ -966,16 +1014,17 @@ mod match_properties_kernel_tests {
     fn display_only_transfers_are_gated_by_the_display_bit() {
         use document::entities::{Wipeout, WipeoutClipMode, WipeoutDisplayFlags};
 
-        let mut src_w = Wipeout::default();
-        src_w.brightness = 20;
-        src_w.clip_mode = WipeoutClipMode::Inside;
-        src_w.flags = source_display_flags();
-        let dst_w = {
-            let mut w = Wipeout::default();
-            w.brightness = 80;
-            w.clip_mode = WipeoutClipMode::Outside;
-            w.flags = WipeoutDisplayFlags::USE_CLIPPING_BOUNDARY;
-            w
+        let src_w = Wipeout {
+            brightness: 20,
+            clip_mode: WipeoutClipMode::Inside,
+            flags: source_display_flags(),
+            ..Default::default()
+        };
+        let dst_w = Wipeout {
+            brightness: 80,
+            clip_mode: WipeoutClipMode::Outside,
+            flags: WipeoutDisplayFlags::USE_CLIPPING_BOUNDARY,
+            ..Default::default()
         };
 
         let src = EntityType::Wipeout(Box::new(src_w));

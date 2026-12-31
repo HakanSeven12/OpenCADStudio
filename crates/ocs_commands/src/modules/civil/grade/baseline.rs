@@ -130,9 +130,8 @@ struct Run {
 /// and a corner at its start when it does not close tangent.
 fn runs_of(start: &String3d, closed: bool) -> Result<(Vec<Run>, bool), Error> {
     let mut v = start.vertices.clone();
-    if closed {
-        let first = v[0];
-        let last = *v.last().unwrap();
+    let ends = v.first().copied().zip(v.last().copied());
+    if let Some((first, last)) = ends.filter(|_| closed) {
         if (first.east - last.east).hypot(first.north - last.north) > 1e-9 {
             v.push(Vertex { bulge: 0.0, ..first });
         } else {
@@ -154,7 +153,9 @@ fn runs_of(start: &String3d, closed: bool) -> Result<(Vec<Run>, bool), Error> {
     let mut from = 0.0;
     for w in cuts.windows(2) {
         let mut part: Vec<Vertex> = v[w[0]..=w[1]].to_vec();
-        part.last_mut().unwrap().bulge = 0.0;
+        if let Some(end) = part.last_mut() {
+            end.bulge = 0.0;
+        }
         let mut line = String3d::new(&start.name, part)?;
         line.levels = start.levels;
         let length = line.length();
@@ -188,7 +189,7 @@ pub struct Corners {
 /// run of the start line that is swallowed by its neighbours goes (and is
 /// said), and where nothing is far enough the line stops: a gap.
 pub fn extend_along_start(job: &Job<'_>, closed: bool, corners: Corners) -> Result<Extended, Error> {
-    if corners.longest.is_some_and(|l| !(l >= 1.0) || !l.is_finite()) {
+    if corners.longest.is_some_and(|l| l < 1.0 || !l.is_finite()) {
         return Err(Error::Settings("the longest corner is 1 or more times the distance".into()));
     }
     let (runs, closes_with_corner) = runs_of(job.start, closed)?;
@@ -307,21 +308,20 @@ fn raw_line(done: &[(f64, f64, Extended)], k: usize, side: Side, closing_corner:
     let mut furthest: Option<(f64, f64, f64)> = None;
     let mut corner_at = |raw: &mut Vec<RawPoint>, a: &[GradePoint], b: &[GradePoint]| {
         // An outside corner: both carried on to where they meet.
-        match carried_on(a, b) {
-            Some(m) => {
-                let pb = &b[0];
+        match (carried_on(a, b), a, b) {
+            (Some(m), [.., a0, pa], [pb, b1, ..]) => {
                 let corner = [pb.start_east, pb.start_north];
                 let reach = dist(m, corner);
-                let out = dist(xy(a.last().unwrap()), corner).max(dist(xy(pb), corner));
-                let near_out = out_of(a.last().unwrap()).min(out_of(pb));
-                let level = (carried(&a[a.len() - 2], a.last().unwrap(), m) + carried(&b[1], pb, m)) / 2.0;
-                let grade = (a.last().unwrap().grade + pb.grade) / 2.0;
+                let out = dist(xy(pa), corner).max(dist(xy(pb), corner));
+                let near_out = out_of(pa).min(out_of(pb));
+                let level = (carried(a0, pa, m) + carried(b1, pb, m)) / 2.0;
+                let grade = (pa.grade + pb.grade) / 2.0;
                 match corners.longest {
                     Some(l) if reach > l * out => {
                         // Cut off square to the corner's bisector, the
                         // longest corner from it.
                         let u = [(m[0] - corner[0]) / reach, (m[1] - corner[1]) / reach];
-                        for (from, to) in [(a.last().unwrap(), &a[a.len() - 2]), (pb, &b[1])] {
+                        for (from, to) in [(pa, a0), (pb, b1)] {
                             let w = [from.east - to.east, from.north - to.north];
                             let along = w[0] * u[0] + w[1] * u[1];
                             let s = (l * out - ((from.east - corner[0]) * u[0] + (from.north - corner[1]) * u[1])) / along;
@@ -340,7 +340,7 @@ fn raw_line(done: &[(f64, f64, Extended)], k: usize, side: Side, closing_corner:
                 }
                 raw.push(RawPoint::at(*pb, Link::Carried));
             }
-            None => raw.push(RawPoint::at(b[0], Link::Across)),
+            _ => raw.push(RawPoint::at(b[0], Link::Across)),
         }
     };
     let mut previous_hi: Option<f64> = None;
@@ -745,6 +745,8 @@ fn trimmed(raw: &[RawPoint], chords: &Chords, whole: bool, total: f64) -> (Vec<L
     });
     let at = |k: &Kept, t: f64| between(&raw[k.index].point, &raw[k.index + 1].point, t);
     let mut pieces: Vec<Vec<GradePoint>> = Vec::new();
+    // The piece being strung together.
+    let mut piece: Vec<GradePoint> = Vec::new();
     let mut joins = Vec::new();
     let mut last: Option<Kept> = None;
     for k in &kept {
@@ -752,21 +754,23 @@ fn trimmed(raw: &[RawPoint], chords: &Chords, whole: bool, total: f64) -> (Vec<L
             Some(l) if l.index + 1 == k.index && l.t1 >= 1.0 && k.t0 <= 0.0 => {}
             // Two runs nearly in line: their ends a hair apart.
             Some(l) if l.index + 2 == k.index && l.t1 >= 1.0 && k.t0 <= 0.0 && dist(xy(&raw[l.index + 1].point), xy(&raw[k.index].point)) < HAIR => {
-                pieces.last_mut().unwrap().push(at(k, 0.0));
+                piece.push(at(k, 0.0));
             }
             Some(l) => match crossing_join(raw, chords, &l, k) {
                 Some((point, join)) => {
-                    let piece = pieces.last_mut().unwrap();
                     piece.pop();
                     piece.push(point);
                     joins.push(join);
                 }
-                None => pieces.push(vec![at(k, k.t0)]),
+                None => pieces.push(std::mem::replace(&mut piece, vec![at(k, k.t0)])),
             },
-            None => pieces.push(vec![at(k, k.t0)]),
+            None => piece.push(at(k, k.t0)),
         }
-        pieces.last_mut().unwrap().push(at(k, k.t1));
+        piece.push(at(k, k.t1));
         last = Some(*k);
+    }
+    if !piece.is_empty() {
+        pieces.push(piece);
     }
     // A closed line: its end comes back to its start, or the two cross at
     // the closing corner.
@@ -915,7 +919,7 @@ fn untangled(mut pieces: Vec<LinePiece>, whole: bool, total: f64, stub: f64) -> 
     let mut joined: Vec<LinePiece> = Vec::with_capacity(pieces.len());
     for piece in pieces {
         match joined.last_mut() {
-            Some(before) if dist(xy(before.points.last().unwrap()), xy(&piece.points[0])) < HAIR => {
+            Some(before) if before.points.last().is_some_and(|end| dist(xy(end), xy(&piece.points[0])) < HAIR) => {
                 before.points.pop();
                 before.points.extend(piece.points);
             }

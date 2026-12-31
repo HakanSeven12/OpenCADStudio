@@ -72,8 +72,7 @@ impl PointParameterCommand {
             }
         }
     }
-    fn accept(&mut self, text: Option<&str>) -> CmdResult {
-        let asking = self.asking.expect("an option question is open");
+    fn accept(&mut self, asking: Asking, text: Option<&str>) -> CmdResult {
         if matches!(asking, Asking::Name | Asking::Label) {
             let value = text.unwrap_or("").trim();
             match asking {
@@ -150,8 +149,8 @@ impl CadCommand for PointParameterCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.asking.is_some() {
-            return Some(self.accept(Some(text)));
+        if let Some(asking) = self.asking {
+            return Some(self.accept(asking, Some(text)));
         }
         if self.location.is_some() {
             return None;
@@ -217,8 +216,8 @@ impl CadCommand for PointParameterCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        if self.asking.is_some() {
-            return self.accept(None);
+        if let Some(asking) = self.asking {
+            return self.accept(asking, None);
         }
         CmdResult::Cancel
     }

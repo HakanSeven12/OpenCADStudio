@@ -29,34 +29,34 @@ fn axis_error() -> CmdResult {
 
 /// A typed half-length of the second axis as a ratio to the first one. It may
 /// be the longer of the two. `None` for text that is no length.
-fn typed_ratio(text: &str, major: DVec3) -> Option<Result<f64, CmdResult>> {
+fn typed_ratio(text: &str, major: DVec3) -> Option<Result<f64, Box<CmdResult>>> {
     let half = crate::entities::common::parse_typed_length(text)?;
     Some(if half.is_finite() && half > 0.0 {
         Ok((half / major.length()).max(1e-6))
     } else {
-        Err(size_error())
+        Err(Box::new(size_error()))
     })
 }
 
 /// The angle the ellipse, seen as a turned circle, is turned about its first
 /// axis, as a ratio of the axes: 0 is a circle, 60 degrees one half.
-fn rotation_ratio(angle: f64) -> Result<f64, CmdResult> {
+fn rotation_ratio(angle: f64) -> Result<f64, Box<CmdResult>> {
     let ratio = angle.cos().abs();
     // Near a quarter turn the circle is seen on edge: nothing is left to draw.
     if ratio.is_finite() && ratio >= 0.01 {
         Ok(ratio)
     } else {
-        Err(CmdResult::ReportError(
+        Err(Box::new(CmdResult::ReportError(
             t!("Rotation must be below 89.4 degrees.").into_owned(),
-        ))
+        )))
     }
 }
 
 /// The rotation a picked point gives: the angle from the first axis.
-fn picked_rotation(center: DVec3, major: DVec3, pt: DVec3) -> Result<f64, CmdResult> {
+fn picked_rotation(center: DVec3, major: DVec3, pt: DVec3) -> Result<f64, Box<CmdResult>> {
     let to_pt = pt - center;
     if to_pt.length() < 1e-9 {
-        return Err(axis_error());
+        return Err(Box::new(axis_error()));
     }
     rotation_ratio(major.angle_between(to_pt))
 }
@@ -67,13 +67,13 @@ fn typed_second_axis(
     text: &str,
     major: DVec3,
     rotating: &mut bool,
-) -> Option<Result<f64, CmdResult>> {
+) -> Option<Result<f64, Box<CmdResult>>> {
     if *rotating {
         return Some(rotation_ratio(crate::entities::common::parse_typed_angle(text)?));
     }
     if matches!(text.trim().to_ascii_uppercase().as_str(), "R" | "ROTATION") {
         *rotating = true;
-        return Some(Err(CmdResult::NeedPoint));
+        return Some(Err(Box::new(CmdResult::NeedPoint)));
     }
     typed_ratio(text, major)
 }
@@ -84,7 +84,7 @@ fn picked_second_axis(
     major: DVec3,
     pt: DVec3,
     rotating: bool,
-) -> Result<f64, CmdResult> {
+) -> Result<f64, Box<CmdResult>> {
     if rotating {
         picked_rotation(center, major, pt)
     } else {
@@ -510,7 +510,7 @@ impl CadCommand for EllipseCommand {
                 let (center, major) = (*center, *major);
                 let ratio = match picked_second_axis(center, major, pt, self.rotating) {
                     Ok(ratio) => ratio,
-                    Err(refusal) => return refusal,
+                    Err(refusal) => return *refusal,
                 };
                 CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(center, major, ratio, 0.0, TAU, self.plane)))
             }
@@ -536,7 +536,7 @@ impl CadCommand for EllipseCommand {
                 Ok(ratio) => CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
                     *center, *major, ratio, 0.0, TAU, self.plane,
                 ))),
-                Err(refusal) => refusal,
+                Err(refusal) => *refusal,
             });
         }
         None
@@ -690,7 +690,7 @@ impl CadCommand for EllipseAxisCommand {
                 let (center, major) = (*center, *major);
                 let ratio = match picked_second_axis(center, major, pt, self.rotating) {
                     Ok(ratio) => ratio,
-                    Err(refusal) => return refusal,
+                    Err(refusal) => return *refusal,
                 };
                 CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(center, major, ratio, 0.0, TAU, self.plane)))
             }
@@ -715,7 +715,7 @@ impl CadCommand for EllipseAxisCommand {
                 Ok(ratio) => CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
                     *center, *major, ratio, 0.0, TAU, self.plane,
                 ))),
-                Err(refusal) => refusal,
+                Err(refusal) => *refusal,
             });
         }
         None
@@ -897,7 +897,7 @@ impl CadCommand for EllipseArcCommand {
                 let (center, major) = (*center, *major);
                 let ratio = match picked_second_axis(center, major, pt, self.rotating) {
                     Ok(ratio) => ratio,
-                    Err(refusal) => return refusal,
+                    Err(refusal) => return *refusal,
                 };
                 self.step = ArcStep::StartAngle {
                     center,
@@ -953,7 +953,7 @@ impl CadCommand for EllipseArcCommand {
             ArcStep::MinorRatio { center, major } => {
                 let ratio = match typed_second_axis(text, *major, &mut self.rotating)? {
                     Ok(ratio) => ratio,
-                    Err(refusal) => return Some(refusal),
+                    Err(refusal) => return Some(*refusal),
                 };
                 self.step = ArcStep::StartAngle {
                     center: *center,

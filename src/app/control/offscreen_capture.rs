@@ -479,6 +479,7 @@ fn build_offscreen_page(
         clip: None,
         plot_style: None,
         geopdf: None,
+        stamp: None,
         options: PdfPlotOptions {
             object_lineweights: true,
             scale_lineweights: false,
@@ -642,11 +643,11 @@ pub(super) fn spatial_metadata_json(
 enum OffscreenRenderJob {
     #[cfg(not(target_arch = "wasm32"))]
     Gpu {
-        primitive: crate::scene::view::render::Primitive,
+        primitive: Box<crate::scene::view::render::Primitive>,
         clear_color: [f32; 4],
     },
     Cpu {
-        page: PdfPageInput,
+        page: Box<PdfPageInput>,
     },
 }
 
@@ -712,6 +713,433 @@ fn make_top_down_camera(
     cam
 }
 
+/// What an off-screen capture was asked for.
+struct CaptureRequest {
+    path: String,
+    renderer: RequestedRenderer,
+    view: &'static str,
+    aspect_fit: bool,
+    target_layout: String,
+    max_dimension: u32,
+    annotate: bool,
+    include_spatial: bool,
+    fit_layer: Option<String>,
+    visible_layers: Option<Vec<String>>,
+    focus_handles: Vec<document::Handle>,
+    highlight_handles: Vec<document::Handle>,
+    explicit_bounds: Option<[f64; 4]>,
+}
+
+impl CaptureRequest {
+    fn parse(req: &Value, scene: &crate::scene::Scene) -> Result<Self, Value> {
+        let path = string(req, "path")?.to_string();
+        let renderer = parse_renderer(req)?;
+        let view = parse_view(req)?;
+        let aspect_fit = parse_aspect_fit(req)?;
+        let target_layout = if let Some(raw) = req.get("layout").filter(|v| !v.is_null()) {
+            let raw_str = raw
+                .as_str()
+                .ok_or_else(|| failure("invalid_request", "layout must be a string"))?;
+            sheets::canonical_layout_name(scene, raw_str)?
+        } else {
+            scene.session.current_layout.clone()
+        };
+
+        let max_dimension = req["max_dimension"].as_u64().unwrap_or(1600).clamp(256, 4096) as u32;
+        let annotate = req["annotate"].as_bool().unwrap_or(false);
+        let include_spatial = req["include_spatial"].as_bool().unwrap_or(true);
+        let fit_layer = parse_fit_layer(req)?;
+        let visible_layers = parse_visible_layers(req)?;
+        let focus_handles = parse_hex_handles(req, "focus_handles")?;
+        let highlight_handles = parse_hex_handles(req, "highlight_handles")?;
+        let explicit_bounds = parse_explicit_bounds(req)?;
+        Ok(Self {
+            path,
+            renderer,
+            view,
+            aspect_fit,
+            target_layout,
+            max_dimension,
+            annotate,
+            include_spatial,
+            fit_layer,
+            visible_layers,
+            focus_handles,
+            highlight_handles,
+            explicit_bounds,
+        })
+    }
+}
+
+fn parse_fit_layer(req: &Value) -> Result<Option<String>, Value> {
+    match req.get("fit_layer") {
+        Some(v) if !v.is_null() => {
+            let s = v
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    failure("invalid_request", "fit_layer must be a non-empty string")
+                })?;
+            Ok(Some(s.to_string()))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn parse_visible_layers(req: &Value) -> Result<Option<Vec<String>>, Value> {
+    match req.get("visible_layers") {
+        Some(v) if !v.is_null() => {
+            let arr = v
+                .as_array()
+                .filter(|a| !a.is_empty())
+                .ok_or_else(|| {
+                    failure(
+                        "invalid_request",
+                        "visible_layers must be a non-empty array of layer names or patterns",
+                    )
+                })?;
+            let mut patterns = Vec::with_capacity(arr.len());
+            for item in arr {
+                let s = item
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        failure(
+                            "invalid_request",
+                            "visible_layers entries must be non-empty strings",
+                        )
+                    })?;
+                patterns.push(s.to_string());
+            }
+            Ok(Some(patterns))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Shows only the layers that match a pattern; returns each layer's name with
+/// its off and frozen flags as they were.
+fn isolate_layers(
+    scene: &mut crate::scene::Scene,
+    patterns: &[String],
+) -> Vec<(String, bool, bool)> {
+    let mut saved = Vec::new();
+    for layer in scene.session.document.layers.iter_mut() {
+        saved.push((layer.name.clone(), layer.flags.off, layer.flags.frozen));
+        let keep = patterns.iter().any(|pat| {
+            crate::io::xref_model::wildcard_match(&layer.name, pat)
+        });
+        if keep {
+            layer.flags.off = false;
+            layer.flags.frozen = false;
+        } else {
+            layer.flags.off = true;
+        }
+    }
+    saved
+}
+
+fn restore_layers(scene: &mut crate::scene::Scene, saved: Vec<(String, bool, bool)>) {
+    for (name, off, frozen) in saved {
+        if let Some(layer) = scene.session.document.layers.get_mut(&name) {
+            layer.flags.off = off;
+            layer.flags.frozen = frozen;
+        }
+    }
+}
+
+/// An off-screen render ready for the worker thread.
+struct PreparedCapture {
+    job: OffscreenRenderJob,
+    img_w: u32,
+    img_h: u32,
+    grounding: vision::VisionGrounding,
+}
+
+/// A capture request with the live view it was made from.
+struct OffscreenView<'a> {
+    request: &'a CaptureRequest,
+    highlighted: Option<rustc_hash::FxHashSet<document::Handle>>,
+    original_layout: String,
+    original_block_edit: Option<document::Handle>,
+    original_camera: crate::scene::view::camera::Camera,
+    live_vp_size: (f32, f32),
+    #[cfg(not(target_arch = "wasm32"))]
+    model_render_mode: document::entities::ViewportRenderMode,
+}
+
+impl OffscreenView<'_> {
+    /// Builds the render of `scene`, which shows the layout asked for.
+    fn prepare(
+        &self,
+        scene: &crate::scene::Scene,
+        backend: EffectiveBackend,
+    ) -> Result<PreparedCapture, Value> {
+        let request = self.request;
+        let paper_space_last = request.target_layout != "Model"
+            && scene
+                .session.plot_settings_for(&request.target_layout)
+                .map(|ps| ps.flags.draw_viewports_first)
+                .unwrap_or(true);
+        let layout_block = scene.current_layout_block_handle();
+        let focus_handles = self.focus_handles(scene, layout_block)?;
+        match backend {
+            EffectiveBackend::Cpu => {
+                self.prepare_cpu(scene, layout_block, &focus_handles, paper_space_last)
+            }
+            EffectiveBackend::Gpu => {
+                #[cfg(target_arch = "wasm32")]
+                {
+                    unreachable!("GPU backend rejected in resolve_backend on wasm32")
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.prepare_gpu(scene, layout_block, &focus_handles, paper_space_last)
+                }
+            }
+        }
+    }
+
+    /// The entities to frame: those named, or those on the layer to fit.
+    fn focus_handles(
+        &self,
+        scene: &crate::scene::Scene,
+        layout_block: document::Handle,
+    ) -> Result<Vec<document::Handle>, Value> {
+        let request = self.request;
+        if !request.focus_handles.is_empty() {
+            return Ok(request.focus_handles.clone());
+        }
+        let Some(layer_name) = &request.fit_layer else {
+            return Ok(Vec::new());
+        };
+        let matched: Vec<document::Handle> = scene
+            .session
+            .document
+            .entities()
+            .filter(|e| {
+                e.common().owner_handle == layout_block
+                    && e.common().layer.eq_ignore_ascii_case(layer_name)
+            })
+            .map(|e| e.common().handle)
+            .collect();
+        if matched.is_empty() {
+            return Err(failure(
+                "invalid_request",
+                format!(
+                    "fit_layer '{layer_name}' matched no entities in layout '{}'",
+                    request.target_layout
+                ),
+            ));
+        }
+        Ok(matched)
+    }
+
+    fn target_bounds(
+        &self,
+        scene: &crate::scene::Scene,
+        focus_handles: &[document::Handle],
+        content_ext: Option<(f64, f64, f64, f64)>,
+    ) -> Result<[f64; 4], Value> {
+        resolve_target_bounds(&TargetBoundsContext {
+            scene,
+            target_layout: &self.request.target_layout,
+            original_layout: &self.original_layout,
+            original_block_edit: self.original_block_edit,
+            original_camera: &self.original_camera,
+            live_vp_size: self.live_vp_size,
+            view: self.request.view,
+            focus_handles,
+            explicit_bounds: self.request.explicit_bounds,
+            highlight_handles: &self.request.highlight_handles,
+            content_ext,
+        })
+    }
+
+    fn prepare_cpu(
+        &self,
+        scene: &crate::scene::Scene,
+        layout_block: document::Handle,
+        focus_handles: &[document::Handle],
+        paper_space_last: bool,
+    ) -> Result<PreparedCapture, Value> {
+        let request = self.request;
+        let mut content = crate::app::update::file::plot::plot_scene_content(
+            scene,
+            paper_space_last,
+            None,
+        );
+        if request.target_layout != "Model" {
+            content.group_splits.wires = content.wires
+                [..content.group_splits.wires.min(content.wires.len())]
+                .iter()
+                .filter(|wire| wire.name != "paper_printable_area")
+                .count();
+            std::sync::Arc::make_mut(&mut content.wires)
+                .retain(|wire| wire.name != "paper_printable_area");
+        }
+        if let Some(hl) = &self.highlighted {
+            highlight_plot_content(&mut content, hl);
+        }
+        let content_ext = plot_content_extents_inclusive(&content);
+        let target_bounds = self.target_bounds(scene, focus_handles, content_ext)?;
+        let world_w = (target_bounds[2] - target_bounds[0]).max(1e-9);
+        let world_h = (target_bounds[3] - target_bounds[1]).max(1e-9);
+        let (img_w, img_h) = compute_output_dimensions(
+            world_w,
+            world_h,
+            request.max_dimension,
+            request.aspect_fit,
+            self.live_vp_size,
+        );
+        let (page, vis_bounds) =
+            build_offscreen_page(content, target_bounds, img_w, img_h);
+        let grounding = vision::compute_offscreen_grounding(
+            scene,
+            layout_block,
+            vis_bounds,
+            img_w,
+            img_h,
+            self.highlighted.as_ref(),
+            true,
+            None,
+        );
+        Ok(PreparedCapture {
+            job: OffscreenRenderJob::Cpu { page: Box::new(page) },
+            img_w,
+            img_h,
+            grounding,
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare_gpu(
+        &self,
+        scene: &crate::scene::Scene,
+        layout_block: document::Handle,
+        focus_handles: &[document::Handle],
+        paper_space_last: bool,
+    ) -> Result<PreparedCapture, Value> {
+        let request = self.request;
+        let top_down_rot = crate::scene::view::camera::yaw_pitch_to_quat(
+            0.0,
+            std::f32::consts::FRAC_PI_2,
+            0.0,
+        );
+        let preserve_3d_camera = request.target_layout == "Model"
+            && request.target_layout == self.original_layout
+            && self.original_block_edit.is_none()
+            && request.view == "current"
+            && focus_handles.is_empty()
+            && request.explicit_bounds.is_none()
+            && (self.original_camera.projection
+                != crate::scene::view::camera::Projection::Orthographic
+                || self.original_camera.rotation.dot(top_down_rot).abs()
+                    < 1.0 - 1e-4);
+
+        let (img_w, img_h, vis_bounds, camera_override) = if preserve_3d_camera {
+            let (w, h) = compute_output_dimensions(
+                1.0,
+                1.0,
+                request.max_dimension,
+                false,
+                self.live_vp_size,
+            );
+            (w, h, [0.0; 4], Some(self.original_camera.clone()))
+        } else {
+            let target_bounds = self.target_bounds(scene, focus_handles, None)?;
+            let world_w = (target_bounds[2] - target_bounds[0]).max(1e-9);
+            let world_h = (target_bounds[3] - target_bounds[1]).max(1e-9);
+            let (w, h) = compute_output_dimensions(
+                world_w,
+                world_h,
+                request.max_dimension,
+                request.aspect_fit,
+                self.live_vp_size,
+            );
+            let (vis_bounds, _) =
+                centered_visible_bounds(target_bounds, w, h, false);
+            let cx = (vis_bounds[0] + vis_bounds[2]) * 0.5;
+            let cy = (vis_bounds[1] + vis_bounds[3]) * 0.5;
+            let cam = make_top_down_camera(cx, cy, vis_bounds, &self.original_camera);
+            *scene.view_state.camera.borrow_mut() = cam;
+            (w, h, vis_bounds, None)
+        };
+
+        let bounds_rect = iced::Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: img_w as f32,
+            height: img_h as f32,
+        };
+        let primitive = scene.build_offscreen_primitive(
+            bounds_rect,
+            self.model_render_mode,
+            self.highlighted.as_ref(),
+            paper_space_last,
+        );
+        let clear_color = if request.target_layout == "Model" {
+            scene.view_state.bg_color
+        } else {
+            scene.view_state.desk_bg_color
+        };
+        let grounding = vision::compute_offscreen_grounding(
+            scene,
+            layout_block,
+            vis_bounds,
+            img_w,
+            img_h,
+            self.highlighted.as_ref(),
+            false,
+            camera_override.as_ref(),
+        );
+        Ok(PreparedCapture {
+            job: OffscreenRenderJob::Gpu {
+                primitive: Box::new(primitive),
+                clear_color,
+            },
+            img_w,
+            img_h,
+            grounding,
+        })
+    }
+}
+
+/// A finished render, with the GPU it ran on.
+struct RenderedCapture {
+    image: image::RgbaImage,
+    renderer_name: &'static str,
+    gpu_adapter: Option<String>,
+    gpu_software: Option<bool>,
+}
+
+fn render_capture(job: OffscreenRenderJob, img_w: u32, img_h: u32) -> Result<RenderedCapture, String> {
+    match job {
+        OffscreenRenderJob::Cpu { page } => Ok(RenderedCapture {
+            image: crate::app::update::file::raster_page_rgba(&page, img_w, img_h)?,
+            renderer_name: "cpu",
+            gpu_adapter: None,
+            gpu_software: None,
+        }),
+        #[cfg(not(target_arch = "wasm32"))]
+        OffscreenRenderJob::Gpu {
+            primitive,
+            clear_color,
+        } => {
+            let gpu_out =
+                super::offscreen_gpu::render_primitive_rgba(*primitive, img_w, img_h, clear_color)?;
+            Ok(RenderedCapture {
+                image: gpu_out.image,
+                renderer_name: "gpu",
+                gpu_adapter: Some(gpu_out.adapter_name),
+                gpu_software: Some(gpu_out.software),
+            })
+        }
+    }
+}
+
 impl OpenCADStudio {
     /// Settles an async off-screen capture worker result on the active pending operation.
     pub(in crate::app) fn control_offscreen_capture_done(&mut self, result: Result<Value, Value>) {
@@ -732,318 +1160,53 @@ impl OpenCADStudio {
                 "scope 'window' requires a live GUI window; use scope 'viewport' for off-screen layout/aspect_fit capture",
             ));
         }
-        let path = string(req, "path")?.to_string();
-        let requested_renderer = parse_renderer(req)?;
-        let view = parse_view(req)?;
-        let aspect_fit = parse_aspect_fit(req)?;
-        let target_layout = if let Some(raw) = req.get("layout").filter(|v| !v.is_null()) {
-            let raw_str = raw
-                .as_str()
-                .ok_or_else(|| failure("invalid_request", "layout must be a string"))?;
-            sheets::canonical_layout_name(&self.tabs[self.active_tab].scene, raw_str)?
-        } else {
-            self.tabs[self.active_tab].scene.session.current_layout.clone()
-        };
-
-        let max_dimension = req["max_dimension"].as_u64().unwrap_or(1600).clamp(256, 4096) as u32;
-        let annotate = req["annotate"].as_bool().unwrap_or(false);
-        let include_spatial = req["include_spatial"].as_bool().unwrap_or(true);
-        let fit_layer: Option<String> = match req.get("fit_layer") {
-            Some(v) if !v.is_null() => {
-                let s = v
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| {
-                        failure("invalid_request", "fit_layer must be a non-empty string")
-                    })?;
-                Some(s.to_string())
-            }
-            _ => None,
-        };
-        let visible_layers: Option<Vec<String>> = match req.get("visible_layers") {
-            Some(v) if !v.is_null() => {
-                let arr = v
-                    .as_array()
-                    .filter(|a| !a.is_empty())
-                    .ok_or_else(|| {
-                        failure(
-                            "invalid_request",
-                            "visible_layers must be a non-empty array of layer names or patterns",
-                        )
-                    })?;
-                let mut patterns = Vec::with_capacity(arr.len());
-                for item in arr {
-                    let s = item
-                        .as_str()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .ok_or_else(|| {
-                            failure(
-                                "invalid_request",
-                                "visible_layers entries must be non-empty strings",
-                            )
-                        })?;
-                    patterns.push(s.to_string());
-                }
-                Some(patterns)
-            }
-            _ => None,
-        };
-        let focus_handles = parse_hex_handles(req, "focus_handles")?;
-        let highlight_handles_vec = parse_hex_handles(req, "highlight_handles")?;
-        let highlight_set: Option<rustc_hash::FxHashSet<document::Handle>> =
-            (!highlight_handles_vec.is_empty())
-                .then(|| highlight_handles_vec.iter().copied().collect());
-        let explicit_bounds = parse_explicit_bounds(req)?;
+        let request = CaptureRequest::parse(req, &self.tabs[self.active_tab].scene)?;
 
         self.finish_cloud_reads();
-        let (backend, gpu_fallback) = resolve_backend(requested_renderer)?;
+        let (backend, gpu_fallback) = resolve_backend(request.renderer)?;
 
         let tab = &self.tabs[self.active_tab];
         let tab_id = tab.id;
         let edit_revision = tab.edit_revision;
         let original_camera_gen = tab.scene.epochs.camera_generation;
-        let original_layout = tab.scene.session.current_layout.clone();
-        let original_block_edit = tab.scene.block_edit.block_edit_block;
-        let original_camera = tab.scene.view_state.camera.borrow().clone();
-        let live_vp_size = tab.scene.selection.borrow().view.vp_size;
+        let view = OffscreenView {
+            request: &request,
+            highlighted: (!request.highlight_handles.is_empty())
+                .then(|| request.highlight_handles.iter().copied().collect()),
+            original_layout: tab.scene.session.current_layout.clone(),
+            original_block_edit: tab.scene.block_edit.block_edit_block,
+            original_camera: tab.scene.view_state.camera.borrow().clone(),
+            live_vp_size: tab.scene.selection.borrow().view.vp_size,
+            #[cfg(not(target_arch = "wasm32"))]
+            model_render_mode: tab.scene.active_model_tile_render_mode(),
+        };
         let doc_unit = crate::app::properties::insunits_name(
             tab.scene.session.document.header.insertion_units,
         );
-        #[cfg(not(target_arch = "wasm32"))]
-        let model_render_mode = tab.scene.active_model_tile_render_mode();
 
-        let (job, img_w, img_h, grounding) = self.tabs[self.active_tab]
+        let PreparedCapture {
+            job,
+            img_w,
+            img_h,
+            grounding,
+        } = self.tabs[self.active_tab]
             .scene
-            .with_transient_layout(&target_layout, |scene| -> Result<_, Value> {
-                let saved_layer_flags: Option<Vec<(String, bool, bool)>> =
-                    if let Some(ref patterns) = visible_layers {
-                        let mut saved = Vec::new();
-                        for layer in scene.session.document.layers.iter_mut() {
-                            saved.push((layer.name.clone(), layer.flags.off, layer.flags.frozen));
-                            let keep = patterns.iter().any(|pat| {
-                                crate::io::xref_model::wildcard_match(&layer.name, pat)
-                            });
-                            if keep {
-                                layer.flags.off = false;
-                                layer.flags.frozen = false;
-                            } else {
-                                layer.flags.off = true;
-                            }
-                        }
-                        if matches!(backend, EffectiveBackend::Gpu) {
-                            scene.bump_geometry();
-                        }
-                        Some(saved)
-                    } else {
-                        None
-                    };
-
-                let build_res = (|| -> Result<_, Value> {
-                let paper_space_last = target_layout != "Model"
-                    && scene
-                        .session.plot_settings_for(&target_layout)
-                        .map(|ps| ps.flags.draw_viewports_first)
-                        .unwrap_or(true);
-                let layout_block = scene.current_layout_block_handle();
-                let focus_handles: Vec<document::Handle> = if !focus_handles.is_empty() {
-                    focus_handles.clone()
-                } else if let Some(ref layer_name) = fit_layer {
-                    let matched: Vec<document::Handle> = scene
-                        .session
-                        .document
-                        .entities()
-                        .filter(|e| {
-                            e.common().owner_handle == layout_block
-                                && e.common().layer.eq_ignore_ascii_case(layer_name)
-                        })
-                        .map(|e| e.common().handle)
-                        .collect();
-                    if matched.is_empty() {
-                        return Err(failure(
-                            "invalid_request",
-                            format!("fit_layer '{layer_name}' matched no entities in layout '{target_layout}'"),
-                        ));
+            .with_transient_layout(&request.target_layout, |scene| {
+                let saved_layer_flags = request.visible_layers.as_ref().map(|patterns| {
+                    let saved = isolate_layers(scene, patterns);
+                    if matches!(backend, EffectiveBackend::Gpu) {
+                        scene.bump_geometry();
                     }
-                    matched
-                } else {
-                    Vec::new()
-                };
-
-                match backend {
-                    EffectiveBackend::Cpu => {
-                        let mut content = crate::app::update::file::plot::plot_scene_content(
-                            scene,
-                            paper_space_last,
-                            None,
-                        );
-                        if target_layout != "Model" {
-                            content.group_splits.wires = content.wires
-                                [..content.group_splits.wires.min(content.wires.len())]
-                                .iter()
-                                .filter(|wire| wire.name != "paper_printable_area")
-                                .count();
-                            std::sync::Arc::make_mut(&mut content.wires)
-                                .retain(|wire| wire.name != "paper_printable_area");
-                        }
-                        if let Some(hl) = &highlight_set {
-                            highlight_plot_content(&mut content, hl);
-                        }
-                        let content_ext = plot_content_extents_inclusive(&content);
-                        let target_bounds = resolve_target_bounds(&TargetBoundsContext {
-                            scene,
-                            target_layout: &target_layout,
-                            original_layout: &original_layout,
-                            original_block_edit,
-                            original_camera: &original_camera,
-                            live_vp_size,
-                            view,
-                            focus_handles: &focus_handles,
-                            explicit_bounds,
-                            highlight_handles: &highlight_handles_vec,
-                            content_ext,
-                        })?;
-                        let world_w = (target_bounds[2] - target_bounds[0]).max(1e-9);
-                        let world_h = (target_bounds[3] - target_bounds[1]).max(1e-9);
-                        let (img_w, img_h) = compute_output_dimensions(
-                            world_w,
-                            world_h,
-                            max_dimension,
-                            aspect_fit,
-                            live_vp_size,
-                        );
-                        let (page, vis_bounds) =
-                            build_offscreen_page(content, target_bounds, img_w, img_h);
-                        let grounding = vision::compute_offscreen_grounding(
-                            scene,
-                            layout_block,
-                            vis_bounds,
-                            img_w,
-                            img_h,
-                            highlight_set.as_ref(),
-                            true,
-                            None,
-                        );
-                        Ok((OffscreenRenderJob::Cpu { page }, img_w, img_h, grounding))
-                    }
-                    EffectiveBackend::Gpu => {
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            unreachable!("GPU backend rejected in resolve_backend on wasm32")
-                        }
-                        #[cfg(not(target_arch = "wasm32"))]
-                        {
-                            let top_down_rot = crate::scene::view::camera::yaw_pitch_to_quat(
-                                0.0,
-                                std::f32::consts::FRAC_PI_2,
-                                0.0,
-                            );
-                            let preserve_3d_camera = target_layout == "Model"
-                                && target_layout == original_layout
-                                && original_block_edit.is_none()
-                                && view == "current"
-                                && focus_handles.is_empty()
-                                && explicit_bounds.is_none()
-                                && (original_camera.projection
-                                    != crate::scene::view::camera::Projection::Orthographic
-                                    || original_camera.rotation.dot(top_down_rot).abs()
-                                        < 1.0 - 1e-4);
-
-                            let (img_w, img_h, vis_bounds, camera_override) = if preserve_3d_camera {
-                                let (w, h) = compute_output_dimensions(
-                                    1.0,
-                                    1.0,
-                                    max_dimension,
-                                    false,
-                                    live_vp_size,
-                                );
-                                (w, h, [0.0; 4], Some(original_camera.clone()))
-                            } else {
-                                let target_bounds = resolve_target_bounds(&TargetBoundsContext {
-                                    scene,
-                                    target_layout: &target_layout,
-                                    original_layout: &original_layout,
-                                    original_block_edit,
-                                    original_camera: &original_camera,
-                                    live_vp_size,
-                                    view,
-                                    focus_handles: &focus_handles,
-                                    explicit_bounds,
-                                    highlight_handles: &highlight_handles_vec,
-                                    content_ext: None,
-                                })?;
-                                let world_w = (target_bounds[2] - target_bounds[0]).max(1e-9);
-                                let world_h = (target_bounds[3] - target_bounds[1]).max(1e-9);
-                                let (w, h) = compute_output_dimensions(
-                                    world_w,
-                                    world_h,
-                                    max_dimension,
-                                    aspect_fit,
-                                    live_vp_size,
-                                );
-                                let (vis_bounds, _) =
-                                    centered_visible_bounds(target_bounds, w, h, false);
-                                let cx = (vis_bounds[0] + vis_bounds[2]) * 0.5;
-                                let cy = (vis_bounds[1] + vis_bounds[3]) * 0.5;
-                                let cam = make_top_down_camera(cx, cy, vis_bounds, &original_camera);
-                                *scene.view_state.camera.borrow_mut() = cam;
-                                (w, h, vis_bounds, None)
-                            };
-
-                            let bounds_rect = iced::Rectangle {
-                                x: 0.0,
-                                y: 0.0,
-                                width: img_w as f32,
-                                height: img_h as f32,
-                            };
-                            let primitive = scene.build_offscreen_primitive(
-                                bounds_rect,
-                                model_render_mode,
-                                highlight_set.as_ref(),
-                                paper_space_last,
-                            );
-                            let clear_color = if target_layout == "Model" {
-                                scene.view_state.bg_color
-                            } else {
-                                scene.view_state.desk_bg_color
-                            };
-                            let grounding = vision::compute_offscreen_grounding(
-                                scene,
-                                layout_block,
-                                vis_bounds,
-                                img_w,
-                                img_h,
-                                highlight_set.as_ref(),
-                                false,
-                                camera_override.as_ref(),
-                            );
-                            Ok((
-                                OffscreenRenderJob::Gpu {
-                                    primitive,
-                                    clear_color,
-                                },
-                                img_w,
-                                img_h,
-                                grounding,
-                            ))
-                        }
-                    }
-                }
-                })();
-
+                    saved
+                });
+                let prepared = view.prepare(scene, backend);
                 if let Some(saved) = saved_layer_flags {
-                    for (name, off, frozen) in saved {
-                        if let Some(layer) = scene.session.document.layers.get_mut(&name) {
-                            layer.flags.off = off;
-                            layer.flags.frozen = frozen;
-                        }
-                    }
+                    restore_layers(scene, saved);
                     if matches!(backend, EffectiveBackend::Gpu) {
                         scene.bump_geometry();
                     }
                 }
-                build_res
+                prepared
             })?;
 
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1057,57 +1220,32 @@ impl OpenCADStudio {
                     return Err(failure("cancelled", "Capture cancelled"));
                 }
 
-                let (mut image, renderer_name, gpu_adapter, gpu_software): (
-                    _,
-                    _,
-                    Option<String>,
-                    Option<bool>,
-                ) = match job {
-                    OffscreenRenderJob::Cpu { page } => {
-                        let rgba = crate::app::update::file::raster_page_rgba(&page, img_w, img_h)
-                            .map_err(|e| failure("capture_failed", e))?;
-                        (rgba, "cpu", None, None)
-                    }
-                    #[cfg(not(target_arch = "wasm32"))]
-                    OffscreenRenderJob::Gpu {
-                        primitive,
-                        clear_color,
-                    } => {
-                        let gpu_out = super::offscreen_gpu::render_primitive_rgba(
-                            primitive,
-                            img_w,
-                            img_h,
-                            clear_color,
-                        )
-                        .map_err(|e| failure("capture_failed", e))?;
-                        (
-                            gpu_out.image,
-                            "gpu",
-                            Some(gpu_out.adapter_name),
-                            Some(gpu_out.software),
-                        )
-                    }
-                };
+                let RenderedCapture {
+                    mut image,
+                    renderer_name,
+                    gpu_adapter,
+                    gpu_software,
+                } = render_capture(job, img_w, img_h).map_err(|e| failure("capture_failed", e))?;
 
                 if worker_cancel.load(Ordering::SeqCst) {
                     return Err(failure("cancelled", "Capture cancelled"));
                 }
-                if annotate {
+                if request.annotate {
                     draw_som_annotations(&mut image, &grounding.visible_entities);
                 }
                 if worker_cancel.load(Ordering::SeqCst) {
                     return Err(failure("cancelled", "Capture cancelled"));
                 }
-                save_capture_png(&image, &path).map_err(|e| failure("capture_failed", e))?;
+                save_capture_png(&image, &request.path).map_err(|e| failure("capture_failed", e))?;
 
                 let mut payload = json!({
-                    "path": path,
+                    "path": request.path,
                     "scope": "viewport",
-                    "layout": target_layout,
+                    "layout": request.target_layout,
                     "offscreen": true,
                     "renderer": renderer_name,
                     "gpu_fallback": gpu_fallback,
-                    "aspect_fit": aspect_fit,
+                    "aspect_fit": request.aspect_fit,
                     "width": image.width(),
                     "height": image.height(),
                     "scale_factor": 1.0,
@@ -1119,9 +1257,9 @@ impl OpenCADStudio {
                     "world_to_pixel_matrix": grounding.world_to_pixel_matrix,
                     "viewport_world_bounds": grounding.viewport_world_bounds,
                     "camera": grounding.camera,
-                    "annotated": annotate,
+                    "annotated": request.annotate,
                 });
-                if include_spatial {
+                if request.include_spatial {
                     let spatial_obj = spatial_metadata_json(doc_unit, &image, &grounding);
                     payload["_spatial"] = spatial_obj;
                     payload["annotations"] = json!(grounding.visible_entities.clone());
@@ -1208,6 +1346,158 @@ pub(in crate::app) struct ShadedViewportPlot {
     pub edges: Vec<crate::scene::WireModel>,
 }
 
+/// How far the tiles of a viewport were drawn.
+#[cfg(not(target_arch = "wasm32"))]
+enum TilesDrawn {
+    Whole,
+    /// A tile came back without the depth its edges are hidden by.
+    WithoutDepth,
+    Failed,
+}
+
+/// One paper-space viewport as a plot rasterizes it, tile by tile.
+#[cfg(not(target_arch = "wasm32"))]
+struct ViewportTiles<'a> {
+    scene: &'a crate::scene::Scene,
+    instance: u64,
+    /// The viewport on the sheet.
+    rect: [f64; 4],
+    /// The whole raster in pixels.
+    size: [u32; 2],
+    per_unit: f64,
+    /// The sheet height of the first row.
+    top: f64,
+    base_camera: &'a crate::scene::view::camera::Camera,
+    model_render_mode: document::entities::ViewportRenderMode,
+    paper_space_last: bool,
+    clear_color: [f32; 4],
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ViewportTiles<'_> {
+    /// Draws every tile into `pixels`. With `edges`, leaves out the edges of
+    /// the solids and finds which of them the drawn depth shows.
+    fn draw(
+        &self,
+        pixels: &mut [u8],
+        mut edges: Option<&mut crate::scene::plot_edges::EdgeVisibility>,
+    ) -> TilesDrawn {
+        use crate::scene::plot_edges::DepthTile;
+        let [w, h] = self.size;
+        for row in (0..h).step_by(SHADED_PLOT_TILE as usize) {
+            for col in (0..w).step_by(SHADED_PLOT_TILE as usize) {
+                let tile_w = SHADED_PLOT_TILE.min(w - col);
+                let tile_h = SHADED_PLOT_TILE.min(h - row);
+                let bounds = [
+                    self.rect[0] + f64::from(col) / self.per_unit,
+                    self.top - f64::from(row + tile_h) / self.per_unit,
+                    self.rect[0] + f64::from(col + tile_w) / self.per_unit,
+                    self.top - f64::from(row) / self.per_unit,
+                ];
+                let cx = (bounds[0] + bounds[2]) * 0.5;
+                let cy = (bounds[1] + bounds[3]) * 0.5;
+                *self.scene.view_state.camera.borrow_mut() =
+                    make_top_down_camera(cx, cy, bounds, self.base_camera);
+                let canvas = iced::Rectangle {
+                    x: 0.0,
+                    y: 0.0,
+                    width: tile_w as f32,
+                    height: tile_h as f32,
+                };
+                let build = |with_edges: bool| {
+                    let mut primitive = self.scene.build_offscreen_primitive(
+                        canvas,
+                        self.model_render_mode,
+                        None,
+                        self.paper_space_last,
+                    );
+                    let found = with_edges && primitive.plot_with_vector_edges(self.instance);
+                    (primitive, found)
+                };
+                let (primitive, found) = build(edges.is_some());
+                let rendered = super::offscreen_gpu::render_primitive_rgba_with_depth(
+                    primitive,
+                    tile_w,
+                    tile_h,
+                    self.clear_color,
+                    found.then_some(self.instance),
+                );
+                if rendered.is_err() && found {
+                    // The depth readback is what failed, maybe.
+                    log::warn!("shaded viewport plot depth readback failed; plotting the raster alone");
+                    return TilesDrawn::WithoutDepth;
+                }
+                let rendered = match rendered {
+                    Ok(rendered) => rendered,
+                    Err(error) => {
+                        log::warn!("shaded viewport plot raster failed: {error}");
+                        return TilesDrawn::Failed;
+                    }
+                };
+                if let Some(visibility) = edges.as_mut() {
+                    match &rendered.depth {
+                        Some(depth) => visibility.resolve_tile(&DepthTile {
+                            depth: &depth.depth,
+                            width: depth.width,
+                            height: depth.height,
+                            stride: depth.width,
+                            origin: [
+                                i64::from(col) + i64::from(depth.origin[0]),
+                                i64::from(row) + i64::from(depth.origin[1]),
+                            ],
+                        }),
+                        // No depth to hide edges by, as in a style that
+                        // draws its faces see-through.
+                        None if found => {
+                            return TilesDrawn::WithoutDepth;
+                        }
+                        None => {}
+                    }
+                }
+                let image = rendered.image;
+                for y in 0..tile_h.min(image.height()) {
+                    let source = (y * image.width()) as usize * 4;
+                    let target = ((row + y) * w + col) as usize * 4;
+                    let len = tile_w.min(image.width()) as usize * 4;
+                    pixels[target..target + len].copy_from_slice(&image.as_raw()[source..source + len]);
+                }
+            }
+        }
+        TilesDrawn::Whole
+    }
+}
+
+/// The edges of a viewport's solids, sampled along its raster.
+#[cfg(not(target_arch = "wasm32"))]
+fn viewport_edges(
+    scene: &crate::scene::Scene,
+    handle: document::Handle,
+    rect: [f64; 4],
+    per_unit: f64,
+    top: f64,
+) -> Option<(
+    crate::scene::plot_edges::EdgeVisibility,
+    Vec<crate::scene::plot_edges::PlotEdgeSource>,
+)> {
+    use crate::scene::plot_edges::{EdgeProjection, EdgeVisibility};
+    scene
+        .shaded_plot_edges(handle)
+        .map(|found| {
+            let projection = EdgeProjection::new(&found.camera, rect, per_unit, top);
+            let mut visibility = EdgeVisibility::new(projection, &found.sources);
+            visibility.inset(
+                (rect[2] - rect[0]) * per_unit,
+                (rect[3] - rect[1]) * per_unit,
+                f64::from(SHADED_PLOT_EDGE_PX),
+            );
+            if let Some(ring) = &found.clip {
+                visibility.clip_to(ring);
+            }
+            (visibility, found.sources)
+        })
+        .filter(|(visibility, _)| visibility.sample_count() > 0)
+}
+
 /// The shaded viewports of the current paper layout rendered by the GPU at
 /// the given shade-plot resolution, each as an image over its paper
 /// rectangle, so a plot shows them as the screen does instead of as vector
@@ -1232,7 +1522,6 @@ pub(in crate::app) fn shaded_viewport_rasters(
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        use crate::scene::plot_edges::{DepthTile, EdgeProjection, EdgeVisibility};
         let viewports = scene.shaded_plot_viewports(render_mode_override);
         if viewports.is_empty() || !super::offscreen_gpu::gpu_available() {
             return Vec::new();
@@ -1259,117 +1548,29 @@ pub(in crate::app) fn shaded_viewport_rasters(
             // The edges of its solids, sampled along the raster, when the
             // viewport's style shows edges.
             let mut edges = (vector_edges && scene.viewport_shows_mesh_edges(handle))
-                .then(|| scene.shaded_plot_edges(handle))
-                .flatten()
-                .map(|found| {
-                    let projection = EdgeProjection::new(&found.camera, rect, per_unit, top);
-                    let mut visibility = EdgeVisibility::new(projection, &found.sources);
-                    visibility.inset(
-                        width * per_unit,
-                        height * per_unit,
-                        f64::from(SHADED_PLOT_EDGE_PX),
-                    );
-                    if let Some(ring) = &found.clip {
-                        visibility.clip_to(ring);
-                    }
-                    (visibility, found.sources)
-                })
-                .filter(|(visibility, _)| visibility.sample_count() > 0);
-            let instance = scene.paper_viewport_render_instance_id(handle);
-            let mut failed = false;
-            loop {
+                .then(|| viewport_edges(scene, handle, rect, per_unit, top))
+                .flatten();
+            let raster = ViewportTiles {
+                scene,
+                instance: scene.paper_viewport_render_instance_id(handle),
+                rect,
+                size: [w, h],
+                per_unit,
+                top,
+                base_camera: &original_camera,
+                model_render_mode,
+                paper_space_last,
+                clear_color,
+            };
+            let mut drawn = raster.draw(&mut pixels, edges.as_mut().map(|(visibility, _)| visibility));
+            if matches!(drawn, TilesDrawn::WithoutDepth) {
                 // The tiles are drawn without the edges the vectors stand in
                 // for. When those cannot be had, the viewport is drawn again
                 // whole, with its own edges.
-                let mut raster_alone = false;
-                'tiles: for row in (0..h).step_by(SHADED_PLOT_TILE as usize) {
-                    for col in (0..w).step_by(SHADED_PLOT_TILE as usize) {
-                        let tile_w = SHADED_PLOT_TILE.min(w - col);
-                        let tile_h = SHADED_PLOT_TILE.min(h - row);
-                        let bounds = [
-                            rect[0] + f64::from(col) / per_unit,
-                            top - f64::from(row + tile_h) / per_unit,
-                            rect[0] + f64::from(col + tile_w) / per_unit,
-                            top - f64::from(row) / per_unit,
-                        ];
-                        let cx = (bounds[0] + bounds[2]) * 0.5;
-                        let cy = (bounds[1] + bounds[3]) * 0.5;
-                        *scene.view_state.camera.borrow_mut() =
-                            make_top_down_camera(cx, cy, bounds, &original_camera);
-                        let canvas = iced::Rectangle {
-                            x: 0.0,
-                            y: 0.0,
-                            width: tile_w as f32,
-                            height: tile_h as f32,
-                        };
-                        let build = |with_edges: bool| {
-                            let mut primitive = scene.build_offscreen_primitive(
-                                canvas,
-                                model_render_mode,
-                                None,
-                                paper_space_last,
-                            );
-                            let found = with_edges && primitive.plot_with_vector_edges(instance);
-                            (primitive, found)
-                        };
-                        let (primitive, found) = build(edges.is_some());
-                        let rendered = super::offscreen_gpu::render_primitive_rgba_with_depth(
-                            primitive,
-                            tile_w,
-                            tile_h,
-                            clear_color,
-                            found.then_some(instance),
-                        );
-                        if rendered.is_err() && found {
-                            // The depth readback is what failed, maybe.
-                            log::warn!("shaded viewport plot depth readback failed; plotting the raster alone");
-                            raster_alone = true;
-                            break 'tiles;
-                        }
-                        let rendered = match rendered {
-                            Ok(rendered) => rendered,
-                            Err(error) => {
-                                log::warn!("shaded viewport plot raster failed: {error}");
-                                failed = true;
-                                break 'tiles;
-                            }
-                        };
-                        if let Some((visibility, _)) = edges.as_mut() {
-                            match &rendered.depth {
-                                Some(depth) => visibility.resolve_tile(&DepthTile {
-                                    depth: &depth.depth,
-                                    width: depth.width,
-                                    height: depth.height,
-                                    stride: depth.width,
-                                    origin: [
-                                        i64::from(col) + i64::from(depth.origin[0]),
-                                        i64::from(row) + i64::from(depth.origin[1]),
-                                    ],
-                                }),
-                                // No depth to hide edges by, as in a style that
-                                // draws its faces see-through.
-                                None if found => {
-                                    raster_alone = true;
-                                    break 'tiles;
-                                }
-                                None => {}
-                            }
-                        }
-                        let image = rendered.image;
-                        for y in 0..tile_h.min(image.height()) {
-                            let source = (y * image.width()) as usize * 4;
-                            let target = ((row + y) * w + col) as usize * 4;
-                            let len = tile_w.min(image.width()) as usize * 4;
-                            pixels[target..target + len].copy_from_slice(&image.as_raw()[source..source + len]);
-                        }
-                    }
-                }
-                if !raster_alone {
-                    break;
-                }
                 edges = None;
+                drawn = raster.draw(&mut pixels, None);
             }
-            if failed {
+            if !matches!(drawn, TilesDrawn::Whole) {
                 continue;
             }
             // The GPU draws the viewport's screen border on the rectangle's

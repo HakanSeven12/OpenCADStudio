@@ -134,27 +134,35 @@ fn block_alignment_reference_pose_preserves_native_frames_and_attributes() {
 
 #[test]
 fn block_alignment_exact_curve_targets_cover_native_curve_families() {
-    let mut arc = Arc::default();
-    arc.center = Vector3::ZERO;
-    arc.radius = 10.;
-    arc.start_angle = 0.;
-    arc.end_angle = PI;
-    let mut ellipse = Ellipse::default();
-    ellipse.major_axis = Vector3::new(12., 0., 0.);
-    ellipse.minor_axis_ratio = 0.4;
-    let mut polyline = LwPolyline::default();
-    polyline.vertices = vec![
-        LwVertex::with_bulge(Vector2::new(0., 0.), 1.),
-        LwVertex::from_coords(10., 0.),
-    ];
-    let mut spline = Spline::default();
-    spline.degree = 3;
-    spline.fit_points = vec![
-        Vector3::ZERO,
-        Vector3::new(1., 2., 0.),
-        Vector3::new(3., 1., 0.),
-        Vector3::new(5., 4., 0.),
-    ];
+    let arc = Arc {
+        center: Vector3::ZERO,
+        radius: 10.,
+        start_angle: 0.,
+        end_angle: PI,
+        ..Arc::default()
+    };
+    let ellipse = Ellipse {
+        major_axis: Vector3::new(12., 0., 0.),
+        minor_axis_ratio: 0.4,
+        ..Ellipse::default()
+    };
+    let polyline = LwPolyline {
+        vertices: vec![
+            LwVertex::with_bulge(Vector2::new(0., 0.), 1.),
+            LwVertex::from_coords(10., 0.),
+        ],
+        ..LwPolyline::default()
+    };
+    let spline = Spline {
+        degree: 3,
+        fit_points: vec![
+            Vector3::ZERO,
+            Vector3::new(1., 2., 0.),
+            Vector3::new(3., 1., 0.),
+            Vector3::new(5., 4., 0.),
+        ],
+        ..Spline::default()
+    };
     let entities = vec![
         EntityType::Line(NativeLine::from_points(
             Vector3::ZERO,
@@ -204,11 +212,13 @@ fn block_alignment_nested_targets_respect_visibility_and_clips() {
     };
     reference.insert_point.z = 0.;
     let alignment = grips(&scene.session.document, definition, insert).remove(0);
-    let mut polyline = LwPolyline::default();
-    polyline.vertices = vec![
-        LwVertex::with_bulge(Vector2::new(0., 0.), 1.),
-        LwVertex::from_coords(10., 0.),
-    ];
+    let polyline = LwPolyline {
+        vertices: vec![
+            LwVertex::with_bulge(Vector2::new(0., 0.), 1.),
+            LwVertex::from_coords(10., 0.),
+        ],
+        ..LwPolyline::default()
+    };
     scene.define_block_raw(
         "TARGET",
         Vector3::ZERO,

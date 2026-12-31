@@ -233,7 +233,7 @@ fn map_handle_text(text: &str, replace: &dyn Fn(u64) -> Option<String>) -> Strin
         }
         out.push_str(&text[search..found]);
         if end > digits && end < bytes.len() && bytes[end] == b')' {
-            let mapped = text[digits..end].parse::<u64>().ok().and_then(&replace);
+            let mapped = text[digits..end].parse::<u64>().ok().and_then(replace);
             match mapped {
                 Some(replacement) => out.push_str(&replacement),
                 None => out.push_str(&text[found..=end]),

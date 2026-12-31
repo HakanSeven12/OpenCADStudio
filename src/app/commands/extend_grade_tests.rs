@@ -387,7 +387,7 @@ fn pictures_of_the_panel() {
     let opened = app.automation_op(&serde_json::json!({"op":"open", "path": try_out_dir().join("made-up road - extended.dwg").to_string_lossy()}).to_string());
     assert_eq!(opened["ok"], serde_json::json!(true), "{opened}");
     let i = app.active_tab;
-    let mut shoot = |app: &mut OpenCADStudio, name: &str| {
+    let shoot = |app: &mut OpenCADStudio, name: &str| {
         let _one = crate::headless_ui_lock();
         let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(1600.0, 1000.0), app.view_main());
         let snapshot = ui.snapshot(&iced::Theme::Dark).expect("a snapshot");

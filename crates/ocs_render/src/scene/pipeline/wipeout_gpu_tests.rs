@@ -97,8 +97,8 @@ fn thousand_wipeouts_share_bind_groups() {
     queue.submit([]);
     assert!(block_on(validation.pop()).is_none());
     assert_eq!(gpu.len(), 1000);
-    let groups: std::collections::HashSet<_> = gpu.iter().map(|mask| &mask.bind_group).collect();
-    assert_eq!(groups.len(), 1, "1000 masks must share a bind group");
+    let shared = gpu.iter().all(|mask| mask.bind_group == gpu[0].bind_group);
+    assert!(shared, "1000 masks must share a bind group");
     for (index, mask) in gpu.iter().enumerate() {
         assert_eq!(mask.instance_count, 1);
         assert_eq!(

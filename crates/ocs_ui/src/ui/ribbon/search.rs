@@ -217,47 +217,7 @@ impl Ribbon {
     /// Every command the search can find, grouped as the results show them.
     fn search_index(&self) -> Vec<Hit> {
         let mut hits = Vec::new();
-        let quick_access = crate::tr!("ribbon-menu", "quick-access-toolbar");
-        for item in &self.layout.qat {
-            let (label, command, icon, run) = match item {
-                QatItem::Command(command) => {
-                    let face = self.command_face(command);
-                    let icon = match face.icon {
-                        FaceIcon::Chrome(icon) => Some(IconKind::Svg(icon)),
-                        FaceIcon::Tool(icon) => Some(icon),
-                        FaceIcon::Text => None,
-                    };
-                    (
-                        face.label,
-                        command.clone(),
-                        icon,
-                        Message::MenuCommand(command.clone()),
-                    )
-                }
-                QatItem::Builtin(QatBuiltin::Undo) => (
-                    crate::t!("Undo").into_owned(),
-                    "UNDO".to_string(),
-                    crate::ui::command_table::command_icon("UNDO").map(IconKind::Svg),
-                    Message::History(HistoryMsg::Undo),
-                ),
-                QatItem::Builtin(QatBuiltin::Redo) => (
-                    crate::t!("Redo").into_owned(),
-                    "REDO".to_string(),
-                    crate::ui::command_table::command_icon("REDO").map(IconKind::Svg),
-                    Message::History(HistoryMsg::Redo),
-                ),
-                QatItem::Builtin(_) | QatItem::Separator => continue,
-            };
-            hits.push(Hit {
-                group: Group::QuickAccess,
-                label,
-                path: quick_access.clone(),
-                command: Some(command),
-                icon,
-                run,
-                place: None,
-            });
-        }
+        self.quick_access_hits(&mut hits);
         let app_menu = crate::tr!("ribbon-menu", "application-menu");
         for (icon, label, _, command) in app_menu::commands() {
             hits.push(Hit {
@@ -299,13 +259,7 @@ impl Ribbon {
                 let path = format!("{ribbon_tab}: {tab} › {}", crate::t!(group.title));
                 // Label, command line, icon, message and highlight id of each
                 // button of the panel.
-                let mut found: Vec<(
-                    String,
-                    Option<&str>,
-                    Option<IconKind>,
-                    Message,
-                    &'static str,
-                )> = Vec::new();
+                let mut found: Vec<Found<'_>> = Vec::new();
                 for item in &group.tools {
                     match item {
                         RibbonItem::Tool(tool)
@@ -343,44 +297,7 @@ impl Ribbon {
                 }
                 let key = extras::panel_key(module.id(), group.title);
                 if let Some(panel) = draw_panel::panel_for_group(&key) {
-                    for more in panel.tools() {
-                        let command = more.command();
-                        let label = crate::ui::popup::view_direction_popup::tool_label(more.tool.id, more.tool.label).into_owned();
-                        found.push((
-                            label.clone(),
-                            Some(command),
-                            Some(more.tool.icon),
-                            Message::DropdownSelectItem {
-                                dropdown_id: panel.id,
-                                cmd: command,
-                            },
-                            command,
-                        ));
-                        for &(option, option_label, icon) in more.list() {
-                            if option == command {
-                                continue;
-                            }
-                            found.push((
-                                format!("{label} › {}", crate::t!(option_label)),
-                                Some(option),
-                                Some(icon),
-                                Message::DropdownSelectItem {
-                                    dropdown_id: more.list_id().unwrap_or(panel.id),
-                                    cmd: option,
-                                },
-                                option,
-                            ));
-                        }
-                    }
-                    if let Some(dialog) = panel.dialog {
-                        found.push((
-                            crate::t!(panel.dialog_label).into_owned(),
-                            Some(dialog),
-                            crate::ui::command_table::command_icon(dialog).map(IconKind::Svg),
-                            draw_panel::launcher_message(dialog),
-                            dialog,
-                        ));
-                    }
+                    extra_tools_found(panel, &mut found);
                 }
                 for (label, command, icon, run, id) in found {
                     let label = label.replace('\n', " ");
@@ -405,6 +322,51 @@ impl Ribbon {
         }
         self.add_listed(&mut hits);
         hits
+    }
+
+    /// The items of the Quick Access Toolbar.
+    fn quick_access_hits(&self, hits: &mut Vec<Hit>) {
+        let quick_access = crate::tr!("ribbon-menu", "quick-access-toolbar");
+        for item in &self.layout.qat {
+            let (label, command, icon, run) = match item {
+                QatItem::Command(command) => {
+                    let face = self.command_face(command);
+                    let icon = match face.icon {
+                        FaceIcon::Chrome(icon) => Some(IconKind::Svg(icon)),
+                        FaceIcon::Tool(icon) => Some(icon),
+                        FaceIcon::Text => None,
+                    };
+                    (
+                        face.label,
+                        command.clone(),
+                        icon,
+                        Message::MenuCommand(command.clone()),
+                    )
+                }
+                QatItem::Builtin(QatBuiltin::Undo) => (
+                    crate::t!("Undo").into_owned(),
+                    "UNDO".to_string(),
+                    crate::ui::command_table::command_icon("UNDO").map(IconKind::Svg),
+                    Message::History(HistoryMsg::Undo),
+                ),
+                QatItem::Builtin(QatBuiltin::Redo) => (
+                    crate::t!("Redo").into_owned(),
+                    "REDO".to_string(),
+                    crate::ui::command_table::command_icon("REDO").map(IconKind::Svg),
+                    Message::History(HistoryMsg::Redo),
+                ),
+                QatItem::Builtin(_) | QatItem::Separator => continue,
+            };
+            hits.push(Hit {
+                group: Group::QuickAccess,
+                label,
+                path: quick_access.clone(),
+                command: Some(command),
+                icon,
+                run,
+                place: None,
+            });
+        }
     }
 
     /// The commands of the Command List that no button or menu item among
@@ -1160,16 +1122,59 @@ impl Ribbon {
     }
 }
 
-/// A ribbon tool as the search finds it.
-fn tool_found(
-    tool: &ToolDef,
-) -> (
+/// Label, command line, icon, message and highlight id of a ribbon button.
+type Found<'a> = (
     String,
-    Option<&str>,
+    Option<&'a str>,
     Option<IconKind>,
     Message,
     &'static str,
-) {
+);
+
+/// Adds the tools under a panel's title, and the dialog its launcher opens.
+fn extra_tools_found(panel: &'static extras::PanelExtras, found: &mut Vec<Found<'_>>) {
+    for more in panel.tools() {
+        let command = more.command();
+        let label = crate::ui::popup::view_direction_popup::tool_label(more.tool.id, more.tool.label).into_owned();
+        found.push((
+            label.clone(),
+            Some(command),
+            Some(more.tool.icon),
+            Message::DropdownSelectItem {
+                dropdown_id: panel.id,
+                cmd: command,
+            },
+            command,
+        ));
+        for &(option, option_label, icon) in more.list() {
+            if option == command {
+                continue;
+            }
+            found.push((
+                format!("{label} › {}", crate::t!(option_label)),
+                Some(option),
+                Some(icon),
+                Message::DropdownSelectItem {
+                    dropdown_id: more.list_id().unwrap_or(panel.id),
+                    cmd: option,
+                },
+                option,
+            ));
+        }
+    }
+    if let Some(dialog) = panel.dialog {
+        found.push((
+            crate::t!(panel.dialog_label).into_owned(),
+            Some(dialog),
+            crate::ui::command_table::command_icon(dialog).map(IconKind::Svg),
+            draw_panel::launcher_message(dialog),
+            dialog,
+        ));
+    }
+}
+
+/// A ribbon tool as the search finds it.
+fn tool_found(tool: &ToolDef) -> Found<'_> {
     let command = match &tool.event {
         ModuleEvent::Command(command) => Some(command.as_str()),
         _ => None,

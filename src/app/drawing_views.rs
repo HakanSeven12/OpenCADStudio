@@ -49,6 +49,7 @@ const STANDARD_SCALES: &[f64] = &[
     10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.04, 0.02, 0.01, 0.005, 0.004, 0.002, 0.001, 0.0005,
     0.0002,
 ];
+const SMALLEST_STANDARD_SCALE: f64 = STANDARD_SCALES[STANDARD_SCALES.len() - 1];
 /// Paper heights of the annotation, in paper units.
 const LABEL_HEIGHT: f64 = 3.5;
 const SCALE_HEIGHT: f64 = 2.5;
@@ -129,6 +130,17 @@ impl Frame {
             y: x.cross(d),
             d,
         })
+    }
+
+    /// The same for directions known not to be null nor along one line: the preset views.
+    fn preset(d: DVec3, up: DVec3) -> Frame {
+        let d = d.normalize();
+        let x = d.cross(up).normalize();
+        Frame {
+            x,
+            y: x.cross(d),
+            d,
+        }
     }
 
     /// The paper offset of model point `p` in a view at `scale` whose insertion point shows
@@ -244,7 +256,7 @@ impl Orientation {
             Orientation::NorthEast => (DVec3::new(-1.0, -1.0, -1.0), DVec3::Z),
             Orientation::NorthWest => (DVec3::new(1.0, -1.0, -1.0), DVec3::Z),
         };
-        Frame::looking(d, up).expect("preset views are well formed")
+        Frame::preset(d, up)
     }
 }
 
@@ -524,7 +536,7 @@ pub(crate) fn default_scale(size: DVec2, room: DVec2) -> f64 {
         .iter()
         .copied()
         .find(|s| size.x * s <= room.x && size.y * s <= room.y)
-        .unwrap_or(*STANDARD_SCALES.last().unwrap())
+        .unwrap_or(SMALLEST_STANDARD_SCALE)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -715,17 +727,17 @@ fn chain_loops(mut runs: Vec<Run>, tolerance: f64) -> Vec<Run> {
     let mut loops = Vec::new();
     while let Some(first) = runs.pop() {
         let mut current = first;
-        loop {
-            let start = current.points[0];
-            let end = *current.points.last().unwrap();
+        while let (Some(&start), Some(&end)) = (current.points.first(), current.points.last()) {
             if end.distance(start) <= tolerance && current.points.len() > 2 {
                 current.points.pop();
                 loops.push(current);
                 break;
             }
             let next = runs.iter().position(|run| {
-                run.points[0].distance(end) <= tolerance
-                    || run.points.last().unwrap().distance(end) <= tolerance
+                [run.points.first(), run.points.last()]
+                    .into_iter()
+                    .flatten()
+                    .any(|p| p.distance(end) <= tolerance)
             });
             let Some(index) = next else {
                 break;
@@ -862,9 +874,7 @@ fn merged_arcs(curves: &[(r::Curve, [f64; 2])]) -> Vec<(r::Curve, [f64; 2])> {
             }
         }
         // The last one may run on into the first across 0.
-        if joined.len() > 1 {
-            let first = joined[0];
-            let last = *joined.last().unwrap();
+        if let &[first, .., last] = joined.as_slice() {
             if (last[1] - (first[0] + tau)).abs() <= 1e-9 {
                 joined.pop();
                 joined[0] = [last[0] - tau, first[1]];
@@ -1677,7 +1687,7 @@ enum Request {
         layout: Option<String>,
     },
     Base {
-        spec: ViewSpec,
+        spec: Box<ViewSpec>,
         at: DVec2,
     },
     Projected {
@@ -1902,10 +1912,14 @@ impl OpenCADStudio {
 
     fn unused_block_name(&self, i: usize, stem: &str) -> String {
         let doc = &self.tabs[i].scene.session.document;
-        (1..)
-            .map(|n| format!("{stem}{n}"))
-            .find(|name| doc.block_records.get(name).is_none())
-            .unwrap()
+        let mut n = 1;
+        loop {
+            let name = format!("{stem}{n}");
+            if doc.block_records.get(&name).is_none() {
+                return name;
+            }
+            n += 1;
+        }
     }
 
     /// The block contents of `spec` drawn from the current model.
@@ -2037,7 +2051,7 @@ impl OpenCADStudio {
             &self.tabs[i].scene.session.document,
             PROJECTION_VARIABLE,
         )
-        .map_or(true, |value| !value.trim().eq_ignore_ascii_case("THIRD"))
+        .is_none_or(|value| !value.trim().eq_ignore_ascii_case("THIRD"))
     }
 
     fn run_view_request(&mut self, i: usize) -> Task<Message> {
@@ -2056,49 +2070,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Request::Base { spec, at } => {
-                let label = if spec.ifc.is_some() { "IFC2PLAN" } else { "VIEWBASE" };
-                let again = spec.clone();
-                let contents = match self
-                    .drawn_or_waiting(i, label, &spec, drawn, || Request::Base { spec: again, at })
-                {
-                    Ok(contents) => contents,
-                    Err(waiting) => return waiting,
-                };
-                self.push_undo_snapshot(i, label);
-                self.ensure_view_styles(i);
-                let mut spec = spec;
-                spec.id = self.next_view_id(i);
-                let projection = if spec.first_angle { "FIRST" } else { "THIRD" };
-                crate::entities::drawing_vars::set_drawing_variable(
-                    &mut self.tabs[i].scene.session.document,
-                    PROJECTION_VARIABLE,
-                    projection,
-                );
-                match self.place_view(i, spec.clone(), at, contents) {
-                    Ok(handle) => {
-                        self.finish_view_edit(i);
-                        if spec.kind == ViewKind::Section {
-                            self.command_line.push_output(&crate::tf!(
-                                "VIEWSECTION: section {}-{} placed (scale {}).",
-                                spec.label,
-                                spec.label,
-                                scale_text(spec.ratio())
-                            ));
-                            return Task::none();
-                        }
-                        self.command_line.push_output(&crate::tf!(
-                            "VIEWBASE: base view placed ({}, scale {}).",
-                            spec.frame_name(),
-                            scale_text(spec.ratio())
-                        ));
-                        self.start_viewproj(i, Some(handle))
-                    }
-                    Err(error) => {
-                        self.command_line
-                            .push_error(&crate::tf!("VIEWBASE: {}.", error));
-                        Task::none()
-                    }
-                }
+                self.place_base_view(i, *spec, at, drawn)
             }
             Request::Projected { parent, toward, at } => {
                 let views = self.placed_views(i);
@@ -2135,61 +2107,7 @@ impl OpenCADStudio {
                 self.start_viewproj(i, Some(parent))
             }
             Request::Section { parent, a, b, at } => {
-                let picked = at;
-                let views = self.placed_views(i);
-                let Some(parent_view) = views.iter().find(|v| v.handle == parent).cloned() else {
-                    self.command_line
-                        .push_error(&crate::t!("VIEWSECTION: the parent view is gone."));
-                    return Task::none();
-                };
-                let label = self.next_label(i, &views);
-                let Some((spec, at)) = section_spec(&parent_view, a, b, at, label) else {
-                    self.command_line.push_error(&crate::t!(
-                        "VIEWSECTION: the cutting line must have length."
-                    ));
-                    return Task::none();
-                };
-                let contents = match self.drawn_or_waiting(i, "VIEWSECTION", &spec, drawn, || {
-                    Request::Section {
-                        parent,
-                        a,
-                        b,
-                        at: picked,
-                    }
-                }) {
-                    Ok(contents) => contents,
-                    Err(waiting) => return waiting,
-                };
-                self.push_undo_snapshot(i, "VIEWSECTION");
-                self.ensure_view_styles(i);
-                let mut spec = spec;
-                spec.id = self.next_view_id(i);
-                match self.place_view(i, spec.clone(), at, contents) {
-                    Ok(_) => {
-                        let mut cut = spec.clone();
-                        cut.kind = ViewKind::Cut;
-                        cut.section = spec.id;
-                        cut.parent = parent_view.spec.id;
-                        cut.id = spec.id + 1;
-                        if let Err(error) = self.place_marking(i, cut, parent_view.at) {
-                            self.command_line.push_error(&crate::tf!(
-                                "VIEWSECTION: the cutting line: {}.",
-                                error
-                            ));
-                        }
-                        self.finish_view_edit(i);
-                        self.command_line.push_output(&crate::tf!(
-                            "VIEWSECTION: section {}-{} placed (scale {}).",
-                            spec.label,
-                            spec.label,
-                            scale_text(spec.ratio())
-                        ));
-                    }
-                    Err(error) => self
-                        .command_line
-                        .push_error(&crate::tf!("VIEWSECTION: {}.", error)),
-                }
-                Task::none()
+                self.place_section_view(i, parent, [a, b], at, drawn)
             }
             Request::Detail {
                 parent,
@@ -2252,6 +2170,127 @@ impl OpenCADStudio {
                 Task::none()
             }
         }
+    }
+
+    /// Place the base view `spec` at `at`, once its contents are drawn.
+    fn place_base_view(
+        &mut self,
+        i: usize,
+        spec: ViewSpec,
+        at: DVec2,
+        drawn: Option<Drawn>,
+    ) -> Task<Message> {
+        let label = if spec.ifc.is_some() { "IFC2PLAN" } else { "VIEWBASE" };
+        let again = spec.clone();
+        let contents = match self
+            .drawn_or_waiting(i, label, &spec, drawn, || Request::Base { spec: Box::new(again), at })
+        {
+            Ok(contents) => contents,
+            Err(waiting) => return waiting,
+        };
+        self.push_undo_snapshot(i, label);
+        self.ensure_view_styles(i);
+        let mut spec = spec;
+        spec.id = self.next_view_id(i);
+        let projection = if spec.first_angle { "FIRST" } else { "THIRD" };
+        crate::entities::drawing_vars::set_drawing_variable(
+            &mut self.tabs[i].scene.session.document,
+            PROJECTION_VARIABLE,
+            projection,
+        );
+        match self.place_view(i, spec.clone(), at, contents) {
+            Ok(handle) => {
+                self.finish_view_edit(i);
+                if spec.kind == ViewKind::Section {
+                    self.command_line.push_output(&crate::tf!(
+                        "VIEWSECTION: section {}-{} placed (scale {}).",
+                        spec.label,
+                        spec.label,
+                        scale_text(spec.ratio())
+                    ));
+                    return Task::none();
+                }
+                self.command_line.push_output(&crate::tf!(
+                    "VIEWBASE: base view placed ({}, scale {}).",
+                    spec.frame_name(),
+                    scale_text(spec.ratio())
+                ));
+                self.start_viewproj(i, Some(handle))
+            }
+            Err(error) => {
+                self.command_line
+                    .push_error(&crate::tf!("VIEWBASE: {}.", error));
+                Task::none()
+            }
+        }
+    }
+
+    /// Place at `at` the section of the view `parent` along `line`, with its
+    /// cutting line on that view.
+    fn place_section_view(
+        &mut self,
+        i: usize,
+        parent: Handle,
+        line: [DVec2; 2],
+        at: DVec2,
+        drawn: Option<Drawn>,
+    ) -> Task<Message> {
+        let [a, b] = line;
+        let picked = at;
+        let views = self.placed_views(i);
+        let Some(parent_view) = views.iter().find(|v| v.handle == parent).cloned() else {
+            self.command_line
+                .push_error(&crate::t!("VIEWSECTION: the parent view is gone."));
+            return Task::none();
+        };
+        let label = self.next_label(i, &views);
+        let Some((spec, at)) = section_spec(&parent_view, a, b, at, label) else {
+            self.command_line.push_error(&crate::t!(
+                "VIEWSECTION: the cutting line must have length."
+            ));
+            return Task::none();
+        };
+        let contents = match self.drawn_or_waiting(i, "VIEWSECTION", &spec, drawn, || {
+            Request::Section {
+                parent,
+                a,
+                b,
+                at: picked,
+            }
+        }) {
+            Ok(contents) => contents,
+            Err(waiting) => return waiting,
+        };
+        self.push_undo_snapshot(i, "VIEWSECTION");
+        self.ensure_view_styles(i);
+        let mut spec = spec;
+        spec.id = self.next_view_id(i);
+        match self.place_view(i, spec.clone(), at, contents) {
+            Ok(_) => {
+                let mut cut = spec.clone();
+                cut.kind = ViewKind::Cut;
+                cut.section = spec.id;
+                cut.parent = parent_view.spec.id;
+                cut.id = spec.id + 1;
+                if let Err(error) = self.place_marking(i, cut, parent_view.at) {
+                    self.command_line.push_error(&crate::tf!(
+                        "VIEWSECTION: the cutting line: {}.",
+                        error
+                    ));
+                }
+                self.finish_view_edit(i);
+                self.command_line.push_output(&crate::tf!(
+                    "VIEWSECTION: section {}-{} placed (scale {}).",
+                    spec.label,
+                    spec.label,
+                    scale_text(spec.ratio())
+                ));
+            }
+            Err(error) => self
+                .command_line
+                .push_error(&crate::tf!("VIEWSECTION: {}.", error)),
+        }
+        Task::none()
     }
 
     /// The first identifier free for a detail in a viewport.
@@ -2419,7 +2458,7 @@ impl OpenCADStudio {
             &self.tabs[i].scene.session.document,
             AUTO_VARIABLE,
         )
-        .map_or(true, |value| value.trim() != "0");
+        .is_none_or(|value| value.trim() != "0");
         if !on {
             // Views left stale while it was off are compared again once it is on.
             self.tabs[i].drawing_views_seen = None;
@@ -2492,7 +2531,7 @@ impl OpenCADStudio {
             .collect();
         let doc = &scene.session.document;
         changes.iter().any(|(handle, _)| {
-            doc.get_entity(*handle).map_or(true, |entity| {
+            doc.get_entity(*handle).is_none_or(|entity| {
                 !paper.contains(&entity.common().owner_handle)
             })
         })
@@ -2742,1044 +2781,8 @@ fn rectangle_wire(lo: DVec2, hi: DVec2) -> crate::scene::WireModel {
     )
 }
 
-/// VIEWBASE's first step in a model of several solids: which of them the view shows.
-struct SolidsCommand {
-    solids: Vec<Handle>,
-    picked: Vec<Handle>,
-    /// The layout to go back to, when the command was started on one.
-    layout: Option<String>,
-}
-
-impl CadCommand for SolidsCommand {
-    fn name(&self) -> &'static str {
-        "VIEWBASE"
-    }
-
-    fn prompt(&self) -> String {
-        crate::t!("VIEWBASE  Select the solids to show, or press Enter for all of them:")
-            .into_owned()
-    }
-
-    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        if !self.picked.is_empty() && !self.picked.iter().any(|h| self.solids.contains(h)) {
-            return CmdResult::ReportError(
-                crate::t!("There is no 3D solid among the selected objects.").into_owned(),
-            );
-        }
-        hand_over(Request::Solids {
-            picked: std::mem::take(&mut self.picked),
-            layout: self.layout.take(),
-        })
-    }
-
-    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
-        Some(self)
-    }
-
-    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
-        Some(self)
-    }
-}
-
-impl crate::command::SelectionGathering for SolidsCommand {
-    fn is_selection_gathering(&self) -> bool {
-        true
-    }
-
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        self.picked = handles;
-        CmdResult::NeedPoint
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BaseStep {
-    Location,
-    Orientation,
-    Scale,
-    Hidden,
-}
-
-/// VIEWBASE: place a base view of the model on the layout, then its projected views.
-pub(crate) struct BaseCommand {
-    info: ModelInfo,
-    orientation: Orientation,
-    scale: f64,
-    /// Whether the scale was typed (it no longer follows the orientation).
-    scale_set: bool,
-    hidden: Option<bool>,
-    first_angle: bool,
-    /// The solids the view is made of.
-    sources: Vec<Handle>,
-    /// Show the whole model instead, solids added to it later too.
-    entire: bool,
-    step: BaseStep,
-}
-
-impl BaseCommand {
-    /// `picked` are the entities selected before the command: the view shows the solids among
-    /// them, or every solid there is now when there is none.
-    pub fn new(info: ModelInfo, first_angle: bool, picked: &[Handle]) -> Self {
-        let mut all: Vec<Handle> = info.solids.iter().map(|(handle, ..)| *handle).collect();
-        // The bodies of one block reference share its handle.
-        all.dedup();
-        let chosen: Vec<Handle> = all.iter().copied().filter(|h| picked.contains(h)).collect();
-        let mut command = Self {
-            info,
-            sources: if chosen.is_empty() { all } else { chosen },
-            entire: false,
-            orientation: Orientation::Front,
-            scale: 1.0,
-            scale_set: false,
-            hidden: None,
-            first_angle,
-            step: BaseStep::Location,
-        };
-        command.fit_scale();
-        command
-    }
-
-    /// The solids the view shows, as its definition keeps them: empty for the whole model.
-    fn shown(&self) -> &[Handle] {
-        if self.entire {
-            &[]
-        } else {
-            &self.sources
-        }
-    }
-
-    fn fit_scale(&mut self) {
-        if self.scale_set {
-            return;
-        }
-        let frame = self.orientation.frame();
-        let (lo, hi) = paper_box(
-            &self.info.corners(self.shown()),
-            &frame,
-            self.info.anchor(self.shown()),
-            1.0,
-        );
-        // A base view takes up to about a third of the sheet, leaving room for its projections.
-        self.scale = default_scale(hi - lo, self.info.room * 0.35);
-    }
-
-    fn hidden(&self) -> bool {
-        self.hidden.unwrap_or(!self.orientation.is_isometric())
-    }
-
-    fn spec(&self) -> ViewSpec {
-        let mut spec = ViewSpec::new(
-            ViewKind::Base,
-            self.orientation.frame(),
-            self.info.anchor(self.shown()),
-            self.scale,
-        );
-        spec.sources = self.shown().to_vec();
-        spec.hidden = self.hidden();
-        spec.first_angle = self.first_angle;
-        spec
-    }
-}
-
-impl CadCommand for BaseCommand {
-    fn name(&self) -> &'static str {
-        "VIEWBASE"
-    }
-
-    fn prompt(&self) -> String {
-        match self.step {
-            BaseStep::Location => crate::tf!(
-                "VIEWBASE  Specify location of base view or [Orientation/Scale/Hidden lines/Projection/Entire model] <{}, {}, {}, {}>:",
-                crate::t!(self.orientation.name()),
-                scale_text(self.scale),
-                if self.hidden() { crate::t!("visible and hidden") } else { crate::t!("visible only") },
-                if self.first_angle { crate::t!("first angle") } else { crate::t!("third angle") }
-            )
-            .into_owned(),
-            BaseStep::Orientation => crate::tf!(
-                "VIEWBASE  Select orientation [Front/Top/Bottom/Left/Right/BAck/SW/SE/NE/NW] <{}>:",
-                crate::t!(self.orientation.name())
-            )
-            .into_owned(),
-            BaseStep::Scale => crate::tf!("VIEWBASE  Enter scale (1:10, 2:1 or a factor) <{}>:", scale_text(self.scale)).into_owned(),
-            BaseStep::Hidden => {
-                crate::t!("VIEWBASE  Select style [Visible and hidden lines/visible Only] <Visible and hidden>:").into_owned()
-            }
-        }
-    }
-
-    fn options(&self) -> Vec<CmdOption> {
-        match self.step {
-            BaseStep::Location => vec![
-                CmdOption::new("Orientation", "O"),
-                CmdOption::new("Scale", "S"),
-                CmdOption::new("Hidden lines", "H"),
-                CmdOption::new("Projection", "P"),
-                CmdOption::new("Entire model", "E"),
-            ],
-            BaseStep::Orientation => Orientation::ALL
-                .iter()
-                .map(|o| CmdOption::new(o.name(), o.keyword()))
-                .collect(),
-            BaseStep::Hidden => vec![
-                CmdOption::new("Visible and hidden lines", "V"),
-                CmdOption::new("visible Only", "OV"),
-            ],
-            BaseStep::Scale => Vec::new(),
-        }
-    }
-
-    fn input_kind(&self) -> crate::command::InputKind {
-        match self.step {
-            BaseStep::Location => crate::command::InputKind::Point,
-            _ => crate::command::InputKind::SingleToken,
-        }
-    }
-
-    fn point_step_accepts_keywords(&self) -> bool {
-        self.step == BaseStep::Location
-    }
-
-    fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        if self.step != BaseStep::Location {
-            return CmdResult::NeedPoint;
-        }
-        hand_over(Request::Base {
-            spec: self.spec(),
-            at: pt.truncate(),
-        })
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        match self.step {
-            BaseStep::Location => CmdResult::Cancel,
-            _ => {
-                self.step = BaseStep::Location;
-                CmdResult::NeedPoint
-            }
-        }
-    }
-
-    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        let keyword = text.trim().to_ascii_uppercase();
-        if keyword.is_empty() {
-            return Some(self.on_enter());
-        }
-        Some(match self.step {
-            BaseStep::Location => match keyword.as_str() {
-                "O" | "ORIENTATION" => {
-                    self.step = BaseStep::Orientation;
-                    CmdResult::NeedPoint
-                }
-                "S" | "SCALE" => {
-                    self.step = BaseStep::Scale;
-                    CmdResult::NeedPoint
-                }
-                "H" | "HIDDEN" => {
-                    self.step = BaseStep::Hidden;
-                    CmdResult::NeedPoint
-                }
-                "P" | "PROJECTION" => {
-                    self.first_angle = !self.first_angle;
-                    CmdResult::ReportMessage(
-                        if self.first_angle {
-                            crate::t!("Projection: first angle.")
-                        } else {
-                            crate::t!("Projection: third angle.")
-                        }
-                        .into_owned(),
-                    )
-                }
-                "E" | "ENTIRE" => {
-                    self.entire = !self.entire;
-                    self.fit_scale();
-                    CmdResult::ReportMessage(
-                        if self.entire {
-                            crate::t!("The views show the entire model, solids added later too.")
-                        } else {
-                            crate::t!("The views show only the solids chosen now.")
-                        }
-                        .into_owned(),
-                    )
-                }
-                _ => CmdResult::ReportError(
-                    crate::t!("Point or option keyword required.").into_owned(),
-                ),
-            },
-            BaseStep::Orientation => match Orientation::parse(&keyword) {
-                Some(orientation) => {
-                    self.orientation = orientation;
-                    self.fit_scale();
-                    self.step = BaseStep::Location;
-                    CmdResult::NeedPoint
-                }
-                None => CmdResult::ReportError(crate::t!("Unknown orientation.").into_owned()),
-            },
-            BaseStep::Scale => match parse_scale(&keyword) {
-                Some(scale) => {
-                    self.scale = scale;
-                    self.scale_set = true;
-                    self.step = BaseStep::Location;
-                    CmdResult::NeedPoint
-                }
-                None => CmdResult::ReportError(
-                    crate::t!("Enter a scale such as 1:10, 2:1 or 0.1.").into_owned(),
-                ),
-            },
-            BaseStep::Hidden => {
-                match keyword.as_str() {
-                    "V" | "VH" | "VISIBLE" => self.hidden = Some(true),
-                    "OV" | "O" | "ONLY" => self.hidden = Some(false),
-                    _ => {
-                        return Some(CmdResult::ReportError(
-                            crate::t!("Enter V or O.").into_owned(),
-                        ))
-                    }
-                }
-                self.step = BaseStep::Location;
-                CmdResult::NeedPoint
-            }
-        })
-    }
-
-    fn on_preview_wires(&mut self, pt: DVec3) -> Vec<crate::scene::WireModel> {
-        if self.step != BaseStep::Location {
-            return Vec::new();
-        }
-        let (lo, hi) = paper_box(
-            &self.info.corners(self.shown()),
-            &self.orientation.frame(),
-            self.info.anchor(self.shown()),
-            self.scale,
-        );
-        vec![rectangle_wire(pt.truncate() + lo, pt.truncate() + hi)]
-    }
-}
-
-/// VIEWPROJ: place projected views of a view.
-pub(crate) struct ProjectCommand {
-    info: ModelInfo,
-    parent: Option<usize>,
-}
-
-impl ProjectCommand {
-    pub fn new(info: ModelInfo, parent: Option<Handle>) -> Self {
-        let parent = parent.and_then(|h| {
-            info.views
-                .iter()
-                .position(|v| v.handle == h && !v.spec.kind.is_marking())
-        });
-        Self { info, parent }
-    }
-
-    fn placement(&self, pt: DVec2) -> Option<((i32, i32), DVec2, ViewSpec)> {
-        let parent = &self.info.views[self.parent?];
-        let toward = compass(pt - parent.at)?;
-        let spec = projected_spec(&parent.spec, toward)?;
-        let at = match toward {
-            (0, _) => DVec2::new(parent.at.x, pt.y),
-            (_, 0) => DVec2::new(pt.x, parent.at.y),
-            _ => pt,
-        };
-        Some((toward, at, spec))
-    }
-}
-
-impl CadCommand for ProjectCommand {
-    fn name(&self) -> &'static str {
-        "VIEWPROJ"
-    }
-
-    fn prompt(&self) -> String {
-        if self.parent.is_none() {
-            crate::t!("VIEWPROJ  Select parent view:").into_owned()
-        } else {
-            crate::t!("VIEWPROJ  Specify location of projected view or <eXit>:").into_owned()
-        }
-    }
-
-    fn options(&self) -> Vec<CmdOption> {
-        if self.parent.is_some() {
-            vec![CmdOption::new("eXit", "X")]
-        } else {
-            Vec::new()
-        }
-    }
-
-    fn needs_entity_pick(&self) -> bool {
-        self.parent.is_none()
-    }
-
-    fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
-        match self
-            .info
-            .views
-            .iter()
-            .position(|v| v.handle == handle && !v.spec.kind.is_marking())
-        {
-            Some(index) => {
-                self.parent = Some(index);
-                CmdResult::NeedPoint
-            }
-            None => CmdResult::ReportError(
-                crate::t!("That is not a drawing view. Select a view made by VIEWBASE.")
-                    .into_owned(),
-            ),
-        }
-    }
-
-    fn point_step_accepts_keywords(&self) -> bool {
-        self.parent.is_some()
-    }
-
-    fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        let Some((toward, at, _)) = self.placement(pt.truncate()) else {
-            return CmdResult::NeedPoint;
-        };
-        let parent = self.info.views[self.parent.unwrap()].handle;
-        hand_over(Request::Projected { parent, toward, at })
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        CmdResult::Done
-    }
-
-    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        let keyword = text.trim().to_ascii_uppercase();
-        Some(match keyword.as_str() {
-            "" | "X" | "EXIT" => CmdResult::Done,
-            _ => {
-                CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())
-            }
-        })
-    }
-
-    fn on_preview_wires(&mut self, pt: DVec3) -> Vec<crate::scene::WireModel> {
-        let Some((_, at, spec)) = self.placement(pt.truncate()) else {
-            return Vec::new();
-        };
-        let (lo, hi) = paper_box(
-            &self.info.corners_of(&spec),
-            &spec.frame,
-            spec.anchor,
-            spec.scale,
-        );
-        vec![rectangle_wire(at + lo, at + hi)]
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum SectionStep {
-    Parent,
-    Start,
-    End(DVec2),
-    Place(DVec2, DVec2),
-}
-
-/// VIEWSECTION: cut a full section through a view and place it.
-pub(crate) struct SectionCommand {
-    info: ModelInfo,
-    parent: Option<usize>,
-    step: SectionStep,
-}
-
-impl SectionCommand {
-    pub fn new(info: ModelInfo, parent: Option<Handle>) -> Self {
-        let parent = parent.and_then(|h| {
-            info.views
-                .iter()
-                .position(|v| v.handle == h && !v.spec.kind.is_marking())
-        });
-        Self {
-            info,
-            parent,
-            step: if parent.is_some() {
-                SectionStep::Start
-            } else {
-                SectionStep::Parent
-            },
-        }
-    }
-}
-
-impl CadCommand for SectionCommand {
-    fn name(&self) -> &'static str {
-        "VIEWSECTION"
-    }
-
-    fn prompt(&self) -> String {
-        match self.step {
-            SectionStep::Parent => crate::t!("VIEWSECTION  Select parent view:").into_owned(),
-            SectionStep::Start => {
-                crate::t!("VIEWSECTION  Specify start point of the cutting line:").into_owned()
-            }
-            SectionStep::End(_) => {
-                crate::t!("VIEWSECTION  Specify end point of the cutting line:").into_owned()
-            }
-            SectionStep::Place(..) => {
-                crate::t!("VIEWSECTION  Specify location of section view:").into_owned()
-            }
-        }
-    }
-
-    fn needs_entity_pick(&self) -> bool {
-        self.step == SectionStep::Parent
-    }
-
-    fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
-        match self
-            .info
-            .views
-            .iter()
-            .position(|v| v.handle == handle && !v.spec.kind.is_marking())
-        {
-            Some(index) => {
-                self.parent = Some(index);
-                self.step = SectionStep::Start;
-                CmdResult::NeedPoint
-            }
-            None => CmdResult::ReportError(
-                crate::t!("That is not a drawing view. Select a view made by VIEWBASE.")
-                    .into_owned(),
-            ),
-        }
-    }
-
-    fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        let p = pt.truncate();
-        match self.step {
-            SectionStep::Parent => CmdResult::NeedPoint,
-            SectionStep::Start => {
-                self.step = SectionStep::End(p);
-                CmdResult::NeedPoint
-            }
-            SectionStep::End(a) => {
-                if a.distance(p) < 1e-9 {
-                    return CmdResult::ReportError(
-                        crate::t!("The end point must differ from the start point.").into_owned(),
-                    );
-                }
-                self.step = SectionStep::Place(a, p);
-                CmdResult::NeedPoint
-            }
-            SectionStep::Place(a, b) => {
-                let parent = self.info.views[self.parent.unwrap()].handle;
-                hand_over(Request::Section {
-                    parent,
-                    a,
-                    b,
-                    at: p,
-                })
-            }
-        }
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-
-    fn on_preview_wires(&mut self, pt: DVec3) -> Vec<crate::scene::WireModel> {
-        let p = pt.truncate();
-        match self.step {
-            SectionStep::End(a) => vec![crate::scene::WireModel::solid_f64(
-                "drawing_view_cut".into(),
-                vec![[a.x, a.y, 0.0], [p.x, p.y, 0.0]],
-                crate::scene::WireModel::CYAN,
-                false,
-            )],
-            SectionStep::Place(a, b) => {
-                let parent = &self.info.views[self.parent.unwrap()];
-                let Some((spec, at)) = section_spec(parent, a, b, p, String::new()) else {
-                    return Vec::new();
-                };
-                let (lo, hi) = paper_box(
-                    &self.info.corners_of(&spec),
-                    &spec.frame,
-                    spec.anchor,
-                    spec.scale,
-                );
-                vec![
-                    crate::scene::WireModel::solid_f64(
-                        "drawing_view_cut".into(),
-                        vec![[a.x, a.y, 0.0], [b.x, b.y, 0.0]],
-                        crate::scene::WireModel::CYAN,
-                        false,
-                    ),
-                    rectangle_wire(at + lo, at + hi),
-                ]
-            }
-            _ => Vec::new(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum DetailStep {
-    Parent,
-    Centre,
-    Radius(DVec2),
-    Place(DVec2, f64),
-    Scale(DVec2, f64),
-}
-
-/// VIEWDETAIL: circle part of a view and place it enlarged.
-pub(crate) struct DetailCommand {
-    info: ModelInfo,
-    parent: Option<usize>,
-    /// The viewports of the layout, which can be the parent too.
-    viewports: Vec<Handle>,
-    /// The detail's scale once typed; twice the parent's until then.
-    scale: Option<f64>,
-    step: DetailStep,
-}
-
-impl DetailCommand {
-    pub fn new(info: ModelInfo, parent: Option<Handle>) -> Self {
-        let parent = parent.and_then(|h| {
-            info.views
-                .iter()
-                .position(|v| v.handle == h && detail_parent(&v.spec).is_ok())
-        });
-        Self {
-            info,
-            parent,
-            viewports: Vec::new(),
-            scale: None,
-            step: if parent.is_some() {
-                DetailStep::Centre
-            } else {
-                DetailStep::Parent
-            },
-        }
-    }
-
-    fn scale(&self) -> f64 {
-        self.scale.unwrap_or_else(|| {
-            let parent = self.parent.map_or(1.0, |k| self.info.views[k].spec.scale);
-            default_detail_scale(parent)
-        })
-    }
-
-    /// `scale` as it is written on the sheet.
-    fn written(&self, scale: f64) -> f64 {
-        scale / self.parent.map_or(1.0, |k| self.info.views[k].spec.scale_of(1.0))
-    }
-
-    fn parent_scale(&self) -> f64 {
-        self.parent.map_or(1.0, |k| self.info.views[k].spec.scale)
-    }
-}
-
-/// Whether a detail can be taken of `spec`: of any view but a section (its hatch is not cut
-/// to the circle yet) and of no marking.
-fn detail_parent(spec: &ViewSpec) -> Result<(), String> {
-    match spec.kind {
-        ViewKind::Cut | ViewKind::Mark => Err(crate::t!(
-            "That is not a drawing view. Select a view made by VIEWBASE."
-        )
-        .into_owned()),
-        ViewKind::Section => Err(crate::t!(
-            "A detail of a section view is not supported yet; take it from the view the section was cut from."
-        )
-        .into_owned()),
-        _ => Ok(()),
-    }
-}
-
-impl CadCommand for DetailCommand {
-    fn name(&self) -> &'static str {
-        "VIEWDETAIL"
-    }
-
-    fn prompt(&self) -> String {
-        match self.step {
-            DetailStep::Parent => crate::t!("VIEWDETAIL  Select parent view:").into_owned(),
-            DetailStep::Centre => {
-                crate::t!("VIEWDETAIL  Specify center point of the detail:").into_owned()
-            }
-            DetailStep::Radius(_) => {
-                crate::t!("VIEWDETAIL  Specify radius of the detail circle:").into_owned()
-            }
-            DetailStep::Place(..) => crate::tf!(
-                "VIEWDETAIL  Specify location of detail view or [Scale] <{}>:",
-                scale_text(self.written(self.scale()))
-            )
-            .into_owned(),
-            DetailStep::Scale(..) => crate::tf!(
-                "VIEWDETAIL  Enter scale (1:10, 2:1 or a factor) <{}>:",
-                scale_text(self.written(self.scale()))
-            )
-            .into_owned(),
-        }
-    }
-
-    fn options(&self) -> Vec<CmdOption> {
-        match self.step {
-            DetailStep::Place(..) => vec![CmdOption::new("Scale", "S")],
-            _ => Vec::new(),
-        }
-    }
-
-    fn input_kind(&self) -> crate::command::InputKind {
-        match self.step {
-            DetailStep::Scale(..) => crate::command::InputKind::SingleToken,
-            _ => crate::command::InputKind::Point,
-        }
-    }
-
-    fn point_step_accepts_keywords(&self) -> bool {
-        matches!(self.step, DetailStep::Radius(_) | DetailStep::Place(..))
-    }
-
-    fn needs_entity_pick(&self) -> bool {
-        self.step == DetailStep::Parent
-    }
-
-    fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
-        if self.viewports.contains(&handle) {
-            return super::viewport_details::detail_of(handle);
-        }
-        let Some(index) = self.info.views.iter().position(|v| v.handle == handle) else {
-            return CmdResult::ReportError(
-                crate::t!("That is not a drawing view. Select a view made by VIEWBASE.")
-                    .into_owned(),
-            );
-        };
-        if let Err(error) = detail_parent(&self.info.views[index].spec) {
-            return CmdResult::ReportError(error);
-        }
-        self.parent = Some(index);
-        self.step = DetailStep::Centre;
-        CmdResult::NeedPoint
-    }
-
-    fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        let p = pt.truncate();
-        match self.step {
-            DetailStep::Parent | DetailStep::Scale(..) => CmdResult::NeedPoint,
-            DetailStep::Centre => {
-                self.step = DetailStep::Radius(p);
-                CmdResult::NeedPoint
-            }
-            DetailStep::Radius(centre) => {
-                let radius = centre.distance(p);
-                if radius < 1e-9 {
-                    return CmdResult::ReportError(
-                        crate::t!("The radius must not be zero.").into_owned(),
-                    );
-                }
-                self.step = DetailStep::Place(centre, radius);
-                CmdResult::NeedPoint
-            }
-            DetailStep::Place(centre, radius) => {
-                let parent = self.info.views[self.parent.unwrap()].handle;
-                hand_over(Request::Detail {
-                    parent,
-                    centre,
-                    radius,
-                    scale: self.scale(),
-                    at: p,
-                })
-            }
-        }
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        match self.step {
-            DetailStep::Scale(centre, radius) => {
-                self.step = DetailStep::Place(centre, radius);
-                CmdResult::NeedPoint
-            }
-            _ => CmdResult::Cancel,
-        }
-    }
-
-    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        let keyword = text.trim().to_ascii_uppercase();
-        if keyword.is_empty() {
-            return Some(self.on_enter());
-        }
-        Some(match self.step {
-            DetailStep::Radius(centre) => match keyword.parse::<f64>() {
-                Ok(radius) if radius > 0.0 && radius.is_finite() => {
-                    self.step = DetailStep::Place(centre, radius);
-                    CmdResult::NeedPoint
-                }
-                _ => CmdResult::ReportError(
-                    crate::t!("Enter a radius greater than zero, or pick a point on the circle.")
-                        .into_owned(),
-                ),
-            },
-            DetailStep::Place(centre, radius) => match keyword.as_str() {
-                "S" | "SCALE" => {
-                    self.step = DetailStep::Scale(centre, radius);
-                    CmdResult::NeedPoint
-                }
-                _ => CmdResult::ReportError(
-                    crate::t!("Point or option keyword required.").into_owned(),
-                ),
-            },
-            DetailStep::Scale(centre, radius) => match parse_scale(&keyword) {
-                Some(scale) => {
-                    // Typed as it is written on the sheet.
-                    self.scale = Some(scale / self.written(1.0));
-                    self.step = DetailStep::Place(centre, radius);
-                    CmdResult::NeedPoint
-                }
-                None => CmdResult::ReportError(
-                    crate::t!("Enter a scale such as 1:10, 2:1 or 0.1.").into_owned(),
-                ),
-            },
-            _ => {
-                CmdResult::ReportError(crate::t!("Point or option keyword required.").into_owned())
-            }
-        })
-    }
-
-    fn on_preview_wires(&mut self, pt: DVec3) -> Vec<crate::scene::WireModel> {
-        let p = pt.truncate();
-        match self.step {
-            DetailStep::Radius(centre) => vec![circle_wire(centre, centre.distance(p))],
-            DetailStep::Place(centre, radius) => {
-                let grown = radius * self.scale() / self.parent_scale();
-                vec![circle_wire(centre, radius), circle_wire(p, grown)]
-            }
-            _ => Vec::new(),
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Command starts
-// ---------------------------------------------------------------------------------------------
-
-fn start_viewbase(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    // Read before the switch to the layout, which has its own selection.
-    let picked: Vec<Handle> = app.tabs[i]
-        .scene
-        .selected_entities()
-        .iter()
-        .map(|(handle, _)| *handle)
-        .collect();
-    let mut solids: Vec<Handle> = app
-        .model_info(i)
-        .map(|info| info.solids.iter().map(|(handle, ..)| *handle).collect())
-        .unwrap_or_default();
-    solids.dedup();
-    let in_model = app.tabs[i]
-        .scene
-        .session
-        .current_layout
-        .eq_ignore_ascii_case("Model");
-    let chosen = solids.iter().any(|handle| picked.contains(handle));
-    if solids.len() > 1 && !chosen && (in_model || app.in_paper_space(i)) {
-        // Which of them the view shows is asked in model space, where they can be picked.
-        let layout = app.tabs[i].scene.session.current_layout.clone();
-        let (layout, switched) = if in_model {
-            (None, Task::none())
-        } else {
-            (Some(layout), app.on_layout_switch("Model".into()))
-        };
-        app.tabs[i].scene.session.deselect_all();
-        let command = SolidsCommand {
-            solids,
-            picked: Vec::new(),
-            layout,
-        };
-        app.command_line.push_info(&command.prompt());
-        app.tabs[i].active_cmd = Some(Box::new(command));
-        return Some(Task::batch([switched, app.finish_dispatch(command_text)]));
-    }
-    Some(app.start_base_view(i, &picked))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["VIEWBASE"],
-    start_viewbase
-));
-
-/// The drawing view selected before the command started, if one is.
-fn preselected_view(app: &OpenCADStudio, i: usize, info: &ModelInfo) -> Option<Handle> {
-    app.tabs[i]
-        .scene
-        .selected_entities()
-        .iter()
-        .map(|(h, _)| *h)
-        .find(|h| {
-            info.views
-                .iter()
-                .any(|v| v.handle == *h && !v.spec.kind.is_marking())
-        })
-}
-
-fn start_viewproj_command(
-    app: &mut OpenCADStudio,
-    command_text: &str,
-    i: usize,
-) -> Option<Task<Message>> {
-    let (info, switched) = match app.drawing_view_start(i, "VIEWPROJ") {
-        Ok(found) => found,
-        Err(task) => return Some(task),
-    };
-    if info.views.is_empty() {
-        app.command_line.push_error(&crate::t!(
-            "VIEWPROJ: there is no drawing view yet; make one with VIEWBASE."
-        ));
-        return Some(switched);
-    }
-    let parent = preselected_view(app, i, &info);
-    app.tabs[i].scene.session.deselect_all();
-    let command = ProjectCommand::new(info, parent);
-    app.command_line.push_info(&command.prompt());
-    app.tabs[i].active_cmd = Some(Box::new(command));
-    Some(Task::batch([switched, app.finish_dispatch(command_text)]))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["VIEWPROJ"],
-    start_viewproj_command
-));
-
-fn start_viewsection(
-    app: &mut OpenCADStudio,
-    command_text: &str,
-    i: usize,
-) -> Option<Task<Message>> {
-    let (info, switched) = match app.drawing_view_start(i, "VIEWSECTION") {
-        Ok(found) => found,
-        Err(task) => return Some(task),
-    };
-    if info.views.is_empty() {
-        app.command_line.push_error(&crate::t!(
-            "VIEWSECTION: there is no drawing view yet; make one with VIEWBASE."
-        ));
-        return Some(switched);
-    }
-    let parent = preselected_view(app, i, &info);
-    app.tabs[i].scene.session.deselect_all();
-    let command = SectionCommand::new(info, parent);
-    app.command_line.push_info(&command.prompt());
-    app.tabs[i].active_cmd = Some(Box::new(command));
-    Some(Task::batch([switched, app.finish_dispatch(command_text)]))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["VIEWSECTION"],
-    start_viewsection
-));
-
-fn start_viewdetail(
-    app: &mut OpenCADStudio,
-    command_text: &str,
-    i: usize,
-) -> Option<Task<Message>> {
-    // Of the model, or of what a viewport shows. On a layout with drawing views
-    // the parent is asked for: it is one of them or a viewport.
-    if !app.tabs[i].is_start && !(app.in_paper_space(i) && app.layout_has_views(i)) {
-        return Some(super::viewport_details::start(app, i, None));
-    }
-    let (info, switched) = match app.drawing_view_start(i, "VIEWDETAIL") {
-        Ok(found) => found,
-        Err(task) => return Some(task),
-    };
-    if info.views.is_empty() {
-        app.command_line.push_error(&crate::t!(
-            "VIEWDETAIL: there is no drawing view yet; make one with VIEWBASE."
-        ));
-        return Some(switched);
-    }
-    let parent = preselected_view(app, i, &info);
-    app.tabs[i].scene.session.deselect_all();
-    let mut command = DetailCommand::new(info, parent);
-    command.viewports = app.tabs[i].scene.layout_viewport_handles();
-    app.command_line.push_info(&command.prompt());
-    app.tabs[i].active_cmd = Some(Box::new(command));
-    Some(Task::batch([switched, app.finish_dispatch(command_text)]))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["VIEWDETAIL"],
-    start_viewdetail
-));
-
-fn start_viewupdate(
-    app: &mut OpenCADStudio,
-    command_text: &str,
-    i: usize,
-) -> Option<Task<Message>> {
-    if app.tabs[i].is_start {
-        return Some(Task::none());
-    }
-    if let Some(waiting) = app.start_views_update(i) {
-        return Some(waiting);
-    }
-    let result = app.update_drawing_views(i, true);
-    app.report_views_update(result);
-    Some(app.finish_dispatch(command_text))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["VIEWUPDATE"],
-    start_viewupdate
-));
-
-fn start_viewupdateauto(
-    app: &mut OpenCADStudio,
-    command_text: &str,
-    i: usize,
-) -> Option<Task<Message>> {
-    if app.tabs[i].is_start {
-        return Some(Task::none());
-    }
-    let doc = &mut app.tabs[i].scene.session.document;
-    let on = crate::entities::drawing_vars::drawing_variable(doc, AUTO_VARIABLE)
-        .map_or(true, |v| v.trim() != "0");
-    let argument = command_text
-        .split_whitespace()
-        .nth(1)
-        .map(|a| a.to_ascii_uppercase());
-    let next = match argument.as_deref() {
-        Some("1") | Some("ON") => true,
-        Some("0") | Some("OFF") => false,
-        _ => !on,
-    };
-    crate::entities::drawing_vars::set_drawing_variable(
-        doc,
-        AUTO_VARIABLE,
-        if next { "1" } else { "0" },
-    );
-    app.tabs[i].dirty = true;
-    app.command_line.push_output(&if next {
-        crate::t!("VIEWUPDATEAUTO: drawing views now update on their own when a layout opens.")
-    } else {
-        crate::t!(
-            "VIEWUPDATEAUTO: drawing views no longer update on their own when a layout opens."
-        )
-    });
-    Some(app.finish_dispatch("VIEWUPDATEAUTO"))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["VIEWUPDATEAUTO"],
-    start_viewupdateauto
-));
-inventory::submit!(crate::app::commands::AppCommandPrefix {
-    prefix: "VIEWUPDATEAUTO ",
-    start: start_viewupdateauto
-});
-
-fn start_run(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
-    Some(app.run_view_request(i))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::internal(
-    &[RUN],
-    start_run
-));
+mod commands;
+pub(crate) use commands::*;
 
 #[path = "drawing_view_ifc.rs"]
 mod ifc;

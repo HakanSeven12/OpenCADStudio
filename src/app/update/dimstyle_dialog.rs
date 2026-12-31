@@ -584,25 +584,7 @@ impl OpenCADStudio {
         let tab = &self.tabs[self.active_tab];
         let doc = &tab.scene.session.document;
         let current = &doc.header.current_dimstyle_name;
-        let used: Vec<String> = doc
-            .entities()
-            .filter_map(|entity| match entity {
-                document::EntityType::Dimension(dim) => Some(dim.base().style_name.to_lowercase()),
-                document::EntityType::Leader(leader) => Some(leader.dimension_style.to_lowercase()),
-                _ => None,
-            })
-            .collect();
-        let mut styles: Vec<StyleRow> = doc
-            .dim_styles
-            .iter()
-            .map(|s| StyleRow {
-                name: s.name.clone(),
-                annotative: s.annotative,
-                xref: is_xref(s),
-                in_use: used.contains(&s.name.to_lowercase()),
-            })
-            .collect();
-        styles.sort_by_key(|s| s.name.to_lowercase());
+        let styles = Self::dim_style_rows(doc);
         let overrides = self.ds_overrides();
         let override_lines: Vec<String> = match self.ds_style(current) {
             Some(base) => {
@@ -667,30 +649,7 @@ impl OpenCADStudio {
             }
             None => DraftNames::default(),
         };
-        let mut linetypes = vec![
-            LinetypeRow {
-                name: "ByLayer".into(),
-                description: String::new(),
-                pattern: Vec::new(),
-            },
-            LinetypeRow {
-                name: "ByBlock".into(),
-                description: String::new(),
-                pattern: Vec::new(),
-            },
-        ];
-        linetypes.extend(
-            doc.line_types
-                .iter()
-                .filter(|lt| {
-                    !lt.name.eq_ignore_ascii_case("ByLayer") && !lt.name.eq_ignore_ascii_case("ByBlock")
-                })
-                .map(|lt| LinetypeRow {
-                    name: lt.name.clone(),
-                    description: lt.description.clone(),
-                    pattern: lt.elements.iter().map(|e| e.length).collect(),
-                }),
-        );
+        let linetypes = Self::dim_linetype_rows(doc);
         let mut text_styles: Vec<String> = doc
             .text_styles
             .iter()
@@ -730,6 +689,59 @@ impl OpenCADStudio {
             user_blocks: super::mleader_style::user_blocks(doc),
             compare_rows,
         }
+    }
+
+    /// The linetypes a dimension or extension line can take.
+    fn dim_linetype_rows(doc: &document::Document) -> Vec<LinetypeRow> {
+        let mut linetypes = vec![
+            LinetypeRow {
+                name: "ByLayer".into(),
+                description: String::new(),
+                pattern: Vec::new(),
+            },
+            LinetypeRow {
+                name: "ByBlock".into(),
+                description: String::new(),
+                pattern: Vec::new(),
+            },
+        ];
+        linetypes.extend(
+            doc.line_types
+                .iter()
+                .filter(|lt| {
+                    !lt.name.eq_ignore_ascii_case("ByLayer") && !lt.name.eq_ignore_ascii_case("ByBlock")
+                })
+                .map(|lt| LinetypeRow {
+                    name: lt.name.clone(),
+                    description: lt.description.clone(),
+                    pattern: lt.elements.iter().map(|e| e.length).collect(),
+                }),
+        );
+        linetypes
+    }
+
+    /// The rows of the style list, by name, with which of them are in use.
+    fn dim_style_rows(doc: &document::Document) -> Vec<StyleRow> {
+        let used: Vec<String> = doc
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Dimension(dim) => Some(dim.base().style_name.to_lowercase()),
+                document::EntityType::Leader(leader) => Some(leader.dimension_style.to_lowercase()),
+                _ => None,
+            })
+            .collect();
+        let mut styles: Vec<StyleRow> = doc
+            .dim_styles
+            .iter()
+            .map(|s| StyleRow {
+                name: s.name.clone(),
+                annotative: s.annotative,
+                xref: is_xref(s),
+                in_use: used.contains(&s.name.to_lowercase()),
+            })
+            .collect();
+        styles.sort_by_key(|s| s.name.to_lowercase());
+        styles
     }
 
     fn ds_focus(&self, id: iced::widget::Id) -> Task<Message> {
@@ -850,465 +862,579 @@ impl OpenCADStudio {
             return Task::none();
         };
         match message {
-            DsMsg::Select(name) => {
-                if let Some(refused) = self.ds_apply_before_leaving() {
-                    return refused;
-                }
-                self.style_dialogs.dimstyle_selected = name;
-                self.style_dialogs.dsd.overrides_selected = false;
-                self.style_dialogs.dsd.context = None;
-                self.style_dialogs.dsd.edit = None;
-            }
-            DsMsg::SelectOverrides => {
-                if let Some(refused) = self.ds_apply_before_leaving() {
-                    return refused;
-                }
-                self.style_dialogs.dimstyle_selected = self.ds_current();
-                self.style_dialogs.dsd.overrides_selected = true;
-                self.style_dialogs.dsd.context = None;
-                self.style_dialogs.dsd.edit = None;
-            }
-            DsMsg::Context(name) => {
-                if let Some(refused) = self.ds_apply_before_leaving() {
-                    return refused;
-                }
-                self.style_dialogs.dsd.context = if self.style_dialogs.dsd.context == name { None } else { name };
-                match self.style_dialogs.dsd.context.clone() {
-                    Some(name) if name == ui::OVERRIDES => {
-                        self.style_dialogs.dimstyle_selected = self.ds_current();
-                        self.style_dialogs.dsd.overrides_selected = true;
-                    }
-                    Some(name) => {
-                        self.style_dialogs.dimstyle_selected = name;
-                        self.style_dialogs.dsd.overrides_selected = false;
-                    }
-                    None => {}
-                }
-            }
-            DsMsg::RenameStart(name) => {
-                self.style_dialogs.dsd.context = None;
-                // Renaming the overrides names a new style made of them.
-                if name == ui::OVERRIDES {
-                    if !self.ds_overrides().is_empty() {
-                        self.style_dialogs.dimstyle_selected = self.ds_current();
-                        self.style_dialogs.dsd.overrides_selected = true;
-                        self.style_dialogs.dsd.rename = Some((name, tr!("dim-style", "style-overrides")));
-                        return self.ds_focus(iced::widget::Id::new("ds-rename"));
-                    }
-                } else if self
-                    .ds_style(&name)
-                    .is_some_and(|s| !is_xref(s) && ui::family_member(&s.name).is_none())
-                {
-                    self.style_dialogs.dimstyle_selected = name.clone();
-                    self.style_dialogs.dsd.rename = Some((name.clone(), name));
-                    return self.ds_focus(iced::widget::Id::new("ds-rename"));
-                }
-            }
-            DsMsg::RenameCommit => {
-                if let Some((old, new)) = self.style_dialogs.dsd.rename.clone() {
-                    let new = new.trim().to_string();
-                    if old == ui::OVERRIDES {
-                        if new == tr!("dim-style", "style-overrides") {
-                            self.style_dialogs.dsd.rename = None;
-                        } else if let Some(notice) = self.ds_name_notice(&new) {
-                            self.style_dialogs.dsd.notice = Some(notice);
-                        } else if let (Some(mut style), Some(extras)) =
-                            (self.ds_overridden(), self.ds_overridden_extras())
-                        {
-                            let doc = &mut self.tabs[i].scene.session.document;
-                            style.name = new.clone();
-                            style.handle = doc.allocate_handle();
-                            style.xref_dependent = false;
-                            let handle = style.handle;
-                            let _ = doc.dim_styles.add(style);
-                            set_dim_style_extras(doc, handle, extras);
-                            self.tabs[i].scene.annotation_edits.dim_overrides = None;
-                            self.style_dialogs.dimstyle_selected = new;
-                            self.style_dialogs.dsd.overrides_selected = false;
-                            self.style_dialogs.dsd.rename = None;
-                            self.after_style_change(StyleKind::Dim);
-                        }
-                        return Task::none();
-                    }
-                    // Style names are not case sensitive: a change of case
-                    // keeps the name.
-                    if new.eq_ignore_ascii_case(&old) {
-                        self.style_dialogs.dsd.rename = None;
-                    } else if let Some(notice) = self.ds_name_notice(&new) {
-                        self.style_dialogs.dsd.notice = Some(notice);
-                    } else {
-                        self.rename_style_storage(StyleKind::Dim, &old, &new);
-                        if self.tabs[i]
-                            .scene
-                            .annotation_edits.dim_overrides
-                            .as_ref()
-                            .is_some_and(|(owner, _)| owner.eq_ignore_ascii_case(&old))
-                        {
-                            if let Some((owner, _)) = self.tabs[i].scene.annotation_edits.dim_overrides.as_mut() {
-                                *owner = new.clone();
-                            }
-                        }
-                        self.style_dialogs.dimstyle_selected = new;
-                        self.style_dialogs.dsd.rename = None;
-                        self.after_style_change(StyleKind::Dim);
-                    }
-                }
-            }
-            DsMsg::SetCurrent => {
-                self.style_dialogs.dsd.context = None;
-                let name = self.style_dialogs.dimstyle_selected.clone();
-                // The overrides and a family member are never made current.
-                if self.style_dialogs.dsd.overrides_selected || ui::family_member(&name).is_some() {
-                    return Task::none();
-                }
-                if !name.eq_ignore_ascii_case(&self.ds_current()) && !self.ds_overrides().is_empty() {
-                    self.style_dialogs.dsd.discard_ask = Some(name);
-                } else {
-                    self.ds_set_current(&name);
-                }
-            }
-            DsMsg::DiscardAnswer(yes) => {
-                if let Some(name) = self.style_dialogs.dsd.discard_ask.take() {
-                    if yes {
-                        self.tabs[i].scene.annotation_edits.dim_overrides = None;
-                        self.ds_set_current(&name);
-                    }
-                }
-            }
-            DsMsg::SaveOverrides => {
-                self.style_dialogs.dsd.context = None;
-                if let (Some(style), Some(extras)) = (self.ds_overridden(), self.ds_overridden_extras()) {
-                    let doc = &mut self.tabs[i].scene.session.document;
-                    let (handle, name) = (style.handle, style.name.clone());
-                    doc.dim_styles.add_or_replace(style);
-                    set_dim_style_extras(doc, handle, extras);
-                    self.tabs[i].scene.annotation_edits.dim_overrides = None;
-                    self.ds_refresh_dimensions(&name);
-                    self.style_dialogs.dimstyle_selected = name;
-                    self.style_dialogs.dsd.overrides_selected = false;
-                    self.after_style_change(StyleKind::Dim);
-                }
-            }
-            DsMsg::New => {
-                if let Some(refused) = self.ds_apply_before_leaving() {
-                    return refused;
-                }
-                let start = if self.style_dialogs.dsd.overrides_selected {
-                    self.ds_current()
-                } else {
-                    self.style_dialogs.dimstyle_selected.clone()
-                };
-                let annotative = self.ds_style(&start).is_some_and(|s| s.annotative);
-                self.style_dialogs.dsd.context = None;
-                self.style_dialogs.dsd.create = Some(CreateDraft {
-                    name: crate::i18n::plain(tr!("dim-style", "copy-of", name = start.clone())),
-                    start_with: start,
-                    annotative,
-                    use_for: 0,
-                });
-                return self.ds_focus(iced::widget::Id::new("ds-new-name"));
-            }
-            DsMsg::CreateStart(start) => {
-                let annotative = self.ds_style(&start).is_some_and(|s| s.annotative);
-                if let Some(draft) = self.style_dialogs.dsd.create.as_mut() {
-                    // A name still as offered follows the style it copies.
-                    let offered = crate::i18n::plain(tr!("dim-style", "copy-of", name = draft.start_with.clone()));
-                    if draft.name == offered {
-                        draft.name = crate::i18n::plain(tr!("dim-style", "copy-of", name = start.clone()));
-                    }
-                    draft.start_with = start;
-                    draft.annotative = annotative;
-                }
-            }
+            DsMsg::Select(name) => return self.on_dim_style_select(name),
+            DsMsg::SelectOverrides => return self.on_dim_style_select_overrides(),
+            DsMsg::Context(name) => return self.on_dim_style_context(name),
+            DsMsg::RenameStart(name) => return self.on_dim_style_rename_start(name),
+            DsMsg::RenameCommit => return self.on_dim_style_rename_commit(i),
+            DsMsg::SetCurrent => return self.on_dim_style_set_current(),
+            DsMsg::DiscardAnswer(yes) => return self.on_dim_style_discard_answer(yes, i),
+            DsMsg::SaveOverrides => return self.on_dim_style_save_overrides(i),
+            DsMsg::New => return self.on_dim_style_new(),
+            DsMsg::CreateStart(start) => return self.on_dim_style_create_start(start),
             DsMsg::CreateContinue => return self.ds_create_continue(),
-            DsMsg::NoticeClose => {
-                self.style_dialogs.dsd.notice = None;
-                if self.style_dialogs.dsd.create.is_some() {
-                    return self.ds_focus(iced::widget::Id::new("ds-new-name"));
-                }
-                if self.style_dialogs.dsd.rename.is_some() {
-                    return self.ds_focus(iced::widget::Id::new("ds-rename"));
-                }
-            }
-            DsMsg::Modify => {
-                if self.style_dialogs.dsd.overrides_selected {
-                    return self.on_dim_style_dlg(DsMsg::Override);
-                }
-                let name = self.style_dialogs.dimstyle_selected.clone();
-                if let Some(style) = self.ds_style(&name).cloned() {
-                    let extras = dim_style_extras(&self.tabs[i].scene.session.document, style.handle);
-                    self.ds_begin_edit(Mode::Modify, ui::display_name(&name), style, extras);
-                }
-            }
-            DsMsg::Override => {
-                if let Some(refused) = self.ds_apply_before_leaving() {
-                    return refused;
-                }
-                // Override… changes the current style only.
-                if !self.style_dialogs.dsd.overrides_selected
-                    && !self.style_dialogs.dimstyle_selected.eq_ignore_ascii_case(&self.ds_current())
-                {
-                    return Task::none();
-                }
-                if let (Some(style), Some(extras)) = (self.ds_overridden(), self.ds_overridden_extras()) {
-                    let name = style.name.clone();
-                    self.ds_begin_edit(Mode::Override, name, style, extras);
-                }
-            }
-            DsMsg::Compare => {
-                let first = self.style_dialogs.dimstyle_selected.clone();
-                self.style_dialogs.dsd.context = None;
-                self.style_dialogs.dsd.compare = Some(CompareState {
-                    second: Some(first.clone()),
-                    first,
-                });
-            }
-            DsMsg::CompareCopy => {
-                let view = self.dim_style_view();
-                let mut out = String::new();
-                for row in &view.compare_rows {
-                    out.push_str(&row.description);
-                    out.push('\t');
-                    out.push_str(row.variable);
-                    out.push('\t');
-                    out.push_str(&row.first);
-                    if let Some(second) = &row.second {
-                        out.push('\t');
-                        out.push_str(second);
-                    }
-                    out.push_str("\r\n");
-                }
-                return crate::sys::clipboard_write(out);
-            }
-            DsMsg::Delete(name) => {
-                self.style_dialogs.dsd.context = None;
-                if name == ui::OVERRIDES {
-                    if !self.ds_overrides().is_empty() {
-                        self.style_dialogs.dsd.delete_ask = Some(name);
-                    }
-                    return Task::none();
-                }
-                let Some(style) = self.ds_style(&name) else {
-                    return Task::none();
-                };
-                if is_xref(style) {
-                    return Task::none();
-                }
-                // Current and used styles are refused with one notice.
-                if name.eq_ignore_ascii_case(&self.ds_current())
-                    || self.style_in_use(StyleKind::Dim, &name)
-                {
-                    self.style_dialogs.dsd.notice = Some(Notice::Delete(ui::display_name(&name)));
-                } else {
-                    self.style_dialogs.dsd.delete_ask = Some(name);
-                }
-            }
-            DsMsg::DeleteAnswer(yes) => {
-                if let Some(name) = self.style_dialogs.dsd.delete_ask.take() {
-                    if yes && name == ui::OVERRIDES {
-                        self.tabs[i].scene.annotation_edits.dim_overrides = None;
-                        self.style_dialogs.dsd.overrides_selected = false;
-                        self.style_dialogs.dimstyle_selected = self.ds_current();
-                    } else if yes && self.remove_style_storage(StyleKind::Dim, &name) {
-                        self.style_dialogs.dimstyle_selected = self.ds_current();
-                        self.after_style_change(StyleKind::Dim);
-                    }
-                }
-            }
-            DsMsg::Help => {
-                let help = if self.style_dialogs.dsd.edit.is_some() {
-                    tr!("dim-style", "help-modify")
-                } else if self.style_dialogs.dsd.create.is_some() {
-                    tr!("dim-style", "help-create")
-                } else if self.style_dialogs.dsd.compare.is_some() {
-                    tr!("dim-style", "help-compare")
-                } else {
-                    tr!("dim-style", "help-manager")
-                };
-                self.command_line.push_info(&help);
-            }
-            DsMsg::Set(field, code) => {
-                self.style_dialogs.dsd.open_list = None;
-                let doc = &self.tabs[i].scene.session.document;
-                let text_style = (field == "dimtxsty")
-                    .then(|| doc.text_styles.get(&code).map(|t| (t.name.clone(), t.handle)))
-                    .flatten();
-                if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
-                    ds_set(e, field, &code, text_style);
-                }
-            }
-            DsMsg::Color(field, color) => {
-                self.style_dialogs.dsd.open_list = None;
-                if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
-                    let (index, true_color) = match color {
-                        AcadColor::ByBlock => (0, None),
-                        AcadColor::ByLayer => (256, None),
-                        AcadColor::Index(i) => (i16::from(i), None),
-                        AcadColor::Rgb { r, g, b } => (
-                            crate::ui::color_select::color_to_aci_string(color)
-                                .parse()
-                                .unwrap_or(7),
-                            Some(AcadColor::Rgb { r, g, b }),
-                        ),
-                        AcadColor::None => (0, None),
-                    };
-                    let d = &mut e.draft;
-                    match field {
-                        "dimclrd" => (d.dimclrd, d.dimclrd_true_color) = (index, true_color),
-                        "dimclre" => (d.dimclre, d.dimclre_true_color) = (index, true_color),
-                        "dimclrt" => (d.dimclrt, d.dimclrt_true_color) = (index, true_color),
-                        _ => {
-                            d.dimtfill = 2;
-                            (d.dimtfillclr, d.dimtfillclr_true_color) = (index, true_color);
-                        }
-                    }
-                }
-            }
-            DsMsg::ColorMore(field) => {
-                self.style_dialogs.dsd.open_list = None;
-                let current = self
-                    .style_dialogs.dsd
-                    .edit
-                    .as_ref()
-                    .map(|e| {
-                        let d = &e.draft;
-                        match field {
-                            "dimclrd" => ui::style_color(d.dimclrd, d.dimclrd_true_color),
-                            "dimclre" => ui::style_color(d.dimclre, d.dimclre_true_color),
-                            "dimclrt" => ui::style_color(d.dimclrt, d.dimclrt_true_color),
-                            _ => ui::style_color(d.dimtfillclr, d.dimtfillclr_true_color),
-                        }
-                    })
-                    .unwrap_or(AcadColor::ByBlock);
-                return self.update(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
-                    crate::app::ColorPickTarget::DimStyle(field),
-                    current,
-                )));
-            }
-            DsMsg::OpenList(field) => {
-                self.style_dialogs.dsd.open_list = if self.style_dialogs.dsd.open_list == Some(field) {
-                    None
-                } else {
-                    Some(field)
-                };
-            }
-            DsMsg::Arrow(slot, value) => {
-                self.style_dialogs.dsd.open_list = None;
-                if value == OTHER {
-                    let current = self
-                        .style_dialogs.dsd
-                        .edit
-                        .as_ref()
-                        .map(|e| {
-                            let d = &e.draft;
-                            let handle = match slot {
-                                0 if d.dimsah => d.dimblk1,
-                                0 => d.dimblk,
-                                1 if d.dimsah => d.dimblk2,
-                                1 => d.dimblk,
-                                _ => d.dimldrblk,
-                            };
-                            crate::entities::arrowheads::label(&self.tabs[i].scene.session.document, handle)
-                        })
-                        .unwrap_or_default();
-                    self.style_dialogs.dsd.pick = Some(Pick::UserArrow(slot, current));
-                } else {
-                    self.ds_set_arrow(slot, &value);
-                }
-            }
-            DsMsg::Linetype(field, value) => {
-                self.style_dialogs.dsd.open_list = None;
-                if value == OTHER {
-                    let current = self
-                        .style_dialogs.dsd
-                        .edit
-                        .as_ref()
-                        .map(|e| {
-                            let handle = match field {
-                                "dimltex1" => e.draft.dimltex1_handle,
-                                "dimltex2" => e.draft.dimltex2_handle,
-                                _ => e.draft.dimltex_handle,
-                            };
-                            linetype_name(&self.tabs[i].scene.session.document, handle)
-                        })
-                        .unwrap_or_default();
-                    self.style_dialogs.dsd.pick = Some(Pick::Linetype(field, current));
-                } else {
-                    self.ds_set_linetype(field, &value);
-                }
-            }
-            DsMsg::Lineweight(field, weight) => {
-                self.style_dialogs.dsd.open_list = None;
-                if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
-                    let value = lineweight_value(weight);
-                    if field == "dimlwe" {
-                        e.draft.dimlwe = value;
-                    } else {
-                        e.draft.dimlwd = value;
-                    }
-                }
-            }
-            DsMsg::PickOk => match self.style_dialogs.dsd.pick.take() {
-                Some(Pick::Linetype(field, name)) if !name.is_empty() => {
-                    self.ds_set_linetype(field, &name);
-                }
-                Some(Pick::UserArrow(slot, name)) if !name.is_empty() => {
-                    self.ds_set_arrow(slot, &name);
-                }
-                _ => {}
-            },
+            DsMsg::NoticeClose => return self.on_dim_style_notice_close(),
+            DsMsg::Modify => return self.on_dim_style_modify(i),
+            DsMsg::Override => return self.on_dim_style_override(),
+            DsMsg::Compare => return self.on_dim_style_compare(),
+            DsMsg::CompareCopy => return self.on_dim_style_compare_copy(),
+            DsMsg::Delete(name) => return self.on_dim_style_delete(name),
+            DsMsg::DeleteAnswer(yes) => return self.on_dim_style_delete_answer(yes, i),
+            DsMsg::Help => return self.on_dim_style_help(),
+            DsMsg::Set(field, code) => return self.on_dim_style_set(field, code, i),
+            DsMsg::Color(field, color) => return self.on_dim_style_color(field, color),
+            DsMsg::ColorMore(field) => return self.on_dim_style_color_more(field),
+            DsMsg::OpenList(field) => return self.on_dim_style_open_list(field),
+            DsMsg::Arrow(slot, value) => return self.on_dim_style_arrow(slot, value, i),
+            DsMsg::Linetype(field, value) => return self.on_dim_style_linetype(field, value, i),
+            DsMsg::Lineweight(field, weight) => return self.on_dim_style_lineweight(field, weight),
+            DsMsg::PickOk => return self.on_dim_style_pick_ok(),
             // Load… lists the program's linetypes first; File… picks a
             // `.lin` file instead.
-            DsMsg::PickLoad => {
-                let source = crate::io::linetypes::catalog_source();
-                self.style_dialogs.dsd.load = Some(LoadDraft {
-                    file: String::new(),
-                    dir: None,
-                    entries: crate::io::linetypes::source_entries(&source),
-                    source,
-                    picked: Vec::new(),
-                });
-            }
+            DsMsg::PickLoad => return self.on_dim_style_pick_load(),
             DsMsg::LoadFile => {
                 return Task::perform(crate::io::pick_linetype_file_named(), |picked| {
                     Message::DimStyleDlg(DsMsg::LoadFileChosen(picked))
                 });
             }
-            DsMsg::LoadFileChosen(Some(file)) => {
-                if let Some(load) = self.style_dialogs.dsd.load.as_mut() {
-                    load.entries = crate::io::linetypes::source_entries(&file.source);
-                    load.file = file.name;
-                    load.source = file.source;
-                    load.dir = file.dir;
-                    load.picked.clear();
-                }
-            }
+            DsMsg::LoadFileChosen(Some(file)) => return self.on_dim_style_load_file_chosen(file),
             DsMsg::LoadFileChosen(None) => {}
             // OK asks about the ticked linetypes the drawing already has, one
             // by one, before loading anything.
-            DsMsg::LoadOk => {
-                if let Some(load) = self.style_dialogs.dsd.load.as_ref() {
-                    match ReloadAsk::for_load(load, &self.tabs[i].scene.session.document) {
-                        Some(ask) => self.style_dialogs.dsd.reload_ask = Some(ask),
-                        None => self.ds_finish_load(Vec::new()),
-                    }
-                }
-            }
-            DsMsg::ReloadAnswer(answer) => {
-                if let Some(mut ask) = self.style_dialogs.dsd.reload_ask.take() {
-                    match ask.answer(answer) {
-                        Some(Ok(reload)) => self.ds_finish_load(reload),
-                        // Nothing is loaded and Load Linetypes closes.
-                        Some(Err(())) => self.style_dialogs.dsd.load = None,
-                        None => self.style_dialogs.dsd.reload_ask = Some(ask),
-                    }
-                }
-            }
+            DsMsg::LoadOk => return self.on_dim_style_load_ok(i),
+            DsMsg::ReloadAnswer(answer) => return self.on_dim_style_reload_answer(answer),
             DsMsg::TextStyles => return self.ds_open_text_styles(),
             DsMsg::Ok => return self.ds_ok(),
             DsMsg::Open => return self.on_dim_style_dialog_open(),
             // `Dialog::edit` applied the rest.
             _ => {}
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_select(&mut self, name: String) -> Task<Message> {
+        if let Some(refused) = self.ds_apply_before_leaving() {
+            return refused;
+        }
+        self.style_dialogs.dimstyle_selected = name;
+        self.style_dialogs.dsd.overrides_selected = false;
+        self.style_dialogs.dsd.context = None;
+        self.style_dialogs.dsd.edit = None;
+        Task::none()
+    }
+
+    fn on_dim_style_select_overrides(&mut self) -> Task<Message> {
+        if let Some(refused) = self.ds_apply_before_leaving() {
+            return refused;
+        }
+        self.style_dialogs.dimstyle_selected = self.ds_current();
+        self.style_dialogs.dsd.overrides_selected = true;
+        self.style_dialogs.dsd.context = None;
+        self.style_dialogs.dsd.edit = None;
+        Task::none()
+    }
+
+    /// Set Current on another style discards the overrides: the answer.
+    fn on_dim_style_discard_answer(&mut self, yes: bool, i: usize) -> Task<Message> {
+        if let Some(name) = self.style_dialogs.dsd.discard_ask.take() {
+            if yes {
+                self.tabs[i].scene.annotation_edits.dim_overrides = None;
+                self.ds_set_current(&name);
+            }
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_notice_close(&mut self) -> Task<Message> {
+        self.style_dialogs.dsd.notice = None;
+        if self.style_dialogs.dsd.create.is_some() {
+            return self.ds_focus(iced::widget::Id::new("ds-new-name"));
+        }
+        if self.style_dialogs.dsd.rename.is_some() {
+            return self.ds_focus(iced::widget::Id::new("ds-rename"));
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_modify(&mut self, i: usize) -> Task<Message> {
+        if self.style_dialogs.dsd.overrides_selected {
+            return self.on_dim_style_dlg(DsMsg::Override);
+        }
+        let name = self.style_dialogs.dimstyle_selected.clone();
+        if let Some(style) = self.ds_style(&name).cloned() {
+            let extras = dim_style_extras(&self.tabs[i].scene.session.document, style.handle);
+            self.ds_begin_edit(Mode::Modify, ui::display_name(&name), style, extras);
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_compare(&mut self) -> Task<Message> {
+        let first = self.style_dialogs.dimstyle_selected.clone();
+        self.style_dialogs.dsd.context = None;
+        self.style_dialogs.dsd.compare = Some(CompareState {
+            second: Some(first.clone()),
+            first,
+        });
+        Task::none()
+    }
+
+    /// A list or radio choice, by its code.
+    fn on_dim_style_set(&mut self, field: &'static str, code: String, i: usize) -> Task<Message> {
+        self.style_dialogs.dsd.open_list = None;
+        let doc = &self.tabs[i].scene.session.document;
+        let text_style = (field == "dimtxsty")
+            .then(|| doc.text_styles.get(&code).map(|t| (t.name.clone(), t.handle)))
+            .flatten();
+        if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
+            ds_set(e, field, &code, text_style);
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_open_list(&mut self, field: &'static str) -> Task<Message> {
+        self.style_dialogs.dsd.open_list = if self.style_dialogs.dsd.open_list == Some(field) {
+            None
+        } else {
+            Some(field)
+        };
+        Task::none()
+    }
+
+    fn on_dim_style_lineweight(
+        &mut self,
+        field: &'static str,
+        weight: document::types::LineWeight,
+    ) -> Task<Message> {
+        self.style_dialogs.dsd.open_list = None;
+        if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
+            let value = lineweight_value(weight);
+            if field == "dimlwe" {
+                e.draft.dimlwe = value;
+            } else {
+                e.draft.dimlwd = value;
+            }
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_pick_ok(&mut self) -> Task<Message> {
+        match self.style_dialogs.dsd.pick.take() {
+            Some(Pick::Linetype(field, name)) if !name.is_empty() => {
+                self.ds_set_linetype(field, &name);
+            }
+            Some(Pick::UserArrow(slot, name)) if !name.is_empty() => {
+                self.ds_set_arrow(slot, &name);
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_pick_load(&mut self) -> Task<Message> {
+        let source = crate::io::linetypes::catalog_source();
+        self.style_dialogs.dsd.load = Some(LoadDraft {
+            file: String::new(),
+            dir: None,
+            entries: crate::io::linetypes::source_entries(&source),
+            source,
+            picked: Vec::new(),
+        });
+        Task::none()
+    }
+
+    fn on_dim_style_load_file_chosen(
+        &mut self,
+        file: crate::io::PickedLinetypeFile,
+    ) -> Task<Message> {
+        if let Some(load) = self.style_dialogs.dsd.load.as_mut() {
+            load.entries = crate::io::linetypes::source_entries(&file.source);
+            load.file = file.name;
+            load.source = file.source;
+            load.dir = file.dir;
+            load.picked.clear();
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_load_ok(&mut self, i: usize) -> Task<Message> {
+        if let Some(load) = self.style_dialogs.dsd.load.as_ref() {
+            match ReloadAsk::for_load(load, &self.tabs[i].scene.session.document) {
+                Some(ask) => self.style_dialogs.dsd.reload_ask = Some(ask),
+                None => self.ds_finish_load(Vec::new()),
+            }
+        }
+        Task::none()
+    }
+
+    /// The answer to the reload question of Load Linetypes.
+    fn on_dim_style_reload_answer(
+        &mut self,
+        answer: crate::ui::style::mleaderstyle::Reload,
+    ) -> Task<Message> {
+        if let Some(mut ask) = self.style_dialogs.dsd.reload_ask.take() {
+            match ask.answer(answer) {
+                Some(Ok(reload)) => self.ds_finish_load(reload),
+                // Nothing is loaded and Load Linetypes closes.
+                Some(Err(())) => self.style_dialogs.dsd.load = None,
+                None => self.style_dialogs.dsd.reload_ask = Some(ask),
+            }
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_context(&mut self, name: Option<String>) -> Task<Message> {
+        if let Some(refused) = self.ds_apply_before_leaving() {
+            return refused;
+        }
+        self.style_dialogs.dsd.context = if self.style_dialogs.dsd.context == name { None } else { name };
+        match self.style_dialogs.dsd.context.clone() {
+            Some(name) if name == ui::OVERRIDES => {
+                self.style_dialogs.dimstyle_selected = self.ds_current();
+                self.style_dialogs.dsd.overrides_selected = true;
+            }
+            Some(name) => {
+                self.style_dialogs.dimstyle_selected = name;
+                self.style_dialogs.dsd.overrides_selected = false;
+            }
+            None => {}
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_rename_start(&mut self, name: String) -> Task<Message> {
+        self.style_dialogs.dsd.context = None;
+        // Renaming the overrides names a new style made of them.
+        if name == ui::OVERRIDES {
+            if !self.ds_overrides().is_empty() {
+                self.style_dialogs.dimstyle_selected = self.ds_current();
+                self.style_dialogs.dsd.overrides_selected = true;
+                self.style_dialogs.dsd.rename = Some((name, tr!("dim-style", "style-overrides")));
+                return self.ds_focus(iced::widget::Id::new("ds-rename"));
+            }
+        } else if self
+            .ds_style(&name)
+            .is_some_and(|s| !is_xref(s) && ui::family_member(&s.name).is_none())
+        {
+            self.style_dialogs.dimstyle_selected = name.clone();
+            self.style_dialogs.dsd.rename = Some((name.clone(), name));
+            return self.ds_focus(iced::widget::Id::new("ds-rename"));
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_rename_commit(&mut self, i: usize) -> Task<Message> {
+        if let Some((old, new)) = self.style_dialogs.dsd.rename.clone() {
+            let new = new.trim().to_string();
+            if old == ui::OVERRIDES {
+                if new == tr!("dim-style", "style-overrides") {
+                    self.style_dialogs.dsd.rename = None;
+                } else if let Some(notice) = self.ds_name_notice(&new) {
+                    self.style_dialogs.dsd.notice = Some(notice);
+                } else if let (Some(mut style), Some(extras)) =
+                    (self.ds_overridden(), self.ds_overridden_extras())
+                {
+                    let doc = &mut self.tabs[i].scene.session.document;
+                    style.name = new.clone();
+                    style.handle = doc.allocate_handle();
+                    style.xref_dependent = false;
+                    let handle = style.handle;
+                    let _ = doc.dim_styles.add(style);
+                    set_dim_style_extras(doc, handle, extras);
+                    self.tabs[i].scene.annotation_edits.dim_overrides = None;
+                    self.style_dialogs.dimstyle_selected = new;
+                    self.style_dialogs.dsd.overrides_selected = false;
+                    self.style_dialogs.dsd.rename = None;
+                    self.after_style_change(StyleKind::Dim);
+                }
+                return Task::none();
+            }
+            // Style names are not case sensitive: a change of case
+            // keeps the name.
+            if new.eq_ignore_ascii_case(&old) {
+                self.style_dialogs.dsd.rename = None;
+            } else if let Some(notice) = self.ds_name_notice(&new) {
+                self.style_dialogs.dsd.notice = Some(notice);
+            } else {
+                self.rename_style_storage(StyleKind::Dim, &old, &new);
+                if self.tabs[i]
+                    .scene
+                    .annotation_edits.dim_overrides
+                    .as_ref()
+                    .is_some_and(|(owner, _)| owner.eq_ignore_ascii_case(&old))
+                {
+                    if let Some((owner, _)) = self.tabs[i].scene.annotation_edits.dim_overrides.as_mut() {
+                        *owner = new.clone();
+                    }
+                }
+                self.style_dialogs.dimstyle_selected = new;
+                self.style_dialogs.dsd.rename = None;
+                self.after_style_change(StyleKind::Dim);
+            }
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_set_current(&mut self) -> Task<Message> {
+        self.style_dialogs.dsd.context = None;
+        let name = self.style_dialogs.dimstyle_selected.clone();
+        // The overrides and a family member are never made current.
+        if self.style_dialogs.dsd.overrides_selected || ui::family_member(&name).is_some() {
+            return Task::none();
+        }
+        if !name.eq_ignore_ascii_case(&self.ds_current()) && !self.ds_overrides().is_empty() {
+            self.style_dialogs.dsd.discard_ask = Some(name);
+        } else {
+            self.ds_set_current(&name);
+        }
+        Task::none()
+    }
+
+    /// The overrides entry's actions: Save to current style.
+    fn on_dim_style_save_overrides(&mut self, i: usize) -> Task<Message> {
+        self.style_dialogs.dsd.context = None;
+        if let (Some(style), Some(extras)) = (self.ds_overridden(), self.ds_overridden_extras()) {
+            let doc = &mut self.tabs[i].scene.session.document;
+            let (handle, name) = (style.handle, style.name.clone());
+            doc.dim_styles.add_or_replace(style);
+            set_dim_style_extras(doc, handle, extras);
+            self.tabs[i].scene.annotation_edits.dim_overrides = None;
+            self.ds_refresh_dimensions(&name);
+            self.style_dialogs.dimstyle_selected = name;
+            self.style_dialogs.dsd.overrides_selected = false;
+            self.after_style_change(StyleKind::Dim);
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_new(&mut self) -> Task<Message> {
+        if let Some(refused) = self.ds_apply_before_leaving() {
+            return refused;
+        }
+        let start = if self.style_dialogs.dsd.overrides_selected {
+            self.ds_current()
+        } else {
+            self.style_dialogs.dimstyle_selected.clone()
+        };
+        let annotative = self.ds_style(&start).is_some_and(|s| s.annotative);
+        self.style_dialogs.dsd.context = None;
+        self.style_dialogs.dsd.create = Some(CreateDraft {
+            name: crate::i18n::plain(tr!("dim-style", "copy-of", name = start.clone())),
+            start_with: start,
+            annotative,
+            use_for: 0,
+        });
+        self.ds_focus(iced::widget::Id::new("ds-new-name"))
+    }
+
+    fn on_dim_style_create_start(&mut self, start: String) -> Task<Message> {
+        let annotative = self.ds_style(&start).is_some_and(|s| s.annotative);
+        if let Some(draft) = self.style_dialogs.dsd.create.as_mut() {
+            // A name still as offered follows the style it copies.
+            let offered = crate::i18n::plain(tr!("dim-style", "copy-of", name = draft.start_with.clone()));
+            if draft.name == offered {
+                draft.name = crate::i18n::plain(tr!("dim-style", "copy-of", name = start.clone()));
+            }
+            draft.start_with = start;
+            draft.annotative = annotative;
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_override(&mut self) -> Task<Message> {
+        if let Some(refused) = self.ds_apply_before_leaving() {
+            return refused;
+        }
+        // Override… changes the current style only.
+        if !self.style_dialogs.dsd.overrides_selected
+            && !self.style_dialogs.dimstyle_selected.eq_ignore_ascii_case(&self.ds_current())
+        {
+            return Task::none();
+        }
+        if let (Some(style), Some(extras)) = (self.ds_overridden(), self.ds_overridden_extras()) {
+            let name = style.name.clone();
+            self.ds_begin_edit(Mode::Override, name, style, extras);
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_compare_copy(&mut self) -> Task<Message> {
+        let view = self.dim_style_view();
+        let mut out = String::new();
+        for row in &view.compare_rows {
+            out.push_str(&row.description);
+            out.push('\t');
+            out.push_str(row.variable);
+            out.push('\t');
+            out.push_str(&row.first);
+            if let Some(second) = &row.second {
+                out.push('\t');
+                out.push_str(second);
+            }
+            out.push_str("\r\n");
+        }
+        crate::sys::clipboard_write(out)
+    }
+
+    fn on_dim_style_delete(&mut self, name: String) -> Task<Message> {
+        self.style_dialogs.dsd.context = None;
+        if name == ui::OVERRIDES {
+            if !self.ds_overrides().is_empty() {
+                self.style_dialogs.dsd.delete_ask = Some(name);
+            }
+            return Task::none();
+        }
+        let Some(style) = self.ds_style(&name) else {
+            return Task::none();
+        };
+        if is_xref(style) {
+            return Task::none();
+        }
+        // Current and used styles are refused with one notice.
+        if name.eq_ignore_ascii_case(&self.ds_current())
+            || self.style_in_use(StyleKind::Dim, &name)
+        {
+            self.style_dialogs.dsd.notice = Some(Notice::Delete(ui::display_name(&name)));
+        } else {
+            self.style_dialogs.dsd.delete_ask = Some(name);
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_delete_answer(&mut self, yes: bool, i: usize) -> Task<Message> {
+        if let Some(name) = self.style_dialogs.dsd.delete_ask.take() {
+            if yes && name == ui::OVERRIDES {
+                self.tabs[i].scene.annotation_edits.dim_overrides = None;
+                self.style_dialogs.dsd.overrides_selected = false;
+                self.style_dialogs.dimstyle_selected = self.ds_current();
+            } else if yes && self.remove_style_storage(StyleKind::Dim, &name) {
+                self.style_dialogs.dimstyle_selected = self.ds_current();
+                self.after_style_change(StyleKind::Dim);
+            }
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_help(&mut self) -> Task<Message> {
+        let help = if self.style_dialogs.dsd.edit.is_some() {
+            tr!("dim-style", "help-modify")
+        } else if self.style_dialogs.dsd.create.is_some() {
+            tr!("dim-style", "help-create")
+        } else if self.style_dialogs.dsd.compare.is_some() {
+            tr!("dim-style", "help-compare")
+        } else {
+            tr!("dim-style", "help-manager")
+        };
+        self.command_line.push_info(&help);
+        Task::none()
+    }
+
+    fn on_dim_style_color(
+        &mut self,
+        field: &'static str,
+        color: document::types::Color,
+    ) -> Task<Message> {
+        self.style_dialogs.dsd.open_list = None;
+        if let Some(e) = self.style_dialogs.dsd.edit.as_mut() {
+            let (index, true_color) = match color {
+                AcadColor::ByBlock => (0, None),
+                AcadColor::ByLayer => (256, None),
+                AcadColor::Index(i) => (i16::from(i), None),
+                AcadColor::Rgb { r, g, b } => (
+                    crate::ui::color_select::color_to_aci_string(color)
+                        .parse()
+                        .unwrap_or(7),
+                    Some(AcadColor::Rgb { r, g, b }),
+                ),
+                AcadColor::None => (0, None),
+            };
+            let d = &mut e.draft;
+            match field {
+                "dimclrd" => (d.dimclrd, d.dimclrd_true_color) = (index, true_color),
+                "dimclre" => (d.dimclre, d.dimclre_true_color) = (index, true_color),
+                "dimclrt" => (d.dimclrt, d.dimclrt_true_color) = (index, true_color),
+                _ => {
+                    d.dimtfill = 2;
+                    (d.dimtfillclr, d.dimtfillclr_true_color) = (index, true_color);
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn on_dim_style_color_more(&mut self, field: &'static str) -> Task<Message> {
+        self.style_dialogs.dsd.open_list = None;
+        let current = self
+            .style_dialogs.dsd
+            .edit
+            .as_ref()
+            .map(|e| {
+                let d = &e.draft;
+                match field {
+                    "dimclrd" => ui::style_color(d.dimclrd, d.dimclrd_true_color),
+                    "dimclre" => ui::style_color(d.dimclre, d.dimclre_true_color),
+                    "dimclrt" => ui::style_color(d.dimclrt, d.dimclrt_true_color),
+                    _ => ui::style_color(d.dimtfillclr, d.dimtfillclr_true_color),
+                }
+            })
+            .unwrap_or(AcadColor::ByBlock);
+        self.update(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
+            crate::app::ColorPickTarget::DimStyle(field),
+            current,
+        )))
+    }
+
+    /// Arrowhead 0 first, 1 second, 2 leader; [`OTHER`] opens User Arrow.
+    fn on_dim_style_arrow(&mut self, slot: u8, value: String, i: usize) -> Task<Message> {
+        self.style_dialogs.dsd.open_list = None;
+        if value == OTHER {
+            let current = self
+                .style_dialogs.dsd
+                .edit
+                .as_ref()
+                .map(|e| {
+                    let d = &e.draft;
+                    let handle = match slot {
+                        0 if d.dimsah => d.dimblk1,
+                        0 => d.dimblk,
+                        1 if d.dimsah => d.dimblk2,
+                        1 => d.dimblk,
+                        _ => d.dimldrblk,
+                    };
+                    crate::entities::arrowheads::label(&self.tabs[i].scene.session.document, handle)
+                })
+                .unwrap_or_default();
+            self.style_dialogs.dsd.pick = Some(Pick::UserArrow(slot, current));
+        } else {
+            self.ds_set_arrow(slot, &value);
+        }
+        Task::none()
+    }
+
+    /// A linetype field; [`OTHER`] opens Select Linetype.
+    fn on_dim_style_linetype(
+        &mut self,
+        field: &'static str,
+        value: String,
+        i: usize,
+    ) -> Task<Message> {
+        self.style_dialogs.dsd.open_list = None;
+        if value == OTHER {
+            let current = self
+                .style_dialogs.dsd
+                .edit
+                .as_ref()
+                .map(|e| {
+                    let handle = match field {
+                        "dimltex1" => e.draft.dimltex1_handle,
+                        "dimltex2" => e.draft.dimltex2_handle,
+                        _ => e.draft.dimltex_handle,
+                    };
+                    linetype_name(&self.tabs[i].scene.session.document, handle)
+                })
+                .unwrap_or_default();
+            self.style_dialogs.dsd.pick = Some(Pick::Linetype(field, current));
+        } else {
+            self.ds_set_linetype(field, &value);
         }
         Task::none()
     }
@@ -1708,6 +1834,9 @@ fn ds_set(e: &mut Edit, field: &str, code: &str, text_style: Option<(String, Han
         "dimtaln" => {
             e.dimtaln = value;
         }
+        // The list's two entries without a color; a color comes through
+        // `on_dim_style_color`.
+        "fill" => d.dimtfill = i16::from(code == "background"),
         _ => {}
     }
 }
@@ -1897,6 +2026,21 @@ mod typed_unit_tests {
         assert!((ds.dimtxt - 2.5).abs() < 1e-9, "{}", ds.dimtxt);
         assert!((ds.dimscale - 1.5).abs() < 1e-9, "{}", ds.dimscale);
         assert!((ds.dimjogang.to_degrees() - 45.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_text_fill_goes_back_to_background_and_none() {
+        let (mut app, name) = modify_face();
+        for (pick, fill) in [
+            (DsMsg::Color("fill", document::types::Color::Index(1)), 2),
+            (DsMsg::Set("fill", "background".into()), 1),
+            (DsMsg::Set("fill", "none".into()), 0),
+        ] {
+            let _ = app.update(Message::DimStyleDlg(pick));
+            let _ = app.update(Message::DimStyleDlg(DsMsg::Ok));
+            assert_eq!(style(&app, &name).dimtfill, fill);
+            let _ = app.update(Message::DimStyleDlg(DsMsg::Modify));
+        }
     }
 
     #[test]

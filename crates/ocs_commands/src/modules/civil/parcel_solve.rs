@@ -105,6 +105,8 @@ pub struct Frontage {
     walk: Vec<DVec2>,
     /// The arc length at each point of `walk`.
     at_len: Vec<f64>,
+    /// The length of the whole walk.
+    total: f64,
     len: f64,
     ccw: bool,
 }
@@ -129,10 +131,9 @@ impl Frontage {
                     (i, t, u + e * t)
                 })
                 .min_by(|x, y| x.2.distance(p).total_cmp(&y.2.distance(p)))
-                .unwrap()
         };
-        let (ia, ta, pa) = near(a);
-        let (ib, tb, pb) = near(b);
+        let (ia, ta, pa) = near(a)?;
+        let (ib, tb, pb) = near(b)?;
         if pa.distance(pb) < 1e-9 {
             return None;
         }
@@ -169,11 +170,13 @@ impl Frontage {
         let aim = toward.map(|t| t - pa).filter(|d| d.length() > 1e-9).unwrap_or(pb - pa).normalize();
         let gap = |w: &[DVec2]| first(w).map_or(f64::INFINITY, |d| d.angle_to(aim).abs());
         let (walk, mark, ccw) = if gap(&wr) < gap(&wc) - 1e-12 { (wr, mr, false) } else { (wc, mc, true) };
-        let mut at_len = vec![0.0];
+        let mut total = 0.0;
+        let mut at_len = vec![total];
         for s in walk.windows(2) {
-            at_len.push(at_len.last().unwrap() + s[0].distance(s[1]));
+            total += s[0].distance(s[1]);
+            at_len.push(total);
         }
-        Some(Frontage { len: at_len[mark], walk, at_len, ccw })
+        Some(Frontage { len: at_len[mark], walk, at_len, total, ccw })
     }
 
     /// The frontage's length.
@@ -181,7 +184,7 @@ impl Frontage {
         self.len
     }
     fn total(&self) -> f64 {
-        *self.at_len.last().unwrap()
+        self.total
     }
     pub fn start(&self) -> DVec2 {
         self.walk[0]
@@ -288,7 +291,7 @@ fn piece(f: &Frontage, from: Option<Cut>, to: Cut) -> Vec<DVec2> {
     let mut p = f.span(s0, to.s);
     p.extend(f.span(to.u, u0));
     p.dedup_by(|a, b| a.distance(*b) < 1e-12);
-    if p.len() > 1 && p.first().unwrap().distance(*p.last().unwrap()) < 1e-12 {
+    if matches!(p[..], [first, .., last] if first.distance(last) < 1e-12) {
         p.pop();
     }
     p

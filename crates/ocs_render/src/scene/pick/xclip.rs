@@ -1122,51 +1122,81 @@ fn clip_materialized(wires: &mut [WireModel], clip: &Clip) {
             [at - beside, at + beside].map(|at| clip.point_at(at))
         })
     }));
-    // Clip in a frame relative to the boundary's first vertex: the wire points
-    // arrive as absolute coordinates (double-single high+low), which at UTM
-    // scale are ~5.7e6 and lose ~0.5 m in f32. Subtracting the f64 reference
-    // makes every coordinate small, so the f32 Sutherland–Hodgman math is exact;
-    // the reference is added back afterwards and re-split into the high/low pair
-    // the relative-to-eye renderer expects.
-    let origin = clip.origin();
-    let poly = clip.outline.as_slice();
-    let lpoly = clip.sides_from(origin);
-    let pieces = std::cell::LazyCell::new(|| convex_pieces(&lpoly));
-    let local = |at: [f64; 3]| (clip.place(at.into()) - origin).as_vec3().to_array();
-    let world = |at: [f32; 3]| clip.point_at(glam::Vec3::from(at).as_dvec3() + origin).to_array();
-    let bounds = ClipBounds::new(poly);
-    let sides = clip.sides();
-    let boundary: Vec<Curve> = sides
-        .iter()
-        .zip(sides.iter().cycle().skip(1))
-        .filter(|(start, end)| start[0].is_finite() && end[0].is_finite())
-        .map(|(&start, &end)| Curve::Line(Line { start, end }))
-        .collect();
-
-    // Reconstruct an absolute-f64 wire point from its high/low pair, NaN-safe.
-    let abs = |hi: [f32; 3], lo: [f32; 3]| -> [f64; 3] {
-        [
-            hi[0] as f64 + lo[0] as f64,
-            hi[1] as f64 + lo[1] as f64,
-            hi[2] as f64 + lo[2] as f64,
-        ]
-    };
-
-    let shows = |at: [f64; 3]| {
-        let [x, y, _] = local(at);
-        lies_inside([x, y], &lpoly) && clip.reaches(at.into())
-    };
-
+    let cutter = WireCutter::new(clip);
     for w in wires.iter_mut() {
+        cutter.cut(w);
+    }
+}
+
+/// Reconstruct an absolute-f64 wire point from its high/low pair, NaN-safe.
+fn abs(hi: [f32; 3], lo: [f32; 3]) -> [f64; 3] {
+    [
+        hi[0] as f64 + lo[0] as f64,
+        hi[1] as f64 + lo[1] as f64,
+        hi[2] as f64 + lo[2] as f64,
+    ]
+}
+
+/// A clip boundary made ready to cut wires.
+struct WireCutter<'a> {
+    clip: &'a Clip,
+    origin: DVec3,
+    lpoly: Vec<[f32; 2]>,
+    pieces: std::cell::OnceCell<Vec<Vec<[f32; 2]>>>,
+    bounds: Option<ClipBounds>,
+    boundary: Vec<Curve>,
+}
+
+impl<'a> WireCutter<'a> {
+    fn new(clip: &'a Clip) -> Self {
+        // Clip in a frame relative to the boundary's first vertex: the wire points
+        // arrive as absolute coordinates (double-single high+low), which at UTM
+        // scale are ~5.7e6 and lose ~0.5 m in f32. Subtracting the f64 reference
+        // makes every coordinate small, so the f32 Sutherland–Hodgman math is exact;
+        // the reference is added back afterwards and re-split into the high/low pair
+        // the relative-to-eye renderer expects.
+        let origin = clip.origin();
+        let sides = clip.sides();
+        let boundary: Vec<Curve> = sides
+            .iter()
+            .zip(sides.iter().cycle().skip(1))
+            .filter(|(start, end)| start[0].is_finite() && end[0].is_finite())
+            .map(|(&start, &end)| Curve::Line(Line { start, end }))
+            .collect();
+        Self {
+            clip,
+            origin,
+            lpoly: clip.sides_from(origin),
+            pieces: std::cell::OnceCell::new(),
+            bounds: ClipBounds::new(clip.outline.as_slice()),
+            boundary,
+        }
+    }
+
+    fn local(&self, at: [f64; 3]) -> [f32; 3] {
+        (self.clip.place(at.into()) - self.origin).as_vec3().to_array()
+    }
+
+    fn world(&self, at: [f32; 3]) -> [f64; 3] {
+        self.clip.point_at(glam::Vec3::from(at).as_dvec3() + self.origin).to_array()
+    }
+
+    fn shows(&self, at: [f64; 3]) -> bool {
+        let [x, y, _] = self.local(at);
+        lies_inside([x, y], &self.lpoly) && self.clip.reaches(at.into())
+    }
+
+    fn cut(&self, w: &mut WireModel) {
+        let clip = self.clip;
         // A wire the boundary does not touch keeps its geometry as it is, and
         // with it the curve a circle or an arc is drawn from. One that is cut
         // becomes a plain polyline, so take fine enough points first.
-        let untouched = match wire_position(w, clip, bounds.as_ref()) {
+        let untouched = match wire_position(w, clip, self.bounds.as_ref()) {
             ClipPosition::Outside => {
                 // The caller compacts the batch in draw order. Do not detach
                 // the prototype's shared point storage just to clear it.
                 *w = WireModel::default();
-                continue;
+                return;
             }
             ClipPosition::Inside => true,
             ClipPosition::Cut => false,
@@ -1176,7 +1206,7 @@ fn clip_materialized(wires: &mut [WireModel], clip: &Clip) {
         }
         let keep_marker = w.point_marker.as_deref().copied().map(|marker| {
             let at = clip.place(marker.origin);
-            contains(&boundary, [at.x, at.y], Tolerance::default()) && clip.reaches(marker.origin)
+            contains(&self.boundary, [at.x, at.y], Tolerance::default()) && clip.reaches(marker.origin)
         });
         if keep_marker == Some(false) {
             w.points.clear();
@@ -1184,181 +1214,206 @@ fn clip_materialized(wires: &mut [WireModel], clip: &Clip) {
             w.pattern_stations.clear();
             w.point_marker = None;
         } else if keep_marker.is_none() && !untouched && !w.points.is_empty() {
-            // Absolute → local f32 (NaN separators preserved).
-            let points: Vec<[f32; 3]> = (0..w.points.len())
-                .map(|i| {
-                    let hi = w.points[i];
-                    if !hi[0].is_finite() || !hi[1].is_finite() {
-                        return NAN3;
-                    }
-                    let lo = w.points_low.get(i).unwrap_or([0.0; 3]);
-                    local(abs(hi, lo))
-                })
-                .collect();
-            let far = origin.length();
-            let wide = areas_cut_aslant(w, &points, far, clip.turn.is_none(), &lpoly);
-            if wide.whole {
-                // The middle stays for what snaps to it, too thin to show.
-                w.world_width *= 1e-3;
-                w.taper_widths.iter_mut().for_each(|width| *width *= 1e-3);
-            }
-            let station_data = pattern_station_values(&w.pattern_stations, w.points.len());
-            let source_length = station_data.map(|(_, source_length)| source_length);
-            let station_map = decode_pattern_station_map(&w.pattern_stations, w.points.len());
-            let has_taper =
-                !w.taper_widths.is_empty() && w.taper_widths.len() == w.points.len();
-            let taper_data = has_taper.then_some(w.taper_widths.as_slice());
-            let placed = |i: usize| {
-                DVec3::from(abs(w.points[i], w.points_low.get(i).unwrap_or([0.0; 3])))
-            };
-            let stretches = |i: usize| {
-                let ends = [placed(i), placed(i + 1)];
-                let shown = clip.stretches(ends, [points[i], points[i + 1]], &lpoly);
-                match wide.taken.get(&i) {
-                    Some(taken) => without(shown, taken),
-                    None => shown,
-                }
-            };
-            let (clipped, clipped_stations, clipped_segments, clipped_taper_widths) =
-                clip_polyline_stationed(
-                    &points,
-                    stretches,
-                    station_data.map(|(stations, _)| stations),
-                    station_map
-                        .as_ref()
-                        .map(|map| map.point_segments.as_slice()),
-                    taper_data,
-                );
-            // Local → absolute, re-split into double-single high/low.
-            let mut hi = Vec::with_capacity(clipped.len());
-            let mut lo = Vec::with_capacity(clipped.len());
-            for p in clipped {
-                if !p[0].is_finite() || !p[1].is_finite() {
-                    hi.push(NAN3);
-                    lo.push([0.0; 3]);
-                    continue;
-                }
-                let [(hx, lx), (hy, ly), (hz, lz)] = world(p).map(split_ds);
-                hi.push([hx, hy, hz]);
-                lo.push([lx, ly, lz]);
-            }
-            w.points = hi.into();
-            w.points_low = lo.into();
-            w.dash_closure = Default::default();
-            if let Some(source_length) = source_length {
-                w.pattern_stations = encode_pattern_stations(
-                    clipped_stations,
-                    source_length,
-                    &clipped_segments,
-                    station_map
-                        .as_ref()
-                        .map_or(&[], |map| map.pieces.as_slice()),
-                );
-            } else {
-                w.pattern_stations.clear();
-            }
-            w.taper_widths = if has_taper {
-                clipped_taper_widths
-            } else {
-                Vec::new()
-            };
-            w.clear_tangent_geometry();
-            if !wide.corners.is_empty() {
-                // Cut as any fill, below.
-                let fills = w.fill_tris.len();
-                w.fill_tris_low.resize(fills, [0.0; 3]);
-                for corner in wide.corners {
-                    let [(hx, lx), (hy, ly), (hz, lz)] = world(corner).map(split_ds);
-                    w.fill_tris.push([hx, hy, hz]);
-                    w.fill_tris_low.push([lx, ly, lz]);
-                }
-            }
+            self.cut_path(w);
         }
         if !untouched && !w.fill_tris.is_empty() {
-            let corners = (0..w.fill_tris.len()).map(|i| {
-                let hi = w.fill_tris[i];
-                let lo = w.fill_tris_low.get(i).copied().unwrap_or([0.0; 3]);
-                DVec3::from(abs(hi, lo))
-            });
-            let corners = clip.triangles_within(corners.collect());
-            let corners: Vec<[f32; 3]> = corners.into_iter().map(|at| local(at.into())).collect();
-            let clipped = clip_triangles(&corners, &pieces);
-            let mut hi = Vec::with_capacity(clipped.len());
-            let mut lo = Vec::with_capacity(clipped.len());
-            for p in clipped {
-                let [(hx, lx), (hy, ly), (hz, lz)] = world(p).map(split_ds);
-                hi.push([hx, hy, hz]);
-                lo.push([lx, ly, lz]);
-            }
-            w.fill_tris = hi;
-            w.fill_tris_low = lo;
+            self.cut_fills(w);
         }
         // Clip SDF text: keep each four-corner glyph quad whose
         // centroid is inside the boundary. Whole-glyph granularity so block-
         // instance text is bounded by the xclip region instead of bleeding past
         // it — the stroke path clips per-segment, but per-glyph reads cleanly.
         if !untouched && !w.text_verts.is_empty() {
-            let mut kept = Vec::with_capacity(w.text_verts.len());
-            let mut stays = Vec::with_capacity(w.text_verts.len() / 4);
-            for quad in w.text_verts.chunks_exact(4) {
-                let corners = quad.iter().map(|v| DVec3::from(abs(v.pos, v.pos_low)));
-                let middle = corners.sum::<DVec3>() / quad.len() as f64;
-                stays.push(shows(middle.to_array()));
-                if stays.last() == Some(&true) {
-                    kept.extend_from_slice(quad);
-                }
-            }
-            if stays.contains(&false) && !w.searchable_text.is_empty() {
-                w.searchable_text = runs_left(w, &stays);
-            }
-            w.text_verts = kept;
+            self.cut_text(w);
         }
         // A short surviving stroke can otherwise keep the entire uncut
         // reference's snap buffers alive in every resident view.
         if !has_clipped_geometry(w) {
-            continue;
+            return;
         }
-        w.key_vertices.retain(|v| shows(*v));
+        self.trim_snaps(w);
+        if untouched {
+            return;
+        }
+        w.aabb = drawn_box(w);
+    }
+
+    /// Cut the line work of a wire the boundary crosses, and the band of a
+    /// wide one.
+    fn cut_path(&self, w: &mut WireModel) {
+        let Self { clip, origin, ref lpoly, .. } = *self;
+        // Absolute → local f32 (NaN separators preserved).
+        let points: Vec<[f32; 3]> = (0..w.points.len())
+            .map(|i| {
+                let hi = w.points[i];
+                if !hi[0].is_finite() || !hi[1].is_finite() {
+                    return NAN3;
+                }
+                let lo = w.points_low.get(i).unwrap_or([0.0; 3]);
+                self.local(abs(hi, lo))
+            })
+            .collect();
+        let far = origin.length();
+        let wide = areas_cut_aslant(w, &points, far, clip.turn.is_none(), lpoly);
+        if wide.whole {
+            // The middle stays for what snaps to it, too thin to show.
+            w.world_width *= 1e-3;
+            w.taper_widths.iter_mut().for_each(|width| *width *= 1e-3);
+        }
+        let station_data = pattern_station_values(&w.pattern_stations, w.points.len());
+        let source_length = station_data.map(|(_, source_length)| source_length);
+        let station_map = decode_pattern_station_map(&w.pattern_stations, w.points.len());
+        let has_taper =
+            !w.taper_widths.is_empty() && w.taper_widths.len() == w.points.len();
+        let taper_data = has_taper.then_some(w.taper_widths.as_slice());
+        let placed = |i: usize| {
+            DVec3::from(abs(w.points[i], w.points_low.get(i).unwrap_or([0.0; 3])))
+        };
+        let stretches = |i: usize| {
+            let ends = [placed(i), placed(i + 1)];
+            let shown = clip.stretches(ends, [points[i], points[i + 1]], lpoly);
+            match wide.taken.get(&i) {
+                Some(taken) => without(shown, taken),
+                None => shown,
+            }
+        };
+        let (clipped, clipped_stations, clipped_segments, clipped_taper_widths) =
+            clip_polyline_stationed(
+                &points,
+                stretches,
+                station_data.map(|(stations, _)| stations),
+                station_map
+                    .as_ref()
+                    .map(|map| map.point_segments.as_slice()),
+                taper_data,
+            );
+        // Local → absolute, re-split into double-single high/low.
+        let mut hi = Vec::with_capacity(clipped.len());
+        let mut lo = Vec::with_capacity(clipped.len());
+        for p in clipped {
+            if !p[0].is_finite() || !p[1].is_finite() {
+                hi.push(NAN3);
+                lo.push([0.0; 3]);
+                continue;
+            }
+            let [(hx, lx), (hy, ly), (hz, lz)] = self.world(p).map(split_ds);
+            hi.push([hx, hy, hz]);
+            lo.push([lx, ly, lz]);
+        }
+        w.points = hi.into();
+        w.points_low = lo.into();
+        w.dash_closure = Default::default();
+        if let Some(source_length) = source_length {
+            w.pattern_stations = encode_pattern_stations(
+                clipped_stations,
+                source_length,
+                &clipped_segments,
+                station_map
+                    .as_ref()
+                    .map_or(&[], |map| map.pieces.as_slice()),
+            );
+        } else {
+            w.pattern_stations.clear();
+        }
+        w.taper_widths = if has_taper {
+            clipped_taper_widths
+        } else {
+            Vec::new()
+        };
+        w.clear_tangent_geometry();
+        if !wide.corners.is_empty() {
+            // Cut as any fill, below.
+            let fills = w.fill_tris.len();
+            w.fill_tris_low.resize(fills, [0.0; 3]);
+            for corner in wide.corners {
+                let [(hx, lx), (hy, ly), (hz, lz)] = self.world(corner).map(split_ds);
+                w.fill_tris.push([hx, hy, hz]);
+                w.fill_tris_low.push([lx, ly, lz]);
+            }
+        }
+    }
+
+    fn cut_fills(&self, w: &mut WireModel) {
+        let corners = (0..w.fill_tris.len()).map(|i| {
+            let hi = w.fill_tris[i];
+            let lo = w.fill_tris_low.get(i).copied().unwrap_or([0.0; 3]);
+            DVec3::from(abs(hi, lo))
+        });
+        let corners = self.clip.triangles_within(corners.collect());
+        let corners: Vec<[f32; 3]> = corners.into_iter().map(|at| self.local(at.into())).collect();
+        let pieces = self.pieces.get_or_init(|| convex_pieces(&self.lpoly));
+        let clipped = clip_triangles(&corners, pieces);
+        let mut hi = Vec::with_capacity(clipped.len());
+        let mut lo = Vec::with_capacity(clipped.len());
+        for p in clipped {
+            let [(hx, lx), (hy, ly), (hz, lz)] = self.world(p).map(split_ds);
+            hi.push([hx, hy, hz]);
+            lo.push([lx, ly, lz]);
+        }
+        w.fill_tris = hi;
+        w.fill_tris_low = lo;
+    }
+
+    fn cut_text(&self, w: &mut WireModel) {
+        let mut kept = Vec::with_capacity(w.text_verts.len());
+        let mut stays = Vec::with_capacity(w.text_verts.len() / 4);
+        for quad in w.text_verts.as_chunks::<4>().0 {
+            let corners = quad.iter().map(|v| DVec3::from(abs(v.pos, v.pos_low)));
+            let middle = corners.sum::<DVec3>() / quad.len() as f64;
+            stays.push(self.shows(middle.to_array()));
+            if stays.last() == Some(&true) {
+                kept.extend_from_slice(quad);
+            }
+        }
+        if stays.contains(&false) && !w.searchable_text.is_empty() {
+            w.searchable_text = runs_left(w, &stays);
+        }
+        w.text_verts = kept;
+    }
+
+    /// Drop the snap points that are cut off.
+    fn trim_snaps(&self, w: &mut WireModel) {
+        w.key_vertices.retain(|v| self.shows(*v));
         trim_clipped(&mut w.key_vertices);
         if let Some(p) = w.implicit_node_snap() {
-            if !shows(p.to_array()) {
+            if !self.shows(p.to_array()) {
                 w.node_snap_from_dot = false;
             }
         }
         if !w.snap_pts.is_empty() {
             let geom = w.geom_mut();
             if let Some(extras) = geom.extras.as_deref_mut() {
-                extras.snap_pts.retain(|(p, _)| shows(p.to_array()));
+                extras.snap_pts.retain(|(p, _)| self.shows(p.to_array()));
                 trim_clipped(&mut extras.snap_pts);
                 if extras.is_empty() {
                     geom.extras = None;
                 }
             }
         }
-        if untouched {
-            continue;
-        }
-        // AABB from surviving points + fills, then fold in the surviving glyph
-        // quads so a text-only wire keeps a tight (non-degenerate) pick box.
-        let mut bb = recompute_aabb(&w.points, &w.fill_tris);
-        if !w.text_verts.is_empty() {
-            let (mut nx, mut ny, mut xx, mut xy) = if bb == [0.0; 4] {
-                (f32::MAX, f32::MAX, f32::MIN, f32::MIN)
-            } else {
-                (bb[0], bb[1], bb[2], bb[3])
-            };
-            for v in &w.text_verts {
-                nx = nx.min(v.pos[0]);
-                ny = ny.min(v.pos[1]);
-                xx = xx.max(v.pos[0]);
-                xy = xy.max(v.pos[1]);
-            }
-            if nx <= xx {
-                bb = [nx, ny, xx, xy];
-            }
-        }
-        w.aabb = bb;
     }
+}
+
+/// AABB from surviving points + fills, then fold in the surviving glyph
+/// quads so a text-only wire keeps a tight (non-degenerate) pick box.
+fn drawn_box(w: &WireModel) -> [f32; 4] {
+    let mut bb = recompute_aabb(&w.points, &w.fill_tris);
+    if !w.text_verts.is_empty() {
+        let (mut nx, mut ny, mut xx, mut xy) = if bb == [0.0; 4] {
+            (f32::MAX, f32::MAX, f32::MIN, f32::MIN)
+        } else {
+            (bb[0], bb[1], bb[2], bb[3])
+        };
+        for v in &w.text_verts {
+            nx = nx.min(v.pos[0]);
+            ny = ny.min(v.pos[1]);
+            xx = xx.max(v.pos[0]);
+            xy = xy.max(v.pos[1]);
+        }
+        if nx <= xx {
+            bb = [nx, ny, xx, xy];
+        }
+    }
+    bb
 }
 
 /// The runs of a text some of whose glyph quads are cut off (`stays` tells for each):
@@ -2186,7 +2241,7 @@ fn seg_cross_t(p0: [f32; 3], p1: [f32; 3], a: [f32; 2], b: [f32; 2]) -> Option<f
 /// (Sutherland–Hodgman per triangle and piece, fan-triangulating each convex result).
 fn clip_triangles(tris: &[[f32; 3]], pieces: &[Vec<[f32; 2]>]) -> Vec<[f32; 3]> {
     let mut out = Vec::new();
-    for tri in tris.chunks_exact(3) {
+    for tri in tris.as_chunks::<3>().0 {
         for piece in pieces {
             let clipped = sutherland_hodgman(tri, piece);
             for k in 1..clipped.len().saturating_sub(1) {
@@ -2824,8 +2879,9 @@ mod tests {
         for (a, b) in points.iter().zip(points.iter().skip(1)) {
             let mid = [(a[0] + b[0]) * 0.5 - 10.0, (a[1] + b[1]) * 0.5 - 5.0];
             let off = 3.0 - mid[0].hypot(mid[1]);
-            // `NAN < x` is false, so a break between runs passes.
-            assert!(!(off.abs() > 1e-3), "a chord lies {off} inside the circle");
+            // A break between runs is NaN, which compares as neither: it passes.
+            let outside = off.abs().partial_cmp(&1e-3) == Some(std::cmp::Ordering::Greater);
+            assert!(!outside, "a chord lies {off} inside the circle");
         }
     }
 }

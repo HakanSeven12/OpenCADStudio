@@ -612,6 +612,7 @@ impl OpenCADStudio {
             // Else nothing is placed yet and the grip simply stays hot.
             return Task::none();
         }
+        self.record_gap("a grip was moved here, which a script cannot repeat");
         self.grip_edit.grip_held = false;
         self.flush_rigid_grip_drag();
         // A typed `<angle` holds for this placement only.
@@ -635,27 +636,8 @@ impl OpenCADStudio {
             let current = self.tabs[i].scene.session.document.get_entity(target.handle)?;
             is_added_polyline_vertex(original, current, target.grip_id).then_some(target.grip_id)
         });
-        // Keep originals available until every history shape has a valid
-        // final display. A rejected rebuild cancels the entire gesture.
-        let history_handles: Vec<_> = self
-            .grip_edit.grip_preview_handles
-            .iter()
-            .copied()
-            .filter(|handle| {
-                self.tabs[i]
-                    .scene
-                    .session.document
-                    .solid_history_operation(*handle)
-                    .is_some()
-            })
-            .collect();
-        for handle in history_handles {
-            if !self.tabs[i].scene.finalize_solid_history(handle) {
-                self.cancel_active_grip_edit();
-                self.command_line.push_error(crate::t!("The edited shape could not be displayed; the original geometry was restored.").as_ref());
-                self.refresh_properties();
-                return Task::none();
-            }
+        if !self.finalize_grip_history(i) {
+            return Task::none();
         }
         self.tabs[i].active_grip = None;
         // Commit the grip drag as one undoable group, then put every
@@ -685,45 +667,7 @@ impl OpenCADStudio {
                     Some(document::EntityType::Table(table)) if table.block_record_handle.is_none())
             });
             if rebuilds_table {
-                // Picture rebuilds replace block members, possibly adding a
-                // private block. Record structure and removed/added entities,
-                // starting with the drag originals, as one history entry.
-                let mut edited = Vec::new();
-                for (handle, original) in &originals {
-                    if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) {
-                        edited.push((*handle, std::mem::replace(entity, original.clone())));
-                    }
-                }
-                let mut edited_objects = Vec::new();
-                for (handle, original) in history_originals.iter().flat_map(|(_, objects)| objects)
-                {
-                    if let Some(object) = self.tabs[i].scene.session.document.objects.get_mut(handle) {
-                        edited_objects.push((*handle, std::mem::replace(object, original.clone())));
-                    }
-                }
-                self.tabs[i].dirty = dirty_before;
-                self.push_undo_snapshot(i, "GRIP");
-                for (handle, entity) in edited {
-                    *self.tabs[i].scene.session.document.get_entity_mut(handle).unwrap() = entity;
-                }
-                for (handle, object) in edited_objects {
-                    self.tabs[i].scene.session.document.objects.insert(handle, object);
-                }
-                // A fill copies formulas and fields as fields, inside the
-                // same history entry.
-                if let Some((table, pairs)) = self.tabs[i].scene.table_edit.table_fill_fields.take() {
-                    let filled = grip.targets.iter().any(|target| {
-                        target.handle == table
-                            && target.grip_id == crate::entities::table::CELL_GRIP_FILL
-                    });
-                    if filled {
-                        crate::entities::table::commit_fill_fields(
-                            &mut self.tabs[i].scene.session.document,
-                            table,
-                            &pairs,
-                        );
-                    }
-                }
+                self.record_table_grip_edit(i, &grip, &originals, &history_originals, dirty_before);
             }
             // Dimensions that follow the edited shapes update here; record
             // them so the one undo also brings back their saved pictures.
@@ -736,28 +680,7 @@ impl OpenCADStudio {
                 .session.take_undo_recording()
                 .map(|recording| recording.into_recorded_images())
                 .unwrap_or_default();
-            // A grip that detaches a centre object says so, as moving it does.
-            for (handle, original) in &originals {
-                let document::EntityType::Line(line) = original else {
-                    continue;
-                };
-                let data = &line.common.extended_data;
-                let was_associated = document::entities::CenterMarkAssociation::read(data)
-                    .map(|association| association.associated)
-                    .or_else(|| {
-                        document::entities::CenterLineAssociation::read(data)
-                            .map(|association| association.associated)
-                    });
-                if was_associated == Some(true) {
-                    if let Some((mark, false)) = self.tabs[i].scene.session.center_object_state(*handle) {
-                        self.command_line.push_output(&if mark {
-                            crate::tr!("center-cmd", "mark-disassociated")
-                        } else {
-                            crate::tr!("center-cmd", "line-disassociated")
-                        });
-                    }
-                }
-            }
+            self.report_detached_centers(i, &originals);
             if !originals.is_empty() {
                 let mut before: Vec<_> = originals
                     .into_iter()
@@ -801,6 +724,111 @@ impl OpenCADStudio {
         }
         self.refresh_properties();
         Task::none()
+    }
+
+    /// A grip that detaches a centre object says so, as moving it does.
+    fn report_detached_centers(&mut self, i: usize, originals: &[(Handle, document::EntityType)]) {
+        for (handle, original) in originals {
+            let document::EntityType::Line(line) = original else {
+                continue;
+            };
+            let data = &line.common.extended_data;
+            let was_associated = document::entities::CenterMarkAssociation::read(data)
+                .map(|association| association.associated)
+                .or_else(|| {
+                    document::entities::CenterLineAssociation::read(data)
+                        .map(|association| association.associated)
+                });
+            if was_associated == Some(true) {
+                if let Some((mark, false)) = self.tabs[i].scene.session.center_object_state(*handle) {
+                    self.command_line.push_output(&if mark {
+                        crate::tr!("center-cmd", "mark-disassociated")
+                    } else {
+                        crate::tr!("center-cmd", "line-disassociated")
+                    });
+                }
+            }
+        }
+    }
+
+    /// Records the rebuild of a table's picture as one history entry.
+    fn record_table_grip_edit(
+        &mut self,
+        i: usize,
+        grip: &GripEdit,
+        originals: &[(Handle, document::EntityType)],
+        history_originals: &[(Handle, Vec<(Handle, document::objects::ObjectType)>)],
+        dirty_before: bool,
+    ) {
+        // Picture rebuilds replace block members, possibly adding a
+        // private block. Record structure and removed/added entities,
+        // starting with the drag originals, as one history entry.
+        let mut edited = Vec::new();
+        for (handle, original) in originals {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) {
+                edited.push((*handle, std::mem::replace(entity, original.clone())));
+            }
+        }
+        let mut edited_objects = Vec::new();
+        for (handle, original) in history_originals.iter().flat_map(|(_, objects)| objects)
+        {
+            if let Some(object) = self.tabs[i].scene.session.document.objects.get_mut(handle) {
+                edited_objects.push((*handle, std::mem::replace(object, original.clone())));
+            }
+        }
+        self.tabs[i].dirty = dirty_before;
+        self.push_undo_snapshot(i, "GRIP");
+        for (handle, entity) in edited {
+            if let Some(slot) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
+                *slot = entity;
+            }
+        }
+        for (handle, object) in edited_objects {
+            self.tabs[i].scene.session.document.objects.insert(handle, object);
+        }
+        // A fill copies formulas and fields as fields, inside the
+        // same history entry.
+        if let Some((table, pairs)) = self.tabs[i].scene.table_edit.table_fill_fields.take() {
+            let filled = grip.targets.iter().any(|target| {
+                target.handle == table
+                    && target.grip_id == crate::entities::table::CELL_GRIP_FILL
+            });
+            if filled {
+                crate::entities::table::commit_fill_fields(
+                    &mut self.tabs[i].scene.session.document,
+                    table,
+                    &pairs,
+                );
+            }
+        }
+    }
+
+    /// Gives every edited solid its final display. When one cannot be shown,
+    /// the whole gesture is cancelled and the result is false.
+    fn finalize_grip_history(&mut self, i: usize) -> bool {
+        // Keep originals available until every history shape has a valid
+        // final display. A rejected rebuild cancels the entire gesture.
+        let history_handles: Vec<_> = self
+            .grip_edit.grip_preview_handles
+            .iter()
+            .copied()
+            .filter(|handle| {
+                self.tabs[i]
+                    .scene
+                    .session.document
+                    .solid_history_operation(*handle)
+                    .is_some()
+            })
+            .collect();
+        for handle in history_handles {
+            if !self.tabs[i].scene.finalize_solid_history(handle) {
+                self.cancel_active_grip_edit();
+                self.command_line.push_error(crate::t!("The edited shape could not be displayed; the original geometry was restored.").as_ref());
+                self.refresh_properties();
+                return false;
+            }
+        }
+        true
     }
 
     /// Grip-menu Copy: leave the originals where they were and add the

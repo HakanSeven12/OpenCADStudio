@@ -597,6 +597,37 @@ impl ExtendCommand {
         }
     }
 
+    /// What a Shift pick here trims away.
+    fn trim_hover(&self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        let trim = if self.quick {
+            quick_trim_at(&self.all_entities, &self.geos, handle, pt.x, pt.y)
+        } else {
+            pick_trim_at(&self.all_entities, &self.geos, handle, pt.x, pt.y)
+        };
+        if let Some(pieces) = trim {
+            if pieces.is_empty() {
+                if let Some(entity) = self
+                    .all_entities
+                    .iter()
+                    .find(|e| e.common().handle == handle)
+                {
+                    return vec![WireModel::solid_f64(
+                        "trim_delete".into(),
+                        entity_pts(entity),
+                        TRIM_REMOVE_GRAY,
+                        false,
+                    )];
+                }
+                return vec![];
+            }
+            let Some(entity) = self.entity_index.get(&self.all_entities, handle) else {
+                return vec![];
+            };
+            return trim_result_preview(entity, &pieces);
+        }
+        vec![]
+    }
+
     fn local_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
         match self.mode {
             TrimMode::SelectEdges => {
@@ -618,33 +649,7 @@ impl ExtendCommand {
         }
         if self.shift {
             // Shift held: preview the trim result instead.
-            let trim = if self.quick {
-                quick_trim_at(&self.all_entities, &self.geos, handle, pt.x, pt.y)
-            } else {
-                pick_trim_at(&self.all_entities, &self.geos, handle, pt.x, pt.y)
-            };
-            if let Some(pieces) = trim {
-                if pieces.is_empty() {
-                    if let Some(entity) = self
-                        .all_entities
-                        .iter()
-                        .find(|e| e.common().handle == handle)
-                    {
-                        return vec![WireModel::solid_f64(
-                            "trim_delete".into(),
-                            entity_pts(entity),
-                            TRIM_REMOVE_GRAY,
-                            false,
-                        )];
-                    }
-                    return vec![];
-                }
-                let Some(entity) = self.entity_index.get(&self.all_entities, handle) else {
-                    return vec![];
-                };
-                return trim_result_preview(entity, &pieces);
-            }
-            return vec![];
+            return self.trim_hover(handle, pt);
         }
         if handle.is_null() {
             return vec![];

@@ -19,7 +19,7 @@ const FIELD_ROOM: f32 = 2.0 * km::CELL_PAD_X + 2.0 * km::LINE;
 /// The same with the arrow of a list.
 const LIST_ROOM: f32 = 28.0;
 /// The same with the swatch of a colour and the arrow.
-const SWATCH_ROOM: f32 = 48.0;
+pub(super) const SWATCH_ROOM: f32 = 48.0;
 /// The same with the two arrows of a stepper.
 const STEPPER_ROOM: f32 = 56.0;
 /// The room left of the title: it starts where the text of the cells
@@ -177,18 +177,19 @@ impl PropertiesPanel {
         // A list is at least as wide as its field.
         self.rendering_width
             .set(width - 2.0 * km::line() + km::GRID_INSET_L + km::GRID_INSET_R);
-        crate::ui::kit::set_name_column(Some(name_w));
-        let mut rows = column![];
         let room = shown.fold.unwrap_or(usize::MAX);
         let mut count = 0;
         let all = self.sections.iter().filter(|section| shown.open(section));
-        for row in all.flat_map(|section| self.section_rows(section, &|p| shown.shows(p))) {
-            count += 1;
-            if count <= room {
-                rows = rows.push(row);
+        let rows = with_name_column(NameColumn::Quick(name_w), || {
+            let mut rows = column![];
+            for row in all.flat_map(|section| self.section_rows(section, &|p| shown.shows(p))) {
+                count += 1;
+                if count <= room {
+                    rows = rows.push(row);
+                }
             }
-        }
-        crate::ui::kit::set_name_column(None);
+            rows
+        });
         self.rendering_quick.set(false);
         let content = Element::from(
             scrollable(rows.width(Length::Fill))
@@ -276,19 +277,12 @@ impl PropertiesPanel {
     fn column_widths(&self, shown: &PropBox<'_>) -> [f32; 2] {
         let (mut names, mut values) = (0.0_f32, 0.0_f32);
         for section in self.sections.iter().filter(|section| shown.open(section)) {
-            let mut idx = 0;
-            while idx < section.props.len() {
-                let prop = &section.props[idx];
-                let group = match section.title == "View" {
-                    true => 0,
-                    false => coord_group_len(&section.props, idx),
-                };
-                let of_row = &section.props[idx..idx + group.max(1)];
-                idx += group.max(1);
+            for of_row in property_groups(section) {
+                let prop = &of_row[0];
                 if !shown.shows(prop) {
                     continue;
                 }
-                if group >= 2 {
+                if of_row.len() > 1 {
                     let joined: Vec<String> = of_row.iter().map(prop_text_value).collect();
                     names = names.max(wide(coord_base(&prop.label)) + km::CARET + km::TOOL_GAP);
                     values = values.max(wide(&joined.join(", ")) + FIELD_ROOM);

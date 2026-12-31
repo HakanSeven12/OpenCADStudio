@@ -1,5 +1,6 @@
 //! What a plugin's update shows without changing a value (API v103): the
-//! fields marked as wrong or missing, and the list rows brought into view.
+//! fields marked as wrong or missing, the list rows brought into view and, from
+//! API v119, those in italics and, from API v120, those with a tooltip.
 
 use iced::widget::{Id, container, text_input};
 
@@ -9,6 +10,10 @@ use super::*;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Marks {
     invalid: HashSet<String>,
+    /// The list rows in italics, by row id.
+    italic: HashSet<String>,
+    /// The tooltips the definition gave, and those of list rows set since.
+    tips: HashMap<String, String>,
     /// The row last brought into view in each list.
     rows: HashMap<String, usize>,
     /// The lists that still have to scroll there.
@@ -24,6 +29,15 @@ fn row_id(owner: &str, list: &str) -> Id {
 }
 
 impl Marks {
+    /// The marks a dialog or panel opens with.
+    pub fn new(italic_rows: &[String], tooltips: &HashMap<String, String>) -> Self {
+        Self {
+            italic: italic_rows.iter().cloned().collect(),
+            tips: tooltips.clone(),
+            ..Self::default()
+        }
+    }
+
     /// Takes the marks out of a plugin's value update.
     pub fn take_updates(&mut self, values: &mut HashMap<String, DialogValue>) {
         values.retain(|key, value| {
@@ -40,6 +54,21 @@ impl Marks {
                     self.rows.insert(id.clone(), *row);
                     self.to_scroll.push(id);
                 }
+                DialogValue::RowItalic(on) => {
+                    let id = key.strip_suffix(":italic").unwrap_or(key);
+                    if *on {
+                        self.italic.insert(id.to_string());
+                    } else {
+                        self.italic.remove(id);
+                    }
+                }
+                DialogValue::RowTooltip(tip) => {
+                    let id = key.strip_suffix(":tooltip").unwrap_or(key);
+                    match tip.take() {
+                        Some(tip) => self.tips.insert(id.to_string(), tip),
+                        None => self.tips.remove(id),
+                    };
+                }
                 _ => return true,
             }
             false
@@ -48,6 +77,36 @@ impl Marks {
 
     pub fn is_invalid(&self, id: &str) -> bool {
         self.invalid.contains(id)
+    }
+
+    pub fn is_italic(&self, row_id: &str) -> bool {
+        self.italic.contains(row_id)
+    }
+
+    /// Whether a row of `list` has a tooltip of its own. The list's then goes
+    /// on the other rows and the label, so that no two show at once.
+    pub(crate) fn tips_by_row(&self, list: &str) -> bool {
+        self.tips.keys().any(|id| {
+            id.strip_prefix(list)
+                .and_then(|rest| rest.strip_prefix('#'))
+                .is_some_and(|row| row.parse::<usize>().is_ok())
+        })
+    }
+
+    /// `shown` under the tooltip of `id`, else under that of `list`, when
+    /// `by_row` (see [`Self::tips_by_row`]).
+    pub(crate) fn tipped<'a>(
+        &self,
+        by_row: bool,
+        id: &str,
+        list: &str,
+        shown: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        use crate::ui::kit::{TipPosition, tooltip};
+        match self.tips.get(id).or_else(|| self.tips.get(list)).filter(|_| by_row) {
+            Some(tip) => tooltip(shown, tip.as_str(), TipPosition::Bottom),
+            None => shown.into(),
+        }
     }
 
     /// Scrolls the lists of `owner` (a panel's id, empty for the dialog) that
@@ -64,10 +123,13 @@ impl Marks {
         owner: &str,
         list: &str,
         index: usize,
+        by_row: bool,
         row: impl Into<Element<'a, Message>>,
     ) -> Element<'a, Message> {
+        let id = ocs_plugin_api::dialog::list_row_id(list, index);
+        let row = self.tipped(by_row, &id, list, row);
         if self.rows.get(list) != Some(&index) {
-            return row.into();
+            return row;
         }
         container(row).id(row_id(owner, list)).width(Fill).into()
     }

@@ -66,7 +66,7 @@ fn rotate_angle_default_and_reference_readout_follow_aunits() {
     command.on_text_input("45");
     assert_eq!(
         under(architectural(), || command.prompt()),
-        "ROTATE  Specify new absolute angle  [ref=45d0']:"
+        "ROTATE  Specify new absolute angle or [Points]  [ref=45d0']:"
     );
 }
 
@@ -97,7 +97,7 @@ fn rotate_reference_readout_counts_from_angbase() {
     under(north, || command.on_text_input("30"));
     assert_eq!(
         under(north, || command.prompt()),
-        "ROTATE  Specify new absolute angle  [ref=30]:"
+        "ROTATE  Specify new absolute angle or [Points]  [ref=30]:"
     );
 }
 
@@ -114,7 +114,7 @@ fn scale_factor_stays_decimal_and_reference_length_follows_lunits() {
     command.on_text_input("30");
     assert_eq!(
         under(architectural(), || command.prompt()),
-        "SCALE  Specify new length from base or type a length  [ref=2'-6\"]:"
+        "SCALE  Specify new length from base, type a length or [Points]  [ref=2'-6\"]:"
     );
 }
 

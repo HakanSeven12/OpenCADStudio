@@ -318,6 +318,9 @@ pub struct QuickProfilePalette {
     /// The profile in front in each drawing tab, by id.
     front: BTreeMap<u64, u32>,
     next_id: u32,
+    /// The number of the last cut started, so that a late result of an earlier
+    /// one is told apart.
+    last_cut: u64,
     /// The surface list is open (its bar opens and closes it).
     pub list_open: bool,
     /// The settings are open (their bar opens and closes them).
@@ -365,7 +368,7 @@ pub enum PrintKind {
 
 impl Default for QuickProfilePalette {
     fn default() -> Self {
-        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, settings_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4, clouds_on: false, thickness: String::new(), bodies_on: false, steps: Steps::default() }
+        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, last_cut: 0, list_open: false, settings_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4, clouds_on: false, thickness: String::new(), bodies_on: false, steps: Steps::default() }
     }
 }
 
@@ -444,7 +447,8 @@ impl QuickProfilePalette {
     /// drawing tab `tab`: the cut under way stops, and while the box is ticked
     /// with a thickness typed, the new cut for the host to run is given.
     pub fn start_cut(&mut self, tab: u64) -> Option<CloudJob> {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.last_cut += 1;
+        let job = self.last_cut;
         let p = self.profile_mut(tab)?;
         p.clouds.stop();
         let thickness = p.clouds.thickness().filter(|_| p.clouds.on);
@@ -453,17 +457,18 @@ impl QuickProfilePalette {
             return None;
         };
         let stop = Arc::new(AtomicBool::new(false));
-        p.clouds.job = NEXT.fetch_add(1, Ordering::Relaxed);
+        p.clouds.job = job;
         p.clouds.state = CloudState::Reading;
         p.clouds.stop = Some(stop.clone());
-        Some(CloudJob { profile: p.id, job: p.clouds.job, path: p.section.path.clone(), thickness, stop })
+        Some(CloudJob { profile: p.id, job, path: p.section.path.clone(), thickness, stop })
     }
 
     /// Starts the cut of the IFC objects and bodies over for the profile in
     /// front in drawing tab `tab`: the cut under way stops, and while the box
     /// is ticked the new cut for the host to run is given.
     pub fn start_bodies(&mut self, tab: u64) -> Option<BodyJob> {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.last_cut += 1;
+        let job = self.last_cut;
         let p = self.profile_mut(tab)?;
         p.bodies.stop();
         if !p.bodies.on {
@@ -471,10 +476,10 @@ impl QuickProfilePalette {
             return None;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        p.bodies.job = NEXT.fetch_add(1, Ordering::Relaxed);
+        p.bodies.job = job;
         p.bodies.state = BodyState::Reading;
         p.bodies.stop = Some(stop.clone());
-        Some(BodyJob { profile: p.id, job: p.bodies.job, path: p.section.path.clone(), stop })
+        Some(BodyJob { profile: p.id, job, path: p.section.path.clone(), stop })
     }
 
     /// Whether any profile has its IFC objects ticked: else the IFC files

@@ -19,10 +19,11 @@ use crate::command::result::DocumentEdit;
 thread_local! {
     /// The creation order and the last Options choice carry over to the next
     /// MLEADER of the session.
-    static LAST_ORDER: std::cell::Cell<u8> = const { std::cell::Cell::new(CreationOrder::ArrowFirst as u8) };
+    static LAST_ORDER: std::cell::Cell<CreationOrder> =
+        const { std::cell::Cell::new(CreationOrder::Arrow) };
 }
 thread_local! {
-    static LAST_OPTION: std::cell::Cell<u8> = const { std::cell::Cell::new(MlOption::Exit as u8) };
+    static LAST_OPTION: std::cell::Cell<MlOption> = const { std::cell::Cell::new(MlOption::Exit) };
 }
 
 pub struct MLeaderCommand {
@@ -71,19 +72,12 @@ pub struct MLeaderCommand {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CreationOrder {
-    ArrowFirst,
-    LandingFirst,
-    ContentFirst,
-}
-
-impl CreationOrder {
-    fn last() -> Self {
-        match LAST_ORDER.get() {
-            1 => Self::LandingFirst,
-            2 => Self::ContentFirst,
-            _ => Self::ArrowFirst,
-        }
-    }
+    /// The arrowhead first.
+    Arrow,
+    /// The landing first.
+    Landing,
+    /// The content first.
+    Content,
 }
 
 /// The MLEADER Options prompt's choices, in prompt order.
@@ -97,21 +91,6 @@ enum MlOption {
     SecondAngle,
     Layer,
     Exit,
-}
-
-impl MlOption {
-    fn last() -> Self {
-        match LAST_OPTION.get() {
-            0 => Self::LeaderType,
-            1 => Self::Landing,
-            2 => Self::ContentType,
-            3 => Self::MaxPoints,
-            4 => Self::FirstAngle,
-            5 => Self::SecondAngle,
-            6 => Self::Layer,
-            _ => Self::Exit,
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,11 +122,11 @@ impl MLeaderCommand {
         Self {
             verts: Vec::new(),
             box_width: None,
-            last_option: MlOption::last(),
+            last_option: LAST_OPTION.get(),
             plane: WorkingPlane::default(),
             style: None,
             display_scale: 1.0,
-            order: CreationOrder::last(),
+            order: LAST_ORDER.get(),
             step: Step::PickPoints,
             content_type: LeaderContentType::MText,
             path_type: MultiLeaderPathType::StraightLineSegments,
@@ -187,11 +166,11 @@ impl MLeaderCommand {
         Self {
             verts: Vec::new(),
             box_width: None,
-            last_option: MlOption::last(),
+            last_option: LAST_OPTION.get(),
             plane: WorkingPlane::default(),
             style: Some(style.clone()),
             display_scale,
-            order: CreationOrder::last(),
+            order: LAST_ORDER.get(),
             step: Step::PickPoints,
             content_type: (style.content_type as i16).into(),
             path_type: (style.path_type as i16).into(),
@@ -258,7 +237,7 @@ impl MLeaderCommand {
     }
 
     fn point_limit(&self) -> usize {
-        if self.order == CreationOrder::ContentFirst {
+        if self.order == CreationOrder::Content {
             2
         } else if self.max_points == 0 {
             usize::MAX
@@ -270,7 +249,7 @@ impl MLeaderCommand {
     /// Run an Options choice; it becomes the prompt's default.
     fn choose_option(&mut self, option: MlOption) {
         self.last_option = option;
-        LAST_OPTION.set(option as u8);
+        LAST_OPTION.set(option);
         self.step = match option {
             MlOption::LeaderType => Step::LeaderType,
             MlOption::Landing => Step::Landing,
@@ -283,6 +262,108 @@ impl MLeaderCommand {
         };
     }
 
+    /// Take the look of the text from the multiline text that was picked for it.
+    fn take_text_settings(&self, ml: &mut MultiLeader, source: &document::entities::MText) {
+        let scale = self.display_scale.max(1.0e-12);
+        ml.text_height = source.height / scale;
+        ml.context.text_height = source.height;
+        ml.context.text_width = crate::entities::mtext::defined_width(source);
+        // It reads on as the paragraph does in the drawing.
+        let stored = crate::entities::mtext_plane::reading_direction(source);
+        let reading = self.plane.vector_to_local(dvec(stored)).with_z(0.0);
+        let reading = reading.normalize_or(DVec3::X);
+        ml.context.text_rotation = reading.y.atan2(reading.x);
+        ml.context.text_direction = v3(reading);
+        ml.context.line_spacing_factor = source.line_spacing_factor;
+        ml.context.line_spacing_style = source.line_spacing_style;
+        ml.text_color = source.common.color;
+        ml.context.text_color = source.common.color;
+        ml.text_frame = source.background_fill_flags & 0x10 != 0;
+        // MTEXT bit 1 fills, bit 2 fills with the background: an MLEADER
+        // keeps them in codes 292 and 291.
+        ml.context.background_mask_fill_on = source.background_fill_flags & 0x01 != 0;
+        ml.context.background_fill_enabled = source.background_fill_flags & 0x02 != 0;
+        ml.context.background_scale_factor = source.background_scale;
+        ml.context.background_fill_color = source.background_color;
+        ml.context.background_transparency = source.background_transparency;
+        ml.context.text_flow_direction = match source.drawing_direction {
+            document::entities::mtext::DrawingDirection::LeftToRight => {
+                document::entities::multileader::FlowDirectionType::Horizontal
+            }
+            document::entities::mtext::DrawingDirection::TopToBottom => {
+                document::entities::multileader::FlowDirectionType::Vertical
+            }
+            document::entities::mtext::DrawingDirection::ByStyle => {
+                document::entities::multileader::FlowDirectionType::ByStyle
+            }
+        };
+        let (attachment, alignment) = match source.attachment_point {
+            document::entities::mtext::AttachmentPoint::TopCenter
+            | document::entities::mtext::AttachmentPoint::MiddleCenter
+            | document::entities::mtext::AttachmentPoint::BottomCenter => (
+                document::entities::multileader::TextAttachmentPointType::TopCenter,
+                document::entities::TextAlignmentType::Center,
+            ),
+            document::entities::mtext::AttachmentPoint::TopRight
+            | document::entities::mtext::AttachmentPoint::MiddleRight
+            | document::entities::mtext::AttachmentPoint::BottomRight => (
+                document::entities::multileader::TextAttachmentPointType::TopRight,
+                document::entities::TextAlignmentType::Right,
+            ),
+            _ => (
+                document::entities::multileader::TextAttachmentPointType::TopLeft,
+                document::entities::TextAlignmentType::Left,
+            ),
+        };
+        ml.context.text_attachment_point = attachment;
+        ml.text_alignment = alignment;
+        ml.context.text_alignment = alignment;
+        let style_handle = self
+            .text_styles
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(&source.style))
+            .map(|(_, handle)| *handle);
+        ml.text_style_handle = style_handle;
+        ml.context.text_style_handle = style_handle;
+    }
+
+    /// An option typed before the first point.
+    fn first_point_option(&mut self, upper: &str) -> Option<CmdResult> {
+        let order = match (upper, self.order) {
+            ("T" | "TEXT" | "PRE ENTER TEXT", _) if self.text.is_empty() => {
+                self.step = Step::PreEnterText;
+                return Some(CmdResult::NeedPoint);
+            }
+            ("O" | "OPTIONS", _) => {
+                self.step = Step::Options;
+                return Some(CmdResult::NeedPoint);
+            }
+            ("M" | "MTEXT" | "SELECT MTEXT", CreationOrder::Content) => {
+                self.step = Step::SelectMText;
+                return Some(CmdResult::NeedPoint);
+            }
+            ("H" | "ARROWHEAD" | "LEADER ARROWHEAD FIRST", order)
+                if order != CreationOrder::Arrow =>
+            {
+                CreationOrder::Arrow
+            }
+            ("L" | "LANDING" | "LEADER LANDING FIRST", order)
+                if order != CreationOrder::Landing =>
+            {
+                CreationOrder::Landing
+            }
+            ("C" | "CONTENT" | "CONTENT FIRST", order)
+                if order != CreationOrder::Content =>
+            {
+                CreationOrder::Content
+            }
+            _ => return None,
+        };
+        self.order = order;
+        LAST_ORDER.set(order);
+        Some(CmdResult::NeedPoint)
+    }
+
     fn finish(&mut self) -> CmdResult {
         if self.verts.len() < 2 {
             return CmdResult::Cancel;
@@ -293,13 +374,13 @@ impl MLeaderCommand {
             .map(|point| self.plane.to_local(*point))
             .collect();
         let (leader_points, content_point) = match self.order {
-            CreationOrder::ArrowFirst => (local, None),
-            CreationOrder::LandingFirst => {
+            CreationOrder::Arrow => (local, None),
+            CreationOrder::Landing => {
                 let mut points = local;
                 points.reverse();
                 (points, None)
             }
-            CreationOrder::ContentFirst => {
+            CreationOrder::Content => {
                 let mut content = local[0];
                 let arrow = local[1];
                 let sign = if content.x >= arrow.x { 1.0 } else { -1.0 };
@@ -353,67 +434,7 @@ impl MLeaderCommand {
         }
         normalize_content_context(&mut ml);
         if let Some(source) = &self.selected_mtext {
-            let scale = self.display_scale.max(1.0e-12);
-            ml.text_height = source.height / scale;
-            ml.context.text_height = source.height;
-            ml.context.text_width = crate::entities::mtext::defined_width(source);
-            // It reads on as the paragraph does in the drawing.
-            let stored = crate::entities::mtext_plane::reading_direction(source);
-            let reading = self.plane.vector_to_local(dvec(stored)).with_z(0.0);
-            let reading = reading.normalize_or(DVec3::X);
-            ml.context.text_rotation = reading.y.atan2(reading.x);
-            ml.context.text_direction = v3(reading);
-            ml.context.line_spacing_factor = source.line_spacing_factor;
-            ml.context.line_spacing_style = source.line_spacing_style;
-            ml.text_color = source.common.color;
-            ml.context.text_color = source.common.color;
-            ml.text_frame = source.background_fill_flags & 0x10 != 0;
-            // MTEXT bit 1 fills, bit 2 fills with the background: an MLEADER
-            // keeps them in codes 292 and 291.
-            ml.context.background_mask_fill_on = source.background_fill_flags & 0x01 != 0;
-            ml.context.background_fill_enabled = source.background_fill_flags & 0x02 != 0;
-            ml.context.background_scale_factor = source.background_scale;
-            ml.context.background_fill_color = source.background_color;
-            ml.context.background_transparency = source.background_transparency;
-            ml.context.text_flow_direction = match source.drawing_direction {
-                document::entities::mtext::DrawingDirection::LeftToRight => {
-                    document::entities::multileader::FlowDirectionType::Horizontal
-                }
-                document::entities::mtext::DrawingDirection::TopToBottom => {
-                    document::entities::multileader::FlowDirectionType::Vertical
-                }
-                document::entities::mtext::DrawingDirection::ByStyle => {
-                    document::entities::multileader::FlowDirectionType::ByStyle
-                }
-            };
-            let (attachment, alignment) = match source.attachment_point {
-                document::entities::mtext::AttachmentPoint::TopCenter
-                | document::entities::mtext::AttachmentPoint::MiddleCenter
-                | document::entities::mtext::AttachmentPoint::BottomCenter => (
-                    document::entities::multileader::TextAttachmentPointType::TopCenter,
-                    document::entities::TextAlignmentType::Center,
-                ),
-                document::entities::mtext::AttachmentPoint::TopRight
-                | document::entities::mtext::AttachmentPoint::MiddleRight
-                | document::entities::mtext::AttachmentPoint::BottomRight => (
-                    document::entities::multileader::TextAttachmentPointType::TopRight,
-                    document::entities::TextAlignmentType::Right,
-                ),
-                _ => (
-                    document::entities::multileader::TextAttachmentPointType::TopLeft,
-                    document::entities::TextAlignmentType::Left,
-                ),
-            };
-            ml.context.text_attachment_point = attachment;
-            ml.text_alignment = alignment;
-            ml.context.text_alignment = alignment;
-            let style_handle = self
-                .text_styles
-                .iter()
-                .find(|(name, _)| name.eq_ignore_ascii_case(&source.style))
-                .map(|(_, handle)| *handle);
-            ml.text_style_handle = style_handle;
-            ml.context.text_style_handle = style_handle;
+            self.take_text_settings(&mut ml, source);
         }
         if let Some(mark) = &self.mark {
             ml.common.extended_data.add_record(mark.clone());
@@ -422,7 +443,7 @@ impl MLeaderCommand {
         // drawing at hand.
         if self.content_type == LeaderContentType::Block {
             if let Some(block_name) = self.block_name() {
-                let picked = (self.order == CreationOrder::ContentFirst)
+                let picked = (self.order == CreationOrder::Content)
                     .then(|| v3(self.plane.to_local(self.verts[0])));
                 self.pending = Some((ml, picked));
                 if self.attrs_done {
@@ -448,8 +469,8 @@ impl MLeaderCommand {
         };
         let segment_index = self.verts.len() - 1;
         let constraint = match (self.order, segment_index) {
-            (CreationOrder::LandingFirst, 0) => self.second_angle,
-            (CreationOrder::LandingFirst, 1) => self.first_angle,
+            (CreationOrder::Landing, 0) => self.second_angle,
+            (CreationOrder::Landing, 1) => self.first_angle,
             (_, 0) => self.first_angle,
             (_, 1) => self.second_angle,
             _ => None,
@@ -586,30 +607,30 @@ impl CadCommand for MLeaderCommand {
             Step::PickPoints if self.verts.is_empty() => {
                 let text = !self.text.is_empty();
                 match (self.order, text) {
-                    (CreationOrder::ArrowFirst, false) => tr!("mleader-prompt", "arrow-first"),
-                    (CreationOrder::ArrowFirst, true) => {
+                    (CreationOrder::Arrow, false) => tr!("mleader-prompt", "arrow-first"),
+                    (CreationOrder::Arrow, true) => {
                         tr!("mleader-prompt", "arrow-first-text")
                     }
-                    (CreationOrder::LandingFirst, false) => {
+                    (CreationOrder::Landing, false) => {
                         tr!("mleader-prompt", "landing-first")
                     }
-                    (CreationOrder::LandingFirst, true) => {
+                    (CreationOrder::Landing, true) => {
                         tr!("mleader-prompt", "landing-first-text")
                     }
-                    (CreationOrder::ContentFirst, _)
+                    (CreationOrder::Content, _)
                         if self.content_type == LeaderContentType::Block =>
                     {
                         tr!("mleader-prompt", "content-first-block")
                     }
-                    (CreationOrder::ContentFirst, false) => {
+                    (CreationOrder::Content, false) => {
                         tr!("mleader-prompt", "content-first")
                     }
-                    (CreationOrder::ContentFirst, true) => {
+                    (CreationOrder::Content, true) => {
                         tr!("mleader-prompt", "content-first-text")
                     }
                 }
             }
-            Step::PickPoints if self.order == CreationOrder::ContentFirst => {
+            Step::PickPoints if self.order == CreationOrder::Content => {
                 if self.box_width.is_none() && self.content_type != LeaderContentType::Block {
                     tr!("mleader-prompt", "opposite-corner")
                 } else {
@@ -617,7 +638,7 @@ impl CadCommand for MLeaderCommand {
                 }
             }
             Step::PickPoints if self.verts.len() + 1 >= self.point_limit() => {
-                if self.order == CreationOrder::LandingFirst {
+                if self.order == CreationOrder::Landing {
                     tr!("mleader-prompt", "arrowhead")
                 } else {
                     tr!("mleader-prompt", "landing")
@@ -655,19 +676,19 @@ impl CadCommand for MLeaderCommand {
                     list.push(("pre enter Text", "T"));
                 }
                 match self.order {
-                    CreationOrder::ArrowFirst => {
+                    CreationOrder::Arrow => {
                         list.extend([("leader Landing first", "L"), ("Content first", "C")])
                     }
-                    CreationOrder::LandingFirst => {
+                    CreationOrder::Landing => {
                         list.extend([("leader arrowHead first", "H"), ("Content first", "C")])
                     }
-                    CreationOrder::ContentFirst
+                    CreationOrder::Content
                         if self.content_type == LeaderContentType::Block =>
                     {
                         list.clear();
                         list.extend([("leader arrowHead first", "H"), ("leader Landing first", "L")])
                     }
-                    CreationOrder::ContentFirst => list.extend([
+                    CreationOrder::Content => list.extend([
                         ("select Mtext", "M"),
                         ("leader arrowHead first", "H"),
                         ("leader Landing first", "L"),
@@ -709,7 +730,7 @@ impl CadCommand for MLeaderCommand {
         let block = self.content_type == LeaderContentType::Block;
         // Content first with a block: its insertion point, then its attribute
         // values, then the arrowhead.
-        if self.order == CreationOrder::ContentFirst && block && self.verts.is_empty() {
+        if self.order == CreationOrder::Content && block && self.verts.is_empty() {
             self.verts.push(pt);
             if let Some(block_name) = self.block_name() {
                 self.step = Step::Attribute;
@@ -718,7 +739,7 @@ impl CadCommand for MLeaderCommand {
             return CmdResult::NeedPoint;
         }
         // Content first: the text box's two corners, then the arrowhead.
-        if self.order == CreationOrder::ContentFirst
+        if self.order == CreationOrder::Content
             && !block
             && self.verts.len() == 1
             && self.box_width.is_none()
@@ -785,7 +806,7 @@ impl CadCommand for MLeaderCommand {
         if self.step != Step::PickPoints || self.verts.is_empty() {
             return None;
         }
-        if self.order == CreationOrder::ContentFirst
+        if self.order == CreationOrder::Content
             && self.box_width.is_none()
             && self.content_type != LeaderContentType::Block
         {
@@ -814,12 +835,12 @@ impl CadCommand for MLeaderCommand {
             .collect();
         local_points.push(self.plane.to_local(self.constrained_point(pt)));
         let mut pts: Vec<Vec3> = match self.order {
-            CreationOrder::ArrowFirst => local_points,
-            CreationOrder::LandingFirst => {
+            CreationOrder::Arrow => local_points,
+            CreationOrder::Landing => {
                 local_points.reverse();
                 local_points
             }
-            CreationOrder::ContentFirst => {
+            CreationOrder::Content => {
                 let content = local_points[0];
                 let arrow = *local_points.last().unwrap_or(&content);
                 let sign = if content.x >= arrow.x { 1.0 } else { -1.0 };
@@ -898,40 +919,7 @@ impl CadCommand for MLeaderCommand {
             )))
         };
         match self.step {
-            Step::PickPoints if self.verts.is_empty() => {
-                let order = match (upper, self.order) {
-                    ("T" | "TEXT" | "PRE ENTER TEXT", _) if self.text.is_empty() => {
-                        self.step = Step::PreEnterText;
-                        return Some(CmdResult::NeedPoint);
-                    }
-                    ("O" | "OPTIONS", _) => {
-                        self.step = Step::Options;
-                        return Some(CmdResult::NeedPoint);
-                    }
-                    ("M" | "MTEXT" | "SELECT MTEXT", CreationOrder::ContentFirst) => {
-                        self.step = Step::SelectMText;
-                        return Some(CmdResult::NeedPoint);
-                    }
-                    ("H" | "ARROWHEAD" | "LEADER ARROWHEAD FIRST", order)
-                        if order != CreationOrder::ArrowFirst =>
-                    {
-                        CreationOrder::ArrowFirst
-                    }
-                    ("L" | "LANDING" | "LEADER LANDING FIRST", order)
-                        if order != CreationOrder::LandingFirst =>
-                    {
-                        CreationOrder::LandingFirst
-                    }
-                    ("C" | "CONTENT" | "CONTENT FIRST", order)
-                        if order != CreationOrder::ContentFirst =>
-                    {
-                        CreationOrder::ContentFirst
-                    }
-                    _ => return None,
-                };
-                self.order = order;
-                LAST_ORDER.set(order as u8);
-            }
+            Step::PickPoints if self.verts.is_empty() => return self.first_point_option(upper),
             Step::Options => {
                 let option = match upper {
                     "L" | "LEADER TYPE" => MlOption::LeaderType,
@@ -1104,7 +1092,7 @@ impl CadCommand for MLeaderCommand {
         self.text = text.value.clone();
         self.selected_mtext = Some(*text);
         self.content_type = LeaderContentType::MText;
-        self.order = CreationOrder::ContentFirst;
+        self.order = CreationOrder::Content;
         self.step = Step::PickPoints;
         CmdResult::NeedPoint
     }
@@ -1134,7 +1122,7 @@ impl crate::command::PointStepDetails for MLeaderCommand {
     /// The leader points refuse with "Invalid Input."; content first's text
     /// corner is a plain keyword point prompt (measured).
     fn point_rejection(&self) -> Option<String> {
-        let text_corner = self.order == CreationOrder::ContentFirst && self.verts.is_empty();
+        let text_corner = self.order == CreationOrder::Content && self.verts.is_empty();
         (!text_corner).then(|| crate::tr!("mleader-prompt", "invalid-input"))
     }
 }
@@ -1503,9 +1491,9 @@ mod typed_unit_tests {
             preview.expect("a leader being drawn").points.to_vec()
         };
         for (order, first, cursor, end) in [
-            (CreationOrder::ArrowFirst, 10.0, 60.0, 68.0),
-            (CreationOrder::ArrowFirst, 100.0, 60.0, 52.0),
-            (CreationOrder::LandingFirst, 60.0, 10.0, 68.0),
+            (CreationOrder::Arrow, 10.0, 60.0, 68.0),
+            (CreationOrder::Arrow, 100.0, 60.0, 52.0),
+            (CreationOrder::Landing, 60.0, 10.0, 68.0),
         ] {
             command.order = order;
             command.verts = vec![DVec3::new(first, 40.0, 0.0)];

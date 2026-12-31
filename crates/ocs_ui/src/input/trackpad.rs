@@ -77,7 +77,7 @@ mod appkit {
     use super::{classify_scroll_phases, ScrollSource};
     use iced::futures::{channel::mpsc, Stream};
     use std::sync::atomic::{AtomicU8, Ordering};
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{Mutex, OnceLock, PoisonError};
 
     const SOURCE_UNKNOWN: u8 = 0;
     const SOURCE_GESTURE: u8 = 1;
@@ -125,7 +125,10 @@ mod appkit {
 
     fn stream(_: &SinkId) -> impl Stream<Item = f32> + use<> {
         iced::stream::channel(64, |output| async move {
-            sink().lock().unwrap().replace(output);
+            sink()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .replace(output);
             // Park forever: the app holds the live channel through `SINK`, so
             // returning here would retire the subscription that feeds it.
             std::future::pending::<()>().await;
@@ -140,7 +143,8 @@ mod appkit {
     /// thousands of events behind, so dropping the event is the right failure.
     fn publish(magnification: f32) {
         if let Some(slot) = SINK.get() {
-            if let Some(sender) = slot.lock().unwrap().as_mut() {
+            let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(sender) = slot.as_mut() {
                 let _ = sender.try_send(magnification);
             }
         }

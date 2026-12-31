@@ -118,13 +118,13 @@ fn render(
     pipeline.render(
         &mut encoder,
         &view,
-        Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32)),
-        rect,
-        rect,
+        RenderPlace {
+            raster: Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32)),
+            surface_dest: rect,
+            surface_clip: rect,
+        },
         [0., 0., 0., 1.],
-        false,
-        false,
-        false,
+        SolidStyle::default(),
     );
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
@@ -522,8 +522,10 @@ fn arcs_are_as_wide_as_lines_on_a_scaled_screen() {
     for scale in [1u32, 2] {
         let mut line = dashed(300, 0.5, &[-0.8, 0.8], 0.0, [0.0; 8]);
         line.line_weight_px = 6.0;
-        let mut circle = WireModel::default();
-        circle.name = "301".into();
+        let mut circle = WireModel {
+            name: "301".into(),
+            ..Default::default()
+        };
         circle
             .tangent_geoms
             .push(crate::scene::model::wire_model::TangentGeom::Circle {

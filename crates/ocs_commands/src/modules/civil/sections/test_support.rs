@@ -21,7 +21,7 @@ impl Alignment for Straight {
         self.0
     }
     fn at(&self, c: f64) -> Option<RoadPoint> {
-        (0.0..=self.0).contains(&c).then(|| RoadPoint { east: E0 + c, north: N0, direction: [1.0, 0.0] })
+        (0.0..=self.0).contains(&c).then_some(RoadPoint { east: E0 + c, north: N0, direction: [1.0, 0.0] })
     }
 }
 

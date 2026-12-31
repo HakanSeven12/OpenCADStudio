@@ -10,6 +10,13 @@ pub(super) struct SheetRasterView {
     pub bounds: Option<[f64; 4]>,
 }
 
+/// The hatches, masks and pictures of a sheet.
+pub(super) type SheetModels = (
+    Arc<Vec<HatchModel>>,
+    Arc<Vec<HatchModel>>,
+    Arc<Vec<ImageModel>>,
+);
+
 impl Scene {
     pub fn paper_viewport_handles(&self) -> (Handle, Handle, Arc<Vec<Handle>>) {
         {
@@ -324,22 +331,14 @@ impl Scene {
 
     pub(super) fn paper_sheet_render_models(
         &self,
-    ) -> (
-        Arc<Vec<HatchModel>>,
-        Arc<Vec<HatchModel>>,
-        Arc<Vec<ImageModel>>,
-    ) {
+    ) -> SheetModels {
         self.paper_sheet_render_models_for_view(true)
     }
 
     pub(super) fn paper_sheet_render_models_for_view(
         &self,
         tint_selected: bool,
-    ) -> (
-        Arc<Vec<HatchModel>>,
-        Arc<Vec<HatchModel>>,
-        Arc<Vec<ImageModel>>,
-    ) {
+    ) -> SheetModels {
         let selected = if tint_selected {
             self.selected_hatch_sig()
         } else {
@@ -630,16 +629,15 @@ impl Scene {
         // `layout_block` — never sees them. Walk the layout's visible block
         // instances and materialize their fills at world position, so export
         // carries the block's colours instead of bare outlines.
-        let hatch_bg = self.current_bg();
-        let mut hosts = rustc_hash::FxHashSet::default();
-        for (host, model) in self.instanced_hatch_models(
-            layout_block,
-            hatch_bg,
-            false,
-            None,
-            annotation_scale_handle,
+        let view = ViewSpec {
             all_visible,
-            None,
+            ..self.view_spec(layout_block, None, annotation_scale_handle, None, None)
+        };
+        let mut hosts = rustc_hash::FxHashSet::default();
+        for (host, model) in self.instanced_hatch_models_hosted_for_document(
+            &self.session.document,
+            &view,
+            super::entity::FillWalk::default(),
         ) {
             hosts.insert(host);
             models.push(model);
@@ -771,13 +769,19 @@ impl Scene {
             }
             models.push(hatch);
         }
-        models.extend(self.instanced_plot_hatch_models(
+        let view = ViewSpec {
             block,
-            self.view_state.paper_bg_color,
-            frozen,
-            annotation_scale_handle,
+            bg: self.view_state.paper_bg_color,
+            anno_override: None,
+            annotation_scale: annotation_scale_handle,
             all_visible,
-            viewport,
+            frozen,
+            style_viewport: viewport,
+        };
+        models.extend(self.instanced_hatch_models_for_document(
+            &self.session.document,
+            &view,
+            super::entity::FillWalk { plot_only: true, ..Default::default() },
         ));
         models
     }
@@ -791,15 +795,16 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
     ) -> Vec<HatchModel> {
-        self.wipeout_models_for_block_graph(
+        let view = ViewSpec {
             block,
-            frozen,
-            annotation_scale_handle,
+            bg: self.view_state.paper_bg_color,
+            anno_override: None,
+            annotation_scale: annotation_scale_handle,
             all_visible,
-            self.view_state.paper_bg_color,
-            true,
-            None,
-        )
+            frozen,
+            style_viewport: None,
+        };
+        self.wipeout_models_for_block_graph(&view, true)
     }
 
     /// The layers frozen in the current layout's sheet viewport (the paper
@@ -830,15 +835,11 @@ impl Scene {
     pub fn paper_canvas_wipeouts(&self) -> Arc<Vec<HatchModel>> {
         let layout_block = self.current_layout_block_handle();
         let frozen = self.sheet_frozen_layers();
-        Arc::new(self.wipeout_models_for_block_graph(
-            layout_block,
-            frozen.as_ref(),
-            self.session.paper_annotation_scale_handle(),
-            self.annotation_all_visible(),
-            self.view_state.paper_bg_color,
-            false,
-            None,
-        ))
+        let scale = self.session.paper_annotation_scale_handle();
+        let view = self
+            .view_spec(layout_block, None, scale, frozen.as_ref(), None)
+            .with_bg(self.view_state.paper_bg_color);
+        Arc::new(self.wipeout_models_for_block_graph(&view, false))
     }
 
     pub fn paper_plot_wipeouts(&self) -> Arc<Vec<HatchModel>> {
@@ -870,17 +871,15 @@ impl Scene {
         // positive toward the eye. A front plane "at eye" clips at the eye.
         if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(vp_handle) {
             let distance = camera.distance;
-            let front = vp.status.front_clipping.then(|| {
-                if vp.status.front_clip_not_at_eye {
-                    distance - vp.front_clip_z as f32
-                } else {
-                    0.0
-                }
+            let front = vp.status.front_clipping.then_some(if vp.status.front_clip_not_at_eye {
+                distance - vp.front_clip_z as f32
+            } else {
+                0.0
             });
             let back = vp
                 .status
                 .back_clipping
-                .then(|| distance - vp.back_clip_z as f32);
+                .then_some(distance - vp.back_clip_z as f32);
             camera.clip_depth = (front, back);
         }
         Some(camera)
@@ -1014,7 +1013,7 @@ impl Scene {
             _ => return None,
         };
         let view = self.viewport_view(vp_handle)?;
-        self.camera_from_view_mode(
+        Self::camera_from_view_mode(
             vp.view_direction,
             view.target,
             view.center,
@@ -1109,7 +1108,7 @@ impl Scene {
             },
             height: saved_h,
         };
-        if let Some(cam) = self.camera_from_view_mode(
+        if let Some(cam) = Self::camera_from_view_mode(
             vp.view_direction,
             saved.target,
             saved.center,
@@ -1444,7 +1443,7 @@ impl Scene {
         let kept = crate::scene::model::instance_model::without_objects_and_layers(
             &wires,
             &hidden,
-            &layer_frozen,
+            layer_frozen,
         )
         .map(Arc::new);
         let copy_ms = crate::perf::elapsed_ms(filter_started);
@@ -1659,12 +1658,9 @@ impl Scene {
         (scale.is_finite() && scale > 1e-9).then(|| (1.0 / scale) as f32)
     }
 
-    /// The factor a viewport's complex linetypes are baked at. Their dashes and
-    /// glyphs are geometry, so a new factor means a new resident set: it follows
-    /// the viewport's scale only once the view has stopped moving, unless
-    /// `settle` asks for the current one. A drawing with no complex linetype gets
-    /// `None`, which leaves its resident set alone. The rest of the bake is
-    /// [`Scene::viewport_complex_lt`]'s.
+    /// The factor a viewport's complex linetypes are baked at: see
+    /// [`Scene::viewport_complex_lt`].
+    #[cfg(test)]
     pub(super) fn viewport_complex_lt_factor(
         &self,
         vp_handle: Handle,

@@ -62,8 +62,11 @@ fn definition_of(document: &Document, handle: Handle) -> Option<&document::objec
     }
 }
 
+/// The classes a cloud has, each with its number of points.
+type ClassCounts = Arc<Vec<(u8, usize)>>;
+
 /// How many points each class has; none for a cloud without classes.
-fn count_classes(source: &Path, points: &CloudPoints) -> Option<(u64, Arc<Vec<(u8, usize)>>)> {
+fn count_classes(source: &Path, points: &CloudPoints) -> Option<(u64, ClassCounts)> {
     let found = classes::of(source, points)?;
     let mut counts = [0usize; 256];
     found.values.iter().for_each(|class| counts[usize::from(*class)] += 1);

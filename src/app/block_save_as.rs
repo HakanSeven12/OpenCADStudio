@@ -65,32 +65,17 @@ fn cloneable_object(object: &ObjectType) -> bool {
     )
 }
 
-pub(super) fn copy_definition(
+/// The definition and what it needs of its own: nested definitions the target
+/// lacks and the picture blocks of its dimensions, each with its new name.
+fn definitions_to_copy(
     source: &Document,
-    mut target: Document,
-    source_name: &str,
+    target: &Document,
+    root: &BlockRecord,
     name: &str,
-) -> Result<DefinitionCopy, String> {
-    let root = source
-        .block_records
-        .get(source_name)
-        .ok_or_else(|| format!("block \"{source_name}\" does not exist"))?;
-    // Shared symbol records can be created while editing. Retain them when
-    // restoring the source definition to its checkpoint.
-    target.header = source.header.clone();
-    target.layers = source.layers.clone();
-    target.line_types = source.line_types.clone();
-    target.text_styles = source.text_styles.clone();
-    target.dim_styles = source.dim_styles.clone();
-    target.app_ids = source.app_ids.clone();
-    for class in source.classes.iter() {
-        if !target.classes.contains(&class.dxf_name) {
-            target.classes.add_or_update(class.clone());
-        }
-    }
+) -> Result<Vec<(BlockRecord, String)>, String> {
     let mut records = vec![(root.clone(), name.to_string())];
     let mut names = FxHashSet::default();
-    names.insert(source_name.to_ascii_uppercase());
+    names.insert(root.name.to_ascii_uppercase());
     let mut index = 0;
     let mut anonymous = 0;
     while index < records.len() {
@@ -136,10 +121,17 @@ pub(super) fn copy_definition(
         }
         index += 1;
     }
+    Ok(records)
+}
 
+/// The markers and members of `records`, and every handle they hold.
+fn entities_to_copy(
+    source: &Document,
+    records: &[(BlockRecord, String)],
+) -> Result<(Vec<EntityType>, FxHashSet<Handle>), String> {
     let mut entities = Vec::new();
     let mut identities = FxHashSet::default();
-    for (record, _) in &records {
+    for (record, _) in records {
         identities.insert(record.handle);
         for marker in [record.block_entity_handle, record.block_end_handle] {
             if let Some(entity) = source.get_entity(marker) {
@@ -192,6 +184,14 @@ pub(super) fn copy_definition(
         }
     }
     identities.remove(&Handle::NULL);
+    Ok((entities, identities))
+}
+
+/// The objects that belong to `identities`, added to them.
+fn owned_objects(
+    source: &Document,
+    identities: &mut FxHashSet<Handle>,
+) -> Result<Vec<(Handle, ObjectType)>, String> {
     // Ownership, rather than arbitrary references, determines what must be
     // independent. Nested INSERT definitions and shared styles stay shared.
     let mut objects = Vec::new();
@@ -221,7 +221,7 @@ pub(super) fn copy_definition(
             objects.push((handle, object));
         }
     }
-    for owner in &identities {
+    for owner in identities.iter() {
         if let Some(dictionary) = source.extension_dictionary_handle(*owner) {
             if !identities.contains(&dictionary) {
                 return Err(
@@ -246,305 +246,302 @@ pub(super) fn copy_definition(
         }
     }
     identities.remove(&Handle::NULL);
-    let floor = source
-        .next_handle()
-        .max(source.header.handle_seed)
-        .max(target.next_handle());
-    if target.next_handle() < floor {
-        target.header.handle_seed = floor - 1;
-        target.allocate_handle();
-    }
-    let mut identities: Vec<_> = identities.into_iter().collect();
-    identities.sort_by_key(|h| h.value());
-    let handles: FxHashMap<_, _> = identities
-        .into_iter()
-        .map(|h| (h, target.allocate_handle()))
-        .collect();
-    let remap: HashMap<_, _> = handles.iter().map(|(a, b)| (*a, *b)).collect();
-    let block_names: HashMap<_, _> = records
-        .iter()
-        .map(|(r, n)| (r.name.to_ascii_uppercase(), n.clone()))
-        .collect();
-    for (record, new_name) in &records {
-        let mut copied: BlockRecord = record.clone();
-        copied.name = new_name.clone();
-        copied.handle = handles[&record.handle];
-        copied.block_entity_handle = handles
-            .get(&record.block_entity_handle)
-            .copied()
-            .unwrap_or_else(|| target.allocate_handle());
-        copied.block_end_handle = handles
-            .get(&record.block_end_handle)
-            .copied()
-            .unwrap_or_else(|| target.allocate_handle());
-        copied.entity_handles.clear();
-        copied.insert_handles.clear();
-        copied.insert_count_bytes.clear();
-        copied.preview_data.clear();
-        copied.flags.anonymous = new_name.starts_with('*');
-        copied.layout = Handle::NULL;
+    Ok(objects)
+}
+
+/// Add the copy of `record` under its new name, with markers where the source has none.
+fn add_copied_record(
+    source: &Document,
+    target: &mut Document,
+    record: &BlockRecord,
+    new_name: &str,
+    handles: &FxHashMap<Handle, Handle>,
+) -> Result<(), String> {
+    let mut copied: BlockRecord = record.clone();
+    copied.name = new_name.to_string();
+    copied.handle = handles[&record.handle];
+    copied.block_entity_handle = handles
+        .get(&record.block_entity_handle)
+        .copied()
+        .unwrap_or_else(|| target.allocate_handle());
+    copied.block_end_handle = handles
+        .get(&record.block_end_handle)
+        .copied()
+        .unwrap_or_else(|| target.allocate_handle());
+    copied.entity_handles.clear();
+    copied.insert_handles.clear();
+    copied.insert_count_bytes.clear();
+    copied.preview_data.clear();
+    copied.flags.anonymous = new_name.starts_with('*');
+    copied.layout = Handle::NULL;
+    target
+        .block_records
+        .add(copied.clone())
+        .map_err(|e| e.to_string())?;
+    if source.get_entity(record.block_entity_handle).is_none() {
+        let mut marker = Block::new(new_name, record.base_point);
+        marker.common.handle = copied.block_entity_handle;
+        marker.common.owner_handle = copied.handle;
         target
-            .block_records
-            .add(copied.clone())
+            .add_entity(EntityType::Block(Box::new(marker)))
             .map_err(|e| e.to_string())?;
-        if source.get_entity(record.block_entity_handle).is_none() {
-            let mut marker = Block::new(new_name, record.base_point);
-            marker.common.handle = copied.block_entity_handle;
-            marker.common.owner_handle = copied.handle;
-            target
-                .add_entity(EntityType::Block(Box::new(marker)))
-                .map_err(|e| e.to_string())?;
-        }
-        if source.get_entity(record.block_end_handle).is_none() {
-            let mut marker = BlockEnd::new();
-            marker.common.handle = copied.block_end_handle;
-            marker.common.owner_handle = copied.handle;
-            target
-                .add_entity(EntityType::BlockEnd(marker))
-                .map_err(|e| e.to_string())?;
-        }
     }
-    for mut entity in entities {
-        remap_common(entity.common_mut(), &handles);
-        match &mut entity {
-            EntityType::Block(block) => {
-                block.name = block_names[&block.name.to_ascii_uppercase()].clone();
-            }
-            EntityType::Insert(insert) => {
-                insert.seqend_handle = insert.seqend_handle.map(|h| handles[&h]);
-                let copied_definition = block_names
-                    .get(&insert.block_name.to_ascii_uppercase())
-                    .is_some_and(|name| name.eq_ignore_ascii_case(&insert.block_name));
-                for attribute in &mut insert.attributes {
-                    remap_common(&mut attribute.common, &handles);
-                    if attribute.common.handle.is_null() {
-                        attribute.common.handle = target.allocate_handle();
-                    }
-                    attribute.common.owner_handle = insert.common.handle;
-                    if copied_definition {
-                        attribute.attdef_handle = handles
-                            .get(&attribute.attdef_handle)
-                            .copied()
-                            .unwrap_or(attribute.attdef_handle);
-                    }
-                    if let Some(text) = &mut attribute.embedded_mtext {
-                        remap_common(&mut text.common, &handles);
-                        if text.common.handle.is_null() {
-                            text.common.handle = target.allocate_handle();
-                        }
-                    }
+    if source.get_entity(record.block_end_handle).is_none() {
+        let mut marker = BlockEnd::new();
+        marker.common.handle = copied.block_end_handle;
+        marker.common.owner_handle = copied.handle;
+        target
+            .add_entity(EntityType::BlockEnd(marker))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Point `entity` at the copies of what it refers to.
+fn remap_entity(
+    entity: &mut EntityType,
+    target: &mut Document,
+    handles: &FxHashMap<Handle, Handle>,
+    block_names: &HashMap<String, String>,
+) {
+    remap_common(entity.common_mut(), handles);
+    match entity {
+        EntityType::Block(block) => {
+            block.name = block_names[&block.name.to_ascii_uppercase()].clone();
+        }
+        EntityType::Insert(insert) => {
+            insert.seqend_handle = insert.seqend_handle.map(|h| handles[&h]);
+            let copied_definition = block_names
+                .get(&insert.block_name.to_ascii_uppercase())
+                .is_some_and(|name| name.eq_ignore_ascii_case(&insert.block_name));
+            for attribute in &mut insert.attributes {
+                remap_common(&mut attribute.common, handles);
+                if attribute.common.handle.is_null() {
+                    attribute.common.handle = target.allocate_handle();
                 }
-            }
-            EntityType::AttributeDefinition(attribute) => {
-                if let Some(text) = &mut attribute.embedded_mtext {
-                    remap_common(&mut text.common, &handles);
-                    if text.common.handle.is_null() {
-                        text.common.handle = target.allocate_handle();
-                    }
-                }
-            }
-            EntityType::AttributeEntity(attribute) => {
-                attribute.attdef_handle = handles
-                    .get(&attribute.attdef_handle)
-                    .copied()
-                    .unwrap_or(attribute.attdef_handle);
-                if let Some(text) = &mut attribute.embedded_mtext {
-                    remap_common(&mut text.common, &handles);
-                    if text.common.handle.is_null() {
-                        text.common.handle = target.allocate_handle();
-                    }
-                }
-            }
-            EntityType::Polyline3D(polyline) => {
-                for vertex in &mut polyline.vertices {
-                    vertex.handle = handles
-                        .get(&vertex.handle)
+                attribute.common.owner_handle = insert.common.handle;
+                if copied_definition {
+                    attribute.attdef_handle = handles
+                        .get(&attribute.attdef_handle)
                         .copied()
-                        .unwrap_or_else(|| target.allocate_handle());
+                        .unwrap_or(attribute.attdef_handle);
                 }
-            }
-            EntityType::Dimension(dimension) => {
-                if let Some(name) =
-                    block_names.get(&dimension.base().block_name.to_ascii_uppercase())
-                {
-                    dimension.base_mut().block_name = name.clone();
-                }
-            }
-            EntityType::Leader(leader) => {
-                if let Some(handle) = handles.get(&leader.annotation_handle) {
-                    leader.annotation_handle = *handle;
-                }
-            }
-            EntityType::RasterImage(image) => {
-                image.definition_reactor_handle = image
-                    .definition_reactor_handle
-                    .map(|h| handles.get(&h).copied().unwrap_or(h));
-            }
-            EntityType::Wipeout(image) => {
-                image.definition_reactor_handle = image
-                    .definition_reactor_handle
-                    .map(|h| handles.get(&h).copied().unwrap_or(h));
-            }
-            _ => {}
-        }
-        target.add_entity(entity).map_err(|e| e.to_string())?;
-    }
-    crate::scene::remap_hatch_associations(&mut target, &handles);
-    for (old, mut object) in objects {
-        let new = handles[&old];
-        match &mut object {
-            ObjectType::Associative(object) => {
-                constraints::remap(object, new, &handles)?;
-            }
-            ObjectType::DynamicBlock(object) => {
-                object.handle = new;
-                object.visit_handles_mut(&mut |handle| {
-                    if let Some(new) = handles.get(handle) {
-                        *handle = *new;
+                if let Some(text) = &mut attribute.embedded_mtext {
+                    remap_common(&mut text.common, handles);
+                    if text.common.handle.is_null() {
+                        text.common.handle = target.allocate_handle();
                     }
-                });
-                if let document::objects::DynamicBlockData::VisibilityParameter(parameter) =
-                    &object.data
-                {
-                    target
-                        .block_visibility_params
-                        .insert(new, *(parameter.clone()));
                 }
             }
-            ObjectType::BlockVisibilityParameter(parameter) => {
-                parameter.handle = new;
-                parameter.owner = handles
-                    .get(&parameter.owner)
+        }
+        EntityType::AttributeDefinition(attribute) => {
+            if let Some(text) = &mut attribute.embedded_mtext {
+                remap_common(&mut text.common, handles);
+                if text.common.handle.is_null() {
+                    text.common.handle = target.allocate_handle();
+                }
+            }
+        }
+        EntityType::AttributeEntity(attribute) => {
+            attribute.attdef_handle = handles
+                .get(&attribute.attdef_handle)
+                .copied()
+                .unwrap_or(attribute.attdef_handle);
+            if let Some(text) = &mut attribute.embedded_mtext {
+                remap_common(&mut text.common, handles);
+                if text.common.handle.is_null() {
+                    text.common.handle = target.allocate_handle();
+                }
+            }
+        }
+        EntityType::Polyline3D(polyline) => {
+            for vertex in &mut polyline.vertices {
+                vertex.handle = handles
+                    .get(&vertex.handle)
                     .copied()
-                    .unwrap_or(parameter.owner);
-                if let document::objects::BlockEvalValue::Handle(handle) = &mut parameter.eval_value
-                {
-                    *handle = handles.get(handle).copied().unwrap_or(*handle);
+                    .unwrap_or_else(|| target.allocate_handle());
+            }
+        }
+        EntityType::Dimension(dimension) => {
+            if let Some(name) =
+                block_names.get(&dimension.base().block_name.to_ascii_uppercase())
+            {
+                dimension.base_mut().block_name = name.clone();
+            }
+        }
+        EntityType::Leader(leader) => {
+            if let Some(handle) = handles.get(&leader.annotation_handle) {
+                leader.annotation_handle = *handle;
+            }
+        }
+        EntityType::RasterImage(image) => {
+            image.definition_reactor_handle = image
+                .definition_reactor_handle
+                .map(|h| handles.get(&h).copied().unwrap_or(h));
+        }
+        EntityType::Wipeout(image) => {
+            image.definition_reactor_handle = image
+                .definition_reactor_handle
+                .map(|h| handles.get(&h).copied().unwrap_or(h));
+        }
+        _ => {}
+    }
+}
+
+/// Give the copied object its handle `new` and point it at the copies of what
+/// it refers to.
+fn remap_object(
+    source: &Document,
+    target: &mut Document,
+    new: Handle,
+    object: &mut ObjectType,
+    handles: &FxHashMap<Handle, Handle>,
+    remap: &HashMap<Handle, Handle>,
+) -> Result<(), String> {
+    match object {
+        ObjectType::Associative(object) => {
+            constraints::remap(object, new, handles)?;
+        }
+        ObjectType::DynamicBlock(object) => {
+            object.handle = new;
+            object.visit_handles_mut(&mut |handle| {
+                if let Some(new) = handles.get(handle) {
+                    *handle = *new;
                 }
-                for handle in
-                    parameter
-                        .all_blocks
-                        .iter_mut()
-                        .chain(parameter.states.iter_mut().flat_map(|state| {
-                            state
-                                .visible_blocks
-                                .iter_mut()
-                                .chain(state.visible_params.iter_mut())
-                        }))
-                {
-                    *handle = handles.get(handle).copied().unwrap_or(*handle);
-                }
+            });
+            if let document::objects::DynamicBlockData::VisibilityParameter(parameter) =
+                &object.data
+            {
                 target
                     .block_visibility_params
                     .insert(new, *(parameter.clone()));
             }
-            ObjectType::SortEntitiesTable(table) => {
-                let source_block = table.block_owner_handle;
-                let mut ordered: Vec<_> = source
-                    .entities()
-                    .filter(|e| {
-                        e.common().owner_handle == source_block
-                            && !matches!(e, EntityType::Block(_) | EntityType::BlockEnd(_))
-                    })
-                    .map(|e| {
-                        (
-                            table.effective_sort_handle(e.common().handle),
-                            e.common().handle,
-                        )
-                    })
-                    .collect();
-                ordered.sort_by_key(|(sort, entity)| (sort.value(), entity.value()));
-                table.handle = new;
-                table.owner_handle = handles[&table.owner_handle];
-                table.block_owner_handle = handles[&source_block];
-                table.clear();
-                table.raw_dxf_codes = None;
-                table.raw_dxf_version = None;
-                for (_, entity) in ordered {
-                    table.add_entry(handles[&entity], target.allocate_handle());
-                }
+        }
+        ObjectType::BlockVisibilityParameter(parameter) => {
+            parameter.handle = new;
+            parameter.owner = handles
+                .get(&parameter.owner)
+                .copied()
+                .unwrap_or(parameter.owner);
+            if let document::objects::BlockEvalValue::Handle(handle) = &mut parameter.eval_value
+            {
+                *handle = handles.get(handle).copied().unwrap_or(*handle);
             }
-            ObjectType::Field(field) => {
-                field.handle = new;
-                field.owner = handles[&field.owner];
-                for h in field
-                    .child_fields
+            for handle in
+                parameter
+                    .all_blocks
                     .iter_mut()
-                    .chain(field.referenced_objects.iter_mut())
-                {
-                    if let Some(new) = handles.get(h) {
-                        *h = *new;
-                    }
-                }
-                for value in std::iter::once(&mut field.value)
-                    .chain(field.child_values.iter_mut().map(|c| &mut c.value))
-                {
-                    if let Some(handle) = value.handle_value.as_mut() {
-                        if let Some(new) = handles.get(handle) {
-                            *handle = *new;
-                        }
-                    }
-                }
+                    .chain(parameter.states.iter_mut().flat_map(|state| {
+                        state
+                            .visible_blocks
+                            .iter_mut()
+                            .chain(state.visible_params.iter_mut())
+                    }))
+            {
+                *handle = handles.get(handle).copied().unwrap_or(*handle);
             }
-            ObjectType::FieldList(fields) => {
-                fields.handle = new;
-                fields.owner = handles[&fields.owner];
-                for h in &mut fields.fields {
-                    if let Some(new) = handles.get(h) {
-                        *h = *new;
-                    }
-                }
-            }
-            ObjectType::PlaceHolder(placeholder) => {
-                placeholder.handle = new;
-                placeholder.owner = handles[&placeholder.owner];
-            }
-            ObjectType::ImageDefinitionReactor(reactor) => {
-                reactor.handle = new;
-                reactor.owner = handles[&reactor.owner];
-                if let Some(new) = handles.get(&reactor.image_handle) {
-                    reactor.image_handle = *new;
-                }
-            }
-            _ => super::command_driver::remap_object(&mut object, new, &remap),
+            target
+                .block_visibility_params
+                .insert(new, *(parameter.clone()));
         }
-        if let ObjectType::XRecord(record) = &mut object {
-            for reference in &mut record.object_references {
-                if let Some(new) = handles.get(&reference.handle) {
-                    reference.handle = *new;
-                }
-            }
-            record.reactors = record
-                .reactors
-                .iter()
-                .filter_map(|h| handles.get(h).copied())
+        ObjectType::SortEntitiesTable(table) => {
+            let source_block = table.block_owner_handle;
+            let mut ordered: Vec<_> = source
+                .entities()
+                .filter(|e| {
+                    e.common().owner_handle == source_block
+                        && !matches!(e, EntityType::Block(_) | EntityType::BlockEnd(_))
+                })
+                .map(|e| {
+                    (
+                        table.effective_sort_handle(e.common().handle),
+                        e.common().handle,
+                    )
+                })
                 .collect();
-            record.xdictionary_handle = record
-                .xdictionary_handle
-                .map(|h| handles.get(&h).copied().unwrap_or(h));
-            record.raw_dwg_data = None;
-            record.raw_dwg_version = None;
+            ordered.sort_by_key(|(sort, entity)| (sort.value(), entity.value()));
+            table.handle = new;
+            table.owner_handle = handles[&table.owner_handle];
+            table.block_owner_handle = handles[&source_block];
+            table.clear();
+            table.raw_dxf_codes = None;
+            table.raw_dxf_version = None;
+            for (_, entity) in ordered {
+                table.add_entry(handles[&entity], target.allocate_handle());
+            }
         }
-        target.objects.insert(new, object);
-    }
-    for (_, name) in &records {
-        crate::scene::Scene::sync_attribute_flag(&mut target, name);
-        for entity in target.entities_in_block(name) {
-            if let EntityType::Insert(insert) = entity {
-                if crate::scene::block_service::would_create_cycle(
-                    &target,
-                    name,
-                    &insert.block_name,
-                ) {
-                    return Err(crate::scene::block_service::circular_dependency_error(
-                        name,
-                        &insert.block_name,
-                    ));
+        ObjectType::Field(field) => {
+            field.handle = new;
+            field.owner = handles[&field.owner];
+            for h in field
+                .child_fields
+                .iter_mut()
+                .chain(field.referenced_objects.iter_mut())
+            {
+                if let Some(new) = handles.get(h) {
+                    *h = *new;
+                }
+            }
+            for value in std::iter::once(&mut field.value)
+                .chain(field.child_values.iter_mut().map(|c| &mut c.value))
+            {
+                if let Some(handle) = value.handle_value.as_mut() {
+                    if let Some(new) = handles.get(handle) {
+                        *handle = *new;
+                    }
                 }
             }
         }
+        ObjectType::FieldList(fields) => {
+            fields.handle = new;
+            fields.owner = handles[&fields.owner];
+            for h in &mut fields.fields {
+                if let Some(new) = handles.get(h) {
+                    *h = *new;
+                }
+            }
+        }
+        ObjectType::PlaceHolder(placeholder) => {
+            placeholder.handle = new;
+            placeholder.owner = handles[&placeholder.owner];
+        }
+        ObjectType::ImageDefinitionReactor(reactor) => {
+            reactor.handle = new;
+            reactor.owner = handles[&reactor.owner];
+            if let Some(new) = handles.get(&reactor.image_handle) {
+                reactor.image_handle = *new;
+            }
+        }
+        _ => super::command_driver::remap_object(object, new, remap),
     }
-    for (old, new) in &handles {
+    if let ObjectType::XRecord(record) = object {
+        for reference in &mut record.object_references {
+            if let Some(new) = handles.get(&reference.handle) {
+                reference.handle = *new;
+            }
+        }
+        record.reactors = record
+            .reactors
+            .iter()
+            .filter_map(|h| handles.get(h).copied())
+            .collect();
+        record.xdictionary_handle = record
+            .xdictionary_handle
+            .map(|h| handles.get(&h).copied().unwrap_or(h));
+        record.raw_dwg_data = None;
+        record.raw_dwg_version = None;
+    }
+    Ok(())
+}
+
+/// Copy what the document keeps beside its objects: XDATA, block
+/// representations, fields and context scales.
+fn copy_side_tables(
+    source: &Document,
+    target: &mut Document,
+    handles: &FxHashMap<Handle, Handle>,
+) {
+    for (old, new) in handles {
         if let Some(data) = source.object_xdata(*old) {
             for mut record in data.records().iter().cloned() {
                 for value in &mut record.values {
@@ -576,6 +573,85 @@ pub(super) fn copy_definition(
             target.context_scales.insert(*new, *scale);
         }
     }
+}
+
+pub(super) fn copy_definition(
+    source: &Document,
+    mut target: Document,
+    source_name: &str,
+    name: &str,
+) -> Result<DefinitionCopy, String> {
+    let root = source
+        .block_records
+        .get(source_name)
+        .ok_or_else(|| format!("block \"{source_name}\" does not exist"))?;
+    // Shared symbol records can be created while editing. Retain them when
+    // restoring the source definition to its checkpoint.
+    target.header = source.header.clone();
+    target.layers = source.layers.clone();
+    target.line_types = source.line_types.clone();
+    target.text_styles = source.text_styles.clone();
+    target.dim_styles = source.dim_styles.clone();
+    target.app_ids = source.app_ids.clone();
+    for class in source.classes.iter() {
+        if !target.classes.contains(&class.dxf_name) {
+            target.classes.add_or_update(class.clone());
+        }
+    }
+    let records = definitions_to_copy(source, &target, root, name)?;
+
+    let (entities, mut identities) = entities_to_copy(source, &records)?;
+    let objects = owned_objects(source, &mut identities)?;
+    let floor = source
+        .next_handle()
+        .max(source.header.handle_seed)
+        .max(target.next_handle());
+    if target.next_handle() < floor {
+        target.header.handle_seed = floor - 1;
+        target.allocate_handle();
+    }
+    let mut identities: Vec<_> = identities.into_iter().collect();
+    identities.sort_by_key(|h| h.value());
+    let handles: FxHashMap<_, _> = identities
+        .into_iter()
+        .map(|h| (h, target.allocate_handle()))
+        .collect();
+    let remap: HashMap<_, _> = handles.iter().map(|(a, b)| (*a, *b)).collect();
+    let block_names: HashMap<_, _> = records
+        .iter()
+        .map(|(r, n)| (r.name.to_ascii_uppercase(), n.clone()))
+        .collect();
+    for (record, new_name) in &records {
+        add_copied_record(source, &mut target, record, new_name, &handles)?;
+    }
+    for mut entity in entities {
+        remap_entity(&mut entity, &mut target, &handles, &block_names);
+        target.add_entity(entity).map_err(|e| e.to_string())?;
+    }
+    crate::scene::remap_hatch_associations(&mut target, &handles);
+    for (old, mut object) in objects {
+        let new = handles[&old];
+        remap_object(source, &mut target, new, &mut object, &handles, &remap)?;
+        target.objects.insert(new, object);
+    }
+    for (_, name) in &records {
+        crate::scene::Scene::sync_attribute_flag(&mut target, name);
+        for entity in target.entities_in_block(name) {
+            if let EntityType::Insert(insert) = entity {
+                if crate::scene::block_service::would_create_cycle(
+                    &target,
+                    name,
+                    &insert.block_name,
+                ) {
+                    return Err(crate::scene::block_service::circular_dependency_error(
+                        name,
+                        &insert.block_name,
+                    ));
+                }
+            }
+        }
+    }
+    copy_side_tables(source, &mut target, &handles);
     for (record, name) in &records {
         let definition = handles[&record.handle];
         crate::scene::block_authoring::refresh_copied_identity(&mut target, definition, name);

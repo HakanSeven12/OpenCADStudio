@@ -205,6 +205,16 @@ impl BlockFace3DChunk {
     }
 }
 
+/// The wires the faces of a view are built from, and how they are drawn.
+#[derive(Clone, Copy)]
+pub struct FaceSource<'a> {
+    pub face3d_wires: &'a [WireModel],
+    pub all_wires: &'a [WireModel],
+    pub show_2d_solid_fills: bool,
+    pub view_dir: glam::Vec3,
+    pub depth_map: &'a crate::scene::slot_table::DrawDepthMap,
+}
+
 pub struct Face3DGpu {
     /// 3DFACE quads + PolyfaceMesh / PolygonMesh face triangles.
     /// HiddenLine routes this through the depth-only pipeline so the
@@ -234,26 +244,24 @@ impl Face3DGpu {
 
     /// Build a batched GPU buffer from Face3D wire models and mesh fill_tris.
     ///
-    /// - `face3d_wires`: kernel-triangulated Face3D entities.
-    /// - `all_wires`: all entity wires — `fill_tris` holds pre-triangulated
+    /// - `source.face3d_wires`: kernel-triangulated Face3D entities.
+    /// - `source.all_wires`: all entity wires — `fill_tris` holds pre-triangulated
     ///   fill data. Fills with a non-empty `fill_tris_low` residual (real 3-D
     ///   surfaces — PolyfaceMesh / PolygonMesh) feed the 3D buffer at their
     ///   true depth; fills with empty `fill_tris_low` (2D fills — text greek,
     ///   MultiLeader / dimension backgrounds) feed the 2D draw-order buffer.
     /// - `keep_3d_mesh_fills`: when false (wireframe modes), the 3D side
     ///   is left empty.
-    /// - `show_2d_solid_fills`: false only for Wireframe 3D; removes the
+    /// - `source.show_2d_solid_fills`: false only for Wireframe 3D; removes the
     ///   legacy planar SOLID interior while keeping other 2-D overlays.
     pub fn from_wires(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        face3d_wires: &[WireModel],
-        all_wires: &[WireModel],
+        source: FaceSource<'_>,
         keep_3d_mesh_fills: bool,
-        show_2d_solid_fills: bool,
-        view_dir: glam::Vec3,
-        depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> Self {
+        let FaceSource { face3d_wires, all_wires, show_2d_solid_fills, view_dir, depth_map } =
+            source;
         let depth_of = |w: &WireModel| -> f32 { super::wire_gpu::wire_draw_depth(w, depth_map) };
         let mut verts_3d: Vec<Face3DVertex> = Vec::with_capacity(face3d_wires.len() * 6);
         let mut verts_see_through: Vec<Face3DVertex> = Vec::new();

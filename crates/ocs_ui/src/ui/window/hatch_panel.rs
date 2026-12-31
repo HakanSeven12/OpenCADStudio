@@ -34,6 +34,8 @@ pub enum HatchPanelMsg {
     Double(bool),
     OriginX(String),
     OriginY(String),
+    /// Pick the origin in the drawing.
+    PickOrigin,
     Gap(String),
     Method(u8),
     Islands(u8),
@@ -324,87 +326,13 @@ pub fn view<'a>(
     max_height: f32,
     inherit: bool,
 ) -> Element<'a, Message> {
-    let tr = |key: &str| crate::i18n::loader().get_attr("hatch-panel", key);
-    let kinds = choices(&["solid", "gradient", "pattern", "user-defined"]);
-    let kind = form::labeled_pick_list(
-        tr("type").into(),
-        kinds.clone(),
-        kinds.get(kind_code(&settings.fill) as usize).cloned(),
-        |choice: Choice| Message::HatchPanel(HatchPanelMsg::Kind(choice.0)),
-        Length::Fill,
-    );
-    let mut fill = column![kind].spacing(7);
-    match &settings.fill {
-        HatchFill::Pattern(name) => {
-            fill = fill.push(pattern_field(tr("pattern"), name, drafts));
-        }
-        HatchFill::Gradient(gradient, invert) => {
-            let names: Vec<String> = GradientKind::CHOICES
-                .iter()
-                .map(|(kind, inverted)| kind.choice_label(*inverted).to_string())
-                .collect();
-            fill = fill.push(list(
-                tr("gradient"),
-                names,
-                gradient.choice_label(*invert).to_string(),
-                HatchPanelMsg::Gradient,
-            ));
-        }
-        _ => {}
-    }
+    let mut fill = type_rows(&settings, drafts);
     fill = fill.push(preview(&settings));
     // The colours are a section of their own, each beside a square of it.
-    let color_list = |key: &str,
-                      options: Vec<String>,
-                      selected: String,
-                      rgb: Option<(u8, u8, u8)>,
-                      on: fn(String) -> HatchPanelMsg| {
-        row![list(tr(key), options, selected, on), color_square(rgb)]
-            .spacing(6)
-            .align_y(iced::Center)
-    };
     fill = fill
         .push(form::hdivider(Length::Fill))
         .push(form::section_label(crate::t!("Colors").into_owned().into()));
-    if matches!(settings.fill, HatchFill::Gradient(..)) {
-        let stops: Vec<String> = COLORS[2..].iter().map(|c| c.to_string()).collect();
-        let [first, second] = settings.gradient_colors;
-        fill = fill
-            .push(color_list(
-                "color-1",
-                stops.clone(),
-                color_label(first),
-                first.rgb(),
-                HatchPanelMsg::GradientColor1,
-            ))
-            .push(color_list(
-                "color-2",
-                stops,
-                color_label(second),
-                second.rgb(),
-                HatchPanelMsg::GradientColor2,
-            ));
-    } else {
-        let mut colors = vec![current_label()];
-        colors.extend(COLORS.iter().map(|c| c.to_string()));
-        let mut backgrounds = vec![none_label()];
-        backgrounds.extend(COLORS.iter().map(|c| c.to_string()));
-        fill = fill
-            .push(color_list(
-                "color",
-                colors,
-                hatch_color_label(&settings, &defaults),
-                defaults.shown,
-                HatchPanelMsg::Color,
-            ))
-            .push(color_list(
-                "background",
-                backgrounds,
-                settings.background.map_or_else(none_label, color_label),
-                settings.background.and_then(|color| color.rgb()),
-                HatchPanelMsg::Background,
-            ));
-    }
+    fill = with_colors(fill, &settings, &defaults);
     let mut layer_names = vec![current_label()];
     layer_names.extend(layers);
     let layer = list(
@@ -445,91 +373,9 @@ pub fn view<'a>(
             .unwrap_or_else(|| number(settings.angle_deg)),
         HatchPanelMsg::Angle,
     ));
-    match settings.fill {
-        HatchFill::Pattern(_) => {
-            fill = fill.push(field(
-                tr("scale"),
-                EntryKind::Scalar,
-                drafts
-                    .scale
-                    .clone()
-                    .unwrap_or_else(|| number(settings.scale)),
-                HatchPanelMsg::Scale,
-            ));
-        }
-        HatchFill::User { spacing, double } => {
-            fill = fill
-                .push(field(
-                    tr("spacing"),
-                    LENGTH,
-                    drafts.spacing.clone().unwrap_or_else(|| number(spacing)),
-                    HatchPanelMsg::Spacing,
-                ))
-                .push(
-                    checkbox(double)
-                        .label(tr("double"))
-                        .text_size(11)
-                        .size(14)
-                        .on_toggle(|on| Message::HatchPanel(HatchPanelMsg::Double(on))),
-                );
-        }
-        _ => {}
-    }
-    if matches!(
-        settings.fill,
-        HatchFill::Pattern(_) | HatchFill::User { .. }
-    ) {
-        fill = fill
-            .push(field(
-                tr("origin-x"),
-                LENGTH,
-                drafts
-                    .origin_x
-                    .clone()
-                    .unwrap_or_else(|| number(settings.origin[0])),
-                HatchPanelMsg::OriginX,
-            ))
-            .push(field(
-                tr("origin-y"),
-                LENGTH,
-                drafts
-                    .origin_y
-                    .clone()
-                    .unwrap_or_else(|| number(settings.origin[1])),
-                HatchPanelMsg::OriginY,
-            ));
-    }
-    let method = settings.method;
-    let methods = column![
-        form_radio(tr("pick-points"), 0u8, Some(method), |m| {
-            Message::HatchPanel(HatchPanelMsg::Method(m))
-        }),
-        form_radio(tr("select-objects"), 1u8, Some(method), |m| {
-            Message::HatchPanel(HatchPanelMsg::Method(m))
-        }),
-        form_radio(tr("draw-boundary"), 2u8, Some(method), |m| {
-            Message::HatchPanel(HatchPanelMsg::Method(m))
-        }),
-        dialog_button(
-            tr("remove-boundaries"),
-            Message::HatchPanel(HatchPanelMsg::RemoveBoundaries),
-            false
-        ),
-    ]
-    .spacing(4);
-    let islands = island_code(settings.islands);
-    let island_row = row![
-        form_radio(tr("normal"), 0u8, Some(islands), |code| {
-            Message::HatchPanel(HatchPanelMsg::Islands(code))
-        }),
-        form_radio(tr("outer"), 1u8, Some(islands), |code| {
-            Message::HatchPanel(HatchPanelMsg::Islands(code))
-        }),
-        form_radio(tr("ignore"), 2u8, Some(islands), |code| {
-            Message::HatchPanel(HatchPanelMsg::Islands(code))
-        }),
-    ]
-    .spacing(10);
+    fill = with_pattern_size(fill, &settings, drafts, inherit);
+    let methods = method_rows(settings.method);
+    let island_row = island_row(island_code(settings.islands));
     let check = |label: String, on: bool, msg: fn(bool) -> HatchPanelMsg| {
         checkbox(on)
             .label(label)
@@ -546,45 +392,11 @@ pub fn view<'a>(
             .unwrap_or_else(|| number(settings.gap_tolerance)),
         HatchPanelMsg::Gap,
     );
-    let orders = choices(&[
-        "order-none",
-        "order-back",
-        "order-front",
-        "order-behind",
-        "order-in-front",
-    ]);
-    let draw_order = form::labeled_pick_list(
-        tr("draw-order").into(),
-        orders.clone(),
-        orders.get(settings.draw_order.min(4) as usize).cloned(),
-        |choice: Choice| Message::HatchPanel(HatchPanelMsg::DrawOrder(choice.0)),
-        Length::Fill,
-    );
+    let draw_order = draw_order_list(settings.draw_order);
     // Inherit Properties has a row of its own: with longer labels (es-ES
     // "Heredar propiedades") the three buttons do not fit the panel's width
     // and OK was squeezed to a sliver (#5639).
-    let buttons = column![
-        inherit.then(|| dialog_button(
-            crate::tr!("hatch-panel", "inherit"),
-            Message::HatchPanel(HatchPanelMsg::Inherit),
-            false
-        )),
-        row![
-            iced::widget::Space::new().width(Length::Fill),
-            dialog_button(
-                crate::tr!("hatch-panel", "cancel"),
-                Message::HatchPanel(HatchPanelMsg::Cancel),
-                false
-            ),
-            dialog_button(
-                crate::tr!("hatch-panel", "ok"),
-                Message::HatchPanel(HatchPanelMsg::Accept),
-                true
-            ),
-        ]
-        .spacing(6),
-    ]
-    .spacing(6);
+    let buttons = footer_buttons(inherit);
     let fields = column![
         text(crate::tr!("hatch-panel", "title")).size(13),
         fill,
@@ -639,4 +451,250 @@ pub fn view<'a>(
             ..Default::default()
         })
         .into()
+}
+
+fn island_row(islands: u8) -> iced::widget::Row<'static, Message> {
+    row![
+        form_radio(tr("normal"), 0u8, Some(islands), |code| {
+            Message::HatchPanel(HatchPanelMsg::Islands(code))
+        }),
+        form_radio(tr("outer"), 1u8, Some(islands), |code| {
+            Message::HatchPanel(HatchPanelMsg::Islands(code))
+        }),
+        form_radio(tr("ignore"), 2u8, Some(islands), |code| {
+            Message::HatchPanel(HatchPanelMsg::Islands(code))
+        }),
+    ]
+    .spacing(10)
+}
+
+fn draw_order_list<'a>(draw_order: u8) -> Element<'a, Message> {
+    let orders = choices(&[
+        "order-none",
+        "order-back",
+        "order-front",
+        "order-behind",
+        "order-in-front",
+    ]);
+    form::labeled_pick_list(
+        tr("draw-order").into(),
+        orders.clone(),
+        orders.get(draw_order.min(4) as usize).cloned(),
+        |choice: Choice| Message::HatchPanel(HatchPanelMsg::DrawOrder(choice.0)),
+        Length::Fill,
+    )
+}
+
+fn tr(key: &str) -> String {
+    crate::i18n::loader().get_attr("hatch-panel", key)
+}
+
+/// The kind of fill, and the pattern or gradient it takes.
+fn type_rows<'a>(settings: &HatchSettings, drafts: &Drafts) -> iced::widget::Column<'a, Message> {
+    let kinds = choices(&["solid", "gradient", "pattern", "user-defined"]);
+    let kind = form::labeled_pick_list(
+        tr("type").into(),
+        kinds.clone(),
+        kinds.get(kind_code(&settings.fill) as usize).cloned(),
+        |choice: Choice| Message::HatchPanel(HatchPanelMsg::Kind(choice.0)),
+        Length::Fill,
+    );
+    let mut fill = column![kind].spacing(7);
+    match &settings.fill {
+        HatchFill::Pattern(name) => {
+            fill = fill.push(pattern_field(tr("pattern"), name, drafts));
+        }
+        HatchFill::Gradient(gradient, invert) => {
+            let names: Vec<String> = GradientKind::CHOICES
+                .iter()
+                .map(|(kind, inverted)| kind.choice_label(*inverted).to_string())
+                .collect();
+            fill = fill.push(list(
+                tr("gradient"),
+                names,
+                gradient.choice_label(*invert).to_string(),
+                HatchPanelMsg::Gradient,
+            ));
+        }
+        _ => {}
+    }
+    fill
+}
+
+fn color_list<'a>(
+    key: &str,
+    options: Vec<String>,
+    selected: String,
+    rgb: Option<(u8, u8, u8)>,
+    on: fn(String) -> HatchPanelMsg,
+) -> iced::widget::Row<'a, Message> {
+    row![list(tr(key), options, selected, on), color_square(rgb)]
+        .spacing(6)
+        .align_y(iced::Center)
+}
+
+/// `fill` with a gradient's stops, or the colour and the background.
+fn with_colors<'a>(
+    mut fill: iced::widget::Column<'a, Message>,
+    settings: &HatchSettings,
+    defaults: &Defaults,
+) -> iced::widget::Column<'a, Message> {
+    if matches!(settings.fill, HatchFill::Gradient(..)) {
+        let stops: Vec<String> = COLORS[2..].iter().map(|c| c.to_string()).collect();
+        let [first, second] = settings.gradient_colors;
+        fill = fill
+            .push(color_list(
+                "color-1",
+                stops.clone(),
+                color_label(first),
+                first.rgb(),
+                HatchPanelMsg::GradientColor1,
+            ))
+            .push(color_list(
+                "color-2",
+                stops,
+                color_label(second),
+                second.rgb(),
+                HatchPanelMsg::GradientColor2,
+            ));
+    } else {
+        let mut colors = vec![current_label()];
+        colors.extend(COLORS.iter().map(|c| c.to_string()));
+        let mut backgrounds = vec![none_label()];
+        backgrounds.extend(COLORS.iter().map(|c| c.to_string()));
+        fill = fill
+            .push(color_list(
+                "color",
+                colors,
+                hatch_color_label(settings, defaults),
+                defaults.shown,
+                HatchPanelMsg::Color,
+            ))
+            .push(color_list(
+                "background",
+                backgrounds,
+                settings.background.map_or_else(none_label, color_label),
+                settings.background.and_then(|color| color.rgb()),
+                HatchPanelMsg::Background,
+            ));
+    }
+    fill
+}
+
+/// `fill` with the scale or the line spacing, and the origin.
+fn with_pattern_size<'a>(
+    mut fill: iced::widget::Column<'a, Message>,
+    settings: &HatchSettings,
+    drafts: &Drafts,
+    inherit: bool,
+) -> iced::widget::Column<'a, Message> {
+    match settings.fill {
+        HatchFill::Pattern(_) => {
+            fill = fill.push(field(
+                tr("scale"),
+                EntryKind::Scalar,
+                drafts
+                    .scale
+                    .clone()
+                    .unwrap_or_else(|| number(settings.scale)),
+                HatchPanelMsg::Scale,
+            ));
+        }
+        HatchFill::User { spacing, double } => {
+            fill = fill
+                .push(field(
+                    tr("spacing"),
+                    LENGTH,
+                    drafts.spacing.clone().unwrap_or_else(|| number(spacing)),
+                    HatchPanelMsg::Spacing,
+                ))
+                .push(
+                    checkbox(double)
+                        .label(tr("double"))
+                        .text_size(11)
+                        .size(14)
+                        .on_toggle(|on| Message::HatchPanel(HatchPanelMsg::Double(on))),
+                );
+        }
+        _ => {}
+    }
+    if matches!(
+        settings.fill,
+        HatchFill::Pattern(_) | HatchFill::User { .. }
+    ) {
+        fill = fill
+            .push(field(
+                tr("origin-x"),
+                LENGTH,
+                drafts
+                    .origin_x
+                    .clone()
+                    .unwrap_or_else(|| number(settings.origin[0])),
+                HatchPanelMsg::OriginX,
+            ))
+            .push(field(
+                tr("origin-y"),
+                LENGTH,
+                drafts
+                    .origin_y
+                    .clone()
+                    .unwrap_or_else(|| number(settings.origin[1])),
+                HatchPanelMsg::OriginY,
+            ));
+        // Only while the command picks areas: HATCHEDIT has its own Origin.
+        if inherit {
+            fill = fill.push(dialog_button(
+                tr("pick-origin"),
+                Message::HatchPanel(HatchPanelMsg::PickOrigin),
+                false,
+            ));
+        }
+    }
+    fill
+}
+
+/// The ways to say what is hatched.
+fn method_rows<'a>(method: u8) -> iced::widget::Column<'a, Message> {
+    column![
+        form_radio(tr("pick-points"), 0u8, Some(method), |m| {
+            Message::HatchPanel(HatchPanelMsg::Method(m))
+        }),
+        form_radio(tr("select-objects"), 1u8, Some(method), |m| {
+            Message::HatchPanel(HatchPanelMsg::Method(m))
+        }),
+        form_radio(tr("draw-boundary"), 2u8, Some(method), |m| {
+            Message::HatchPanel(HatchPanelMsg::Method(m))
+        }),
+        dialog_button(
+            tr("remove-boundaries"),
+            Message::HatchPanel(HatchPanelMsg::RemoveBoundaries),
+            false
+        ),
+    ]
+    .spacing(4)
+}
+
+fn footer_buttons<'a>(inherit: bool) -> iced::widget::Column<'a, Message> {
+    column![
+        inherit.then(|| dialog_button(
+            crate::tr!("hatch-panel", "inherit"),
+            Message::HatchPanel(HatchPanelMsg::Inherit),
+            false
+        )),
+        row![
+            iced::widget::Space::new().width(Length::Fill),
+            dialog_button(
+                crate::tr!("hatch-panel", "cancel"),
+                Message::HatchPanel(HatchPanelMsg::Cancel),
+                false
+            ),
+            dialog_button(
+                crate::tr!("hatch-panel", "ok"),
+                Message::HatchPanel(HatchPanelMsg::Accept),
+                true
+            ),
+        ]
+        .spacing(6),
+    ]
+    .spacing(6)
 }

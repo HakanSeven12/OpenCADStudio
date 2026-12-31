@@ -3,7 +3,7 @@
 
 use super::hatch_model::HatchPattern;
 use super::hatch_patterns::{build_dxf_pattern, catalog, find, pattern_at, unit_factor};
-use crate::entities::common::{set_unit_context, unit_context, UnitContext};
+use crate::display::unit_context::{set_unit_context, unit_context, UnitContext};
 
 const IMPERIAL: i16 = 0;
 const METRIC: i16 = 1;

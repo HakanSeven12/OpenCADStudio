@@ -11,12 +11,14 @@
 //! are edited, follow their sources and keep their properties alike.
 
 use document::entities::{CenterLineAssociation, CenterLineSource, CenterLineSourceKind, CenterMarkAssociation, CenterMarkSource, EntityType, Insert, Line};
-use document::objects::{AssocAction, AssocActionBody, AssocActionDependency, AssocActionParam, AssocCurveValue, AssocDependency, AssocEdgeActionParam, AssocEvalValue, AssocGeomDependency, AssocPersistentSubentId, AssocSingleDependencyActionParam, AssocSmartCenterActionBody, AssocSubcurveKind, AssocValueParam, AssociativeData, ObjectType};
+use document::objects::{AssocAction, AssocActionBody, AssocActionDependency, AssocActionParam, AssocCurveValue, AssocDependency, AssocEdgeActionParam, AssocEvalValue, AssocGeomDependency, AssocPersistentSubentId, AssocSingleDependencyActionParam, AssocSmartCenterActionBody, AssocSubcurveKind, AssocValueParam, AssociativeData};
 use document::types::Vector3;
 use document::{Document, Handle};
 use glam::DVec3;
 
-use crate::scene::assoc_array::{associative, block_network, next_anonymous_name};
+use crate::scene::assoc_array::{
+    append_network_action, associative, block_network, next_anonymous_name,
+};
 pub use crate::entities::center_native::{MARK_BODY, UNSET, dvec, text, tuple, variant, vector};
 
 const LINE_BODY: &str = "AcDbCenterLineActionBody";
@@ -285,18 +287,14 @@ pub fn export(document: &mut Document) {
     }
 }
 
-fn export_one(document: &mut Document, handle: Handle) {
-    let Some(EntityType::Line(line)) = document.get_entity(handle).cloned() else {
-        return;
-    };
-    let mark = CenterMarkAssociation::read(&line.common.extended_data);
-    let center_line = CenterLineAssociation::read(&line.common.extended_data);
-    let owner = line.common.owner_handle;
-    let picture = match &mark {
-        Some(association) => mark_picture(association),
-        None => line_picture(&line),
-    };
-    let sources: Vec<Source> = match (&mark, &center_line) {
+/// The edges a centre object is drawn from, with the curve each one has now.
+/// None when the carrier has no association.
+fn center_sources(
+    document: &Document,
+    mark: Option<&CenterMarkAssociation>,
+    center_line: Option<&CenterLineAssociation>,
+) -> Option<Vec<Source>> {
+    Some(match (mark, center_line) {
         (Some(association), _) => vec![Source {
             handle: association.source.handle,
             segment: (association.source.segment_index >= 0).then(|| {
@@ -340,20 +338,18 @@ fn export_one(document: &mut Document, handle: Handle) {
                 }
             })
             .collect(),
-        _ => return,
-    };
-    let associated = mark
-        .as_ref()
-        .map(|association| association.associated)
-        .or(center_line
-            .as_ref()
-            .map(|association| association.associated))
-        .unwrap_or(false)
-        && sources
-            .iter()
-            .all(|source| document.get_entity(source.handle).is_some());
+        _ => return None,
+    })
+}
 
-    // The picture block.
+/// Define the anonymous block that draws the centre object `handle`. Returns
+/// its name.
+fn define_picture_block(
+    document: &mut Document,
+    handle: Handle,
+    line: &Line,
+    picture: &Picture,
+) -> Option<String> {
     let name = next_anonymous_name(document);
     let mut record = document::tables::BlockRecord::new(&name);
     record.flags.anonymous = true;
@@ -364,7 +360,7 @@ fn export_one(document: &mut Document, handle: Handle) {
     record.block_entity_handle = block_handle;
     record.insert_handles = vec![handle];
     if document.block_records.add(record).is_err() {
-        return;
+        return None;
     }
     let mut block = document::entities::Block::new(&name, Vector3::ZERO);
     block.common.handle = block_handle;
@@ -398,40 +394,16 @@ fn export_one(document: &mut Document, handle: Handle) {
     if let Some(record) = document.block_records.get_mut(&name) {
         record.block_end_handle = end_handle;
     }
+    Some(name)
+}
 
-    // The block reference takes the carrier's place and handle.
-    let insert_ocs = crate::entities::transform::wcs_point_to_ocs(
-        tuple(picture.insert_point),
-        tuple(picture.normal),
-    );
-    let mut insert = Insert::new(name, Vector3::new(insert_ocs.0, insert_ocs.1, insert_ocs.2));
-    insert.rotation = picture.rotation;
-    insert.normal = vector(picture.normal);
-    insert.common = line.common.clone();
-    insert
-        .common
-        .extended_data
-        .remove_record(document::entities::CENTERMARK_XDATA_APPLICATION);
-    insert
-        .common
-        .extended_data
-        .remove_record(document::entities::CENTERLINE_XDATA_APPLICATION);
-
-    // The action.
-    let network = block_network(document, owner);
-    let action = document.allocate_handle();
-    let body = document.allocate_handle();
-    let geometry: Vec<Handle> = if associated {
-        sources.iter().map(|_| document.allocate_handle()).collect()
-    } else {
-        Vec::new()
-    };
-    let edges: Vec<Handle> = sources.iter().map(|_| document.allocate_handle()).collect();
-    let insert_dependency = document.allocate_handle();
-    insert.common.reactors.push(insert_dependency);
-    if let Some(entity) = document.get_entity_mut(handle) {
-        *entity = EntityType::Insert(Box::new(insert));
-    }
+/// One dependency per source edge, each noted on the object it watches.
+fn add_geometry_dependencies(
+    document: &mut Document,
+    action: Handle,
+    sources: &[Source],
+    geometry: &[Handle],
+) {
     for (index, dependency) in geometry.iter().enumerate() {
         let source = &sources[index];
         // Dependencies on the same object are chained to each other.
@@ -474,6 +446,18 @@ fn export_one(document: &mut Document, handle: Handle) {
             entity.common_mut().reactors.push(*dependency);
         }
     }
+}
+
+/// One parameter per source edge, keeping its curve while the centre object
+/// is associated.
+fn add_edge_params(
+    document: &mut Document,
+    action: Handle,
+    sources: &[Source],
+    edges: &[Handle],
+    geometry: &[Handle],
+    associated: bool,
+) {
     for (index, edge) in edges.iter().enumerate() {
         let (action_type, subcurve_kind, curve) = if associated {
             sources[index].curve.clone()
@@ -506,6 +490,199 @@ fn export_one(document: &mut Document, handle: Handle) {
             ),
         );
     }
+}
+
+/// The action values only a centre mark has.
+fn mark_values(association: &CenterMarkAssociation, insert_dependency: Handle) -> Vec<AssocValueParam> {
+    let mut values = Vec::new();
+    for (name, index) in [
+        ("HorizontalStartExtension", 1),
+        ("HorizontalEndExtension", 0),
+        ("VerticalStartExtension", 3),
+        ("VerticalEndExtension", 2),
+    ] {
+        let adjustment = association.length_adjustments[index];
+        values.push(real(
+            name,
+            if adjustment.abs() <= 1.0e-12 {
+                UNSET
+            } else {
+                association.radius + adjustment
+            },
+        ));
+    }
+    for (name, index) in [
+        ("HorizontalStartOvershoot", 1),
+        ("HorizontalEndOvershoot", 0),
+        ("VerticalStartOvershoot", 3),
+        ("VerticalEndOvershoot", 2),
+    ] {
+        values.push(real(
+            name,
+            association.extension_length + association.overshoots[index],
+        ));
+    }
+    let diameter = association.radius * 2.0;
+    values.push(text(
+        "CrossHairLengthExpression",
+        &measure_expression(
+            association.cross_size,
+            association.cross_size_relative,
+            diameter,
+        ),
+    ));
+    values.push(text(
+        "CrossHairGapExpression",
+        &measure_expression(
+            association.cross_gap,
+            association.cross_gap_relative,
+            diameter,
+        ),
+    ));
+    values.push(variant(
+        "CenterDepId",
+        vec![(330, AssocEvalValue::Handle(insert_dependency))],
+    ));
+    values.push(real("CachedCircleRadius", association.radius));
+    values
+}
+
+/// The action values only a centre line has.
+fn line_values(
+    document: &Document,
+    line: &Line,
+    association: &CenterLineAssociation,
+    insert_dependency: Handle,
+) -> Vec<AssocValueParam> {
+    let start = dvec(line.start);
+    let end = dvec(line.end);
+    let axis = (end - start).normalize_or(DVec3::X);
+    let length = (end - start).length()
+        - association.start_extension
+        - association.end_extension
+        - association.start_length_adjustment
+        - association.end_length_adjustment;
+    let ext_length = |adjustment: f64| {
+        if adjustment.abs() <= 1.0e-12 {
+            UNSET
+        } else {
+            length * 0.5 + adjustment
+        }
+    };
+    vec![
+        real(
+            "StartExtLength",
+            ext_length(association.start_length_adjustment),
+        ),
+        real(
+            "EndExtLength",
+            ext_length(association.end_length_adjustment),
+        ),
+        real("StartOvershoot", association.start_extension),
+        real("EndOvershoot", association.end_extension),
+        variant(
+            "EdgeRefDirectionEnding",
+            vec![
+                (
+                    90,
+                    AssocEvalValue::Long(direction_ending(
+                        document,
+                        &association.first,
+                        axis,
+                    )),
+                ),
+                (
+                    90,
+                    AssocEvalValue::Long(direction_ending(
+                        document,
+                        &association.second,
+                        axis,
+                    )),
+                ),
+            ],
+        ),
+        variant(
+            "CenterDepId",
+            vec![(330, AssocEvalValue::Handle(insert_dependency))],
+        ),
+        real("CachedCenterLineLength", length.max(0.0)),
+        real("CachedCenterLineDirectionX", axis.x),
+        real("CachedCenterLineDirectionY", axis.y),
+        real("CachedCenterLineDirectionZ", axis.z),
+    ]
+}
+
+/// The block reference that draws a carrier's picture.
+fn picture_insert(line: &Line, picture: &Picture, name: String) -> Insert {
+    let insert_ocs = crate::entities::transform::wcs_point_to_ocs(
+        tuple(picture.insert_point),
+        tuple(picture.normal),
+    );
+    let mut insert = Insert::new(name, Vector3::new(insert_ocs.0, insert_ocs.1, insert_ocs.2));
+    insert.rotation = picture.rotation;
+    insert.normal = vector(picture.normal);
+    insert.common = line.common.clone();
+    insert
+        .common
+        .extended_data
+        .remove_record(document::entities::CENTERMARK_XDATA_APPLICATION);
+    insert
+        .common
+        .extended_data
+        .remove_record(document::entities::CENTERLINE_XDATA_APPLICATION);
+    insert
+}
+
+fn export_one(document: &mut Document, handle: Handle) {
+    let Some(EntityType::Line(line)) = document.get_entity(handle).cloned() else {
+        return;
+    };
+    let mark = CenterMarkAssociation::read(&line.common.extended_data);
+    let center_line = CenterLineAssociation::read(&line.common.extended_data);
+    let owner = line.common.owner_handle;
+    let picture = match &mark {
+        Some(association) => mark_picture(association),
+        None => line_picture(&line),
+    };
+    let Some(sources) = center_sources(document, mark.as_ref(), center_line.as_ref()) else {
+        return;
+    };
+    let associated = mark
+        .as_ref()
+        .map(|association| association.associated)
+        .or(center_line
+            .as_ref()
+            .map(|association| association.associated))
+        .unwrap_or(false)
+        && sources
+            .iter()
+            .all(|source| document.get_entity(source.handle).is_some());
+
+    // The picture block.
+    let Some(name) = define_picture_block(document, handle, &line, &picture) else {
+        return;
+    };
+
+    // The block reference takes the carrier's place and handle.
+    let mut insert = picture_insert(&line, &picture, name);
+
+    // The action.
+    let network = block_network(document, owner);
+    let action = document.allocate_handle();
+    let body = document.allocate_handle();
+    let geometry: Vec<Handle> = if associated {
+        sources.iter().map(|_| document.allocate_handle()).collect()
+    } else {
+        Vec::new()
+    };
+    let edges: Vec<Handle> = sources.iter().map(|_| document.allocate_handle()).collect();
+    let insert_dependency = document.allocate_handle();
+    insert.common.reactors.push(insert_dependency);
+    if let Some(entity) = document.get_entity_mut(handle) {
+        *entity = EntityType::Insert(Box::new(insert));
+    }
+    add_geometry_dependencies(document, action, &sources, &geometry);
+    add_edge_params(document, action, &sources, &edges, &geometry, associated);
     document.objects.insert(
         insert_dependency,
         associative(
@@ -528,117 +705,8 @@ fn export_one(document: &mut Document, handle: Handle) {
     let linetype = line.common.linetype.clone();
     let weight = f64::from(line.common.line_weight.value());
     let mut values = match (&mark, &center_line) {
-        (Some(association), _) => {
-            let mut values = Vec::new();
-            for (name, index) in [
-                ("HorizontalStartExtension", 1),
-                ("HorizontalEndExtension", 0),
-                ("VerticalStartExtension", 3),
-                ("VerticalEndExtension", 2),
-            ] {
-                let adjustment = association.length_adjustments[index];
-                values.push(real(
-                    name,
-                    if adjustment.abs() <= 1.0e-12 {
-                        UNSET
-                    } else {
-                        association.radius + adjustment
-                    },
-                ));
-            }
-            for (name, index) in [
-                ("HorizontalStartOvershoot", 1),
-                ("HorizontalEndOvershoot", 0),
-                ("VerticalStartOvershoot", 3),
-                ("VerticalEndOvershoot", 2),
-            ] {
-                values.push(real(
-                    name,
-                    association.extension_length + association.overshoots[index],
-                ));
-            }
-            let diameter = association.radius * 2.0;
-            values.push(text(
-                "CrossHairLengthExpression",
-                &measure_expression(
-                    association.cross_size,
-                    association.cross_size_relative,
-                    diameter,
-                ),
-            ));
-            values.push(text(
-                "CrossHairGapExpression",
-                &measure_expression(
-                    association.cross_gap,
-                    association.cross_gap_relative,
-                    diameter,
-                ),
-            ));
-            values.push(variant(
-                "CenterDepId",
-                vec![(330, AssocEvalValue::Handle(insert_dependency))],
-            ));
-            values.push(real("CachedCircleRadius", association.radius));
-            values
-        }
-        (None, Some(association)) => {
-            let start = dvec(line.start);
-            let end = dvec(line.end);
-            let axis = (end - start).normalize_or(DVec3::X);
-            let length = (end - start).length()
-                - association.start_extension
-                - association.end_extension
-                - association.start_length_adjustment
-                - association.end_length_adjustment;
-            let ext_length = |adjustment: f64| {
-                if adjustment.abs() <= 1.0e-12 {
-                    UNSET
-                } else {
-                    length * 0.5 + adjustment
-                }
-            };
-            vec![
-                real(
-                    "StartExtLength",
-                    ext_length(association.start_length_adjustment),
-                ),
-                real(
-                    "EndExtLength",
-                    ext_length(association.end_length_adjustment),
-                ),
-                real("StartOvershoot", association.start_extension),
-                real("EndOvershoot", association.end_extension),
-                variant(
-                    "EdgeRefDirectionEnding",
-                    vec![
-                        (
-                            90,
-                            AssocEvalValue::Long(direction_ending(
-                                document,
-                                &association.first,
-                                axis,
-                            )),
-                        ),
-                        (
-                            90,
-                            AssocEvalValue::Long(direction_ending(
-                                document,
-                                &association.second,
-                                axis,
-                            )),
-                        ),
-                    ],
-                ),
-                variant(
-                    "CenterDepId",
-                    vec![(330, AssocEvalValue::Handle(insert_dependency))],
-                ),
-                real("CachedCenterLineLength", length.max(0.0)),
-                real("CachedCenterLineDirectionX", axis.x),
-                real("CachedCenterLineDirectionY", axis.y),
-                real("CachedCenterLineDirectionZ", axis.z),
-            ]
-        }
+        (Some(association), _) => mark_values(association, insert_dependency),
+        (None, Some(association)) => line_values(document, &line, association, insert_dependency),
         _ => return,
     };
     values.push(text("SubentLineType", &linetype));
@@ -669,20 +737,7 @@ fn export_one(document: &mut Document, handle: Handle) {
             }),
         ),
     );
-    let action_index = match document.objects.get_mut(&network) {
-        Some(ObjectType::Associative(object)) => match &mut object.data {
-            AssociativeData::Network(network) => {
-                network.network_action_index += 1;
-                network.actions.push(AssocActionDependency {
-                    is_owned: true,
-                    dependency: action,
-                });
-                network.network_action_index
-            }
-            _ => 1,
-        },
-        _ => 1,
-    };
+    let action_index = append_network_action(document, network, action).unwrap_or(1);
     let mut dependencies: Vec<AssocActionDependency> = geometry
         .iter()
         .map(|dependency| AssocActionDependency {

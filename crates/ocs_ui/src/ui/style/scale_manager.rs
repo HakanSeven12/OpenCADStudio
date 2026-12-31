@@ -93,21 +93,14 @@ fn unit_name(code: i16, plural: bool) -> Cow<'static, str> {
     }
 }
 
-/// `scales` is (name, "paper:drawing" ratio label) in the drawing's list
-/// order; `selected` the picked rows (Ctrl adds, Shift extends). `edit` opens
-/// the Edit / Add card in place of the details panel.
-pub fn view_window<'a, 'b>(
-    list: ListState,
-    scales: &'b [(String, String)],
-    selected: &'b [String],
-    current: &'b str,
-    edit: Option<EditCard<'a>>,
+/// Add, Edit, Delete, Move Up and Move Down on the left, Reset on the right.
+fn toolbar<'a>(
+    list: &ListState,
+    editing: bool,
     sizing: crate::ui::modal::ModalSizing,
-) -> Element<'a, Message> {
-    let editing = edit.is_some();
+) -> iced::widget::Container<'a, Message> {
     let idle = |msg: Message| (!editing).then_some(msg);
-    // ── Toolbar: Add / Edit / Delete / Move Up / Move Down | Reset ───────
-    let toolbar = container(
+    container(
         row![
             tb_button_maybe(t!("Add..."), idle(Message::ScaleManager(ScaleManagerMsg::New)), false),
             tb_button_maybe(
@@ -141,7 +134,87 @@ pub fn view_window<'a, 'b>(
         ..Default::default()
     })
     .width(sizing.width)
-    .padding([5, 8]);
+    .padding([5, 8])
+}
+
+/// OK and Cancel, or the question Reset or Delete asks.
+fn footer<'a>(
+    list: &ListState,
+    editing: bool,
+    sizing: crate::ui::modal::ModalSizing,
+) -> Element<'a, Message> {
+    let idle = |msg: Message| (!editing).then_some(msg);
+    if list.reset_asking {
+        // Reset asks which default list to restore before it purges anything.
+        row![
+            text(t!(
+                "Restore which default list? Unreferenced scales are purged."
+            ))
+            .size(11),
+            Space::new().width(sizing.width),
+            tb_button(t!("Metric"), Message::ScaleManager(ScaleManagerMsg::ResetChoice(0)), false),
+            tb_button(t!("Imperial"), Message::ScaleManager(ScaleManagerMsg::ResetChoice(1)), false),
+            tb_button(
+                t!("Metric and Imperial"),
+                Message::ScaleManager(ScaleManagerMsg::ResetChoice(2)),
+                false
+            ),
+            tb_button(
+                t!("Cancel"),
+                crate::ui::style::form::on_escape_first(Message::ScaleManager(
+                    ScaleManagerMsg::ResetChoice(3)
+                )),
+                false
+            ),
+        ]
+        .spacing(4)
+        .align_y(iced::Center)
+        .into()
+    } else if list.delete_asking {
+        row![
+            text(t!("Scales in use cannot be deleted. Delete the selected scales not in use?"))
+                .size(11),
+            Space::new().width(sizing.width),
+            tb_button(
+                t!("Yes"),
+                Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)),
+                true
+            ),
+            tb_button(
+                t!("No"),
+                crate::ui::style::form::on_escape_first(Message::ScaleManager(
+                    ScaleManagerMsg::DeleteChoice(false)
+                )),
+                false
+            ),
+        ]
+        .spacing(4)
+        .align_y(iced::Center)
+        .into()
+    } else {
+        row![
+            Space::new().width(sizing.width),
+            tb_button_maybe(t!("Cancel"), idle(Message::CloseModal), false),
+            tb_button_maybe(t!("OK"), idle(Message::ScaleManager(ScaleManagerMsg::Ok)), true),
+        ]
+        .spacing(4)
+        .into()
+    }
+}
+
+/// `scales` is (name, "paper:drawing" ratio label) in the drawing's list
+/// order; `selected` the picked rows (Ctrl adds, Shift extends). `edit` opens
+/// the Edit / Add card in place of the details panel.
+pub fn view_window<'a, 'b>(
+    list: ListState,
+    scales: &'b [(String, String)],
+    selected: &'b [String],
+    current: &'b str,
+    edit: Option<EditCard<'a>>,
+    sizing: crate::ui::modal::ModalSizing,
+) -> Element<'a, Message> {
+    let editing = edit.is_some();
+    let toolbar = toolbar(&list, editing, sizing);
 
     // ── Left: scale list ──────────────────────────────────────────────────
     let rows: Vec<Element<'_, Message>> = scales
@@ -260,62 +333,7 @@ pub fn view_window<'a, 'b>(
     // size when the card opens.
     let right = container(right).width(iced::Length::Fixed(440.0)).height(sizing.height);
     let body = row![list_panel, vsep(sizing.height), right].height(sizing.height);
-    let footer: Element<'a, Message> = if list.reset_asking {
-        // Reset asks which default list to restore before it purges anything.
-        row![
-            text(t!(
-                "Restore which default list? Unreferenced scales are purged."
-            ))
-            .size(11),
-            Space::new().width(sizing.width),
-            tb_button(t!("Metric"), Message::ScaleManager(ScaleManagerMsg::ResetChoice(0)), false),
-            tb_button(t!("Imperial"), Message::ScaleManager(ScaleManagerMsg::ResetChoice(1)), false),
-            tb_button(
-                t!("Metric and Imperial"),
-                Message::ScaleManager(ScaleManagerMsg::ResetChoice(2)),
-                false
-            ),
-            tb_button(
-                t!("Cancel"),
-                crate::ui::style::form::on_escape_first(Message::ScaleManager(
-                    ScaleManagerMsg::ResetChoice(3)
-                )),
-                false
-            ),
-        ]
-        .spacing(4)
-        .align_y(iced::Center)
-        .into()
-    } else if list.delete_asking {
-        row![
-            text(t!("Scales in use cannot be deleted. Delete the selected scales not in use?"))
-                .size(11),
-            Space::new().width(sizing.width),
-            tb_button(
-                t!("Yes"),
-                Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)),
-                true
-            ),
-            tb_button(
-                t!("No"),
-                crate::ui::style::form::on_escape_first(Message::ScaleManager(
-                    ScaleManagerMsg::DeleteChoice(false)
-                )),
-                false
-            ),
-        ]
-        .spacing(4)
-        .align_y(iced::Center)
-        .into()
-    } else {
-        row![
-            Space::new().width(sizing.width),
-            tb_button_maybe(t!("Cancel"), idle(Message::CloseModal), false),
-            tb_button_maybe(t!("OK"), idle(Message::ScaleManager(ScaleManagerMsg::Ok)), true),
-        ]
-        .spacing(4)
-        .into()
-    };
+    let footer = footer(&list, editing, sizing);
 
     container(column![
         toolbar,

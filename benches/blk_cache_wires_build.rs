@@ -26,9 +26,9 @@ use document::entities::{Insert, Line};
 use document::types::{Color as AcadColor, Handle, Vector3};
 use document::EntityType;
 use rayon::prelude::*;
-use OpenCADStudio::scene::cache::block_cache::{expand_insert, BlockCache};
+use OpenCADStudio::scene::cache::block_cache::{expand_insert, BlockBuild, BlockCache, InsertDraw};
 use OpenCADStudio::scene::view::render::InheritStyle;
-use OpenCADStudio::scene::{BlockScalePolicy, Scene};
+use OpenCADStudio::scene::Scene;
 
 const MODEL_LINES: usize = 100_000;
 const LEAF_BLOCKS: usize = 300;
@@ -189,25 +189,22 @@ fn expand_all(doc: &document::Document, cache: &BlockCache, inserts: &[(Handle, 
                 cache,
                 ins,
                 *handle,
-                [1.0, 1.0, 1.0, 1.0],
-                7,
-                0.0,
-                [0.0; 8],
-                1.0,
-                l0,
-                7,
-                true,
-                false,
-                1.0,
-                None,
-                None,
-                false,
-                bg,
-                1.0,
-                BlockScalePolicy::FromInsert,
-                false,
-                1.0,
-                display_options,
+                &InsertDraw {
+                    display_options,
+                    ..InsertDraw::new(
+                        OpenCADStudio::scene::convert::tess::BlockObjectStyle {
+                            color: [1.0, 1.0, 1.0, 1.0],
+                            aci: 7,
+                            pattern_length: 0.0,
+                            pattern: [0.0; 8],
+                            line_weight_px: 1.0,
+                            layer: l0,
+                            layer_aci: 7,
+                            layer_plottable: true,
+                        },
+                        bg,
+                    )
+                },
             )
             .map_or(0, |wires| {
                 assert!(
@@ -238,7 +235,10 @@ fn main() {
     // 1. Isolated BlockCache::build
     let mut build_sink = 0usize;
     for _ in 0..WARMUP {
-        let cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map, display_options);
+        let cache = BlockCache::build(
+            &scene.session.document,
+            BlockBuild { bg_color: bg, display_options, ..BlockBuild::new(&depth_map) },
+        );
         assert!(cache.defn("Leaf0").is_some());
         assert!(cache.defn("leaf0").is_some());
         assert!(cache.defn("Nest0").is_some());
@@ -250,13 +250,7 @@ fn main() {
         let start = Instant::now();
         let cache = BlockCache::build(
             black_box(&scene.session.document),
-            1.0,
-            None,
-            true,
-            bg,
-            None,
-            black_box(&depth_map),
-            display_options,
+            BlockBuild { bg_color: bg, display_options, ..BlockBuild::new(black_box(&depth_map)) },
         );
         build_samples.push(start.elapsed().as_nanos() as u64);
         assert!(cache.defn("leaf0").is_some());
@@ -272,13 +266,19 @@ fn main() {
     let mut cold_expand_sink = 0usize;
     let mut expected_expand_wires = None;
     for _ in 0..WARMUP {
-        let cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map, display_options);
+        let cache = BlockCache::build(
+            &scene.session.document,
+            BlockBuild { bg_color: bg, display_options, ..BlockBuild::new(&depth_map) },
+        );
         let count = expand_all(&scene.session.document, &cache, &inserts);
         cold_expand_sink = cold_expand_sink.wrapping_add(count);
     }
     let mut cold_lookup_samples = Vec::with_capacity(RUNS);
     for _ in 0..RUNS {
-        let cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map, display_options);
+        let cache = BlockCache::build(
+            &scene.session.document,
+            BlockBuild { bg_color: bg, display_options, ..BlockBuild::new(&depth_map) },
+        );
         let start = Instant::now();
         let count = expand_all(&scene.session.document, black_box(&cache), black_box(&inserts));
         cold_lookup_samples.push(start.elapsed().as_nanos() as u64);
@@ -299,7 +299,10 @@ fn main() {
     );
 
     // 3. Parallel expand_insert lookup against an already-warm BlockCache
-    let warm_cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map, display_options);
+    let warm_cache = BlockCache::build(
+        &scene.session.document,
+        BlockBuild { bg_color: bg, display_options, ..BlockBuild::new(&depth_map) },
+    );
     let populating_count = expand_all(&scene.session.document, &warm_cache, &inserts);
     assert_eq!(Some(populating_count), expected_expand_wires);
     let warm_count = expand_all(&scene.session.document, &warm_cache, &inserts);

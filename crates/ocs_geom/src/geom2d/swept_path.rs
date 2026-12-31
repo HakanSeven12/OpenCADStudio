@@ -110,7 +110,7 @@ fn resample(path: &[[f64; 2]], step: f64) -> Vec<Vec2> {
 /// between the body outlines drawn (none for zero). `None` when the path
 /// is shorter than one step.
 pub fn sweep(path: &[[f64; 2]], vehicle: &Vehicle, step: f64, outline_every: f64) -> Option<Sweep> {
-    if !(step > 0.0) {
+    if step.is_nan() || step <= 0.0 {
         return None;
     }
     let points = resample(path, step);

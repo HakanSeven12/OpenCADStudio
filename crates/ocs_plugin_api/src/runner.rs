@@ -58,6 +58,9 @@ pub fn run(socket_name: &str, cdylib_path: &Path) -> Result<(), Box<dyn std::err
     if std::env::var_os("OCS_PLUGIN_CDYLIB_PATH").is_none() {
         std::env::set_var("OCS_PLUGIN_CDYLIB_PATH", cdylib_path.as_os_str());
     }
+    // SAFETY: loading a plugin runs its code, which is what this process is
+    // for: the host names the library the user installed, and the entry points
+    // called are those `export_plugin!` emits.
     let code = unsafe { run_self_hosted(socket_name, cdylib_path)? };
     std::process::exit(code);
 }

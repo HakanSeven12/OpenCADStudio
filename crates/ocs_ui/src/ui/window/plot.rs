@@ -14,7 +14,7 @@ use crate::ui::style::common::muted_style;
 use crate::ui::style::form;
 use crate::ui::style::form::{hdivider, vseparator as vsep};
 use iced::widget::{
-    Space, button, checkbox, column, container, mouse_area, row, scrollable, text, text_input,
+    Row, Space, button, checkbox, column, container, mouse_area, row, scrollable, text, text_input,
 };
 use iced::{Background, Border, Element, Fit, Length, Theme};
 use std::borrow::Cow;
@@ -117,7 +117,7 @@ pub enum PlotMsg {
     StyleLoaded(
         u64,
         String,
-        Result<Option<crate::io::plot_style::PickedPlotStyle>, String>,
+        Result<Option<Box<crate::io::plot_style::PickedPlotStyle>>, String>,
     ),
     /// Clear the active plot style table.
     StyleClear,
@@ -708,6 +708,9 @@ pub struct PlotDialogState {
     #[serde(default = "vector_edges_default")]
     pub vector_edges: bool,
     pub stamp: bool,
+    /// What the plot stamp says and where it stands (PLOTSTAMP).
+    #[serde(default)]
+    pub stamp_setup: crate::output::plot_stamp::StampSetup,
     /// Hidden-line removal for paper-space objects.
     pub hide_paperspace: bool,
     /// SVG plots: keep stroke widths constant under downstream transforms
@@ -820,6 +823,7 @@ impl Default for PlotDialogState {
             paperspace_last: false,
             vector_edges: false,
             stamp: false,
+            stamp_setup: Default::default(),
             hide_paperspace: false,
             save_to_layout: true,
             background_publish: false,
@@ -1418,7 +1422,100 @@ pub fn view_window(
     let to_file = true;
     #[cfg(not(target_arch = "wasm32"))]
     let to_file = s.to_file;
-    let action = if print_all_options {
+    let action = action_label(s, print_all_options, to_file);
+
+    let list_panel = setup_sidebar(s, height);
+
+    let left_bar = setup_buttons(s, print_all_options);
+
+    let printer_panel = printer_panel(s, to_file, width);
+
+    let paper_panel = paper_panel(s, width);
+
+    let area_panel = area_panel(s, print_all_options);
+    let scale_panel = scale_panel(s, width);
+
+    let style_panel = style_panel(s, width);
+
+    let shaded_panel = panel(
+        column![
+            section_label(t!("Shaded viewport options")),
+            drop_row(
+                t!("Shade plot"),
+                choices(crate::output::plot::SHADE_PLOT_MODES),
+                Some(PlotChoice::localized(s.shade.clone())),
+                PlotDlgMsg::Shade,
+                width,
+            ),
+            drop_row(
+                t!("Quality"),
+                choices(&["Low", "Normal", "High"]),
+                Some(PlotChoice::localized(s.quality.clone())),
+                PlotDlgMsg::Quality,
+                width,
+            ),
+        ]
+        .spacing(7),
+    );
+
+    let options_panel = options_panel(s, to_file, width);
+
+    let orientation_panel = panel(
+        column![
+            drop_row(
+                t!("Orientation"),
+                choices(&["Portrait", "Landscape"]),
+                Some(PlotChoice::localized(s.orientation.clone())),
+                PlotDlgMsg::Orientation,
+                width,
+            ),
+            check(t!("Plot upside-down"), s.upside_down, PlotFlag::UpsideDown),
+        ]
+        .spacing(7),
+    );
+
+    let left = column![
+        printer_panel,
+        hdivider(width),
+        paper_panel,
+        orientation_panel,
+        hdivider(width),
+        area_panel,
+    ]
+    .spacing(9)
+    .width(width);
+    let right = column![
+        scale_panel,
+        hdivider(width),
+        style_panel,
+        hdivider(width),
+        shaded_panel,
+        hdivider(width),
+        options_panel,
+    ]
+    .spacing(9)
+    .width(width);
+    let detail = scrollable(container(row![left, right].spacing(18).width(width)).padding(14))
+        .width(width)
+        .height(height);
+    let body = row![list_panel, vsep(height), detail]
+        .width(width)
+        .height(height);
+    let toolbar = toolbar(left_bar, action, width);
+
+    container(column![toolbar, hdivider(width), body].spacing(0))
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().background.base.color)),
+            ..Default::default()
+        })
+        .width(width)
+        .height(height)
+        .into()
+}
+
+/// What the button that plots says.
+fn action_label(s: &PlotDialogState, print_all_options: bool, to_file: bool) -> Cow<'static, str> {
+    if print_all_options {
         t!("Apply")
     } else if to_file {
         // The web build writes PDF whatever a stored dialog state says.
@@ -1433,15 +1530,12 @@ pub fn view_window(
         }
     } else {
         t!("Print")
-    };
-    let is_special = s.selected_setup == SETUP_NONE || s.selected_setup == SETUP_PREV;
-    let sel_is_layout = s.selected_setup.len() >= 2
-        && s.selected_setup.starts_with('*')
-        && s.selected_setup.ends_with('*');
-    let can_copy = !s.selected_setup.is_empty() && !is_special;
-    let is_named = can_copy && !sel_is_layout;
+    }
+}
 
-    // ── Page setup sidebar ────────────────────────────────────────────────
+/// The page setups of the drawing, or those of another one while an import is
+/// being chosen.
+fn setup_sidebar(s: &PlotDialogState, height: Length) -> Element<'_, Message> {
     let renaming = if s.name_rename && !s.selected_setup.is_empty() {
         Some(s.selected_setup.as_str())
     } else {
@@ -1465,45 +1559,14 @@ pub fn view_window(
     };
     // The name gets the sidebar's full width; beside the buttons it was
     // squeezed to nothing. (#1817)
-    let new_name: Element<'_, Message> = if !s.name_rename && s.name_input.is_some() {
-        column![
-            text_input("", rename_buf)
-                .on_input(|value| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameInput(value))))
-                .on_submit(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameCommit)))
-                .style(form::field_style)
-                .size(11)
-                .padding([4, 8])
-                .width(Length::Fill),
-            row![
-                Space::new().width(Length::Fill),
-                button(text(t!("Save")).size(11))
-                    .on_press(form::on_enter_first(Message::Plot(PlotMsg::Dlg(
-                        PlotDlgMsg::NameCommit
-                    ))))
-                    .style(btn(true))
-                    .padding([4, 8]),
-                button(crate::ui::icons::semantic(crate::ui::icons::CLOSE, 11.0))
-                    .on_press(form::on_escape_first(Message::Plot(PlotMsg::Dlg(
-                        PlotDlgMsg::NameCancel
-                    ))))
-                    .style(btn(false))
-                    .padding([4, 8]),
-            ]
-            .spacing(4)
-            .align_y(iced::Center),
-        ]
-        .spacing(4)
-        .into()
-    } else {
-        Space::new().height(0).into()
-    };
+    let new_name = setup_name_field(s, rename_buf);
     // While an import is being chosen, the list shows the other drawing's
     // setups with a tick each instead of this drawing's.
     let list_body: Element<'_, Message> = match &s.import_draft {
         Some(draft) => page_setup_import_chooser(draft, height),
         None => list_body,
     };
-    let list_panel = container(
+    container(
         column![
             text(t!("Page setups")).size(10).style(muted_style),
             new_name,
@@ -1534,7 +1597,54 @@ pub fn view_window(
         right: 8.0,
         bottom: 12.0,
         left: 12.0,
-    });
+    })
+    .into()
+}
+
+/// The field that takes the name of a new setup, while one is being made.
+fn setup_name_field<'a>(s: &'a PlotDialogState, rename_buf: &'a str) -> Element<'a, Message> {
+    if !s.name_rename && s.name_input.is_some() {
+        column![
+            text_input("", rename_buf)
+                .on_input(|value| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameInput(value))))
+                .on_submit(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameCommit)))
+                .style(form::field_style)
+                .size(11)
+                .padding([4, 8])
+                .width(Length::Fill),
+            row![
+                Space::new().width(Length::Fill),
+                button(text(t!("Save")).size(11))
+                    .on_press(form::on_enter_first(Message::Plot(PlotMsg::Dlg(
+                        PlotDlgMsg::NameCommit
+                    ))))
+                    .style(btn(true))
+                    .padding([4, 8]),
+                button(crate::ui::icons::semantic(crate::ui::icons::CLOSE, 11.0))
+                    .on_press(form::on_escape_first(Message::Plot(PlotMsg::Dlg(
+                        PlotDlgMsg::NameCancel
+                    ))))
+                    .style(btn(false))
+                    .padding([4, 8]),
+            ]
+            .spacing(4)
+            .align_y(iced::Center),
+        ]
+        .spacing(4)
+        .into()
+    } else {
+        Space::new().height(0).into()
+    }
+}
+
+/// The buttons that add, copy, remove and import page setups.
+fn setup_buttons(s: &PlotDialogState, print_all_options: bool) -> Row<'static, Message> {
+    let is_special = s.selected_setup == SETUP_NONE || s.selected_setup == SETUP_PREV;
+    let sel_is_layout = s.selected_setup.len() >= 2
+        && s.selected_setup.starts_with('*')
+        && s.selected_setup.ends_with('*');
+    let can_copy = !s.selected_setup.is_empty() && !is_special;
+    let is_named = can_copy && !sel_is_layout;
 
     let mut new_button = button(text(t!("New")).size(11))
         .style(btn(false))
@@ -1562,9 +1672,56 @@ pub fn view_window(
             PageSetupImportMsg::Pick,
         ))));
     }
-    let left_bar = row![new_button, copy_button, delete_button, import_button,].spacing(4);
+    row![new_button, copy_button, delete_button, import_button,].spacing(4)
+}
 
-    // ── Printer / plotter ─────────────────────────────────────────────────
+/// The printer or file type, and what goes with it.
+fn printer_panel(s: &PlotDialogState, to_file: bool, width: Length) -> Element<'_, Message> {
+    let (printer_sel, printer_opts) = printer_choices(s, to_file);
+    // Heading and picker share one line — the section has nothing else to
+    // announce — and the picker takes the whole row so a long queue name
+    // stays readable; the driver's Properties… button sits beneath it.
+    let output_field = row![
+        text(t!("Printer / plotter"))
+            .size(11)
+            .style(muted_style)
+            .width(form::LABEL_WIDTH),
+        crate::ui::dropdown_list::pick_list(printer_sel, printer_opts, |value| value.to_string())
+            .on_select(|choice| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Printer(choice.raw))))
+            .text_size(12)
+            .padding([3, 6])
+            .width(Length::Fill),
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .width(Length::Fill);
+    let printer_controls: Element<'_, Message> = if to_file {
+        file_controls(s)
+    } else {
+        row![
+            number_row(
+                t!("Copies"),
+                &s.copies,
+                crate::entities::entry::EntryKind::Count,
+                PlotDlgMsg::Copies,
+                60,
+                true
+            ),
+            Space::new().width(Length::Fill),
+            button(text(t!("Properties…")).size(11))
+                .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterProperties)))
+                .style(btn(false))
+                .padding([4, 10]),
+        ]
+        .align_y(iced::Center)
+        .into()
+    };
+    let printer_note = printer_note(s, width);
+    panel(column![output_field, printer_controls, printer_note].spacing(7))
+}
+
+/// The chosen output and the list to choose from.
+fn printer_choices(s: &PlotDialogState, to_file: bool) -> (Option<PlotChoice>, Vec<PlotChoice>) {
     // The default entry names the printer it resolves to, when known, so the
     // user sees where a plot will go without leaving the dialog.
     let default_entry = match &s.default_printer {
@@ -1600,6 +1757,103 @@ pub fn view_window(
             None => default_entry,
         })
     };
+    (printer_sel, printer_opts)
+}
+
+/// Where the file goes, what it is called and how fine it is drawn.
+fn file_controls(s: &PlotDialogState) -> Element<'_, Message> {
+    let pick = |value: u8, label: String| PlotChoice {
+        raw: value.to_string(),
+        localized: false,
+        display: Some(label),
+    };
+    let folders = vec![
+        pick(0, crate::tr!("plot", "folder-ask")),
+        pick(1, crate::tr!("plot", "folder-drawing")),
+        pick(2, crate::tr!("plot", "folder-pdf")),
+    ];
+    let names = vec![
+        pick(0, crate::tr!("plot", "name-drawing")),
+        pick(1, crate::tr!("plot", "name-layout")),
+        pick(2, crate::tr!("plot", "name-drawing-layout")),
+    ];
+    let folder_choice = folders.get(s.output_folder as usize).cloned();
+    let name_choice = names.get(s.output_name as usize).cloned();
+    let raster_hint = crate::tr!("plot", "dpi-hint-native");
+    let vector_hint = crate::tr!("plot", "dpi-hint-full");
+    let dpi = row![
+        form::labeled_field_hint(
+            crate::tr!("plot", "raster-dpi").into(),
+            &s.raster_dpi,
+            &raster_hint,
+            |v| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::RasterDpi(v))),
+            60.0,
+        ),
+        form::labeled_field_hint(
+            crate::tr!("plot", "vector-dpi").into(),
+            &s.vector_dpi,
+            &vector_hint,
+            |v| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::VectorDpi(v))),
+            60.0,
+        ),
+    ]
+    .spacing(8);
+    let name_row = drop_row(
+        crate::tr!("plot", "output-name").into(),
+        names,
+        name_choice,
+        PlotDlgMsg::OutputName,
+        Length::Fill,
+    );
+    if cfg!(target_arch = "wasm32") {
+        column![name_row, dpi].spacing(7).into()
+    } else {
+        column![
+            checkbox(s.open_when_done)
+                .label(crate::tr!("plot", "open-when-done"))
+                .text_size(12)
+                .on_toggle(|_| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Flag(PlotFlag::OpenWhenDone)))),
+            drop_row(
+                crate::tr!("plot", "output-folder").into(),
+                folders,
+                folder_choice,
+                PlotDlgMsg::OutputFolder,
+                Length::Fill,
+            ),
+            name_row,
+            dpi,
+        ]
+        .spacing(7)
+        .into()
+    }
+}
+
+/// What the printer's drivers say, or the editor of its options while it is open.
+fn printer_note(s: &PlotDialogState, width: Length) -> Element<'_, Message> {
+    // A printer with remembered driver choices says so under its row; the
+    // editor itself unfolds there when Properties… is pressed.
+    match (&s.printer_editor, &s.printer) {
+        (Some(draft), _) => printer_options_editor(draft, width),
+        (None, _) if s.printers_error.is_some() => {
+            let error = s.printers_error.clone().unwrap_or_default();
+            text(crate::tf!("Could not list printers: {error}"))
+                .size(10)
+                .style(muted_style)
+                .into()
+        }
+        (None, Some(printer)) if s.driver_options.get(printer).is_some_and(|o| !o.is_empty()) => {
+            let count = s.driver_options[printer].len();
+            text(crate::tf!("{count} driver option(s) set for this printer."))
+                .size(10)
+                .style(muted_style)
+                .into()
+        }
+        _ => Space::new().height(0).into(),
+    }
+}
+
+/// The paper size and the custom sheets.
+fn paper_panel(s: &PlotDialogState, width: Length) -> Element<'_, Message> {
     // A printer that reported its media lists those sheets (with the
     // printable areas it will actually honour); PDF output and printers that
     // could not be asked list the catalogue by series. `picker_list` sorts
@@ -1646,130 +1900,6 @@ pub fn view_window(
     } else {
         Space::new().height(0).into()
     };
-    // Heading and picker share one line — the section has nothing else to
-    // announce — and the picker takes the whole row so a long queue name
-    // stays readable; the driver's Properties… button sits beneath it.
-    let output_field = row![
-        text(t!("Printer / plotter"))
-            .size(11)
-            .style(muted_style)
-            .width(form::LABEL_WIDTH),
-        crate::ui::dropdown_list::pick_list(printer_sel, printer_opts, |value| value.to_string())
-            .on_select(|choice| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Printer(choice.raw))))
-            .text_size(12)
-            .padding([3, 6])
-            .width(Length::Fill),
-    ]
-    .spacing(8)
-    .align_y(iced::Center)
-    .width(Length::Fill);
-    let printer_controls: Element<'_, Message> = if to_file {
-        let pick = |value: u8, label: String| PlotChoice {
-            raw: value.to_string(),
-            localized: false,
-            display: Some(label),
-        };
-        let folders = vec![
-            pick(0, crate::tr!("plot", "folder-ask")),
-            pick(1, crate::tr!("plot", "folder-drawing")),
-            pick(2, crate::tr!("plot", "folder-pdf")),
-        ];
-        let names = vec![
-            pick(0, crate::tr!("plot", "name-drawing")),
-            pick(1, crate::tr!("plot", "name-layout")),
-            pick(2, crate::tr!("plot", "name-drawing-layout")),
-        ];
-        let folder_choice = folders.get(s.output_folder as usize).cloned();
-        let name_choice = names.get(s.output_name as usize).cloned();
-        let raster_hint = crate::tr!("plot", "dpi-hint-native");
-        let vector_hint = crate::tr!("plot", "dpi-hint-full");
-        let dpi = row![
-            form::labeled_field_hint(
-                crate::tr!("plot", "raster-dpi").into(),
-                &s.raster_dpi,
-                &raster_hint,
-                |v| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::RasterDpi(v))),
-                60.0,
-            ),
-            form::labeled_field_hint(
-                crate::tr!("plot", "vector-dpi").into(),
-                &s.vector_dpi,
-                &vector_hint,
-                |v| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::VectorDpi(v))),
-                60.0,
-            ),
-        ]
-        .spacing(8);
-        let name_row = drop_row(
-            crate::tr!("plot", "output-name").into(),
-            names,
-            name_choice,
-            PlotDlgMsg::OutputName,
-            Length::Fill,
-        );
-        if cfg!(target_arch = "wasm32") {
-            column![name_row, dpi].spacing(7).into()
-        } else {
-            column![
-                checkbox(s.open_when_done)
-                    .label(crate::tr!("plot", "open-when-done"))
-                    .text_size(12)
-                    .on_toggle(|_| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Flag(PlotFlag::OpenWhenDone)))),
-                drop_row(
-                    crate::tr!("plot", "output-folder").into(),
-                    folders,
-                    folder_choice,
-                    PlotDlgMsg::OutputFolder,
-                    Length::Fill,
-                ),
-                name_row,
-                dpi,
-            ]
-            .spacing(7)
-            .into()
-        }
-    } else {
-        row![
-            number_row(
-                t!("Copies"),
-                &s.copies,
-                crate::entities::entry::EntryKind::Count,
-                PlotDlgMsg::Copies,
-                60,
-                true
-            ),
-            Space::new().width(Length::Fill),
-            button(text(t!("Properties…")).size(11))
-                .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterProperties)))
-                .style(btn(false))
-                .padding([4, 10]),
-        ]
-        .align_y(iced::Center)
-        .into()
-    };
-    // A printer with remembered driver choices says so under its row; the
-    // editor itself unfolds there when Properties… is pressed.
-    let printer_note: Element<'_, Message> = match (&s.printer_editor, &s.printer) {
-        (Some(draft), _) => printer_options_editor(draft, width),
-        (None, _) if s.printers_error.is_some() => {
-            let error = s.printers_error.clone().unwrap_or_default();
-            text(crate::tf!("Could not list printers: {error}"))
-                .size(10)
-                .style(muted_style)
-                .into()
-        }
-        (None, Some(printer)) if s.driver_options.get(printer).is_some_and(|o| !o.is_empty()) => {
-            let count = s.driver_options[printer].len();
-            text(crate::tf!("{count} driver option(s) set for this printer."))
-                .size(10)
-                .style(muted_style)
-                .into()
-        }
-        _ => Space::new().height(0).into(),
-    };
-    let printer_panel = panel(column![output_field, printer_controls, printer_note].spacing(7));
-
-    // ── Paper, area, offset, scale ────────────────────────────────────────
     // The picker takes the whole row so long media names stay readable; the
     // custom-sheet buttons sit right-aligned beneath it, and the editor
     // unfolds in their place.
@@ -1780,7 +1910,19 @@ pub fn view_window(
         PlotDlgMsg::Paper,
         Length::Fill,
     );
-    let custom_controls: Element<'_, Message> = match &s.custom_editor {
+    let custom_controls = custom_paper_controls(s, selected_is_custom, width);
+    // Like the printer row: the section is its one picker, so heading and
+    // control share a line.
+    panel(column![size_row, custom_controls, paper_source_note, paper_note,].spacing(7))
+}
+
+/// The buttons of the custom sheets, or the editor of one while it is open.
+fn custom_paper_controls(
+    s: &PlotDialogState,
+    selected_is_custom: bool,
+    width: Length,
+) -> Element<'_, Message> {
+    match &s.custom_editor {
         Some(draft) => custom_paper_editor(draft, width),
         None => {
             let mut buttons = row![].spacing(6).align_y(iced::Center);
@@ -1813,12 +1955,11 @@ pub fn view_window(
                 )
                 .into()
         }
-    };
-    // Like the printer row: the section is its one picker, so heading and
-    // control share a line.
-    let paper_panel =
-        panel(column![size_row, custom_controls, paper_source_note, paper_note,].spacing(7));
+    }
+}
 
+/// What to plot and where it lands on the sheet.
+fn area_panel(s: &PlotDialogState, print_all_options: bool) -> Element<'_, Message> {
     let mut area_options = if print_all_options {
         choices(&["Layout"])
     } else {
@@ -1866,7 +2007,7 @@ pub fn view_window(
     } else {
         (t!("X (mm)"), t!("Y (mm)"))
     };
-    let area_panel = panel(
+    panel(
         column![
             section_label(t!("Plot area")),
             area_row,
@@ -1898,13 +2039,19 @@ pub fn view_window(
             ),
         ]
         .spacing(7),
-    );
+    )
+}
+
+/// The plot scale.
+fn scale_panel(s: &PlotDialogState, width: Length) -> Element<'_, Message> {
+    let common_area = s.area != "Layout";
+    let inches = s.paper_units == PaperUnits::Inches;
     let scale_options = s
         .scales
         .iter()
         .map(|(name, _)| PlotChoice::raw(name.clone()))
         .collect();
-    let scale_panel = panel(
+    panel(
         column![
             section_label(t!("Plot scale")),
             check_enabled(
@@ -1948,16 +2095,18 @@ pub fn view_window(
             ),
         ]
         .spacing(7),
-    );
+    )
+}
 
-    // ── Style and shaded viewport settings ───────────────────────────────
+/// The plot style table.
+fn style_panel(s: &PlotDialogState, width: Length) -> Element<'_, Message> {
     let style_options = style_choices(s);
     let style_selected = if s.style_name.is_empty() {
         PlotChoice::localized(STYLE_NONE)
     } else {
         PlotChoice::raw(s.style_name.clone())
     };
-    let style_panel = panel(
+    panel(
         column![
             section_label(t!("Plot style table (pen assignments)")),
             drop_row(
@@ -1994,30 +2143,11 @@ pub fn view_window(
             .align_y(iced::Center),
         ]
         .spacing(7),
-    );
+    )
+}
 
-    let shaded_panel = panel(
-        column![
-            section_label(t!("Shaded viewport options")),
-            drop_row(
-                t!("Shade plot"),
-                choices(crate::output::plot::SHADE_PLOT_MODES),
-                Some(PlotChoice::localized(s.shade.clone())),
-                PlotDlgMsg::Shade,
-                width,
-            ),
-            drop_row(
-                t!("Quality"),
-                choices(&["Low", "Normal", "High"]),
-                Some(PlotChoice::localized(s.quality.clone())),
-                PlotDlgMsg::Quality,
-                width,
-            ),
-        ]
-        .spacing(7),
-    );
-
-    // ── Output options and orientation ────────────────────────────────────
+/// The output options; some are for one kind of file only.
+fn options_panel(s: &PlotDialogState, to_file: bool, width: Length) -> Element<'_, Message> {
     let paper_space_option =
         |on: bool, label: Cow<'static, str>, flag: PlotFlag| -> Element<'_, Message> {
             if s.paper_space {
@@ -2026,6 +2156,78 @@ pub fn view_window(
                 Space::new().height(0).into()
             }
         };
+    let [pdf_layers_option, pdf_geopdf_option, svg_layer_option, svg_text_option, svg_stroke_option] =
+        file_options(s, to_file);
+    panel(
+        column![
+            section_label(t!("Plot options")),
+            row![
+                column![
+                    check(t!("Plot in background"), s.background, PlotFlag::Background),
+                    check(
+                        t!("Object lineweights"),
+                        s.lineweights,
+                        PlotFlag::Lineweights
+                    ),
+                    check(
+                        t!("Plot transparency"),
+                        s.transparency,
+                        PlotFlag::Transparency
+                    ),
+                    paper_space_option(
+                        s.hide_paperspace,
+                        t!("Hide paperspace objects"),
+                        PlotFlag::HidePaperspace
+                    ),
+                ]
+                .spacing(6)
+                .width(width),
+                column![
+                    paper_space_option(
+                        s.paperspace_last,
+                        t!("Paper space last"),
+                        PlotFlag::PaperspaceLast
+                    ),
+                    paper_space_option(
+                        s.vector_edges,
+                        t!("Vector edges on shaded viewports"),
+                        PlotFlag::VectorEdges
+                    ),
+                    check(
+                        t!("Merge overlapping lines"),
+                        s.merge_lines,
+                        PlotFlag::MergeLines
+                    ),
+                    pdf_layers_option,
+                    pdf_geopdf_option,
+                    svg_layer_option,
+                    svg_text_option,
+                    svg_stroke_option,
+                    row![
+                        check(t!("Plot stamp"), s.stamp, PlotFlag::Stamp),
+                        button(text(t!("Settings...")).size(11))
+                            .on_press(Message::Command("PLOTSTAMP".into()))
+                            .style(button::text)
+                            .padding([0, 6]),
+                    ]
+                    .align_y(iced::Center),
+                    check(
+                        t!("Save changes to layout"),
+                        s.save_to_layout,
+                        PlotFlag::SaveToLayout
+                    ),
+                ]
+                .spacing(6)
+                .width(width),
+            ]
+            .spacing(10),
+        ]
+        .spacing(7),
+    )
+}
+
+/// The options of PDF and SVG files, each empty for another kind of output.
+fn file_options(s: &PlotDialogState, to_file: bool) -> [Element<'_, Message>; 5] {
     let svg_layer_option: Element<'_, Message> =
         if to_file && s.file_svg && cfg!(not(target_arch = "wasm32")) {
             check(
@@ -2080,107 +2282,16 @@ pub fn view_window(
     } else {
         Space::new().height(0).into()
     };
-    let options_panel = panel(
-        column![
-            section_label(t!("Plot options")),
-            row![
-                column![
-                    check(t!("Plot in background"), s.background, PlotFlag::Background),
-                    check(
-                        t!("Object lineweights"),
-                        s.lineweights,
-                        PlotFlag::Lineweights
-                    ),
-                    check(
-                        t!("Plot transparency"),
-                        s.transparency,
-                        PlotFlag::Transparency
-                    ),
-                    paper_space_option(
-                        s.hide_paperspace,
-                        t!("Hide paperspace objects"),
-                        PlotFlag::HidePaperspace
-                    ),
-                ]
-                .spacing(6)
-                .width(width),
-                column![
-                    paper_space_option(
-                        s.paperspace_last,
-                        t!("Paper space last"),
-                        PlotFlag::PaperspaceLast
-                    ),
-                    paper_space_option(
-                        s.vector_edges,
-                        t!("Vector edges on shaded viewports"),
-                        PlotFlag::VectorEdges
-                    ),
-                    check(
-                        t!("Merge overlapping lines"),
-                        s.merge_lines,
-                        PlotFlag::MergeLines
-                    ),
-                    pdf_layers_option,
-                    pdf_geopdf_option,
-                    svg_layer_option,
-                    svg_text_option,
-                    svg_stroke_option,
-                    check(t!("Plot stamp"), s.stamp, PlotFlag::Stamp),
-                    check(
-                        t!("Save changes to layout"),
-                        s.save_to_layout,
-                        PlotFlag::SaveToLayout
-                    ),
-                ]
-                .spacing(6)
-                .width(width),
-            ]
-            .spacing(10),
-        ]
-        .spacing(7),
-    );
+    [pdf_layers_option, pdf_geopdf_option, svg_layer_option, svg_text_option, svg_stroke_option]
+}
 
-    let orientation_panel = panel(
-        column![
-            drop_row(
-                t!("Orientation"),
-                choices(&["Portrait", "Landscape"]),
-                Some(PlotChoice::localized(s.orientation.clone())),
-                PlotDlgMsg::Orientation,
-                width,
-            ),
-            check(t!("Plot upside-down"), s.upside_down, PlotFlag::UpsideDown),
-        ]
-        .spacing(7),
-    );
-
-    let left = column![
-        printer_panel,
-        hdivider(width),
-        paper_panel,
-        orientation_panel,
-        hdivider(width),
-        area_panel,
-    ]
-    .spacing(9)
-    .width(width);
-    let right = column![
-        scale_panel,
-        hdivider(width),
-        style_panel,
-        hdivider(width),
-        shaded_panel,
-        hdivider(width),
-        options_panel,
-    ]
-    .spacing(9)
-    .width(width);
-    let detail = scrollable(container(row![left, right].spacing(18).width(width)).padding(14))
-        .width(width)
-        .height(height);
-    let body = row![list_panel, vsep(height), detail]
-        .width(width)
-        .height(height);
+/// The bar on top: the page setup buttons, and Set current, Preview and the
+/// button that plots.
+fn toolbar(
+    left_bar: Row<'static, Message>,
+    action: Cow<'static, str>,
+    width: Length,
+) -> Element<'static, Message> {
     let mut toolbar_row = row![left_bar, Space::new().width(width)]
         .align_y(iced::Center)
         .push(
@@ -2205,21 +2316,13 @@ pub fn view_window(
             .style(btn(true))
             .padding([4, 18]),
     );
-    let toolbar = container(toolbar_row)
+    container(toolbar_row)
         .style(|theme: &Theme| container::Style {
             background: Some(Background::Color(theme.palette().background.weak.color)),
             ..Default::default()
         })
         .padding([5, 10])
-        .width(width);
-
-    container(column![toolbar, hdivider(width), body].spacing(0))
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.base.color)),
-            ..Default::default()
-        })
         .width(width)
-        .height(height)
         .into()
 }
 
@@ -2364,8 +2467,10 @@ mod sidebar_layout_tests {
             ),
         )
         .expect("headless renderer");
-        let mut state = PlotDialogState::default();
-        state.page_setups = (0..25).map(|i| format!("Setup {i:02}")).collect();
+        let state = PlotDialogState {
+            page_setups: (0..25).map(|i| format!("Setup {i:02}")).collect(),
+            ..Default::default()
+        };
         let mut ui = iced_test::runtime::user_interface::UserInterface::build(
             view_window(&state, false, crate::ui::modal::ModalSizing::FILL),
             iced::Size::new(1100.0, 360.0),

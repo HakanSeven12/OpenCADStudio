@@ -344,17 +344,13 @@ pub fn place_block_wires(
                 doc,
                 entity.common().handle,
                 &placed,
-                false,
-                color,
-                0.0,
-                [0.0; 8],
-                line_weight_px,
-                anno_scale,
-                None,
-                world_per_pixel,
-                bg_color,
-                false,
-                display_options,
+                super::tessellate::WireDraw {
+                    line_weight_px,
+                    anno_scale,
+                    world_per_pixel,
+                    display_options,
+                    ..super::tessellate::WireDraw::new(color, bg_color)
+                },
             ));
         },
     );

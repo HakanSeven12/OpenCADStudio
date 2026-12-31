@@ -30,6 +30,22 @@ pub(super) fn eval_dynamic_length(text: &str) -> Option<f64> {
     crate::entities::common::parse_typed_length(text)
 }
 
+/// A typed angle is shown unsigned (0..180); give it the sign of the
+/// cursor's current side so an entry made below the X axis sweeps
+/// downward to match the arc instead of mirroring up. An EXPLICIT
+/// `-`/`+` prefix keeps its literal sign though — "-30" must mean
+/// −30° (= 330°) regardless of where the cursor sits (#417).
+/// Untyped → live.
+fn dyn_angle(field: &crate::app::tab_document::DynFieldEntry, live_a: f64, dy: f64) -> f64 {
+    let raw = field.buffer.as_deref().map(str::trim);
+    let explicit_sign = raw.is_some_and(|s| s.starts_with('-') || s.starts_with('+'));
+    match raw.and_then(eval_dynamic_angle) {
+        Some(v) if explicit_sign => v,
+        Some(mag) => mag.abs().copysign(dy),
+        None => live_a,
+    }
+}
+
 impl OpenCADStudio {
     pub(in crate::app) fn active_distance_ray(
         &self,
@@ -81,10 +97,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
 
         if !self.prefs.dyn_input {
-            self.tabs[i].dyn_fields.clear();
-            self.tabs[i].dyn_active = 0;
-            self.tabs[i].dyn_anchor = None;
-            self.tabs[i].dyn_ref = None;
+            self.clear_dyn_fields(i);
             return;
         }
 
@@ -96,123 +109,14 @@ impl OpenCADStudio {
         //
         // Grip editing is not an `active_cmd`, so handle it before the normal
         // command-only path below.
-        let rectangle_frame = self.tabs[i]
-            .active_grip
-            .as_ref()
-            .and_then(|grip| grip.rectangle_frame);
-        let grip_input = self.tabs[i]
-            .active_grip
-            .as_ref()
-            .map(|grip| match grip.mode {
-                crate::scene::pick::grip::GripEditMode::Stretch => (grip.origin_world, None),
-                crate::scene::pick::grip::GripEditMode::Lengthen => {
-                    (grip.origin_world, Some(crate::command::DynRole::Distance))
-                }
-                crate::scene::pick::grip::GripEditMode::Radius => {
-                    let diameter =
-                        self.grip_edit.grip_pending.as_ref().is_some_and(|pending| pending.diameter);
-                    let role = if diameter {
-                        crate::command::DynRole::Diameter
-                    } else {
-                        crate::command::DynRole::Radius
-                    };
-                    (grip.origin_world, Some(role))
-                }
-                crate::scene::pick::grip::GripEditMode::ArcLength => {
-                    (grip.origin_world, Some(crate::command::DynRole::Distance))
-                }
-                crate::scene::pick::grip::GripEditMode::RectangleWidth => {
-                    (grip.origin_world, Some(crate::command::DynRole::Width))
-                }
-                crate::scene::pick::grip::GripEditMode::RectangleHeight => {
-                    (grip.origin_world, Some(crate::command::DynRole::Height))
-                }
-                crate::scene::pick::grip::GripEditMode::MoveParallel => {
-                    (grip.origin_world, Some(crate::command::DynRole::Distance))
-                }
-                crate::scene::pick::grip::GripEditMode::HatchAngle => {
-                    (grip.origin_world, Some(crate::command::DynRole::Angle))
-                }
-                crate::scene::pick::grip::GripEditMode::HatchScale => {
-                    (grip.origin_world, Some(crate::command::DynRole::Factor))
-                }
-                crate::scene::pick::grip::GripEditMode::RectangleResize => {
-                    (grip.origin_world, None)
-                }
-            });
-        // A plugin grip drags like a native stretch grip.
-        #[cfg(not(target_arch = "wasm32"))]
-        let grip_input = grip_input.or_else(|| {
-            self.tabs[i]
-                .active_plugin_grip
-                .as_ref()
-                .map(|grip| (grip.origin_world, None))
-        });
-
+        let grip_input = self.grip_dyn_input(i);
         if let Some((origin, scalar_role)) = grip_input {
-            // The end of a line, a polyline's vertex: DYNDIGRIP's dimensions.
-            if self.sync_grip_dimensions(i) {
-                // The guide starts at this grip's anchor right away, not where
-                // the last guide began until the mouse moves.
-                self.reproject_dyn_guide(i);
-                return;
-            }
-            let wanted_roles: Vec<crate::command::DynRole> = if rectangle_frame.is_some() {
-                vec![
-                    crate::command::DynRole::Width,
-                    crate::command::DynRole::Height,
-                ]
-            } else {
-                scalar_role.map_or_else(
-                    || {
-                        vec![
-                            crate::command::DynRole::Distance,
-                            crate::command::DynRole::Angle,
-                        ]
-                    },
-                    |role| match role {
-                        crate::command::DynRole::Radius | crate::command::DynRole::Diameter => {
-                            self.grip_size_roles(i, role)
-                        }
-                        _ => vec![role],
-                    },
-                )
-            };
-            let current: Vec<crate::command::DynRole> = self.tabs[i]
-                .dyn_fields
-                .iter()
-                .map(|field| field.role)
-                .collect();
-
-            if current != wanted_roles {
-                self.tabs[i].dyn_fields = wanted_roles
-                    .iter()
-                    .copied()
-                    .map(DynFieldEntry::from_role)
-                    .collect();
-                self.tabs[i].dyn_active = 0;
-            }
-
-            self.tabs[i].dyn_guide = if rectangle_frame.is_some() {
-                crate::command::DynGuide::RectSides
-            } else if scalar_role.is_some() {
-                crate::command::DynGuide::Radius
-            } else {
-                crate::command::DynGuide::Polar
-            };
-            self.tabs[i].dyn_anchor = rectangle_frame
-                .map(|frame| frame.0)
-                .or(Some(origin));
-            self.tabs[i].dyn_ref = None;
-            self.reproject_dyn_guide(i);
+            self.sync_grip_dyn_fields(i, origin, scalar_role);
             return;
         }
 
         if self.tabs[i].active_cmd.is_none() {
-            self.tabs[i].dyn_fields.clear();
-            self.tabs[i].dyn_active = 0;
-            self.tabs[i].dyn_anchor = None;
-            self.tabs[i].dyn_ref = None;
+            self.clear_dyn_fields(i);
             return;
         }
         // A command may describe its step explicitly via `dyn_spec()` — that
@@ -258,38 +162,7 @@ impl OpenCADStudio {
                 c.needs_entity_pick() || c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()) || c.drag_selection().is_some_and(|c| c.selects_by_window())
             })
             .unwrap_or(false);
-        let has_base = self.point_input.last_point.is_some();
-        // While aligned to an OTRACK ray, the point step reads a single
-        // distance along the ray (issue #69) — show one Distance box.
-        let guided_dist = self.active_distance_ray(i).is_some()
-            && !wants_text
-            && matches!(field, crate::command::DynField::Point);
-        let default: Vec<DynComponent> = match field {
-            _ if guided_dist => vec![DynComponent::Distance],
-            crate::command::DynField::Distance => vec![DynComponent::Distance],
-            crate::command::DynField::Angle => vec![DynComponent::Angle],
-            crate::command::DynField::Scalar => vec![DynComponent::Scalar],
-            // A text prompt with the default `Point` field reads free text /
-            // a name / a keyword (which may itself contain digits) from the
-            // command line — show no scalar box, so digits reach the command
-            // line instead of being captured into a dyn buffer.
-            crate::command::DynField::Point if wants_text || picks_object => vec![],
-            // A second point: dimension input when it is on, else pointer
-            // input in its format for second points.
-            crate::command::DynField::Point
-                if has_base && (self.dyn_dimension_input() || !self.prefs.dyn_pointer_cartesian) =>
-            {
-                if self.dyn_dimension_input() || self.dyn_pointer_input() {
-                    vec![DynComponent::Distance, DynComponent::Angle]
-                } else {
-                    vec![]
-                }
-            }
-            crate::command::DynField::Point if self.dyn_pointer_input() => {
-                vec![DynComponent::X, DynComponent::Y]
-            }
-            crate::command::DynField::Point => vec![],
-        };
+        let default = self.default_dyn_components(i, field, wants_text, picks_object);
         // Multiple shapes can satisfy the same command request — e.g. a
         // `Point` is happy with either `[Distance, Angle]` (polar) or
         // `[X, Y]` / `[X, Y, Z]` (cartesian). If the user already
@@ -347,6 +220,179 @@ impl OpenCADStudio {
         };
         self.tabs[i].dyn_anchor = self.point_input.last_point;
         self.tabs[i].dyn_ref = None;
+    }
+
+    fn clear_dyn_fields(&mut self, i: usize) {
+        self.tabs[i].dyn_fields.clear();
+        self.tabs[i].dyn_active = 0;
+        self.tabs[i].dyn_anchor = None;
+        self.tabs[i].dyn_ref = None;
+    }
+
+    /// Where a dragged grip measures from, and the one value it takes when it
+    /// does not move freely.
+    fn grip_dyn_input(&self, i: usize) -> Option<(glam::DVec3, Option<crate::command::DynRole>)> {
+        let grip_input = self.tabs[i]
+            .active_grip
+            .as_ref()
+            .map(|grip| match grip.mode {
+                crate::scene::pick::grip::GripEditMode::Stretch => (grip.origin_world, None),
+                crate::scene::pick::grip::GripEditMode::Lengthen => {
+                    (grip.origin_world, Some(crate::command::DynRole::Distance))
+                }
+                crate::scene::pick::grip::GripEditMode::Radius => {
+                    let diameter =
+                        self.grip_edit.grip_pending.as_ref().is_some_and(|pending| pending.diameter);
+                    let role = if diameter {
+                        crate::command::DynRole::Diameter
+                    } else {
+                        crate::command::DynRole::Radius
+                    };
+                    (grip.origin_world, Some(role))
+                }
+                crate::scene::pick::grip::GripEditMode::ArcLength => {
+                    (grip.origin_world, Some(crate::command::DynRole::Distance))
+                }
+                crate::scene::pick::grip::GripEditMode::RectangleWidth => {
+                    (grip.origin_world, Some(crate::command::DynRole::Width))
+                }
+                crate::scene::pick::grip::GripEditMode::RectangleHeight => {
+                    (grip.origin_world, Some(crate::command::DynRole::Height))
+                }
+                crate::scene::pick::grip::GripEditMode::MoveParallel => {
+                    (grip.origin_world, Some(crate::command::DynRole::Distance))
+                }
+                crate::scene::pick::grip::GripEditMode::HatchAngle => {
+                    (grip.origin_world, Some(crate::command::DynRole::Angle))
+                }
+                crate::scene::pick::grip::GripEditMode::HatchScale => {
+                    (grip.origin_world, Some(crate::command::DynRole::Factor))
+                }
+                crate::scene::pick::grip::GripEditMode::RectangleResize => {
+                    (grip.origin_world, None)
+                }
+            });
+        // A plugin grip drags like a native stretch grip.
+        #[cfg(not(target_arch = "wasm32"))]
+        let grip_input = grip_input.or_else(|| {
+            self.tabs[i]
+                .active_plugin_grip
+                .as_ref()
+                .map(|grip| (grip.origin_world, None))
+        });
+        grip_input
+    }
+
+    /// The boxes of a grip drag from `origin`.
+    fn sync_grip_dyn_fields(
+        &mut self,
+        i: usize,
+        origin: glam::DVec3,
+        scalar_role: Option<crate::command::DynRole>,
+    ) {
+        use crate::app::tab_document::DynFieldEntry;
+        let rectangle_frame = self.tabs[i]
+            .active_grip
+            .as_ref()
+            .and_then(|grip| grip.rectangle_frame);
+        // The end of a line, a polyline's vertex: DYNDIGRIP's dimensions.
+        if self.sync_grip_dimensions(i) {
+            // The guide starts at this grip's anchor right away, not where
+            // the last guide began until the mouse moves.
+            self.reproject_dyn_guide(i);
+            return;
+        }
+        let wanted_roles: Vec<crate::command::DynRole> = if rectangle_frame.is_some() {
+            vec![
+                crate::command::DynRole::Width,
+                crate::command::DynRole::Height,
+            ]
+        } else {
+            scalar_role.map_or_else(
+                || {
+                    vec![
+                        crate::command::DynRole::Distance,
+                        crate::command::DynRole::Angle,
+                    ]
+                },
+                |role| match role {
+                    crate::command::DynRole::Radius | crate::command::DynRole::Diameter => {
+                        self.grip_size_roles(i, role)
+                    }
+                    _ => vec![role],
+                },
+            )
+        };
+        let current: Vec<crate::command::DynRole> = self.tabs[i]
+            .dyn_fields
+            .iter()
+            .map(|field| field.role)
+            .collect();
+
+        if current != wanted_roles {
+            self.tabs[i].dyn_fields = wanted_roles
+                .iter()
+                .copied()
+                .map(DynFieldEntry::from_role)
+                .collect();
+            self.tabs[i].dyn_active = 0;
+        }
+
+        self.tabs[i].dyn_guide = if rectangle_frame.is_some() {
+            crate::command::DynGuide::RectSides
+        } else if scalar_role.is_some() {
+            crate::command::DynGuide::Radius
+        } else {
+            crate::command::DynGuide::Polar
+        };
+        self.tabs[i].dyn_anchor = rectangle_frame
+            .map(|frame| frame.0)
+            .or(Some(origin));
+        self.tabs[i].dyn_ref = None;
+        self.reproject_dyn_guide(i);
+    }
+
+    /// The boxes a step that asks for `field` shows on its own.
+    fn default_dyn_components(
+        &self,
+        i: usize,
+        field: crate::command::DynField,
+        wants_text: bool,
+        picks_object: bool,
+    ) -> Vec<crate::app::tab_document::DynComponent> {
+        use crate::app::tab_document::DynComponent;
+        let has_base = self.point_input.last_point.is_some();
+        // While aligned to an OTRACK ray, the point step reads a single
+        // distance along the ray (issue #69) — show one Distance box.
+        let guided_dist = self.active_distance_ray(i).is_some()
+            && !wants_text
+            && matches!(field, crate::command::DynField::Point);
+        match field {
+            _ if guided_dist => vec![DynComponent::Distance],
+            crate::command::DynField::Distance => vec![DynComponent::Distance],
+            crate::command::DynField::Angle => vec![DynComponent::Angle],
+            crate::command::DynField::Scalar => vec![DynComponent::Scalar],
+            // A text prompt with the default `Point` field reads free text /
+            // a name / a keyword (which may itself contain digits) from the
+            // command line — show no scalar box, so digits reach the command
+            // line instead of being captured into a dyn buffer.
+            crate::command::DynField::Point if wants_text || picks_object => vec![],
+            // A second point: dimension input when it is on, else pointer
+            // input in its format for second points.
+            crate::command::DynField::Point
+                if has_base && (self.dyn_dimension_input() || !self.prefs.dyn_pointer_cartesian) =>
+            {
+                if self.dyn_dimension_input() || self.dyn_pointer_input() {
+                    vec![DynComponent::Distance, DynComponent::Angle]
+                } else {
+                    vec![]
+                }
+            }
+            crate::command::DynField::Point if self.dyn_pointer_input() => {
+                vec![DynComponent::X, DynComponent::Y]
+            }
+            crate::command::DynField::Point => vec![],
+        }
     }
 
     /// Apply an explicit per-step [`DynSpec`](crate::command::DynSpec): rebuild
@@ -408,6 +454,14 @@ impl OpenCADStudio {
         }
     }
 
+    /// Tells the running command which modifier keys are held.
+    pub(in crate::app) fn push_modifier_keys_to_cmd(&mut self, i: usize) {
+        if let Some(command) = self.tabs[i].active_cmd.as_mut() {
+            if let Some(c) = command.modifier_keys_mut() { c.set_ctrl(self.keys.ctrl_down) }
+            if let Some(c) = command.modifier_keys_mut() { c.set_shift(self.keys.shift_down) }
+        }
+    }
+
     /// Cache the endpoint + exit tangent of a just-committed line/arc so a
     /// following `ARC_CONT` starts tangentially from where drawing ended. Set to
     /// `None` for any other entity kind. Uses `last_point` (the final pick) to
@@ -415,6 +469,40 @@ impl OpenCADStudio {
     pub(in crate::app) fn update_cont_anchor(&mut self, entity: &document::EntityType) {
         let last = self.point_input.last_point;
         self.point_input.cont_anchor = crate::modules::draw::draw::arc::continue_anchor(entity, last);
+    }
+
+    /// The value of a dynamic input box: what was typed, or the live one.
+    fn dyn_value(&self, field: &crate::app::tab_document::DynFieldEntry, live: f64) -> f64 {
+        // Buffer value parsed as f32 (de-scaled by the role so a typed diameter
+        // becomes a radius), or the supplied geometric live value. Width/Height
+        // are shown unsigned, so a typed value normally takes the sign of the
+        // cursor's delta on that axis (`live` is the signed delta in the
+        // cartesian arms). But once the user separates the two values with `,`
+        // — e.g. the rectangle opposite corner entered as "50,50" — the entry
+        // is a cartesian coordinate pair, not cursor-signed W/H dimensions, so
+        // the typed sign must stay literal. `,` is the only thing that sets
+        // `dyn_user_reshaped`, so it cleanly distinguishes comma-cartesian entry
+        // from Tab-separated dimension entry (#269).
+        let comma_cartesian = self.dyn_ui.dyn_user_reshaped;
+        match field
+            .buffer
+            .as_deref()
+            .and_then(eval_dynamic_length)
+            .map(|v| v / field.role.value_scale() as f64)
+        {
+            Some(v) => {
+                if matches!(
+                    field.role,
+                    crate::command::DynRole::Width | crate::command::DynRole::Height
+                ) && !comma_cartesian
+                {
+                    v.abs().copysign(live)
+                } else {
+                    v
+                }
+            }
+            None => live,
+        }
     }
 
     pub(in crate::app) fn dyn_resolve_point(&self) -> Option<glam::DVec3> {
@@ -432,38 +520,8 @@ impl OpenCADStudio {
             .dyn_anchor
             .or(self.point_input.last_point)
             .unwrap_or(glam::DVec3::ZERO);
-        // Buffer value parsed as f32 (de-scaled by the role so a typed diameter
-        // becomes a radius), or the supplied geometric live value. Width/Height
-        // are shown unsigned, so a typed value normally takes the sign of the
-        // cursor's delta on that axis (`live` is the signed delta in the
-        // cartesian arms). But once the user separates the two values with `,`
-        // — e.g. the rectangle opposite corner entered as "50,50" — the entry
-        // is a cartesian coordinate pair, not cursor-signed W/H dimensions, so
-        // the typed sign must stay literal. `,` is the only thing that sets
-        // `dyn_user_reshaped`, so it cleanly distinguishes comma-cartesian entry
-        // from Tab-separated dimension entry (#269).
         let comma_cartesian = self.dyn_ui.dyn_user_reshaped;
-        let val = |idx: usize, live: f64| -> f64 {
-            match fields[idx]
-                .buffer
-                .as_deref()
-                .and_then(eval_dynamic_length)
-                .map(|v| v / fields[idx].role.value_scale() as f64)
-            {
-                Some(v) => {
-                    if matches!(
-                        fields[idx].role,
-                        crate::command::DynRole::Width | crate::command::DynRole::Height
-                    ) && !comma_cartesian
-                    {
-                        v.abs().copysign(live)
-                    } else {
-                        v
-                    }
-                }
-                None => live,
-            }
-        };
+        let val = |idx: usize, live: f64| -> f64 { self.dyn_value(&fields[idx], live) };
         // Work in the active UCS frame: the cursor delta from the base is
         // rotated into UCS, so typed cartesian/polar values are interpreted in
         // the user's coordinate system and mapped back to world on return.
@@ -477,21 +535,7 @@ impl OpenCADStudio {
         let live_d = (dx * dx + dy * dy).sqrt();
         let along_z = dz.abs() > 0.0 && live_d <= dz.abs() * 1e-6;
         let live_a = dy.atan2(dx); // radians, in the UCS plane
-                                   // A typed angle is shown unsigned (0..180); give it the sign of the
-                                   // cursor's current side so an entry made below the X axis sweeps
-                                   // downward to match the arc instead of mirroring up. An EXPLICIT
-                                   // `-`/`+` prefix keeps its literal sign though — "-30" must mean
-                                   // −30° (= 330°) regardless of where the cursor sits (#417).
-                                   // Untyped → live.
-        let angle_rad = |idx: usize| -> f64 {
-            let raw = fields[idx].buffer.as_deref().map(str::trim);
-            let explicit_sign = raw.is_some_and(|s| s.starts_with('-') || s.starts_with('+'));
-            match raw.and_then(eval_dynamic_angle) {
-                Some(v) if explicit_sign => v,
-                Some(mag) => mag.abs().copysign(dy),
-                None => live_a,
-            }
-        };
+        let angle_rad = |idx: usize| -> f64 { dyn_angle(&fields[idx], live_a, dy) };
         let comps: Vec<DynComponent> = fields.iter().map(|f| f.component).collect();
         // A rotated rectangle step: W/H measure along the rectangle's own axes.
         if self.tabs[i].active_grip.is_none()
@@ -920,45 +964,7 @@ impl OpenCADStudio {
             })
             .unwrap_or(false);
         if (wants_text && !last_point_alone) || number_alone {
-            let text = self.tabs[i]
-                .dyn_fields
-                .iter()
-                .find_map(|f| f.buffer.clone())
-                .unwrap_or_default();
-            // As at the command line, the step's reader evaluates the text.
-            let text = text.trim().to_string();
-            // Shared rule: a bare angle typed into a commit-as-text step takes
-            // the sign of the cursor's side relative to the reference, so the
-            // committed direction matches the drag (the box shows magnitude
-            // only). Commands receive an already-signed string.
-            let auto_sign = self.tabs[i]
-                .active_cmd
-                .as_ref()
-                .map(|command| command.dynamic_input().is_none_or(|c| c.dyn_auto_sign_angle()))
-                .unwrap_or(true);
-            let text = if auto_sign && !number_alone {
-                self.dyn_sign_angle_text(i, text)
-            } else {
-                text
-            };
-            let result = self.tabs[i]
-                .active_cmd
-                .as_mut()
-                .and_then(|c| c.on_text_input(&text));
-            for f in self.tabs[i].dyn_fields.iter_mut() {
-                f.buffer = None;
-            }
-            self.tabs[i].dyn_active = 0;
-            self.sync_dyn_fields();
-            let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
-            if let Some(p) = prompt {
-                self.command_line.push_info(&p);
-            }
-            self.refresh_active_cmd_preview(i);
-            return Some(match result {
-                Some(r) => self.apply_cmd_result(r),
-                None => self.focus_cmd_input(),
-            });
+            return Some(self.commit_dyn_text(i, number_alone));
         }
         let pt = if last_point_alone {
             self.relative_input_base(i)?
@@ -990,6 +996,49 @@ impl OpenCADStudio {
         self.cursor_back_from_typed_point(i);
         self.refresh_active_cmd_preview(i);
         Some(task)
+    }
+
+    /// Gives the typed box to a step that reads text or a number.
+    fn commit_dyn_text(&mut self, i: usize, number_alone: bool) -> Task<Message> {
+        let text = self.tabs[i]
+            .dyn_fields
+            .iter()
+            .find_map(|f| f.buffer.clone())
+            .unwrap_or_default();
+        // As at the command line, the step's reader evaluates the text.
+        let text = text.trim().to_string();
+        // Shared rule: a bare angle typed into a commit-as-text step takes
+        // the sign of the cursor's side relative to the reference, so the
+        // committed direction matches the drag (the box shows magnitude
+        // only). Commands receive an already-signed string.
+        let auto_sign = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .map(|command| command.dynamic_input().is_none_or(|c| c.dyn_auto_sign_angle()))
+            .unwrap_or(true);
+        let text = if auto_sign && !number_alone {
+            self.dyn_sign_angle_text(i, text)
+        } else {
+            text
+        };
+        let result = self.tabs[i]
+            .active_cmd
+            .as_mut()
+            .and_then(|c| c.on_text_input(&text));
+        for f in self.tabs[i].dyn_fields.iter_mut() {
+            f.buffer = None;
+        }
+        self.tabs[i].dyn_active = 0;
+        self.sync_dyn_fields();
+        let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
+        if let Some(p) = prompt {
+            self.command_line.push_info(&p);
+        }
+        self.refresh_active_cmd_preview(i);
+        match result {
+            Some(r) => self.apply_cmd_result(r),
+            None => self.focus_cmd_input(),
+        }
     }
 
     /// While a point is typed, the preview reads the typed point as the
@@ -1030,8 +1079,8 @@ impl OpenCADStudio {
         };
         let tab = &mut self.tabs[i];
         std::mem::swap(&mut tab.active_cmd, &mut tab.suspended_cmd);
-        let modifier = tab.active_cmd.as_mut().unwrap();
-        let parent = tab.suspended_cmd.as_mut().unwrap();
+        let modifier = tab.active_cmd.as_mut()?;
+        let parent = tab.suspended_cmd.as_mut()?;
         // Use the modifier's incoming cursor, never its base or returned point.
         let (mut wires, mut hidden) = if let Some(preview) = parameter_preview {
             tab.scene.set_command_preview_hatches(preview.hatches);

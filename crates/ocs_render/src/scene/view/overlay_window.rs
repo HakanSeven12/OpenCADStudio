@@ -285,9 +285,11 @@ mod tests {
     #[test]
     fn indexed_windows_match_exact_edges_text_widths_and_instances() {
         use crate::display::instance_model::{prototype_aabb, stub_wire};
-        let mut line = WireModel::default();
-        line.aabb = [99., 10., 100., 10.];
-        line.world_width = 4.;
+        let line = WireModel {
+            aabb: [99., 10., 100., 10.],
+            world_width: 4.,
+            ..WireModel::default()
+        };
         let base = Arc::new(vec![line.clone()]);
         let nested = stub_wire(Arc::clone(&base), prototype_aabb(&base), [21., 0., 0.], 0.);
         let shared = Arc::new(vec![nested]);
@@ -329,15 +331,13 @@ mod tests {
             bounds: [0., 0., 1., 1.],
             world_per_pixel: 0.01,
         };
-        let mut a = WireModel::default();
-        a.aabb = [100., 100., 101., 101.];
+        let a = WireModel { aabb: [100., 100., 101., 101.], ..WireModel::default() };
         let mut original = Arc::new(vec![a]);
         let index = OverlayIndex::build(&original).unwrap();
         let keep = |data: &[WireModel]| OverlayIndex::test(Some(&index), data, Some(w))(0);
         assert!(!keep(&original));
-        let mut other = WireModel::default();
-        other.aabb = [0., 0., 1., 1.];
-        assert!(keep(&[other.clone()]));
+        let other = WireModel { aabb: [0., 0., 1., 1.], ..WireModel::default() };
+        assert!(keep(std::slice::from_ref(&other)));
         Arc::make_mut(&mut original)[0] = other;
         assert!(keep(&original));
         assert!(OverlayIndex::build(&Arc::new(Vec::new())).is_none());
@@ -350,8 +350,7 @@ mod tests {
             world_per_pixel: 0.1,
         };
         let mut margins = rustc_hash::FxHashMap::default();
-        let mut wire = WireModel::default();
-        wire.aabb = [100., 100., 120., 120.];
+        let mut wire = WireModel { aabb: [100., 100., 120., 120.], ..WireModel::default() };
         let mut glyph: crate::scene::pipeline::text_gpu::TextVertex = bytemuck::Zeroable::zeroed();
         glyph.pos = [100., 10., 0.];
         wire.geom_mut().text_verts.push(glyph);
@@ -371,9 +370,11 @@ mod tests {
             world_per_pixel: 0.1,
         };
         let mut margins = rustc_hash::FxHashMap::default();
-        let mut wire = WireModel::default();
-        wire.aabb = [99., 10., 100., 10.];
-        wire.world_width = 4.;
+        let wire = WireModel {
+            aabb: [99., 10., 100., 10.],
+            world_width: 4.,
+            ..WireModel::default()
+        };
         let base = Arc::new(vec![wire]);
         let nested = stub_wire(Arc::clone(&base), prototype_aabb(&base), [21., 0., 0.], 0.);
         let shared = Arc::new(vec![nested]);
@@ -406,8 +407,7 @@ mod tests {
         assert!(!held.covers(OverlayWindow { bounds: [x + 11., 5., x + 91., 45.], ..view }));
         let mut margins = rustc_hash::FxHashMap::default();
         for aabb in [[x - 90., 1., x + 120., 1.], [x, 40., x + 80., 40.]] {
-            let mut wire = WireModel::default();
-            wire.aabb = aabb.map(|v| v as f32);
+            let wire = WireModel { aabb: aabb.map(|v| v as f32), ..WireModel::default() };
             assert!(held.intersects(&wire, &mut margins));
         }
     }
@@ -453,8 +453,10 @@ mod tests {
                 world_per_pixel,
             }));
         }
-        let mut wire = WireModel::default();
-        wire.aabb = [6_400_000.0, 20.0, 6_600_000.0, 20.0];
+        let mut wire = WireModel {
+            aabb: [6_400_000.0, 20.0, 6_600_000.0, 20.0],
+            ..WireModel::default()
+        };
         let mut margins = rustc_hash::FxHashMap::default();
         assert!(held.intersects(&wire, &mut margins));
         wire.aabb = [6_510_000.0, 20.0, 6_510_010.0, 30.0];

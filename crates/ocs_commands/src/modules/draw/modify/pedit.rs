@@ -367,6 +367,302 @@ impl PeditCommand {
     }
 }
 
+impl PeditCommand {
+    /// The answer to "Convert the lines and arcs to polylines?".
+    fn multiple_convert_text(&mut self, up: &str) -> Option<CmdResult> {
+        match up {
+            "Y" | "YES" | "" => {
+                self.pending_multiple = Some(self.multiple.clone());
+                self.mode = Mode::Options;
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                    handle: *self.multiple.first()?,
+                    op: PeditOp::ConvertToPolyline,
+                }))
+            }
+            "N" | "NO" => {
+                self.multiple.retain(|handle| {
+                    self.info
+                        .get(&handle.value())
+                        .is_some_and(|info| info.is_poly)
+                });
+                self.target = self.multiple.first().copied();
+                self.mode = if self.target.is_some() {
+                    Mode::Options
+                } else {
+                    Mode::PickTarget
+                };
+                Some(CmdResult::NeedPoint)
+            }
+            _ => Some(CmdResult::NeedPoint),
+        }
+    }
+
+    /// Text while the end vertex of a break or a straightening is chosen.
+    fn range_text(&mut self, up: &str, vertex_count: usize) -> Option<CmdResult> {
+        let Mode::PolyRange { start, end, split } = &mut self.mode else {
+            return None;
+        };
+        match up {
+            "N" | "NEXT" => {
+                if *end + 1 < vertex_count {
+                    *end += 1;
+                }
+            }
+            "P" | "PREVIOUS" => {
+                *end = end.saturating_sub(1);
+            }
+            "X" | "EXIT" => self.mode = Mode::PolyVertex(*start),
+            "G" | "GO" => {
+                let (first, last, split) = ((*start).min(*end), (*start).max(*end), *split);
+                self.mode = Mode::PolyVertex(first);
+                let op = PeditOp::VertexRange { first, last, split };
+                self.pending_tangents = self.mapped_tangents(&op);
+                return Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                    handle: self.target?,
+                    op,
+                }));
+            }
+            _ => {}
+        }
+        Some(CmdResult::NeedPoint)
+    }
+
+    /// Text at the vertex options of a polyline.
+    fn vertex_text(
+        &mut self,
+        up: &str,
+        vertex_count: usize,
+        in_space: bool,
+        current_width: f64,
+    ) -> Option<CmdResult> {
+        let Mode::PolyVertex(index) = &mut self.mode else {
+            return None;
+        };
+        match up {
+            "N" | "NEXT" => {
+                if *index + 1 < vertex_count {
+                    *index += 1;
+                }
+            }
+            "P" | "PREVIOUS" => {
+                *index = index.saturating_sub(1);
+            }
+            "T" | "TANGENT" | "W" | "WIDTH" if in_space => {}
+            "T" | "TANGENT" => self.mode = Mode::PolyTangent(*index),
+            "B" | "BREAK" => {
+                self.mode = Mode::PolyRange {
+                    start: *index,
+                    end: *index,
+                    split: true,
+                }
+            }
+            "S" | "STRAIGHTEN" => {
+                self.mode = Mode::PolyRange {
+                    start: *index,
+                    end: *index,
+                    split: false,
+                }
+            }
+            "I" | "INSERT" => self.mode = Mode::PolyInsert(*index),
+            "M" | "MOVE" => self.mode = Mode::PolyMove(*index),
+            "W" | "WIDTH" => self.mode = Mode::PolyWidthStart(*index, current_width),
+            "X" | "EXIT" => self.mode = Mode::Options,
+            _ => {}
+        }
+        Some(CmdResult::NeedPoint)
+    }
+
+    /// Text at the vertex options of a mesh of `m` by `n` vertices.
+    fn mesh_vertex_text(&mut self, up: &str, (m, n): (usize, usize)) -> Option<CmdResult> {
+        let Mode::MeshVertex(index) = &mut self.mode else {
+            return None;
+        };
+        let count = m.saturating_mul(n);
+        if count == 0 {
+            self.mode = Mode::Options;
+            return Some(CmdResult::NeedPoint);
+        }
+        let row = *index / n;
+        let column = *index % n;
+        match up {
+            "N" | "NEXT" => {
+                self.mesh_vertex_default = 1;
+                if *index + 1 < count {
+                    *index += 1;
+                }
+            }
+            "P" | "PREVIOUS" => {
+                self.mesh_vertex_default = -1;
+                *index = index.saturating_sub(1);
+            }
+            "L" | "LEFT" if column > 0 => *index -= 1,
+            "R" | "RIGHT" if column + 1 < n => *index += 1,
+            "U" | "UP" if row + 1 < m => *index += n,
+            "D" | "DOWN" if row > 0 => *index -= n,
+            "L" | "LEFT" | "R" | "RIGHT" | "U" | "UP" | "D" | "DOWN" => {}
+            "M" | "MOVE" => self.mode = Mode::MeshVertexMove(*index),
+            "G" | "REGEN" => {
+                // Mesh display is regenerated after every edit; keep the
+                // command active without creating a false undo record.
+                return Some(CmdResult::NeedPoint);
+            }
+            "X" | "EXIT" => self.mode = Mode::Options,
+            _ => return None,
+        }
+        Some(CmdResult::NeedPoint)
+    }
+
+    /// An option of the main prompt, for a mesh.
+    fn mesh_option_text(&mut self, up: &str, handle: Handle) -> Option<CmdResult> {
+        match up {
+            "E" | "EDIT" | "EDIT VERTEX" => {
+                self.mode = Mode::MeshVertex(0);
+                Some(CmdResult::NeedPoint)
+            }
+            "S" | "SMOOTH" | "SMOOTH SURFACE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                handle,
+                op: PeditOp::SetMeshSmooth {
+                    smooth: self.mesh_smooth_type,
+                    m_density: self.mesh_smooth_density.0,
+                    n_density: self.mesh_smooth_density.1,
+                },
+            })),
+            "D" | "DESMOOTH" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                handle,
+                op: PeditOp::SetMeshSmooth {
+                    smooth:
+                        document::entities::polygon_mesh::SurfaceSmoothType::NoSmooth,
+                    m_density: self.mesh_smooth_density.0,
+                    n_density: self.mesh_smooth_density.1,
+                },
+            })),
+            "MC" | "MCLOSE" | "M CLOSE" => {
+                self.pending_mesh_closed = Some((true, true));
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                    handle,
+                    op: PeditOp::SetMeshClosedM(true),
+                }))
+            }
+            "MO" | "MOPEN" | "M OPEN" => {
+                self.pending_mesh_closed = Some((true, false));
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                    handle,
+                    op: PeditOp::SetMeshClosedM(false),
+                }))
+            }
+            "NC" | "NCLOSE" | "N CLOSE" => {
+                self.pending_mesh_closed = Some((false, true));
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                    handle,
+                    op: PeditOp::SetMeshClosedN(true),
+                }))
+            }
+            "NO" | "NOPEN" | "N OPEN" => {
+                self.pending_mesh_closed = Some((false, false));
+                Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                    handle,
+                    op: PeditOp::SetMeshClosedN(false),
+                }))
+            }
+            "U" | "UNDO" if self.undo_count > 0 => {
+                self.undo_count -= 1;
+                if let Some(Some(closed)) = self.mesh_closed_history.pop() {
+                    self.replace_mesh_closed(closed);
+                }
+                Some(CmdResult::UndoDocument)
+            }
+            "U" | "UNDO" => Some(CmdResult::NeedPoint),
+            "X" | "EXIT" => Some(CmdResult::Cancel),
+            _ => None,
+        }
+    }
+
+    /// An option of the main prompt, for a polyline.
+    fn option_text(&mut self, up: &str, handle: Handle, in_space: bool) -> Option<CmdResult> {
+        match up {
+            "W" | "WIDTH" | "F" | "FIT" | "L" | "LTYPE" | "LTYPEGEN" if in_space => None,
+            "E" | "EDIT" if self.multiple.is_empty() => {
+                self.mode = Mode::PolyVertex(0);
+                Some(CmdResult::NeedPoint)
+            }
+            "R" | "REVERSE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                handle,
+                op: PeditOp::Reverse,
+            })),
+            "L" | "LTYPE" | "LTYPEGEN" => {
+                self.mode = Mode::AwaitLinetype;
+                Some(CmdResult::NeedPoint)
+            }
+            "U" | "UNDO" if self.undo_count > 0 => {
+                self.undo_count -= 1;
+                self.mesh_closed_history.pop();
+                if let Some(tangents) = self.tangent_history.pop() {
+                    self.vertex_tangents = tangents;
+                }
+                if let Some(previous) = self.multiple_history.pop() {
+                    self.multiple = previous;
+                    if !self.multiple.is_empty() {
+                        self.target = self.multiple.first().copied();
+                    }
+                }
+                Some(CmdResult::UndoDocument)
+            }
+            "U" | "UNDO" => Some(CmdResult::NeedPoint),
+            "X" | "EXIT" => Some(CmdResult::Cancel),
+            "C" | "CLOSE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                handle,
+                op: PeditOp::SetClosed(true),
+            })),
+            "O" | "OPEN" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                handle,
+                op: PeditOp::SetClosed(false),
+            })),
+            "W" | "WIDTH" => {
+                self.mode = Mode::AwaitWidth;
+                Some(CmdResult::NeedPoint)
+            }
+            "J" | "JOIN" => {
+                self.mode = if self.multiple.is_empty() {
+                    Mode::JoinGather(vec![handle])
+                } else {
+                    Mode::MultipleJoin
+                };
+                Some(CmdResult::NeedPoint)
+            }
+            "F" | "FIT" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                handle,
+                op: PeditOp::FitWithTangents(
+                    self.vertex_tangents
+                        .iter()
+                        .map(|(index, angle)| (*index, *angle))
+                        .collect(),
+                ),
+            })),
+            "S" | "SPLINE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                handle,
+                op: PeditOp::Spline,
+            })),
+            "D" | "DECURVE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                handle,
+                op: PeditOp::Decurve,
+            })),
+            _ => {
+                // Inline shorthand `W <value>`.
+                if let Some(rest) = up.strip_prefix("W ").filter(|_| !in_space) {
+                    let w = crate::entities::common::parse_typed_length(rest)?;
+                    if w >= 0.0 {
+                        return Some(CmdResult::Edit(DocumentEdit::PeditOp {
+                            handle,
+                            op: PeditOp::SetWidth(w),
+                        }));
+                    }
+                }
+                None
+            }
+        }
+    }
+}
+
 impl CadCommand for PeditCommand {
     fn name(&self) -> &'static str {
         "PEDIT"
@@ -638,31 +934,7 @@ impl CadCommand for PeditCommand {
                     op: PeditOp::JoinSelection(self.multiple.clone(), fuzz, self.join_type),
                 }));
             }
-            Mode::MultipleConvert => match up.as_str() {
-                "Y" | "YES" | "" => {
-                    self.pending_multiple = Some(self.multiple.clone());
-                    self.mode = Mode::Options;
-                    Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                        handle: *self.multiple.first()?,
-                        op: PeditOp::ConvertToPolyline,
-                    }))
-                }
-                "N" | "NO" => {
-                    self.multiple.retain(|handle| {
-                        self.info
-                            .get(&handle.value())
-                            .is_some_and(|info| info.is_poly)
-                    });
-                    self.target = self.multiple.first().copied();
-                    self.mode = if self.target.is_some() {
-                        Mode::Options
-                    } else {
-                        Mode::PickTarget
-                    };
-                    Some(CmdResult::NeedPoint)
-                }
-                _ => Some(CmdResult::NeedPoint),
-            },
+            Mode::MultipleConvert => self.multiple_convert_text(&up),
             Mode::ConvertPrompt(handle) => {
                 let handle = *handle;
                 match up.as_str() {
@@ -732,248 +1004,16 @@ impl CadCommand for PeditCommand {
                 self.mode = Mode::PolyVertex(*index);
                 Some(CmdResult::NeedPoint)
             }
-            Mode::PolyRange { start, end, split } => {
-                match up.as_str() {
-                    "N" | "NEXT" => {
-                        if *end + 1 < vertex_count {
-                            *end += 1;
-                        }
-                    }
-                    "P" | "PREVIOUS" => {
-                        *end = end.saturating_sub(1);
-                    }
-                    "X" | "EXIT" => self.mode = Mode::PolyVertex(*start),
-                    "G" | "GO" => {
-                        let (first, last, split) = ((*start).min(*end), (*start).max(*end), *split);
-                        self.mode = Mode::PolyVertex(first);
-                        let op = PeditOp::VertexRange { first, last, split };
-                        self.pending_tangents = self.mapped_tangents(&op);
-                        return Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                            handle: self.target?,
-                            op,
-                        }));
-                    }
-                    _ => {}
-                }
-                Some(CmdResult::NeedPoint)
-            }
-            Mode::PolyVertex(index) => {
-                match up.as_str() {
-                    "N" | "NEXT" => {
-                        if *index + 1 < vertex_count {
-                            *index += 1;
-                        }
-                    }
-                    "P" | "PREVIOUS" => {
-                        *index = index.saturating_sub(1);
-                    }
-                    "T" | "TANGENT" | "W" | "WIDTH" if in_space => {}
-                    "T" | "TANGENT" => self.mode = Mode::PolyTangent(*index),
-                    "B" | "BREAK" => {
-                        self.mode = Mode::PolyRange {
-                            start: *index,
-                            end: *index,
-                            split: true,
-                        }
-                    }
-                    "S" | "STRAIGHTEN" => {
-                        self.mode = Mode::PolyRange {
-                            start: *index,
-                            end: *index,
-                            split: false,
-                        }
-                    }
-                    "I" | "INSERT" => self.mode = Mode::PolyInsert(*index),
-                    "M" | "MOVE" => self.mode = Mode::PolyMove(*index),
-                    "W" | "WIDTH" => self.mode = Mode::PolyWidthStart(*index, current_width),
-                    "X" | "EXIT" => self.mode = Mode::Options,
-                    _ => {}
-                }
-                Some(CmdResult::NeedPoint)
-            }
+            Mode::PolyRange { .. } => return self.range_text(&up, vertex_count),
+            Mode::PolyVertex(_) => self.vertex_text(&up, vertex_count, in_space, current_width),
             Mode::MeshVertexMove(_) => None,
-            Mode::MeshVertex(index) => {
-                let (m, n) = mesh_size?;
-                let count = m.saturating_mul(n);
-                if count == 0 {
-                    self.mode = Mode::Options;
-                    return Some(CmdResult::NeedPoint);
-                }
-                let row = *index / n;
-                let column = *index % n;
-                match up.as_str() {
-                    "N" | "NEXT" => {
-                        self.mesh_vertex_default = 1;
-                        if *index + 1 < count {
-                            *index += 1;
-                        }
-                    }
-                    "P" | "PREVIOUS" => {
-                        self.mesh_vertex_default = -1;
-                        *index = index.saturating_sub(1);
-                    }
-                    "L" | "LEFT" if column > 0 => *index -= 1,
-                    "R" | "RIGHT" if column + 1 < n => *index += 1,
-                    "U" | "UP" if row + 1 < m => *index += n,
-                    "D" | "DOWN" if row > 0 => *index -= n,
-                    "L" | "LEFT" | "R" | "RIGHT" | "U" | "UP" | "D" | "DOWN" => {}
-                    "M" | "MOVE" => self.mode = Mode::MeshVertexMove(*index),
-                    "G" | "REGEN" => {
-                        // Mesh display is regenerated after every edit; keep the
-                        // command active without creating a false undo record.
-                        return Some(CmdResult::NeedPoint);
-                    }
-                    "X" | "EXIT" => self.mode = Mode::Options,
-                    _ => return None,
-                }
-                Some(CmdResult::NeedPoint)
-            }
+            Mode::MeshVertex(_) => self.mesh_vertex_text(&up, mesh_size?),
             Mode::Options => {
                 let handle = self.target?;
                 if mesh_size.is_some() {
-                    return match up.as_str() {
-                        "E" | "EDIT" | "EDIT VERTEX" => {
-                            self.mode = Mode::MeshVertex(0);
-                            Some(CmdResult::NeedPoint)
-                        }
-                        "S" | "SMOOTH" | "SMOOTH SURFACE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                            handle,
-                            op: PeditOp::SetMeshSmooth {
-                                smooth: self.mesh_smooth_type,
-                                m_density: self.mesh_smooth_density.0,
-                                n_density: self.mesh_smooth_density.1,
-                            },
-                        })),
-                        "D" | "DESMOOTH" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                            handle,
-                            op: PeditOp::SetMeshSmooth {
-                                smooth:
-                                    document::entities::polygon_mesh::SurfaceSmoothType::NoSmooth,
-                                m_density: self.mesh_smooth_density.0,
-                                n_density: self.mesh_smooth_density.1,
-                            },
-                        })),
-                        "MC" | "MCLOSE" | "M CLOSE" => {
-                            self.pending_mesh_closed = Some((true, true));
-                            Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                                handle,
-                                op: PeditOp::SetMeshClosedM(true),
-                            }))
-                        }
-                        "MO" | "MOPEN" | "M OPEN" => {
-                            self.pending_mesh_closed = Some((true, false));
-                            Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                                handle,
-                                op: PeditOp::SetMeshClosedM(false),
-                            }))
-                        }
-                        "NC" | "NCLOSE" | "N CLOSE" => {
-                            self.pending_mesh_closed = Some((false, true));
-                            Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                                handle,
-                                op: PeditOp::SetMeshClosedN(true),
-                            }))
-                        }
-                        "NO" | "NOPEN" | "N OPEN" => {
-                            self.pending_mesh_closed = Some((false, false));
-                            Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                                handle,
-                                op: PeditOp::SetMeshClosedN(false),
-                            }))
-                        }
-                        "U" | "UNDO" if self.undo_count > 0 => {
-                            self.undo_count -= 1;
-                            if let Some(Some(closed)) = self.mesh_closed_history.pop() {
-                                self.replace_mesh_closed(closed);
-                            }
-                            Some(CmdResult::UndoDocument)
-                        }
-                        "U" | "UNDO" => Some(CmdResult::NeedPoint),
-                        "X" | "EXIT" => Some(CmdResult::Cancel),
-                        _ => None,
-                    };
+                    return self.mesh_option_text(&up, handle);
                 }
-                match up.as_str() {
-                    "W" | "WIDTH" | "F" | "FIT" | "L" | "LTYPE" | "LTYPEGEN" if in_space => None,
-                    "E" | "EDIT" if self.multiple.is_empty() => {
-                        self.mode = Mode::PolyVertex(0);
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "R" | "REVERSE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                        handle,
-                        op: PeditOp::Reverse,
-                    })),
-                    "L" | "LTYPE" | "LTYPEGEN" => {
-                        self.mode = Mode::AwaitLinetype;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "U" | "UNDO" if self.undo_count > 0 => {
-                        self.undo_count -= 1;
-                        self.mesh_closed_history.pop();
-                        if let Some(tangents) = self.tangent_history.pop() {
-                            self.vertex_tangents = tangents;
-                        }
-                        if let Some(previous) = self.multiple_history.pop() {
-                            self.multiple = previous;
-                            if !self.multiple.is_empty() {
-                                self.target = self.multiple.first().copied();
-                            }
-                        }
-                        Some(CmdResult::UndoDocument)
-                    }
-                    "U" | "UNDO" => Some(CmdResult::NeedPoint),
-                    "X" | "EXIT" => Some(CmdResult::Cancel),
-                    "C" | "CLOSE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                        handle,
-                        op: PeditOp::SetClosed(true),
-                    })),
-                    "O" | "OPEN" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                        handle,
-                        op: PeditOp::SetClosed(false),
-                    })),
-                    "W" | "WIDTH" => {
-                        self.mode = Mode::AwaitWidth;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "J" | "JOIN" => {
-                        self.mode = if self.multiple.is_empty() {
-                            Mode::JoinGather(vec![handle])
-                        } else {
-                            Mode::MultipleJoin
-                        };
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "F" | "FIT" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                        handle,
-                        op: PeditOp::FitWithTangents(
-                            self.vertex_tangents
-                                .iter()
-                                .map(|(index, angle)| (*index, *angle))
-                                .collect(),
-                        ),
-                    })),
-                    "S" | "SPLINE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                        handle,
-                        op: PeditOp::Spline,
-                    })),
-                    "D" | "DECURVE" => Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                        handle,
-                        op: PeditOp::Decurve,
-                    })),
-                    _ => {
-                        // Inline shorthand `W <value>`.
-                        if let Some(rest) = up.strip_prefix("W ").filter(|_| !in_space) {
-                            let w = crate::entities::common::parse_typed_length(rest)?;
-                            if w >= 0.0 {
-                                return self.multiple_result(Some(CmdResult::Edit(DocumentEdit::PeditOp {
-                                    handle,
-                                    op: PeditOp::SetWidth(w),
-                                })));
-                            }
-                        }
-                        None
-                    }
-                }
+                self.option_text(&up, handle, in_space)
             }
         };
         if let Some(CmdResult::Edit(DocumentEdit::PeditOp { op, .. })) = &result {
@@ -1365,6 +1405,155 @@ fn edit_vertex_range_3d(
     (!pieces.is_empty()).then_some(pieces)
 }
 
+/// Give one segment its own start and end width.
+fn set_vertex_width(entity: &mut EntityType, index: usize, start: f64, end: f64) -> bool {
+    if !start.is_finite() || !end.is_finite() || start < 0.0 || end < 0.0 {
+        return false;
+    }
+    match entity {
+        EntityType::LwPolyline(p) => {
+            if index >= p.vertices.len() {
+                return false;
+            }
+            if p.constant_width != 0.0 {
+                for v in &mut p.vertices {
+                    v.start_width = p.constant_width;
+                    v.end_width = p.constant_width;
+                }
+                p.constant_width = 0.0;
+            }
+            p.vertices[index].start_width = start;
+            p.vertices[index].end_width = end;
+            true
+        }
+        EntityType::Polyline2D(p) => {
+            if index >= p.vertices.len() {
+                return false;
+            }
+            for v in &mut p.vertices {
+                if v.start_width == 0.0 {
+                    v.start_width = p.start_width;
+                }
+                if v.end_width == 0.0 {
+                    v.end_width = p.end_width;
+                }
+            }
+            p.start_width = 0.0;
+            p.end_width = 0.0;
+            p.vertices[index].start_width = start;
+            p.vertices[index].end_width = end;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Move a vertex to `point`, or insert one there after it.
+fn edit_vertex(entity: &mut EntityType, index: usize, point: DVec3, insert: bool) -> bool {
+    if !point.is_finite() {
+        return false;
+    }
+    match entity {
+        EntityType::LwPolyline(polyline) => {
+            let plane =
+                crate::entities::curve::ocs_plane(polyline.normal, polyline.elevation);
+            let Some(local) = plane.project([point.x, point.y, point.z]) else {
+                return false;
+            };
+            if index >= polyline.vertices.len() {
+                return false;
+            }
+            if insert {
+                polyline
+                    .vertices
+                    .insert(index + 1, LwVertex::new(Vector2::new(local[0], local[1])));
+            } else {
+                polyline.vertices[index].location = Vector2::new(local[0], local[1]);
+            }
+            true
+        }
+        EntityType::Polyline2D(polyline) => {
+            let plane =
+                crate::entities::curve::ocs_plane(polyline.normal, polyline.elevation);
+            let Some(local) = plane.project([point.x, point.y, point.z]) else {
+                return false;
+            };
+            if index >= polyline.vertices.len() {
+                return false;
+            }
+            let location = Vector3::new(local[0], local[1], polyline.elevation);
+            if insert {
+                polyline.vertices.insert(
+                    index + 1,
+                    document::entities::polyline::Vertex2D::new(location),
+                );
+            } else {
+                polyline.vertices[index].location = location;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Run the linetype through the vertices, or start it again at each.
+fn set_linetype_generation(entity: &mut EntityType, enabled: bool) -> bool {
+    match entity {
+        EntityType::LwPolyline(polyline) => {
+            if polyline.plinegen == enabled {
+                return false;
+            }
+            polyline.plinegen = enabled;
+            true
+        }
+        EntityType::Polyline2D(polyline) => {
+            let flag = document::entities::polyline::PolylineFlags::LINETYPE_CONTINUOUS;
+            let bits = polyline.flags.bits();
+            if (bits & flag.bits() != 0) == enabled {
+                return false;
+            }
+            polyline.flags =
+                document::entities::polyline::PolylineFlags::from_bits(if enabled {
+                    bits | flag.bits()
+                } else {
+                    bits & !flag.bits()
+                });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Give a mesh a smooth surface and the densities it is drawn with.
+fn set_mesh_smooth(
+    entity: &mut EntityType,
+    smooth: document::entities::polygon_mesh::SurfaceSmoothType,
+    m_density: i16,
+    n_density: i16,
+) -> bool {
+    match entity {
+        EntityType::PolygonMesh(mesh) => {
+            let mut changed = mesh.smooth_type != smooth;
+            mesh.smooth_type = smooth;
+            if mesh.smooth_type != document::entities::polygon_mesh::SurfaceSmoothType::NoSmooth
+            {
+                let m_density = m_density.clamp(2, 200);
+                let n_density = n_density.clamp(2, 200);
+                if mesh.m_smooth_density != m_density {
+                    mesh.m_smooth_density = m_density;
+                    changed = true;
+                }
+                if mesh.n_smooth_density != n_density {
+                    mesh.n_smooth_density = n_density;
+                    changed = true;
+                }
+            }
+            changed
+        }
+        _ => false,
+    }
+}
+
 pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
     if let EntityType::Polyline3D(polyline) = entity {
         return apply_pedit_3d(polyline, op);
@@ -1374,97 +1563,12 @@ pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
         | PeditOp::JoinSelection(_, _, _)
         | PeditOp::Join(_)
         | PeditOp::VertexRange { .. } => false,
-        PeditOp::SetVertexWidth { index, start, end } => {
-            if !start.is_finite() || !end.is_finite() || *start < 0.0 || *end < 0.0 {
-                return false;
-            }
-            match entity {
-                EntityType::LwPolyline(p) => {
-                    if *index >= p.vertices.len() {
-                        return false;
-                    }
-                    if p.constant_width != 0.0 {
-                        for v in &mut p.vertices {
-                            v.start_width = p.constant_width;
-                            v.end_width = p.constant_width;
-                        }
-                        p.constant_width = 0.0;
-                    }
-                    p.vertices[*index].start_width = *start;
-                    p.vertices[*index].end_width = *end;
-                    true
-                }
-                EntityType::Polyline2D(p) => {
-                    if *index >= p.vertices.len() {
-                        return false;
-                    }
-                    for v in &mut p.vertices {
-                        if v.start_width == 0.0 {
-                            v.start_width = p.start_width;
-                        }
-                        if v.end_width == 0.0 {
-                            v.end_width = p.end_width;
-                        }
-                    }
-                    p.start_width = 0.0;
-                    p.end_width = 0.0;
-                    p.vertices[*index].start_width = *start;
-                    p.vertices[*index].end_width = *end;
-                    true
-                }
-                _ => false,
-            }
-        }
+        PeditOp::SetVertexWidth { index, start, end } => set_vertex_width(entity, *index, *start, *end),
         PeditOp::EditVertex {
             index,
             point,
             insert,
-        } => {
-            if !point.is_finite() {
-                return false;
-            }
-            match entity {
-                EntityType::LwPolyline(polyline) => {
-                    let plane =
-                        crate::entities::curve::ocs_plane(polyline.normal, polyline.elevation);
-                    let Some(local) = plane.project([point.x, point.y, point.z]) else {
-                        return false;
-                    };
-                    if *index >= polyline.vertices.len() {
-                        return false;
-                    }
-                    if *insert {
-                        polyline
-                            .vertices
-                            .insert(index + 1, LwVertex::new(Vector2::new(local[0], local[1])));
-                    } else {
-                        polyline.vertices[*index].location = Vector2::new(local[0], local[1]);
-                    }
-                    true
-                }
-                EntityType::Polyline2D(polyline) => {
-                    let plane =
-                        crate::entities::curve::ocs_plane(polyline.normal, polyline.elevation);
-                    let Some(local) = plane.project([point.x, point.y, point.z]) else {
-                        return false;
-                    };
-                    if *index >= polyline.vertices.len() {
-                        return false;
-                    }
-                    let location = Vector3::new(local[0], local[1], polyline.elevation);
-                    if *insert {
-                        polyline.vertices.insert(
-                            index + 1,
-                            document::entities::polyline::Vertex2D::new(location),
-                        );
-                    } else {
-                        polyline.vertices[*index].location = location;
-                    }
-                    true
-                }
-                _ => false,
-            }
-        }
+        } => edit_vertex(entity, *index, *point, *insert),
         PeditOp::Reverse => {
             let Some(reversed) = super::reverse::ReverseCommand::reversed(entity) else {
                 return false;
@@ -1472,30 +1576,7 @@ pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
             *entity = reversed;
             true
         }
-        PeditOp::SetLinetypeGeneration(enabled) => match entity {
-            EntityType::LwPolyline(polyline) => {
-                if polyline.plinegen == *enabled {
-                    return false;
-                }
-                polyline.plinegen = *enabled;
-                true
-            }
-            EntityType::Polyline2D(polyline) => {
-                let flag = document::entities::polyline::PolylineFlags::LINETYPE_CONTINUOUS;
-                let bits = polyline.flags.bits();
-                if (bits & flag.bits() != 0) == *enabled {
-                    return false;
-                }
-                polyline.flags =
-                    document::entities::polyline::PolylineFlags::from_bits(if *enabled {
-                        bits | flag.bits()
-                    } else {
-                        bits & !flag.bits()
-                    });
-                true
-            }
-            _ => false,
-        },
+        PeditOp::SetLinetypeGeneration(enabled) => set_linetype_generation(entity, *enabled),
         PeditOp::SetClosed(closed) => match entity {
             EntityType::LwPolyline(p) => {
                 p.is_closed = *closed;
@@ -1588,27 +1669,7 @@ pub fn apply_pedit(entity: &mut EntityType, op: &PeditOp) -> bool {
             smooth,
             m_density,
             n_density,
-        } => match entity {
-            EntityType::PolygonMesh(mesh) => {
-                let mut changed = mesh.smooth_type != *smooth;
-                mesh.smooth_type = *smooth;
-                if mesh.smooth_type != document::entities::polygon_mesh::SurfaceSmoothType::NoSmooth
-                {
-                    let m_density = (*m_density).clamp(2, 200);
-                    let n_density = (*n_density).clamp(2, 200);
-                    if mesh.m_smooth_density != m_density {
-                        mesh.m_smooth_density = m_density;
-                        changed = true;
-                    }
-                    if mesh.n_smooth_density != n_density {
-                        mesh.n_smooth_density = n_density;
-                        changed = true;
-                    }
-                }
-                changed
-            }
-            _ => false,
-        },
+        } => set_mesh_smooth(entity, *smooth, *m_density, *n_density),
         PeditOp::MoveMeshVertex { index, point } => match entity {
             EntityType::PolygonMesh(mesh) => {
                 if !point.is_finite() {
@@ -2165,6 +2226,71 @@ mod editing_tests {
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration { names: &["PEDIT"] }); // PeditCommand
 
+/// The straight span at the start or the end of an open polyline, its free
+/// end last. `None` for a curved span and for every other object.
+fn straight_end(entity: &EntityType, start: bool) -> Option<[[f64; 3]; 2]> {
+    let (points, normal, elevation) = match entity {
+        EntityType::LwPolyline(p) if !p.is_closed && p.vertices.len() >= 2 => {
+            let n = p.vertices.len();
+            let segment = if start { 0 } else { n - 2 };
+            if p.vertices[segment].bulge != 0.0 {
+                return None;
+            }
+            let indices = if start { [1, 0] } else { [n - 2, n - 1] };
+            (
+                indices.map(|i| [p.vertices[i].location.x, p.vertices[i].location.y]),
+                p.normal,
+                p.elevation,
+            )
+        }
+        EntityType::Polyline2D(p) if !p.is_closed() && p.vertices.len() >= 2 => {
+            let n = p.vertices.len();
+            let segment = if start { 0 } else { n - 2 };
+            if p.vertices[segment].bulge != 0.0 {
+                return None;
+            }
+            let indices = if start { [1, 0] } else { [n - 2, n - 1] };
+            (
+                indices.map(|i| [p.vertices[i].location.x, p.vertices[i].location.y]),
+                p.normal,
+                p.elevation,
+            )
+        }
+        _ => return None,
+    };
+    let plane = crate::entities::curve::ocs_plane(normal, elevation);
+    Some(points.map(|point| plane.point_at(point)))
+}
+
+/// Move the first or last vertex of a polyline to a world point.
+fn move_end(entity: &mut EntityType, start: bool, point: [f64; 3]) -> Option<()> {
+    match entity {
+        EntityType::LwPolyline(p) => {
+            let local =
+                crate::entities::curve::ocs_plane(p.normal, p.elevation).project(point)?;
+            let index = if start {
+                0
+            } else {
+                p.vertices.len().checked_sub(1)?
+            };
+            p.vertices[index].location = Vector2::new(local[0], local[1]);
+        }
+        EntityType::Polyline2D(p) => {
+            let local =
+                crate::entities::curve::ocs_plane(p.normal, p.elevation).project(point)?;
+            let index = if start {
+                0
+            } else {
+                p.vertices.len().checked_sub(1)?
+            };
+            p.vertices[index].location.x = local[0];
+            p.vertices[index].location.y = local[1];
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
 /// Extend straight terminal spans before reusing the ordinary source join.
 /// Curved terminal spans and unsupported representations remain unchanged.
 pub fn join_selection_extend(
@@ -2174,66 +2300,6 @@ pub fn join_selection_extend(
     kind: JoinType,
     connector_distance: Option<f64>,
 ) -> Option<(EntityType, Vec<Handle>)> {
-    fn endpoint(entity: &EntityType, start: bool) -> Option<[[f64; 3]; 2]> {
-        let (points, normal, elevation) = match entity {
-            EntityType::LwPolyline(p) if !p.is_closed && p.vertices.len() >= 2 => {
-                let n = p.vertices.len();
-                let segment = if start { 0 } else { n - 2 };
-                if p.vertices[segment].bulge != 0.0 {
-                    return None;
-                }
-                let indices = if start { [1, 0] } else { [n - 2, n - 1] };
-                (
-                    indices.map(|i| [p.vertices[i].location.x, p.vertices[i].location.y]),
-                    p.normal,
-                    p.elevation,
-                )
-            }
-            EntityType::Polyline2D(p) if !p.is_closed() && p.vertices.len() >= 2 => {
-                let n = p.vertices.len();
-                let segment = if start { 0 } else { n - 2 };
-                if p.vertices[segment].bulge != 0.0 {
-                    return None;
-                }
-                let indices = if start { [1, 0] } else { [n - 2, n - 1] };
-                (
-                    indices.map(|i| [p.vertices[i].location.x, p.vertices[i].location.y]),
-                    p.normal,
-                    p.elevation,
-                )
-            }
-            _ => return None,
-        };
-        let plane = crate::entities::curve::ocs_plane(normal, elevation);
-        Some(points.map(|point| plane.point_at(point)))
-    }
-    fn move_endpoint(entity: &mut EntityType, start: bool, point: [f64; 3]) -> Option<()> {
-        match entity {
-            EntityType::LwPolyline(p) => {
-                let local =
-                    crate::entities::curve::ocs_plane(p.normal, p.elevation).project(point)?;
-                let index = if start {
-                    0
-                } else {
-                    p.vertices.len().checked_sub(1)?
-                };
-                p.vertices[index].location = Vector2::new(local[0], local[1]);
-            }
-            EntityType::Polyline2D(p) => {
-                let local =
-                    crate::entities::curve::ocs_plane(p.normal, p.elevation).project(point)?;
-                let index = if start {
-                    0
-                } else {
-                    p.vertices.len().checked_sub(1)?
-                };
-                p.vertices[index].location.x = local[0];
-                p.vertices[index].location.y = local[1];
-            }
-            _ => return None,
-        }
-        Some(())
-    }
     let mut result = source.clone();
     let mut consumed = Vec::new();
     loop {
@@ -2251,11 +2317,11 @@ pub fn join_selection_extend(
             {
                 let a_ends = [false, true]
                     .into_iter()
-                    .filter_map(|start| endpoint(&result, start).map(|points| (start, points)))
+                    .filter_map(|start| straight_end(&result, start).map(|points| (start, points)))
                     .collect::<Vec<_>>();
                 let b_ends = [true, false]
                     .into_iter()
-                    .filter_map(|start| endpoint(candidate, start).map(|points| (start, points)))
+                    .filter_map(|start| straight_end(candidate, start).map(|points| (start, points)))
                     .collect::<Vec<_>>();
                 let a_points = a_ends.iter().map(|(_, points)| *points).collect::<Vec<_>>();
                 let b_points = b_ends.iter().map(|(_, points)| *points).collect::<Vec<_>>();
@@ -2273,8 +2339,8 @@ pub fn join_selection_extend(
                     let mut a = result.clone();
                     let mut b = (*candidate).clone();
                     let joined_pair = if let Some(point) = joint {
-                        if move_endpoint(&mut a, a_start, point).is_none()
-                            || move_endpoint(&mut b, b_start, point).is_none()
+                        if move_end(&mut a, a_start, point).is_none()
+                            || move_end(&mut b, b_start, point).is_none()
                         {
                             continue;
                         }

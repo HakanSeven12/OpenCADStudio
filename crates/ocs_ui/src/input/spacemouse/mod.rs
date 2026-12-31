@@ -10,7 +10,7 @@ use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 #[cfg(target_os = "macos")]
 #[path = "host_macos.rs"]
@@ -371,8 +371,14 @@ impl Bridge {
     }
 }
 
+/// Locks `mutex`. A thread that panicked with the lock leaves a snapshot that
+/// the next event replaces, so the navigation goes on with it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn publish_status(shared: &Mutex<Bridge>, status: Status) {
-    let mut bridge = shared.lock().unwrap();
+    let mut bridge = lock(shared);
     bridge.ever_connected |= status == Status::Ready;
     if bridge.status.as_ref() != Some(&status) {
         if status != Status::Ready {
@@ -405,18 +411,13 @@ impl Service {
         )) {
             return Status::Unsupported;
         }
-        self.0
-            .lock()
-            .unwrap()
-            .status
-            .clone()
-            .unwrap_or(Status::Starting)
+        lock(&self.0).status.clone().unwrap_or(Status::Starting)
     }
     pub fn visible(&self) -> bool {
-        self.0.lock().unwrap().ever_connected
+        lock(&self.0).ever_connected
     }
     pub fn moving(&self) -> bool {
-        let bridge = self.0.lock().unwrap();
+        let bridge = lock(&self.0);
         if let Some(view) = bridge.view.as_ref().filter(|v| v.device_driven()) {
             bridge.pan.moving(view.zoom, view.rotate)
         } else {
@@ -424,17 +425,20 @@ impl Service {
         }
     }
     pub fn frame(&self, milliseconds: f64) {
-        let mut bridge = self.0.lock().unwrap();
-        if bridge.focus
-            && bridge
-                .view
-                .as_ref()
-                .is_some_and(|v| v.device_driven() && v.motion_enabled)
+        let mut bridge = lock(&self.0);
+        let focus = bridge.focus;
+        let Bridge {
+            view,
+            pan,
+            pending_view,
+            ..
+        } = &mut *bridge;
+        if let Some(view) = view
+            .as_mut()
+            .filter(|v| focus && v.device_driven() && v.motion_enabled)
         {
-            let (zoom, rotate) = bridge.view.as_ref().map(|v| (v.zoom, v.rotate)).unwrap();
-            let (delta, orbit) = bridge.pan.frame(milliseconds, zoom, rotate);
+            let (delta, orbit) = pan.frame(milliseconds, view.zoom, view.rotate);
             if delta != DVec3::ZERO || orbit != glam::DVec2::ZERO {
-                let view = bridge.view.as_mut().unwrap();
                 if orbit != glam::DVec2::ZERO {
                     // Yaw about world up and pitch about screen right, around
                     // the pivot; the horizon stays level.
@@ -455,7 +459,7 @@ impl Service {
                 let distance = (view.distance * (delta.z * 2.).exp()).clamp(1e-6, 1e15);
                 view.eye += view.rotation * DVec3::Z * (distance - view.distance);
                 view.distance = distance;
-                bridge.pending_view = bridge.view.clone();
+                *pending_view = Some(view.clone());
             }
             // Also wake after a stale report stops motion, so rendering can idle.
             bridge.wake();
@@ -471,34 +475,34 @@ impl Service {
     }
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn test_connect(&self) {
-        self.0.lock().unwrap().status = Some(Status::Ready);
+        lock(&self.0).status = Some(Status::Ready);
     }
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn test_view(&self) -> Option<View> {
-        self.0.lock().unwrap().view.clone()
+        lock(&self.0).view.clone()
     }
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn test_pan_report(&self, axes: [i16; 6]) {
         let report: Vec<_> = std::iter::once(1)
             .chain(axes.into_iter().flat_map(i16::to_le_bytes))
             .collect();
-        self.0.lock().unwrap().pan.report(&report);
+        lock(&self.0).pan.report(&report);
     }
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn test_propose(&self, change: impl FnOnce(&mut View)) {
-        let mut bridge = self.0.lock().unwrap();
+        let mut bridge = lock(&self.0);
         let mut view = bridge.view.clone().expect("focused drawing snapshot");
         change(&mut view);
         bridge.pending_view = Some(view);
         bridge.moving = true;
     }
     pub fn set_actions(&self, actions: Vec<Action>) {
-        self.0.lock().unwrap().actions = actions;
+        lock(&self.0).actions = actions;
     }
     /// Rebase callbacks that arrived while the UI applied the previous frame.
     /// They still belong to the same gesture, despite the scene revision bump.
     pub fn acknowledge(&self, previous: &Target, applied: &Target) {
-        let mut bridge = self.0.lock().unwrap();
+        let mut bridge = lock(&self.0);
         if previous.same_context(applied) {
             let Bridge {
                 view, pending_view, ..
@@ -511,7 +515,7 @@ impl Service {
         }
     }
     pub fn sync(&self, view: Option<View>, focus: bool) {
-        let mut bridge = self.0.lock().unwrap();
+        let mut bridge = lock(&self.0);
         let context_changed = match (&bridge.view, &view) {
             (Some(old), Some(new)) => !old.target.same_context(&new.target),
             (None, None) => false,
@@ -547,7 +551,7 @@ impl Service {
         }
     }
     pub fn drain(&self) -> (Option<View>, Vec<(Target, String)>) {
-        let mut bridge = self.0.lock().unwrap();
+        let mut bridge = lock(&self.0);
         let view = if bridge.in_transaction {
             None
         } else {

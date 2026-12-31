@@ -970,7 +970,7 @@ mod layout_tests {
     /// The window as it opens, or dragged to a size.
     fn lay_out_in(state: &FindReplaceState, name: &str, dragged: Option<Size>) -> (Size, Places) {
         use crate::ui::modal::{ModalSizing, intrinsic};
-        let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        let renderer = iced::futures::executor::block_on(iced::Renderer::new(
             Default::default(),
             Some("tiny-skia"),
         ))

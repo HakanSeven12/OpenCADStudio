@@ -19,6 +19,12 @@ use iced::widget::{button, checkbox, column, container, row, scrollable, text, S
 use iced::{Background, Border, Element, Length, Theme};
 use std::borrow::Cow;
 
+/// The "Styles in use" filter: whether it is on and the message that sets it.
+pub type InUseFilter = (bool, fn(bool) -> Message);
+
+/// An action's name and its message; `None` leaves it off.
+pub type StyleAction = (Cow<'static, str>, Option<Message>);
+
 /// Everything the shared frame needs. The per-manager `editor` element is the
 /// only bespoke part.
 ///
@@ -63,7 +69,7 @@ pub struct Scaffold<'a, 'b> {
     pub on_list_scroll: Option<fn(iced::widget::scrollable::Viewport) -> Message>,
     /// "Styles in use" list filter: whether it is on and the message that
     /// sets it. `None` for managers without one.
-    pub in_use_filter: Option<(bool, fn(bool) -> Message)>,
+    pub in_use_filter: Option<InUseFilter>,
     /// Why Apply is off while the editor holds values it cannot apply, shown
     /// beside the button; New, Copy, Delete and Import are off with it.
     /// `None` keeps them on.
@@ -82,13 +88,13 @@ pub struct Scaffold<'a, 'b> {
     /// A right click on a style (the text style list's actions).
     pub on_context: Option<fn(String) -> Message>,
     /// The style whose actions show under it, and those actions.
-    pub context_menu: Option<(&'b str, Vec<(Cow<'static, str>, Option<Message>)>)>,
+    pub context_menu: Option<(&'b str, Vec<StyleAction>)>,
     /// A manager whose list nests entries (family members, overrides)
     /// draws its own; it replaces the plain rows and the in-use filter.
     pub list: Option<Element<'a, Message>>,
     /// Manager-specific actions after New / Copy / Delete (Override…,
     /// Compare…); `None` leaves one off.
-    pub extra_actions: Vec<(Cow<'static, str>, Option<Message>)>,
+    pub extra_actions: Vec<StyleAction>,
     /// Card layout: the list as a titled card with its count beside the
     /// editor's own cards, the toolbar on a raised strip. `None` keeps the
     /// plain frame.
@@ -156,18 +162,9 @@ pub fn view<'a, 'b>(s: Scaffold<'a, 'b>) -> Element<'a, Message> {
     // A value the editor cannot apply would be lost by leaving the style, so
     // the list operations wait with Apply.
     let editable = s.apply_blocked.is_none();
-    // Standard, the current style and a style texts use cannot be deleted.
-    let in_use = s
-        .styles
-        .iter()
-        .position(|name| name == s.selected)
-        .and_then(|index| s.rows?.get(index))
-        .is_some_and(|row| row.count > 0);
-    let can_delete = editable
-        && !s.read_only
-        && (s.delete_in_use || !in_use)
-        && !s.selected.eq_ignore_ascii_case("Standard")
-        && s.current != Some(s.selected);
+    let can_delete = editable && can_delete(&s);
+    let card_mode = s.list_title.is_some();
+    let rows = list_rows(&s, card_mode);
     // ── Toolbar: New / Copy / Delete | … | Set Current / Apply ────────────
     let mut bar = row![
         tool_button(NEW, t!("New"), editable.then_some(s.on_new), false, compact),
@@ -224,7 +221,6 @@ pub fn view<'a, 'b>(s: Scaffold<'a, 'b>) -> Element<'a, Message> {
         ))
         .spacing(4)
         .align_y(iced::Center);
-    let card_mode = s.list_title.is_some();
     let toolbar = container(bar)
         .style(move |theme: &Theme| container::Style {
             background: Some(Background::Color(theme.palette().background.weak.color)),
@@ -237,9 +233,93 @@ pub fn view<'a, 'b>(s: Scaffold<'a, 'b>) -> Element<'a, Message> {
         .width(width)
         .padding(if card_mode { [7, 8] } else { [5, 8] });
 
-    // ── Left: style list (single click selects, double click renames) ─────
-    let rows: Vec<Element<'_, Message>> = s
+    let filter = in_use_checkbox(s.in_use_filter);
+    if let Some(title) = s.list_title {
+        return card_frame(
+            s.sizing,
+            title,
+            rows,
+            window_of(s.kind),
+            s.in_use_filter,
+            toolbar.into(),
+            s.editor,
+        );
+    }
+    let custom_list = s.list.is_some();
+    let list_panel = if let Some(list) = s.list {
+        container(
+            column![text(t!("Styles")).size(10).style(muted_text_style), list]
+                .spacing(4)
+                .height(height),
+        )
+    } else {
+        container(
+            column![
+                text(t!("Styles")).size(10).style(muted_text_style),
+                filter,
+                // The scrollbar gets its own gutter instead of covering the counts.
+                container({
+                    let list = scrollable(column(rows).spacing(1))
+                        .spacing(2)
+                        .height(height);
+                    match s.on_list_scroll {
+                        Some(on_scroll) => list.id(linetype_list_id()).on_scroll(on_scroll),
+                        None => keyed_list(list, window_of(s.kind)),
+                    }
+                })
+                .style(list_style)
+                .width(width)
+                .height(height)
+                .padding(2),
+                text(t!("Double-click a name to rename it."))
+                    .size(10)
+                    .style(muted_text_style),
+            ]
+            .spacing(4)
+            .height(height),
+        )
+    }
+    // A list with counts, or a manager's own list, needs room for a name and
+    // what it shows beside it.
+    .width(if s.rows.is_some() || custom_list { 240 } else { 170 })
+    .height(height)
+    .padding(iced::Padding {
+        top: 12.0,
+        right: 8.0,
+        bottom: 12.0,
+        left: 12.0,
+    });
+
+    let body = row![list_panel, vsep(height), s.editor].height(height);
+
+    container(column![toolbar, hdivider(width), body])
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().background.base.color)),
+            ..Default::default()
+        })
+        .width(width)
+        .height(height)
+        .into()
+}
+
+/// Whether the selected style is one that Delete may take.
+fn can_delete(s: &Scaffold<'_, '_>) -> bool {
+    // Standard, the current style and a style texts use cannot be deleted.
+    let in_use = s
         .styles
+        .iter()
+        .position(|name| name == s.selected)
+        .and_then(|index| s.rows?.get(index))
+        .is_some_and(|row| row.count > 0);
+    !s.read_only
+        && (s.delete_in_use || !in_use)
+        && !s.selected.eq_ignore_ascii_case("Standard")
+        && s.current != Some(s.selected)
+}
+
+/// The rows of the style list: a click selects, a double click renames.
+fn list_rows<'a>(s: &Scaffold<'a, '_>, card_mode: bool) -> Vec<Element<'a, Message>> {
+    s.styles
         .iter()
         .enumerate()
         .map(|(index, name)| {
@@ -288,9 +368,12 @@ pub fn view<'a, 'b>(s: Scaffold<'a, 'b>) -> Element<'a, Message> {
                 _ => entry,
             }
         })
-        .collect();
+        .collect()
+}
 
-    let filter: Element<'_, Message> = match s.in_use_filter {
+/// The "Styles in use" filter, for a manager that has one.
+fn in_use_checkbox<'a>(filter: Option<InUseFilter>) -> Element<'a, Message> {
+    match filter {
         Some((on, message)) => checkbox(on)
             .label(t!("Styles in use"))
             .on_toggle(message)
@@ -298,84 +381,21 @@ pub fn view<'a, 'b>(s: Scaffold<'a, 'b>) -> Element<'a, Message> {
             .text_size(11)
             .into(),
         None => Space::new().height(0).into(),
-    };
-    if let Some(title) = s.list_title {
-        return card_frame(
-            s.sizing,
-            title,
-            rows,
-            window_of(s.kind),
-            s.in_use_filter,
-            toolbar.into(),
-            s.editor,
-        );
     }
-    let custom_list = s.list.is_some();
-    let list_panel = if let Some(list) = s.list {
-        container(
-            column![text(t!("Styles")).size(10).style(muted_text_style), list]
-                .spacing(4)
-                .height(height),
-        )
-    } else {
-        container(
-            column![
-                text(t!("Styles")).size(10).style(muted_text_style),
-                filter,
-                // The scrollbar gets its own gutter instead of covering the counts.
-                container({
-                    let list = scrollable(column(rows).spacing(1))
-                        .spacing(2)
-                        .height(height);
-                    match s.on_list_scroll {
-                        Some(on_scroll) => list.id(linetype_list_id()).on_scroll(on_scroll),
-                        None => keyed_list(list, window_of(s.kind)),
-                    }
-                })
-                .style(|theme: &Theme| {
-                    let palette = theme.palette();
-                    container::Style {
-                        background: Some(Background::Color(palette.background.weak.color)),
-                        border: Border {
-                            color: palette.background.neutral.color,
-                            width: 1.0,
-                            radius: 3.0.into(),
-                        },
-                        ..Default::default()
-                    }
-                })
-                .width(width)
-                .height(height)
-                .padding(2),
-                text(t!("Double-click a name to rename it."))
-                    .size(10)
-                    .style(muted_text_style),
-            ]
-            .spacing(4)
-            .height(height),
-        )
+}
+
+/// The frame of the style list.
+fn list_style(theme: &Theme) -> container::Style {
+    let palette = theme.palette();
+    container::Style {
+        background: Some(Background::Color(palette.background.weak.color)),
+        border: Border {
+            color: palette.background.neutral.color,
+            width: 1.0,
+            radius: 3.0.into(),
+        },
+        ..Default::default()
     }
-    // A list with counts, or a manager's own list, needs room for a name and
-    // what it shows beside it.
-    .width(if s.rows.is_some() || custom_list { 240 } else { 170 })
-    .height(height)
-    .padding(iced::Padding {
-        top: 12.0,
-        right: 8.0,
-        bottom: 12.0,
-        left: 12.0,
-    });
-
-    let body = row![list_panel, vsep(height), s.editor].height(height);
-
-    container(column![toolbar, hdivider(width), body])
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.base.color)),
-            ..Default::default()
-        })
-        .width(width)
-        .height(height)
-        .into()
 }
 
 /// The card layout: the toolbar on a raised strip, the list as a titled
@@ -385,7 +405,7 @@ fn card_frame<'a>(
     title: Cow<'static, str>,
     rows: Vec<Element<'a, Message>>,
     window: ModalKind,
-    in_use_filter: Option<(bool, fn(bool) -> Message)>,
+    in_use_filter: Option<InUseFilter>,
     toolbar: Element<'a, Message>,
     editor: Element<'a, Message>,
 ) -> Element<'a, Message> {
@@ -799,7 +819,7 @@ pub fn style_exists(doc: &Document, kind: StyleKind, name: &str) -> bool {
 pub enum StyleImportMsg {
     Pick(StyleKind),
     File(StyleKind, Option<std::path::PathBuf>),
-    Loaded(StyleKind, Result<(String, document::Document), String>),
+    Loaded(StyleKind, Result<(String, Box<document::Document>), String>),
     Toggle(String),
     Apply,
     Confirm(bool),

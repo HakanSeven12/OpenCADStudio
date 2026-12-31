@@ -16,15 +16,15 @@ impl Wake {
     }
     pub fn signal(&self) {
         let (signalled, condvar) = &*self.0;
-        *signalled.lock().unwrap() = true;
+        *lock(signalled) = true;
         condvar.notify_one();
     }
     pub fn wait(&self, timeout: Duration) {
         let (signalled, condvar) = &*self.0;
-        let guard = signalled.lock().unwrap();
+        let guard = lock(signalled);
         let (mut guard, _) = condvar
             .wait_timeout_while(guard, timeout, |signalled| !*signalled)
-            .unwrap();
+            .unwrap_or_else(PoisonError::into_inner);
         *guard = false;
     }
 }
@@ -93,7 +93,7 @@ static CLIENT: Mutex<Option<(Control, u16)>> = Mutex::new(None);
 /// Keeps the client for [`claim_device`]. The driver gives 0 to a client that
 /// it refuses.
 fn set_client(control: Option<Control>, client: u16) {
-    *CLIENT.lock().unwrap() = control.filter(|_| client != 0).map(|c| (c, client));
+    *lock(&CLIENT) = control.filter(|_| client != 0).map(|c| (c, client));
 }
 
 /// Asks the driver to send the axes to the reader. After NavLib goes inactive,
@@ -102,7 +102,7 @@ fn set_client(control: Option<Control>, client: u16) {
 /// signature, but it activates this client too. Returns false while there is no
 /// client to ask for.
 pub(super) fn claim_device() -> bool {
-    let client = CLIENT.lock().unwrap();
+    let client = lock(&CLIENT);
     let Some((control, id)) = *client else {
         return false;
     };
@@ -152,7 +152,7 @@ impl AxisReader {
                     .map_err(|e| e.to_string())?,
             )
         };
-        *READER.lock().unwrap() = Some(shared);
+        *lock(&READER) = Some(shared);
         DEVICES.store(0, Ordering::Release);
         // From here, Drop undoes a start that fails, so that the next one can
         // succeed.
@@ -198,7 +198,7 @@ impl Drop for AxisReader {
             }
             (self.cleanup)();
         }
-        *READER.lock().unwrap() = None;
+        *lock(&READER) = None;
     }
 }
 
@@ -211,7 +211,7 @@ unsafe extern "C" fn message(_product: u32, kind: u32, argument: *mut c_void) {
     if state.command != HANDLE_AXIS {
         return;
     }
-    let Some(shared) = READER.lock().unwrap().clone() else {
+    let Some(shared) = lock(&READER).clone() else {
         return;
     };
     let axes = state.axis;
@@ -234,7 +234,7 @@ unsafe extern "C" fn removed(_product: u32) {
     if DEVICES.load(Ordering::Acquire) > 0 {
         DEVICES.fetch_sub(1, Ordering::AcqRel);
     }
-    let Some(shared) = READER.lock().unwrap().clone() else {
+    let Some(shared) = lock(&READER).clone() else {
         return;
     };
     let Ok(mut bridge) = shared.lock() else {
@@ -337,7 +337,7 @@ mod tests {
     fn reading(view: View) -> Service {
         let service = Service::default();
         service.sync(Some(view), true);
-        *READER.lock().unwrap() = Some(service.0.clone());
+        *lock(&READER) = Some(service.0.clone());
         DEVICES.store(0, Ordering::Release);
         SIGNED_IN.store(true, Ordering::Release);
         service
@@ -366,7 +366,7 @@ mod tests {
         unsafe { removed(0) };
         assert!(!panning(&service));
         assert_eq!(connected(), Ok(false));
-        *READER.lock().unwrap() = None;
+        *lock(&READER) = None;
     }
 
     #[test]
@@ -381,7 +381,7 @@ mod tests {
         let service = reading(orbit);
         send(DEVICE_STATE, state(HANDLE_AXIS, [350, 0, 0, 0, 0, 0]));
         assert!(!panning(&service));
-        *READER.lock().unwrap() = None;
+        *lock(&READER) = None;
     }
 
     #[test]
@@ -398,7 +398,7 @@ mod tests {
         assert!(wakes([350, 0, 0, 0, 0, 0]));
         assert!(wakes([0; 6]));
         assert!(!wakes([0; 6]));
-        *READER.lock().unwrap() = None;
+        *lock(&READER) = None;
     }
 
     #[test]
@@ -413,7 +413,7 @@ mod tests {
         let service = reading(paused);
         send(DEVICE_STATE, state(HANDLE_AXIS, [350, 0, 0, 0, 0, 0]));
         assert!(!panning(&service));
-        *READER.lock().unwrap() = None;
+        *lock(&READER) = None;
     }
 
     #[test]
@@ -424,7 +424,7 @@ mod tests {
         // A sign-in that waits for the driver has no devices yet.
         SIGNED_IN.store(false, Ordering::Release);
         assert_eq!(connected(), Ok(true));
-        *READER.lock().unwrap() = None;
+        *lock(&READER) = None;
     }
 
     /// The calls that reached the fake driver: client, message, parameter.
@@ -438,9 +438,9 @@ mod tests {
     fn claiming_the_device_activates_the_registered_client() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         CLAIMS.lock().unwrap().clear();
-        *CLIENT.lock().unwrap() = Some((record, 7));
+        *lock(&CLIENT) = Some((record, 7));
         assert!(claim_device());
-        *CLIENT.lock().unwrap() = None;
+        *lock(&CLIENT) = None;
         assert_eq!(*CLAIMS.lock().unwrap(), [(7, 0x3364_6163, 0)]);
     }
 
@@ -448,7 +448,7 @@ mod tests {
     fn a_stopped_or_refused_reader_does_not_call_the_driver() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         CLAIMS.lock().unwrap().clear();
-        *CLIENT.lock().unwrap() = Some((record, 7));
+        *lock(&CLIENT) = Some((record, 7));
         set_client(Some(record), 0);
         assert!(!claim_device());
         set_client(None, 7);

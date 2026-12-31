@@ -522,16 +522,16 @@ const VECTOR3_ELEMENTS: u32 = 3;
 /// The value a commit sets a list field to from one of its elements: the
 /// stored list with the element at `index` replaced by `value`; a shorter or
 /// missing list grows with empty elements up to it.
-fn with_element(mut list: serde_json::Value, index: usize, value: serde_json::Value) -> serde_json::Value {
-    if !list.is_array() {
-        list = serde_json::Value::Array(vec![serde_json::Value::Null; VECTOR3_ELEMENTS as usize]);
-    }
-    let elements = list.as_array_mut().expect("the value is an array now");
+fn with_element(list: serde_json::Value, index: usize, value: serde_json::Value) -> serde_json::Value {
+    let mut elements = match list {
+        serde_json::Value::Array(elements) => elements,
+        _ => vec![serde_json::Value::Null; VECTOR3_ELEMENTS as usize],
+    };
     while elements.len() <= index {
         elements.push(serde_json::Value::Null);
     }
     elements[index] = value;
-    list
+    serde_json::Value::Array(elements)
 }
 
 /// What a commit writes for an element column (`read`, `index` and `write`
@@ -584,6 +584,13 @@ pub(crate) enum CommitOutcome {
     /// The commit was refused; the drawing is unchanged and the reason
     /// shows in the panel.
     Refused { reason: String },
+}
+
+/// A table row as the plugin served it: its stable key and the drawing's
+/// revision then.
+struct ServedRow<'a> {
+    key: &'a str,
+    revision: u64,
 }
 
 impl<'a> HostSession<'a> {
@@ -695,40 +702,7 @@ impl<'a> HostSession<'a> {
         let Ok(summary) = serde_json::from_str::<serde_json::Value>(summary_json) else {
             return self.host_table_refuse(panel_id, control_id, "the page answer is not JSON");
         };
-        let (rows_value, total, more, cursor) = if binding.op == ops::OP_LIST {
-            (
-                summary
-                    .get("objects")
-                    .and_then(serde_json::Value::as_array)
-                    .cloned(),
-                summary.get("total").and_then(serde_json::Value::as_u64),
-                summary
-                    .get("truncated")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false),
-                summary
-                    .get("cursor")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned),
-            )
-        } else {
-            (
-                summary
-                    .get("rows")
-                    .and_then(serde_json::Value::as_array)
-                    .cloned(),
-                None,
-                summary
-                    .get("cursor")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|_| true)
-                    .unwrap_or(false),
-                summary
-                    .get("cursor")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned),
-            )
-        };
+        let page = PageAnswer::read(&summary, &binding.op);
         let Some(revision) = summary.get("rev").and_then(serde_json::Value::as_u64) else {
             return self.host_table_refuse(
                 panel_id,
@@ -736,7 +710,7 @@ impl<'a> HostSession<'a> {
                 "the page answer names no revision",
             );
         };
-        let rows_value = rows_value.unwrap_or_default();
+        let rows_value = page.rows.unwrap_or_default();
         let insertion_units = self.document().header.insertion_units;
         let args = binding.args();
         let offset = self
@@ -750,60 +724,13 @@ impl<'a> HostSession<'a> {
         // caps — and formats the values into the cells. A read column rides
         // the same invocation: its path is among the ones the items name.
         let get_paths = table_get_paths(&binding.columns);
-        let mut field_values: Vec<Option<serde_json::Value>> = Vec::new();
-        if binding.op == ops::OP_LIST && !get_paths.is_empty() && !rows_value.is_empty() {
-            let paths = &get_paths;
-            let items: Vec<OpItem> = rows_value
-                .iter()
-                .enumerate()
-                .map(|(item_id, row)| {
-                    let mut item = serde_json::json!({
-                        "handle": row.get("ref").and_then(serde_json::Value::as_str).unwrap_or(""),
-                        "paths": paths,
-                    });
-                    // The cell read is the owner's budget read too: the
-                    // binding's grant covers every read the table needs.
-                    if let Some(grant_id) = &binding.grant_id {
-                        item["grant_id"] = serde_json::json!(grant_id);
-                    }
-                    OpItem {
-                        item_id: item_id as u32,
-                        args_json: item.to_string(),
-                    }
-                })
-                .collect();
-            let get_request = OpRequest {
-                request_id: next_request_id(),
-                op_id: ops::OP_GET.to_owned(),
-                undo: None,
-                apply: OpApply::AllOrNothing,
-                items,
-            };
-            let mut context = OpContext {
-                plugin_id,
-                session: self,
-            };
-            let fields = crate::plugin::ops::invoke(&mut context, &get_request)
-                .ok()
-                .map(|response| {
-                    response
-                        .results
-                        .iter()
-                        .map(|result| match &result.outcome {
-                            OpItemOutcome::Applied { summary_json } => {
-                                serde_json::from_str::<serde_json::Value>(summary_json)
-                                    .ok()
-                                    .and_then(|summary| {
-                                        summary.get("values").cloned().filter(|v| !v.is_null())
-                                    })
-                            }
-                            _ => None,
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            field_values = fields;
-        }
+        let reads_fields =
+            binding.op == ops::OP_LIST && !get_paths.is_empty() && !rows_value.is_empty();
+        let field_values = if reads_fields {
+            self.host_table_field_values(plugin_id, binding, &rows_value, &get_paths)
+        } else {
+            Vec::new()
+        };
         let mut served: Vec<HostTableRow> = rows_value
             .iter()
             .enumerate()
@@ -884,9 +811,9 @@ impl<'a> HostSession<'a> {
             };
         };
         state.revision = revision;
-        state.total = total.or(state.total);
-        state.cursor = cursor;
-        state.complete = !more;
+        state.total = page.total.or(state.total);
+        state.cursor = page.cursor;
+        state.complete = !page.more;
         state.status = None;
         state.rows.extend(served);
         // The served window is bounded: rows past the cap evict from the
@@ -900,6 +827,64 @@ impl<'a> HostSession<'a> {
             served: served_count,
             refused: None,
         }
+    }
+
+    /// The stored fields of the served rows, one bounded `entity.get@1` item per
+    /// row. Empty when the op refuses the request.
+    fn host_table_field_values(
+        &mut self,
+        plugin_id: &str,
+        binding: &HostTableBinding,
+        rows: &[serde_json::Value],
+        paths: &[&str],
+    ) -> Vec<Option<serde_json::Value>> {
+        let items: Vec<OpItem> = rows
+            .iter()
+            .enumerate()
+            .map(|(item_id, row)| {
+                let mut item = serde_json::json!({
+                    "handle": row.get("ref").and_then(serde_json::Value::as_str).unwrap_or(""),
+                    "paths": paths,
+                });
+                // The cell read is the owner's budget read too: the
+                // binding's grant covers every read the table needs.
+                if let Some(grant_id) = &binding.grant_id {
+                    item["grant_id"] = serde_json::json!(grant_id);
+                }
+                OpItem {
+                    item_id: item_id as u32,
+                    args_json: item.to_string(),
+                }
+            })
+            .collect();
+        let get_request = OpRequest {
+            request_id: next_request_id(),
+            op_id: ops::OP_GET.to_owned(),
+            undo: None,
+            apply: OpApply::AllOrNothing,
+            items,
+        };
+        let mut context = OpContext {
+            plugin_id,
+            session: self,
+        };
+        let Ok(response) = crate::plugin::ops::invoke(&mut context, &get_request) else {
+            return Vec::new();
+        };
+        response
+            .results
+            .iter()
+            .map(|result| match &result.outcome {
+                OpItemOutcome::Applied { summary_json } => {
+                    serde_json::from_str::<serde_json::Value>(summary_json)
+                        .ok()
+                        .and_then(|summary| {
+                            summary.get("values").cloned().filter(|v| !v.is_null())
+                        })
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// Records a fetch refusal: the rows the table holds stay, the reason
@@ -1030,57 +1015,15 @@ impl<'a> HostSession<'a> {
                     "the column reads its stored value; it takes no edit",
                 );
             }
-            self.host_table_deliver_edit(
-                &owner, panel_id, control_id, &key, column, text, revision,
-            );
+            let row = ServedRow { key: &key, revision };
+            self.host_table_deliver_edit(&owner, panel_id, control_id, row, column, text);
             return CommitOutcome::Delivered;
         };
-        // The value the commit carries, in the form the op takes: a text
-        // field commits its text as it is, a whole-number field its parsed
-        // number. Anything else was refused at registration.
-        let args = binding.args();
-        let param = args
-            .get("kind")
-            .and_then(serde_json::Value::as_str)
-            .and_then(crate::plugin::kinds::find_kind)
-            .and_then(|kind| kind.civil.iter().find(|param| param.path == write_path));
-        let value = match param.map(|param| param.kind) {
-            Some("u32") => match text.trim().parse::<u32>() {
-                Ok(number) => serde_json::json!(number),
-                Err(_) => {
-                    return self.host_table_commit_refused(
-                        panel_id,
-                        control_id,
-                        column,
-                        "the cell text is no whole number the field takes",
-                    );
-                }
-            },
-            // One element of a list field: the commit sets the field whole,
-            // the stored list with the cell's number at the column's index.
-            Some(VECTOR3_KIND) if column.read.as_deref() == Some(write_path) => {
-                let kind_id = args
-                    .get("kind")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned);
-                let value = match (
-                    crate::plugin::reads::parse_handle(&key),
-                    column.index,
-                    kind_id,
-                ) {
-                    (Some(handle), Some(index), Some(kind_id)) => {
-                        element_set_value(self.document(), handle, &kind_id, write_path, index, text)
-                    }
-                    _ => Err("the column names no element of the field the cell could write".to_owned()),
-                };
-                match value {
-                    Ok(value) => value,
-                    Err(reason) => {
-                        return self.host_table_commit_refused(panel_id, control_id, column, &reason);
-                    }
-                }
+        let value = match self.host_table_cell_value(&binding, column, write_path, &key, text) {
+            Ok(value) => value,
+            Err(reason) => {
+                return self.host_table_commit_refused(panel_id, control_id, column, &reason);
             }
-            _ => serde_json::json!(text),
         };
         let request = OpRequest {
             request_id: next_request_id(),
@@ -1125,21 +1068,7 @@ impl<'a> HostSession<'a> {
                 message,
                 field_errors,
             }) => {
-                let mut errors: Vec<ocs_plugin_api::dialog::PanelCellError> = field_errors
-                    .iter()
-                    .map(|error| ocs_plugin_api::dialog::PanelCellError {
-                        path: error.path.clone(),
-                        code: error.code.clone(),
-                        message: error.message.clone(),
-                    })
-                    .collect();
-                if errors.is_empty() {
-                    errors.push(ocs_plugin_api::dialog::PanelCellError {
-                        path: write_path.to_owned(),
-                        code: code.clone(),
-                        message: message.clone(),
-                    });
-                }
+                let errors = cell_errors(field_errors, write_path, code, message);
                 self.host_table_commit_panel_fields(panel_id, errors, Vec::new());
                 CommitOutcome::Refused {
                     reason: format!("{code}: {message}"),
@@ -1151,6 +1080,41 @@ impl<'a> HostSession<'a> {
                 column,
                 "the op answered no item",
             ),
+        }
+    }
+
+    /// The value a commit of `text` carries, in the form the op takes: a text
+    /// field commits its text as it is, a whole-number field its parsed
+    /// number. Anything else was refused at registration.
+    fn host_table_cell_value(
+        &self,
+        binding: &HostTableBinding,
+        column: &HostTableColumn,
+        write_path: &str,
+        key: &str,
+        text: &str,
+    ) -> Result<serde_json::Value, String> {
+        let args = binding.args();
+        let kind_id = args.get("kind").and_then(serde_json::Value::as_str);
+        let param = kind_id
+            .and_then(crate::plugin::kinds::find_kind)
+            .and_then(|kind| kind.civil.iter().find(|param| param.path == write_path));
+        match param.map(|param| param.kind) {
+            Some("u32") => match text.trim().parse::<u32>() {
+                Ok(number) => Ok(serde_json::json!(number)),
+                Err(_) => Err("the cell text is no whole number the field takes".to_owned()),
+            },
+            // One element of a list field: the commit sets the field whole,
+            // the stored list with the cell's number at the column's index.
+            Some(VECTOR3_KIND) if column.read.as_deref() == Some(write_path) => {
+                match (crate::plugin::reads::parse_handle(key), column.index, kind_id) {
+                    (Some(handle), Some(index), Some(kind_id)) => {
+                        element_set_value(self.document(), handle, kind_id, write_path, index, text)
+                    }
+                    _ => Err("the column names no element of the field the cell could write".to_owned()),
+                }
+            }
+            _ => Ok(serde_json::json!(text)),
         }
     }
 
@@ -1225,10 +1189,9 @@ impl<'a> HostSession<'a> {
         owner: &str,
         panel_id: &str,
         control_id: &str,
-        row_key: &str,
+        row: ServedRow<'_>,
         column: &HostTableColumn,
         text: &str,
-        revision: u64,
     ) {
         crate::plugin::v4_support::publish_panel_action_to_plugin(
             Some(owner),
@@ -1239,14 +1202,14 @@ impl<'a> HostSession<'a> {
             Some(DialogValue::Fields(HashMap::from([
                 (
                     "row_key".to_owned(),
-                    DialogValue::Text(ops::clip_text(row_key)),
+                    DialogValue::Text(ops::clip_text(row.key)),
                 ),
                 (
                     "column_id".to_owned(),
                     DialogValue::Text(ops::clip_text(&column.id)),
                 ),
                 ("value".to_owned(), DialogValue::Text(ops::clip_text(text))),
-                ("rev".to_owned(), DialogValue::Number(revision as f64)),
+                ("rev".to_owned(), DialogValue::Number(row.revision as f64)),
             ]))),
         );
     }
@@ -1647,5 +1610,73 @@ fn read_cell_element(value: &serde_json::Value, index: Option<u32>) -> Option<&s
         Some(index) => value
             .as_array()
             .and_then(|elements| elements.get(index as usize)),
+    }
+}
+
+/// The cell errors of a rejected commit: the op's own field errors, or the
+/// refusal itself at the path the cell writes.
+fn cell_errors(
+    field_errors: &[ocs_plugin_api::ops::OpFieldError],
+    write_path: &str,
+    code: &str,
+    message: &str,
+) -> Vec<ocs_plugin_api::dialog::PanelCellError> {
+    use ocs_plugin_api::dialog::PanelCellError;
+    if field_errors.is_empty() {
+        return vec![PanelCellError {
+            path: write_path.to_owned(),
+            code: code.to_owned(),
+            message: message.to_owned(),
+        }];
+    }
+    field_errors
+        .iter()
+        .map(|error| PanelCellError {
+            path: error.path.clone(),
+            code: error.code.clone(),
+            message: error.message.clone(),
+        })
+        .collect()
+}
+
+/// One applied page answer of an object list or a row page.
+struct PageAnswer {
+    rows: Option<Vec<serde_json::Value>>,
+    total: Option<u64>,
+    /// Whether rows follow this page.
+    more: bool,
+    cursor: Option<String>,
+}
+
+impl PageAnswer {
+    fn read(summary: &serde_json::Value, op: &str) -> Self {
+        let rows_of = |key: &str| {
+            summary
+                .get(key)
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+        };
+        let cursor = summary
+            .get("cursor")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        if op == ops::OP_LIST {
+            Self {
+                rows: rows_of("objects"),
+                total: summary.get("total").and_then(serde_json::Value::as_u64),
+                more: summary
+                    .get("truncated")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+                cursor,
+            }
+        } else {
+            Self {
+                rows: rows_of("rows"),
+                total: None,
+                more: cursor.is_some(),
+                cursor,
+            }
+        }
     }
 }

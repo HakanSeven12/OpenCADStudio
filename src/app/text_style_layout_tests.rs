@@ -36,8 +36,10 @@ fn manager() -> OpenCADStudio {
     let mut mtext = MText::with_value("B", Vector3::ZERO);
     mtext.style = "notes".into();
     doc.add_entity(EntityType::MText(Box::new(mtext))).unwrap();
-    let mut attdef = AttributeDefinition::default();
-    attdef.text_style = "Notes".into();
+    let mut attdef = AttributeDefinition {
+        text_style: "Notes".into(),
+        ..Default::default()
+    };
     attdef.common.owner_handle = owner;
     let handle = doc
         .add_entity(EntityType::AttributeDefinition(Box::new(attdef)))

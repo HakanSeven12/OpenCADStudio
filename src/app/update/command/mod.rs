@@ -23,9 +23,6 @@ use document::{EntityType as AcadEntityType, Handle};
 use iced::time::Instant;
 use iced::{mouse, Point, Task};
 
-/// Return `(new vertex grip id, old vertex count)` for polyline Add Vertex.
-/// LWPolyline segment grips live after the vertex grips, so translate their id
-
 mod tabs;
 mod submit;
 mod layer_manager;
@@ -170,65 +167,71 @@ impl OpenCADStudio {
                     self.command_line.input.push_str(&s);
                 }
             } else {
-                // A letter after digits typed into a field makes the whole
-                // entry an option keyword such as `2P` or `3P` (#2312).
-                if s.starts_with(|c: char| c.is_alphabetic())
-                    && self.command_line.input.is_empty()
-                    && self.prefs.dyn_input
-                    && !self.tabs[i].dyn_fields.is_empty()
-                {
-                    let a = self.tabs[i]
-                        .dyn_active
-                        .min(self.tabs[i].dyn_fields.len() - 1);
-                    if let Some(typed) = self.tabs[i].dyn_fields[a].buffer.take() {
-                        self.command_line.input = typed;
-                    }
-                }
-                // Preserve case while entering a command or literal/free-text
-                // value. Active single-token prompt keywords keep their
-                // established uppercase normalization.
-                let preserve_case = self.tabs[i].active_cmd.is_none()
-                    || self.is_free_text_active()
-                    || self.command_line.allows_literal_spaces()
-                    || s.starts_with('>')
-                    || s.trim_start().starts_with('(');
-                if preserve_case {
-                    self.command_line.input.push_str(&s);
-                } else {
-                    self.command_line.input.push_str(&s.to_uppercase());
-                }
-                self.command_line.cancel_history_navigation();
-                // Live incremental search for INSERT/MINSERT (see CommandInput)
-                let live = self.command_line.input.clone();
-                let i = self.active_tab;
-                let (should_update, opts, prompt, suggestions) =
-                    if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                        let changed = cmd.command_line_assist_mut().is_some_and(|c| c.on_live_input(&live));
-                        let suggestions = cmd.command_line_assist().map_or(Vec::new(), |c| c.text_suggestions(&live));
-                        if changed {
-                            (true, cmd.options(), cmd.prompt(), suggestions)
-                        } else {
-                            (false, Vec::new(), String::new(), suggestions)
-                        }
-                    } else {
-                        (false, Vec::new(), String::new(), Vec::new())
-                    };
-
-                self.command_line.set_contextual_suggestions(suggestions);
-                self.refresh_content_suggestions();
-
-                if should_update {
-                    self.command_line.set_step_options(opts);
-                    if let Some(last) = self.command_line.history.last_mut() {
-                        if last.pinned {
-                            last.text = prompt;
-                        }
-                    }
-                }
+                self.type_on_command_line(i, &s);
             }
         }
         self.command_line.reset_autocomplete();
         self.focus_cmd_input()
+    }
+
+    /// Put a typed character on the command line, with what the running command
+    /// suggests for the text so far.
+    fn type_on_command_line(&mut self, i: usize, s: &str) {
+        // A letter after digits typed into a field makes the whole
+        // entry an option keyword such as `2P` or `3P` (#2312).
+        if s.starts_with(|c: char| c.is_alphabetic())
+            && self.command_line.input.is_empty()
+            && self.prefs.dyn_input
+            && !self.tabs[i].dyn_fields.is_empty()
+        {
+            let a = self.tabs[i]
+                .dyn_active
+                .min(self.tabs[i].dyn_fields.len() - 1);
+            if let Some(typed) = self.tabs[i].dyn_fields[a].buffer.take() {
+                self.command_line.input = typed;
+            }
+        }
+        // Preserve case while entering a command or literal/free-text
+        // value. Active single-token prompt keywords keep their
+        // established uppercase normalization.
+        let preserve_case = self.tabs[i].active_cmd.is_none()
+            || self.is_free_text_active()
+            || self.command_line.allows_literal_spaces()
+            || s.starts_with('>')
+            || s.trim_start().starts_with('(');
+        if preserve_case {
+            self.command_line.input.push_str(s);
+        } else {
+            self.command_line.input.push_str(&s.to_uppercase());
+        }
+        self.command_line.cancel_history_navigation();
+        // Live incremental search for INSERT/MINSERT (see CommandInput)
+        let live = self.command_line.input.clone();
+        let i = self.active_tab;
+        let (should_update, opts, prompt, suggestions) =
+            if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
+                let changed = cmd.command_line_assist_mut().is_some_and(|c| c.on_live_input(&live));
+                let suggestions = cmd.command_line_assist().map_or(Vec::new(), |c| c.text_suggestions(&live));
+                if changed {
+                    (true, cmd.options(), cmd.prompt(), suggestions)
+                } else {
+                    (false, Vec::new(), String::new(), suggestions)
+                }
+            } else {
+                (false, Vec::new(), String::new(), Vec::new())
+            };
+
+        self.command_line.set_contextual_suggestions(suggestions);
+        self.refresh_content_suggestions();
+
+        if should_update {
+            self.command_line.set_step_options(opts);
+            if let Some(last) = self.command_line.history.last_mut() {
+                if last.pinned {
+                    last.text = prompt;
+                }
+            }
+        }
     }
 
     /// The dynamic input field that keeps the letter `s` as part of a unit
@@ -801,6 +804,17 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_command_escape(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        let running = self.tabs[i].active_cmd.is_some() || self.tabs[i].suspended_cmd.is_some();
+        let task = self.escape_pressed();
+        let runs = self.tabs.get(i).is_some_and(|tab| tab.active_cmd.is_some() || tab.suspended_cmd.is_some());
+        if running && !runs {
+            self.record_escape();
+        }
+        task
+    }
+
+    fn escape_pressed(&mut self) -> Task<Message> {
         if !std::mem::take(&mut self.scripts.escape_keeps_rows) {
             self.stop_user_commands();
         }
@@ -824,153 +838,21 @@ impl OpenCADStudio {
         if self.selection_ui.cycle_candidates.take().is_some() {
             self.tabs[self.active_tab].scene.set_hover_highlight(None);
         }
-        // Escape answers a pending client getpoint request first: no point.
-        if self.control.get_point.is_some() {
-            self.resolve_get_point(None);
-            return Task::none();
-        }
-        // Escape answers a pending client user_select request before anything
-        // else — the person on the screen is who the request is waiting for.
-        if self.control.user_select.is_some() {
-            self.resolve_user_select(false);
-            return Task::none();
-        }
-        // Esc closes the toolbars' right-click menu, which stays open while
-        // one ticks toolbars.
-        if self.toolbars_ui.menu.take().is_some() {
-            return Task::none();
-        }
-        // Esc closes the Interface Settings popover (a list of it first).
-        if self.interface_settings_open() {
-            if self.interface_settings.open_list.take().is_none() {
-                self.ribbon.close_dropdown();
-            }
-            return Task::none();
-        }
-        if self.ribbon.escape_search()
-            || self.ribbon.close_menu()
-            || self.ribbon.close_app_menu()
-            || self.ribbon.escape_extension()
-            || self.ribbon.close_popup()
-            || self.ribbon.escape_dropdown()
-        {
-            return Task::none();
-        }
-        if self.awaiting_fill_close_answer() {
-            self.palettes.graphic_attributes.pending_fill_close = None;
-            self.command_line.push_info(crate::t!("*Cancel*").as_ref());
-            return Task::none();
+        if let Some(task) = self.escape_prompts_and_menus() {
+            return task;
         }
         // Esc drops an unconsumed one-shot snap override (#337). Falls
         // through — Esc keeps its usual effect.
         self.snapper.clear_override();
         // Clear the deferred snap dwell — the command is being cancelled.
         self.snap_ui.snap_dwell = None;
-        if self.table_edit_ui.table_cell_editor.is_some()
-            && self.field_dialogs.field_dialog.is_some()
-            && self.tabs[self.active_tab].active_cmd.is_some()
-        {
-            return self.feed_command(crate::command::StepInput::Escape);
+        if let Some(task) = self.escape_editors() {
+            return task;
         }
-        // Open MText editor swallows Escape (cancel without committing). An
-        // open menu or the colour list closes first, one per Escape.
-        if let Some(ed) = self.mtext_editor.as_mut() {
-            if ed.menu.take().is_some()
-                || ed.color_list_open.take().is_some()
-                || ed.matching.take().is_some()
-            {
-                return Task::none();
-            }
-            self.mtext_cancel();
-            return self.post_editor_closed(false);
-        }
-        // The in-place TEXT editor likewise cancels on Escape.
-        if self.text_inline.is_some() {
-            self.text_inline_cancel();
-            return self.post_editor_closed(false);
-        }
-        // Esc cancels an armed pane move.
-        if self.layout_ui.pane_move_from.take().is_some() {
+        if self.escape_view_mode() {
             return Task::none();
         }
-        // Esc cancels a pending system-variable value prompt.
-        if self.pending.pending_setvar.take().is_some() {
-            self.command_line.push_info(crate::t!("*Cancel*").as_ref());
-            return Task::none();
-        }
-        // UCS icon: Esc ends any grip drag and clears the selection
-        // (only when no command owns Escape).
-        if self.tabs[self.active_tab].active_cmd.is_none()
-            && (self.ucs_icon_ui.ucs_grip_drag.is_some() || self.ucs_icon_ui.ucs_icon_selected)
-        {
-            let i = self.active_tab;
-            // A UCS grip drag is live-only until mouse release. Reload
-            // the persisted pane UCS so Escape really cancels it.
-            if self.ucs_icon_ui.ucs_grip_drag.take().is_some() {
-                self.tabs[i].refresh_active_ucs();
-                self.tabs[i].scene.epochs.camera_generation += 1;
-            }
-            self.ucs_icon_ui.ucs_icon_selected = false;
-            self.ucs_icon_ui.ucs_icon_hover = false;
-            self.tabs[i].snap_result = None;
-            return Task::none();
-        }
-        // Leave an interactive navigation mode and end its in-flight
-        // drag. Orbit exits silently; PAN keeps its existing message.
-        if self.tabs[self.active_tab].pan_mode
-            || self.tabs[self.active_tab].orbit_mode
-            || self.tabs[self.active_tab].zoom_dynamic_mode
-        {
-            let i = self.active_tab;
-            let was_pan = self.tabs[i].pan_mode;
-            self.tabs[i].pan_mode = false;
-            self.tabs[i].orbit_mode = false;
-            self.tabs[i].zoom_dynamic_mode = false;
-            {
-                let mut sel = self.tabs[i].scene.selection.borrow_mut();
-                sel.input.middle_down = false;
-                sel.input.middle_last_pos = None;
-                sel.orbit.pivot = None;
-                sel.gesture.box_anchor = None;
-                sel.gesture.box_anchor_world = None;
-                sel.gesture.box_current = None;
-                sel.gesture.box_crossing_locked = false;
-            }
-            if was_pan {
-                self.command_line
-                    .push_output(crate::t!("PAN ended.").as_ref());
-            }
-            self.ribbon.deactivate_tool();
-            return Task::none();
-        }
-        // Grip popup intercepts Escape — dismisses the menu
-        // without doing anything else.
-        if self.grip_edit.grip_popup.take().is_some() {
-            self.grip_edit.grip_hover = None;
-            return Task::none();
-        }
-        if self.table_edit_ui.table_popup.take().is_some() {
-            return Task::none();
-        }
-        if self.block_dialogs.visibility_popup.take().is_some() {
-            self.table_edit_ui.table_popup = None;
-            return Task::none();
-        }
-        if self.tabs[self.active_tab].active_grip.is_some() {
-            self.grip_edit.grip_pending = None;
-            self.command_line.input.clear();
-            if self.cancel_active_grip_edit() {
-                return Task::none();
-            }
-        }
-        if self.grip_edit.grip_pending.take().is_some() {
-            self.command_line.input.clear();
-            return Task::none();
-        }
-        // A hot grip (click-move-click placement in progress) rolls
-        // back to its pre-drag image on Escape.
-        if self.cancel_active_grip_edit() {
-            self.sync_dyn_fields();
+        if self.escape_grips() {
             return Task::none();
         }
         // Cancel layout rename first, then fall through.
@@ -1057,6 +939,172 @@ impl OpenCADStudio {
             sel.gesture.box_crossing = false;
         }
         Task::none()
+    }
+
+    /// Escape closes the menus beside a grip, then takes a hot grip back.
+    fn escape_grips(&mut self) -> bool {
+        // Grip popup intercepts Escape — dismisses the menu
+        // without doing anything else.
+        if self.grip_edit.grip_popup.take().is_some() {
+            self.grip_edit.grip_hover = None;
+            return true;
+        }
+        if self.table_edit_ui.table_popup.take().is_some() {
+            return true;
+        }
+        if self.block_dialogs.visibility_popup.take().is_some() {
+            self.table_edit_ui.table_popup = None;
+            return true;
+        }
+        if self.tabs[self.active_tab].active_grip.is_some() {
+            self.grip_edit.grip_pending = None;
+            self.command_line.input.clear();
+            if self.cancel_active_grip_edit() {
+                return true;
+            }
+        }
+        if self.grip_edit.grip_pending.take().is_some() {
+            self.command_line.input.clear();
+            return true;
+        }
+        // A hot grip (click-move-click placement in progress) rolls
+        // back to its pre-drag image on Escape.
+        if self.cancel_active_grip_edit() {
+            self.sync_dyn_fields();
+            return true;
+        }
+        false
+    }
+
+    /// Escape ends a drag of the UCS icon or an interactive navigation mode.
+    fn escape_view_mode(&mut self) -> bool {
+        // UCS icon: Esc ends any grip drag and clears the selection
+        // (only when no command owns Escape).
+        if self.tabs[self.active_tab].active_cmd.is_none()
+            && (self.ucs_icon_ui.ucs_grip_drag.is_some() || self.ucs_icon_ui.ucs_icon_selected)
+        {
+            let i = self.active_tab;
+            // A UCS grip drag is live-only until mouse release. Reload
+            // the persisted pane UCS so Escape really cancels it.
+            if self.ucs_icon_ui.ucs_grip_drag.take().is_some() {
+                self.tabs[i].refresh_active_ucs();
+                self.tabs[i].scene.epochs.camera_generation += 1;
+            }
+            self.ucs_icon_ui.ucs_icon_selected = false;
+            self.ucs_icon_ui.ucs_icon_hover = false;
+            self.tabs[i].snap_result = None;
+            return true;
+        }
+        // Leave an interactive navigation mode and end its in-flight
+        // drag. Orbit exits silently; PAN keeps its existing message.
+        if self.tabs[self.active_tab].pan_mode
+            || self.tabs[self.active_tab].orbit_mode
+            || self.tabs[self.active_tab].zoom_dynamic_mode
+        {
+            let i = self.active_tab;
+            let was_pan = self.tabs[i].pan_mode;
+            self.tabs[i].pan_mode = false;
+            self.tabs[i].orbit_mode = false;
+            self.tabs[i].zoom_dynamic_mode = false;
+            {
+                let mut sel = self.tabs[i].scene.selection.borrow_mut();
+                sel.input.middle_down = false;
+                sel.input.middle_last_pos = None;
+                sel.orbit.pivot = None;
+                sel.gesture.box_anchor = None;
+                sel.gesture.box_anchor_world = None;
+                sel.gesture.box_current = None;
+                sel.gesture.box_crossing_locked = false;
+            }
+            if was_pan {
+                self.command_line
+                    .push_output(crate::t!("PAN ended.").as_ref());
+            }
+            self.ribbon.deactivate_tool();
+            return true;
+        }
+        false
+    }
+
+    /// Escape leaves an open editor without keeping what was typed, or a
+    /// prompt that waits for a value.
+    fn escape_editors(&mut self) -> Option<Task<Message>> {
+        if self.table_edit_ui.table_cell_editor.is_some()
+            && self.field_dialogs.field_dialog.is_some()
+            && self.tabs[self.active_tab].active_cmd.is_some()
+        {
+            return Some(self.feed_command(crate::command::StepInput::Escape));
+        }
+        // Open MText editor swallows Escape (cancel without committing). An
+        // open menu or the colour list closes first, one per Escape.
+        if let Some(ed) = self.mtext_editor.as_mut() {
+            if ed.menu.take().is_some()
+                || ed.color_list_open.take().is_some()
+                || ed.matching.take().is_some()
+            {
+                return Some(Task::none());
+            }
+            self.mtext_cancel();
+            return Some(self.post_editor_closed(false));
+        }
+        // The in-place TEXT editor likewise cancels on Escape.
+        if self.text_inline.is_some() {
+            self.text_inline_cancel();
+            return Some(self.post_editor_closed(false));
+        }
+        // Esc cancels an armed pane move.
+        if self.layout_ui.pane_move_from.take().is_some() {
+            return Some(Task::none());
+        }
+        // Esc cancels a pending system-variable value prompt.
+        if self.pending.pending_setvar.take().is_some() {
+            self.command_line.push_info(crate::t!("*Cancel*").as_ref());
+            return Some(Task::none());
+        }
+        None
+    }
+
+    /// Escape answers what waits for a pick, then closes the menus and lists of
+    /// the toolbars and the ribbon, one at a time.
+    fn escape_prompts_and_menus(&mut self) -> Option<Task<Message>> {
+        // Escape answers a pending client getpoint request first: no point.
+        if self.control.get_point.is_some() {
+            self.resolve_get_point(None);
+            return Some(Task::none());
+        }
+        // Escape answers a pending client user_select request before anything
+        // else — the person on the screen is who the request is waiting for.
+        if self.control.user_select.is_some() {
+            self.resolve_user_select(false);
+            return Some(Task::none());
+        }
+        // Esc closes the toolbars' right-click menu, which stays open while
+        // one ticks toolbars.
+        if self.toolbars_ui.menu.take().is_some() {
+            return Some(Task::none());
+        }
+        // Esc closes the Interface Settings popover (a list of it first).
+        if self.interface_settings_open() {
+            if self.interface_settings.open_list.take().is_none() {
+                self.ribbon.close_dropdown();
+            }
+            return Some(Task::none());
+        }
+        if self.ribbon.escape_search()
+            || self.ribbon.close_menu()
+            || self.ribbon.close_app_menu()
+            || self.ribbon.escape_extension()
+            || self.ribbon.close_popup()
+            || self.ribbon.escape_dropdown()
+        {
+            return Some(Task::none());
+        }
+        if self.awaiting_fill_close_answer() {
+            self.palettes.graphic_attributes.pending_fill_close = None;
+            self.command_line.push_info(crate::t!("*Cancel*").as_ref());
+            return Some(Task::none());
+        }
+        None
     }
 
 }

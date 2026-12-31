@@ -304,7 +304,7 @@ impl canvas::Program<Message> for PreviewCanvas {
             }
             if fills.len() >= 3 {
                 let path = canvas::Path::new(|builder| {
-                    for triangle in fills.chunks_exact(3) {
+                    for triangle in fills.as_chunks::<3>().0 {
                         builder.move_to(map(triangle[0]));
                         builder.line_to(map(triangle[1]));
                         builder.line_to(map(triangle[2]));

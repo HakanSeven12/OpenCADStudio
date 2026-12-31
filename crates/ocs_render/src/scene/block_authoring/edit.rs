@@ -18,6 +18,46 @@ pub struct Item {
     pub graphic: Graphic,
     pub grips: Vec<(Part, Vector3)>,
 }
+fn basepoint_item(doc: &Document, definition: Handle) -> Option<Item> {
+    let (handle, point, name, captioned) = crate::scene::block_basepoint::parameter(doc, definition)
+        .map(|(handle, p)| {
+            (
+                handle,
+                p.parameter.definition_point,
+                p.parameter.parameter.element.name.clone(),
+                true,
+            )
+        })
+        .or_else(|| {
+            let name = doc
+                .block_records
+                .iter()
+                .find(|record| record.handle == definition)?
+                .name
+                .as_str();
+            Some((
+                definition,
+                crate::scene::render_graph::block_base_point(doc, name),
+                "Basepoint".to_string(),
+                false,
+            ))
+        })?;
+    // The leader and its caption are a pick target as much as a drawing: a
+    // definition without a basepoint parameter gets the grip alone.
+    let mut graphic = Graphic::default();
+    if captioned {
+        let label = point + Vector3::new(0.25, 0.25, 0.0);
+        graphic.lines.push([point, label]);
+        graphic.labels.push((label, name.clone()));
+    }
+    Some(Item {
+        handle,
+        name,
+        graphic,
+        grips: vec![(Part::Point, point)],
+    })
+}
+
 pub fn items(doc: &Document, definition: Handle) -> Vec<Item> {
     let mut result = vec![];
     for (handle, p) in crate::scene::block_point_parameter::parameters(doc, definition) {
@@ -97,45 +137,7 @@ pub fn items(doc: &Document, definition: Handle) -> Vec<Item> {
             p.parameter.definition_point,
         ));
     }
-    let basepoint = crate::scene::block_basepoint::parameter(doc, definition)
-        .map(|(handle, p)| {
-            (
-                handle,
-                p.parameter.definition_point,
-                p.parameter.parameter.element.name.clone(),
-                true,
-            )
-        })
-        .or_else(|| {
-            let name = doc
-                .block_records
-                .iter()
-                .find(|record| record.handle == definition)?
-                .name
-                .as_str();
-            Some((
-                definition,
-                crate::scene::render_graph::block_base_point(doc, name),
-                "Basepoint".to_string(),
-                false,
-            ))
-        });
-    if let Some((handle, point, name, captioned)) = basepoint {
-        // The leader and its caption are a pick target as much as a drawing: a
-        // definition without a basepoint parameter gets the grip alone.
-        let mut graphic = Graphic::default();
-        if captioned {
-            let label = point + Vector3::new(0.25, 0.25, 0.0);
-            graphic.lines.push([point, label]);
-            graphic.labels.push((label, name.clone()));
-        }
-        result.push(Item {
-            handle,
-            name,
-            graphic,
-            grips: vec![(Part::Point, point)],
-        });
-    }
+    result.extend(basepoint_item(doc, definition));
     if let Some(p) = crate::scene::block_visibility::parameter(doc, definition) {
         result.push(single(p.handle, p.name.clone(), p.def_point));
     }
@@ -225,6 +227,178 @@ fn grip(data: &mut DynamicBlockData) -> Option<&mut BlockGrip> {
         _ => return None,
     })
 }
+
+/// Move the base or the end of a two-point parameter, noting the grip that goes
+/// with it.
+fn move_endpoint(
+    data: &mut DynamicBlockData,
+    part: Part,
+    at: Vector3,
+    moved_grips: &mut Vec<(i32, Vector3)>,
+) -> Result<(), &'static str> {
+    if let Some(p) = two(data) {
+        match part {
+            Part::Base => {
+                p.definition_base_point = at;
+                p.base_point = p.base_point.map(|_| at);
+                p.updated_base_point = p.updated_base_point.map(|_| at);
+                moved_grips.push((p.property_states[0], at));
+            }
+            Part::End => {
+                p.definition_end_point = at;
+                p.end_point = p.end_point.map(|_| at);
+                p.updated_end_point = p.updated_end_point.map(|_| at);
+                moved_grips.push((p.property_states[1], at));
+            }
+            _ => {}
+        }
+        let length = (p.definition_end_point - p.definition_base_point).length();
+        if !length.is_finite() || length < 1e-10 {
+            return Err("Parameter endpoints must remain distinct and finite.");
+        }
+    }
+    if let DynamicBlockData::XYParameter(p) = data {
+        p.x_value =
+            p.parameter.definition_end_point.x - p.parameter.definition_base_point.x;
+        p.y_value =
+            p.parameter.definition_end_point.y - p.parameter.definition_base_point.y;
+    }
+    Ok(())
+}
+
+/// Move the points a parameter or action has besides its two ends.
+fn move_own_point(
+    data: &mut DynamicBlockData,
+    part: Part,
+    at: Vector3,
+    moved_grips: &mut Vec<(i32, Vector3)>,
+) -> Result<(), &'static str> {
+    match data {
+        DynamicBlockData::PointParameter(p) => match part {
+            Part::Point => {
+                p.parameter.definition_point = at;
+                moved_grips.push((p.parameter.property_count, at))
+            }
+            Part::Label(_) => p.definition_label_point = at,
+            _ => {}
+        },
+        DynamicBlockData::PropertiesTable(p) => {
+            p.parameter.definition_point = at;
+            moved_grips.push((p.parameter.property_count, at));
+        }
+        DynamicBlockData::LookupParameter(p) => {
+            p.parameter.definition_point = at;
+            moved_grips.push((p.parameter.property_count, at))
+        }
+        DynamicBlockData::BasePointParameter(p) => {
+            p.parameter.definition_point = at;
+            p.point = at;
+            p.base_point = at;
+        }
+        DynamicBlockData::LinearParameter(p) => {
+            if let Part::Label(_) = part {
+                p.distance = label_offset(&p.parameter, at)
+            }
+        }
+        // Only the base and endpoint are draggable; the polar label follows them.
+        DynamicBlockData::PolarParameter(_) => {}
+        DynamicBlockData::XYParameter(p) => {
+            if (p.parameter.definition_end_point.x - p.parameter.definition_base_point.x)
+                .abs()
+                < 1e-10
+                || (p.parameter.definition_end_point.y
+                    - p.parameter.definition_base_point.y)
+                    .abs()
+                    < 1e-10
+            {
+                return Err("XY parameter endpoints need both X and Y distances.");
+            }
+        }
+        DynamicBlockData::RotationParameter(p) => match part {
+            Part::Reference => {
+                if (at - p.parameter.definition_base_point).length() < 1e-10 {
+                    return Err("The rotation reference must differ from its base.");
+                }
+                p.definition_base_angle_point = at
+            }
+            Part::Label(_) => {
+                let b = p.parameter.definition_base_point;
+                p.angle =
+                    (at - b).length() - (p.parameter.definition_end_point - b).length()
+            }
+            _ => {}
+        },
+        DynamicBlockData::FlipParameter(p) => {
+            if let Part::Label(_) = part {
+                p.definition_label_point = at
+            }
+        }
+        DynamicBlockData::MoveAction(p) => p.action.display_location = at,
+        DynamicBlockData::ArrayAction(p) => p.action.display_location = at,
+        DynamicBlockData::StretchAction(p) => p.action.display_location = at,
+        DynamicBlockData::FlipAction(p) => p.action.display_location = at,
+        DynamicBlockData::ScaleAction(p) | DynamicBlockData::RotateAction(p) => {
+            if part == Part::Base {
+                // The grip is the independent pivot (1011 + 1012);
+                // keep 1012 and move only the 1011 point.
+                p.action.offset = Vector3::new(
+                    at.x - p.action.base_point.x,
+                    at.y - p.action.base_point.y,
+                    at.z - p.action.base_point.z,
+                );
+                crate::scene::block_actions::options::pivot(
+                    &p.action,
+                    glam::DVec3::new(at.x, at.y, at.z),
+                )?;
+            } else {
+                p.action.action.display_location = at;
+            }
+        }
+        DynamicBlockData::AlignmentParameter(_) => {}
+        _ => return Err("This authoring object cannot be edited yet."),
+    }
+    Ok(())
+}
+
+/// Keep the reference point and the end of a rotation at one radius from its base.
+fn settle_rotation(
+    p: &mut document::objects::BlockRotationParameter,
+    item: &Item,
+    part: Part,
+    moved_grips: &mut Vec<(i32, Vector3)>,
+) -> Result<(), &'static str> {
+    let base = p.parameter.definition_base_point;
+    if part == Part::Reference {
+        let radius = (p.definition_base_angle_point - base).length();
+        let delta = p.parameter.definition_end_point - base;
+        let end = base + delta * (radius / delta.length());
+        p.parameter.definition_end_point = end;
+        p.parameter.end_point = p.parameter.end_point.map(|_| end);
+        p.parameter.updated_end_point = p.parameter.updated_end_point.map(|_| end);
+        moved_grips.push((p.parameter.property_states[1], end));
+    } else if matches!(part, Part::Base | Part::End) {
+        let old_base = item
+            .grips
+            .iter()
+            .find(|(p, _)| *p == Part::Base)
+            .ok_or("This authoring grip is unavailable.")?
+            .1;
+        let direction = p.definition_base_angle_point - old_base;
+        let radius = (p.parameter.definition_end_point - base).length();
+        p.definition_base_angle_point =
+            base + direction * (radius / direction.length());
+    }
+    if let Some(e) = crate::scene::block_orientation_parameter::points_error(
+        crate::scene::block_orientation_parameter::Kind::Rotation,
+        base,
+        p.parameter.definition_end_point,
+        p.definition_base_angle_point,
+    ) {
+        return Err(e);
+    }
+    Ok(())
+}
+
 pub fn move_part(
     doc: &mut Document,
     definition: Handle,
@@ -282,142 +456,10 @@ pub fn move_part(
             );
         }
         ObjectType::DynamicBlock(object) => {
-            if let Some(p) = two(&mut object.data) {
-                match part {
-                    Part::Base => {
-                        p.definition_base_point = at;
-                        p.base_point = p.base_point.map(|_| at);
-                        p.updated_base_point = p.updated_base_point.map(|_| at);
-                        moved_grips.push((p.property_states[0], at));
-                    }
-                    Part::End => {
-                        p.definition_end_point = at;
-                        p.end_point = p.end_point.map(|_| at);
-                        p.updated_end_point = p.updated_end_point.map(|_| at);
-                        moved_grips.push((p.property_states[1], at));
-                    }
-                    _ => {}
-                }
-                let length = (p.definition_end_point - p.definition_base_point).length();
-                if !length.is_finite() || length < 1e-10 {
-                    return Err("Parameter endpoints must remain distinct and finite.");
-                }
-            }
-            if let DynamicBlockData::XYParameter(p) = &mut object.data {
-                p.x_value =
-                    p.parameter.definition_end_point.x - p.parameter.definition_base_point.x;
-                p.y_value =
-                    p.parameter.definition_end_point.y - p.parameter.definition_base_point.y;
-            }
-            match &mut object.data {
-                DynamicBlockData::PointParameter(p) => match part {
-                    Part::Point => {
-                        p.parameter.definition_point = at;
-                        moved_grips.push((p.parameter.property_count, at))
-                    }
-                    Part::Label(_) => p.definition_label_point = at,
-                    _ => {}
-                },
-                DynamicBlockData::PropertiesTable(p) => {
-                    p.parameter.definition_point = at;
-                    moved_grips.push((p.parameter.property_count, at));
-                }
-                DynamicBlockData::LookupParameter(p) => {
-                    p.parameter.definition_point = at;
-                    moved_grips.push((p.parameter.property_count, at))
-                }
-                DynamicBlockData::BasePointParameter(p) => {
-                    p.parameter.definition_point = at;
-                    p.point = at;
-                    p.base_point = at;
-                }
-                DynamicBlockData::LinearParameter(p) => {
-                    if let Part::Label(_) = part {
-                        p.distance = label_offset(&p.parameter, at)
-                    }
-                }
-                // Only the base and endpoint are draggable; the polar label follows them.
-                DynamicBlockData::PolarParameter(_) => {}
-                DynamicBlockData::XYParameter(p) => {
-                    if (p.parameter.definition_end_point.x - p.parameter.definition_base_point.x)
-                        .abs()
-                        < 1e-10
-                        || (p.parameter.definition_end_point.y
-                            - p.parameter.definition_base_point.y)
-                            .abs()
-                            < 1e-10
-                    {
-                        return Err("XY parameter endpoints need both X and Y distances.");
-                    }
-                }
-                DynamicBlockData::RotationParameter(p) => match part {
-                    Part::Reference => {
-                        if (at - p.parameter.definition_base_point).length() < 1e-10 {
-                            return Err("The rotation reference must differ from its base.");
-                        }
-                        p.definition_base_angle_point = at
-                    }
-                    Part::Label(_) => {
-                        let b = p.parameter.definition_base_point;
-                        p.angle =
-                            (at - b).length() - (p.parameter.definition_end_point - b).length()
-                    }
-                    _ => {}
-                },
-                DynamicBlockData::FlipParameter(p) => {
-                    if let Part::Label(_) = part {
-                        p.definition_label_point = at
-                    }
-                }
-                DynamicBlockData::MoveAction(p) => p.action.display_location = at,
-                DynamicBlockData::ArrayAction(p) => p.action.display_location = at,
-                DynamicBlockData::StretchAction(p) => p.action.display_location = at,
-                DynamicBlockData::FlipAction(p) => p.action.display_location = at,
-                DynamicBlockData::ScaleAction(p) | DynamicBlockData::RotateAction(p) => {
-                    if part == Part::Base {
-                        // The grip is the independent pivot (1011 + 1012);
-                        // keep 1012 and move only the 1011 point.
-                        p.action.offset = Vector3::new(
-                            at.x - p.action.base_point.x,
-                            at.y - p.action.base_point.y,
-                            at.z - p.action.base_point.z,
-                        );
-                        crate::scene::block_actions::options::pivot(
-                            &p.action,
-                            glam::DVec3::new(at.x, at.y, at.z),
-                        )?;
-                    } else {
-                        p.action.action.display_location = at;
-                    }
-                }
-                DynamicBlockData::AlignmentParameter(_) => {}
-                _ => return Err("This authoring object cannot be edited yet."),
-            }
+            move_endpoint(&mut object.data, part, at, &mut moved_grips)?;
+            move_own_point(&mut object.data, part, at, &mut moved_grips)?;
             if let DynamicBlockData::RotationParameter(p) = &mut object.data {
-                let base = p.parameter.definition_base_point;
-                if part == Part::Reference {
-                    let radius = (p.definition_base_angle_point - base).length();
-                    let delta = p.parameter.definition_end_point - base;
-                    let end = base + delta * (radius / delta.length());
-                    p.parameter.definition_end_point = end;
-                    p.parameter.end_point = p.parameter.end_point.map(|_| end);
-                    p.parameter.updated_end_point = p.parameter.updated_end_point.map(|_| end);
-                    moved_grips.push((p.parameter.property_states[1], end));
-                } else if matches!(part, Part::Base | Part::End) {
-                    let old_base = item.grips.iter().find(|(p, _)| *p == Part::Base).unwrap().1;
-                    let direction = p.definition_base_angle_point - old_base;
-                    let radius = (p.parameter.definition_end_point - base).length();
-                    p.definition_base_angle_point =
-                        base + direction * (radius / direction.length());
-                }
-                if let Some(e) = crate::scene::block_orientation_parameter::points_error(
-                    crate::scene::block_orientation_parameter::Kind::Rotation,
-                    base,
-                    p.parameter.definition_end_point,
-                    p.definition_base_angle_point,
-                ) {
-                    return Err(e);
-                }
+                settle_rotation(p, &item, part, &mut moved_grips)?;
             }
         }
         _ => return Err("This is not an authoring object."),
@@ -441,55 +483,7 @@ pub fn move_part(
     }
     // Keep the Linear grip's native direction consistent after endpoint edits.
     if matches!(part, Part::Base | Part::End) {
-        if let Some(p) = distance::parameters(&staged, definition)
-            .into_iter()
-            .find(|p| p.handle == handle)
-        {
-            let delta = p.native.definition_end_point - p.native.definition_base_point;
-            let orientation = delta * (1.0 / delta.length());
-            let ids = p.native.property_states;
-            for o in staged.objects.values_mut() {
-                if let ObjectType::DynamicBlock(o) = o {
-                    if o.owner == graph {
-                        if let DynamicBlockData::LinearGrip(g) = &mut o.data {
-                            if ids.contains(&g.grip.element.eval.node_id) {
-                                g.orientation = if ids[0] == g.grip.element.eval.node_id {
-                                    orientation * -1.0
-                                } else {
-                                    orientation
-                                };
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(p) = crate::scene::block_orientation_parameter::parameters(&staged, definition)
-            .into_iter()
-            .find(|p| p.handle == handle)
-        {
-            let orientation = p.native.definition_end_point - p.native.definition_base_point;
-            let ids = p.native.property_states;
-            for o in staged.objects.values_mut() {
-                if let ObjectType::DynamicBlock(o) = o {
-                    if o.owner == graph {
-                        match &mut o.data {
-                            DynamicBlockData::AlignmentGrip(g)
-                                if ids.contains(&g.grip.element.eval.node_id) =>
-                            {
-                                g.orientation = orientation
-                            }
-                            DynamicBlockData::FlipGrip(g)
-                                if ids.contains(&g.grip.element.eval.node_id) =>
-                            {
-                                g.orientation = orientation
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
-        }
+        orient_grips(&mut staged, definition, graph, handle);
     }
     if let Some(ObjectType::BlockVisibilityParameter(p)) = staged.objects.get(&handle).cloned() {
         staged.block_visibility_params.insert(handle, *(p));
@@ -526,6 +520,96 @@ pub fn move_part(
     Ok(true)
 }
 
+/// Turn the grips of a two-point parameter along its new direction.
+fn orient_grips(staged: &mut Document, definition: Handle, graph: Handle, handle: Handle) {
+    if let Some(p) = distance::parameters(staged, definition)
+        .into_iter()
+        .find(|p| p.handle == handle)
+    {
+        let delta = p.native.definition_end_point - p.native.definition_base_point;
+        let orientation = delta * (1.0 / delta.length());
+        let ids = p.native.property_states;
+        for o in staged.objects.values_mut() {
+            if let ObjectType::DynamicBlock(o) = o {
+                if o.owner == graph {
+                    if let DynamicBlockData::LinearGrip(g) = &mut o.data {
+                        if ids.contains(&g.grip.element.eval.node_id) {
+                            g.orientation = if ids[0] == g.grip.element.eval.node_id {
+                                orientation * -1.0
+                            } else {
+                                orientation
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(p) = crate::scene::block_orientation_parameter::parameters(staged, definition)
+        .into_iter()
+        .find(|p| p.handle == handle)
+    {
+        let orientation = p.native.definition_end_point - p.native.definition_base_point;
+        let ids = p.native.property_states;
+        for o in staged.objects.values_mut() {
+            if let ObjectType::DynamicBlock(o) = o {
+                if o.owner == graph {
+                    match &mut o.data {
+                        DynamicBlockData::AlignmentGrip(g)
+                            if ids.contains(&g.grip.element.eval.node_id) =>
+                        {
+                            g.orientation = orientation
+                        }
+                        DynamicBlockData::FlipGrip(g)
+                            if ids.contains(&g.grip.element.eval.node_id) =>
+                        {
+                            g.orientation = orientation
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The nodes that go with a parameter: its own, its grip's and those of its grip
+/// location components.
+fn owned_nodes(
+    doc: &Document,
+    graph: &document::objects::BlockEvaluationGraph,
+    parameter_node: i32,
+    is_action: bool,
+) -> Vec<i32> {
+    let mut owned_nodes = vec![parameter_node];
+    // Native authoring groups have one grip edge (grip -> parameter) and up
+    // to two component edges (parameter -> grip location components). Classify
+    // endpoint objects as well as edge direction so unrelated graph edges
+    // cannot cause another parameter to be erased.
+    for edge in graph
+        .edges
+        .iter()
+        .filter(|edge| !is_action && edge.next_id == 0)
+    {
+        if edge.destination_node == parameter_node
+            && graph.nodes.iter().find(|node| node.id == edge.source_node).is_some_and(|node| {
+                matches!(doc.objects.get(&node.expression), Some(ObjectType::DynamicBlock(object)) if matches!(object.data, DynamicBlockData::LinearGrip(_) | DynamicBlockData::PolarGrip(_) | DynamicBlockData::XYGrip(_) | DynamicBlockData::RotationGrip(_) | DynamicBlockData::AlignmentGrip(_) | DynamicBlockData::FlipGrip(_) | DynamicBlockData::LookupGrip(_) | DynamicBlockData::VisibilityGrip(_)))
+            })
+        {
+            owned_nodes.push(edge.source_node);
+        } else if edge.source_node == parameter_node
+            && graph.nodes.iter().find(|node| node.id == edge.destination_node).is_some_and(|node| {
+                matches!(doc.objects.get(&node.expression), Some(ObjectType::DynamicBlock(object)) if matches!(object.data, DynamicBlockData::GripLocationComponent(_)))
+            })
+        {
+            owned_nodes.push(edge.destination_node);
+        }
+    }
+    owned_nodes.sort_unstable();
+    owned_nodes.dedup();
+    owned_nodes
+}
+
 /// Remove an authoring parameter or action together with the graph
 /// expressions that it owns. Action bindings are reciprocal graph edges, so
 /// they are detached from both ends; actions left without any parameter can no
@@ -555,11 +639,11 @@ pub fn remove_parameter(
         _ => vec![],
     };
     let graph_handle = graph(doc, definition)?.ok_or("The authoring graph is unavailable.")?;
-    let ObjectType::DynamicBlock(graph_object) = doc.objects.get(&graph_handle).unwrap() else {
-        unreachable!()
+    let Some(ObjectType::DynamicBlock(graph_object)) = doc.objects.get(&graph_handle) else {
+        return Err("The authoring graph is unavailable.");
     };
     let DynamicBlockData::EvaluationGraph(original) = &graph_object.data else {
-        unreachable!()
+        return Err("The authoring graph is unavailable.");
     };
     let mut graph = original.clone();
     let parameter_nodes = graph
@@ -572,32 +656,7 @@ pub fn remove_parameter(
         return Err("The selected parameter has an invalid graph node.");
     }
     let parameter_node = parameter_nodes[0];
-    let mut owned_nodes = vec![parameter_node];
-    // Native authoring groups have one grip edge (grip -> parameter) and up
-    // to two component edges (parameter -> grip location components). Classify
-    // endpoint objects as well as edge direction so unrelated graph edges
-    // cannot cause another parameter to be erased.
-    for edge in graph
-        .edges
-        .iter()
-        .filter(|edge| !is_action && edge.next_id == 0)
-    {
-        if edge.destination_node == parameter_node
-            && graph.nodes.iter().find(|node| node.id == edge.source_node).is_some_and(|node| {
-                matches!(doc.objects.get(&node.expression), Some(ObjectType::DynamicBlock(object)) if matches!(object.data, DynamicBlockData::LinearGrip(_) | DynamicBlockData::PolarGrip(_) | DynamicBlockData::XYGrip(_) | DynamicBlockData::RotationGrip(_) | DynamicBlockData::AlignmentGrip(_) | DynamicBlockData::FlipGrip(_) | DynamicBlockData::LookupGrip(_) | DynamicBlockData::VisibilityGrip(_)))
-            })
-        {
-            owned_nodes.push(edge.source_node);
-        } else if edge.source_node == parameter_node
-            && graph.nodes.iter().find(|node| node.id == edge.destination_node).is_some_and(|node| {
-                matches!(doc.objects.get(&node.expression), Some(ObjectType::DynamicBlock(object)) if matches!(object.data, DynamicBlockData::GripLocationComponent(_)))
-            })
-        {
-            owned_nodes.push(edge.destination_node);
-        }
-    }
-    owned_nodes.sort_unstable();
-    owned_nodes.dedup();
+    let mut owned_nodes = owned_nodes(doc, &graph, parameter_node, is_action);
     let mut edge_ids = graph
         .edges
         .iter()

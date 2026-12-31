@@ -104,6 +104,7 @@ fn plotted(image: PlotImage, options: PlotOptions) -> Stream {
         options,
         plot_style: None,
         geopdf: None,
+        stamp: None,
     };
     let pdf = render_pdf_bytes(&[page], None).unwrap();
     let doc = Document::load_mem(&pdf).unwrap();

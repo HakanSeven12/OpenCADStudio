@@ -58,6 +58,20 @@ impl OpenCADStudio {
         .0
     }
 
+    /// The centres of the regions the running command counts, on the screen,
+    /// each with its name.
+    pub(super) fn area_screen_marks(&self, index: usize, bottom_inset: f32) -> Vec<(Point, String)> {
+        let marks = self.tabs[index]
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.host_display())
+            .map_or(&[][..], |display| display.area_marks());
+        self.on_measured_view(index, bottom_inset, marks, |(at, name), project, area| {
+            Some((project(*at).filter(|&at| area.contains(at))?, name.clone()))
+        })
+        .0
+    }
+
     /// The live measurement whose lines are in the drawing now.
     fn shown_measurement(&self, index: usize) -> Option<&dyn MeasurementReadout> {
         let tab = &self.tabs[index];

@@ -340,6 +340,277 @@ fn take_mouse(
     })
 }
 
+/// The elements of `set`, with every menu inside a menu of it.
+fn with_menus(resolved: &CuiFile, set: &[Element]) -> Vec<Element> {
+    let mut out = Vec::new();
+    for (kind, alias) in set {
+        match resolved.menu(alias).filter(|_| *kind == Kind::Menu) {
+            Some(menu) => {
+                let mut ids = Vec::new();
+                menu_ids(menu, &mut ids);
+                out.extend(ids.into_iter().map(|(alias, _)| (Kind::Menu, alias)));
+            }
+            None => out.push((*kind, alias.clone())),
+        }
+    }
+    out
+}
+
+/// The files before [`take`] changes them, and which partial file it fills.
+struct Before<'a> {
+    user: &'a CuiFile,
+    main: &'a CuiFile,
+    resolved: &'a CuiFile,
+    partials: &'a [CuiFile],
+    /// The partial file things go in.
+    at: usize,
+}
+
+impl Before<'_> {
+    /// The element `what` names. A right-click menu or a workspace is none:
+    /// its copy goes in `one`.
+    fn root(&self, what: &What, one: &mut CuiFile) -> Result<Option<Element>, EditError> {
+        let &Before {
+            resolved,
+            partials,
+            at,
+            ..
+        } = self;
+        let root: Option<Element> = match what {
+            What::Toolbar(alias) => Some((Kind::Toolbar, alias.clone())),
+            What::Menu(alias) => Some((Kind::Menu, alias.clone())),
+            What::Tab(alias) => Some((Kind::Tab, alias.clone())),
+            What::Panel(alias) => Some((Kind::Panel, alias.clone())),
+            What::ShortcutMenu(alias) => {
+                let menu = resolved.shortcut_menu(alias).ok_or(EditError::Missing)?;
+                let taken = |m: &Menu| m.answers().iter().any(|a| menu.answers_to(a));
+                if partials[at].shortcut_menus.iter().any(taken) {
+                    return Err(EditError::AliasTaken);
+                }
+                one.shortcut_menus.push(menu.clone());
+                None
+            }
+            What::Workspace { name, title } => {
+                one.workspaces
+                    .push(workspace_copy(resolved, partials, name, title)?);
+                None
+            }
+            // `take_mouse` has these.
+            What::DoubleClick(_) | What::MouseButton(..) => return Err(EditError::Missing),
+        };
+        if let Some((kind, alias)) = &root {
+            let my_tools = *kind == Kind::Tab && same(alias, MY_TOOLS);
+            if my_tools || !has(resolved, *kind, alias) || owner(partials, alias) == Some(at) {
+                return Err(EditError::Missing);
+            }
+        }
+        Ok(root)
+    }
+
+    /// Whether the element is the user's own, and in no partial file.
+    fn own(&self, (kind, alias): &Element) -> bool {
+        let shipped = *kind == Kind::Tab
+            && (same(alias, MY_TOOLS)
+                || self.resolved.shipped_tabs.iter().any(|t| same(t, alias)));
+        has(self.user, *kind, alias)
+            && !shipped
+            && !has(self.main, *kind, alias)
+            && owner(self.partials, alias).is_none()
+    }
+
+    /// What goes: the element, and the user's own (or its own file's) that
+    /// it uses, and that those use. `workspaces` are the ones that go.
+    fn going(&self, root: Option<&Element>, workspaces: &[Workspace]) -> Vec<Element> {
+        let source = match root {
+            Some((_, alias)) => owner(self.partials, alias),
+            None => None,
+        };
+        // A workspace takes what other partial files have too: they may not be
+        // loaded where it goes.
+        let is_workspace = !workspaces.is_empty();
+        let along = |element: &Element| {
+            let from = owner(self.partials, &element.1);
+            has(self.resolved, element.0, &element.1)
+                && (self.own(element)
+                    || (from.is_some()
+                        && from != Some(self.at)
+                        && (is_workspace || from == source)))
+        };
+        let mut set: Vec<Element> = match root {
+            Some(root) => vec![root.clone()],
+            None => Vec::new(),
+        };
+        for element in workspaces.iter().flat_map(shown_in) {
+            if along(&element) && !is_in(&set, &element) {
+                set.push(element);
+            }
+        }
+        let mut next = 0;
+        while next < set.len() {
+            for element in uses(self.resolved, &set[next]) {
+                if along(&element) && !is_in(&set, &element) {
+                    set.push(element);
+                }
+            }
+            next += 1;
+        }
+        set
+    }
+
+    /// Which of `set` move: not one that something which stays uses too.
+    fn moving(&self, root: Option<&Element>, set: &[Element]) -> Vec<Element> {
+        let resolved = self.resolved;
+        let mut moving: Vec<Element> = match root {
+            Some(root) if self.own(root) => set.to_vec(),
+            _ => Vec::new(),
+        };
+        loop {
+            let toolbars = resolved.toolbars.iter().map(|t| (Kind::Toolbar, &t.alias));
+            let tabs = resolved.ribbon_tabs.iter().map(|t| (Kind::Tab, &t.alias));
+            let qat = resolved.qat.iter().flat_map(|qat| flyouts(&qat.items));
+            let kept: Vec<Element> = toolbars
+                .chain(tabs)
+                .map(|(kind, alias)| (kind, alias.clone()))
+                .filter(|element| !is_in(&moving, element))
+                .flat_map(|element| uses(resolved, &element))
+                .chain(qat)
+                .collect();
+            let before = moving.len();
+            moving.retain(|e| root == Some(e) || !is_in(&kept, e));
+            if moving.len() == before {
+                break;
+            }
+        }
+        moving
+    }
+
+    /// The names of `set` in the file: as they are, unless taken.
+    fn names(&self, set: &[Element]) -> Vec<Named> {
+        let &Before {
+            main,
+            resolved,
+            partials,
+            at,
+            ..
+        } = self;
+        let partial = &partials[at];
+        let mut names: Vec<Named> = Vec::new();
+        for (kind, old) in with_menus(resolved, set) {
+            let from = owner(partials, &old).map(|at| partials[at].group.as_str());
+            let new = edit::unique(plain_id(&old, from.into_iter()), |alias| {
+                has(main, kind, alias)
+                    || has(partial, kind, alias)
+                    || has(resolved, kind, &group_alias(&partial.group, alias))
+                    || names
+                        .iter()
+                        .any(|(k, _, new)| *k == kind && same(new, alias))
+            });
+            names.push((kind, old, new));
+        }
+        names
+    }
+
+    /// Whether the user's own right-click menu `alias` moves; the user's
+    /// changes of one of OCS's stay the user's.
+    fn moves_menu(&self, alias: &str) -> bool {
+        self.user.shortcut_menu(alias).is_some()
+            && self.main.shortcut_menu(alias).is_none()
+            && !self
+                .partials
+                .iter()
+                .enumerate()
+                .any(|(index, p)| index != self.at && p.shortcut_menu(alias).is_some())
+    }
+
+    /// Whether something that stays runs command `id`; `moved_menu` is the
+    /// right-click menu that moves.
+    fn still_run(&self, id: &str, moving: &[Element], moved_menu: Option<&str>) -> bool {
+        let place = |place: &command::Place| match &place.at {
+            command::PlaceAt::Toolbar(alias, _) => (Kind::Toolbar, alias.clone()),
+            command::PlaceAt::Panel(alias, ..) => (Kind::Panel, alias.clone()),
+            command::PlaceAt::Menu(alias, _) => (Kind::Menu, alias.clone()),
+            command::PlaceAt::Qat(_)
+            | command::PlaceAt::DoubleClick(_)
+            | command::PlaceAt::MouseButton(..) => (Kind::Toolbar, String::new()),
+        };
+        let on_switch = self.resolved.workspaces.iter().flat_map(|w| &w.on_switch);
+        let is_moved_menu = |at: &Element| {
+            at.0 == Kind::Menu && moved_menu.is_some_and(|alias| same(&at.1, alias))
+        };
+        command::uses_of(self.resolved, id)
+            .iter()
+            .map(place)
+            .any(|at| !is_in(moving, &at) && !is_moved_menu(&at))
+            || on_switch.into_iter().any(|on| same(on, id))
+    }
+}
+
+/// Takes what moved out of the user's file, and makes what refers to it, in
+/// that file and in the partial files but `at`, follow. `gone` are the
+/// commands that moved, by their id before.
+fn leave_user(
+    files: Files<'_>,
+    at: usize,
+    moving: &[Element],
+    moved: &[Named],
+    gone: HashMap<String, String>,
+) {
+    let Files { user, partials } = files;
+    let is_moved = |kind: Kind, alias: &str| is_in(moving, &(kind, alias.to_string()));
+    user.toolbars.retain(|t| !is_moved(Kind::Toolbar, &t.alias));
+    user.menus.retain(|m| !is_moved(Kind::Menu, &m.alias));
+    user.ribbon_tabs.retain(|t| !is_moved(Kind::Tab, &t.alias));
+    user.ribbon_panels
+        .retain(|p| !is_moved(Kind::Panel, &p.alias));
+    let is_gone = |id: &str| gone.contains_key(&id.to_ascii_lowercase());
+    user.commands.retain(|c| !is_gone(&c.id));
+    for toolbox in &mut user.toolboxes {
+        toolbox.order.retain(|id| !is_gone(id));
+    }
+    if !moved.is_empty() || !gone.is_empty() {
+        let to = Renames {
+            commands: gone,
+            ..renames(moved)
+        };
+        *user = renamed(user, &to);
+        for (index, other) in partials.iter_mut().enumerate() {
+            if index != at {
+                *other = renamed(other, &to);
+            }
+        }
+    }
+}
+
+/// `one` with ids that fit `partial`: without the groups `from` of the other
+/// partial files, and none that the file has.
+fn own_ids(mut one: CuiFile, partial: &CuiFile, from: &[String]) -> CuiFile {
+    let plain = |id: &str| plain_id(id, from.iter().map(String::as_str)).to_string();
+    for toolbar in &mut one.toolbars {
+        toolbar.uid = plain(&toolbar.uid);
+        for item in &mut toolbar.items {
+            if let ToolbarItem::Flyout(flyout) = item {
+                flyout.id = plain(&flyout.id);
+            }
+        }
+    }
+    let mut one = unprefixed(&one, partial);
+    // A right-click menu copied from another partial file leaves that
+    // file's group behind.
+    for menu in &mut one.shortcut_menus {
+        menu.alias = edit::unique(&plain(&menu.alias), |id| {
+            partial.shortcut_menus.iter().any(|m| same(&m.alias, id))
+        });
+    }
+    for toolbar in &mut one.toolbars {
+        let uid = toolbar.uid.clone();
+        if !uid.is_empty() && partial.toolbars.iter().any(|t| same(&t.uid, &uid)) {
+            let name = toolbar.alias.strip_prefix("TB_").unwrap_or(&toolbar.alias);
+            toolbar.uid = format!("tb{name}");
+        }
+    }
+    one
+}
+
 /// Put `what` in the partial file of `group`: see the module's text.
 pub fn take(
     files: Files<'_>,
@@ -358,129 +629,17 @@ pub fn take(
         .ok_or(EditError::Missing)?;
     let group = partials[at].group.clone();
     let mut one = CuiFile::default();
-    let root: Option<Element> = match what {
-        What::Toolbar(alias) => Some((Kind::Toolbar, alias.clone())),
-        What::Menu(alias) => Some((Kind::Menu, alias.clone())),
-        What::Tab(alias) => Some((Kind::Tab, alias.clone())),
-        What::Panel(alias) => Some((Kind::Panel, alias.clone())),
-        What::ShortcutMenu(alias) => {
-            let menu = resolved.shortcut_menu(alias).ok_or(EditError::Missing)?;
-            let taken = |m: &Menu| m.answers().iter().any(|a| menu.answers_to(a));
-            if partials[at].shortcut_menus.iter().any(taken) {
-                return Err(EditError::AliasTaken);
-            }
-            one.shortcut_menus.push(menu.clone());
-            None
-        }
-        What::Workspace { name, title } => {
-            one.workspaces
-                .push(workspace_copy(resolved, partials, name, title)?);
-            None
-        }
-        // Handled above.
-        What::DoubleClick(_) | What::MouseButton(..) => return Err(EditError::Missing),
+    let before = Before {
+        user,
+        main,
+        resolved,
+        partials,
+        at,
     };
-    if let Some((kind, alias)) = &root {
-        let my_tools = *kind == Kind::Tab && same(alias, MY_TOOLS);
-        if my_tools || !has(resolved, *kind, alias) || owner(partials, alias) == Some(at) {
-            return Err(EditError::Missing);
-        }
-    }
-
-    // What goes: the element, and the user's own (or its own file's) that
-    // it uses, and that those use.
-    let own = |(kind, alias): &Element| {
-        let shipped = *kind == Kind::Tab
-            && (same(alias, MY_TOOLS) || resolved.shipped_tabs.iter().any(|t| same(t, alias)));
-        has(user, *kind, alias)
-            && !shipped
-            && !has(main, *kind, alias)
-            && owner(partials, alias).is_none()
-    };
-    let source = match &root {
-        Some((_, alias)) => owner(partials, alias),
-        None => None,
-    };
-    // A workspace takes what other partial files have too: they may not be
-    // loaded where it goes.
-    let is_workspace = matches!(what, What::Workspace { .. });
-    let along = |element: &Element| {
-        let from = owner(partials, &element.1);
-        has(resolved, element.0, &element.1)
-            && (own(element)
-                || (from.is_some() && from != Some(at) && (is_workspace || from == source)))
-    };
-    let mut set: Vec<Element> = match &root {
-        Some(root) => vec![root.clone()],
-        None => Vec::new(),
-    };
-    for element in one.workspaces.iter().flat_map(shown_in) {
-        if along(&element) && !is_in(&set, &element) {
-            set.push(element);
-        }
-    }
-    let mut next = 0;
-    while next < set.len() {
-        for element in uses(resolved, &set[next]) {
-            if along(&element) && !is_in(&set, &element) {
-                set.push(element);
-            }
-        }
-        next += 1;
-    }
-
-    // Which of those move: not one that something which stays uses too.
-    let mut moving: Vec<Element> = match &root {
-        Some(root) if own(root) => set.clone(),
-        _ => Vec::new(),
-    };
-    loop {
-        let toolbars = resolved.toolbars.iter().map(|t| (Kind::Toolbar, &t.alias));
-        let tabs = resolved.ribbon_tabs.iter().map(|t| (Kind::Tab, &t.alias));
-        let qat = resolved.qat.iter().flat_map(|qat| flyouts(&qat.items));
-        let kept: Vec<Element> = toolbars
-            .chain(tabs)
-            .map(|(kind, alias)| (kind, alias.clone()))
-            .filter(|element| !is_in(&moving, element))
-            .flat_map(|element| uses(resolved, &element))
-            .chain(qat)
-            .collect();
-        let before = moving.len();
-        moving.retain(|e| root.as_ref() == Some(e) || !is_in(&kept, e));
-        if moving.len() == before {
-            break;
-        }
-    }
-
-    // Their names in the file: as they are, unless taken.
-    let with_menus = |set: &[Element]| -> Vec<Element> {
-        let mut out = Vec::new();
-        for (kind, alias) in set {
-            match resolved.menu(alias).filter(|_| *kind == Kind::Menu) {
-                Some(menu) => {
-                    let mut ids = Vec::new();
-                    menu_ids(menu, &mut ids);
-                    out.extend(ids.into_iter().map(|(alias, _)| (Kind::Menu, alias)));
-                }
-                None => out.push((*kind, alias.clone())),
-            }
-        }
-        out
-    };
-    let partial = &partials[at];
-    let mut names: Vec<Named> = Vec::new();
-    for (kind, old) in with_menus(&set) {
-        let from = owner(partials, &old).map(|at| partials[at].group.as_str());
-        let new = edit::unique(plain_id(&old, from.into_iter()), |alias| {
-            has(main, kind, alias)
-                || has(partial, kind, alias)
-                || has(resolved, kind, &group_alias(&group, alias))
-                || names
-                    .iter()
-                    .any(|(k, _, new)| *k == kind && same(new, alias))
-        });
-        names.push((kind, old, new));
-    }
+    let root = before.root(what, &mut one)?;
+    let set = before.going(root.as_ref(), &one.workspaces);
+    let moving = before.moving(root.as_ref(), &set);
+    let names = before.names(&set);
 
     // They go in under those names, with the commands they use.
     let shown = |names: &[Named]| -> Vec<Named> {
@@ -495,7 +654,6 @@ pub fn take(
             from.push(file.group.clone());
         }
     }
-    let plain = |id: &str| plain_id(id, from.iter().map(String::as_str)).to_string();
     let gone_along = elements(resolved, &set);
     let along_titles = titles(&gone_along, root.as_ref());
     one.toolbars = gone_along.toolbars;
@@ -504,7 +662,7 @@ pub fn take(
     one.ribbon_panels = gone_along.ribbon_panels;
     let moved: Vec<Named> = names
         .iter()
-        .filter(|(kind, old, _)| is_in(&with_menus(&moving), &(*kind, old.clone())))
+        .filter(|(kind, old, _)| is_in(&with_menus(resolved, &moving), &(*kind, old.clone())))
         .cloned()
         .collect();
     if !moved.is_empty() {
@@ -512,37 +670,15 @@ pub fn take(
     }
     let partial = &mut partials[at];
     let commands = copy_own_commands(&mut one, main, resolved, user, partial);
-    let mut one = renamed(&one, &renames(&shown(&names)));
+    let one = renamed(&one, &renames(&shown(&names)));
     if refers_wrongly(&one, partial) {
         return Err(EditError::AliasTaken);
     }
-    for toolbar in &mut one.toolbars {
-        toolbar.uid = plain(&toolbar.uid);
-        for item in &mut toolbar.items {
-            if let ToolbarItem::Flyout(flyout) = item {
-                flyout.id = plain(&flyout.id);
-            }
-        }
-    }
-    let mut one = unprefixed(&one, partial);
-    // A right-click menu copied from another partial file leaves that
-    // file's group behind.
-    for menu in &mut one.shortcut_menus {
-        menu.alias = edit::unique(&plain(&menu.alias), |id| {
-            partial.shortcut_menus.iter().any(|m| same(&m.alias, id))
-        });
-    }
+    let one = own_ids(one, partial, &from);
     let menu_id = one
         .shortcut_menus
         .first()
         .map(|menu| group_alias(&group, &menu.alias));
-    for toolbar in &mut one.toolbars {
-        let uid = toolbar.uid.clone();
-        if !uid.is_empty() && partial.toolbars.iter().any(|t| same(&t.uid, &uid)) {
-            let name = toolbar.alias.strip_prefix("TB_").unwrap_or(&toolbar.alias);
-            toolbar.uid = format!("tb{name}");
-        }
-    }
 
     // What the file referred to of the user's is now its own.
     if !moved.is_empty() {
@@ -576,75 +712,36 @@ pub fn take(
             .map(|(_, _, new)| group_alias(&group, new))
             .unwrap_or_default(),
     };
-    let mut moves_menu = false;
-    if let What::ShortcutMenu(alias) = what {
-        // The user's own right-click menu moves; the user's changes of one
-        // of OCS's stay the user's.
-        moves_menu = user.shortcut_menu(alias).is_some()
-            && main.shortcut_menu(alias).is_none()
-            && !partials
-                .iter()
-                .enumerate()
-                .any(|(index, p)| index != at && p.shortcut_menu(alias).is_some());
-        if moves_menu {
-            user.shortcut_menus.retain(|m| !same(&m.alias, alias));
-        }
-    }
+    let before = Before {
+        user,
+        main,
+        resolved,
+        partials,
+        at,
+    };
+    let moves_menu = matches!(what, What::ShortcutMenu(alias) if before.moves_menu(alias));
     let gone: HashMap<String, String> = if moved.is_empty() && !moves_menu {
         HashMap::new()
     } else {
         // Their own commands go too, unless something else runs them.
-        let stays = |id: &str| {
-            let place = |place: &command::Place| match &place.at {
-                command::PlaceAt::Toolbar(alias, _) => (Kind::Toolbar, alias.clone()),
-                command::PlaceAt::Panel(alias, ..) => (Kind::Panel, alias.clone()),
-                command::PlaceAt::Menu(alias, _) => (Kind::Menu, alias.clone()),
-                command::PlaceAt::Qat(_)
-                | command::PlaceAt::DoubleClick(_)
-                | command::PlaceAt::MouseButton(..) => (Kind::Toolbar, String::new()),
-            };
-            let on_switch = resolved.workspaces.iter().flat_map(|w| &w.on_switch);
-            let moved_menu = |at: &Element| moves_menu && at.0 == Kind::Menu && same(&at.1, &alias);
-            command::uses_of(resolved, id)
-                .iter()
-                .map(place)
-                .any(|at| !is_in(&moving, &at) && !moved_menu(&at))
-                || on_switch.into_iter().any(|on| same(on, id))
-        };
+        let moved_menu = moves_menu.then_some(alias.as_str());
         commands
             .into_iter()
             .filter(|(id, _)| {
-                user.command(id).is_some() && main.command(id).is_none() && !stays(id)
+                before.user.command(id).is_some()
+                    && main.command(id).is_none()
+                    && !before.still_run(id, &moving, moved_menu)
             })
             .map(|(id, new)| (id.to_ascii_lowercase(), group_alias(&group, &new)))
             .collect()
     };
+    if let (true, What::ShortcutMenu(alias)) = (moves_menu, what) {
+        user.shortcut_menus.retain(|m| !same(&m.alias, alias));
+    }
 
     // What moved leaves the user's file, and what refers to it follows.
     let moved = shown(&moved);
-    let is_moved = |kind: Kind, alias: &str| is_in(&moving, &(kind, alias.to_string()));
-    user.toolbars.retain(|t| !is_moved(Kind::Toolbar, &t.alias));
-    user.menus.retain(|m| !is_moved(Kind::Menu, &m.alias));
-    user.ribbon_tabs.retain(|t| !is_moved(Kind::Tab, &t.alias));
-    user.ribbon_panels
-        .retain(|p| !is_moved(Kind::Panel, &p.alias));
-    let is_gone = |id: &str| gone.contains_key(&id.to_ascii_lowercase());
-    user.commands.retain(|c| !is_gone(&c.id));
-    for toolbox in &mut user.toolboxes {
-        toolbox.order.retain(|id| !is_gone(id));
-    }
-    if !moved.is_empty() || !gone.is_empty() {
-        let to = Renames {
-            commands: gone,
-            ..renames(&moved)
-        };
-        *user = renamed(user, &to);
-        for (index, other) in partials.iter_mut().enumerate() {
-            if index != at {
-                *other = renamed(other, &to);
-            }
-        }
-    }
+    leave_user(Files { user, partials }, at, &moving, &moved, gone);
     Ok(Taken {
         alias,
         toolbars: moved

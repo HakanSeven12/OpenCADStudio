@@ -274,8 +274,8 @@ fn point_groups(state: &PointsMenu, groups: &[(String, usize)], width: f32) -> E
 
 /// The foot of the pallet: Point Creation Settings and the point tools.
 fn tools() -> Element<'static, Message> {
-    let settings = Tool { label: "Point creation settings", icon: crate::ui::icons::GEAR, on: false, press: Some(msg(PointsMenuMsg::Settings)) };
-    let tool = |entry: &'static Entry| Tool { label: entry.label, icon: entry.icon, on: false, press: Some(run(entry.command)) };
+    let settings = Tool { label: "Point creation settings", tip: None, icon: crate::ui::icons::GEAR, on: false, press: Some(msg(PointsMenuMsg::Settings)) };
+    let tool = |entry: &'static Entry| Tool { label: entry.label, tip: None, icon: entry.icon, on: false, press: Some(run(entry.command)) };
     tools_bar(std::iter::once(settings).chain(TOOLS.iter().map(tool)).collect(), 84.0)
 }
 

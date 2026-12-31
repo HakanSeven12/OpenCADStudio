@@ -6,7 +6,6 @@ use crate::ui::messages::WebMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::ModelExchangeMsg;
-use crate::ui::messages::ThumbnailCaptureMsg;
 
 impl OpenCADStudio {
     /// Write `source` to `path` (WBLOCK and -WBLOCK): an existing block, the
@@ -58,51 +57,7 @@ impl OpenCADStudio {
             }
         }
         let document = self.tabs[i].document_for_save();
-        if let crate::modules::insert::block_cmdline::WblockSource::Objects {
-            handles,
-            base,
-            mode,
-        } = &source
-        {
-            match mode {
-                crate::ui::window::block_definition::BlockObjectMode::Retain => {}
-                crate::ui::window::block_definition::BlockObjectMode::Delete => {
-                    self.push_undo_snapshot(i, "WBLOCK");
-                    self.tabs[i].scene.erase_entities(handles);
-                    self.tabs[i].dirty = true;
-                    self.refresh_properties();
-                }
-                crate::ui::window::block_definition::BlockObjectMode::Convert => {
-                    let name = path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("WBLOCK")
-                        .to_string();
-                    self.push_undo_snapshot(i, "WBLOCK");
-                    let ucs = self.tabs[i].ucs_xform();
-                    let options = crate::scene::CreateBlockOptions {
-                        name,
-                        handles: handles.clone(),
-                        base_point: *base,
-                        world_to_block: ucs.to_ucs_transform_at(*base),
-                        block_to_world: ucs.to_wcs_transform_at(*base),
-                        mode: crate::ui::window::block_definition::BlockObjectMode::Convert,
-                        annotative: false,
-                        match_orientation: false,
-                        scale_uniformly: false,
-                        allow_exploding: true,
-                        unit,
-                        description: String::new(),
-                        hyperlink_url: String::new(),
-                        hyperlink_desc: String::new(),
-                        redefine: true,
-                    };
-                    let _ = self.tabs[i].scene.create_block_with_options(options);
-                    self.tabs[i].dirty = true;
-                    self.refresh_properties();
-                }
-            }
-        }
+        self.settle_wblock_objects(i, &source, &path, unit);
         let ucs = self.tabs[i].ucs_xform();
         let display = match &source {
             crate::modules::insert::block_cmdline::WblockSource::Block(name) => name.clone(),
@@ -168,6 +123,62 @@ impl OpenCADStudio {
                     result,
                 }),
             )
+        }
+    }
+
+    /// What becomes of the objects written out: kept, erased, or turned into a
+    /// block named after the file.
+    fn settle_wblock_objects(
+        &mut self,
+        i: usize,
+        source: &crate::modules::insert::block_cmdline::WblockSource,
+        path: &std::path::Path,
+        unit: i16,
+    ) {
+        if let crate::modules::insert::block_cmdline::WblockSource::Objects {
+            handles,
+            base,
+            mode,
+        } = source
+        {
+            match mode {
+                crate::ui::window::block_definition::BlockObjectMode::Retain => {}
+                crate::ui::window::block_definition::BlockObjectMode::Delete => {
+                    self.push_undo_snapshot(i, "WBLOCK");
+                    self.tabs[i].scene.erase_entities(handles);
+                    self.tabs[i].dirty = true;
+                    self.refresh_properties();
+                }
+                crate::ui::window::block_definition::BlockObjectMode::Convert => {
+                    let name = path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("WBLOCK")
+                        .to_string();
+                    self.push_undo_snapshot(i, "WBLOCK");
+                    let ucs = self.tabs[i].ucs_xform();
+                    let options = crate::scene::CreateBlockOptions {
+                        name,
+                        handles: handles.clone(),
+                        base_point: *base,
+                        world_to_block: ucs.to_ucs_transform_at(*base),
+                        block_to_world: ucs.to_wcs_transform_at(*base),
+                        mode: crate::ui::window::block_definition::BlockObjectMode::Convert,
+                        annotative: false,
+                        match_orientation: false,
+                        scale_uniformly: false,
+                        allow_exploding: true,
+                        unit,
+                        description: String::new(),
+                        hyperlink_url: String::new(),
+                        hyperlink_desc: String::new(),
+                        redefine: true,
+                    };
+                    let _ = self.tabs[i].scene.create_block_with_options(options);
+                    self.tabs[i].dirty = true;
+                    self.refresh_properties();
+                }
+            }
         }
     }
 
@@ -715,12 +726,14 @@ impl OpenCADStudio {
         self.save_warnings.conversion_loss_allowed = pending.allow_conversion_loss;
         self.queue_native_save(
             i,
-            pending.path,
-            pending.version,
-            pending.purpose,
-            pending.continuation,
-            pending.set_current_path,
-            pending.check_external_change,
+            crate::app::NativeSave {
+                path: pending.path,
+                version: pending.version,
+                purpose: pending.purpose,
+                continuation: pending.continuation,
+                set_current_path: pending.set_current_path,
+                check_external_change: pending.check_external_change,
+            },
         )
     }
 
@@ -1104,489 +1117,6 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(in crate::app) fn queue_native_save(
-        &mut self,
-        i: usize,
-        path: std::path::PathBuf,
-        version: document::DxfVersion,
-        purpose: crate::app::SavePurpose,
-        continuation: crate::app::SaveContinuation,
-        set_current_path: bool,
-        check_external_change: bool,
-    ) -> Task<Message> {
-        if self.refuse_block_test_save(i) {
-            return Task::none();
-        }
-        // Every native write funnels here, including the close / quit
-        // prompts' Save; a read-only session (possibly opened without the
-        // DWG's round-trip data) must not rewrite any file.
-        if self.lifecycle.read_only {
-            self.command_line.push_error(
-                crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
-            );
-            return Task::none();
-        }
-        if purpose != crate::app::SavePurpose::Autosave {
-            self.settle_plugins(i, super::plugins_settle::Waits::Save);
-        }
-        let mut allow_conversion_loss = std::mem::take(&mut self.save_warnings.conversion_loss_allowed);
-        if !allow_conversion_loss && purpose != crate::app::SavePurpose::Autosave {
-            let ext = path
-                .extension()
-                .map(|ext| ext.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            let inline = if matches!(purpose, crate::app::SavePurpose::SaveAs | crate::app::SavePurpose::SaveAsIfccad(_)) {
-                self.take_save_preview(i, &ext)
-            } else {
-                None
-            };
-            let losses = self.review_save_losses(i, &path, &ext, version, inline);
-            allow_conversion_loss = self.tabs[i].pending_review.as_ref().is_some_and(|r| !r.losses.is_empty());
-            if !losses.is_empty() {
-                let save = crate::app::PendingNativeThumbnailSave {
-                    tab_id: self.tabs[i].id,
-                    path,
-                    version,
-                    purpose,
-                    continuation,
-                    set_current_path,
-                    check_external_change,
-                    allow_conversion_loss: false,
-                };
-                let pending = crate::app::PendingConversionSave::Native(save);
-                return self.ask_conversion_loss(losses, pending);
-            }
-        }
-        if purpose != crate::app::SavePurpose::Autosave
-            && self.needs_ifccad_alpha_consent(
-                i,
-                path.extension().and_then(|e| e.to_str()).unwrap_or(""),
-            )
-        {
-            let save = crate::app::PendingNativeThumbnailSave {
-                tab_id: self.tabs[i].id,
-                path,
-                version,
-                purpose,
-                continuation,
-                set_current_path,
-                check_external_change,
-                allow_conversion_loss,
-            };
-            self.pending.pending_ifccad_alpha_save = Some(crate::app::PendingConversionSave::Native(save));
-            self.active_modal = Some(crate::app::ModalKind::IfccadAlphaWarning);
-            return Task::none();
-        }
-        let tab_id = self.tabs[i].id;
-        if self
-            .pending.pending_native_thumbnail_save
-            .as_ref()
-            .is_some_and(|pending| pending.tab_id == tab_id)
-        {
-            if purpose != crate::app::SavePurpose::Autosave {
-                self.command_line
-                    .push_info(crate::t!("Save already running for this drawing.").as_ref());
-            }
-            return Task::none();
-        }
-        let capture_ready =
-            self.thumbnail_capture_clean && self.pending.pending_native_thumbnail_save.is_none();
-        if self.file_jobs.active_save_jobs.contains_key(&tab_id) {
-            if purpose != crate::app::SavePurpose::Autosave && self.autosave_is_running(tab_id) {
-                // The autosave writes only the recovery copy.
-                self.file_jobs.saves_after_autosave.insert(
-                    tab_id,
-                    crate::app::PendingNativeThumbnailSave {
-                        tab_id,
-                        path,
-                        version,
-                        purpose,
-                        continuation,
-                        set_current_path,
-                        check_external_change,
-                        allow_conversion_loss,
-                    },
-                );
-            } else if purpose != crate::app::SavePurpose::Autosave {
-                self.command_line
-                    .push_info(crate::t!("Save already running for this drawing.").as_ref());
-            }
-            if capture_ready {
-                self.thumbnail_capture_clean = false;
-            }
-            return Task::none();
-        }
-        let destination_is_current = self.tabs[i]
-            .current_path
-            .as_deref()
-            .is_some_and(|current| native_paths_match(current, &path));
-        if purpose != crate::app::SavePurpose::Autosave
-            && self.tabs[i].recovery_save_as_required
-            && destination_is_current
-        {
-            self.command_line
-                .push_error_once(crate::tr!("recovery", "save-new-file-required").as_ref());
-            self.restore_failed_save_continuation(continuation, i);
-            self.active_tab = i;
-            self.save_dialog.save_dialog_for_unsaved = continuation != crate::app::SaveContinuation::None;
-            if capture_ready {
-                self.thumbnail_capture_clean = false;
-            }
-            return self.open_save_dialog_window(i);
-        }
-        if purpose != crate::app::SavePurpose::Autosave
-            && destination_is_current
-            && self.tabs[i].edit_lock_conflict
-        {
-            let error = "Drawing edit lock is held by another editor.".to_string();
-            self.command_line.push_error_once(
-                crate::tf!(
-                    "Unable to save \"{}\": {error}",
-                    path.file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| path.display().to_string())
-                )
-                .as_ref(),
-            );
-            self.pending.pending_save_failure = Some(crate::app::PendingSaveFailure {
-                tab_id,
-                path,
-                version,
-                purpose,
-                continuation,
-                set_current_path,
-                error,
-                in_use: true,
-            });
-            self.restore_failed_save_continuation(continuation, i);
-            self.active_modal = Some(crate::app::ModalKind::FileInUse);
-            if capture_ready {
-                self.thumbnail_capture_clean = false;
-            }
-            return Task::none();
-        }
-
-        if purpose != crate::app::SavePurpose::Autosave
-            && i == self.active_tab
-            && !self.thumbnail_capture_clean
-            && self.windows.main_window.is_some()
-            && crate::ui::wrap_bar::dropdown_bounds(crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID)
-                .is_some()
-        {
-            self.pending.pending_native_thumbnail_save = Some(crate::app::PendingNativeThumbnailSave {
-                tab_id,
-                path,
-                version,
-                purpose,
-                continuation,
-                set_current_path,
-                check_external_change,
-                allow_conversion_loss,
-            });
-            self.thumbnail_capture_clean = true;
-            return Task::none();
-        }
-
-        if set_current_path && !destination_is_current {
-            match crate::io::edit_lock::EditLease::acquire(&path) {
-                Ok(lease) => {
-                    self.pending.pending_save_leases.insert(tab_id, lease);
-                }
-                Err(crate::io::edit_lock::EditLeaseError::Locked(error)) => {
-                    self.command_line.push_error_once(
-                        crate::tf!(
-                            "Unable to save \"{}\": {error}",
-                            path.file_name()
-                                .map(|name| name.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| path.display().to_string())
-                        )
-                        .as_ref(),
-                    );
-                    self.pending.pending_save_failure = Some(crate::app::PendingSaveFailure {
-                        tab_id,
-                        path,
-                        version,
-                        purpose,
-                        continuation,
-                        set_current_path,
-                        error,
-                        in_use: true,
-                    });
-                    self.restore_failed_save_continuation(continuation, i);
-                    self.active_modal = Some(crate::app::ModalKind::FileInUse);
-                    if capture_ready {
-                        self.thumbnail_capture_clean = false;
-                    }
-                    return Task::none();
-                }
-                Err(crate::io::edit_lock::EditLeaseError::Unavailable(error)) => {
-                    self.command_line.push_info(
-                        crate::tf!("{error}. External-change checks remain active.").as_ref(),
-                    );
-                }
-            }
-        }
-
-        let epoch = self.tabs[i].scene.drawing_epoch();
-        let revision = self.tabs[i].edit_revision;
-        let camera_generation = self.tabs[i].scene.epochs.camera_generation;
-        // A DXF's THUMBNAILIMAGE is a bitmap; a DWG from 2013 on stores a PNG.
-        let dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
-        let thumbnail = (purpose != crate::app::SavePurpose::Autosave && i == self.active_tab)
-            .then_some(version >= document::DxfVersion::AC1027 && !dxf);
-        let capture_bounds = thumbnail.and_then(|_| {
-            crate::ui::wrap_bar::dropdown_bounds(crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID)
-        });
-        let clone_started = iced::time::Instant::now();
-        let mut snapshot = self.tabs[i].document_for_save();
-        let old_path = self.tabs[i].current_path.clone();
-        // Inside the snapshot only: the open drawing follows once it is saved.
-        // A recovery copy lies in another folder and is opened from there. One
-        // of a drawing that has no folder yet keeps its full paths.
-        let moves = if purpose == crate::app::SavePurpose::Autosave {
-            old_path.is_some()
-        } else {
-            !destination_is_current
-        };
-        if moves {
-            crate::io::xref::move_references(
-                &mut snapshot,
-                &self.tabs[i].xref_relative_on_save,
-                old_path.as_deref(),
-                &path,
-            );
-        }
-        let clone_ms = clone_started.elapsed().as_secs_f64() * 1000.0;
-        if crate::perf::enabled() {
-            crate::perf_record!(
-                "[perf] save-snapshot {:.1}ms entities={} objects={} purpose={purpose:?}",
-                clone_ms,
-                snapshot.entities().count(),
-                snapshot.objects.len(),
-            );
-        }
-
-        self.save_dialog.save_job_serial = self.save_dialog.save_job_serial.wrapping_add(1);
-        let job_id = self.save_dialog.save_job_serial;
-        self.file_jobs.active_save_jobs.insert(tab_id, job_id);
-        if purpose == crate::app::SavePurpose::Autosave {
-            self.file_jobs.autosave_jobs.insert(job_id);
-        }
-        let previous_autosave =
-            (purpose != crate::app::SavePurpose::Autosave).then(|| self.autosave_target(i));
-        let backup = purpose != crate::app::SavePurpose::Autosave && self.prefs.backup_on_save;
-        let verification = if check_external_change && purpose != crate::app::SavePurpose::Autosave
-        {
-            let expected = if destination_is_current {
-                self.tabs[i].disk_fingerprint.clone()
-            } else {
-                None
-            };
-            if self.pending.pending_save_leases.contains_key(&tab_id) {
-                Self::native_save_verification(
-                    &path,
-                    self.pending.pending_save_leases.get_mut(&tab_id),
-                    expected,
-                )
-            } else if destination_is_current {
-                Self::native_save_verification(&path, self.tabs[i].edit_lease.as_mut(), expected)
-            } else {
-                Self::native_save_verification(&path, None, expected)
-            }
-        } else {
-            Ok((None, None))
-        };
-        let (expected_fingerprint, verify_reader) = match verification {
-            Ok(verification) => verification,
-            Err(error) => {
-                if capture_ready {
-                    self.thumbnail_capture_clean = false;
-                }
-                return Task::perform(
-                    async move {
-                        crate::app::SaveOutcome {
-                            job_id,
-                            tab_id,
-                            epoch,
-                            revision,
-                            camera_generation,
-                            path,
-                            physical_path: None,
-                            version,
-                            previous_autosave,
-                            set_current_path,
-                            purpose,
-                            continuation,
-                            refreshed_preview: None,
-                            own_folders: Default::default(),
-                            gradings_as_blocks: 0,
-                            result: Err(error),
-                        }
-                    },
-                    |v0| Message::Save(SaveMsg::Finished(v0)),
-                );
-            }
-        };
-        // Resolve only the writer's path. The logical path below remains the
-        // reference base and the path installed on successful completion.
-        let worker_path = if destination_is_current {
-            std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())
-        } else {
-            path.clone()
-        };
-        let capture_window = thumbnail.and(capture_bounds).and(self.windows.main_window);
-        let mut ifccad_session = self.tabs[i].ifccad_session.clone();
-        if let crate::app::SavePurpose::SaveAsIfccad(storage) = purpose {
-            ifccad_session.get_or_insert_with(Default::default).set_storage(storage);
-        }
-        if allow_conversion_loss {
-            if let (Some(session), Some(review)) = (&mut ifccad_session, &self.tabs[i].pending_review) {
-                if review.destination == path && review.version == version {
-                    session.set_reviewed_losses(review.losses.clone());
-                }
-            }
-        }
-        let mut work = Some((
-            snapshot,
-            thumbnail,
-            capture_bounds,
-            worker_path,
-            expected_fingerprint,
-            verify_reader,
-            path,
-            previous_autosave,
-        ));
-        let mut run_save = move |screenshot: Option<iced::window::Screenshot>| {
-            let (ifccad_session, old_path) = (ifccad_session.clone(), old_path.clone());
-            let (
-                mut snapshot,
-                thumbnail,
-                capture_bounds,
-                worker_path,
-                expected_fingerprint,
-                verify_reader,
-                path,
-                previous_autosave,
-            ) = work
-                .take()
-                .expect("save capture produced more than one result");
-            Task::perform(
-                async move {
-                    let physical_path = destination_is_current.then(|| worker_path.clone());
-                    let logical_path = destination_is_current.then(|| path.clone());
-                    let destination = path.clone();
-                    let (result, refreshed_preview, own_folders, gradings_as_blocks) = native_save_worker(move || {
-                        let mut refreshed_preview = None;
-                        if let Some(png) = thumbnail {
-                            let started = iced::time::Instant::now();
-                            if let Some(preview) = screenshot.as_ref().and_then(|screenshot| {
-                                capture_bounds.and_then(|bounds| {
-                                    crate::io::thumbnail::from_screenshot(screenshot, bounds, png)
-                                })
-                            }) {
-                                snapshot.preview = Some(preview);
-                                refreshed_preview = Some(snapshot.preview.clone());
-                            }
-                            if crate::perf::enabled() {
-                                crate::perf_record!(
-                                    "[perf] save-thumbnail {:.1}ms",
-                                    started.elapsed().as_secs_f64() * 1000.0,
-                                );
-                            }
-                        }
-                        let mut own_folders = crate::io::own_folders::Carried::default();
-                        if moves {
-                            let old_folder = old_path.as_deref().and_then(std::path::Path::parent);
-                            own_folders = crate::io::own_folders::carry(&mut snapshot, old_folder, &destination);
-                        }
-                        if purpose != crate::app::SavePurpose::Autosave {
-                            crate::io::own_folders::name_beside(&mut snapshot, &destination);
-                        }
-                        let (result, gradings_as_blocks) = crate::scene::grading::count_left_as_blocks(|| {
-                            crate::io::save_owned_as_version_atomic(
-                                snapshot,
-                                &worker_path,
-                                version,
-                                backup,
-                                expected_fingerprint,
-                                verify_reader,
-                                allow_conversion_loss,
-                                purpose == crate::app::SavePurpose::SaveAsNew,
-                                logical_path.as_deref(),
-                                ifccad_session.as_ref(),
-                            )
-                        });
-                        if result.is_err() {
-                            std::mem::take(&mut own_folders).take_back();
-                        }
-                        (result, refreshed_preview, own_folders, gradings_as_blocks)
-                    })
-                    .await
-                    .unwrap_or_else(|error| (Err(error), None, Default::default(), 0));
-                    crate::app::SaveOutcome {
-                        job_id,
-                        tab_id,
-                        epoch,
-                        revision,
-                        camera_generation,
-                        path,
-                        physical_path,
-                        version,
-                        previous_autosave,
-                        set_current_path,
-                        purpose,
-                        continuation,
-                        refreshed_preview,
-                        own_folders,
-                        gradings_as_blocks,
-                        result,
-                    }
-                },
-                |v0| Message::Save(SaveMsg::Finished(v0)),
-            )
-        };
-        match capture_window {
-            // The screenshot may never come back (a window the compositor
-            // does not draw), so it races a short timeout: whichever answers
-            // first runs the save, with or without the picture. A minimized
-            // window is not read back at all: the save keeps the old preview.
-            Some(window) => {
-                fn finish<F>(
-                    slot: &std::sync::Mutex<Option<F>>,
-                    screenshot: Option<iced::window::Screenshot>,
-                ) -> Task<Message>
-                where
-                    F: FnMut(Option<iced::window::Screenshot>) -> Task<Message>,
-                {
-                    match slot.lock().ok().and_then(|mut run| run.take()) {
-                        Some(mut run_save) => Task::batch([
-                            Task::done(Message::ThumbnailCapture(ThumbnailCaptureMsg::Finished)),
-                            run_save(screenshot),
-                        ]),
-                        None => Task::none(),
-                    }
-                }
-                let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(run_save)));
-                let (shot_slot, timeout_slot) = (slot.clone(), slot);
-                let (tx, rx) = iced::futures::channel::oneshot::channel::<()>();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                    let _ = tx.send(());
-                });
-                Task::batch([
-                    crate::app::screenshot_if_drawn(window)
-                        .then(move |screenshot| finish(&shot_slot, screenshot)),
-                    Task::perform(rx, |_| ()).then(move |_| finish(&timeout_slot, None)),
-                ])
-            }
-            None => {
-                self.thumbnail_capture_clean = false;
-                run_save(None)
-            }
-        }
-    }
-
     /// Whether the running save job of tab `tab_id` is an autosave.
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn autosave_is_running(&self, tab_id: u64) -> bool {
@@ -1664,12 +1194,14 @@ impl OpenCADStudio {
         self.save_warnings.conversion_loss_allowed = save.allow_conversion_loss;
         self.queue_native_save(
             i,
-            save.path,
-            save.version,
-            save.purpose,
-            save.continuation,
-            save.set_current_path,
-            save.check_external_change,
+            crate::app::NativeSave {
+                path: save.path,
+                version: save.version,
+                purpose: save.purpose,
+                continuation: save.continuation,
+                set_current_path: save.set_current_path,
+                check_external_change: save.check_external_change,
+            },
         )
     }
 
@@ -1747,26 +1279,7 @@ impl OpenCADStudio {
         }
         if let Err(error) = &outcome.result {
             if error.externally_modified && outcome.purpose != crate::app::SavePurpose::Autosave {
-                let file_name = outcome
-                    .path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| outcome.path.display().to_string());
-                self.command_line.push_error_once(
-                    crate::tf!("Save stopped: \"{file_name}\" changed outside Open CAD Studio.")
-                        .as_ref(),
-                );
-                self.pending.pending_external_change = Some(crate::app::PendingExternalChange {
-                    tab_id: outcome.tab_id,
-                    path: outcome.path.clone(),
-                    version: outcome.version,
-                    purpose: outcome.purpose,
-                    continuation: outcome.continuation,
-                    set_current_path: outcome.set_current_path,
-                });
-                self.restore_failed_save_continuation(outcome.continuation, i);
-                self.active_modal = Some(crate::app::ModalKind::ExternalChange);
-                return Task::none();
+                return self.ask_about_external_change(i, &outcome);
             }
             // A window that has to be answered, whatever the reason was: a
             // line at the command line is easily missed (#6381). Closing and
@@ -1777,43 +1290,7 @@ impl OpenCADStudio {
             if (error.file_in_use || plain_save)
                 && outcome.purpose != crate::app::SavePurpose::Autosave
             {
-                let file_name = outcome
-                    .path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| outcome.path.display().to_string());
-                if error.file_in_use {
-                    self.command_line.push_error_once(
-                        crate::tf!(
-                            "Unable to save \"{file_name}\": file is in use by another application."
-                        )
-                        .as_ref(),
-                    );
-                } else {
-                    self.command_line
-                        .push_error(crate::tf!("Save failed: {error}").as_ref());
-                }
-                self.pending.pending_save_failure = Some(crate::app::PendingSaveFailure {
-                    tab_id: outcome.tab_id,
-                    path: outcome.path.clone(),
-                    version: outcome.version,
-                    purpose: outcome.purpose,
-                    continuation: outcome.continuation,
-                    set_current_path: outcome.set_current_path,
-                    error: error.to_string(),
-                    in_use: error.file_in_use,
-                });
-                match outcome.continuation {
-                    crate::app::SaveContinuation::CloseTab => {
-                        self.pending.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[i].id));
-                    }
-                    crate::app::SaveContinuation::Quit => {
-                        self.pending.pending_close = Some(crate::app::PendingClose::Quit);
-                    }
-                    crate::app::SaveContinuation::None => {}
-                }
-                self.active_modal = Some(crate::app::ModalKind::FileInUse);
-                return Task::none();
+                return self.show_save_failure(i, &outcome, error);
             }
             self.command_line
                 .push_error(crate::tf!("Save failed: {error}").as_ref());
@@ -1903,7 +1380,20 @@ impl OpenCADStudio {
             }
         }
 
-        match outcome.continuation {
+        self.continue_after_save(i, outcome.continuation, snapshot_is_current, &mut tasks);
+        Task::batch(tasks)
+    }
+
+    /// Go on with what the save was part of: closing the tab or quitting.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn continue_after_save(
+        &mut self,
+        i: usize,
+        continuation: crate::app::SaveContinuation,
+        snapshot_is_current: bool,
+        tasks: &mut Vec<Task<Message>>,
+    ) {
+        match continuation {
             crate::app::SaveContinuation::None => {}
             crate::app::SaveContinuation::CloseTab if snapshot_is_current => {
                 self.pending.pending_close = None;
@@ -1942,7 +1432,78 @@ impl OpenCADStudio {
                 tasks.push(self.open_unsaved_dialog_window());
             }
         }
-        Task::batch(tasks)
+    }
+
+    /// Show the window that says why a save failed and offers to try again.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn show_save_failure(
+        &mut self,
+        i: usize,
+        outcome: &crate::app::SaveOutcome,
+        error: &crate::io::SaveFailure,
+    ) -> Task<Message> {
+        let file_name = outcome
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| outcome.path.display().to_string());
+        if error.file_in_use {
+            self.command_line.push_error_once(
+                crate::tf!(
+                    "Unable to save \"{file_name}\": file is in use by another application."
+                )
+                .as_ref(),
+            );
+        } else {
+            self.command_line
+                .push_error(crate::tf!("Save failed: {error}").as_ref());
+        }
+        self.pending.pending_save_failure = Some(crate::app::PendingSaveFailure {
+            tab_id: outcome.tab_id,
+            path: outcome.path.clone(),
+            version: outcome.version,
+            purpose: outcome.purpose,
+            continuation: outcome.continuation,
+            set_current_path: outcome.set_current_path,
+            error: error.to_string(),
+            in_use: error.file_in_use,
+        });
+        match outcome.continuation {
+            crate::app::SaveContinuation::CloseTab => {
+                self.pending.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[i].id));
+            }
+            crate::app::SaveContinuation::Quit => {
+                self.pending.pending_close = Some(crate::app::PendingClose::Quit);
+            }
+            crate::app::SaveContinuation::None => {}
+        }
+        self.active_modal = Some(crate::app::ModalKind::FileInUse);
+        Task::none()
+    }
+
+    /// The file changed outside the program: ask what to do before writing.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ask_about_external_change(&mut self, i: usize, outcome: &crate::app::SaveOutcome) -> Task<Message> {
+        let file_name = outcome
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| outcome.path.display().to_string());
+        self.command_line.push_error_once(
+            crate::tf!("Save stopped: \"{file_name}\" changed outside Open CAD Studio.")
+                .as_ref(),
+        );
+        self.pending.pending_external_change = Some(crate::app::PendingExternalChange {
+            tab_id: outcome.tab_id,
+            path: outcome.path.clone(),
+            version: outcome.version,
+            purpose: outcome.purpose,
+            continuation: outcome.continuation,
+            set_current_path: outcome.set_current_path,
+        });
+        self.restore_failed_save_continuation(outcome.continuation, i);
+        self.active_modal = Some(crate::app::ModalKind::ExternalChange);
+        Task::none()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -2000,12 +1561,14 @@ impl OpenCADStudio {
         self.prepare_native_save(i);
         self.queue_native_save(
             i,
-            failure.path,
-            failure.version,
-            failure.purpose,
-            failure.continuation,
-            failure.set_current_path,
-            true,
+            crate::app::NativeSave {
+                path: failure.path,
+                version: failure.version,
+                purpose: failure.purpose,
+                continuation: failure.continuation,
+                set_current_path: failure.set_current_path,
+                check_external_change: true,
+            },
         )
     }
 
@@ -2042,18 +1605,20 @@ impl OpenCADStudio {
         self.prepare_native_save(i);
         self.queue_native_save(
             i,
-            conflict.path,
-            conflict.version,
-            // This dialog answer explicitly authorizes replacing the file
-            // that appeared while a create-only control save was running.
-            if conflict.purpose == crate::app::SavePurpose::SaveAsNew {
-                crate::app::SavePurpose::SaveAs
-            } else {
-                conflict.purpose
+            crate::app::NativeSave {
+                path: conflict.path,
+                version: conflict.version,
+                // This dialog answer explicitly authorizes replacing the file
+                // that appeared while a create-only control save was running.
+                purpose: if conflict.purpose == crate::app::SavePurpose::SaveAsNew {
+                    crate::app::SavePurpose::SaveAs
+                } else {
+                    conflict.purpose
+                },
+                continuation: conflict.continuation,
+                set_current_path: conflict.set_current_path,
+                check_external_change: false,
             },
-            conflict.continuation,
-            conflict.set_current_path,
-            false,
         )
     }
 
@@ -2168,12 +1733,14 @@ impl OpenCADStudio {
                 self.prepare_native_save(i);
                 return self.queue_native_save(
                     i,
-                    path,
-                    ver,
-                    crate::app::SavePurpose::Manual,
-                    crate::app::SaveContinuation::None,
-                    false,
-                    true,
+                    crate::app::NativeSave {
+                        path,
+                        version: ver,
+                        purpose: crate::app::SavePurpose::Manual,
+                        continuation: crate::app::SaveContinuation::None,
+                        set_current_path: false,
+                        check_external_change: true,
+                    },
                 );
             }
         }
@@ -2306,21 +1873,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
         }
-        // The user need not type an extension: append the selected
-        // format's one when the entered name carries none.
-        let name = self.save_dialog.save_dialog_filename.trim();
-        let filename = if name.is_empty() {
-            format!("drawing.{ext}")
-        } else if std::path::Path::new(name).extension().is_none() {
-            format!("{name}.{ext}")
-        } else {
-            name.to_string()
-        };
-        let filename = if ext == "ifccad" && !filename.to_ascii_lowercase().ends_with(".ifccad") {
-            std::path::Path::new(&filename).with_extension("ifccad").to_string_lossy().into_owned()
-        } else {
-            filename
-        };
+        let filename = self.save_dialog_name(ext);
         self.save_dialog.save_dialog_filename = filename.clone();
         let i = self.active_tab;
 
@@ -2330,85 +1883,7 @@ impl OpenCADStudio {
         // happens in `on_save_dialog_path_picked` once a path returns.
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // A template is saved in the templates folder (#3210).
-            let seed_dir = if ext.eq_ignore_ascii_case("dwt") {
-                self.template_dir()
-            } else {
-                self.tabs[i]
-                    .current_path
-                    .as_ref()
-                    .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-            };
-            let default_name = filename;
-            let (filter_label, filter_ext): (&str, &str) =
-                if let Some(converter) = ocs_save::external_format(ext) {
-                    (ocs_save::external_format_label(converter), ext)
-                } else if ext.eq_ignore_ascii_case("dxf") {
-                    ("DXF Files", "dxf")
-                } else if ext.eq_ignore_ascii_case("dwt") {
-                    ("Drawing Template (*.dwt)", "dwt")
-                } else {
-                    ("DWG Files", "dwg")
-                };
-            let close = self.close_save_dialog_window();
-            // macOS: a parentless panel opened while the Save As dialog
-            // closes loses the key window and dismisses itself (#3055);
-            // attach it to the main window as a sheet instead.
-            #[cfg(target_os = "macos")]
-            if let Some(window_id) = self.windows.main_window {
-                // The format window's own window goes before the sheet's
-                // modal loop starts: closed with the others after this
-                // update, it stayed over the panel until the panel
-                // returned (#4841).
-                let format_window = crate::app::tool_windows::Detached::Tool(
-                    crate::app::ModalKind::SaveDialog,
-                );
-                let own: Vec<iced::window::Id> = self
-                    .windows
-                    .os_windows
-                    .iter()
-                    .filter(|window| window.content == format_window)
-                    .map(|window| window.id)
-                    .collect();
-                self.windows
-                    .os_windows
-                    .retain(|window| window.content != format_window);
-                let close = Task::batch(
-                    std::iter::once(close).chain(own.into_iter().map(iced::window::close)),
-                );
-                let title = crate::t!("Save Drawing As").to_string();
-                let filter_label = filter_label.to_string();
-                let filter_ext = filter_ext.to_string();
-                let pick = iced::window::run(window_id, move |parent| {
-                    let mut dlg = crate::sys::blocking_file_dialog()
-                        .set_parent(parent)
-                        .set_title(&title)
-                        .set_file_name(&default_name)
-                        .add_filter(&filter_label, &[filter_ext.as_str()]);
-                    if let Some(dir) = seed_dir {
-                        dlg = dlg.set_directory(dir);
-                    }
-                    let path = dlg.save_file()?;
-                    crate::config::remember_dialog_dir(&path);
-                    Some(path)
-                })
-                .map(|v0| Message::Save(SaveMsg::DialogPathPicked(v0)));
-                return close.chain(pick);
-            }
-            let pick = Task::perform(
-                async move {
-                    let mut dlg = crate::sys::file_dialog()
-                        .set_title(crate::t!("Save Drawing As").as_ref())
-                        .set_file_name(default_name)
-                        .add_filter(filter_label, &[filter_ext]);
-                    if let Some(dir) = seed_dir {
-                        dlg = dlg.set_directory(dir);
-                    }
-                    dlg.save_file().await.map(|h| crate::sys::handle_path(&h))
-                },
-                |v0| Message::Save(SaveMsg::DialogPathPicked(v0)),
-            );
-            Task::batch([close, pick])
+            self.pick_save_path(i, ext, filename)
         }
         // Web: no filesystem path — the destination is either a retained
         // File System Access handle (in-place write), a fresh
@@ -2489,6 +1964,117 @@ impl OpenCADStudio {
                 ]),
             }
         }
+    }
+
+    /// The entered file name with the extension of the selected format: the
+    /// user need not type one.
+    fn save_dialog_name(&self, ext: &str) -> String {
+        // The user need not type an extension: append the selected
+        // format's one when the entered name carries none.
+        let name = self.save_dialog.save_dialog_filename.trim();
+        let filename = if name.is_empty() {
+            format!("drawing.{ext}")
+        } else if std::path::Path::new(name).extension().is_none() {
+            format!("{name}.{ext}")
+        } else {
+            name.to_string()
+        };
+        if ext == "ifccad" && !filename.to_ascii_lowercase().ends_with(".ifccad") {
+            std::path::Path::new(&filename).with_extension("ifccad").to_string_lossy().into_owned()
+        } else {
+            filename
+        }
+    }
+
+    /// Ask for the file with the system's save dialog; the write follows in
+    /// `on_save_dialog_path_picked` once a path returns.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn pick_save_path(
+        &mut self,
+        i: usize,
+        ext: &'static str,
+        default_name: String,
+    ) -> Task<Message> {
+        // A template is saved in the templates folder (#3210).
+        let seed_dir = if ext.eq_ignore_ascii_case("dwt") {
+            self.template_dir()
+        } else {
+            self.tabs[i]
+                .current_path
+                .as_ref()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        };
+        let (filter_label, filter_ext): (&str, &str) =
+            if let Some(converter) = ocs_save::external_format(ext) {
+                (ocs_save::external_format_label(converter), ext)
+            } else if ext.eq_ignore_ascii_case("dxf") {
+                ("DXF Files", "dxf")
+            } else if ext.eq_ignore_ascii_case("dwt") {
+                ("Drawing Template (*.dwt)", "dwt")
+            } else if ext.eq_ignore_ascii_case("dws") {
+                ("Drawing Standards (*.dws)", "dws")
+            } else {
+                ("DWG Files", "dwg")
+            };
+        let close = self.close_save_dialog_window();
+        // macOS: a parentless panel opened while the Save As dialog
+        // closes loses the key window and dismisses itself (#3055);
+        // attach it to the main window as a sheet instead.
+        #[cfg(target_os = "macos")]
+        if let Some(window_id) = self.windows.main_window {
+            // The format window's own window goes before the sheet's
+            // modal loop starts: closed with the others after this
+            // update, it stayed over the panel until the panel
+            // returned (#4841).
+            let format_window = crate::app::tool_windows::Detached::Tool(
+                crate::app::ModalKind::SaveDialog,
+            );
+            let own: Vec<iced::window::Id> = self
+                .windows
+                .os_windows
+                .iter()
+                .filter(|window| window.content == format_window)
+                .map(|window| window.id)
+                .collect();
+            self.windows
+                .os_windows
+                .retain(|window| window.content != format_window);
+            let close = Task::batch(
+                std::iter::once(close).chain(own.into_iter().map(iced::window::close)),
+            );
+            let title = crate::t!("Save Drawing As").to_string();
+            let filter_label = filter_label.to_string();
+            let filter_ext = filter_ext.to_string();
+            let pick = iced::window::run(window_id, move |parent| {
+                let mut dlg = crate::sys::blocking_file_dialog()
+                    .set_parent(parent)
+                    .set_title(&title)
+                    .set_file_name(&default_name)
+                    .add_filter(&filter_label, &[filter_ext.as_str()]);
+                if let Some(dir) = seed_dir {
+                    dlg = dlg.set_directory(dir);
+                }
+                let path = dlg.save_file()?;
+                crate::config::remember_dialog_dir(&path);
+                Some(path)
+            })
+            .map(|v0| Message::Save(SaveMsg::DialogPathPicked(v0)));
+            return close.chain(pick);
+        }
+        let pick = Task::perform(
+            async move {
+                let mut dlg = crate::sys::file_dialog()
+                    .set_title(crate::t!("Save Drawing As").as_ref())
+                    .set_file_name(default_name)
+                    .add_filter(filter_label, &[filter_ext]);
+                if let Some(dir) = seed_dir {
+                    dlg = dlg.set_directory(dir);
+                }
+                dlg.save_file().await.map(|h| crate::sys::handle_path(&h))
+            },
+            |v0| Message::Save(SaveMsg::DialogPathPicked(v0)),
+        );
+        Task::batch([close, pick])
     }
 
     /// Web save, destination-known half shared by the legacy download path
@@ -2671,12 +2257,14 @@ impl OpenCADStudio {
         };
         self.queue_native_save(
             i,
-            path,
-            version,
-            purpose,
-            continuation,
-            true,
-            true,
+            crate::app::NativeSave {
+                path,
+                version,
+                purpose,
+                continuation,
+                set_current_path: true,
+                check_external_change: true,
+            },
         )
     }
 
@@ -2694,7 +2282,7 @@ impl OpenCADStudio {
             let mut losses = self
                 .drawing_properties_loss(i, ext, version)
                 .unwrap_or_default();
-            if matches!(ext, "dwg" | "dwt" | "dxf") {
+            if matches!(ext, "dwg" | "dwt" | "dws" | "dxf") {
                 let doc = &self.tabs[i].scene.session.document;
                 losses.extend(
                     crate::io::mtext_losses_on_save(doc, version, ext == "dxf")
@@ -2731,7 +2319,7 @@ impl OpenCADStudio {
     ) -> Option<Vec<String>> {
         let (format, is_dxf) = match ext {
             "dxf" => ("DXF", true),
-            "dwg" | "dwt" => ("DWG", false),
+            "dwg" | "dwt" | "dws" => ("DWG", false),
             _ => return None,
         };
         let lost = crate::io::drawing_properties_lost_on_save(
@@ -2833,12 +2421,14 @@ impl OpenCADStudio {
                 };
                 self.queue_native_save(
                     i,
-                    save.path,
-                    save.version,
-                    save.purpose,
-                    save.continuation,
-                    save.set_current_path,
-                    save.check_external_change,
+                    crate::app::NativeSave {
+                        path: save.path,
+                        version: save.version,
+                        purpose: save.purpose,
+                        continuation: save.continuation,
+                        set_current_path: save.set_current_path,
+                        check_external_change: save.check_external_change,
+                    },
                 )
             }
             #[cfg(target_arch = "wasm32")]

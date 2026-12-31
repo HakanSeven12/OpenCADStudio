@@ -46,8 +46,95 @@ fn already_checked_out(name: &str) -> String {
     .into_owned()
 }
 
-impl OpenCADStudio {
+/// Follows the stored `path` of definition-owned references: each one that is
+/// still there joins `chain`, and the last becomes `level`.
+fn follow_reference_path(
+    document: &document::Document,
+    path: &[Handle],
+    level: &mut crate::modules::draw::modify::refedit::ChainLevel,
+    chain: &mut Vec<crate::modules::draw::modify::refedit::ChainLevel>,
+) {
+    for &handle in path {
+        let Some(EntityType::Insert(inner)) = document.get_entity(handle) else {
+            break;
+        };
+        let base = crate::scene::render_graph::block_base_point(document, &inner.block_name);
+        let local = crate::scene::render_graph::insert_transform_with_base(inner, base);
+        *level = crate::modules::draw::modify::refedit::ChainLevel {
+            insert: handle,
+            block_name: inner.block_name.clone(),
+            forward: local.then(&level.forward),
+        };
+        chain.push(level.clone());
+    }
+}
 
+/// The named records the captured objects bring along.
+fn dependent_symbols(deps: &crate::app::ClipboardDeps) -> Vec<(SymbolKind, String)> {
+    deps.layers
+        .iter()
+        .map(|r| (SymbolKind::Layer, r.name.clone()))
+        .chain(
+            deps.linetypes
+                .iter()
+                .map(|r| (SymbolKind::Linetype, r.name.clone())),
+        )
+        .chain(
+            deps.text_styles
+                .iter()
+                .map(|r| (SymbolKind::TextStyle, r.name.clone())),
+        )
+        .chain(
+            deps.blocks
+                .iter()
+                .map(|b| (SymbolKind::Block, b.name.clone())),
+        )
+        .collect()
+}
+
+/// A copy of the working set's object `h` as a member of the definition: under
+/// the reference's own names and in the definition's space.
+fn member_for_definition(
+    scene: &mut crate::scene::Scene,
+    session: &mut RefEditSession,
+    h: Handle,
+) -> Option<EntityType> {
+    use crate::modules::draw::modify::explode::normalize_entity_for_block;
+    let mut entity = scene.session.document.get_entity(h)?.clone();
+    // Back to the reference's own dependent names.
+    rename_symbols(&mut entity, &|kind, name| {
+        session.names.original(kind, name).map(str::to_string)
+    });
+    if let EntityType::Dimension(dim) = &mut entity {
+        dimensions::checkin(scene, dim, session);
+    } else if axes::needs_frame(&session.forward) {
+        // Even an unedited circle or a styled annotation can
+        // lose information under unequal scales or a reflection.
+        let doc = &scene.session.document;
+        let original = session
+            .initial_copies
+            .get(&h)
+            .and_then(|(src, initial)| Some((doc.get_entity(*src)?, initial.as_ref())));
+        if let Some((source, _)) =
+            original.filter(|(_, initial)| doc.get_entity(h) == Some(*initial))
+        {
+            entity.clone_from(source);
+            entity.common_mut().handle = h;
+        } else if matches!(entity, EntityType::Hatch(_)) {
+            hatches::checkin(scene, &mut entity, original, &session.inverse);
+        } else {
+            axes::transform(&mut entity, &session.inverse);
+            arcs::restore(&mut entity, original.map(|(source, _)| source));
+        }
+    } else {
+        apply_insert_inverse_transform(&mut entity, session);
+    }
+    let mut entity = normalize_entity_for_block(entity);
+    entity.common_mut().owner_handle = session.br_handle;
+    Some(entity)
+}
+
+impl OpenCADStudio {
     /// Block references and xrefs of the current space.
     fn refedit_references(&self, i: usize) -> HashSet<Handle> {
         let space = self.tabs[i].scene.current_layout_block_handle_pub();
@@ -278,26 +365,12 @@ impl OpenCADStudio {
         }
         let document = &self.tabs[i].scene.session.document;
         let mut chain = nesting_chain(document, top, None);
-        if chain.is_empty() {
+        let Some(mut level) = chain.last().cloned() else {
             self.command_line
                 .push_error(crate::t!("Object is not a valid reference").as_ref());
             return;
-        }
-        // Follow the stored path of definition-owned references.
-        for handle in path {
-            let Some(EntityType::Insert(inner)) = document.get_entity(handle) else {
-                break;
-            };
-            let base = crate::scene::render_graph::block_base_point(document, &inner.block_name);
-            let local = crate::scene::render_graph::insert_transform_with_base(inner, base);
-            let outer = chain.last().expect("non-empty chain").forward;
-            chain.push(crate::modules::draw::modify::refedit::ChainLevel {
-                insert: handle,
-                block_name: inner.block_name.clone(),
-                forward: local.then(&outer),
-            });
-        }
-        let level = chain.last().expect("non-empty chain").clone();
+        };
+        follow_reference_path(document, &path, &mut level, &mut chain);
         // An external reference's dependent names (`XREF|NAME`) of the
         // outermost xref in the chain.
         let xref_prefix = chain.iter().find_map(|l| {
@@ -458,6 +531,44 @@ impl OpenCADStudio {
         });
     }
 
+    /// How many references a saved session updated, and that `name` was redefined.
+    fn report_redefinition(&mut self, name: &str, is_xref: bool, instances: usize, reloaded: bool) {
+        let updated = match (is_xref, instances) {
+            (true, 1) => crate::t!("1 xref instance updated").into_owned(),
+            (true, n) => crate::tf!("{} xref instances updated", n).into_owned(),
+            (false, 1) => crate::t!("1 block instance updated").into_owned(),
+            (false, n) => crate::tf!("{} block instances updated", n).into_owned(),
+        };
+        self.command_line.push_output(&updated);
+        self.command_line.push_output(&if reloaded {
+            crate::tf!("{} redefined and reloaded.", name).into_owned()
+        } else {
+            crate::tf!("{} redefined.", name).into_owned()
+        });
+    }
+
+    /// How many objects a saved session added to and removed from `name`.
+    fn report_refset_changes(&mut self, name: &str, added_count: usize, removed_count: usize) {
+        match added_count {
+            0 => {}
+            1 => self
+                .command_line
+                .push_output(crate::tf!("1 object added to {}", name).as_ref()),
+            n => self
+                .command_line
+                .push_output(crate::tf!("{} objects added to {}", n, name).as_ref()),
+        }
+        match removed_count {
+            0 => {}
+            1 => self
+                .command_line
+                .push_output(crate::tf!("1 object removed from {}", name).as_ref()),
+            n => self
+                .command_line
+                .push_output(crate::tf!("{} objects removed from {}", n, name).as_ref()),
+        }
+    }
+
     /// REFCLOSE Save (`save`) or Discard.
     fn close_refedit(&mut self, i: usize, save: bool) {
         let Some(mut session) = self.tabs[i].refedit_session.take() else {
@@ -505,7 +616,6 @@ impl OpenCADStudio {
             .chain(session.added.iter().copied())
             .filter(|h| session.in_working_set(*h) && seen.insert(*h))
             .collect();
-        use crate::modules::draw::modify::explode::normalize_entity_for_block;
         let originals: HashSet<Handle> = session.temp_handles.iter().copied().collect();
         // A FOLLOWLINE path names the original definition member. Keep its
         // identity through checkout, replacement, and the paste into the DWG.
@@ -530,38 +640,8 @@ impl OpenCADStudio {
         let edited: Vec<(EntityType, bool)> = working
             .iter()
             .filter_map(|h| {
-                let mut entity = scene.session.document.get_entity(*h)?.clone();
                 let world_contexts = !originals.contains(h);
-                // Back to the reference's own dependent names.
-                rename_symbols(&mut entity, &|kind, name| {
-                    session.names.original(kind, name).map(str::to_string)
-                });
-                if let EntityType::Dimension(dim) = &mut entity {
-                    dimensions::checkin(scene, dim, &mut session);
-                } else if axes::needs_frame(&session.forward) {
-                    // Even an unedited circle or a styled annotation can
-                    // lose information under unequal scales or a reflection.
-                    let doc = &scene.session.document;
-                    let original = session
-                        .initial_copies
-                        .get(h)
-                        .and_then(|(src, initial)| Some((doc.get_entity(*src)?, initial.as_ref())));
-                    if let Some((source, _)) =
-                        original.filter(|(_, initial)| doc.get_entity(*h) == Some(*initial))
-                    {
-                        entity.clone_from(source);
-                        entity.common_mut().handle = *h;
-                    } else if matches!(entity, EntityType::Hatch(_)) {
-                        hatches::checkin(scene, &mut entity, original, &session.inverse);
-                    } else {
-                        axes::transform(&mut entity, &session.inverse);
-                        arcs::restore(&mut entity, original.map(|(source, _)| source));
-                    }
-                } else {
-                    apply_insert_inverse_transform(&mut entity, &session);
-                }
-                let mut entity = normalize_entity_for_block(entity);
-                entity.common_mut().owner_handle = session.br_handle;
+                let entity = member_for_definition(scene, &mut session, *h)?;
                 Some((entity, world_contexts))
             })
             .collect();
@@ -574,7 +654,7 @@ impl OpenCADStudio {
             .session
             .document
             .remove_entities(session.extracted.iter().copied());
-        let to_local = crate::command::EntityTransform::Affine(session.inverse.clone());
+        let to_local = crate::command::EntityTransform::Affine(session.inverse);
         let mut saved = Vec::with_capacity(edited.len());
         for (mut entity, world_contexts) in edited {
             let copy = std::mem::replace(&mut entity.common_mut().handle, Handle::NULL);
@@ -606,24 +686,7 @@ impl OpenCADStudio {
             })
             .count();
         let name = session.block_name.clone();
-        match added_count {
-            0 => {}
-            1 => self
-                .command_line
-                .push_output(crate::tf!("1 object added to {}", name).as_ref()),
-            n => self
-                .command_line
-                .push_output(crate::tf!("{} objects added to {}", n, name).as_ref()),
-        }
-        match removed_count {
-            0 => {}
-            1 => self
-                .command_line
-                .push_output(crate::tf!("1 object removed from {}", name).as_ref()),
-            n => self
-                .command_line
-                .push_output(crate::tf!("{} objects removed from {}", n, name).as_ref()),
-        }
+        self.report_refset_changes(&name, added_count, removed_count);
         let reloaded = match &session.xref_path {
             // The file gets the whole new definition: the objects that were
             // not checked out stay in it as well as the edited ones.
@@ -644,18 +707,7 @@ impl OpenCADStudio {
         {
             self.command_line.push_error(&error);
         }
-        let updated = match (session.xref_path.is_some(), instances) {
-            (true, 1) => crate::t!("1 xref instance updated").into_owned(),
-            (true, n) => crate::tf!("{} xref instances updated", n).into_owned(),
-            (false, 1) => crate::t!("1 block instance updated").into_owned(),
-            (false, n) => crate::tf!("{} block instances updated", n).into_owned(),
-        };
-        self.command_line.push_output(&updated);
-        self.command_line.push_output(&if reloaded {
-            crate::tf!("{} redefined and reloaded.", name).into_owned()
-        } else {
-            crate::tf!("{} redefined.", name).into_owned()
-        });
+        self.report_redefinition(&name, session.xref_path.is_some(), instances, reloaded);
         let redraw = self.finish_refedit_close(i, *session, reloaded);
         self.tabs[i].scene.set_refedit_keep(None);
         self.tabs[i].scene.rebuild_after_refedit(redraw);
@@ -852,28 +904,8 @@ impl OpenCADStudio {
             SymbolKind::TextStyle => document.text_styles.contains(name),
             SymbolKind::Block => document.block_records.get(name).is_some(),
         };
-        let wanted: Vec<(SymbolKind, String)> = deps
-            .layers
-            .iter()
-            .map(|r| (SymbolKind::Layer, r.name.clone()))
-            .chain(
-                deps.linetypes
-                    .iter()
-                    .map(|r| (SymbolKind::Linetype, r.name.clone())),
-            )
-            .chain(
-                deps.text_styles
-                    .iter()
-                    .map(|r| (SymbolKind::TextStyle, r.name.clone())),
-            )
-            .chain(
-                deps.blocks
-                    .iter()
-                    .map(|b| (SymbolKind::Block, b.name.clone())),
-            )
-            .collect();
         let mut names = RefEditNames::default();
-        for (kind, original) in wanted {
+        for (kind, original) in dependent_symbols(&deps) {
             let Some(base) = strip(&original) else {
                 continue;
             };
@@ -888,10 +920,14 @@ impl OpenCADStudio {
             let used = if kind == SymbolKind::Layer && base == "0" {
                 base
             } else if unique {
-                (0u32..)
-                    .map(|n| format!("${n}${base}"))
-                    .find(|candidate| !taken(&names, candidate))
-                    .expect("a free name")
+                let mut n = 0u32;
+                loop {
+                    let candidate = format!("${n}${base}");
+                    if !taken(&names, &candidate) {
+                        break candidate;
+                    }
+                    n += 1;
+                }
             } else {
                 base
             };
@@ -1125,8 +1161,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
     start_refclose_discard
 ));
 
-fn start_refset(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
+fn start_refset(app: &mut OpenCADStudio, i: usize, command: RefSetCommand) -> Option<Task<Message>> {
     if app.tabs[i].refedit_session.is_none() {
         app.command_line
             .push_error(crate::t!(NOT_CHECKED_OUT).as_ref());
@@ -1138,12 +1173,6 @@ fn start_refset(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         )
         .as_ref(),
     );
-    // The side toolbar's Add / Remove go straight to the selection.
-    let command = match cmd {
-        "REFSET_ADD" => RefSetCommand::selecting(true),
-        "REFSET_REMOVE" => RefSetCommand::selecting(false),
-        _ => RefSetCommand::new(),
-    };
     use crate::command::CadCommand;
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
@@ -1152,11 +1181,16 @@ fn start_refset(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["REFSET"],
-    start_refset
+    |app, _, i| start_refset(app, i, RefSetCommand::new())
+));
+// The side toolbar's Add / Remove go straight to the selection.
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["REFSET_ADD"],
+    |app, _, i| start_refset(app, i, RefSetCommand::selecting(true))
 ));
 inventory::submit!(crate::app::commands::AppCommandStart::internal(
-    &["REFSET_ADD", "REFSET_REMOVE"],
-    start_refset
+    &["REFSET_REMOVE"],
+    |app, _, i| start_refset(app, i, RefSetCommand::selecting(false))
 ));
 
 fn start_refedit_2(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {

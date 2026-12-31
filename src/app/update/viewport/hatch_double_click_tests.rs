@@ -1,6 +1,3 @@
-use super::*;
-
-mod hatch_double_click_tests {
 use crate::app::{Message, OpenCADStudio};
 use document::entities::{BoundaryEdge, BoundaryPath, Hatch, PolylineEdge};
 use document::types::Vector2;
@@ -244,5 +241,4 @@ fn enter_or_space_after_panel_edits_applies_them() {
         assert!(app.tabs[i].active_cmd.is_none(), "HATCHEDIT ends");
         assert!(!is_solid(&app, handle), "the hatch takes the panel's pattern");
     }
-}
 }

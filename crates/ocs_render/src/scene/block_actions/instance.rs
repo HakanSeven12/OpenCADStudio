@@ -364,7 +364,12 @@ pub fn action_grips(
     if let Some(plan) = super::flip_graph::Plan::new(baseline, definition) {
         if plan
             .present_grips(
-                doc, baseline, definition, insert, parameter, value, testing, &mut grips,
+                super::ReferenceSite { doc, definition, insert },
+                baseline,
+                parameter,
+                value,
+                testing,
+                &mut grips,
             )
             .is_err()
         {
@@ -1410,7 +1415,7 @@ fn midpoint_frame(
     } else {
         (mid - requested.base).dot(axis)
     };
-    if !(half > 1e-9) {
+    if half.is_nan() || half <= 1e-9 {
         return Err("Specify a positive parameter length.");
     }
     let base = mid - axis * half;
@@ -1531,16 +1536,14 @@ pub fn load_frames(
 
 pub(super) fn canonical_flip_input(
     plan: &super::flip_frames::Plan,
-    doc: &Document,
+    site: super::ReferenceSite<'_>,
     staged: &mut Document,
-    insert: Handle,
-    definition: Handle,
     parameters: &[Parameter],
     frames: &mut std::collections::BTreeMap<Handle, ParameterFrame>,
-    parameter: Handle,
-    input: Value,
+    (parameter, input): (Handle, Value),
     testing: bool,
 ) -> Result<Value, &'static str> {
+    let super::ReferenceSite { doc, definition, insert } = site;
     let axis = parameters
         .iter()
         .find(|p| p.handle == plan.axis())
@@ -1633,6 +1636,69 @@ fn publish_flip_frames(
     Ok(())
 }
 
+/// Put the requested input into the parameter's frame. Returns whether its base
+/// point moves; the input keeps the end point alone.
+fn request_frame(
+    selected: &Parameter,
+    input: &mut Value,
+    frames: &mut std::collections::BTreeMap<Handle, ParameterFrame>,
+) -> Result<bool, &'static str> {
+    let mut base_changed = false;
+    if let Value::Frame { base, end } = *input {
+        if selected.flip {
+            return Err("Use the Flip state for this parameter.");
+        }
+        let requested = ParameterFrame { base, end }.validate(selected)?;
+        let previous = frames
+            .get_mut(&selected.handle)
+            .ok_or("The parameter frame is unavailable.")?;
+        base_changed = requested.base.distance(previous.base) > 1e-10;
+        previous.base = requested.base;
+        previous.end = requested.end;
+        *input = Value::Point(requested.end);
+    } else if let Value::Point(end) = *input {
+        if let Some(frame) = frames.get_mut(&selected.handle) {
+            frame.end = end;
+        }
+    }
+    Ok(base_changed)
+}
+
+/// Shift the pivots of actions whose parameter a Move action carried.
+fn carry_action_bases(
+    doc: &Document,
+    def: Handle,
+    parameters: &[Parameter],
+    action_bases: &mut std::collections::BTreeMap<Handle, DVec3>,
+    previous_frames: &std::collections::BTreeMap<Handle, ParameterFrame>,
+    resolved_frames: &std::collections::BTreeMap<Handle, ParameterFrame>,
+) {
+    // Evaluation discounts the previous Move transport from a dependent
+    // scale pivot. Persist the new transport alongside the resolved frame.
+    let actions = super::actions(doc, def);
+    for (handle, pivot) in action_bases {
+        let Some((_, _, _, owner)) = actions.iter().find(|a| a.0 == *handle) else {
+            continue;
+        };
+        let Some(p) = parameters.iter().find(|p| p.id == *owner) else {
+            continue;
+        };
+        let carried = actions.iter().any(|(_, action, kind, _)| {
+            *kind == Kind::Move
+                && action.dependencies.contains(&p.handle)
+                && action.action_ids.contains(owner)
+        });
+        if carried {
+            if let (Some(old), Some(new)) = (
+                previous_frames.get(&p.handle),
+                resolved_frames.get(&p.handle),
+            ) {
+                *pivot += new.base - old.base;
+            }
+        }
+    }
+}
+
 fn evaluate_input(
     doc: &Document,
     insert: Handle,
@@ -1648,7 +1714,13 @@ fn evaluate_input(
             base: f.base,
             end: f.end,
         });
-        return plan.evaluate(doc, doc, def, insert, parameter, input, false);
+        return plan.evaluate(
+            super::ReferenceSite { doc, definition: def, insert },
+            doc,
+            parameter,
+            input,
+            false,
+        );
     }
     let parameters = all_parameters(doc, def);
     let selected = parameters
@@ -1678,36 +1750,16 @@ fn evaluate_input(
     if let Some(plan) = &plan {
         input = canonical_flip_input(
             plan,
-            doc,
+            super::ReferenceSite { doc, definition: def, insert },
             &mut evaluated,
-            insert,
-            def,
             &parameters,
             &mut frames,
-            parameter,
-            input,
+            (parameter, input),
             false,
         )?;
     }
     let previous_frames = frames.clone();
-    let mut base_changed = false;
-    if let Value::Frame { base, end } = input {
-        if selected.flip {
-            return Err("Use the Flip state for this parameter.");
-        }
-        let requested = ParameterFrame { base, end }.validate(selected)?;
-        let previous = frames
-            .get_mut(&parameter)
-            .ok_or("The parameter frame is unavailable.")?;
-        base_changed = requested.base.distance(previous.base) > 1e-10;
-        previous.base = requested.base;
-        previous.end = requested.end;
-        input = Value::Point(requested.end);
-    } else if let Value::Point(end) = input {
-        if let Some(frame) = frames.get_mut(&parameter) {
-            frame.end = end;
-        }
-    }
+    let base_changed = request_frame(selected, &mut input, &mut frames)?;
     let mut action_bases = update_action_bases(
         doc,
         insert,
@@ -1725,14 +1777,16 @@ fn evaluate_input(
         def,
         parameter,
         input,
-        &frames,
-        Some(&action_bases),
-        base_changed,
-        &previous_frames,
-        &mut resolved_frames,
-        &mut resolved_active,
-        plan.as_ref().map(|p| p.action),
-        &[],
+        super::FramedInput {
+            frames: &frames,
+            action_bases: &action_bases,
+            base_changed,
+            previous_frames: &previous_frames,
+            resolved_frames: &mut resolved_frames,
+            resolved_active: &mut resolved_active,
+            managed_flip: plan.as_ref().map(|p| p.action),
+            managed_flips: &[],
+        },
     )? {
         return Ok(None);
     }
@@ -1750,30 +1804,7 @@ fn evaluate_input(
     }
     let mut result = materialize(doc, insert, def, &evaluated)?;
     save_resolved_frames(&mut result, &parameters, insert, &resolved_frames)?;
-    // Evaluation discounts the previous Move transport from a dependent
-    // scale pivot. Persist the new transport alongside the resolved frame.
-    let actions = super::actions(doc, def);
-    for (handle, pivot) in &mut action_bases {
-        let Some((_, _, _, owner)) = actions.iter().find(|a| a.0 == *handle) else {
-            continue;
-        };
-        let Some(p) = parameters.iter().find(|p| p.id == *owner) else {
-            continue;
-        };
-        let carried = actions.iter().any(|(_, action, kind, _)| {
-            *kind == Kind::Move
-                && action.dependencies.contains(&p.handle)
-                && action.action_ids.contains(owner)
-        });
-        if carried {
-            if let (Some(old), Some(new)) = (
-                previous_frames.get(&p.handle),
-                resolved_frames.get(&p.handle),
-            ) {
-                *pivot += new.base - old.base;
-            }
-        }
-    }
+    carry_action_bases(doc, def, &parameters, &mut action_bases, &previous_frames, &resolved_frames);
     save_action_bases(&mut result, insert, def, &action_bases)?;
     // Newly generated representation members (array copies) inherit the
     // definition's first-state invisibility; reapply this reference's
@@ -1869,7 +1900,13 @@ pub fn evaluate_test_value(
     input: Value,
 ) -> Result<Option<Document>, &'static str> {
     if let Some(plan) = super::flip_graph::Plan::new(baseline, definition) {
-        return plan.evaluate(doc, baseline, definition, insert, parameter, input, true);
+        return plan.evaluate(
+            super::ReferenceSite { doc, definition, insert },
+            baseline,
+            parameter,
+            input,
+            true,
+        );
     }
     let parameters = all_parameters(baseline, definition);
     let selected = parameters
@@ -1882,14 +1919,11 @@ pub fn evaluate_test_value(
     let input = if let Some(plan) = &plan {
         canonical_flip_input(
             plan,
-            doc,
+            super::ReferenceSite { doc, definition, insert },
             &mut staged,
-            insert,
-            definition,
             &parameters,
             &mut frames,
-            parameter,
-            input,
+            (parameter, input),
             true,
         )?
     } else {
@@ -1936,14 +1970,16 @@ pub fn evaluate_test_value(
         definition,
         parameter,
         input,
-        &frames,
-        Some(&action_bases),
-        base_changed,
-        &previous_frames,
-        &mut resolved_frames,
-        &mut resolved_active,
-        plan.as_ref().map(|p| p.action),
-        &[],
+        super::FramedInput {
+            frames: &frames,
+            action_bases: &action_bases,
+            base_changed,
+            previous_frames: &previous_frames,
+            resolved_frames: &mut resolved_frames,
+            resolved_active: &mut resolved_active,
+            managed_flip: plan.as_ref().map(|p| p.action),
+            managed_flips: &[],
+        },
     )? {
         return Ok(None);
     }
@@ -2591,7 +2627,7 @@ pub fn materialize(
         })
     {
         let Some(EntityType::Insert(original)) = doc.get_entity(insert) else {
-            unreachable!()
+            return Err("Missing block reference.");
         };
         let old = crate::scene::render_graph::block_base_point(doc, &original.block_name)
             + native(representation_offset(doc, insert, def));
@@ -2599,7 +2635,7 @@ pub fn materialize(
             .block_records
             .iter()
             .find(|b| b.handle == def)
-            .unwrap()
+            .ok_or("The block definition is no longer available.")?
             .name
             .as_str();
         let def_origin = crate::scene::render_graph::block_base_point(doc, source_name);
@@ -2618,7 +2654,7 @@ pub fn materialize(
             return Err("The parameter value produces non-finite geometry.");
         }
         let Some(EntityType::Insert(reference)) = scene.session.document.get_entity_mut(insert) else {
-            unreachable!()
+            return Err("Missing block reference.");
         };
         reference.insert_point = native(position);
         let id = basepoint.parameter.parameter.element.eval.node_id;

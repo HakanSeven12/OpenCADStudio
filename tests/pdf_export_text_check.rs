@@ -78,6 +78,7 @@ fn text_and_dim_reach_pdf_export() {
         options: PdfPlotOptions::default(),
         plot_style: None,
         geopdf: None,
+        stamp: None,
     };
     export_pdf(&page, &p_text).expect("export with text");
     let with_text = std::fs::read(&p_text).expect("read pdf");

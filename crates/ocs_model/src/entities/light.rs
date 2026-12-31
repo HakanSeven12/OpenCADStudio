@@ -274,82 +274,7 @@ impl PropertyEditable for Light {
                 title: t!("Geometry").into_owned(),
                 props,
             },
-            PropSection {
-                title: t!("Light").into_owned(),
-                props: vec![
-                    Property {
-                        label: t!("On").into_owned(),
-                        field: "li_status",
-                        value: PropValue::BoolToggle {
-                            field: "li_status",
-                            value: self.status,
-                        },
-                    },
-                    Property {
-                        label: t!("Plot Glyph").into_owned(),
-                        field: "li_plot_glyph",
-                        value: PropValue::BoolToggle {
-                            field: "li_plot_glyph",
-                            value: self.plot_glyph,
-                        },
-                    },
-                    ro_prop(
-                        t!("Color").as_ref(),
-                        "li_color",
-                        format!("{:?}", self.light_color),
-                    ),
-                    crate::entities::common::edit_factor_prop(
-                        t!("Intensity").as_ref(),
-                        "li_intensity",
-                        self.intensity,
-                    ),
-                    Property {
-                        label: t!("Attenuation").into_owned(),
-                        field: "li_attenuation",
-                        value: PropValue::Choice {
-                            selected: match self.attenuation_type {
-                                1 => "Inverse Linear",
-                                2 => "Inverse Square",
-                                _ => "None",
-                            }
-                            .to_string(),
-                            options: vec![
-                                "None".to_string(),
-                                "Inverse Linear".to_string(),
-                                "Inverse Square".to_string(),
-                            ],
-                        },
-                    },
-                    Property {
-                        label: t!("Use Limits").into_owned(),
-                        field: "li_use_limits",
-                        value: PropValue::BoolToggle {
-                            field: "li_use_limits",
-                            value: self.use_attenuation_limits,
-                        },
-                    },
-                    edit(
-                        t!("Start Limit").as_ref(),
-                        "li_start",
-                        self.attenuation_start_limit,
-                    ),
-                    edit(
-                        t!("End Limit").as_ref(),
-                        "li_end",
-                        self.attenuation_end_limit,
-                    ),
-                    edit_angle_prop(
-                        t!("Hotspot Angle").as_ref(),
-                        "li_hotspot",
-                        self.hotspot_angle.to_degrees(),
-                    ),
-                    edit_angle_prop(
-                        t!("Falloff Angle").as_ref(),
-                        "li_falloff",
-                        self.falloff_angle.to_degrees(),
-                    ),
-                ],
-            },
+            light_rows(self),
             PropSection {
                 title: t!("Shadows").into_owned(),
                 props: vec![
@@ -508,6 +433,86 @@ impl PropertyEditable for Light {
             }
             _ => {}
         }
+    }
+}
+
+/// How the light shines: its colour, intensity, attenuation and cone.
+fn light_rows(light: &Light) -> PropSection {
+    PropSection {
+        title: t!("Light").into_owned(),
+        props: vec![
+            Property {
+                label: t!("On").into_owned(),
+                field: "li_status",
+                value: PropValue::BoolToggle {
+                    field: "li_status",
+                    value: light.status,
+                },
+            },
+            Property {
+                label: t!("Plot Glyph").into_owned(),
+                field: "li_plot_glyph",
+                value: PropValue::BoolToggle {
+                    field: "li_plot_glyph",
+                    value: light.plot_glyph,
+                },
+            },
+            ro_prop(
+                t!("Color").as_ref(),
+                "li_color",
+                format!("{:?}", light.light_color),
+            ),
+            crate::entities::common::edit_factor_prop(
+                t!("Intensity").as_ref(),
+                "li_intensity",
+                light.intensity,
+            ),
+            Property {
+                label: t!("Attenuation").into_owned(),
+                field: "li_attenuation",
+                value: PropValue::Choice {
+                    selected: match light.attenuation_type {
+                        1 => "Inverse Linear",
+                        2 => "Inverse Square",
+                        _ => "None",
+                    }
+                    .to_string(),
+                    options: vec![
+                        "None".to_string(),
+                        "Inverse Linear".to_string(),
+                        "Inverse Square".to_string(),
+                    ],
+                },
+            },
+            Property {
+                label: t!("Use Limits").into_owned(),
+                field: "li_use_limits",
+                value: PropValue::BoolToggle {
+                    field: "li_use_limits",
+                    value: light.use_attenuation_limits,
+                },
+            },
+            edit(
+                t!("Start Limit").as_ref(),
+                "li_start",
+                light.attenuation_start_limit,
+            ),
+            edit(
+                t!("End Limit").as_ref(),
+                "li_end",
+                light.attenuation_end_limit,
+            ),
+            edit_angle_prop(
+                t!("Hotspot Angle").as_ref(),
+                "li_hotspot",
+                light.hotspot_angle.to_degrees(),
+            ),
+            edit_angle_prop(
+                t!("Falloff Angle").as_ref(),
+                "li_falloff",
+                light.falloff_angle.to_degrees(),
+            ),
+        ],
     }
 }
 

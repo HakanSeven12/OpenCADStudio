@@ -12,8 +12,10 @@ use document::Document;
 #[test]
 fn mleader_arabic_text_tessellation() {
     let doc = Document::default();
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::MText;
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::MText,
+        ..Default::default()
+    };
     ml.context.text_string = "عربي".to_string();
     ml.context.text_height = 10.0;
     ml.path_type = MultiLeaderPathType::StraightLineSegments;
@@ -21,17 +23,7 @@ fn mleader_arabic_text_tessellation() {
     let wires = ml.tessellate(
         &doc,
         document::Handle::default(),
-        false,
-        [1.0, 1.0, 1.0, 1.0],
-        1.0,
-        1.0,
-        None,
-        None,
-        None,
-        None,
-        None,
-        [0.0, 0.0, 0.0, 1.0],
-        1.0,
+        crate::scene::convert::tessellate::WireDraw::new([1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]),
         Default::default(),
     );
 
@@ -59,8 +51,10 @@ fn background_mask_switch_masks_with_background() {
     // drawing background, not fill with the inherited text colour and
     // hide the text (#2131).
     let doc = Document::default();
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::MText;
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::MText,
+        ..Default::default()
+    };
     ml.context.text_string = "123".to_string();
     ml.context.text_height = 10.0;
     ml.path_type = MultiLeaderPathType::StraightLineSegments;
@@ -73,17 +67,7 @@ fn background_mask_switch_masks_with_background() {
     let wires = ml.tessellate(
         &doc,
         document::Handle::default(),
-        false,
-        text_color,
-        1.0,
-        1.0,
-        None,
-        None,
-        None,
-        None,
-        None,
-        bg_color,
-        1.0,
+        crate::scene::convert::tessellate::WireDraw::new(text_color, bg_color),
         Default::default(),
     );
     let mask = wires
@@ -105,8 +89,10 @@ fn background_fill_follows_codes_292_and_291() {
     // the drawing background as its colour. A label saved with 291 on and
     // 292 off has no fill: it used to be filled with its stored grey.
     let mask_color = |color_on: bool, fill_on: bool| {
-        let mut ml = MultiLeader::default();
-        ml.content_type = LeaderContentType::MText;
+        let mut ml = MultiLeader {
+            content_type: LeaderContentType::MText,
+            ..Default::default()
+        };
         ml.context.text_string = "LABEL".to_string();
         ml.context.text_height = 10.0;
         ml.path_type = MultiLeaderPathType::Invisible;
@@ -117,17 +103,7 @@ fn background_fill_follows_codes_292_and_291() {
         let wires = ml.tessellate(
             &Document::default(),
             document::Handle::default(),
-            false,
-            [1.0, 1.0, 0.0, 1.0],
-            1.0,
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-            [0.1, 0.2, 0.3, 1.0],
-            1.0,
+            crate::scene::convert::tessellate::WireDraw::new([1.0, 1.0, 0.0, 1.0], [0.1, 0.2, 0.3, 1.0]),
             Default::default(),
         );
         wires
@@ -193,8 +169,10 @@ fn annotative_mleader_ignores_overall_scale() {
     // 1:50 annotation scale rendered its text 50× too large.
     let doc = Document::default();
     let make = |overall: f64| {
-        let mut ml = MultiLeader::default();
-        ml.content_type = LeaderContentType::MText;
+        let mut ml = MultiLeader {
+            content_type: LeaderContentType::MText,
+            ..Default::default()
+        };
         ml.context.text_string = "22x2.0".to_string();
         ml.enable_annotation_scale = true;
         ml.scale_factor = overall;
@@ -206,17 +184,10 @@ fn annotative_mleader_ignores_overall_scale() {
         drawn_height(&ml.tessellate(
             &doc,
             document::Handle::default(),
-            false,
-            [1.0, 1.0, 1.0, 1.0],
-            1.0,
-            50.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-            [0.0, 0.0, 0.0, 1.0],
-            1.0,
+            crate::scene::convert::tessellate::WireDraw {
+                anno_scale: 50.0,
+                ..crate::scene::convert::tessellate::WireDraw::new([1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])
+            },
             Default::default(),
         ))
     };
@@ -234,8 +205,10 @@ fn annotative_mleader_ignores_overall_scale() {
 fn added_leader_line_takes_lowest_free_index() {
     // Remove the first leader, then add one: the new line must not repeat
     // the index of the line that is left (it takes the free 0).
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::MText;
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::MText,
+        ..Default::default()
+    };
     add_leader_line(&mut ml, document::types::Vector3::new(0.0, 0.0, 0.0));
     add_leader_line(&mut ml, document::types::Vector3::new(0.0, 10.0, 0.0));
     ml.context.leader_roots[0].lines.remove(0);
@@ -258,12 +231,14 @@ fn mleader_right_underline_attachment_meets_landing() {
     // extending the leader to the text must not climb to the text corner.
     use document::types::Vector3;
     let doc = Document::default();
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::MText;
-    ml.path_type = MultiLeaderPathType::StraightLineSegments;
-    ml.enable_landing = true;
-    ml.enable_dogleg = true;
-    ml.extend_leader_to_text = true;
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::MText,
+        path_type: MultiLeaderPathType::StraightLineSegments,
+        enable_landing: true,
+        enable_dogleg: true,
+        extend_leader_to_text: true,
+        ..Default::default()
+    };
     let ctx = &mut ml.context;
     ctx.text_string = "MULTILEADER\\PTEST".to_string();
     ctx.text_height = 1.0;
@@ -284,17 +259,7 @@ fn mleader_right_underline_attachment_meets_landing() {
     let wires = ml.tessellate(
         &doc,
         document::Handle::default(),
-        false,
-        [1.0, 1.0, 1.0, 1.0],
-        1.0,
-        1.0,
-        None,
-        None,
-        None,
-        None,
-        None,
-        [0.0, 0.0, 0.0, 1.0],
-        1.0,
+        crate::scene::convert::tessellate::WireDraw::new([1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]),
         Default::default(),
     );
     let leader_top = wires[0]
@@ -331,22 +296,28 @@ fn landed_leader(text: &str, attach: TextAttachmentType) -> MultiLeader {
     use document::entities::multileader::{LeaderLine, LeaderRoot, TextAttachmentPointType};
     use document::types::Vector3;
 
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::MText;
-    ml.path_type = MultiLeaderPathType::StraightLineSegments;
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::MText,
+        path_type: MultiLeaderPathType::StraightLineSegments,
+        ..Default::default()
+    };
     ml.context.text_string = text.to_string();
     ml.context.text_height = H;
     ml.context.landing_gap = GAP;
     ml.context.text_attachment_point = TextAttachmentPointType::TopLeft;
     ml.context.text_left_attachment = attach;
     ml.context.text_location = Vector3::new(DOGLEG + GAP, 1.2 * H, 0.0);
-    let mut line = LeaderLine::default();
-    line.points = vec![Vector3::new(-341.0, -387.0, 0.0)];
-    let mut root = LeaderRoot::default();
-    root.connection_point = Vector3::new(0.0, 0.0, 0.0);
-    root.direction = Vector3::new(1.0, 0.0, 0.0);
-    root.landing_distance = DOGLEG;
-    root.lines = vec![line];
+    let line = LeaderLine {
+        points: vec![Vector3::new(-341.0, -387.0, 0.0)],
+        ..Default::default()
+    };
+    let root = LeaderRoot {
+        connection_point: Vector3::new(0.0, 0.0, 0.0),
+        direction: Vector3::new(1.0, 0.0, 0.0),
+        landing_distance: DOGLEG,
+        lines: vec![line],
+        ..Default::default()
+    };
     ml.context.leader_roots = vec![root];
     ml
 }
@@ -355,17 +326,7 @@ fn tess(ml: &MultiLeader) -> Vec<WireModel> {
     ml.tessellate(
         &Document::default(),
         document::Handle::default(),
-        false,
-        [1.0, 1.0, 1.0, 1.0],
-        1.0,
-        1.0,
-        None,
-        None,
-        None,
-        None,
-        None,
-        [0.0, 0.0, 0.0, 1.0],
-        1.0,
+        crate::scene::convert::tessellate::WireDraw::new([1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]),
         Default::default(),
     )
 }
@@ -547,11 +508,13 @@ fn rotated_text_attaches_to_its_connection() {
     let (tx, ty) = ((55.0f64).to_radians().cos(), (55.0f64).to_radians().sin());
     let (up_x, up_y) = (-ty, tx);
     let build = |anchor_perp: f64| {
-        let mut ml = MultiLeader::default();
-        ml.content_type = LeaderContentType::MText;
-        ml.path_type = MultiLeaderPathType::StraightLineSegments;
-        ml.enable_landing = true;
-        ml.enable_dogleg = true;
+        let mut ml = MultiLeader {
+            content_type: LeaderContentType::MText,
+            path_type: MultiLeaderPathType::StraightLineSegments,
+            enable_landing: true,
+            enable_dogleg: true,
+            ..Default::default()
+        };
         let ctx = &mut ml.context;
         ctx.text_string = "R724\\P SR502-pilíř".to_string();
         ctx.text_height = th;
@@ -569,8 +532,10 @@ fn rotated_text_attaches_to_its_connection() {
         root.connection_point = Vector3::new(10.0, 5.0, 0.0);
         root.direction = Vector3::new(-tx, -ty, 0.0);
         root.landing_distance = 0.0;
-        let mut line = document::entities::multileader::LeaderLine::default();
-        line.points = vec![Vector3::new(10.0 + tx * 2.5, 5.0 + ty * 2.5, 0.0)];
+        let line = document::entities::multileader::LeaderLine {
+            points: vec![Vector3::new(10.0 + tx * 2.5, 5.0 + ty * 2.5, 0.0)],
+            ..Default::default()
+        };
         root.lines = vec![line];
         ml
     };
@@ -578,17 +543,7 @@ fn rotated_text_attaches_to_its_connection() {
         ml.tessellate(
             &doc,
             document::Handle::default(),
-            false,
-            [1.0, 1.0, 1.0, 1.0],
-            1.0,
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-            [0.0, 0.0, 0.0, 1.0],
-            1.0,
+            crate::scene::convert::tessellate::WireDraw::new([1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]),
             Default::default(),
         )
     };
@@ -638,7 +593,7 @@ fn rotated_text_attaches_to_its_connection() {
             .skip(1)
             .flat_map(|w| w.searchable_text.iter())
             .filter(|r| r.origin[0].is_finite())
-            .map(|r| (f64::from(r.origin[0]) - 10.0) * ux + (f64::from(r.origin[1]) - 5.0) * uy)
+            .map(|r| (r.origin[0] - 10.0) * ux + (r.origin[1] - 5.0) * uy)
             .fold(sign * f64::INFINITY, |a, v| {
                 if sign * v < a {
                     a
@@ -675,11 +630,13 @@ fn underline_reaches_the_connection_without_a_landing() {
     use document::entities::multileader::TextAttachmentPointType;
     use document::types::Vector3;
     let doc = Document::default();
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::MText;
-    ml.path_type = MultiLeaderPathType::StraightLineSegments;
-    ml.enable_landing = true;
-    ml.enable_dogleg = true;
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::MText,
+        path_type: MultiLeaderPathType::StraightLineSegments,
+        enable_landing: true,
+        enable_dogleg: true,
+        ..Default::default()
+    };
     let ctx = &mut ml.context;
     ctx.text_string = "SS100-pilíř\\P (štxhv 400x240x510)".to_string();
     ctx.text_height = 1.0;
@@ -696,25 +653,17 @@ fn underline_reaches_the_connection_without_a_landing() {
     root.connection_point = Vector3::new(0.0, 0.0, 0.0);
     root.direction = Vector3::new(1.0, 0.0, 0.0);
     root.landing_distance = 0.0;
-    let mut line = document::entities::multileader::LeaderLine::default();
-    line.points = vec![Vector3::new(-3.0, 0.0, 0.0)];
+    let line = document::entities::multileader::LeaderLine {
+        points: vec![Vector3::new(-3.0, 0.0, 0.0)],
+        ..Default::default()
+    };
     root.lines = vec![line];
     ml.extend_leader_to_text = false;
 
     let wires = ml.tessellate(
         &doc,
         document::Handle::default(),
-        false,
-        [1.0, 1.0, 1.0, 1.0],
-        1.0,
-        1.0,
-        None,
-        None,
-        None,
-        None,
-        None,
-        [0.0, 0.0, 0.0, 1.0],
-        1.0,
+        crate::scene::convert::tessellate::WireDraw::new([1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]),
         Default::default(),
     );
     let row = wires
@@ -782,10 +731,12 @@ fn block_content_insert_uses_the_stored_insertion_point() {
         .add_entity(document::EntityType::Circle(circle))
         .unwrap();
     record.entity_handles.push(handle);
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::Block;
-    ml.block_connection_type = BlockContentConnectionType::BlockExtents;
-    ml.block_content_handle = Some(record.handle);
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::Block,
+        block_connection_type: BlockContentConnectionType::BlockExtents,
+        block_content_handle: Some(record.handle),
+        ..Default::default()
+    };
     doc.block_records.add(record).unwrap();
     ml.context.has_block_contents = true;
     ml.context.content_base_point = Vector3::new(60.36, 5.0, 0.0);
@@ -836,10 +787,12 @@ fn a_block_is_drawn_at_the_scale_its_context_keeps() {
         .add_entity(document::EntityType::Circle(circle))
         .unwrap();
     record.entity_handles.push(handle);
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::Block;
-    ml.block_connection_type = BlockContentConnectionType::BlockExtents;
-    ml.block_content_handle = Some(record.handle);
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::Block,
+        block_connection_type: BlockContentConnectionType::BlockExtents,
+        block_content_handle: Some(record.handle),
+        ..Default::default()
+    };
     doc.block_records.add(record).unwrap();
     ml.context.has_block_contents = true;
     ml.context.block_content_handle = ml.block_content_handle;
@@ -924,10 +877,12 @@ fn the_number_of_a_mirrored_balloon_is_readable_in_its_circle() {
         let mut tag = document::entities::AttributeDefinition::new("NO".into(), "".into(), "12".into());
         (tag.horizontal_alignment, tag.vertical_alignment, tag.height) = (h, v, 0.8);
         record.entity_handles.push(doc.add_entity(document::EntityType::AttributeDefinition(Box::new(tag))).unwrap());
-        let mut ml = MultiLeader::default();
-        ml.content_type = LeaderContentType::Block;
-        ml.block_connection_type = BlockContentConnectionType::BasePoint;
-        ml.block_content_handle = Some(record.handle);
+        let mut ml = MultiLeader {
+            content_type: LeaderContentType::Block,
+            block_connection_type: BlockContentConnectionType::BasePoint,
+            block_content_handle: Some(record.handle),
+            ..Default::default()
+        };
         doc.block_records.add(record).unwrap();
         ml.context.has_block_contents = true;
         ml.context.block_content_location = Vector3::new(100.0, 50.0, 0.0);
@@ -1042,8 +997,10 @@ mod inline_bylayer_tests {
         let mut layer = document::tables::Layer::new("ROJO");
         layer.color = document::types::Color::Index(1);
         document.layers.add(layer).unwrap();
-        let mut ml = MultiLeader::default();
-        ml.content_type = LeaderContentType::MText;
+        let mut ml = MultiLeader {
+            content_type: LeaderContentType::MText,
+            ..Default::default()
+        };
         ml.context.text_string = r"{\C256;BYLAYER} TEXT".to_string();
         ml.context.text_height = 2.5;
         ml.path_type = MultiLeaderPathType::StraightLineSegments;
@@ -1060,17 +1017,7 @@ mod inline_bylayer_tests {
         let wires = ml.tessellate(
             &document,
             document::Handle::default(),
-            false,
-            cyan,
-            1.0,
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-            [0.0, 0.0, 0.0, 1.0],
-            1.0,
+            crate::scene::convert::tessellate::WireDraw::new(cyan, [0.0, 0.0, 0.0, 1.0]),
             Default::default(),
         );
         let red = resolve_inline_color(&InlineColor::Aci(1), None).expect("red");
@@ -1101,17 +1048,7 @@ mod inline_bylayer_tests {
         let wires = ml.tessellate(
             &document,
             document::Handle::default(),
-            false,
-            cyan,
-            1.0,
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-            [0.0, 0.0, 0.0, 1.0],
-            1.0,
+            crate::scene::convert::tessellate::WireDraw::new(cyan, [0.0, 0.0, 0.0, 1.0]),
             Default::default(),
         );
         let red = resolve_inline_color(&InlineColor::Aci(1), None).expect("red");
@@ -1136,8 +1073,10 @@ mod colour_seven_on_paper_tests {
 
     /// A yellow-text MLEADER drawn on white paper.
     fn on_paper(text: &str, text_color: document::types::Color) -> Vec<WireModel> {
-        let mut ml = MultiLeader::default();
-        ml.content_type = LeaderContentType::MText;
+        let mut ml = MultiLeader {
+            content_type: LeaderContentType::MText,
+            ..Default::default()
+        };
         ml.context.text_string = text.to_string();
         ml.context.text_height = 2.5;
         ml.path_type = MultiLeaderPathType::StraightLineSegments;
@@ -1146,17 +1085,7 @@ mod colour_seven_on_paper_tests {
         ml.tessellate(
             &document::Document::new(),
             document::Handle::default(),
-            false,
-            [1.0, 1.0, 0.0, 1.0],
-            1.0,
-            1.0,
-            None,
-            None,
-            None,
-            None,
-            None,
-            PAPER,
-            1.0,
+            crate::scene::convert::tessellate::WireDraw::new([1.0, 1.0, 0.0, 1.0], PAPER),
             Default::default(),
         )
     }
@@ -1322,27 +1251,33 @@ fn vertical_attachment_keeps_the_stored_text_location() {
 
     const TH: f64 = 8.0;
     let location = Vector3::new(-39.3, 119.3, 0.0);
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::MText;
-    ml.path_type = MultiLeaderPathType::StraightLineSegments;
-    ml.text_attachment_direction = TextAttachmentDirectionType::Vertical;
-    ml.text_top_attachment = TextAttachmentType::CenterOfText;
-    ml.text_bottom_attachment = TextAttachmentType::CenterOfText;
-    ml.enable_landing = true;
-    ml.enable_dogleg = true;
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::MText,
+        path_type: MultiLeaderPathType::StraightLineSegments,
+        text_attachment_direction: TextAttachmentDirectionType::Vertical,
+        text_top_attachment: TextAttachmentType::CenterOfText,
+        text_bottom_attachment: TextAttachmentType::CenterOfText,
+        enable_landing: true,
+        enable_dogleg: true,
+        ..Default::default()
+    };
     ml.context.text_string = r"21/1\PRS-LT-PR-3-1\Psta=21+185.41".to_string();
     ml.context.text_height = TH;
     ml.context.landing_gap = 4.0;
     ml.context.text_attachment_point = TextAttachmentPointType::TopLeft;
     ml.context.text_location = location;
-    let mut line = LeaderLine::default();
-    line.points = vec![Vector3::new(40.1, -294.1, 0.0)];
-    let mut root = LeaderRoot::default();
-    root.connection_point = Vector3::new(0.0, 0.0, 0.0);
-    // Exporters leave the horizontal default here on vertical labels.
-    root.direction = Vector3::new(1.0, 0.0, 0.0);
-    root.landing_distance = 0.36;
-    root.lines = vec![line];
+    let line = LeaderLine {
+        points: vec![Vector3::new(40.1, -294.1, 0.0)],
+        ..Default::default()
+    };
+    let root = LeaderRoot {
+        connection_point: Vector3::new(0.0, 0.0, 0.0),
+        // Exporters leave the horizontal default here on vertical labels.
+        direction: Vector3::new(1.0, 0.0, 0.0),
+        landing_distance: 0.36,
+        lines: vec![line],
+        ..Default::default()
+    };
     ml.context.leader_roots = vec![root];
 
     let glyphs: Vec<[f32; 3]> = tess(&ml)

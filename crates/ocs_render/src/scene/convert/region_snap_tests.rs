@@ -2,7 +2,7 @@
 
 #[test]
 fn region_snap_insert_keeps_boundary_wires_hidden() {
-    use crate::scene::cache::block_cache::{expand_insert, BlockCache};
+    use crate::scene::cache::block_cache::{expand_insert, BlockBuild, BlockCache, InsertDraw};
     use crate::scene::view::render::InheritStyle;
     use document::entities::Insert;
     use document::tables::BlockRecord;
@@ -42,13 +42,7 @@ fn region_snap_insert_keeps_boundary_wires_hidden() {
             .unwrap();
         let cache = BlockCache::build(
             &document,
-            1.0,
-            None,
-            true,
-            [0.0; 4],
-            None,
-            &Default::default(),
-            Default::default(),
+            BlockBuild { bg_color: [0.0; 4], ..BlockBuild::new(&Default::default()) },
         );
         for selected in [false, true] {
             let expanded = expand_insert(
@@ -56,31 +50,28 @@ fn region_snap_insert_keeps_boundary_wires_hidden() {
                 &cache,
                 &insert,
                 handle,
-                [1.0; 4],
-                0,
-                0.0,
-                [0.0; 8],
-                1.0,
-                InheritStyle {
-                    color: [1.0; 4],
-                    pat_len: 0.0,
-                    pat: [0.0; 8],
-                    lw_px: 1.0,
-                    off: false,
+                &InsertDraw {
+                    selected,
+                    ..InsertDraw::new(
+                        crate::scene::convert::tess::BlockObjectStyle {
+                            color: [1.0; 4],
+                            aci: 0,
+                            pattern_length: 0.0,
+                            pattern: [0.0; 8],
+                            line_weight_px: 1.0,
+                            layer: InheritStyle {
+                                color: [1.0; 4],
+                                pat_len: 0.0,
+                                pat: [0.0; 8],
+                                lw_px: 1.0,
+                                off: false,
+                            },
+                            layer_aci: 0,
+                            layer_plottable: true,
+                        },
+                        [0.0; 4],
+                    )
                 },
-                0,
-                true,
-                selected,
-                1.0,
-                None,
-                None,
-                false,
-                [0.0; 4],
-                1.0,
-                crate::scene::BlockScalePolicy::FromInsert,
-                false,
-                1.0,
-                Default::default(),
             )
             .unwrap();
             let boundaries: Vec<_> = expanded.iter().filter(|wire| wire.snap_only).collect();
@@ -156,17 +147,7 @@ fn wires(entity: &EntityType) -> Vec<WireModel> {
         &Document::new(),
         Handle::new(123),
         entity,
-        false,
-        [1.0; 4],
-        0.0,
-        [0.0; 8],
-        1.0,
-        1.0,
-        None,
-        None,
-        [0.0; 4],
-        false,
-        Default::default(),
+        super::tessellate::WireDraw::new([1.0; 4], [0.0; 4]),
     )
 }
 
@@ -222,7 +203,7 @@ fn region_snap_seeded_region_is_pickable_at_circular_boundary() {
 }
 
 fn assert_region_boundary_clicks(entity: &EntityType) {
-    use crate::scene::pick::hit_test::click_hit;
+    use crate::scene::pick::hit_test::{click_hit, PaneView};
     let wires = wires(entity);
     let mut scene = crate::scene::Scene::new();
     let handle = scene.add_entity(entity.clone());
@@ -245,12 +226,10 @@ fn assert_region_boundary_clicks(entity: &EntityType) {
             click_hit(
                 cursor,
                 &wires,
-                view,
-                DVec3::ZERO,
-                bounds,
+                PaneView { bounds, view_rot: view, eye: DVec3::ZERO },
                 false,
                 5.0,
-                &depth
+                &depth,
             ),
             expected,
             "direct click at {point:?}"
@@ -263,12 +242,10 @@ fn assert_region_boundary_clicks(entity: &EntityType) {
             click_hit(
                 cursor,
                 &candidates,
-                view,
-                DVec3::ZERO,
-                bounds,
+                PaneView { bounds, view_rot: view, eye: DVec3::ZERO },
                 false,
                 5.0,
-                &depth
+                &depth,
             ),
             expected,
             "indexed click at {point:?}"
@@ -316,14 +293,12 @@ fn click_at<W: WireSource + Sync + ?Sized>(wires: &W, point: DVec3) -> Option<&s
     crate::scene::pick::hit_test::click_hit(
         Point::new(500.0 + point.x as f32 * 10.0, 500.0 - point.y as f32 * 10.0),
         wires,
-        Mat4::from_scale(Vec3::splat(0.02)),
-        DVec3::ZERO,
-        Rectangle {
+        crate::scene::pick::hit_test::PaneView { bounds: Rectangle {
             x: 0.0,
             y: 0.0,
             width: 1000.0,
             height: 1000.0,
-        },
+        }, view_rot: Mat4::from_scale(Vec3::splat(0.02)), eye: DVec3::ZERO },
         false,
         5.0,
         &Default::default(),
@@ -419,15 +394,17 @@ fn snap<W: WireSource + ?Sized>(
     };
     let scale = 0.02;
     snapper.snap(
-        point,
-        Point::new(
+        crate::snap::SnapView {
+            cursor_world: point,
+            cursor_screen: Point::new(
             500.0 + point.x as f32 * 500.0 * scale,
             500.0 - point.y as f32 * 500.0 * scale,
         ),
+            view_rot: Mat4::from_scale(Vec3::splat(scale)),
+            eye: DVec3::ZERO,
+            bounds,
+        },
         wires,
-        Mat4::from_scale(Vec3::splat(scale)),
-        DVec3::ZERO,
-        bounds,
         Vec3::ZERO,
         (Vec3::X, Vec3::Y, Vec3::Z),
         None,

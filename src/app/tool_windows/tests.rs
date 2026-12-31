@@ -950,6 +950,31 @@ fn layers_raises_the_managers_window() {
     assert_eq!(app.windows.os_windows.len(), windows - 1);
 }
 
+/// A window that is open already is activated on Wayland, where the focus
+/// request alone does nothing; elsewhere the focus request is enough.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_window_asked_for_again_is_activated_on_wayland() {
+    use iced::futures::{FutureExt, StreamExt};
+    use iced_runtime::{window::Action as Window, Action};
+    let id = iced::window::Id::unique();
+    for wayland in [false, true] {
+        let mut stream = iced_runtime::task::into_stream(super::come_forward_on(id, wayland))
+            .expect("window actions");
+        let (mut focused, mut activated) = (0, 0);
+        while let Some(Some(action)) = stream.next().now_or_never() {
+            match action {
+                Action::Window(Window::GainFocus(of)) if of == id => focused += 1,
+                Action::Window(Window::RequestUserAttention(of, Some(_))) if of == id => {
+                    activated += 1
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((focused, activated), (1, usize::from(wayland)));
+    }
+}
+
 /// No focus goes to an opener that has gone, nor away from where the
 /// user is working.
 #[cfg(not(target_arch = "wasm32"))]

@@ -682,7 +682,7 @@ impl OpenCADStudio {
                 Some(id) => {
                     let opener = self.windows.os_windows.iter().find(|w| w.id == id);
                     let owner = self.owner_of(opener.and_then(|w| w.opener));
-                    let forward = own_window(id, owner).chain(iced::window::gain_focus(id));
+                    let forward = own_window(id, owner).chain(come_forward(id));
                     Task::batch([reconciled, forward])
                 }
                 None => reconciled,
@@ -824,7 +824,7 @@ impl OpenCADStudio {
             let window_id = window.id;
             Some(
                 self.fold_pallet_window(window_id, false)
-                    .chain(iced::window::gain_focus(window_id)),
+                    .chain(come_forward(window_id)),
             )
         }
         #[cfg(target_arch = "wasm32")]
@@ -1102,7 +1102,7 @@ impl OpenCADStudio {
             self.windows.os_windows
                 .iter()
                 .find(|window| window.content == Detached::Tool(kind))
-                .map(|window| iced::window::gain_focus(window.id))
+                .map(|window| come_forward(window.id))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -2279,6 +2279,26 @@ fn own_window(id: iced::window::Id, owner: Option<iced::window::Id>) -> Task<Mes
             })
         })
         .discard()
+}
+
+/// Bring window `id`, open already, to the front with the focus.
+#[cfg(not(target_arch = "wasm32"))]
+fn come_forward(id: iced::window::Id) -> Task<Message> {
+    come_forward_on(id, crate::sys::winit_uses_wayland())
+}
+
+/// On Wayland winit's `focus_window` does nothing: a window that is open
+/// already stayed behind the one it was asked for from (Plugins behind
+/// Options). Its attention request asks the compositor to activate the
+/// window, which puts it in front where the compositor allows that.
+#[cfg(not(target_arch = "wasm32"))]
+fn come_forward_on(id: iced::window::Id, wayland: bool) -> Task<Message> {
+    let focus = iced::window::gain_focus(id);
+    if !wayland {
+        return focus;
+    }
+    let attention = iced::window::UserAttention::Informational;
+    focus.chain(iced::window::request_user_attention(id, Some(attention)))
 }
 
 /// Brings the app forward with dialog `id` on top (Windows): the main

@@ -58,7 +58,7 @@ pub struct Cli {
     pub read_only: bool,
 
     /// Reduce cache budgets and open DWG without its verbatim save payloads.
-    #[arg(long, requires = "read_only", conflicts_with_all = ["batch", "each", "serve", "http", "export", "mcp"])]
+    #[arg(long, conflicts_with_all = ["batch", "each", "serve", "http", "export", "mcp"])]
     #[arg(help = crate::t!("Reduce memory used by read-only DWG viewing.").into_owned(), long_help = None)]
     pub low_memory: bool,
 

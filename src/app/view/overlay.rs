@@ -305,7 +305,9 @@ struct MTextPreviewState {
     dragging: bool,
     /// A ruler drag: where it started (px) and the box width then.
     width_drag: Option<(f32, f32)>,
-    height_drag: Option<(f32, f32)>,
+    /// A drag of the box's height: the frame it started in, where, and the
+    /// height then. The frame moves with the text while the box grows.
+    height_drag: Option<(super::super::table_cell_edit::CellCanvas, f32, f32)>,
 }
 
 impl iced::widget::canvas::Program<Message> for MTextPreview {
@@ -337,7 +339,7 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                                 let (x1, y1) = cell.unproject(cell.corners[3]);
                                 let (_, y0) = turn((self.rotation.0, -self.rotation.1), x0, y0);
                                 let (_, y1) = turn((self.rotation.0, -self.rotation.1), x1, y1);
-                                state.height_drag = Some((y, (y0 - y1).abs()));
+                                state.height_drag = Some((cell, y, (y0 - y1).abs()));
                                 return Some(Action::capture());
                             }
                         }
@@ -381,9 +383,9 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                 }
             }
             Event::Mouse(Me::CursorMoved { .. }) => {
-                if let Some((start, height)) = state.height_drag {
+                if let Some((cell, start, height)) = state.height_drag {
                     let point = cursor.position_from(bounds.position())?;
-                    let (x, y) = self.cell?.unproject(point);
+                    let (x, y) = cell.unproject(point);
                     let (_, y) = turn((self.rotation.0, -self.rotation.1), x, y);
                     return Some(
                         Action::publish(Message::MText(MTextMsg::HeightDrag(Some(f64::from(

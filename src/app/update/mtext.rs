@@ -211,7 +211,7 @@ impl OpenCADStudio {
                             ed.record_undo();
                             ed.height_dragging = true;
                         }
-                        ed.rect_height = height.to_string();
+                        ed.drag_box_height(height);
                     } else {
                         ed.height_dragging = false;
                     }
@@ -357,11 +357,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             MTextMsg::Justify(ap) => {
-                if let Some(ed) = self.mtext_editor.as_mut() {
-                    ed.record_undo();
-                    ed.attachment = ap;
-                }
-                self.rebuild_mtext_preview();
+                self.mtext_justify(ap);
                 Task::none()
             }
             MTextMsg::Align(a) => {

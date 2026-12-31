@@ -495,10 +495,11 @@ impl OpenCADStudio {
             .current_path
             .as_deref()
             .is_none_or(|current| !native_paths_match(current, &path));
+        // Whoever had the drawing open may have closed it since; what they
+        // saved is found by the check for outside changes.
         if !path_changed && self.tabs[i].edit_lock_conflict {
-            return Err(crate::io::SaveFailure::file_in_use(
-                "drawing edit lock is held by another editor",
-            ));
+            self.retry_native_edit_guard(i, &path)
+                .map_err(crate::io::SaveFailure::file_in_use)?;
         }
 
         let mut destination_lease = if path_changed {

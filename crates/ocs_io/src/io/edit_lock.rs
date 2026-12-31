@@ -11,6 +11,8 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use super::code_page_encoding;
+
 const SAMPLE_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone)]
@@ -165,10 +167,40 @@ pub struct DrawingOwner {
 }
 
 impl DrawingOwner {
-    /// The owner the `.dwl` beside drawing `path` names.
+    /// The owner the files beside drawing `path` name: the `.dwl2`, which is
+    /// always UTF-8, else the `.dwl`.
     pub fn of(path: &Path) -> Option<Self> {
+        let xml = std::fs::read(path.with_extension("dwl2")).ok();
+        if let Some(owner) = xml.and_then(|bytes| Self::from_xml(&String::from_utf8(bytes).ok()?)) {
+            return Some(owner);
+        }
         let bytes = std::fs::read(path.with_extension("dwl")).ok()?;
-        let text = String::from_utf8_lossy(&bytes);
+        Self::from_lines(&bytes, code_page_encoding(ocs_base::sys::ansi_code_page()))
+    }
+
+    /// The `.dwl2`, read tag by tag: the one of AutoCAD opens with a
+    /// declaration that lacks its second `?`, which an XML parser refuses.
+    fn from_xml(text: &str) -> Option<Self> {
+        let tag = |name: &str| {
+            let (_, rest) = text.split_once(&format!("<{name}>"))?;
+            let (value, _) = rest.split_once(&format!("</{name}>"))?;
+            let value = value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'");
+            Some(value.replace("&amp;", "&").trim_matches(['\0', ' ', '\r', '\n']).to_string())
+        };
+        Some(Self {
+            user: tag("username").filter(|user| !user.is_empty())?,
+            machine: tag("machinename").unwrap_or_default(),
+            since: tag("datetime").unwrap_or_default(),
+        })
+    }
+
+    /// The lines of a `.dwl`: UTF-8 when they are valid as that, else in
+    /// `ansi`, the Windows code page AutoCAD writes them in.
+    fn from_lines(bytes: &[u8], ansi: &'static encoding_rs::Encoding) -> Option<Self> {
+        let text = match std::str::from_utf8(bytes) {
+            Ok(text) => text.into(),
+            Err(_) => ansi.decode_without_bom_handling(bytes).0,
+        };
         let mut lines = text.lines().map(|line| line.trim_matches(['\0', ' ', '\r']).to_string());
         let owner = Self {
             user: lines.next()?,
@@ -196,9 +228,19 @@ impl std::fmt::Display for DrawingOwner {
     }
 }
 
+/// The text of a `.dwl`: in the system's code page on Windows. Elsewhere
+/// there is none, and it stays UTF-8.
+fn dwl_bytes(text: &str) -> Vec<u8> {
+    if cfg!(target_os = "windows") {
+        code_page_encoding(ocs_base::sys::ansi_code_page()).encode(text).0.into_owned()
+    } else {
+        text.as_bytes().to_vec()
+    }
+}
+
 /// The `.dwl` pair of a drawing held for editing: user, machine and date
-/// lines, and the same as XML. It goes with the lease.
-// ponytail: written as UTF-8; how others encode non-ASCII names in it is not known.
+/// lines in the Windows code page, and the same as XML in UTF-8. It goes with
+/// the lease.
 #[derive(Debug)]
 struct OwnerFiles(PathBuf);
 
@@ -224,8 +266,8 @@ impl OwnerFiles {
             escaped(&machine)
         );
         let files = Self(path.to_path_buf());
-        write_hidden(&path.with_extension("dwl"), &format!("{user}\n{machine} \n{since}")).ok()?;
-        let _ = write_hidden(&path.with_extension("dwl2"), &xml);
+        write_hidden(&path.with_extension("dwl"), &dwl_bytes(&format!("{user}\n{machine} \n{since}"))).ok()?;
+        let _ = write_hidden(&path.with_extension("dwl2"), xml.as_bytes());
         Some(files)
     }
 }
@@ -238,7 +280,7 @@ impl Drop for OwnerFiles {
 }
 
 /// Write a small file that Windows hides, as it does the edit lock (#2671).
-fn write_hidden(path: &Path, text: &str) -> std::io::Result<()> {
+fn write_hidden(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(target_os = "windows")]
@@ -246,7 +288,7 @@ fn write_hidden(path: &Path, text: &str) -> std::io::Result<()> {
         use std::os::windows::fs::OpenOptionsExt;
         options.attributes(windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN);
     }
-    options.open(path)?.write_all(text.as_bytes())
+    options.open(path)?.write_all(bytes)
 }
 
 #[derive(Debug)]
@@ -532,6 +574,31 @@ mod tests {
         }
         let _ = std::fs::remove_file(path.with_extension("dwl"));
         let _ = std::fs::remove_file(path);
+    }
+
+    /// AutoCAD's pair on a Turkish system: `.dwl` in Windows-1254, `.dwl2` in
+    /// UTF-8 with its own form of the declaration (#6439).
+    #[test]
+    fn owner_names_outside_ascii_are_read() {
+        let since = "31 Aralık 2026 Perşembe  09:12:40";
+        let expected = DrawingOwner { user: "Şule".into(), machine: "PC-7".into(), since: since.into() };
+        let lines = format!("Şule\r\nPC-7 \r\n{since}");
+        let turkish = code_page_encoding(1254);
+        let bytes = turkish.encode(&lines).0.into_owned();
+        assert!(std::str::from_utf8(&bytes).is_err());
+        assert_eq!(DrawingOwner::from_lines(&bytes, turkish), Some(expected.clone()));
+        assert_eq!(DrawingOwner::from_lines(lines.as_bytes(), turkish), Some(expected.clone()));
+
+        let path = unique_path("names").with_extension("dwg");
+        std::fs::write(path.with_extension("dwl"), &bytes).unwrap();
+        let xml = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\">\r\n<whprops>\r\n<username>Şule</username>\r\n\
+             <machinename>PC-7 </machinename>\r\n<fullname></fullname>\r\n<datetime>{since}</datetime>\r\n</whprops>"
+        );
+        std::fs::write(path.with_extension("dwl2"), xml).unwrap();
+        assert_eq!(DrawingOwner::of(&path), Some(expected));
+        let _ = std::fs::remove_file(path.with_extension("dwl"));
+        let _ = std::fs::remove_file(path.with_extension("dwl2"));
     }
 
     #[test]

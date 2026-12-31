@@ -156,6 +156,21 @@ impl OpenProgressState {
     }
 }
 
+/// The encoding of a Windows code page.
+pub fn code_page_encoding(page: u32) -> &'static encoding_rs::Encoding {
+    let label = match page {
+        874 => "windows-874",
+        932 => "shift_jis",
+        936 => "gbk",
+        949 => "euc-kr",
+        950 => "big5",
+        1250..=1258 => return encoding_rs::Encoding::for_label(format!("windows-{page}").as_bytes())
+            .unwrap_or(encoding_rs::WINDOWS_1252),
+        _ => "windows-1252",
+    };
+    encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::WINDOWS_1252)
+}
+
 pub fn open_phase_name(phase: u8) -> &'static str {
     match phase {
         OPEN_PHASE_READING => "reading",

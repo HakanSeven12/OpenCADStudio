@@ -1235,11 +1235,14 @@ impl OpenCADStudio {
             }
             return self.open_save_dialog_window(i);
         }
-        if purpose != crate::app::SavePurpose::Autosave
+        // Whoever had the drawing open may have closed it since; what they
+        // saved is found by the check for outside changes.
+        let locked = (purpose != crate::app::SavePurpose::Autosave
             && destination_is_current
-            && self.tabs[i].edit_lock_conflict
-        {
-            let error = "Drawing edit lock is held by another editor.".to_string();
+            && self.tabs[i].edit_lock_conflict)
+            .then(|| self.retry_native_edit_guard(i, &path).err())
+            .flatten();
+        if let Some(error) = locked {
             self.command_line.push_error_once(
                 crate::tf!(
                     "Unable to save \"{}\": {error}",

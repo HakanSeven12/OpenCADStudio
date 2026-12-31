@@ -270,6 +270,8 @@ async fn open_path_with_phase_attempt(
                     crate::scene::follow_line::refresh_opened(&mut doc);
                     xref_infos.extend(missing_pictures);
                     let xref_ms = t_xref.elapsed().as_millis() as u32;
+                    let (solid_bytes, drawn_objects) = crate::scene::open_work(&doc);
+                    progress2.expect_solids(solid_bytes, drawn_objects);
                     progress2.set_fraction(OPEN_PHASE_CACHING, 0, 10000);
                     let t_caches = Instant::now();
                     let cache_progress = |value: u16| {

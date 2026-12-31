@@ -435,7 +435,7 @@ pub(crate) fn bad_list(val: &Value) -> LispError {
     LispError::Eval(format!("bad list: {}", list_tail(val)))
 }
 
-fn is_proper_list(val: &Value) -> bool {
+pub(crate) fn is_proper_list(val: &Value) -> bool {
     let mut curr = val;
     while let Value::Cons(c) = curr {
         curr = &c.cdr;

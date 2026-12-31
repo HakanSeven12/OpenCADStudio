@@ -286,11 +286,16 @@ pub fn register(env: &mut Env) {
                 })
             }
         };
-        let allow_bar = args.get(1).is_some_and(|v| match v {
-            Value::Nil => false,
-            Value::Int(0) => false,
-            _ => true,
-        });
+        let allow_bar = match args.get(1) {
+            None | Some(Value::Nil) | Some(Value::Int(0)) => false,
+            Some(Value::Int(_)) => true,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "integer",
+                    actual: other.to_string(),
+                })
+            }
+        };
         if name.is_empty() || name.len() > 255 || name.starts_with(' ') || name.ends_with(' ') {
             return Ok(Value::Nil);
         }
@@ -1564,6 +1569,26 @@ pub fn register(env: &mut Env) {
             )))
         }
     });
+    env.def_subr("AUTOARXLOAD", |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (filename cmdlist)",
+                actual: args.len(),
+            });
+        }
+        let app = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                });
+            }
+        };
+        Err(LispError::Eval(format!(
+            "autoarxload is not supported in OpenCAD Studio: native ARX modules cannot be loaded ('{app}')"
+        )))
+    });
 
     // `(gc)`: memory is freed as values go out of use, so there is nothing to collect.
     env.def_subr("GC", |args, _| {
@@ -1624,6 +1649,15 @@ pub fn register(env: &mut Env) {
                 _ => Err(LispError::WrongArgCount { expected: "2", actual: args.len() }),
             };
         };
+        if !list.is_nil() && !matches!(list, Value::Cons(_)) {
+            return Err(LispError::TypeError {
+                expected: "list",
+                actual: list.to_string(),
+            });
+        }
+        if matches!(list, Value::Cons(_)) && !crate::builtins::list::is_proper_list(list) {
+            return Err(crate::builtins::list::bad_list(list));
+        }
         Env::setq(env_rc, *sym, list.clone());
         Ok(Value::Sym(*sym))
     });

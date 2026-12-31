@@ -518,3 +518,96 @@ fn completeness_checks_for_properties_vertices_setview_and_cmd_aliases() {
         Value::Nil
     );
 }
+
+#[test]
+fn autoload_autoarxload_arx_boole_and_boundp_parity() {
+    let mut env = make_env();
+
+    // autoload registers lazy C:<cmd> stubs that load the file on first call and invoke the command.
+    let tmp = std::env::temp_dir().join(format!(
+        "ocs_autoload_test_{}.lsp",
+        std::process::id()
+    ));
+    std::fs::write(&tmp, "(defun c:AUTOTEST () 42)\n").unwrap();
+    let escaped = tmp.to_string_lossy().replace('\\', "\\\\");
+    assert_eq!(
+        eval_str(&format!(r#"(autoload "{escaped}" '("AUTOTEST"))"#), &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(eval_str("(boundp 'c:AUTOTEST)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(c:AUTOTEST)", &mut env).unwrap(), Value::Int(42));
+    // Subsequent call runs the loaded definition directly.
+    assert_eq!(eval_str("(c:AUTOTEST)", &mut env).unwrap(), Value::Int(42));
+    let _ = std::fs::remove_file(&tmp);
+
+    // autoarxload errors explicitly because native ARX modules are unsupported.
+    let err = eval_str(r#"(autoarxload "sample.arx" '("CMD"))"#, &mut env).unwrap_err();
+    assert!(
+        err.to_string().contains("not supported in OpenCAD Studio"),
+        "unexpected error: {err}"
+    );
+
+    // arx rejects arguments.
+    assert_eq!(eval_str("(arx)", &mut env).unwrap(), Value::Nil);
+    assert!(eval_str("(arx 1)", &mut env).is_err());
+
+    // boole rejects opcodes outside 0..=15.
+    assert!(eval_str("(boole -1 5 3)", &mut env).is_err());
+    assert!(eval_str("(boole 16 5 3)", &mut env).is_err());
+
+    // boundp accepts symbols, T, nil, and returns nil for non-symbols (matching real AutoCAD).
+    assert_eq!(eval_str("(boundp nil)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(boundp 'T)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(boundp 123)", &mut env).unwrap(), Value::Nil);
+
+    // command-s rejects PAUSE ("\\").
+    assert!(eval_str(r#"(command-s "LINE" pause)"#, &mut env).is_err());
+    assert!(eval_str(r#"(command-s "LINE" "\\")"#, &mut env).is_err());
+
+    // defun-q-list-set rejects non-list definitions.
+    assert!(eval_str("(defun-q-list-set 'myfn 123)", &mut env).is_err());
+
+    // entmake 0-arg reset returns nil; entlast and exit reject extra args; entget rejects non-list applist.
+    assert_eq!(eval_str("(entmake)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(entmake nil)", &mut env).unwrap(), Value::Nil);
+    assert!(eval_str("(entlast 1)", &mut env).is_err());
+    assert!(eval_str("(exit 1)", &mut env).is_err());
+    assert!(eval_str("(quit 1)", &mut env).is_err());
+    eval_str(r#"(entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))"#, &mut env).unwrap();
+    assert!(eval_str("(entget (entlast) 123)", &mut env).is_err());
+
+    // get* prompt functions and grtext reject invalid arg counts/types.
+    assert!(eval_str("(getint 123)", &mut env).is_err());
+    assert!(eval_str("(getreal 123)", &mut env).is_err());
+    assert!(eval_str("(getkword 123)", &mut env).is_err());
+    assert!(eval_str("(getangle 123)", &mut env).is_err());
+    assert!(eval_str("(getorient 123)", &mut env).is_err());
+    assert!(eval_str("(getdist 123)", &mut env).is_err());
+    assert!(eval_str("(getpoint 123)", &mut env).is_err());
+    assert!(eval_str("(getcorner '(0 0) 123)", &mut env).is_err());
+    assert!(eval_str(r#"(grtext "bad" "hi")"#, &mut env).is_err());
+    assert!(eval_str("(initget '(1 2))", &mut env).is_err());
+    assert_eq!(eval_str(r#"(regapp "")"#, &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(r#"(regapp "bad*name")"#, &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(r#"(regapp " leading")"#, &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(r#"(regapp "trailing ")"#, &mut env).unwrap(), Value::Nil);
+
+    // snvalid validates optional flag is integer (or nil).
+    assert_eq!(eval_str(r#"(snvalid "xref|layer" 1)"#, &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str(r#"(snvalid "xref|layer" 0)"#, &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(r#"(snvalid "xref|layer" nil)"#, &mut env).unwrap(), Value::Nil);
+    assert!(eval_str(r#"(snvalid "xref|layer" "bad")"#, &mut env).is_err());
+    assert!(eval_str(r#"(snvalid "xref|layer" 1.5)"#, &mut env).is_err());
+
+    // ssnamex and sssetfirst validate pickset arguments.
+    assert!(eval_str("(ssnamex nil)", &mut env).is_err());
+    assert!(eval_str("(sssetfirst 123)", &mut env).is_err());
+    assert!(eval_str(r#"(sssetfirst nil "bad")"#, &mut env).is_err());
+    assert_eq!(eval_str("(sssetfirst nil nil)", &mut env).unwrap(), Value::from_slice(&[Value::Nil, Value::Nil]));
+
+    // ver rejects extra arguments; tablet reports explicit unsupported error; write-line requires string.
+    assert!(eval_str("(ver 1)", &mut env).is_err());
+    assert!(eval_str("(tablet 0)", &mut env).is_err());
+    assert!(eval_str("(write-line 123)", &mut env).is_err());
+    assert!(eval_str("(write-line nil)", &mut env).is_err());
+}

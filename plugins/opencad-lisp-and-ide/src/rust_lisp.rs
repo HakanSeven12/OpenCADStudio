@@ -3783,11 +3783,13 @@ pub fn parse_ssget_mode(mode: &str) -> ParsedSsgetMode {
     }
     remaining = remaining.trim_matches(|c| c == ':' || c == '_' || c == ' ' || c == '+').to_string();
 
-    // Match primary selection method (longest match first: "WP", "CP" before "W", "C", "P")
+    // Match primary selection method (longest match first: "WP", "CP", "BOX" before single letters)
     if remaining == "WP" {
         parsed.primary = "WP".to_string();
     } else if remaining == "CP" {
         parsed.primary = "CP".to_string();
+    } else if remaining == "BOX" || remaining == "B" {
+        parsed.primary = "BOX".to_string();
     } else if remaining == "W" {
         parsed.primary = "W".to_string();
     } else if remaining == "C" {
@@ -8621,10 +8623,12 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn alert(&mut self, message: &str) {
-        let msg = message.to_string();
-        let _ = with_host(|h| {
-            h.push_info(&msg);
-        });
+        if self.msg_box(message, Some("OpenCAD Studio"), 0).is_err() {
+            let msg = message.to_string();
+            let _ = with_host(|h| {
+                h.push_info(&msg);
+            });
+        }
     }
 
     fn msg_box(
@@ -9732,7 +9736,13 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn tbl_obj_name(&mut self, table: &str, symbol: &str) -> Option<u64> {
-        table_record(table, symbol)?;
+        self.flush_host_writes_now();
+        let exists = table_record(table, symbol).is_some()
+            || (table.eq_ignore_ascii_case("APPID")
+                && self.registered_apps.iter().any(|n| n.eq_ignore_ascii_case(symbol)));
+        if !exists {
+            return None;
+        }
         let key = (table.to_ascii_uppercase(), symbol.to_ascii_uppercase());
         if let Some(&h) = self.table_obj_handles.get(&key) {
             return Some(h);
@@ -9866,6 +9876,11 @@ impl CadBridge for OpenCadRustBridge {
             .iter()
             .position(|(k, _)| k.eq_ignore_ascii_case(key))?;
         let (actual_key, removed_h) = self.dictionaries.get_mut(&dict_handle)?.remove(idx);
+        if let Some(cursor) = self.dict_cursors.get_mut(&dict_handle) {
+            if idx < *cursor {
+                *cursor -= 1;
+            }
+        }
         self.dict_parents.remove(&removed_h);
         if let Some(recs) = self.dict_objects.get_mut(&removed_h) {
             recs.retain(|(c, _)| *c != 330);
@@ -9909,7 +9924,9 @@ impl CadBridge for OpenCadRustBridge {
                 let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
                 let xr_entries = dxf_to_xrecord_entries(&recs);
                 let _ = with_host(|h| {
-                    if h.create_xrecord(&path_refs, new_key, xr_entries).is_ok() {
+                    if !prev_key.eq_ignore_ascii_case(new_key)
+                        && h.create_xrecord(&path_refs, new_key, xr_entries).is_ok()
+                    {
                         let _ = h.delete_xrecord(&path_refs, &prev_key);
                     }
                 });
@@ -15256,6 +15273,13 @@ mod tests {
         // 8. Duplicates flag
         let m = parse_ssget_mode(":D:L");
         assert!(m.allow_duplicates && m.reject_locked);
+
+        // 9. BOX and B shorthand (case-insensitive, with or without underscore/modifiers)
+        let m = parse_ssget_mode("box");
+        assert_eq!(m.primary, "BOX");
+        let m = parse_ssget_mode("_B:L");
+        assert_eq!(m.primary, "BOX");
+        assert!(m.reject_locked);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use crate::cells::Cells;
 use crate::cut::{along, segment_pieces, Frac};
 use crate::definition::{TinBoundaryType, TinBreaklineType, TinCrossingElevation, TinDefinition, TinLines, TinOperation};
 use crate::{Vector2, Vector3};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 const EPS: f64 = 1e-9;
 
@@ -626,21 +626,34 @@ impl Mesh {
         }) {
             return;
         }
-        let mut made = Vec::new();
-        for _ in 0..10_000 {
-            if self.edges.contains_key(&(a, b)) || self.edges.contains_key(&(b, a)) {
-                self.fixed.insert(key(a, b), &self.vertices);
-                self.legalize(made);
+        // The crossing edges in a queue (the map's order is not the mesh's:
+        // taken in index order), each flipped when its quad is convex, put
+        // back at the end when not or when its flip still crosses: flipping
+        // the first flippable one each time undoes the last flip and cycles.
+        let mut queue: VecDeque<(usize, usize)> = self.edges_crossing(a, b).into();
+        let (mut made, mut stalled) = (Vec::new(), 0);
+        while let Some((u, v)) = queue.pop_front() {
+            // Only fixed or unflippable edges cross: the line is not forced.
+            if self.fixed.contains(&key(u, v)) || stalled > queue.len() || made.len() >= 10_000 {
                 return;
             }
-            // The map's order is not the mesh's: take them in index order.
-            let crossing = self.edges_crossing(a, b);
-            let flipped = crossing.iter().find_map(|(u, v)| if self.fixed.contains(&key(*u, *v)) { None } else { self.flip(*u, *v) });
-            match flipped {
-                Some(e) => made.push(e),
-                // Only fixed or unflippable edges cross: the line is not forced.
-                None => return,
+            match self.flip(u, v) {
+                Some((x, y)) => {
+                    stalled = 0;
+                    made.push((x, y));
+                    if crosses(pa, pb, self.vertices[x], self.vertices[y]) {
+                        queue.push_back(key(x, y));
+                    }
+                }
+                None => {
+                    stalled += 1;
+                    queue.push_back((u, v));
+                }
             }
+        }
+        if self.edges.contains_key(&(a, b)) || self.edges.contains_key(&(b, a)) {
+            self.fixed.insert(key(a, b), &self.vertices);
+            self.legalize(made);
         }
     }
 

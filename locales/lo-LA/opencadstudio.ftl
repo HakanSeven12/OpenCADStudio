@@ -18215,6 +18215,8 @@ dwg-convert =
     .ask-folder = -DWGCONVERT  Enter folder for the results:
     .ask-suffix = -DWGCONVERT  Enter suffix for the names <_converted>:
     .ask-overwrite = -DWGCONVERT  Replace results that are there already? [Yes/No] <No>:
+    .menu-recover = Recover
+    .menu-convert = Convert Drawings...
 
 plot-stamp =
     .title = Plot Stamp

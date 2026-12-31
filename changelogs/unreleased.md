@@ -452,3 +452,10 @@
 - **Prompts in your language:** over 300 more command prompts can be translated, and are in Turkish now, among them those of `XLINE`, `DIVIDE`, `LENGTHEN` and `SOLIDEDIT` (#6390).
 - **Plugins:** a block made with a base point other than 0,0,0 lies where its objects were (#6382).
 - **Gradients:** a one-colour gradient from another program shows the second colour its file holds, on screen and in a plot, instead of a shade made up from the first. *([@ohagmann](https://github.com/ohagmann))* (#6431)
+- **Scripts stop at an `OPEN` that fails** (#6452). The next rows ran in the drawing that was open instead, and could erase or save over it. A damaged drawing now says so in batch mode, with the exit code 1.
+- **`RECOVER`** and **`RECOVERALL`** open a drawing in recovery mode at once, also from a script (#6440).
+- **`WHOHAS`** says who has a drawing open, on which computer and since when. The read-only message names them too. For this each DWG opened for editing gets a `.dwl` and a `.dwl2` file beside it until it is closed (#6439).
+- **`DWGCONVERT`** saves many drawings in another DWG or DXF version in one run, with a list of what was converted, skipped and failed. `-DWGCONVERT` does it from a script (#6446).
+- **`PLOTSTAMP`** chooses what the plot stamp says (drawing, layout, scale, paper and more, or your own text), its corner, direction, font and height. `-PLOTSTAMP` sets it from a script (#6447).
+- **Script forms:** `-COLOR`, `-UNITS` and `-HATCHEDIT`, and `SAveas` in `-LAYOUT`, which writes one layout to a template file. `COLOR` takes a true color as `255,128,0` (#6444).
+- **OpenCAD LISP:** `vla-GetBoundingBox` and `textbox` measure text with its real font instead of a fixed width for each character. *([@yztink](https://github.com/yztink))* (#6453)

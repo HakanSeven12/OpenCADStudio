@@ -18136,6 +18136,8 @@ dwg-convert =
     .ask-folder = -DWGCONVERT  Sonuçların klasörünü girin:
     .ask-suffix = -DWGCONVERT  Adlara eklenecek son eki girin <_converted>:
     .ask-overwrite = -DWGCONVERT  Zaten var olan sonuçların yerine yazılsın mı? [Yes/No] <No>:
+    .menu-recover = Kurtar
+    .menu-convert = Çizimleri Dönüştür...
 
 plot-stamp =
     .title = Baskı Damgası

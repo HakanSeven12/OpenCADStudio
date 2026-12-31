@@ -292,9 +292,9 @@ pub fn build_placeholder_ole(upper_left: Vector3, lower_right: Vector3) -> Ole2F
 
 /// Pack `image` into an OLE2FRAME spanning `upper_left` → `lower_right` in
 /// world space. A picture rides in an `\x01Ole10Native` stream as OLE 1.0
-/// native data behind the geometry envelope document writes around it, with
-/// a CF_DIB copy as its presentation; a document is an OLE package with the
-/// picture as its presentation.
+/// native data behind the geometry envelope document writes around it, and is
+/// a static metafile that draws it to other programs; a document is an OLE
+/// package with the picture as its presentation.
 pub fn build_embedded_ole(
     image: &EmbeddedImage,
     upper_left: Vector3,
@@ -326,13 +326,19 @@ pub fn build_embedded_ole(
             let _ = native.write(&(image.bytes.len() as u32).to_le_bytes());
             native.extend_from_slice(&image.bytes);
             let mut entries = vec![stream(OLE10NATIVE, &native)];
-            // Other programs draw an object of no class they know from its
-            // presentation, and an empty frame without one. A metafile has
-            // no DIB to show; it is drawn from the native data here.
+            // Other programs draw the metafile of the class, and an empty
+            // frame without one. A picture that is a metafile itself is drawn
+            // from the native data, here only.
             if image::guess_format(&image.bytes).is_ok() {
-                entries.push(stream(OLE_PRES, &presentation_dib(image)));
+                entries.push(stream(OLE_STREAM, &ole_stream()));
+                entries.push(stream(
+                    CONTENTS,
+                    &metafile_contents(image, METAFILE_LIMIT),
+                ));
+                (CLSID_STATIC_METAFILE, entries)
+            } else {
+                ([0; 16], entries)
             }
-            ([0; 16], entries)
         }
     };
 
@@ -351,6 +357,11 @@ pub fn build_embedded_ole(
     };
 
     let mut ole = build_placeholder_ole(upper_left, lower_right);
+    // A frame left at 0, monochrome, prints in black and white elsewhere.
+    ole.lock_aspect = PLOT_HIGH_GRAPHICS;
+    if class_id == CLSID_STATIC_METAFILE {
+        ole.ole_object_type = OleObjectType::Static;
+    }
     ole.storage = StructuredStoragePayload {
         leading_records: Vec::new(),
         compound_file: Some(file),
@@ -364,9 +375,23 @@ pub fn build_embedded_ole(
 const CLSID_PACKAGE: [u8; 16] = [
     0x0C, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
 ];
+/// CLSID_Picture_EnhMetafile {00000319-0000-0000-C000-000000000046}, the class
+/// the system gives a pasted enhanced metafile. It draws itself from its
+/// `CONTENTS` with no program behind it. A picture of no class shows on the
+/// screen of AutoCAD but is missing from its plots, and a static bitmap loses
+/// its colours there: it is made smaller by joining pixels, not by averaging
+/// them.
+const CLSID_STATIC_METAFILE: [u8; 16] = [
+    0x19, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
+];
+/// AutoCAD draws nothing of a static object whose picture takes over 20 MiB.
+const METAFILE_LIMIT: usize = 20_900_000;
+/// The plot quality (DXF 73) for photographs.
+const PLOT_HIGH_GRAPHICS: u8 = 2;
 const OLE_STREAM: &str = "\u{1}Ole";
 const COMP_OBJ: &str = "\u{1}CompObj";
 const OLE_PRES: &str = "\u{2}OlePres000";
+const CONTENTS: &str = "CONTENTS";
 
 /// The `\x01Ole` stream (MS-OLEDS 2.3.3) of an embedded object.
 fn ole_stream() -> Vec<u8> {
@@ -924,44 +949,157 @@ pub fn extract_ole_file(ole: &Ole2Frame) -> Option<ExtractedOleFile> {
     None
 }
 
-/// The `\x02OlePres000` stream (MS-OLEDS 2.3.4): the picture as a CF_DIB,
-/// sized in HIMETRIC at 96 pixels per inch.
-fn presentation_dib(image: &EmbeddedImage) -> Vec<u8> {
-    let rgb = image::load_from_memory(&image.bytes)
-        .map(|picture| picture.to_rgb8())
-        .unwrap_or_default();
-    let (width, height) = rgb.dimensions();
-    let stride = (width as usize * 3).div_ceil(4) * 4;
-    let mut dib = Vec::with_capacity(40 + stride * height as usize);
-    dib.extend_from_slice(&40u32.to_le_bytes());
-    dib.extend_from_slice(&(width as i32).to_le_bytes());
-    dib.extend_from_slice(&(height as i32).to_le_bytes());
-    dib.extend_from_slice(&1u16.to_le_bytes());
-    dib.extend_from_slice(&24u16.to_le_bytes());
-    dib.extend_from_slice(&0u32.to_le_bytes());
-    dib.extend_from_slice(&((stride * height as usize) as u32).to_le_bytes());
-    dib.extend_from_slice(&3780i32.to_le_bytes());
-    dib.extend_from_slice(&3780i32.to_le_bytes());
-    dib.extend_from_slice(&[0; 8]);
-    // Rows bottom up, each pixel blue, green, red.
-    for row in rgb.rows().rev() {
-        let start = dib.len();
-        for pixel in row {
-            dib.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+/// The picture on white paper: a DIB has no see-through pixels, and the
+/// colour behind them is often black.
+fn opaque(bytes: &[u8]) -> image::RgbImage {
+    let Ok(picture) = image::load_from_memory(bytes) else {
+        return image::RgbImage::default();
+    };
+    if !picture.color().has_alpha() {
+        return picture.into_rgb8();
+    }
+    let picture = picture.into_rgba8();
+    image::RgbImage::from_fn(picture.width(), picture.height(), |x, y| {
+        let image::Rgba([red, green, blue, alpha]) = *picture.get_pixel(x, y);
+        let alpha = u32::from(alpha);
+        let laid = |channel: u8| (u32::from(channel) * alpha + 255 * (255 - alpha) + 127) / 255;
+        image::Rgb([red, green, blue].map(|channel| laid(channel) as u8))
+    })
+}
+
+/// The colours of the picture when an indexed DIB can hold them all. A scanned
+/// drawing then takes a bit or a byte per pixel in place of three bytes.
+fn few_colours(rgb: &image::RgbImage) -> Option<Vec<[u8; 3]>> {
+    let mut colours = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut last = None;
+    for pixel in rgb.pixels() {
+        if last != Some(pixel.0) && seen.insert(pixel.0) {
+            if colours.len() == 256 {
+                return None;
+            }
+            colours.push(pixel.0);
         }
-        dib.resize(start + stride, 0);
+        last = Some(pixel.0);
     }
-    let himetric = |pixels: u32| pixels * 2540 / 96;
-    let mut out = Vec::with_capacity(40 + dib.len());
+    Some(colours)
+}
+
+/// A picture as a device-independent bitmap: the header with the colour table,
+/// and the rows.
+fn dib(rgb: &image::RgbImage) -> (Vec<u8>, Vec<u8>) {
+    let (width, height) = rgb.dimensions();
+    let colours = few_colours(rgb).unwrap_or_default();
+    let bits: usize = match colours.len() {
+        0 => 24,
+        1..=2 => 1,
+        3..=16 => 4,
+        _ => 8,
+    };
+    let stride = (width as usize * bits).div_ceil(32) * 4;
+    let mut head = Vec::with_capacity(40 + 4 * colours.len());
+    put(&mut head, &[40, width, height, 1 | (bits as u32) << 16, 0]);
+    put(&mut head, &[(stride * height as usize) as u32, 3780, 3780, colours.len() as u32, 0]);
+    for [red, green, blue] in &colours {
+        head.extend_from_slice(&[*blue, *green, *red, 0]);
+    }
+    let index: std::collections::HashMap<[u8; 3], u8> =
+        colours.iter().zip(0..=u8::MAX).map(|(colour, k)| (*colour, k)).collect();
+    // Rows bottom up: indices, high bits first, or blue, green, red.
+    let mut last = ([0; 3], index.get(&[0; 3]).copied().unwrap_or(0));
+    let mut rows = vec![0; stride * height as usize];
+    for (line, row) in rows.chunks_exact_mut(stride.max(1)).zip(rgb.rows().rev()) {
+        for (x, pixel) in row.enumerate() {
+            if bits == 24 {
+                line[x * 3..x * 3 + 3].copy_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+                continue;
+            }
+            if last.0 != pixel.0 {
+                last = (pixel.0, index[&pixel.0]);
+            }
+            line[x * bits / 8] |= last.1 << (8 - bits - x * bits % 8);
+        }
+    }
+    (head, rows)
+}
+
+fn put(out: &mut Vec<u8>, values: &[u32]) {
+    out.extend(values.iter().flat_map(|value| value.to_le_bytes()));
+}
+
+/// Hundredths of a millimetre at 96 pixels per inch.
+fn himetric(pixels: u32) -> u32 {
+    pixels * 2540 / 96
+}
+
+/// The `\x02OlePres000` stream (MS-OLEDS 2.3.4) of a package: its picture as a
+/// CF_DIB.
+fn presentation_dib(image: &EmbeddedImage) -> Vec<u8> {
+    let rgb = opaque(&image.bytes);
+    let (width, height) = rgb.dimensions();
+    let (head, rows) = dib(&rgb);
+    let mut out = Vec::with_capacity(40 + head.len() + rows.len());
     // CF_DIB, no target device, content aspect, any index.
-    for value in [0xFFFF_FFFF, 8, 4, 1, 0xFFFF_FFFF, 0, 0] {
-        out.extend_from_slice(&u32::to_le_bytes(value));
-    }
-    out.extend_from_slice(&himetric(width).to_le_bytes());
-    out.extend_from_slice(&himetric(height).to_le_bytes());
-    out.extend_from_slice(&(dib.len() as u32).to_le_bytes());
-    out.extend(dib);
+    put(&mut out, &[0xFFFF_FFFF, 8, 4, 1, 0xFFFF_FFFF, 0, 0]);
+    put(&mut out, &[himetric(width), himetric(height), (head.len() + rows.len()) as u32]);
+    out.extend(head);
+    out.extend(rows);
     out
+}
+
+/// The `CONTENTS` stream of a static metafile: the size and a copy of the
+/// metafile's header, then the metafile. It draws the picture with averaged
+/// pixels, and a coarser copy of one whose rows take over `limit` bytes.
+fn metafile_contents(image: &EmbeddedImage, limit: usize) -> Vec<u8> {
+    let mut rgb = opaque(&image.bytes);
+    let (width, height) = rgb.dimensions();
+    let (mut head, mut rows) = dib(&rgb);
+    if rows.len() > limit {
+        // Averages of greys are greys, which take a byte.
+        let grey = rgb.pixels().all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]);
+        let (columns, lines) = within([width, height], if grey { 8 } else { 24 }, limit);
+        rgb = image::imageops::resize(&rgb, columns, lines, image::imageops::FilterType::Triangle);
+        (head, rows) = dib(&rgb);
+    }
+    let (columns, lines) = rgb.dimensions();
+    drop(rgb);
+    let [right, bottom] = [width, height].map(|pixels| pixels.saturating_sub(1));
+    let (head_size, size) = (head.len() as u32, rows.len() as u32);
+    // SETSTRETCHBLTMODE to HALFTONE and the brush origin it asks for.
+    let mut records = Vec::new();
+    put(&mut records, &[21, 12, 4, 13, 16, 0, 0]);
+    // STRETCHDIBITS: the bounds, then both corners at the origin.
+    put(&mut records, &[81, 80 + head_size + size, 0, 0, right, bottom, 0, 0, 0, 0]);
+    put(&mut records, &[columns, lines, 80, head_size, 80 + head_size, size]);
+    put(&mut records, &[0, 0x00CC_0020, width, height]);
+    records.extend(head);
+    let mut out = Vec::with_capacity(4 + 2 * 88 + records.len() + rows.len() + 20);
+    put(&mut out, &[88]);
+    for _ in 0..2 {
+        put(&mut out, &[1, 88, 0, 0, right, bottom, 0, 0, himetric(width), himetric(height)]);
+        // " EMF", its version, bytes, records and handles; no text or palette.
+        put(&mut out, &[0x464D_4520, 0x10000, 88 + records.len() as u32 + size + 20, 5, 1, 0, 0, 0]);
+        // A device of 96 pixels per inch: its pixels and millimetres.
+        put(&mut out, &[1920, 1440, 508, 381]);
+    }
+    out.extend(records);
+    out.extend(rows);
+    put(&mut out, &[14, 20, 0, 16, 20]);
+    out
+}
+
+/// The most pixels of the same shape whose rows take up to `limit` bytes.
+fn within([width, height]: [u32; 2], bits: usize, limit: usize) -> (u32, u32) {
+    let mut scale = 1.0;
+    loop {
+        let [columns, lines] =
+            [width, height].map(|pixels| ((f64::from(pixels) * scale) as u32).max(1));
+        let bytes = (columns as usize * bits).div_ceil(32) * 4 * lines as usize;
+        if bytes <= limit {
+            return (columns, lines);
+        }
+        scale *= (limit as f64 / bytes as f64).sqrt().min(0.9999);
+    }
 }
 
 /// A PNG of the document's first page, drawn by LibreOffice. It runs with a
@@ -1106,12 +1244,11 @@ mod tests {
         }
     }
 
-    /// Other programs draw an embedded object of no class they know from
-    /// its presentation, and an empty frame without one (#4641): a picture
-    /// carries itself as a CF_DIB of its own size there, besides the raster
-    /// this program reads back.
+    /// Other programs draw an embedded object from what its class stores, and
+    /// an empty frame without that (#4641): a picture carries a metafile that
+    /// draws it, besides the raster this program reads back.
     #[test]
-    fn an_embedded_picture_carries_a_presentation_other_programs_draw() {
+    fn an_embedded_picture_carries_a_metafile_other_programs_draw() {
         let image = EmbeddedImage {
             bytes: png_bytes(4, 3),
             pixel_width: 4,
@@ -1124,20 +1261,138 @@ mod tests {
             Vector3::new(0.0, 3.0, 0.0),
             Vector3::new(4.0, 0.0, 0.0),
         );
+        // A picture of the system's own class, plotted in colour.
         let root = &ole.storage.compound_file.as_ref().unwrap().root;
-        let presentation = find_stream(root, OLE_PRES)
-            .expect("a presentation stream")
-            .content
-            .encode();
-        let u32_at = |at: usize| u32::from_le_bytes(presentation[at..at + 4].try_into().unwrap());
-        assert_eq!(u32_at(4), 8, "CF_DIB");
-        // The DIB after the 40-byte header: 4 x 3 pixels, 24 bits, bottom
-        // row first, each pixel blue, green, red.
-        let dib = &presentation[40..];
-        let i32_at = |at: usize| i32::from_le_bytes(dib[at..at + 4].try_into().unwrap());
-        assert_eq!((i32_at(4), i32_at(8)), (4, 3));
-        assert_eq!(u16::from_le_bytes([dib[14], dib[15]]), 24);
-        assert_eq!(&dib[40..43], &[30, 20, 10]);
+        assert_eq!(root.class_id, CLSID_STATIC_METAFILE);
+        assert_eq!(ole.ole_object_type, OleObjectType::Static);
+        assert_eq!(ole.lock_aspect, PLOT_HIGH_GRAPHICS);
+
+        let contents = find_stream(root, CONTENTS).expect("the metafile").content.encode();
+        let word = |at: usize| u32::from_le_bytes(contents[at..at + 4].try_into().unwrap());
+        assert_eq!(word(0), 88);
+        assert_eq!(contents[4..92], contents[92..180], "the header twice");
+        let emf = 92;
+        assert_eq!([word(emf + 40), word(emf + 48)], [0x464D_4520, (contents.len() - emf) as u32]);
+        assert_eq!([word(emf + 32), word(emf + 36)], [105, 79], "4 x 3 pixels at 96 per inch");
+        let mut records = Vec::new();
+        let mut at = emf;
+        while at < contents.len() {
+            records.push(word(at));
+            if word(at) == 81 {
+                assert_eq!([word(at + 40), word(at + 44)], [4, 3], "the pixels to read");
+                assert_eq!([word(at + 72), word(at + 76)], [4, 3], "the pixels to fill");
+                let (bits, pixels) = read_dib(&contents[at + 80..at + word(at + 4) as usize]);
+                assert_eq!((bits, pixels), (1, vec![[10, 20, 30]; 12]));
+            }
+            at += word(at + 4) as usize;
+        }
+        // Header, HALFTONE, its brush origin, the picture, the end.
+        assert_eq!((records, at), (vec![1, 21, 13, 81, 14], contents.len()));
+        assert_eq!(word(emf + 52), 5);
+        assert_eq!(word(emf + 88 + 8), 4, "HALFTONE");
+    }
+
+    #[test]
+    fn a_picture_over_the_limit_carries_a_coarser_copy() {
+        for (size, bits) in [([4000, 3000], 24), ([1, 9_000_000], 8), ([30_000, 30_000], 8)] {
+            let (columns, lines) = within(size, bits, METAFILE_LIMIT);
+            let rows = |[columns, lines]: [u32; 2]| {
+                (columns as usize * bits).div_ceil(32) * 4 * lines as usize
+            };
+            assert!(rows([columns, lines]) <= METAFILE_LIMIT, "{size:?}");
+            assert!(rows([columns, lines]) > METAFILE_LIMIT * 99 / 100, "{size:?}");
+            if size[0] > 1 {
+                let shape = f64::from(columns) / f64::from(lines);
+                assert!((shape / (f64::from(size[0]) / f64::from(size[1])) - 1.0).abs() < 1e-3);
+            }
+        }
+        assert_eq!(within([400, 300], 24, METAFILE_LIMIT), (400, 300));
+
+        // Black and grey stripes one pixel wide, averaged.
+        let picture = image::GrayImage::from_fn(700, 300, |x, y| {
+            image::Luma([if y < 20 { (x % 256) as u8 } else { (x % 2 * 200) as u8 }])
+        });
+        let mut bmp = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut bmp, image::ImageFormat::Bmp).unwrap();
+        let image = EmbeddedImage {
+            bytes: bmp.into_inner(),
+            pixel_width: 700,
+            pixel_height: 300,
+            name: "big.bmp".into(),
+            source: None,
+        };
+        let record = 180 + 12 + 16;
+        let whole = metafile_contents(&image, 210_000);
+        assert_eq!(whole[record + 40..record + 44], 700u32.to_le_bytes(), "a byte per pixel");
+        let contents = metafile_contents(&image, 100_000);
+        assert!(contents.len() < 102_000 && contents.len() > 98_000);
+        let word = |at: usize| u32::from_le_bytes(contents[at..at + 4].try_into().unwrap());
+        assert_eq!(word(record), 81);
+        let read = [word(record + 40), word(record + 44)];
+        assert_eq!((read[0], read[1]), within([700, 300], 8, 100_000));
+        assert_eq!([word(record + 72), word(record + 76)], [700, 300], "at its full size");
+        let end = record + word(record + 4) as usize;
+        let (bits, pixels) = read_dib(&contents[record + 80..end]);
+        assert_eq!(bits, 8);
+        let middle = &pixels[(read[1] / 2 * read[0]) as usize..][..read[0] as usize];
+        let mean = middle.iter().map(|pixel| f64::from(pixel[0])).sum::<f64>() / f64::from(read[0]);
+        assert!((mean - 100.0).abs() < 2.0, "{mean}");
+        assert!(middle.iter().all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]));
+    }
+
+    /// Reads a DIB back: the bits per pixel and the pixels, top row first.
+    fn read_dib(dib: &[u8]) -> (usize, Vec<[u8; 3]>) {
+        let i32_at = |at: usize| i32::from_le_bytes(dib[at..at + 4].try_into().unwrap()) as usize;
+        let (width, height, count) = (i32_at(4), i32_at(8), i32_at(32));
+        let bits = usize::from(dib[14]);
+        let pixels = &dib[40 + 4 * count..];
+        let stride = (width * bits).div_ceil(32) * 4;
+        assert_eq!(pixels.len(), stride * height);
+        let mut out = Vec::new();
+        for y in (0..height).rev() {
+            let line = &pixels[y * stride..][..stride];
+            for x in 0..width {
+                let bgr = if bits == 24 {
+                    &line[x * 3..]
+                } else {
+                    let k = line[x * bits / 8] >> (8 - bits - x * bits % 8);
+                    &dib[40 + 4 * (usize::from(k) & ((1 << bits) - 1))..]
+                };
+                out.push([bgr[2], bgr[1], bgr[0]]);
+            }
+        }
+        (bits, out)
+    }
+
+    #[test]
+    fn a_presentation_uses_no_more_bits_than_its_colours_need() {
+        for (colours, bits) in [(2u32, 1), (5, 4), (16, 4), (17, 8), (256, 8), (257, 24)] {
+            let picture = image::RgbImage::from_fn(37, 11, |x, y| {
+                let k = (y * 37 + x) % colours;
+                image::Rgb([(k % 256) as u8, (k / 256 * 90) as u8, (255 - k % 256) as u8])
+            });
+            let mut png = std::io::Cursor::new(Vec::new());
+            picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+            let image = EmbeddedImage::from_bytes("c.png".into(), png.into_inner()).unwrap();
+            let presentation = presentation_dib(&image);
+            assert_eq!(presentation[4], 8, "CF_DIB");
+            let (depth, pixels) = read_dib(&presentation[40..]);
+            assert_eq!(depth, bits, "{colours} colours");
+            let expected: Vec<[u8; 3]> = picture.pixels().map(|pixel| pixel.0).collect();
+            assert!(pixels == expected, "{colours} colours");
+        }
+    }
+
+    #[test]
+    fn see_through_pixels_are_white_in_the_presentation() {
+        let picture = image::RgbaImage::from_fn(3, 1, |x, _| {
+            image::Rgba([0, 0, 0, [0, 255, 128][x as usize]])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let image = EmbeddedImage::from_bytes("a.png".into(), png.into_inner()).unwrap();
+        let (_, pixels) = read_dib(&presentation_dib(&image)[40..]);
+        assert_eq!(pixels, [[255; 3], [0; 3], [127; 3]]);
     }
 
     #[test]
@@ -1173,6 +1428,61 @@ mod tests {
         match document::entities::extract_presentation(&ole.encoded_payload()) {
             Some(document::entities::OlePresentation::Raster(bytes)) => assert_eq!(bytes, png),
             other => panic!("expected the embedded raster back, got {other:?}"),
+        }
+    }
+
+    /// Opening a drawing and saving it leaves its pictures as they are: one
+    /// of today, and those of earlier versions, which stored the file alone
+    /// and later a bitmap beside it. Each shows the file's own pixels.
+    #[test]
+    fn a_drawing_saved_again_keeps_the_bytes_of_its_pictures() {
+        use document::entities::{extract_presentation, OlePresentation};
+        let image = EmbeddedImage::from_bytes("a.png".into(), png_bytes(4, 3)).unwrap();
+        let now =
+            build_embedded_ole(&image, Vector3::new(0.0, 3.0, 0.0), Vector3::new(4.0, 0.0, 0.0));
+        let earlier = |with_bitmap: bool| {
+            let mut ole = now.clone();
+            ole.lock_aspect = 0;
+            let root = &mut ole.storage.compound_file.as_mut().unwrap().root;
+            root.class_id = [0; 16];
+            root.entries.retain(|entry| match entry {
+                CompoundEntry::Stream(stream) => stream.name == OLE10NATIVE,
+                _ => false,
+            });
+            assert_eq!(root.entries.len(), 1);
+            if with_bitmap {
+                let mut bitmap = root.entries[0].clone();
+                if let CompoundEntry::Stream(stream) = &mut bitmap {
+                    stream.name = OLE_PRES.into();
+                    let data = BinaryRecord::split(&presentation_dib(&image), 4096);
+                    stream.content = CompoundStreamContent::Binary(data);
+                }
+                root.entries.push(bitmap);
+            }
+            ole
+        };
+        for ole in [earlier(false), earlier(true), now.clone()] {
+            let stored = ole.encoded_payload();
+            match extract_presentation(&stored) {
+                Some(OlePresentation::Raster(shown)) => assert_eq!(shown, image.bytes),
+                other => panic!("the picture shows {other:?}"),
+            }
+            for extension in ["dwg", "dxf"] {
+                let mut drawing = document::Document::new();
+                let frame = document::EntityType::Ole2Frame(Box::new(ole.clone()));
+                let handle = drawing.add_entity(frame).unwrap();
+                for _ in 0..3 {
+                    let version = drawing.version;
+                    let file = crate::io::save_to_bytes(&drawing, extension, version).unwrap();
+                    drawing = crate::io::load_bytes(&format!("a.{extension}"), file).unwrap();
+                    let Some(document::EntityType::Ole2Frame(read)) = drawing.get_entity(handle)
+                    else {
+                        panic!("the picture is gone from the {extension}");
+                    };
+                    assert!(read.encoded_payload() == stored, "{extension}");
+                    assert_eq!(read.lock_aspect, ole.lock_aspect);
+                }
+            }
         }
     }
 

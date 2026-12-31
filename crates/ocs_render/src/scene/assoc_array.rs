@@ -616,15 +616,17 @@ pub fn update(
     array: &AssocArray,
     changes: &[(&str, f64)],
 ) -> Result<(), String> {
-    rebuild(scene, array, changes, false)
+    rebuild(scene, array, changes, false, DVec3::ZERO)
 }
 
 /// [`update`]; with `restore` the replaced items show the source again.
+/// `base` is the point items replaced just now were given.
 fn rebuild(
     scene: &mut crate::scene::Scene,
     array: &AssocArray,
     changes: &[(&str, f64)],
     restore: bool,
+    base: DVec3,
 ) -> Result<(), String> {
     use document::objects::AssocArrayItem;
     let document = &scene.session.document;
@@ -663,6 +665,8 @@ fn rebuild(
         .flat_map(|body| &body.items)
         .filter(|item| item.flags & ITEM_LISTED != 0)
         .filter_map(|item| Some((item.location, item.second_handle?)))
+        // An older build lost the list and kept the mark.
+        .filter(|(_, list)| is_modify_body(document, *list))
         .collect();
     let edited: rustc_hash::FxHashMap<[i32; 3], (i32, Option<[f64; 16]>)> =
         body(document, array.body)
@@ -815,6 +819,7 @@ fn rebuild(
             }
         }
     }
+    list_replaced_items(document, array, base);
     scene.bump_geometry();
     Ok(())
 }
@@ -825,8 +830,6 @@ const ITEM_ERASED: i32 = 1;
 const ITEM_RELATIVE: i32 = 2;
 /// Item flag: the item was replaced, and its second handle names the
 /// ACDBASSOCARRAYMODIFYACTIONBODY that lists it.
-// ponytail: kept where a file has it; REPlace writes none of its own until
-// there is a file by AutoCAD to read the record's action from (#6467).
 const ITEM_LISTED: i32 = 16;
 
 /// What ARRAYEDIT does to one item.
@@ -918,7 +921,238 @@ pub fn replace_items(
             item.block_name.clone_from(&name);
         }
     }
-    update(scene, array, &[])
+    // An item replaced before leaves the list it was in.
+    if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&array.body) {
+        if let AssociativeData::ArrayActionBody(body) = &mut object.data {
+            for item in body.items.iter_mut().filter(|item| locations.contains(&item.location)) {
+                item.flags &= !ITEM_LISTED;
+                item.second_handle = None;
+            }
+        }
+    }
+    rebuild(scene, array, &[], false, base)
+}
+
+/// The dependencies of `action`, with their handles.
+fn dependencies<'a>(
+    document: &'a Document,
+    action: &'a AssocAction,
+) -> impl Iterator<Item = (Handle, &'a AssocDependency)> {
+    action.dependencies.iter().filter_map(|link| Some((link.dependency, dependency(document, link.dependency)?)))
+}
+
+fn dependency_mut(document: &mut Document, handle: Handle) -> Option<&mut AssocDependency> {
+    match document.objects.get_mut(&handle)? {
+        ObjectType::Associative(object) => match &mut object.data {
+            AssociativeData::Dependency(dependency) => Some(dependency),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Every action that lists replaced items: its handle, its list and itself.
+fn replacements(document: &Document) -> impl Iterator<Item = (Handle, Handle, &AssocAction)> {
+    document.objects.iter().filter_map(|(&handle, _)| {
+        let action = action(document, handle)?;
+        is_modify_body(document, action.action_body).then_some((handle, action.action_body, action))
+    })
+}
+
+/// Bring the lists of the replaced items up to date with the array: AutoCAD
+/// puts the source back (Reset) only for items in such a list. Items replaced
+/// here get an action of their own, one for each block shown in their place,
+/// as REPlace there makes one (#6467); a list no item is in any more goes.
+fn list_replaced_items(document: &mut Document, array: &AssocArray, base: DVec3) {
+    let Some(network) = action(document, array.action).map(|action| action.owning_network) else { return };
+    let mut fresh: Vec<(Handle, Vec<[i32; 3]>)> = Vec::new();
+    for item in body(document, array.body).into_iter().flat_map(|body| &body.items) {
+        if item.second_handle.is_some() {
+            continue;
+        }
+        let Some(EntityType::Insert(shown)) = item.first_handle.and_then(|handle| document.get_entity(handle)) else {
+            continue;
+        };
+        match document.block_records.get(&shown.block_name).map(|record| record.handle) {
+            Some(block) if block != array.source_block => match fresh.iter_mut().find(|(known, _)| *known == block) {
+                Some((_, locations)) => locations.push(item.location),
+                None => fresh.push((block, vec![item.location])),
+            },
+            _ => {}
+        }
+    }
+    for (block, locations) in fresh {
+        let Some(list) = new_replacement(document, network, array.array_block, block, base) else { return };
+        if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&array.body) {
+            if let AssociativeData::ArrayActionBody(body) = &mut object.data {
+                for item in body.items.iter_mut().filter(|item| locations.contains(&item.location)) {
+                    item.flags |= ITEM_LISTED;
+                    item.second_handle = Some(list);
+                }
+            }
+        }
+    }
+
+    let lists: Vec<(Handle, Handle)> = replacements(document)
+        .filter(|(.., action)| {
+            dependencies(document, action).any(|(_, dependency)| dependency.dependent_on == array.array_block)
+        })
+        .map(|(action, list, _)| (action, list))
+        .collect();
+    for (owner, list) in lists {
+        let items: Vec<_> = body(document, array.body)
+            .into_iter()
+            .flat_map(|body| &body.items)
+            .filter(|item| item.second_handle == Some(list))
+            .cloned()
+            .collect();
+        if items.is_empty() {
+            remove_replacement(document, network, owner);
+        } else if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&list) {
+            if let AssociativeData::ArrayModifyActionBody(modify) = &mut object.data {
+                modify.item_locations = items.iter().map(|item| item.location).collect();
+                modify.body.items = items;
+            }
+        }
+    }
+}
+
+/// An action that shows `block` in place of items of `array_block`, its list
+/// still empty; the handle of that list.
+fn new_replacement(
+    document: &mut Document,
+    network: Handle,
+    array_block: Handle,
+    block: Handle,
+    base: DVec3,
+) -> Option<Handle> {
+    use document::objects::{AssocActionBody, AssocActionDependency, AssocArrayModifyActionBody};
+    // A copied array shows the same block, given the same point.
+    let base = replacements(document)
+        .filter(|(.., action)| dependencies(document, action).any(|(_, dependency)| dependency.dependent_on == block))
+        .flat_map(|(.., action)| &action.owned_parameters)
+        .find_map(|handle| match document.objects.get(handle)? {
+            ObjectType::Associative(object) => match &object.data {
+                AssociativeData::VertexActionParam(point) => Some(DVec3::new(point.point.x, point.point.y, point.point.z)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .unwrap_or(base);
+    let [action, list, write_dep, read_dep, parameter] = std::array::from_fn(|_| document.allocate_handle());
+    let owned = |dependency| AssocActionDependency { is_owned: true, dependency };
+    let Some(ObjectType::Associative(object)) = document.objects.get_mut(&network) else { return None };
+    let AssociativeData::Network(actions) = &mut object.data else { return None };
+    actions.network_action_index += 1;
+    actions.actions.push(owned(action));
+    let action_index = actions.network_action_index;
+    register_array_classes(document);
+
+    for (id, handle, target, write) in [(1, write_dep, array_block, true), (2, read_dep, block, false)] {
+        // The dependencies on one object are a chain, the new one its end.
+        let last = document.object_reactors(target).iter().copied().find(|&known| {
+            dependency(document, known).is_some_and(|known| known.dependent_on == target && known.node.is_null())
+        });
+        if let Some(last) = last.and_then(|last| dependency_mut(document, last)) {
+            last.node = handle;
+        }
+        let data = AssocDependency {
+            class_version: 2,
+            is_read_dependency: true,
+            is_write_dependency: write,
+            is_attached_to_object: true,
+            is_delegating_to_owning_action: true,
+            dependent_on: target,
+            read_dependency: last.unwrap_or(Handle::NULL),
+            dependency_body_id: id,
+            ..Default::default()
+        };
+        let object = associative(handle, action, "ACDBASSOCDEPENDENCY", "AcDbAssocDependency", AssociativeData::Dependency(data));
+        document.objects.insert(handle, object);
+        document.add_object_reactor(target, handle);
+    }
+    document.objects.insert(parameter, vertex_param(parameter, action, "basePoint", base));
+    let body = AssocArrayModifyActionBody {
+        body: AssocArrayActionBody {
+            action_body: AssocActionBody { version: 2 },
+            version: 1,
+            parameter_block: "AcDbAssocArrayModifyParameters".to_string(),
+            item_class: "AcDbAssocArrayItem".to_string(),
+            transform: DMat4::IDENTITY.to_cols_array(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    document.objects.insert(
+        list,
+        associative(
+            list,
+            action,
+            "ACDBASSOCARRAYMODIFYACTIONBODY",
+            "AcDbAssocArrayModifyActionBody",
+            AssociativeData::ArrayModifyActionBody(Box::new(body)),
+        ),
+    );
+    let data = AssocAction {
+        class_version: 2,
+        owning_network: network,
+        action_body: list,
+        action_index,
+        max_dependency_index: 2,
+        dependencies: vec![owned(write_dep), owned(read_dep)],
+        owned_parameters: vec![parameter],
+        ..Default::default()
+    };
+    let object = associative(action, network, "ACDBASSOCACTION", "AcDbAssocAction", AssociativeData::Action(data));
+    document.objects.insert(action, object);
+    Some(list)
+}
+
+/// Take the action `handle` of [`new_replacement`] out with all it owns.
+fn remove_replacement(document: &mut Document, network: Handle, handle: Handle) {
+    let Some(action) = action(document, handle).cloned() else { return };
+    if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&network) {
+        if let AssociativeData::Network(network) = &mut object.data {
+            network.actions.retain(|link| link.dependency != handle);
+        }
+    }
+    for link in &action.dependencies {
+        let Some((before, after)) = dependency(document, link.dependency).map(|d| (d.read_dependency, d.node)) else {
+            continue;
+        };
+        if let Some(before) = dependency_mut(document, before) {
+            before.node = after;
+        }
+        if let Some(after) = dependency_mut(document, after) {
+            after.read_dependency = before;
+        }
+    }
+    let links = action.dependencies.iter().map(|link| link.dependency);
+    for owned in links.chain(action.owned_parameters.iter().copied()).chain([action.action_body, handle]) {
+        document.objects.remove(&owned);
+    }
+}
+
+/// The point `name` of the array action `owner`.
+fn vertex_param(handle: Handle, owner: Handle, name: &str, point: DVec3) -> ObjectType {
+    use document::objects::{AssocActionParam, AssocSingleDependencyActionParam, AssocVertexActionParam};
+    associative(
+        handle,
+        owner,
+        "ACDBASSOCVERTEXACTIONPARAM",
+        "AcDbAssocVertexActionParam",
+        AssociativeData::VertexActionParam(AssocVertexActionParam {
+            single_dependency: AssocSingleDependencyActionParam {
+                action_param: AssocActionParam {
+                    is_r2013: 1,
+                    version: 0,
+                    name: name.to_string(),
+                },
+                ..Default::default()
+            },
+            point: document::types::Vector3::new(point.x, point.y, point.z),
+        }),
+    )
 }
 
 /// Bring every erased, moved or replaced item back to its place in the array.
@@ -938,7 +1172,7 @@ pub fn reset_items(scene: &mut crate::scene::Scene, array: &AssocArray) -> Resul
             None,
         );
     }
-    rebuild(scene, array, &[], true)
+    rebuild(scene, array, &[], true, DVec3::ZERO)
 }
 
 fn set_item_state(
@@ -1120,6 +1354,8 @@ const ARRAY_CLASSES: &[(&str, &str, i32, i32)] = &[
     ("ACDBASSOCNETWORK", "AcDbAssocNetwork", 27, 45),
     ("ACDBASSOCACTION", "AcDbAssocAction", 27, 45),
     ("ACDBASSOCDEPENDENCY", "AcDbAssocDependency", 27, 50),
+    ("ACDBASSOCARRAYMODIFYACTIONBODY", "AcDbAssocArrayModifyActionBody", 29, 55),
+    ("ACDBASSOCARRAYMODIFYPARAMETERS", "AcDbAssocArrayModifyParameters", 29, 55),
     (
         "ACDBASSOCVERTEXACTIONPARAM",
         "AcDbAssocVertexActionParam",
@@ -1584,7 +1820,7 @@ pub fn create(
 ) -> Result<Handle, String> {
     use document::objects::{
         AssocActionBody, AssocActionDependency, AssocActionParam, AssocArrayItem,
-        AssocSingleDependencyActionParam, AssocVertexActionParam,
+        AssocSingleDependencyActionParam,
     };
     let normal = DVec3::Z;
     let placements: Vec<([i32; 3], DMat4)> = match kind {
@@ -1691,26 +1927,7 @@ pub fn create(
     ];
     for (name, point) in vertex_params {
         let handle = document.allocate_handle();
-        document.objects.insert(
-            handle,
-            associative(
-                handle,
-                action,
-                "ACDBASSOCVERTEXACTIONPARAM",
-                "AcDbAssocVertexActionParam",
-                AssociativeData::VertexActionParam(AssocVertexActionParam {
-                    single_dependency: AssocSingleDependencyActionParam {
-                        action_param: AssocActionParam {
-                            is_r2013: 1,
-                            version: 0,
-                            name: name.to_string(),
-                        },
-                        ..Default::default()
-                    },
-                    point: document::types::Vector3::new(point.x, point.y, point.z),
-                }),
-            ),
-        );
+        document.objects.insert(handle, vertex_param(handle, action, name, point));
         owned_parameters.push(handle);
     }
     // A path array reads its path first, as the reference lists it, and
@@ -2212,7 +2429,7 @@ pub fn clone_array_for_copy(
             AssociativeData::ArrayActionBody(body) => {
                 for item in &mut body.items {
                     item.first_handle.iter_mut().for_each(remap);
-                    // The list of replaced items stays with the original.
+                    // The copy gets a list of its own below.
                     item.second_handle = None;
                     item.flags &= !ITEM_LISTED;
                 }
@@ -2228,8 +2445,10 @@ pub fn clone_array_for_copy(
             }
             AssociativeData::Dependency(dependency) => {
                 remap(&mut dependency.dependent_on);
-                remap(&mut dependency.read_dependency);
-                remap(&mut dependency.node);
+                // The chain of the original's block is not the copy's.
+                for link in [&mut dependency.read_dependency, &mut dependency.node] {
+                    *link = map.get(link).copied().unwrap_or(Handle::NULL);
+                }
                 dependencies.push((object.handle, dependency.dependent_on));
             }
             AssociativeData::VertexActionParam(parameter) => {
@@ -2296,6 +2515,15 @@ pub fn clone_array_for_copy(
             action.action_index = index;
         }
     }
+    let copied_array = AssocArray {
+        insert: copy,
+        action: new_action,
+        body: map.get(&array.body).copied().unwrap_or(Handle::NULL),
+        array_block: new_array.handle,
+        source_block: new_source.handle,
+        kind: array.kind,
+    };
+    list_replaced_items(document, &copied_array, DVec3::ZERO);
     // The blocks and the graph live outside the entity delta.
     scene.session.poison_undo_recording();
     scene.bump_geometry();
@@ -3050,54 +3278,117 @@ mod copy_tests {
         order(path_items(&params, &path).into_iter().map(|item| item.0).collect());
     }
 
-    /// A file's list of the replaced items stays while an item names it, over
-    /// a change of the counts too; Reset lets it go, and a copy has none.
+    /// The items the array names as replaced, each with the lists that hold it.
+    fn listed(document: &Document, array: &AssocArray) -> Vec<([i32; 3], Handle)> {
+        let items = &super::body(document, array.body).unwrap().items;
+        let named: Vec<_> =
+            items.iter().filter(|item| item.flags & ITEM_LISTED != 0).map(|item| (item.location, item.second_handle.unwrap())).collect();
+        for list in named.iter().map(|(_, list)| *list) {
+            let Some(ObjectType::Associative(object)) = document.objects.get(&list) else { panic!("no list") };
+            let AssociativeData::ArrayModifyActionBody(modify) = &object.data else { panic!("another record") };
+            let expected: Vec<[i32; 3]> = named.iter().filter(|(_, known)| *known == list).map(|(at, _)| *at).collect();
+            assert_eq!(modify.item_locations, expected);
+            let own: Vec<_> = items.iter().filter(|item| item.second_handle == Some(list)).cloned().collect();
+            assert_eq!(modify.body.items, own);
+            assert!(own.iter().all(|item| document.get_entity(item.first_handle.unwrap()).is_some()));
+        }
+        named
+    }
+
+    /// REPlace writes the action AutoCAD's Reset needs, linked as in
+    /// AutoCAD's own file: the network owns it, it writes the array's block
+    /// and reads the one shown, and the dependencies on one block are chained.
+    /// It follows the counts, a copy has its own, and Reset takes it out
+    /// (#6467).
     #[test]
-    fn the_list_of_replaced_items_stays_with_its_array() {
+    fn replaced_items_are_listed_as_autocad_lists_them() {
+        let mut scene = crate::scene::Scene::new();
+        let insert = rectangular(&mut scene);
+        let array = array_of_insert(&scene.session.document, insert).unwrap();
+        let place = |scene: &crate::scene::Scene, x: f64| {
+            nearest_item(&scene.session.document, &array, DVec3::new(x, 0.0, 0.0)).unwrap()
+        };
+        let (first, second) = (place(&scene, 0.0), place(&scene, 20.0));
+        let other = circle(&mut scene);
+        let base = DVec3::new(3.0, 4.0, 0.0);
+        replace_items(&mut scene, &array, &[other], base, &[first, second]).unwrap();
+
+        let check = |document: &Document, array: &AssocArray, count: usize| {
+            let named = listed(document, array);
+            assert_eq!(named.len(), count);
+            let list = named[0].1;
+            let (handle, _, action) = replacements(document).find(|(_, known, _)| *known == list).expect("its action");
+            assert!(!orphaned_array_action(document, handle));
+            let Some(ObjectType::Associative(object)) = document.objects.get(&action.owning_network) else { panic!() };
+            let AssociativeData::Network(network) = &object.data else { panic!() };
+            assert!(network.actions.iter().any(|link| link.is_owned && link.dependency == handle));
+            let links: Vec<_> = dependencies(document, action).collect();
+            assert_eq!(links.len(), 2);
+            let (writes, reads) = (links[0].1, links[1].1);
+            assert!(writes.is_read_dependency && writes.is_write_dependency && writes.dependent_on == array.array_block);
+            assert!(reads.is_read_dependency && !reads.is_write_dependency && reads.dependent_on != array.source_block);
+            let previous = dependency(document, writes.read_dependency).expect("the array's own dependency");
+            assert_eq!((previous.dependent_on, previous.node), (array.array_block, links[0].0));
+            for (link, on) in &links {
+                assert!(document.object_reactors(on.dependent_on).contains(link));
+            }
+            let Some(ObjectType::Associative(object)) = document.objects.get(&action.owned_parameters[0]) else { panic!() };
+            let AssociativeData::VertexActionParam(point) = &object.data else { panic!() };
+            assert_eq!((point.point.x, point.point.y), (base.x, base.y));
+            list
+        };
+        let list = check(&scene.session.document, &array, 2);
+
+        // Saving rebuilds the networks around the actions.
+        scene.sync_native_parametric_graph();
+        assert_eq!(check(&scene.session.document, &array, 2), list);
+        for dxf in [false, true] {
+            let saved = &scene.session.document;
+            let read = if dxf {
+                let bytes = document::DxfWriter::new(saved).write_to_vec().unwrap();
+                document::DxfReader::from_reader(std::io::Cursor::new(bytes)).unwrap().read().unwrap()
+            } else {
+                let bytes = document::DwgWriter::write_to_vec(saved).unwrap();
+                document::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap()
+            };
+            check(&read, &array_of_insert(&read, insert).unwrap(), 2);
+        }
+
+        update(&mut scene, &array, &[("Items", 5.0)]).unwrap();
+        assert_eq!(check(&scene.session.document, &array, 2), list);
+        let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
+        let copied = array_of_insert(&scene.session.document, copy).unwrap();
+        assert_ne!(check(&scene.session.document, &copied, 2), list);
+        assert_eq!(check(&scene.session.document, &array, 2), list);
+
+        // Replaced again by something else, an item leaves its list.
+        replace_items(&mut scene, &array, &[other], base, &[second]).unwrap();
+        let named = listed(&scene.session.document, &array);
+        assert!(named.len() == 2 && named[0].1 != named[1].1);
+        reset_items(&mut scene, &array).unwrap();
+        assert!(listed(&scene.session.document, &array).is_empty());
+        assert_eq!(replacements(&scene.session.document).count(), 1, "the copy's");
+        check(&scene.session.document, &copied, 2);
+        let own = dependency(&scene.session.document, action(&scene.session.document, array.action).unwrap().dependencies[0].dependency);
+        assert!(own.unwrap().node.is_null());
+    }
+
+    /// A mark without its list, as an older build left it, gets a new list as
+    /// soon as the array is edited.
+    #[test]
+    fn a_lost_list_of_replaced_items_is_made_again() {
         let mut scene = crate::scene::Scene::new();
         let insert = rectangular(&mut scene);
         let array = array_of_insert(&scene.session.document, insert).unwrap();
         let place = nearest_item(&scene.session.document, &array, DVec3::ZERO).unwrap();
         let other = circle(&mut scene);
         replace_items(&mut scene, &array, &[other], DVec3::ZERO, &[place]).unwrap();
-        let document = &mut scene.session.document;
-        let (list_action, list) = (document.allocate_handle(), document.allocate_handle());
-        let body = document::objects::AssocArrayModifyActionBody {
-            item_locations: vec![place],
-            ..Default::default()
-        };
-        document.objects.insert(list, associative(
-            list, list_action, "ACDBASSOCARRAYMODIFYACTIONBODY", "AcDbAssocArrayModifyActionBody",
-            AssociativeData::ArrayModifyActionBody(Box::new(body)),
-        ));
-        document.objects.insert(list_action, associative(
-            list_action, Handle::NULL, "ACDBASSOCACTION", "AcDbAssocAction",
-            AssociativeData::Action(AssocAction { action_body: list, ..Default::default() }),
-        ));
-        assert!(orphaned_array_action(document, list_action), "no item names it yet");
-        let Some(ObjectType::Associative(object)) = document.objects.get_mut(&array.body) else { panic!() };
-        let AssociativeData::ArrayActionBody(body) = &mut object.data else { panic!() };
-        let item = body.items.iter_mut().find(|item| item.location == place).unwrap();
-        item.flags |= ITEM_LISTED;
-        item.second_handle = Some(list);
-
-        let named = |scene: &crate::scene::Scene, array: &AssocArray| -> Vec<[i32; 3]> {
-            super::body(&scene.session.document, array.body).unwrap().items.iter()
-                .filter(|item| item.flags & ITEM_LISTED != 0 && item.second_handle == Some(list))
-                .map(|item| item.location)
-                .collect()
-        };
+        let (owner, list, _) = replacements(&scene.session.document).next().unwrap();
+        let network = action(&scene.session.document, array.action).unwrap().owning_network;
+        remove_replacement(&mut scene.session.document, network, owner);
         update(&mut scene, &array, &[("Items", 5.0)]).unwrap();
-        assert_eq!(named(&scene, &array), [place]);
-        assert!(!orphaned_array_action(&scene.session.document, list_action));
-
-        let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
-        let copied = array_of_insert(&scene.session.document, copy).unwrap();
-        assert!(named(&scene, &copied).is_empty());
-
-        reset_items(&mut scene, &array).unwrap();
-        assert!(named(&scene, &array).is_empty());
-        assert!(orphaned_array_action(&scene.session.document, list_action));
+        let named = listed(&scene.session.document, &array);
+        assert!(named.len() == 1 && named[0].0 == place && named[0].1 != list);
     }
 
     #[test]

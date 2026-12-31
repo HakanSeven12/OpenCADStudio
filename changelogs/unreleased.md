@@ -476,3 +476,4 @@
 - **Total length:** `MEASURELENGTH`, also **Length** in `MEASUREGEOM` and in the Measure menu, adds up picked polyline segments and whole objects in a list you can correct, also converted to another unit (#6463).
 - **Areas by point:** `MEASUREAREA`, also **Area by point** in `MEASUREGEOM` and in the Measure menu, lists the area and perimeter of each closed region you click in, with the totals, also converted to another unit. A second click or the × takes a region out (#6468).
 - **The main window can open as you left it**, with its size and place, instead of maximized: **Options › Display › Window Elements › Remember the size of the main window** (#6469).
+- **SVG and DWF export:** gradient fills are written in their shades, not as one middle colour. In SVG they are real gradients that other programs can edit. *([@ohagmann](https://github.com/ohagmann))* (#6471)

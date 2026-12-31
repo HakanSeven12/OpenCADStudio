@@ -492,6 +492,7 @@ impl OpenCADStudio {
                             backup_on_save: self.prefs.backup_on_save,
                             check_missing_fonts: self.prefs.check_missing_fonts,
                             check_updates_at_startup: self.prefs.check_updates_at_startup,
+                            remember_window: self.prefs.remember_window,
                             install_updates_automatically: self
                                 .prefs
                                 .install_updates_automatically,

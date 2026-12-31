@@ -122,11 +122,8 @@ impl OpenCADStudio {
                 // double click, a snap, the system menu): the title bar's
                 // maximize button follows.
                 match self.windows.main_window {
-                    Some(id) if self.draws_title_bar() => {
-                        iced::window::is_maximized(id).map(|max| {
-                            Message::TitleBar(crate::ui::title_bar::TitleBarMsg::Maximized(max))
-                        })
-                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Some(id) => ask_maximized(id),
                     _ => Task::none(),
                 }
             }
@@ -192,7 +189,11 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             OsWindowMsg::Moved(id, at) => {
                 self.os_window_moved(id, at);
-                Task::none()
+                match self.windows.main_window {
+                    // Minimizing parks the window off screen.
+                    Some(main) if main == id && at.x > -10000.0 && at.y > -10000.0 => ask_maximized(id),
+                    _ => Task::none(),
+                }
             }
             #[cfg(not(target_arch = "wasm32"))]
             OsWindowMsg::Scale(id, scale) => self.os_window_scale(id, scale),
@@ -271,6 +272,21 @@ impl OpenCADStudio {
     }
 }
 
+/// Whether the main window is maximized, for the title bar's button and for
+/// the size it opens with. Full screen counts too: its size is not one to
+/// come back to.
+#[cfg(not(target_arch = "wasm32"))]
+fn ask_maximized(id: iced::window::Id) -> Task<Message> {
+    let tell = |max| Message::TitleBar(TitleBarMsg::Maximized(max));
+    iced::window::is_maximized(id).then(move |max| {
+        if max {
+            Task::done(tell(true))
+        } else {
+            iced::window::mode(id).map(move |mode| tell(mode == iced::window::Mode::Fullscreen))
+        }
+    })
+}
+
 // ── title_bar ──
 // The app's own title bar over the ribbon: moving, maximizing, minimizing and closing the main window, and resizing it from its edges.
 
@@ -314,6 +330,21 @@ impl OpenCADStudio {
             TitleBarMsg::Resize(direction) => iced::window::drag_resize(id, direction),
             TitleBarMsg::Maximized(maximized) => {
                 self.windows.main_maximized = maximized;
+                if !maximized {
+                    // The place in physical pixels, as the tool windows keep it.
+                    let scale = crate::ui::icons::scale_factor();
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let at = self.windows.main_window_at;
+                    #[cfg(target_arch = "wasm32")]
+                    let at: Option<iced::Point> = None;
+                    let (w, h) = self.win_size;
+                    self.windows.main_free = Some(crate::ui::dock::WindowPlacement {
+                        x: at.map_or(f32::NAN, |at| at.x * scale),
+                        y: at.map_or(f32::NAN, |at| at.y * scale),
+                        w,
+                        h,
+                    });
+                }
                 Task::none()
             }
         }
@@ -455,6 +486,36 @@ mod title_bar_tests {
         assert!(!app.windows.main_maximized);
         let _ = app.update_root(Message::TitleBar(TitleBarMsg::ToggleMaximize));
         assert!(app.windows.main_maximized);
+    }
+
+    /// #6469: only the size while it was not maximized comes back, and only
+    /// with the setting on.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_window_opens_as_it_was_left() {
+        use crate::ui::messages::WindowMsg as W;
+        use crate::ui::title_bar::TitleBarMsg as T;
+        let mut app = app();
+        assert!(app.current_config().main_window.is_none());
+        let _ = app.update_root(Message::Options(OptionsMsg::RememberWindowChanged(true)));
+        let _ = app.update_root(Message::Window(W::Resized(1100.0, 700.0)));
+        let _ = app.update_root(Message::TitleBar(T::Maximized(false)));
+        let _ = app.update_root(Message::Window(W::Resized(3000.0, 1200.0)));
+        let _ = app.update_root(Message::TitleBar(T::Maximized(true)));
+        let json = serde_json::to_string(&app.current_config()).unwrap();
+        let open = |json: &str| {
+            let mut next = OpenCADStudio::new_for_test();
+            next.apply_config(serde_json::from_str(json).unwrap());
+            (next.windows.main_maximized, next.windows.main_free.map(|free| (free.w, free.h)))
+        };
+        assert_eq!(open(&json), (true, Some((1100.0, 700.0))));
+        let _ = app.update_root(Message::TitleBar(T::Maximized(false)));
+        let _ = app.update_root(Message::Window(W::Resized(900.0, 600.0)));
+        let _ = app.update_root(Message::TitleBar(T::Maximized(false)));
+        let json = serde_json::to_string(&app.current_config()).unwrap();
+        assert_eq!(open(&json), (false, Some((900.0, 600.0))));
+        let _ = app.update_root(Message::Options(OptionsMsg::RememberWindowChanged(false)));
+        assert_eq!(open(&serde_json::to_string(&app.current_config()).unwrap()), (true, None));
     }
 
     #[cfg(not(target_arch = "wasm32"))]

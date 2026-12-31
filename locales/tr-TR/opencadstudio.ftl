@@ -18399,3 +18399,16 @@ total-length =
     .copy = Toplamı Kopyala
     .no-length = Bu nesnenin uzunluğu yok. Bir çizgi, yay, sürekli çizgi ya da başka bir eğri seçin.
     .left-out = Uzunluğu olmayan __ocs_fmt_0__ seçili nesne dışarıda bırakıldı.
+
+area-by-point =
+    .prompt = MEASUREAREA  Eklemek ya da çıkarmak için kapalı bir bölgenin içine tıklayın:
+    .title = Noktayla Alan
+    .option = Noktayla alan
+    .area = Alan __ocs_fmt_0__
+    .perimeter = Çevre __ocs_fmt_0__
+    .total = __ocs_fmt_0__ bölgenin toplamı: alan __ocs_fmt_1__, çevre __ocs_fmt_2__
+    .open = Bu noktanın çevresinde kapalı bir sınır yok.
+
+main-window =
+    .remember = Ana pencerenin boyutunu hatırla
+    .remember-off = Kapalıyken program hep tam ekran kaplayarak açılır

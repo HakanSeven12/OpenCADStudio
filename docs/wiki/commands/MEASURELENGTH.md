@@ -1,6 +1,6 @@
 ---
 summary: Adds up the lengths of picked segments and whole objects, in a list you can correct.
-related: MEASUREGEOM, DIST, AREA, LIST
+related: MEASUREGEOM, MEASUREAREA, DIST, AREA, LIST
 ---
 
 ## Usage

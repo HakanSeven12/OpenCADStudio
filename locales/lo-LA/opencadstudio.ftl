@@ -18478,3 +18478,16 @@ total-length =
     .copy = Copy Total
     .no-length = This object has no length. Pick a line, an arc, a polyline or another curve.
     .left-out = __ocs_fmt_0__ selected object(s) without a length were left out.
+
+area-by-point =
+    .prompt = MEASUREAREA  Click inside a closed region to add it or take it out:
+    .title = Area by Point
+    .option = Area by point
+    .area = Area __ocs_fmt_0__
+    .perimeter = Perimeter __ocs_fmt_0__
+    .total = Total of __ocs_fmt_0__ region(s): area __ocs_fmt_1__, perimeter __ocs_fmt_2__
+    .open = No closed boundary around this point.
+
+main-window =
+    .remember = Remember the size of the main window
+    .remember-off = Off, the program always opens maximized

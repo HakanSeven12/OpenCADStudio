@@ -146,6 +146,7 @@ mod measurement_tests {
                 "MEASURERADIUS",
                 "MEASUREANGLE",
                 "AREA",
+                "MEASUREAREA",
                 "MEASURELENGTH",
                 "MEASUREGEOM;_V"
             ]

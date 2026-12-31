@@ -110,6 +110,8 @@ pub struct AppPrefs {
     /// Offer to download missing `.shx` fonts when a drawing opens.
     pub check_missing_fonts: bool,
     pub check_updates_at_startup: bool,
+    /// The main window opens as it was left.
+    pub remember_window: bool,
     pub install_updates_automatically: bool,
     /// The application menu lists the recent drawings.
     pub app_menu_recent: bool,
@@ -1184,6 +1186,13 @@ pub fn view_window<'a>(
                         switch(prefs.animated_tips)
                             .on_toggle(|v0| Message::Ribbon(RibbonMsg::AnimatedTipsChanged(v0))),
                     ),
+                    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+                    Setting::new(
+                        crate::t!("Remember the size of the main window"),
+                        switch(prefs.remember_window)
+                            .on_toggle(|v0| Message::Options(OptionsMsg::RememberWindowChanged(v0))),
+                    )
+                    .desc(crate::t!("Off, the program always opens maximized")),
                 ]
                 .into_iter()
                 .collect(),
@@ -2952,6 +2961,8 @@ pub enum OptionsMsg {
     RemoveServer(String),
     /// Look for a newer release each time the program starts.
     CheckUpdatesAtStartupChanged(bool),
+    /// Open the main window as it was left instead of maximized.
+    RememberWindowChanged(bool),
     /// Put a newer release found at startup in place without asking.
     InstallUpdatesAutomaticallyChanged(bool),
     AppMenuRecentChanged(bool),

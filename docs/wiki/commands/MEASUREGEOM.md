@@ -1,10 +1,10 @@
 ---
 summary: Measures distance, radius, angle, area or volume, or shows live measurements as you move the cursor over geometry.
-related: DIST, AREA, MEASURELENGTH, MEASURERADIUS, MEASUREANGLE, MASSPROP
+related: DIST, AREA, MEASUREAREA, MEASURELENGTH, MEASURERADIUS, MEASUREANGLE, MASSPROP
 ---
 
 ## Usage
-1. Start the command. It opens in quick measure, or at `Enter an option [Distance/Radius/Angle/ARea/Volume/Length/Quick/Mode/eXit] <Distance>:` when the Mode option is set to No.
+1. Start the command. It opens in quick measure, or at `Enter an option [Distance/Radius/Angle/ARea/Volume/Area by point/Length/Quick/Mode/eXit] <Distance>:` when the Mode option is set to No.
 2. Choose a measurement and follow its prompts. The result is printed in the command line.
 3. After each result the option prompt comes back, with the last option as the default.
 4. Choose eXit, or press Esc, to end.
@@ -17,6 +17,7 @@ related: DIST, AREA, MEASURELENGTH, MEASURERADIUS, MEASUREANGLE, MASSPROP
 | **Angle** (`A`) | Pick the vertex, then two ray points. **Lines** (`LINES`) measures the smaller angle between two selected lines instead. |
 | **ARea** (`AR`) | Pick corner points of a boundary (line and arc segments), or use **Object** (`O`) to select objects. Shows area and perimeter (circumference for a circle). **Add area** (`A`) and **Subtract area** (`S`) keep a running total. |
 | **Volume** (`V`) | Same boundary or object as ARea, then specify a height. A 3D solid gives its own volume. **Add volume** and **Subtract volume** keep a running total. |
+| **Area by point** (`P`) | Click inside closed regions to list their areas and perimeters. See [`MEASUREAREA`](MEASUREAREA-Command). |
 | **Length** (`L`) | Adds up the lengths of picked segments and objects in a list. See [`MEASURELENGTH`](MEASURELENGTH-Command). |
 | **Quick** (`Q`) | No picks: as you move the cursor, the nearest geometry along the X and Y axes is measured live, with lengths and radii (`R`) of the objects it touches. Each value sits beside the line it measures. Where a measured edge meets another straight edge, a small square marks a right angle, and any other angle shows its value. The same square marks where a measuring line is perpendicular to the edge it reaches. Click in a closed area to fill it green and show its area and perimeter; Shift+click adds more areas. Click anywhere else to print the values. Press Enter to exit. |
 | **Mode** (`M`) | Answers `Always default to quick measure behavior? [Yes/No]`. The answer is saved in your profile. |

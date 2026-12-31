@@ -3252,6 +3252,10 @@ pub trait HostDisplay {
     fn area_preview_regions(&self) -> Option<Vec<AreaPreviewRegion>> {
         None
     }
+    /// The centres of the regions shown (world), each with its name.
+    fn area_marks(&self) -> &[(DVec3, String)] {
+        &[]
+    }
 }
 
 /// A command that searches or suggests as the command line is typed into: the live filter and its suggestions.

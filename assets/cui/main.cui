@@ -6317,6 +6317,14 @@
           <CLICommand>MEASUREGEOM</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="measurearea">
+        <Macro>
+          <Name>Area by Point</Name>
+          <Command>^C^C_MEASUREAREA</Command>
+          <Image ID="measure-area"/>
+          <CLICommand>MEASUREAREA</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="measurelength">
         <Macro>
           <Name>Total Length</Name>
@@ -15175,6 +15183,12 @@
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Area by &amp;Point</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="measurearea"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
             <NameRef>Total &amp;Length</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="measurelength"/>
@@ -22035,6 +22049,7 @@
                 <RibbonCommandButton MenuMacroID="measureradius_2"/>
                 <RibbonCommandButton MenuMacroID="measureangle_2"/>
                 <RibbonCommandButton MenuMacroID="area_2"/>
+                <RibbonCommandButton MenuMacroID="measurearea"/>
                 <RibbonCommandButton MenuMacroID="measurelength"/>
                 <RibbonCommandButton MenuMacroID="measuregeom_v"/>
               </RibbonSplitButton>
@@ -22854,6 +22869,7 @@
                 <RibbonCommandButton MenuMacroID="measureradius_2"/>
                 <RibbonCommandButton MenuMacroID="measureangle_2"/>
                 <RibbonCommandButton MenuMacroID="area_2"/>
+                <RibbonCommandButton MenuMacroID="measurearea"/>
                 <RibbonCommandButton MenuMacroID="measurelength"/>
                 <RibbonCommandButton MenuMacroID="measuregeom_v"/>
               </RibbonSplitButton>

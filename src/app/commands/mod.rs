@@ -85,7 +85,9 @@ pub(in crate::app) mod block_search;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) mod dwg_convert;
 pub(in crate::app) mod export_layout;
+pub(in crate::app) mod measure_area;
 pub(in crate::app) mod measure_length;
+pub(in crate::app) mod measure_list;
 pub(in crate::app) mod standards;
 mod plot_stamp;
 mod dgn_import;

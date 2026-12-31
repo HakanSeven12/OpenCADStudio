@@ -56,6 +56,7 @@ impl OpenCADStudio {
         let mut config = self.current_config();
         config.dock.tool_windows.clear();
         config.dock.detached.clear();
+        config.main_window = None;
         OptionsSnapshot {
             config,
             header,
@@ -270,7 +271,7 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
         S::WindowElements => {
             // Whether the menu bar and the ribbon show, and the place of the
             // Quick Access Toolbar, belong to the workspace.
-            reset!(settings: menu_bar_position, status_bar_hidden);
+            reset!(settings: menu_bar_position, status_bar_hidden, remember_window);
             let (layout, default) = (&mut config.ribbon.layout, default.ribbon.layout);
             layout.centered = default.centered;
             layout.wheel_switches_tabs = default.wheel_switches_tabs;

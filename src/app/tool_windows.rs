@@ -2498,7 +2498,7 @@ fn fit_dialog_to_work_area(window: &dyn iced::window::Window) {
 /// instead of out of reach (#4863). Elsewhere the window manager keeps a
 /// window on a screen itself.
 #[cfg(target_os = "windows")]
-fn on_a_screen(placement: WindowPlacement) -> bool {
+pub(super) fn on_a_screen(placement: WindowPlacement) -> bool {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL};
     let scale = crate::ui::icons::scale_factor();
@@ -2514,7 +2514,7 @@ fn on_a_screen(placement: WindowPlacement) -> bool {
 }
 
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
-fn on_a_screen(_placement: WindowPlacement) -> bool {
+pub(super) fn on_a_screen(_placement: WindowPlacement) -> bool {
     true
 }
 

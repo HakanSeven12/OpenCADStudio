@@ -3849,6 +3849,10 @@ bg={bg_ms:.1}ms n={view_count}"
                         viewport_stack = viewport_stack
                             .push(overlay::measurement_labels_overlay(labels, angles, area));
                     }
+                    let marks = self.area_screen_marks(i, command_line_inset);
+                    if !marks.is_empty() {
+                        viewport_stack = viewport_stack.push(overlay::area_marks_overlay(marks));
+                    }
                     if let Some(readout) = self.measurement_readout(i) {
                         viewport_stack = viewport_stack.push(overlay::measurement_overlay(
                             readout.anchor,

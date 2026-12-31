@@ -1987,6 +1987,45 @@ pub(super) fn measurement_labels_overlay<'a>(
     .into()
 }
 
+/// A red dot at the centre of each counted region, with its name beside it.
+pub(super) fn area_marks_overlay<'a>(marks: Vec<(iced::Point, String)>) -> Element<'a, Message> {
+    iced::widget::canvas(AreaMarks(marks)).width(Fill).height(Fill).into()
+}
+
+struct AreaMarks(Vec<(iced::Point, String)>);
+
+impl iced::widget::canvas::Program<Message> for AreaMarks {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path, Text};
+        let mut frame = Frame::new(renderer, bounds.size());
+        let [r, g, b, a] = crate::scene::WireModel::REMOVE;
+        for (at, name) in &self.0 {
+            frame.fill(&Path::circle(*at, 3.0), Color::from_rgba(r, g, b, a));
+            let palette = theme.palette();
+            let size = iced::Size::new(name.len() as f32 * 7.5 + 6.0, 17.0);
+            let corner = *at + Vector::new(6.0, -8.5);
+            frame.fill_rectangle(corner, size, palette.background.weak.color);
+            frame.fill_text(Text {
+                content: name.clone(),
+                position: corner + Vector::new(3.0, 1.0),
+                color: palette.background.weak.text,
+                size: 12.0.into(),
+                ..Text::default()
+            });
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
 /// The squares that mark right angles, each as [`right_angle_mark`] gives it.
 struct RightAngles(Vec<[iced::Point; 3]>);
 

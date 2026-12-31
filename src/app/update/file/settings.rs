@@ -927,6 +927,10 @@ impl OpenCADStudio {
             plot: self.plot_ui.plot_dialog.clone(),
             context_menu: self.menus.context_menu_custom.clone(),
             mcp_enabled: self.control.start_enabled,
+            main_window: self.prefs.remember_window.then_some(crate::app::config::MainWindow {
+                maximized: self.windows.main_maximized,
+                free: self.windows.main_free,
+            }),
             shortcuts: crate::app::config::ShortcutConfig {
                 // The customization file keeps its commands' keys.
                 bindings: self
@@ -1023,6 +1027,12 @@ impl OpenCADStudio {
             && self.dock_ui.dock.is_placed(crate::ui::dock::PanelId::ExternalReferences);
         self.panels_shown.show_file_tabs = cfg.show_file_tabs;
         self.control.start_enabled = cfg.mcp_enabled;
+        // Settings read later do not move the window that is open.
+        if self.windows.main_window.is_none() {
+            let left = cfg.main_window.filter(|_| self.prefs.remember_window);
+            self.windows.main_maximized = left.is_none_or(|left| left.maximized);
+            self.windows.main_free = left.and_then(|left| left.free).filter(|free| free.is_usable());
+        }
         self.doc_tabs_ui.file_tabs_above_docks = cfg.file_tabs_above_docks;
         self.doc_tabs_ui.file_tabs_above_ribbon = cfg.file_tabs_above_ribbon;
         self.ribbon.set_file_tabs(self.panels_shown.show_file_tabs);

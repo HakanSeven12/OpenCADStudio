@@ -1382,9 +1382,10 @@ pub(crate) struct DialogStates {
     geometric_tolerance: Option<crate::ui::window::geometric_tolerance::State>,
     /// The built-in command behind the open form (see `tool_form`).
     tool_form: Option<tool_form::ToolForm>,
-    /// What MEASURELENGTH counts, and whether its list is open.
+    /// What MEASURELENGTH and MEASUREAREA count, and the list they show it in.
     total_length: commands::measure_length::LengthState,
-    length_list: bool,
+    picked_areas: commands::measure_area::AreaState,
+    measure_list: commands::measure_list::MeasureList,
     /// The copies BSEARCH found.
     block_search: commands::block_search::SearchState,
     /// The standards files of STANDARDS and what CHECKSTANDARDS found.
@@ -1516,6 +1517,8 @@ pub(crate) struct ConstraintUi {
 pub(crate) struct AppWindows {
     /// The main window is maximized, for the title bar's maximize button.
     main_maximized: bool,
+    /// The main window's size and place while it was last not maximized.
+    main_free: Option<crate::ui::dock::WindowPlacement>,
     /// The title bar's empty space is pressed: a move drags the window.
     title_bar_pressed: bool,
     /// The tool dialog the keyboard goes to, as it went to a modal one.
@@ -3521,7 +3524,8 @@ impl OpenCADStudio {
                 geometric_tolerance: None,
                 tool_form: None,
                 total_length: Default::default(),
-                length_list: false,
+                picked_areas: Default::default(),
+                measure_list: Default::default(),
                 block_search: Default::default(),
                 standards: Default::default(),
                 #[cfg(not(target_arch = "wasm32"))]
@@ -3589,6 +3593,7 @@ impl OpenCADStudio {
             },
             windows: AppWindows {
                 main_maximized: true,
+                main_free: None,
                 title_bar_pressed: false,
                 keyboard_tool: None,
                 opening_tool: None,
@@ -4593,7 +4598,7 @@ impl OpenCADStudio {
     /// Whether the open plugin dialog belongs to a command that another one
     /// has replaced. A command that waits under a transparent one still runs.
     pub(crate) fn plugin_dialog_lost_its_command(&self) -> bool {
-        if self.dialogs.length_list && self.tool_form().is_some() && self.length_list_lost_its_command() {
+        if self.open_measure_list().is_some() && self.measure_list_lost_its_command() {
             return true;
         }
         let Some(state) = self.plugins.plugin_dialog_state.as_ref() else { return false };
@@ -4857,9 +4862,9 @@ impl OpenCADStudio {
 
     pub(crate) fn on_plugin_dialog_cancel(&mut self) -> Task<Message> {
         if self.tool_form().is_some() {
-            // The list of MEASURELENGTH ends its command, as Esc does.
-            if self.dialogs.length_list {
-                return self.update(Message::Command("MEASURELENGTHSTEP cancel".into()));
+            // The list of a measurement ends its command, as Esc does.
+            if self.open_measure_list().is_some() {
+                return self.measure_step("cancel");
             }
             self.close_active_modal();
             return Task::none();
@@ -5001,8 +5006,16 @@ impl OpenCADStudio {
         });
         let state = Self::new();
         crate::sys::startup_times::mark("boot: App constructed");
+        // As it was left, or maximized (Options).
+        let free = state.windows.main_free;
         let (id, open_task) = window::open(window::Settings {
-            maximized: true,
+            maximized: state.windows.main_maximized,
+            size: free.map_or(window::Settings::default().size, |free| {
+                iced::Size::new(
+                    free.w.clamp(MAIN_WINDOW_MIN.0, 16384.0),
+                    free.h.clamp(MAIN_WINDOW_MIN.1, 16384.0),
+                )
+            }),
             min_size: Some(iced::Size::new(MAIN_WINDOW_MIN.0, MAIN_WINDOW_MIN.1)),
             // The app draws the title bar over the ribbon; macOS keeps its
             // frame for the traffic lights, over a content view that runs
@@ -5032,7 +5045,16 @@ impl OpenCADStudio {
         let mut s = state;
         s.windows.main_window = Some(id);
         tool_windows::set_main_window(id);
-        let open_main = open_task.map(|_| Message::Noop);
+        // Its place is in physical pixels, and the scale of its screen is known
+        // once it is open. Wayland places windows itself.
+        let open_main = match free.filter(|_| !s.windows.main_maximized) {
+            Some(free) if free.x.is_finite() && free.y.is_finite() && tool_windows::on_a_screen(free) => {
+                open_task.then(window::scale_factor).then(move |scale| {
+                    window::move_to(id, iced::Point::new(free.x / scale, free.y / scale))
+                })
+            }
+            _ => open_task.map(|_| Message::Noop),
+        };
         let check_update = if crate::config::managed() || !s.prefs.check_updates_at_startup {
             Task::none()
         } else {

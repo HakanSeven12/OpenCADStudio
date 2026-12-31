@@ -78,3 +78,18 @@ fn drawn_angle_on_a_tie_rounds_up() {
     let (value, _) = dimension_text_parts(&dim, Some(&style(0, 0))).unwrap();
     assert_eq!(value, "23\u{b0}");
 }
+
+// A DWG keeps the arc point of a two-line angle without a height. With the
+// lines above zero the arc still has the radius seen from above (#6423).
+#[test]
+fn an_angle_above_zero_keeps_the_radius_of_its_arc() {
+    use document::entities::DimensionAngular2Ln;
+    let mut angle = DimensionAngular2Ln::default();
+    angle.first_point = Vector3::new(5.0, 0.0, 165.0);
+    angle.second_point = Vector3::new(10.0, 0.0, 165.0);
+    angle.angle_vertex = Vector3::new(0.0, 5.0, 165.0);
+    angle.definition_point = Vector3::new(0.0, 10.0, 165.0);
+    angle.dimension_arc = Vector3::new(6.0, 8.0, 0.0);
+    let (_, _, _, radius) = angular_dimension_frame(&Dimension::Angular2Ln(angle)).unwrap();
+    assert!((radius - 10.0).abs() < 1e-4, "{radius}");
+}

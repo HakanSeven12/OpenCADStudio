@@ -539,7 +539,7 @@ pub fn dimension_geometry(
                     // An extension line runs from a side's nearer end out to
                     // the arc only where the arc lies beyond that side; where
                     // the arc crosses the side itself there is nothing to add.
-                    let radius = vertex.distance(arc_point);
+                    let radius = arc_radius(vertex, arc_point);
                     let side = |angle: f32| -> (Vec3, bool) {
                         let dir = Vec3::new(angle.cos(), angle.sin(), 0.0);
                         let deviation =
@@ -1590,6 +1590,13 @@ pub fn map_wire_ocs_to_wcs(wire: &mut WireModel, normal: Vector3) {
     wire.aabb = WireModel::UNBOUNDED_AABB;
 }
 
+/// Radius of an angular dimension line, in the plane it is drawn in. A DWG
+/// stores the arc point of a two-line dimension without a height, so with the
+/// measured lines above zero the distance in space is far too long (#6423).
+fn arc_radius(vertex: Vec3, arc_point: Vec3) -> f32 {
+    vertex.truncate().distance(arc_point.truncate())
+}
+
 pub fn angular_dimension_frame(dim: &Dimension) -> Option<(Vec3, f32, f32, f32)> {
     let (vertex, start, end, arc_point) = match dim {
         Dimension::Angular2Ln(value) => {
@@ -1618,7 +1625,7 @@ pub fn angular_dimension_frame(dim: &Dimension) -> Option<(Vec3, f32, f32, f32)>
         }
         _ => return None,
     };
-    let radius = vertex.distance(arc_point);
+    let radius = arc_radius(vertex, arc_point);
     (radius > 1.0e-6).then_some((vertex, start, end, radius))
 }
 
@@ -1634,7 +1641,7 @@ pub fn append_angular_dimension(
     params: DimLineParams,
     suppress: SuppressFlags,
 ) {
-    let radius = vertex.distance(arc_point);
+    let radius = arc_radius(vertex, arc_point);
     if radius <= 1e-6 {
         add_segment(&mut g.ext_lines, vertex, first);
         g.ext2_start = Some(g.ext_lines.len());

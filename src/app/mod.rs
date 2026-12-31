@@ -11,6 +11,9 @@ pub use crate::ui::messages::{
 pub use crate::ui::messages::{SaveContinuation, SaveOutcome, SavePurpose};
 #[cfg(target_arch = "wasm32")]
 pub use crate::ui::messages::WebSaveallEntry;
+pub(crate) mod action_recorder;
+#[cfg(test)]
+mod action_recorder_tests;
 pub(crate) mod alias;
 #[cfg(windows)]
 pub(crate) mod alt_code;
@@ -294,6 +297,7 @@ mod text_style_ui_tests;
 mod text_style_update_tests;
 pub(crate) mod text_style_users;
 mod tolerance_dialog;
+pub(crate) mod tool_form;
 pub(crate) mod tool_windows;
 #[cfg(test)]
 mod undo_sweep_tests;
@@ -1376,6 +1380,15 @@ pub(crate) struct DialogStates {
     wblock: Option<crate::ui::window::wblock::WblockState>,
     /// Working copy of the structured feature-control-frame editor.
     geometric_tolerance: Option<crate::ui::window::geometric_tolerance::State>,
+    /// The built-in command behind the open form (see `tool_form`).
+    tool_form: Option<tool_form::ToolForm>,
+    /// The copies BSEARCH found.
+    block_search: commands::block_search::SearchState,
+    /// The standards files of STANDARDS and what CHECKSTANDARDS found.
+    standards: commands::standards::StandardsState,
+    /// The files DWGCONVERT lists, and its run.
+    #[cfg(not(target_arch = "wasm32"))]
+    dwg_convert: commands::dwg_convert::ConvertState,
     /// The Text to MText Settings dialog's working copy.
     txt2mtxt_dialog: Option<settings::Txt2MtxtSettings>,
     /// MATCHPROP's Property Settings window.
@@ -1595,6 +1608,9 @@ pub(crate) struct FileJobs {
     /// `Some` while a CAD file is loading — drives the modal overlay.
     /// Cleared when the load finishes, errors, or the user cancels.
     pub(super) opening: Option<OpenProgress>,
+    /// The drawing RECOVER opens next, read past what is damaged in it.
+    #[cfg(not(target_arch = "wasm32"))]
+    recover: Option<std::path::PathBuf>,
     open_job_serial: u64,
     /// Last repair or failed-open report shown in the recovery modal.
     recovery_report: Option<crate::io::recovery::RecoveryReport>,
@@ -1675,6 +1691,8 @@ pub(crate) struct ScriptRunner {
     pub(super) escape_keeps_rows: bool,
     /// Rows are being written into the text editor a row opened.
     pub(super) note_rows: bool,
+    /// What the user does is being written down as a script (ACTRECORD).
+    pub(in crate::app) recording: Option<Box<action_recorder::ActionRecording>>,
 }
 
 
@@ -2492,6 +2510,9 @@ pub(crate) struct SelectionUi {
     /// the gathering command), newest last: the objects each added, or with
     /// `true` the ones it removed. Undo takes them back one by one.
     pub(crate) selection_undo: (usize, Vec<(Vec<document::Handle>, bool)>),
+    /// The layers that show the parts clicked while LAYFRZ, LAYLCK, LAYULK or
+    /// LAYOFF gathers block references.
+    pub(crate) clicked_parts: Vec<(document::Handle, String)>,
     /// The next completed selection is an Undo: no report, no new step.
     pub(crate) selection_undoing: bool,
     /// Group at a Select objects: prompt is waiting for the group's name.
@@ -3495,6 +3516,11 @@ impl OpenCADStudio {
                 import_dialogs: Default::default(),
                 wblock: None,
                 geometric_tolerance: None,
+                tool_form: None,
+                block_search: Default::default(),
+                standards: Default::default(),
+                #[cfg(not(target_arch = "wasm32"))]
+                dwg_convert: Default::default(),
                 txt2mtxt_dialog: None,
                 matchprop_dialog: None,
                 qselect: None,
@@ -3602,6 +3628,8 @@ impl OpenCADStudio {
             },
             file_jobs: Box::new(FileJobs {
                 opening: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                recover: None,
                 open_job_serial: 0,
                 recovery_report: None,
                 recovery_copies: Vec::new(),
@@ -3643,6 +3671,7 @@ impl OpenCADStudio {
                 user_runs: Vec::new(),
                 escape_keeps_rows: false,
                 note_rows: false,
+                recording: None,
             },
             server_prompt: Default::default(),
             missing_fonts_ui: MissingFontsUi {
@@ -4002,6 +4031,7 @@ impl OpenCADStudio {
                 selection_filter_popup_open: false,
                 selection_cycling: 0,
                 selection_reprompt: false,
+                clicked_parts: Vec::new(),
                 selection_report: None,
                 selection_undo: (0, Vec::new()),
                 selection_undoing: false,
@@ -4468,6 +4498,7 @@ impl OpenCADStudio {
         def: ocs_plugin_api::dialog::DialogDef,
         explicit_plugin_id: Option<String>,
     ) {
+        self.dialogs.tool_form = None;
         // A host-paged table is a dock-panel binding: a modal dialog that
         // carries one opens with a note in place of the control, and no
         // page is ever served for it.
@@ -4664,6 +4695,9 @@ impl OpenCADStudio {
         action: String,
         value: Option<ocs_plugin_api::dialog::DialogValue>,
     ) -> Task<Message> {
+        if let Some(form) = self.tool_form() {
+            return self.tool_form_event(form, control_id, action, value);
+        }
         let Some(tab_idx) = self.dialog_target_tab_index() else { return Task::none() };
         let (action_resp, panel_updates, fallback_notify) =
             if let Some(state) = &self.plugins.plugin_dialog_state {
@@ -4743,6 +4777,9 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn on_plugin_dialog_submit(&mut self) -> Task<Message> {
+        if let Some(form) = self.tool_form() {
+            return self.accept_tool_form(form);
+        }
         let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
         let owner_plugin_id = self
             .plugins.plugin_dialog_state
@@ -4811,6 +4848,10 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn on_plugin_dialog_cancel(&mut self) -> Task<Message> {
+        if self.tool_form().is_some() {
+            self.close_active_modal();
+            return Task::none();
+        }
         let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
         let owner_plugin_id = self
             .plugins.plugin_dialog_state

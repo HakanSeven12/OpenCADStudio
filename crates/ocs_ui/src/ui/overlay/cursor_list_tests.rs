@@ -128,10 +128,13 @@ fn the_pointer_reaches_a_row_and_a_click_picks_it() {
 }
 
 #[test]
-fn the_list_follows_a_pointer_that_moves_away_or_leaves_it() {
+fn the_list_stays_where_it_opened_while_the_pointer_moves() {
     let mut list = List::at(Point::new(200.0, 200.0));
-    assert!(!list.move_to(Point::new(150.0, 180.0)));
-    assert_eq!(list.block().position(), Point::new(164.0, 194.0));
+    let opened = list.block();
+    for away in [(150.0, 180.0), (200.0, 60.0), (190.0, 420.0), (20.0, 200.0)] {
+        assert!(!list.move_to(Point::new(away.0, away.1)));
+        assert_eq!(list.block(), opened, "pointer at {away:?}");
+    }
     let on_row = list.row(1);
     assert!(list.move_to(on_row));
     let outside = Point::new(500.0, 400.0);
@@ -139,7 +142,7 @@ fn the_list_follows_a_pointer_that_moves_away_or_leaves_it() {
         !list.move_to(outside),
         "the drawing hears the pointer again"
     );
-    assert_eq!(list.block().position(), Point::new(514.0, 414.0));
+    assert_eq!(list.block(), opened);
     assert_eq!(list.interaction(outside), mouse::Interaction::None);
 }
 

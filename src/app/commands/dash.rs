@@ -736,7 +736,7 @@ fn layout_flow(current: String, next: String) -> PromptFlow {
     flow(move |q| {
         let option = q.keyword(
             crate::t!(
-                "-LAYOUT  Enter layout option [Copy/Delete/New/Template/Rename/Set/?] <Set>:"
+                "-LAYOUT  Enter layout option [Copy/Delete/New/Template/Rename/SAveas/Set/?] <Set>:"
             )
             .into_owned(),
             Some("SET"),
@@ -746,6 +746,7 @@ fn layout_flow(current: String, next: String) -> PromptFlow {
                 ("New", "NEW"),
                 ("Template", "TEMPLATE"),
                 ("Rename", "RENAME"),
+                ("SAveas", "SAVEAS"),
                 ("Set", "SET"),
                 ("?", "?"),
             ],
@@ -804,6 +805,15 @@ fn layout_flow(current: String, next: String) -> PromptFlow {
                     None,
                 )?;
                 run("-LAYOUT", &[option, &old, &new])
+            }
+            "SAVEAS" => {
+                let name = named(q, "-LAYOUT  Enter layout to save to template <%{name}>:")?;
+                // An empty name picks the file in a dialog.
+                let file = q.text(
+                    crate::t!("-LAYOUT  Enter template file to write <select a file>:").into_owned(),
+                    Some(String::new()),
+                )?;
+                run("-LAYOUT", &[option, &name, file.trim().trim_matches('"')])
             }
             "SET" => {
                 let name = named(q, "-LAYOUT  Enter layout to make current <%{name}>:")?;
@@ -2603,9 +2613,14 @@ impl OpenCADStudio {
             "T" => "TEMPLATE".to_string(),
             "R" => "RENAME".to_string(),
             "S" => "SET".to_string(),
+            "SA" => "SAVEAS".to_string(),
             other => other.to_string(),
         };
         match option.as_str() {
+            "SAVEAS" => match find(&arg(1)).filter(|name| name != "Model") {
+                Some(name) => self.save_layout_as_template(i, &name, &arg(2)),
+                None => missing(self, &arg(1)),
+            },
             "TEMPLATE" if arg(1).is_empty() => Task::perform(
                 async {
                     let handle = crate::sys::file_dialog()
@@ -2649,6 +2664,82 @@ impl OpenCADStudio {
                 self.command_line.push_output(&list);
                 Task::none()
             }
+        }
+    }
+
+    /// One sheet as a template: the drawing without its model and its other
+    /// layouts, with all its styles, layers and blocks (#6444).
+    fn save_layout_as_template(&mut self, i: usize, name: &str, file: &str) -> Task<Message> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (i, name, file);
+            self.command_line.push_error(crate::t!("Not available").as_ref());
+            Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if self.lifecycle.read_only {
+                self.command_line.push_error(
+                    crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
+                );
+                return Task::none();
+            }
+            if file.is_empty() && !self.lifecycle.headless {
+                let layout = name.to_string();
+                return Task::perform(
+                    async move {
+                        let handle = crate::sys::file_dialog()
+                            .add_filter(crate::t!("Drawing Template (*.dwt)").as_ref(), &["dwt"])
+                            .set_file_name(format!("{layout}.dwt"))
+                            .save_file()
+                            .await?;
+                        Some((layout, crate::sys::handle_path(&handle)))
+                    },
+                    |picked| match picked {
+                        Some((layout, path)) => Message::Command(format!(
+                            "-LAYOUT {}",
+                            serde_json::json!(["SAVEAS", layout, path.to_string_lossy()])
+                        )),
+                        None => Message::Noop,
+                    },
+                );
+            }
+            let mut path = std::path::PathBuf::from(file);
+            if path.extension().is_none() {
+                path.set_extension("dwt");
+            }
+            if file.is_empty() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwt")) {
+                self.command_line
+                    .push_error(crate::t!("-LAYOUT: enter the name of a .dwt file.").as_ref());
+                return Task::none();
+            }
+            let mut sheet = crate::scene::Scene::new();
+            sheet.session.document = self.tabs[i].scene.session.document.clone();
+            for other in sheet.layout_names() {
+                if other != name && other != "Model" {
+                    sheet.delete_layout(&other);
+                }
+            }
+            let model = sheet.layout_block_handle("Model");
+            let objects: Vec<document::Handle> = sheet
+                .session
+                .document
+                .entities()
+                .filter(|entity| entity.common().owner_handle == model)
+                .map(|entity| entity.common().handle)
+                .collect();
+            for handle in objects {
+                sheet.session.document.remove_entity(handle);
+            }
+            sheet.session.current_layout = name.to_string();
+            sheet.sync_active_space_to_document();
+            match crate::io::save(&sheet.session.document, &path) {
+                Ok(()) => self
+                    .command_line
+                    .push_output(crate::tf!("Layout \"{name}\" saved to {}", path.display()).as_ref()),
+                Err(error) => self.command_line.push_error(&format!("{}: {error}", path.display())),
+            }
+            Task::none()
         }
     }
 

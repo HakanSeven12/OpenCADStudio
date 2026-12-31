@@ -276,7 +276,7 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             layout.wheel_switches_tabs = default.wheel_switches_tabs;
             layout.animated_tips = default.animated_tips;
         }
-        S::CommandLine => reset!(settings: cliprompt_lines, autocomplete, command_descriptions,
+        S::CommandLine => reset!(settings: cliprompt_lines, autocomplete, command_descriptions, suggestions_at_command_line,
             suggestion_kinds_hidden,
             command_line_follow_active_tab, commandline_fade_ms, command_line_opacity,
             command_line_font, command_line_font_size),

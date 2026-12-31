@@ -6333,9 +6333,106 @@ impl CadBridge for OpenCadRustBridge {
 
     fn entity_extents(&self, handle: u64) -> Option<Result<([f64; 3], [f64; 3]), String>> {
         self.flush_host_writes_now();
-        with_document(|doc| extents::of_handle(doc, handle))
-            .ok()
-            .flatten()
+        if let Some(active) = active_interactive() {
+            if let Ok(guard) = active.doc_snapshot.lock() {
+                if let Some(doc) = guard.as_ref() {
+                    let measure = |ent: &EntityType| {
+                        with_host(|h| h.entity_bounds(ent))
+                            .map_err(|e| e.to_string())?
+                    };
+                    return extents::of_handle_with_measurer(doc, handle, Some(&measure));
+                }
+            }
+        }
+        with_host(|host| {
+            let doc = host.document();
+            let measure = |ent: &EntityType| host.entity_bounds(ent);
+            extents::of_handle_with_measurer(doc, handle, Some(&measure))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn text_box(&self, records: &[(i16, DxfValue)]) -> Option<([f64; 3], [f64; 3])> {
+        let value = records
+            .iter()
+            .find(|(c, _)| *c == 1)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        if value.is_empty() {
+            return Some(([0.0; 3], [0.0; 3]));
+        }
+        let dxf_num = |code: i16| {
+            records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+                DxfValue::Real(r) => Some(*r),
+                DxfValue::Int(n) => Some(*n as f64),
+                _ => None,
+            })
+        };
+        let dxf_int = |code: i16| {
+            records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+                DxfValue::Int(n) => Some(*n),
+                DxfValue::Real(r) => Some(*r as i64),
+                _ => None,
+            })
+        };
+        let explicit_style = records.iter().find(|(c, _)| *c == 7).and_then(|(_, v)| match v {
+            DxfValue::Str(s) if !s.is_empty() => Some(s.as_str()),
+            _ => None,
+        });
+        let explicit_height = dxf_num(40).filter(|h| *h > 0.0);
+        let explicit_width = dxf_num(41).filter(|w| *w > 0.0);
+        let explicit_oblique = dxf_num(51);
+        let generation_flags = dxf_int(71).unwrap_or(0) as i16;
+        let default_style = match self.get_var("TEXTSTYLE") {
+            Ok(DxfValue::Str(s)) if !s.is_empty() => s,
+            _ => "Standard".to_string(),
+        };
+        let default_height = match self.get_var("TEXTSIZE") {
+            Ok(DxfValue::Real(r)) if r > 0.0 => r,
+            Ok(DxfValue::Int(n)) if n > 0 => n as f64,
+            _ => 2.5,
+        };
+        let style_name = explicit_style.unwrap_or(default_style.as_str()).to_string();
+        let (style_height, style_width, style_oblique) = with_document(|doc| {
+            doc.text_styles
+                .get(&style_name)
+                .map(|s| {
+                    (
+                        (s.height > 0.0).then_some(s.height),
+                        (s.width_factor > 0.0).then_some(s.width_factor),
+                        Some(s.oblique_angle),
+                    )
+                })
+                .unwrap_or((None, None, None))
+        })
+        .unwrap_or((None, None, None));
+        let mut text = ocs_plugin_api::host::codec::entities::Text::with_value(
+            value,
+            ocs_plugin_api::host::codec::types::Vector3::ZERO,
+        );
+        text.style = style_name;
+        text.height = explicit_height.or(style_height).unwrap_or(default_height);
+        text.width_factor = explicit_width.or(style_width).unwrap_or(1.0);
+        text.oblique_angle = explicit_oblique.or(style_oblique).unwrap_or(0.0);
+        text.generation_flags = generation_flags;
+        text.rotation = 0.0;
+        text.horizontal_alignment =
+            ocs_plugin_api::host::codec::entities::TextHorizontalAlignment::Left;
+        text.vertical_alignment =
+            ocs_plugin_api::host::codec::entities::TextVerticalAlignment::Baseline;
+        text.alignment_point = None;
+        text.normal = ocs_plugin_api::host::codec::types::Vector3::UNIT_Z;
+        with_host(|host| match host.entity_bounds(&EntityType::Text(Box::new(text))) {
+            Ok(Some((min, max))) => Some(([min[0], min[1], 0.0], [max[0], max[1], 0.0])),
+            Ok(None) => Some(([0.0; 3], [0.0; 3])),
+            Err(_) => None,
+        })
+        .ok()
+        .flatten()
     }
 
     fn block_members(&self, name: &str) -> Option<Vec<u64>> {

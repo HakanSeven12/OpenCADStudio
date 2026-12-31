@@ -449,6 +449,7 @@ impl super::OpenCADStudio {
                     if let Some(c) = command.text_editing_mut() { c.on_editor_display_height(display_height) }
                 }
             }
+            self.record_text(&ed.value, false);
             self.push_undo_snapshot(i, "TEXT");
             self.tabs[i].scene.session.document.header.current_text_style_name = t.style.clone();
             let variable_height = self.tabs[i]

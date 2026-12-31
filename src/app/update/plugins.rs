@@ -809,6 +809,9 @@ impl OpenCADStudio {
                 }
             }
             PluginDialogMsg::ButtonClick(id, action) => {
+                if let Some(form) = self.tool_form() {
+                    return self.tool_form_event(form, id, action.unwrap_or_else(|| "click".into()), None);
+                }
                 let Some(tab_idx) = self.dialog_response_tab() else { return Task::none() };
                 let action_for_event = action.clone().unwrap_or_else(|| "click".to_string());
                 let (action_resp, panel_updates, dialog_meta) =
@@ -963,7 +966,7 @@ impl OpenCADStudio {
                     .and_then(|t| t.active_cmd.as_ref())
                     .and_then(|c| c.dialog_command())
                     .is_some();
-                let should_validate = has_dialog_cmd
+                let should_validate = (has_dialog_cmd || self.tool_form().is_some())
                     && self
                         .plugins
                         .plugin_dialog_state

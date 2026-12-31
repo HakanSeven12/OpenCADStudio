@@ -317,6 +317,9 @@ impl HostApi for StepHost<'_> {
     fn entities_batch(&self, handles: &[Handle]) -> Result<Vec<Option<EntityType>>, String> {
         self.host.entities_batch(handles)
     }
+    fn entity_bounds(&self, entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
+        self.host.entity_bounds(entity)
+    }
     fn read_record(
         &self,
         handle: Handle,

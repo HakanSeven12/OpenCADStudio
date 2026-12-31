@@ -14,6 +14,7 @@ ribbon: Home tab › Modify panel
 |---|---|
 | **Copy** (`C`) | Scales a copy and leaves the original objects in place. |
 | **Reference** (`R`) | Scales by new length divided by reference length. Pick two points or type the reference length, then pick or type the new length from the base point. |
+| **Points** (`P`) | After Reference: the new length is the distance between two points, anywhere in the drawing. This scales an object to the length of another one. |
 
 ## Notes
 - The objects are scaled equally in every direction.

@@ -339,6 +339,13 @@ pub trait CadBridge: Send + Sync {
         Err("this host does not list plot media".into())
     }
 
+    /// Glyph-accurate local bounding box `((min_x, min_y, 0), (max_x, max_y, 0))`
+    /// for `(textbox elist)`. Returns `None` when the host does not provide
+    /// font-based text measurement (callers fall back to the width heuristic).
+    fn text_box(&self, _records: &[(i16, DxfValue)]) -> Option<([f64; 3], [f64; 3])> {
+        None
+    }
+
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String>;
     fn ent_mod(&mut self, elist: &[(i16, DxfValue)]) -> Result<(), String>;
     fn ent_make(&mut self, elist: &[(i16, DxfValue)]) -> Result<u64, String>;

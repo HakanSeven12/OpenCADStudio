@@ -502,6 +502,10 @@ pub struct UserSettings {
     /// Whether the command line follows the active tab into detached drawing
     /// windows and hides from the main window while a detached tab is active.
     pub command_line_follow_active_tab: bool,
+    /// With dynamic prompts on, the matches for a typed command are listed at
+    /// the command line while it shows, not at the cursor.
+    #[serde(default)]
+    pub suggestions_at_command_line: bool,
     /// Whether the Quad cursor menu exists at all (F12, the status-bar QUAD
     /// field, `SETVAR QUAD`). Off by default: with a target present the quad
     /// takes over the right-click, so existing users keep their habit until
@@ -727,6 +731,18 @@ pub struct UserSettings {
     pub ncopy_bind: bool,
     /// LAYOFF closes each picked object's layer immediately when enabled.
     pub layoff_instant: bool,
+    /// What a click on a part of a block or an external reference means for
+    /// LAYFRZ, LAYLCK and LAYOFF: 0 the layer that shows the part, 1 that
+    /// only in an external reference and else the block's, 2 the reference's.
+    #[serde(default)]
+    pub layer_pick_nesting: u8,
+    /// LAYFRZ in a viewport of a layout freezes in the whole drawing, not in
+    /// that viewport only.
+    #[serde(default)]
+    pub layfrz_all_viewports: bool,
+    /// LAYOFF in a viewport of a layout hides the layer in that viewport only.
+    #[serde(default)]
+    pub layoff_current_viewport: bool,
     /// How the node graph shows links (wires, labels, or labels with the
     /// selected node's wires); unknown names fall back to wires.
     #[serde(default, deserialize_with = "deserialize_link_display")]
@@ -1313,6 +1329,7 @@ impl Default for UserSettings {
             command_descriptions: true,
             suggestion_kinds_hidden: 0,
             command_line_follow_active_tab: true,
+            suggestions_at_command_line: false,
             // The quad is opt-in in v1 (see the run of `quad_*` fields); when
             // it is on, every trigger except command-launch ships enabled,
             // and the layout matches the commercial default of 6 columns.
@@ -1410,6 +1427,9 @@ impl Default for UserSettings {
             dgn_import: Default::default(),
             ncopy_bind: false,
             layoff_instant: false,
+            layer_pick_nesting: 0,
+            layfrz_all_viewports: false,
+            layoff_current_viewport: false,
             cursor_type: CursorType::Crosshair,
             crosshair_color: None,
             snap_marker_color: None,

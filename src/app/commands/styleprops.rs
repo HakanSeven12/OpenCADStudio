@@ -619,7 +619,7 @@ impl OpenCADStudio {
 /// for the default black edges (`Some(None)`).
 /// A colour named the way the COLOR prompt accepts it: ByLayer, ByBlock, one
 /// of the seven named ACI colours, or an index.
-fn command_color(arg: &str) -> Option<document::types::Color> {
+pub(super) fn command_color(arg: &str) -> Option<document::types::Color> {
     use document::types::Color;
     match arg.trim().to_ascii_uppercase().as_str() {
         "BYLAYER" => Some(Color::ByLayer),
@@ -631,6 +631,14 @@ fn command_color(arg: &str) -> Option<document::types::Color> {
         "BLUE" => Some(Color::Index(5)),
         "MAGENTA" => Some(Color::Index(6)),
         "WHITE" => Some(Color::Index(7)),
+        // `255,128,0`: a true colour.
+        rgb if rgb.contains(',') => {
+            let parts: Vec<u8> = rgb.split(',').map_while(|part| part.trim().parse().ok()).collect();
+            match parts[..] {
+                [r, g, b] if rgb.split(',').count() == 3 => Some(Color::Rgb { r, g, b }),
+                _ => None,
+            }
+        }
         // A number outside 0-256 is no colour; `from_index` would make it white.
         index if index.parse::<f64>().is_ok() => index
             .parse::<i16>()
@@ -2611,7 +2619,8 @@ fn start_color_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         )
         .into_owned(),
         Color::Index(n) => n.to_string(),
-        _ => "(custom)".to_string(),
+        Color::Rgb { r, g, b } => format!("{r},{g},{b}"),
+        Color::None => "(custom)".to_string(),
     };
     let arg = if cmd == "BYLAYER" {
         "BYLAYER".to_string()

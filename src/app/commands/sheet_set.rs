@@ -158,114 +158,6 @@ fn write_set(_db: &mut SheetSetDatabase, _path: &str) -> Result<(), String> {
     Err(crate::t!("Not available").into_owned())
 }
 
-/// The user and machine names a lock file carries.
-#[cfg(not(target_arch = "wasm32"))]
-fn lock_owner() -> (String, String) {
-    let user = std::env::var("USERNAME")
-        .or_else(|_| std::env::var("USER"))
-        .unwrap_or_default();
-    let machine = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .ok()
-        .or_else(|| {
-            std::fs::read_to_string("/etc/hostname")
-                .ok()
-                .map(|h| h.trim().to_string())
-        })
-        .unwrap_or_default();
-    (user, machine)
-}
-
-/// The drawings whose lock files this application wrote, with the writing
-/// process id, kept in the config folder so a crashed session's locks can
-/// be told from someone else's and taken back.
-#[cfg(not(target_arch = "wasm32"))]
-fn lock_record() -> Option<PathBuf> {
-    Some(crate::config::config_dir()?.join("sheet_set_locks.txt"))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn recorded_locks() -> Vec<(u32, PathBuf)> {
-    let text = lock_record()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default();
-    text.lines()
-        .filter_map(|l| {
-            let (pid, path) = l.split_once('\t')?;
-            Some((pid.parse().ok()?, PathBuf::from(path)))
-        })
-        .collect()
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn record_lock(path: &Path, held: bool) {
-    let Some(record) = lock_record() else { return };
-    let mut locks = recorded_locks();
-    locks.retain(|(_, p)| p != path);
-    if held {
-        locks.push((std::process::id(), path.to_path_buf()));
-    }
-    let text: String = locks
-        .iter()
-        .map(|(pid, p)| format!("{pid}\t{}\n", p.display()))
-        .collect();
-    if let Some(dir) = record.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = std::fs::write(record, text);
-}
-
-/// Whether the `.dwl` next to `path` is one an earlier session of this
-/// application left behind (it crashed): recorded by another process, and
-/// still naming this user and machine.
-// ponytail: the recorded process is assumed gone (the app is single
-// instance); check it is alive if several instances ever share a profile.
-#[cfg(not(target_arch = "wasm32"))]
-fn stale_own_lock(path: &Path) -> bool {
-    let me = std::process::id();
-    if !recorded_locks()
-        .iter()
-        .any(|(pid, p)| p == path && *pid != me)
-    {
-        return false;
-    }
-    let text = std::fs::read_to_string(path.with_extension("dwl")).unwrap_or_default();
-    let mut lines = text.lines().map(str::trim);
-    let (user, machine) = lock_owner();
-    lines.next() == Some(user.as_str()) && lines.next() == Some(machine.as_str())
-}
-
-/// `<drawing>.dwl` (user, machine, date lines) and `<drawing>.dwl2` (the same
-/// as XML), as the reference writes them for a drawing it has open. The date
-/// is the OS long date, two spaces and the 24-hour time.
-// ponytail: .dwl is written as UTF-8; the reference's encoding of non-ASCII
-// day names was not measured.
-#[cfg(not(target_arch = "wasm32"))]
-fn write_lock(path: &Path) -> std::io::Result<()> {
-    let (user, machine) = lock_owner();
-    let stamp = crate::entities::field::long_date_time_now();
-    std::fs::write(
-        path.with_extension("dwl"),
-        format!("{user}\n{machine} \n{stamp}"),
-    )?;
-    std::fs::write(
-        path.with_extension("dwl2"),
-        format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<whprops>\n<username>{user}</username>\n\
-             <machinename>{machine} </machinename>\n<fullname></fullname>\n<datetime>{stamp}</datetime>\n</whprops>"
-        ),
-    )?;
-    record_lock(path, true);
-    Ok(())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(in crate::app) fn release_lock(path: &Path) {
-    let _ = std::fs::remove_file(path.with_extension("dwl"));
-    let _ = std::fs::remove_file(path.with_extension("dwl2"));
-    record_lock(path, false);
-}
-
 /// The insertion point of Place on Sheet (with the scale, picked from the
 /// right-click list) or of a callout / view label block.
 struct SheetSetPlaceCommand {
@@ -819,7 +711,6 @@ impl OpenCADStudio {
     /// Publish the open sets to the field engine and redraw every field.
     fn sheet_sets_changed(&mut self) {
         crate::entities::field::set_sheet_sets(self.sheet_sets.sheet_set.sets.clone());
-        self.sync_drawing_locks();
         self.sheet_sets.sheet_set.refresh_locations();
         if self.sheet_sets.sheet_set.settings.sheet_status >= 1 {
             self.sheet_sets.sheet_set.refresh_sheet_status();
@@ -888,44 +779,6 @@ impl OpenCADStudio {
         self.sheet_sets_changed();
         Ok(())
     }
-
-    /// Lock files for the sheets of the open sets that are open in tabs, as
-    /// other instances expect them (the sheet status shows such a sheet as
-    /// open). A drawing with someone else's lock file is left alone; a lock
-    /// a crashed session of this application left is taken back. With no set
-    /// open every lock is released.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn sync_drawing_locks(&mut self) {
-        let sets = &self.sheet_sets.sheet_set.sets;
-        let open: std::collections::HashSet<PathBuf> = self
-            .tabs
-            .iter()
-            .filter_map(|t| t.current_path.clone())
-            .filter(|p| {
-                let drawing = p.to_string_lossy();
-                sets.iter().any(|db| db.sheet_for(&drawing, None).is_some())
-            })
-            .filter(|p| p.exists())
-            .collect();
-        let gone: Vec<PathBuf> = self.sheet_sets.sheet_set.locks.difference(&open).cloned().collect();
-        for p in gone {
-            release_lock(&p);
-            self.sheet_sets.sheet_set.locks.remove(&p);
-        }
-        for p in open {
-            if self.sheet_sets.sheet_set.locks.contains(&p)
-                || (p.with_extension("dwl").exists() && !stale_own_lock(&p))
-            {
-                continue;
-            }
-            if write_lock(&p).is_ok() {
-                self.sheet_sets.sheet_set.locks.insert(p);
-            }
-        }
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn sync_drawing_locks(&mut self) {}
 
     /// Reload every open set whose `.dst` was changed by someone else.
     fn poll_sheet_sets(&mut self) {
@@ -1087,7 +940,6 @@ impl OpenCADStudio {
                 }
             }
             SheetSetMsg::Poll => {
-                self.sync_drawing_locks();
                 self.poll_sheet_sets();
                 // SSMSHEETSTATUS 2: the status is taken again every SSMPOLLTIME seconds.
                 let every = iced::time::Duration::from_secs(u64::from(self.sheet_sets.sheet_set.settings.poll_time.max(20)));

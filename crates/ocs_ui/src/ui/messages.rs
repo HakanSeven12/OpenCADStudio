@@ -1258,6 +1258,8 @@ pub enum LayoutMsg {
     PageSetup(String),
     /// Plot the named layout.
     Plot(String),
+    /// Go to the layout and write it to a drawing of its own.
+    Export(String),
     /// Delete the named paper space layout (Model cannot be deleted).
     Delete(String),
     /// Begin inline rename for the given layout tab.

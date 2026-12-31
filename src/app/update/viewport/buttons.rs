@@ -959,7 +959,9 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_viewport_left_release(&mut self) -> Task<Message> {
-        self.with_entered_viewport_snap_clip(Self::release_viewport_pointer)
+        let task = self.with_entered_viewport_snap_clip(Self::release_viewport_pointer);
+        self.note_recorded_selection();
+        task
     }
 
     /// Whether a click at `p` now is the second click of a double-click
@@ -1648,6 +1650,7 @@ impl OpenCADStudio {
                 if let Some(c) = command.modifier_keys_mut() { c.set_ctrl(self.keys.ctrl_down) }
                 if let Some(c) = command.modifier_keys_mut() { c.set_shift(self.keys.shift_down) }
             }
+            let mut clicked = (None, pick_wcs);
             let result = if self.tabs[i]
                 .active_cmd
                 .as_ref()
@@ -1991,6 +1994,7 @@ impl OpenCADStudio {
                         self.finish_command_click(i);
                         return Task::none();
                     }
+                    clicked = (Some(handle), entity_pick_point);
                     let shift = self.keys.shift_down;
                     let refusal = self.entity_pick_refusal(i, handle);
                     let result = self.tabs[i].active_cmd.as_mut().map(|c| {
@@ -2137,6 +2141,7 @@ impl OpenCADStudio {
                         // As at the command line, the step's reader
                         // evaluates the text.
                         let text = text.trim().to_string();
+                        self.recorded(|_| Some(text.clone()), |_| ());
                         if let Some(c) = self.tabs[i].active_cmd.as_mut() {
                             c.on_text_input(&text);
                         }
@@ -2166,6 +2171,7 @@ impl OpenCADStudio {
                     _ => world_pt,
                 };
                 self.point_input.last_point = Some(world_pt);
+                clicked.1 = world_pt;
                 // The one-shot snap override is spent by this pick —
                 // restore the running osnap configuration (#337).
                 self.snapper.clear_override();
@@ -2203,6 +2209,7 @@ impl OpenCADStudio {
                             .is_some_and(|c| c.tangent_input().is_some_and(|t| t.tangent_to_lines()));
                     let fallback_pt = if rejected_curved_tangent {
                         self.point_input.last_point = Some(unsnapped_click_pt);
+                        clicked.1 = unsnapped_click_pt;
                         unsnapped_click_pt
                     } else {
                         world_pt
@@ -2233,6 +2240,7 @@ impl OpenCADStudio {
                 self.sync_dimension_snaps(i);
             }
             if let Some(r) = result {
+                self.record_click(clicked.0, clicked.1);
                 let task = self.apply_cmd_result(r);
                 let mut sel = self.tabs[i].scene.selection.borrow_mut();
                 sel.input.left_down = false;
@@ -2417,6 +2425,7 @@ impl OpenCADStudio {
                         selection.gesture.box_crossing = false;
                         selection.gesture.box_crossing_locked = false;
                         drop(selection);
+                        self.record_gap("a window was dragged here, which a script cannot repeat");
                         return self.apply_cmd_result(result);
                     }
                 }
@@ -2464,6 +2473,8 @@ impl OpenCADStudio {
                             );
                         let cand_ms = timing.candidates;
                         let hit_ms = timing.hit;
+                        let corners = [a, p].map(|at| self.cursor_model_point(i, &edit_cam, at, bounds));
+                        self.record_area(if crossing { "C" } else { "W" }, &corners, self.picks_remove());
                         let t_apply = crate::perf::enabled().then(Instant::now);
                         self.commit_area_selection(
                             i,
@@ -2503,6 +2514,10 @@ properties={:.1}ms picked={}",
                             !selection_pick_add,
                             !handles.is_empty(),
                         );
+                    let corners: Vec<_> =
+                        poly_pts.iter().map(|&at| self.cursor_model_point(i, &edit_cam, at, bounds)).collect();
+                    let option = if poly_fence { "F" } else if poly_crossing { "CP" } else { "WP" };
+                    self.record_area(option, &corners, self.picks_remove());
                     self.commit_area_selection(
                         i,
                         &handles,
@@ -2744,6 +2759,13 @@ properties={:.1}ms picked={}",
                                 )
                                 .filter(|&h| !box_corner && self.tabs[i].scene.passes_selection_filter(h));
                             if let Some(handle) = hit {
+                                self.note_clicked_part(
+                                    i,
+                                    handle,
+                                    p,
+                                    context,
+                                    &click_candidates,
+                                );
                                 selection_just_completed = self.commit_point_selection(
                                     i,
                                     handle,
@@ -2843,6 +2865,7 @@ was_selected={}",
                         selection.gesture.box_crossing = false;
                         selection.gesture.box_crossing_locked = false;
                         drop(selection);
+                        self.record_gap("a window was dragged here, which a script cannot repeat");
                         return self.apply_cmd_result(result);
                     }
 
@@ -2915,6 +2938,8 @@ was_selected={}",
                     let filter_ms = t_filter.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
                     let t_apply = crate::perf::enabled().then(Instant::now);
                     if !sub_picked {
+                        let corners = [a, p].map(|at| self.cursor_model_point(i, &edit_cam, at, bounds));
+                        self.record_area(if crossing { "C" } else { "W" }, &corners, self.picks_remove());
                         self.commit_area_selection(
                             i,
                             &handles,

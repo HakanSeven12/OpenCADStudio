@@ -1657,9 +1657,20 @@ impl OpenCADStudio {
             CmdResult::Edit(DocumentEdit::MergeLayers { sources, target }) => {
                 self.handle_merge_layers(sources, target);
             }
-            CmdResult::Edit(DocumentEdit::MatchEntityLayer { dest, src, copy }) => {
-                self.handle_match_entity_layer(dest, src, copy);
+            CmdResult::Edit(DocumentEdit::MatchEntityLayer { dest, to, copy }) => {
+                self.handle_match_entity_layer(dest, to, copy);
             }
+            CmdResult::Edit(DocumentEdit::DeleteLayers(layers)) => {
+                self.handle_done();
+                self.delete_layers(i, &layers);
+            }
+            CmdResult::Edit(DocumentEdit::IsolateLayerInViewport { layer, viewport }) => {
+                self.isolate_layer_in_viewport(&layer, viewport)
+            }
+            CmdResult::Edit(DocumentEdit::VpLayers { viewports, action, layers }) => {
+                self.handle_vp_layers(&viewports, action, &layers)
+            }
+            CmdResult::Edit(DocumentEdit::ListVpLayers(viewport)) => self.list_viewport_layers(viewport),
             CmdResult::Edit(DocumentEdit::MatchProperties { dest, src }) => {
                 if let Some(task) = self.handle_match_properties(dest, src) {
                     return task;
@@ -1930,6 +1941,7 @@ impl OpenCADStudio {
             CmdResult::UndoDocument => {
                 self.handle_undo_document();
             }
+            CmdResult::Request(HostRequest::ReturnLength(length)) => return self.return_length(length),
             CmdResult::Request(HostRequest::SetTexteditMode(val)) => {
                 self.handle_set_textedit_mode(val);
             }

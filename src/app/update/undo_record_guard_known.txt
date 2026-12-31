@@ -73,6 +73,9 @@ Script(Line) -LINETYPE
 Script(Line) during LINETYPE
 automation:run CLAYER
 automation:run COLOR
+# The same setting from a script.
+Script(Line) -COLOR
+Script(Line) during -COLOR
 automation:run LINETYPE
 
 # Not examined when the guard was added. Each of these changed a drawing

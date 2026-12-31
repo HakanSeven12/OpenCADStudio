@@ -612,6 +612,7 @@ impl OpenCADStudio {
             // Else nothing is placed yet and the grip simply stays hot.
             return Task::none();
         }
+        self.record_gap("a grip was moved here, which a script cannot repeat");
         self.grip_edit.grip_held = false;
         self.flush_rigid_grip_drag();
         // A typed `<angle` holds for this placement only.

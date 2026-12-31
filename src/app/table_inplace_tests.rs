@@ -1095,6 +1095,8 @@ fn a_table_in_an_associative_array_keeps_its_fields() {
         &[original],
         DVec3::ZERO,
         &crate::scene::assoc_array::AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 3,
             rows: 1,
             column_spacing: 200.0,
@@ -1472,6 +1474,8 @@ fn exploded_array_tables_keep_their_own_formulas() {
         &[handle],
         DVec3::ZERO,
         &crate::scene::assoc_array::AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 2,
             rows: 1,
             column_spacing: 200.0,

@@ -365,6 +365,11 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::SuggestionsAtCommandLineChanged(on) => {
+                self.prefs.suggestions_at_command_line = on;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::CommandDescriptionsChanged(on) => {
                 self.prefs.command_descriptions = on;
                 self.command_line.set_show_descriptions(on);

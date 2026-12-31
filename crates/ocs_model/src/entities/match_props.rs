@@ -520,14 +520,19 @@ pub fn match_layer_kernel(
         .get_entity(src)
         .map(|e| e.common().layer.clone())
         .ok_or(MatchLayerError::SourceNotFound)?;
+    Ok(set_layer_kernel(doc, dest, &layer))
+}
+
+/// Moves `dest` to the named layer; how many objects were found.
+pub fn set_layer_kernel(doc: &mut document::Document, dest: &[document::Handle], layer: &str) -> usize {
     let mut count = 0;
     for handle in dest {
         if let Some(e) = doc.get_entity_mut(*handle) {
-            e.as_entity_mut().set_layer(layer.clone());
+            e.as_entity_mut().set_layer(layer.to_string());
             count += 1;
         }
     }
-    Ok(count)
+    count
 }
 
 thread_local! {

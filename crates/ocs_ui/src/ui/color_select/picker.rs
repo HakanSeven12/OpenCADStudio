@@ -542,10 +542,14 @@ impl ColorPicker {
                 .split_once('$')
                 .map_or(identity.as_str(), |(_, name)| name)
                 .to_string(),
-            None => math::short_name(color),
+            None => match color {
+                AcadColor::ByLayer => t!("ByLayer").into_owned(),
+                AcadColor::ByBlock => t!("ByBlock").into_owned(),
+                _ => math::short_name(color),
+            },
         };
         let current_value = if self.varies {
-            "*VARIES*".to_string()
+            t!("Varies").into_owned()
         } else {
             name(self.current, &self.current_name)
         };

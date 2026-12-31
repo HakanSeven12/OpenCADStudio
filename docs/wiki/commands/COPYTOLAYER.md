@@ -14,6 +14,7 @@ ribbon: Home tab › Layers panel
 ## Options
 | Option | What it does |
 |---|---|
+| **Name** (`N`) | At the prompt for the destination layer: shows the list of layers. Click one, or type its name. Use it for a layer that has no object yet. |
 | **Displacement** (`D`) | Type a displacement for the copies. Press Enter for no move. |
 | **eXit** (`X`) | Leaves the copies in place and ends. This is the default at the base point prompt. |
 

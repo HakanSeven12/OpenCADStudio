@@ -180,6 +180,17 @@ pub struct ArrayRectCommand {
     plane: WorkingPlane,
     base_point: Option<DVec3>,
     awaiting_base: bool,
+    /// How many levels the array has, and how far apart they are.
+    levels: u32,
+    level_sp: f64,
+    /// The Levels option is asking: for the count, then for the spacing.
+    asking_levels: Option<LevelStep>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum LevelStep {
+    Count,
+    Spacing,
 }
 
 impl ArrayRectCommand {
@@ -199,29 +210,64 @@ impl ArrayRectCommand {
             plane,
             base_point: None,
             awaiting_base: false,
+            levels: 1,
+            level_sp: default_row_sp,
+            asking_levels: None,
         }
     }
 
-    /// Row/column offsets run along the active coordinate axes.
-    fn build_transforms(
-        rows: u32,
-        cols: u32,
-        row_sp: f64,
-        col_sp: f64,
-        plane: WorkingPlane,
-    ) -> Vec<EntityTransform> {
+    /// Row, column and level offsets run along the active coordinate axes.
+    fn build_transforms(&self, rows: u32, cols: u32, row_sp: f64, col_sp: f64) -> Vec<EntityTransform> {
         let mut t = Vec::new();
-        for r in 0..rows {
-            for c in 0..cols {
-                if r == 0 && c == 0 {
-                    continue;
+        for level in 0..self.levels {
+            for r in 0..rows {
+                for c in 0..cols {
+                    if level == 0 && r == 0 && c == 0 {
+                        continue;
+                    }
+                    t.push(EntityTransform::Translate(self.plane.vector_to_world(DVec3::new(
+                        col_sp * c as f64,
+                        row_sp * r as f64,
+                        self.level_sp * level as f64,
+                    ))));
                 }
-                t.push(EntityTransform::Translate(plane.vector_to_world(
-                    DVec3::new(col_sp * c as f64, row_sp * r as f64, 0.0),
-                )));
             }
         }
         t
+    }
+
+    /// The answer to a question of the Levels option.
+    fn take_levels(&mut self, step: LevelStep, t: &str) -> CmdResult {
+        match step {
+            LevelStep::Count => {
+                if !t.is_empty() {
+                    let Some(v) = typed_count(t) else {
+                        return count_error();
+                    };
+                    let v = v.max(1);
+                    let (rows, cols) = match self.step {
+                        RectStep::Rows => (1, 1),
+                        RectStep::Cols { rows } => (rows, 1),
+                        RectStep::RowSp { rows, cols } | RectStep::ColSp { rows, cols, .. } => (rows, cols),
+                    };
+                    if !array_items_within_limit(&[v as u64, rows as u64, cols as u64]) {
+                        return array_limit_error();
+                    }
+                    self.levels = v;
+                }
+                self.asking_levels = (self.levels > 1).then_some(LevelStep::Spacing);
+            }
+            LevelStep::Spacing => {
+                if !t.is_empty() {
+                    let Some(v) = crate::entities::common::parse_typed_length(t) else {
+                        return number_error();
+                    };
+                    self.level_sp = v;
+                }
+                self.asking_levels = None;
+            }
+        }
+        CmdResult::NeedPoint
     }
 }
 
@@ -231,12 +277,13 @@ impl CadCommand for ArrayRectCommand {
     }
 
     fn options(&self) -> Vec<crate::command::CmdOption> {
-        if self.awaiting_base {
+        if self.awaiting_base || self.asking_levels.is_some() {
             return Vec::new();
         }
         vec![
             associative_option(self.associative),
             crate::command::CmdOption::new("Basepoint", "B"),
+            crate::command::CmdOption::new("Levels", "L"),
         ]
     }
 
@@ -249,6 +296,19 @@ impl CadCommand for ArrayRectCommand {
     fn prompt(&self) -> String {
         if self.awaiting_base {
             return crate::t!("ARRAYRECT  Specify base point:").into_owned();
+        }
+        match self.asking_levels {
+            Some(LevelStep::Count) => {
+                return crate::tf!("ARRAYRECT  Enter level count <{}>:", self.levels).into_owned();
+            }
+            Some(LevelStep::Spacing) => {
+                return crate::tf!(
+                    "ARRAYRECT  Level spacing <{}>:",
+                    crate::entities::prompt_values::length(self.level_sp)
+                )
+                .into_owned();
+            }
+            None => {}
         }
         match self.step {
             RectStep::Rows => {
@@ -281,6 +341,13 @@ impl CadCommand for ArrayRectCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        if let Some(step) = self.asking_levels {
+            return Some(self.take_levels(step, text.trim()));
+        }
+        if matches!(text.trim().to_ascii_uppercase().as_str(), "L" | "LEVELS") {
+            self.asking_levels = Some(LevelStep::Count);
+            return Some(CmdResult::NeedPoint);
+        }
         if is_associative_keyword(text) {
             self.associative = !self.associative;
             defaults::set_array_assoc(f64::from(u8::from(self.associative)));
@@ -306,7 +373,7 @@ impl CadCommand for ArrayRectCommand {
                         return Some(count_error());
                     };
                     let v = v.max(1);
-                    if !array_items_within_limit(&[v as u64]) {
+                    if !array_items_within_limit(&[v as u64, self.levels as u64]) {
                         return Some(array_limit_error());
                     }
                     defaults::set_array_rows(v as f64);
@@ -325,7 +392,7 @@ impl CadCommand for ArrayRectCommand {
                     };
                     v.max(1)
                 };
-                if !array_items_within_limit(&[rows as u64, cols as u64]) {
+                if !array_items_within_limit(&[rows as u64, cols as u64, self.levels as u64]) {
                     return Some(array_limit_error());
                 }
                 if !t.is_empty() {
@@ -361,6 +428,8 @@ impl CadCommand for ArrayRectCommand {
                         handles: self.handles.clone(),
                         base_point: self.base_point,
                         spec: crate::scene::assoc_array::AssocArraySpec::Rectangular {
+                            levels: self.levels,
+                            level_spacing: self.level_sp,
                             columns: cols,
                             rows,
                             column_spacing: col_sp,
@@ -370,7 +439,7 @@ impl CadCommand for ArrayRectCommand {
                 }
                 Some(CmdResult::Edit(DocumentEdit::BatchCopy(
                     self.handles.clone(),
-                    Self::build_transforms(rows, cols, row_sp, col_sp, self.plane),
+                    self.build_transforms(rows, cols, row_sp, col_sp),
                 )))
             }
         }
@@ -396,10 +465,10 @@ impl CadCommand for ArrayRectCommand {
             RectStep::ColSp { rows, cols, row_sp } => (rows, cols, row_sp, self.default_col_sp),
         };
         // Defaults are only bounded one count at a time.
-        if !array_items_within_limit(&[rows as u64, cols as u64]) {
+        if !array_items_within_limit(&[rows as u64, cols as u64, self.levels as u64]) {
             return vec![];
         }
-        Self::build_transforms(rows, cols, row_sp, col_sp, self.plane)
+        self.build_transforms(rows, cols, row_sp, col_sp)
             .iter()
             .flat_map(|t| {
                 if let EntityTransform::Translate(delta) = t {
@@ -1464,6 +1533,8 @@ mod default_grid_tests {
             CmdResult::Edit(DocumentEdit::AssocArray {
                 spec:
                     AssocArraySpec::Rectangular {
+                        levels: 1,
+                        level_spacing: _,
                         columns,
                         rows,
                         column_spacing,

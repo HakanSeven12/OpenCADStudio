@@ -508,6 +508,7 @@ impl OpenCADStudio {
                             xref_fade: self.ribbon.xref_fade,
                             autocomplete: self.prefs.autocomplete,
                             command_descriptions: self.prefs.command_descriptions,
+                            suggestions_at_command_line: self.prefs.suggestions_at_command_line,
                             suggestion_kinds_hidden: self.prefs.suggestion_kinds_hidden,
                             command_line_follow_active_tab: self.prefs.command_line_follow_active_tab,
                             command_line_opacity: self.command_line.opacity_percent(),

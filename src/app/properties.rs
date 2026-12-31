@@ -772,15 +772,7 @@ impl OpenCADStudio {
                 }
             }
         } else {
-            for section in sections.iter_mut() {
-                if let Some(row) = section.props.iter_mut().find(|p| p.field == "plot_style") {
-                    row.value = crate::scene::model::object::PropValue::ReadOnlyWithTooltip {
-                        value: t!("ByColor").into_owned(),
-                        tooltip: t!("Plot style is locked to color in Color-Dependent (CTB) mode")
-                            .into_owned(),
-                    };
-                }
-            }
+            set_row_value(&mut sections, "plot_style", color_dependent_plot_style());
         }
 
         // A block-content leader lists its block's attribute values as a
@@ -810,7 +802,7 @@ impl OpenCADStudio {
                 .map(|r| r.name.clone());
             if let (false, Some(block)) = (props.is_empty(), block) {
                 sections.push(crate::scene::model::object::PropSection {
-                    title: format!("Block:{block}"),
+                    title: crate::entities::insert::attribute_section_title(&block),
                     props,
                 });
             }
@@ -1205,9 +1197,9 @@ impl OpenCADStudio {
                 let (display_name, definition, _) =
                     crate::app::control::block_ops::resolve_effective_block(doc, ins);
                 // The attributes group under the same name (#4965).
-                let generated = format!("Block:{}", ins.block_name);
+                let generated = crate::entities::insert::attribute_section_title(&ins.block_name);
                 for section in sections.iter_mut().filter(|s| s.title == generated) {
-                    section.title = format!("Block:{display_name}");
+                    section.title = crate::entities::insert::attribute_section_title(&display_name);
                 }
                 let src = definition
                     .and_then(|handle| {
@@ -1218,7 +1210,7 @@ impl OpenCADStudio {
                     .or_else(|| doc.block_records.get(&ins.block_name))
                     .map(|record| record.units)
                     .unwrap_or(0);
-                set_row(&mut sections, "block_unit", insunits_name(src).to_string());
+                set_row(&mut sections, "block_unit", t!(insunits_name(src)).into_owned());
                 let factor = insert_unit_scale(host, src).unwrap_or(1.0);
                 set_row(&mut sections, "unit_factor", format_unit_factor(factor));
 
@@ -3147,10 +3139,7 @@ impl OpenCADStudio {
                                             ],
                                         }
                                     } else {
-                                        PropValue::ReadOnlyWithTooltip {
-                                            value: t!("ByColor").into_owned(),
-                                            tooltip: t!("Plot style is locked to color in Color-Dependent (CTB) mode").into_owned(),
-                                        }
+                                        color_dependent_plot_style()
                                     },
                                 },
                                 Property {
@@ -3163,7 +3152,10 @@ impl OpenCADStudio {
                                 },
                                 read_only(
                                     t!("Plot table attached to").as_ref(),
-                                    scene.session.current_layout.clone(),
+                                    match scene.session.current_layout.as_str() {
+                                        "Model" => t!("Model").into_owned(),
+                                        layout => layout.to_owned(),
+                                    },
                                 ),
                                 read_only(
                                     t!("Plot table type").as_ref(),
@@ -3422,6 +3414,11 @@ impl OpenCADStudio {
                             .unwrap_or_default();
                     }
                     let doc = &self.tabs[i].scene.session.document;
+                    // Aggregation has no document and cannot tell that CTB locks
+                    // every selected object's plot style to its color.
+                    if doc.header.plotstyle_mode {
+                        set_row_value(&mut sections, "plot_style", color_dependent_plot_style());
+                    }
                     // The document-free rows above know no material by name.
                     let mut materials = filtered
                         .iter()
@@ -6561,6 +6558,13 @@ fn dynamic_dimension_sections(
         });
     }
     result
+}
+
+fn color_dependent_plot_style() -> PropValue {
+    PropValue::ReadOnlyWithTooltip {
+        value: t!("ByColor").into_owned(),
+        tooltip: t!("Plot style is locked to color in Color-Dependent (CTB) mode").into_owned(),
+    }
 }
 
 fn set_row_value(

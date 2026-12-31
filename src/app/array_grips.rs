@@ -93,6 +93,8 @@ mod tests {
             .scene
             .add_entity(EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 2.0)));
         let spec = AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 3,
             rows: 2,
             column_spacing: 20.0,
@@ -153,6 +155,8 @@ mod tests {
             .scene
             .add_entity(EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 2.0)));
         let spec = AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 3,
             rows: 2,
             column_spacing: 20.0,

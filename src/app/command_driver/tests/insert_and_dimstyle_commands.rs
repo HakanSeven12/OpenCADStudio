@@ -80,6 +80,8 @@ mod insert_and_dimstyle_commands {
         app.handle_assoc_array(
             vec![line],
             crate::scene::assoc_array::AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
                 columns: 2,
                 rows: 2,
                 column_spacing: 20.0,
@@ -120,6 +122,8 @@ mod insert_and_dimstyle_commands {
         app.handle_assoc_array(
             vec![line],
             crate::scene::assoc_array::AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
                 columns: 2,
                 rows: 2,
                 column_spacing: 20.0,

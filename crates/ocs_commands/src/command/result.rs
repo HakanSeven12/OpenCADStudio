@@ -241,6 +241,9 @@ pub enum HostRequest {
     SuspendForTextEdit {
         handle: document::Handle,
     },
+    /// SPACETRANS converted a length: the command ends, and the one it ran
+    /// inside takes the length as its answer.
+    ReturnLength(f64),
     /// Sets the TEXTEDITMODE system variable and ends the command.
     SetTexteditMode(bool),
 }
@@ -258,6 +261,22 @@ pub enum FollowLineEdit {
         source: (document::Handle, glam::DVec3),
     },
     Detach(document::Handle),
+}
+
+/// The layer an edit moves objects to: that of an object, or a named one.
+pub enum LayerSource {
+    Object(document::Handle),
+    Name(String),
+}
+
+/// What VPLAYER does with layers in the chosen viewports.
+#[derive(Clone)]
+pub enum VpLayerAction {
+    Freeze,
+    Thaw,
+    /// Back to the setting the layer has for new viewports.
+    Reset,
+    Override(VpOverrideChannel, String),
 }
 
 /// An edit a step makes to the drawing: committing, replacing or
@@ -837,13 +856,29 @@ pub enum DocumentEdit {
         sources: Vec<String>,
         target: String,
     },
-    /// Move `dest` entities to the layer of the `src` entity, or put copies
+    /// Move `dest` entities to the layer `to`, or put copies
     /// of them there when `copy` is set and offer placement of those copies.
     MatchEntityLayer {
         dest: Vec<document::Handle>,
-        src: document::Handle,
+        to: LayerSource,
         copy: bool,
     },
+    /// Delete these layers with every object on them; end command.
+    DeleteLayers(Vec<String>),
+    /// Freeze a layer in every viewport of the layouts but this one; the
+    /// command stays active.
+    IsolateLayerInViewport {
+        layer: String,
+        viewport: document::Handle,
+    },
+    /// One VPLAYER option on several viewports; the command stays active.
+    VpLayers {
+        viewports: Vec<document::Handle>,
+        action: VpLayerAction,
+        layers: Vec<String>,
+    },
+    /// List the layers frozen in a viewport; the command stays active.
+    ListVpLayers(document::Handle),
     /// Translate the copies already owned by COPYTOLAYER's undo snapshot; end command.
     MoveLayerCopies(Vec<document::Handle>, glam::DVec3),
     /// Copy all visual properties (layer/color/linetype/lineweight) from `src` to `dest`; end command.

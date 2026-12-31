@@ -596,6 +596,16 @@ pub fn update(
     array: &AssocArray,
     changes: &[(&str, f64)],
 ) -> Result<(), String> {
+    rebuild(scene, array, changes, false)
+}
+
+/// [`update`]; with `restore` the replaced items show the source again.
+fn rebuild(
+    scene: &mut crate::scene::Scene,
+    array: &AssocArray,
+    changes: &[(&str, f64)],
+    restore: bool,
+) -> Result<(), String> {
     use document::objects::AssocArrayItem;
     let document = &scene.session.document;
     let (params, placements, path) = plan(document, array, changes)?;
@@ -610,7 +620,22 @@ pub fn update(
         .filter(|handle| matches!(document.get_entity(*handle), Some(EntityType::Insert(_))))
         .collect();
 
-    // Items erased or moved on their own keep that across the rebuild.
+    // Items erased, moved or replaced on their own keep that across the
+    // rebuild. A replaced item is a reference to another block.
+    let replaced: rustc_hash::FxHashMap<[i32; 3], String> = body(document, array.body)
+        .filter(|_| !restore)
+        .map(|body| {
+            body.items
+                .iter()
+                .filter_map(|item| match document.get_entity(item.first_handle?) {
+                    Some(EntityType::Insert(shown)) if !shown.block_name.eq_ignore_ascii_case(&template.block_name) => {
+                        Some((item.location, shown.block_name.clone()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let edited: rustc_hash::FxHashMap<[i32; 3], (i32, Option<[f64; 16]>)> =
         body(document, array.body)
             .map(|body| {
@@ -665,7 +690,11 @@ pub fn update(
             Some(relative) => placement * DMat4::from_cols_array(&relative).transpose(),
             None => placement,
         };
-        let insert = placed_item(&template, array.array_block, shown);
+        let mut insert = placed_item(&template, array.array_block, shown);
+        let other = replaced.get(&location);
+        if let Some(block) = other {
+            insert.block_name.clone_from(block);
+        }
         let position = placement.w_axis.truncate();
         let handle = document
             .add_entity(EntityType::Insert(Box::new(insert)))
@@ -690,7 +719,15 @@ pub fn update(
             first_handle: Some(handle),
             ..Default::default()
         });
-        new_handles.push(handle);
+        match other {
+            Some(block) => {
+                if let Some(record) = document.block_records.get_mut(block) {
+                    record.insert_handles.retain(|handle| !old_items.contains(handle));
+                    record.insert_handles.push(handle);
+                }
+            }
+            None => new_handles.push(handle),
+        }
     }
     if let Some(record) = document
         .block_records
@@ -811,7 +848,41 @@ pub fn edit_item(
     update(scene, array, &[])
 }
 
-/// Bring every erased or moved item back to its place in the array.
+/// Show `replacements` in place of the items at `locations`: they go into a
+/// block of their own, their point `base` where the item's base point is.
+/// The replacements themselves stay in the drawing.
+pub fn replace_items(
+    scene: &mut crate::scene::Scene,
+    array: &AssocArray,
+    replacements: &[Handle],
+    base: DVec3,
+    locations: &[[i32; 3]],
+) -> Result<(), String> {
+    let to_block = [crate::entities::transform::EntityTransform::Translate(-base)];
+    let name = define_source_block(scene, replacements, &to_block)?;
+    let document = &mut scene.session.document;
+    if let Some(record) = document.block_records.get_mut(&name) {
+        record.flags.anonymous = true;
+        record.explodable = true;
+    }
+    let shown: Vec<Handle> = body(document, array.body)
+        .into_iter()
+        .flat_map(|body| &body.items)
+        .filter(|item| locations.contains(&item.location))
+        .filter_map(|item| item.first_handle)
+        .collect();
+    if shown.is_empty() {
+        return Err("no such array item".into());
+    }
+    for handle in shown {
+        if let Some(EntityType::Insert(item)) = document.get_entity_mut(handle) {
+            item.block_name.clone_from(&name);
+        }
+    }
+    update(scene, array, &[])
+}
+
+/// Bring every erased, moved or replaced item back to its place in the array.
 pub fn reset_items(scene: &mut crate::scene::Scene, array: &AssocArray) -> Result<(), String> {
     let locations: Vec<[i32; 3]> = body(&scene.session.document, array.body)
         .map(|body| body.items.iter().map(|item| item.location).collect())
@@ -828,7 +899,7 @@ pub fn reset_items(scene: &mut crate::scene::Scene, array: &AssocArray) -> Resul
             None,
         );
     }
-    update(scene, array, &[])
+    rebuild(scene, array, &[], true)
 }
 
 fn set_item_state(
@@ -858,7 +929,7 @@ fn item_template(
     document: &Document,
     array: &AssocArray,
 ) -> Result<document::entities::Insert, String> {
-    body(document, array.body)
+    let mut item = body(document, array.body)
         .ok_or("array body missing")?
         .items
         .iter()
@@ -867,7 +938,12 @@ fn item_template(
             Some(EntityType::Insert(insert)) => Some(insert.as_ref().clone()),
             _ => None,
         })
-        .ok_or_else(|| "array has no item reference".into())
+        .ok_or("array has no item reference")?;
+    // The first item can be one that was replaced.
+    if let Some(record) = document.block_records.iter().find(|record| record.handle == array.source_block) {
+        item.block_name.clone_from(&record.name);
+    }
+    Ok(item)
 }
 
 /// An item reference in the array block at `placement`.
@@ -1378,8 +1454,10 @@ pub enum AssocArraySpec {
     Rectangular {
         columns: u32,
         rows: u32,
+        levels: u32,
         column_spacing: f64,
         row_spacing: f64,
+        level_spacing: f64,
     },
     Polar {
         center: DVec3,
@@ -1393,6 +1471,61 @@ pub enum AssocArraySpec {
         divide: bool,
         reversed: bool,
     },
+}
+
+/// An anonymous block with copies of `sources`, each moved by `to_block`;
+/// its name.
+fn define_source_block(
+    scene: &mut crate::scene::Scene,
+    sources: &[Handle],
+    to_block: &[crate::entities::transform::EntityTransform],
+) -> Result<String, String> {
+    let mut entities: Vec<EntityType> = sources
+        .iter()
+        .filter_map(|handle| scene.session.document.get_entity(*handle).cloned())
+        .collect();
+    if entities.is_empty() {
+        return Err("nothing to array".into());
+    }
+    for entity in &mut entities {
+        for transform in to_block {
+            crate::entities::dispatch::apply_transform(entity, transform);
+        }
+    }
+    let originals: Vec<Handle> = sources
+        .iter()
+        .copied()
+        .filter(|handle| scene.session.document.get_entity(*handle).is_some())
+        .collect();
+    let source_name = next_anonymous_name(&scene.session.document);
+    scene.define_block_raw(&source_name, document::types::Vector3::ZERO, entities);
+    // The copies must not keep the sources' extension dictionaries.
+    if let Some(record) = scene.session.document.block_records.get(&source_name) {
+        let copies = record.entity_handles.clone();
+        // A table in the block evaluates fields of its own: the sources,
+        // which own the fields its cells name, are erased below.
+        for (source, copy) in originals.iter().zip(&copies) {
+            let fields = match scene.session.document.get_entity(*source) {
+                Some(EntityType::Table(table)) => {
+                    super::table_fields::table_fields(&scene.session.document, table)
+                }
+                _ => Vec::new(),
+            };
+            if !fields.is_empty() {
+                super::table_fields::adopt_table_fields(
+                    &mut scene.session.document,
+                    *copy,
+                    *source,
+                    &fields,
+                );
+            }
+        }
+        let members = originals.iter().copied().zip(copies.iter().copied()).collect();
+        scene.session.own_copied_xdicts(originals, copies);
+        ocs_session::copy_fixups::remap_leader_annotations(&mut scene.session.document, &members);
+        scene.copy_hatch_associations(&members);
+    }
+    Ok(source_name)
 }
 
 /// Turn `sources` into an associative array: they move into an anonymous
@@ -1431,13 +1564,6 @@ pub fn create(
     if placements.is_empty() {
         return Err("the array has no items to place".into());
     }
-    let mut entities: Vec<EntityType> = sources
-        .iter()
-        .filter_map(|handle| scene.session.document.get_entity(*handle).cloned())
-        .collect();
-    if entities.is_empty() {
-        return Err("nothing to array".into());
-    }
     let layer = scene.session.document.header.current_layer_name.clone();
     // The source block holds the objects as the first item draws them: a
     // path array's first item sits on the path, turned to it, so the
@@ -1459,46 +1585,8 @@ pub fn create(
             -source_point,
         )],
     };
-    for entity in &mut entities {
-        for transform in &to_block {
-            crate::entities::dispatch::apply_transform(entity, transform);
-        }
-    }
+    let source_name = define_source_block(scene, sources, &to_block)?;
     register_array_classes(&mut scene.session.document);
-
-    let originals: Vec<Handle> = sources
-        .iter()
-        .copied()
-        .filter(|handle| scene.session.document.get_entity(*handle).is_some())
-        .collect();
-    let source_name = next_anonymous_name(&scene.session.document);
-    scene.define_block_raw(&source_name, document::types::Vector3::ZERO, entities);
-    // The copies must not keep the sources' extension dictionaries.
-    if let Some(record) = scene.session.document.block_records.get(&source_name) {
-        let copies = record.entity_handles.clone();
-        // A table in the block evaluates fields of its own: the sources,
-        // which own the fields its cells name, are erased below.
-        for (source, copy) in originals.iter().zip(&copies) {
-            let fields = match scene.session.document.get_entity(*source) {
-                Some(EntityType::Table(table)) => {
-                    super::table_fields::table_fields(&scene.session.document, table)
-                }
-                _ => Vec::new(),
-            };
-            if !fields.is_empty() {
-                super::table_fields::adopt_table_fields(
-                    &mut scene.session.document,
-                    *copy,
-                    *source,
-                    &fields,
-                );
-            }
-        }
-        let members = originals.iter().copied().zip(copies.iter().copied()).collect();
-        scene.session.own_copied_xdicts(originals, copies);
-        ocs_session::copy_fixups::remap_leader_annotations(&mut scene.session.document, &members);
-        scene.copy_hatch_associations(&members);
-    }
 
     let item = |offset: DMat4| {
         let position = offset.w_axis.truncate();
@@ -1763,17 +1851,24 @@ pub fn create_from_spec(
         AssocArraySpec::Rectangular {
             columns,
             rows,
+            levels,
             column_spacing,
             row_spacing,
-        } => create(
-            scene,
-            sources,
-            source_point,
-            source_point,
-            ArrayKind::Rectangular,
-            rectangular_params(columns, rows, column_spacing, row_spacing),
-            None,
-        ),
+            level_spacing,
+        } => {
+            let mut params = rectangular_params(columns, rows, column_spacing, row_spacing);
+            set_param_value(&mut params, "Levels", f64::from(levels));
+            set_param_value(&mut params, "LevelSpacing", level_spacing);
+            create(
+                scene,
+                sources,
+                source_point,
+                source_point,
+                ArrayKind::Rectangular,
+                params,
+                None,
+            )
+        }
         AssocArraySpec::Polar {
             center,
             items,
@@ -2191,6 +2286,8 @@ mod tests {
             document::entities::Circle::from_coords(0.0, 0.0, 0.0, 5.0),
         ));
         let spec = AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 3,
             rows: 3,
             column_spacing: 20.0,
@@ -2262,6 +2359,8 @@ mod tests {
             document::entities::Circle::from_coords(0.0, 0.0, 0.0, 2.0),
         ));
         let spec = AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 2,
             rows: 2,
             column_spacing: 20.0,
@@ -2407,6 +2506,8 @@ mod xdict_tests {
     fn associative_array_deep_clones_member_xdict() {
         for spec in [
             AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
                 columns: 2,
                 rows: 2,
                 column_spacing: 20.0,
@@ -2507,6 +2608,8 @@ mod xdict_tests {
             &[source],
             DVec3::ZERO,
             &AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
                 columns: 2,
                 rows: 2,
                 column_spacing: 20.0,
@@ -2567,6 +2670,8 @@ mod xdict_tests {
             &[source],
             DVec3::ZERO,
             &AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
                 columns: 2,
                 rows: 2,
                 column_spacing: 20.0,
@@ -2647,6 +2752,8 @@ mod copy_tests {
     fn rectangular(scene: &mut crate::scene::Scene) -> Handle {
         let source = circle(scene);
         let spec = AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 3,
             rows: 2,
             column_spacing: 20.0,
@@ -2768,6 +2875,8 @@ mod copy_tests {
             insert.attributes.push(att);
         }
         let spec = AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 3,
             rows: 2,
             column_spacing: 20.0,

@@ -13,5 +13,6 @@ related: DYNMODE, DYNPIVIS, DYNPIFORMAT, DYNPICOORDS
 | 1 | The current prompt, what is typed and the first matching command names show at the crosshairs. |
 
 ## Notes
-- A click on a name in the list runs that command. The list holds its place while the pointer is on it or next to it, and follows the crosshairs again when the pointer moves away.
+- With **Options › Display › Command Line › List commands above the command line**, the matching names show above the command line instead. Hide it with Ctrl+9 to list them at the crosshairs.
+- A click on a name in the list runs that command. The list stays where it opened until it closes, wherever the pointer goes.
 - A click in the drawing closes the list and picks nothing. What is typed stays, and the next letter opens the list again.

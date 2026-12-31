@@ -60,6 +60,7 @@ fn carries_codec_type(request: &PluginRequest) -> Option<&'static str> {
         R::UpdateEntities(_) => "update_entities",
         R::UpdateEntitiesTransaction { .. } => "update_entities_transaction",
         R::GetEntitiesBatch { .. } => "entities_batch",
+        R::EntityBounds { .. } => "entity_bounds",
         R::QueryEntities { .. } => "query_entities",
         R::DocumentSnapshot => "document",
         R::OpenDocumentView | R::OpenDocumentViewV4 { .. } => "document_view",

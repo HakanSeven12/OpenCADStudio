@@ -135,6 +135,7 @@ pub struct AppPrefs {
     pub autocomplete: bool,
     /// CMDDESCRIPTIONS: the list shows each command's description.
     pub command_descriptions: bool,
+    pub suggestions_at_command_line: bool,
     /// The kinds the suggestion list leaves out, by their bits.
     pub suggestion_kinds_hidden: u16,
     /// Show the command line only on the active tab (move it into active detached drawing windows).
@@ -1233,6 +1234,15 @@ pub fn view_window<'a>(
                     .var("CMDDESCRIPTIONS")
                     .desc(crate::t!(
                         "Show a one-line description beside each command in the list under the command line. Off, the list shows the names only (CMDDESCRIPTIONS)."
+                    )),
+                    Setting::new(
+                        crate::t!("List commands above the command line"),
+                        switch(prefs.suggestions_at_command_line).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::SuggestionsAtCommandLineChanged(v0))
+                        }),
+                    )
+                    .desc(crate::t!(
+                        "With dynamic prompts on, list the matching commands above the command line while it is shown, also for what is typed in the drawing. Hide the command line (Ctrl+9) to list them at the cursor. Off, they are always listed at the cursor."
                     )),
                     #[cfg(not(target_arch = "wasm32"))]
                     Setting::new(
@@ -2882,6 +2892,7 @@ pub enum OptionsMsg {
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),
     CommandDescriptionsChanged(bool),
+    SuggestionsAtCommandLineChanged(bool),
     /// Show or leave out one kind of match in the suggestion list, by its bit.
     SuggestionKindToggled(u16),
     CommandLineFollowActiveTabChanged(bool),

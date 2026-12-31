@@ -16,6 +16,8 @@ enum Step {
 }
 pub struct NcopyCommand {
     nested: HashMap<Handle, Vec<EntityType>>,
+    /// The block each of them is in.
+    blocks: HashMap<Handle, Vec<String>>,
     hit_paths: HashMap<Handle, Vec<Vec<[f64; 3]>>>,
     /// The areas the texts and hatches of each reference cover.
     hit_areas: HashMap<Handle, Vec<Option<HitArea>>>,
@@ -175,14 +177,41 @@ fn members(insert: &document::entities::Insert, document: &Document) -> Vec<Enti
 
 impl NcopyCommand {
     pub fn new(document: &Document, bind: bool) -> Self {
+        Self::with_references(document, document.entities(), bind)
+    }
+
+    /// The part of the block reference `insert` at `point`, as the reference
+    /// places it, and the name of the block it is in. A line within `reach`
+    /// wins over the text or hatch behind it.
+    pub fn part_at(
+        document: &Document,
+        insert: &EntityType,
+        point: DVec3,
+        reach: f64,
+    ) -> Option<(EntityType, String)> {
+        let handle = insert.common().handle;
+        let mut parts = Self::with_references(document, std::iter::once(insert), false);
+        parts.line_reach = reach;
+        let index = parts.nearest(handle, point)?;
+        let block = parts.blocks.get_mut(&handle)?.swap_remove(index);
+        Some((parts.nested.get_mut(&handle)?.swap_remove(index), block))
+    }
+
+    fn with_references<'a>(
+        document: &Document,
+        references: impl Iterator<Item = &'a EntityType>,
+        bind: bool,
+    ) -> Self {
         fn leaves(
             entity: &EntityType,
+            block: &str,
             document: &Document,
             path: &mut HashSet<String>,
-            output: &mut Vec<EntityType>,
+            output: &mut (Vec<EntityType>, Vec<String>),
         ) {
             let EntityType::Insert(insert) = entity else {
-                output.push(entity.clone());
+                output.0.push(entity.clone());
+                output.1.push(block.to_string());
                 return;
             };
             let name = insert.block_name.to_ascii_uppercase();
@@ -190,19 +219,19 @@ impl NcopyCommand {
                 return;
             }
             for child in members(insert, document) {
-                leaves(&child, document, path, output);
+                leaves(&child, &insert.block_name, document, path, output);
             }
             path.remove(&name);
         }
-        let nested: HashMap<_, _> = document
-            .entities()
+        let (nested, blocks): (HashMap<_, _>, HashMap<_, _>) = references
             .filter(|e| matches!(e, EntityType::Insert(_)))
             .map(|e| {
-                let mut entities = Vec::new();
-                leaves(e, document, &mut HashSet::new(), &mut entities);
-                (e.common().handle, entities)
+                let mut parts = (Vec::new(), Vec::new());
+                leaves(e, "", document, &mut HashSet::new(), &mut parts);
+                let handle = e.common().handle;
+                ((handle, parts.0), (handle, parts.1))
             })
-            .collect();
+            .unzip();
         let hit_paths = nested
             .iter()
             .map(|(&handle, entities)| {
@@ -237,6 +266,7 @@ impl NcopyCommand {
             .collect();
         Self {
             nested,
+            blocks,
             hit_paths,
             hit_areas,
             line_reach: 0.0,
@@ -253,6 +283,58 @@ impl NcopyCommand {
             insert_names: document.nested_copy_symbol_names(NestedCopyMode::Insert),
             bind_names: document.nested_copy_symbol_names(NestedCopyMode::Bind),
         }
+    }
+    /// The part of the reference `handle` that a click at `point` means.
+    fn nearest(&self, handle: Handle, point: DVec3) -> Option<usize> {
+        let entities = self.nested.get(&handle)?;
+        let nearest = entities
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entity)| {
+                let distance = if let Some(curve) = crate::entities::curve::entity_curve(entity)
+                {
+                    let projected = curve.plane.project([point.x, point.y, point.z])?;
+                    ocs_geom::geom2d::closest_point(&curve.curve, projected)
+                        .distance
+                        .hypot(curve.plane.distance_to(point.to_array())?)
+                } else {
+                    let path = self.hit_paths.get(&handle)?.get(index)?;
+                    let point = ocs_geom::space::Vec3::from(point.to_array());
+                    if path.len() == 1 {
+                        point.distance(ocs_geom::space::Vec3::from(path[0]))
+                    } else {
+                        path.windows(2)
+                            .filter(|segment| segment.iter().flatten().all(|v| v.is_finite()))
+                            .map(|segment| {
+                                point.distance_to_segment(segment[0].into(), segment[1].into())
+                            })
+                            .min_by(f64::total_cmp)?
+                    }
+                };
+                Some((index, distance))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        // A line under the click comes first, then the topmost text or
+        // hatch round it, then whatever is nearest.
+        let areas = || {
+            let areas = self.hit_areas.get(&handle).into_iter().flatten().enumerate();
+            areas.filter_map(|(index, area)| Some((index, area.as_ref()?)))
+        };
+        let slack = 1e-9 * point.abs().max_element().max(1.0);
+        let nearest = match nearest {
+            Some((_, distance)) if distance <= self.line_reach.max(slack) => nearest,
+            _ => areas()
+                .filter(|(_, area)| area.contains(point))
+                .last()
+                .map(|(index, _)| (index, 0.0))
+                .or_else(|| {
+                    nearest
+                        .into_iter()
+                        .chain(areas().filter_map(|(index, area)| Some((index, area.distance(point)?))))
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                }),
+        };
+        nearest.map(|(index, _)| index)
     }
     fn place(&self, delta: DVec3) -> CmdResult {
         if !delta.is_finite() {
@@ -332,58 +414,9 @@ impl CadCommand for NcopyCommand {
         matches!(self.step, Step::Select)
     }
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
-        if let Some(entities) = self.nested.get(&handle) {
-            let nearest = entities
-                .iter()
-                .enumerate()
-                .filter_map(|(index, entity)| {
-                    let distance = if let Some(curve) = crate::entities::curve::entity_curve(entity)
-                    {
-                        let projected = curve.plane.project([point.x, point.y, point.z])?;
-                        ocs_geom::geom2d::closest_point(&curve.curve, projected)
-                            .distance
-                            .hypot(curve.plane.distance_to(point.to_array())?)
-                    } else {
-                        let path = self.hit_paths.get(&handle)?.get(index)?;
-                        let point = ocs_geom::space::Vec3::from(point.to_array());
-                        if path.len() == 1 {
-                            point.distance(ocs_geom::space::Vec3::from(path[0]))
-                        } else {
-                            path.windows(2)
-                                .filter(|segment| segment.iter().flatten().all(|v| v.is_finite()))
-                                .map(|segment| {
-                                    point.distance_to_segment(segment[0].into(), segment[1].into())
-                                })
-                                .min_by(f64::total_cmp)?
-                        }
-                    };
-                    Some((index, distance))
-                })
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            // A line under the click comes first, then the topmost text or
-            // hatch round it, then whatever is nearest.
-            let areas = || {
-                let areas = self.hit_areas.get(&handle).into_iter().flatten().enumerate();
-                areas.filter_map(|(index, area)| Some((index, area.as_ref()?)))
-            };
-            let slack = 1e-9 * point.abs().max_element().max(1.0);
-            let nearest = match nearest {
-                Some((_, distance)) if distance <= self.line_reach.max(slack) => nearest,
-                _ => areas()
-                    .filter(|(_, area)| area.contains(point))
-                    .last()
-                    .map(|(index, _)| (index, 0.0))
-                    .or_else(|| {
-                        nearest
-                            .into_iter()
-                            .chain(areas().filter_map(|(index, area)| Some((index, area.distance(point)?))))
-                            .min_by(|a, b| a.1.total_cmp(&b.1))
-                    }),
-            };
-            if let Some((index, _)) = nearest {
-                if !self.selected.contains(&(handle, index)) {
-                    self.selected.push((handle, index));
-                }
+        if let Some(index) = self.nearest(handle, point) {
+            if !self.selected.contains(&(handle, index)) {
+                self.selected.push((handle, index));
             }
         }
         CmdResult::NeedPoint
@@ -594,6 +627,7 @@ mod tests {
         let mut nested = HashMap::new();
         nested.insert(handle, vec![EntityType::Line(line)]);
         let command = NcopyCommand {
+            blocks: HashMap::new(),
             nested,
             hit_paths: HashMap::new(),
             hit_areas: HashMap::new(),

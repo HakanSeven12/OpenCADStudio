@@ -438,6 +438,15 @@
 - **Ctrl+A selects the objects when the pointer is in the drawing**, also after a click in the Layer Manager; before, it selected the layers until you clicked in the drawing. While a command asks for objects, it adds them all to that command; before, it ended the command (#6372).
 - **Tracking lines** go when the command that showed them ends. In the Block Editor the line used to place a **Visibility** parameter stayed in the drawing (#6374).
 - **Tracking lines:** a thin X marks the point where two tracking lines cross, when that point holds the cursor (#6412).
+- **LAYFRZ**, **LAYLCK** and **LAYOFF** act on the layer that shows the clicked part of a block or an external reference, not on that of the whole reference. **Settings** of `LAYFRZ` and `LAYOFF` choose this and whether a viewport or the whole drawing changes (#6435).
+- **LAYDEL** takes layers by clicking their objects, with Undo and a question before it deletes. **LAYDEL**, **LAYMCH** and **COPYTOLAYER** have a **Name** option with the list of layers (#6436).
+- **LAYVPI** freezes the layer of a clicked object in every other viewport. **VPLAYER** has **Reset** and **?**, and works from the sheet, where it asks which viewports to change (#6437).
+- **BREAKLINE** draws a line with a break symbol in it (#6438).
+- **ROTATE** and **SCALE**: **Points** after Reference takes the new angle or length from two points. **DIST**: **Multiple points** adds up along any number of points (#6441).
+- **HATCH**: **Origin** and **Pick origin** in the panel take the start of the pattern from a click (#6442).
+- **ARRAY** asks for the type first, **ARRAYRECT** has **Levels**, and **ARRAYEDIT** has **Replace**, **Rows**, **Columns** and **Levels** (#6443).
+- **XLIST** tells the type, layer, color, linetype and block of a part inside a block or a reference. **MATCHCELL** gives table cells the format of another cell. **SPACETRANS** converts a length between model and paper space, also inside another command (#6445).
+- The list of matching commands at the cursor stays where it opened, wherever the pointer goes. **Options › Display › Command Line** can list them above the command line while it is shown; Ctrl+9 then switches between the two places (#6454, #6455). *([@insanedps](https://github.com/insanedps))*
 - **Interface text:** on a computer whose desktop font is missing or has no Latin letters, the interface takes another installed font instead of showing empty boxes (#6430).
 - **REFEDIT** keeps texts, dimensions, attributes, curved boundaries and associative hatches of a reference in place when it is scaled unevenly, mirrored or holds turned blocks, in the edit and after `REFCLOSE` (#6429). *([@zeber05](https://github.com/zeber05))*
 - **Grading groups:** a rebuilt group surface has no extra points along the ends of a grading (#6427), and a long side of a face is always kept as a breakline (#6428). With rows picked in the Grading Elevation Editor, only their points are marked in the drawing (#6425). The names of the tools under a pallet no longer run into each other (#6426). *([@ramox81](https://github.com/ramox81))*
@@ -452,3 +461,14 @@
 - **Prompts in your language:** over 300 more command prompts can be translated, and are in Turkish now, among them those of `XLINE`, `DIVIDE`, `LENGTHEN` and `SOLIDEDIT` (#6390).
 - **Plugins:** a block made with a base point other than 0,0,0 lies where its objects were (#6382).
 - **Gradients:** a one-colour gradient from another program shows the second colour its file holds, on screen and in a plot, instead of a shade made up from the first. *([@ohagmann](https://github.com/ohagmann))* (#6431)
+- **Scripts stop at an `OPEN` that fails** (#6452). The next rows ran in the drawing that was open instead, and could erase or save over it. A damaged drawing now says so in batch mode, with the exit code 1.
+- **`RECOVER`** and **`RECOVERALL`** open a drawing in recovery mode at once, also from a script (#6440).
+- **`WHOHAS`** says who has a drawing open, on which computer and since when. The read-only message names them too. For this each DWG opened for editing gets a `.dwl` and a `.dwl2` file beside it until it is closed (#6439).
+- **`DWGCONVERT`** saves many drawings in another DWG or DXF version in one run, with a list of what was converted, skipped and failed. `-DWGCONVERT` does it from a script (#6446).
+- **`PLOTSTAMP`** chooses what the plot stamp says (drawing, layout, scale, paper and more, or your own text), its corner, direction, font and height. `-PLOTSTAMP` sets it from a script (#6447).
+- **Script forms:** `-COLOR`, `-UNITS` and `-HATCHEDIT`, and `SAveas` in `-LAYOUT`, which writes one layout to a template file. `COLOR` takes a true color as `255,128,0` (#6444).
+- **OpenCAD LISP:** `vla-GetBoundingBox` and `textbox` measure text with its real font instead of a fixed width for each character. *([@yztink](https://github.com/yztink))* (#6453)
+- **`ACTRECORD`** records what you do, clicks and picks included, and **`ACTSTOP`** writes it as a script that `SCRIPT` runs again. `'ACTUSERINPUT` makes the script ask for an answer instead of repeating it (#6451).
+- **`EXPORTLAYOUT`** writes a sheet, as it looks, to the model space of a new drawing: viewports at their scale and trimmed at their border, with their frozen layers and layer colors, and dimensions with their values. It is also in the right-click menu of a layout tab (#6449).
+- **`BSEARCH`** finds the copies of a group of objects, also moved, turned, mirrored or scaled, and replaces them with references of a new block or of one the drawing has (#6450).
+- **`STANDARDS`** attaches standards files (`.dws`), and **`CHECKSTANDARDS`** shows where layers, linetypes, text styles and dimension styles differ from them and fixes it. `-CHECKSTANDARDS` reports or fixes from a script (#6448).

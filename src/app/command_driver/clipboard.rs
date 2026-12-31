@@ -2439,6 +2439,8 @@ mod paste_assoc_array_tests {
             insert.attributes.push(att);
         }
         let spec = AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 3,
             rows: 2,
             column_spacing: 20.0,

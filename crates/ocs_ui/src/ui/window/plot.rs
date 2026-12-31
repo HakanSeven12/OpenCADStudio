@@ -708,6 +708,9 @@ pub struct PlotDialogState {
     #[serde(default = "vector_edges_default")]
     pub vector_edges: bool,
     pub stamp: bool,
+    /// What the plot stamp says and where it stands (PLOTSTAMP).
+    #[serde(default)]
+    pub stamp_setup: crate::output::plot_stamp::StampSetup,
     /// Hidden-line removal for paper-space objects.
     pub hide_paperspace: bool,
     /// SVG plots: keep stroke widths constant under downstream transforms
@@ -820,6 +823,7 @@ impl Default for PlotDialogState {
             paperspace_last: false,
             vector_edges: false,
             stamp: false,
+            stamp_setup: Default::default(),
             hide_paperspace: false,
             save_to_layout: true,
             background_publish: false,
@@ -2125,7 +2129,14 @@ pub fn view_window(
                     svg_layer_option,
                     svg_text_option,
                     svg_stroke_option,
-                    check(t!("Plot stamp"), s.stamp, PlotFlag::Stamp),
+                    row![
+                        check(t!("Plot stamp"), s.stamp, PlotFlag::Stamp),
+                        button(text(t!("Settings...")).size(11))
+                            .on_press(Message::Command("PLOTSTAMP".into()))
+                            .style(button::text)
+                            .padding([0, 6]),
+                    ]
+                    .align_y(iced::Center),
                     check(
                         t!("Save changes to layout"),
                         s.save_to_layout,

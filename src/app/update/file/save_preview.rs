@@ -137,7 +137,7 @@ impl OpenCADStudio {
             let mut losses = self.conversion_losses_to_confirm(i, ext, version).unwrap_or_default();
             // The Save dialog asks about these itself; SAVEAS typed with a
             // path has only this question (#5852).
-            if matches!(ext, "dwg" | "dwt") && !self.save_warnings.aec_drop_acknowledged {
+            if matches!(ext, "dwg" | "dwt" | "dws") && !self.save_warnings.aec_drop_acknowledged {
                 let document = &self.tabs[i].scene.session.document;
                 let dropped = crate::io::dropped_on_save(document, version, false);
                 losses.extend(crate::io::dropped_by_type(&dropped));

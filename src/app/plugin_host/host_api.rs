@@ -455,6 +455,20 @@ impl HostApi for HostSession<'_> {
         self.plugin_class_instance_properties(handle)
     }
 
+    fn entity_bounds(&self, entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
+        let doc = self.document();
+        match entity {
+            EntityType::Text(_)
+            | EntityType::MText(_)
+            | EntityType::AttributeEntity(_)
+            | EntityType::AttributeDefinition(_) => {
+                Ok(ocs_model::entities::bounds::text_entity_bounds(doc, entity))
+            }
+            EntityType::Ray(_) | EntityType::XLine(_) => Ok(None),
+            _ => Ok(Some(ocs_model::entities::bounds::entity_bounds_in(doc, entity))),
+        }
+    }
+
     fn show_dialog(
         &mut self,
         dialog: ocs_plugin_api::dialog::DialogDef,

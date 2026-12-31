@@ -3,7 +3,8 @@
 use crate::t;
 use glam::DVec3;
 
-use crate::command::{CadCommand, CmdResult, WorkingPlane};
+use super::measuregeom::MeasureGeomCommand;
+use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
 use crate::entities::common::{format_angle, format_length, unit_context};
 use crate::scene::model::wire_model::WireModel;
 pub struct DistCommand {
@@ -12,6 +13,8 @@ pub struct DistCommand {
     // 5e5), which made snapped-endpoint measurements read off by that much.
     first: Option<DVec3>,
     plane: WorkingPlane,
+    /// Multiple points: MEASUREGEOM's running distance, from the first point.
+    chain: Option<Box<MeasureGeomCommand>>,
 }
 impl Default for DistCommand {
     fn default() -> Self {
@@ -24,6 +27,7 @@ impl DistCommand {
         Self {
             first: None,
             plane: WorkingPlane::default(),
+            chain: None,
         }
     }
 }
@@ -31,6 +35,9 @@ impl DistCommand {
 impl CadCommand for DistCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
+        if let Some(chain) = &mut self.chain {
+            chain.set_working_plane(plane);
+        }
     }
 
     fn name(&self) -> &'static str {
@@ -38,14 +45,51 @@ impl CadCommand for DistCommand {
     }
 
     fn prompt(&self) -> String {
-        if self.first.is_none() {
+        if let Some(chain) = &self.chain {
+            chain.prompt()
+        } else if self.first.is_none() {
             t!("DIST  Specify first point:").into_owned()
         } else {
-            t!("DIST  Specify second point:").into_owned()
+            t!("DIST  Specify second point or [Multiple points]:").into_owned()
         }
     }
 
+    fn options(&self) -> Vec<CmdOption> {
+        match (&self.chain, self.first) {
+            (Some(chain), _) => chain.options(),
+            (None, Some(_)) => vec![CmdOption {
+                label: crate::tr!("measurement", "option-multiple-points"),
+                keyword: "M".into(),
+            }],
+            (None, None) => Vec::new(),
+        }
+    }
+
+    fn wants_text_input(&self) -> bool {
+        self.first.is_some()
+    }
+
+    fn point_step_accepts_keywords(&self) -> bool {
+        self.chain.as_ref().map_or(self.first.is_some(), |chain| chain.point_step_accepts_keywords())
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        if let Some(chain) = &mut self.chain {
+            return chain.on_text_input(text);
+        }
+        let first = self.first?;
+        let word = text.trim().trim_start_matches('_').to_ascii_uppercase();
+        if !matches!(word.as_str(), "M" | "MULTIPLE" | "MULTIPLE POINTS") {
+            return None;
+        }
+        self.chain = Some(Box::new(MeasureGeomCommand::distance_chain(first, self.plane)));
+        Some(CmdResult::NeedPoint)
+    }
+
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        if let Some(chain) = &mut self.chain {
+            return chain.on_point(pt);
+        }
         if let Some(p1) = self.first {
             let m = measure(self.plane, p1, pt);
             let (dist, dx, dy, dz) = (m.distance, m.delta.x, m.delta.y, m.delta.z);
@@ -77,15 +121,29 @@ impl CadCommand for DistCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        CmdResult::Cancel
+        self.chain.as_mut().map_or(CmdResult::Cancel, |chain| chain.on_enter())
+    }
+
+    fn on_escape(&mut self) -> CmdResult {
+        self.chain.as_mut().map_or(CmdResult::Cancel, |chain| chain.on_escape())
     }
 
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        if let Some(chain) = &mut self.chain {
+            return chain.on_mouse_move(pt);
+        }
         Some(rubber_band(self.first?, pt))
     }
 
     fn live_readout(&self) -> Option<&dyn crate::command::MeasurementReadout> {
-        Some(self)
+        match &self.chain {
+            Some(chain) => chain.live_readout(),
+            None => Some(self),
+        }
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        self.chain.as_ref().and_then(|chain| chain.point_step_details())
     }
 }
 
@@ -152,6 +210,24 @@ inventory::submit!(crate::command::CommandRegistration { names: &["DIST"] }); //
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Multiple points goes on from the first point and ends with the total.
+    #[test]
+    fn multiple_points_add_up_from_the_first_point() {
+        let previous = unit_context();
+        set_unit_context(UnitContext { lunits: 2, luprec: 1, ..previous });
+        let mut cmd = DistCommand::new();
+        cmd.on_point(DVec3::ZERO);
+        assert!(matches!(cmd.on_text_input("M"), Some(CmdResult::NeedPoint)));
+        cmd.on_point(DVec3::new(3.0, 0.0, 0.0));
+        cmd.on_point(DVec3::new(3.0, 4.0, 0.0));
+        let CmdResult::Measurement(total) = cmd.on_enter() else {
+            panic!("the chain ends the command");
+        };
+        set_unit_context(previous);
+        assert!(total.contains("7.0"), "{total}");
+    }
+
     use crate::command::CmdResult;
     use crate::entities::common::{set_unit_context, UnitContext};
 

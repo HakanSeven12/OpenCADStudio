@@ -5467,6 +5467,38 @@
           <CLICommand>EXIT</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="recover">
+        <Macro>
+          <Name>Recover</Name>
+          <Command>^C^C_RECOVER</Command>
+          <Image ID="drawing_recovery"/>
+          <CLICommand>RECOVER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="dwgconvert">
+        <Macro>
+          <Name>Convert Drawings</Name>
+          <Command>^C^C_DWGCONVERT</Command>
+          <Image ID="save"/>
+          <CLICommand>DWGCONVERT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="whohas">
+        <Macro>
+          <Name>Who Has the Drawing</Name>
+          <Command>^C^C_WHOHAS</Command>
+          <Image ID="drawing_recovery"/>
+          <CLICommand>WHOHAS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plotstamp">
+        <Macro>
+          <Name>Plot Stamp</Name>
+          <Command>^C^C_PLOTSTAMP</Command>
+          <Image ID="plot"/>
+          <CLICommand>PLOTSTAMP</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="drawingrecovery">
         <Macro>
           <Name>Drawing Recovery</Name>
@@ -10469,6 +10501,62 @@
           <CLICommand>UPDATEFIELD</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="actrecord">
+        <Macro>
+          <Name>Record Actions</Name>
+          <Command>^C^C_ACTRECORD</Command>
+          <Image ID="script"/>
+          <CLICommand>ACTRECORD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="actuserinput">
+        <Macro>
+          <Name>Ask for the Next Answer</Name>
+          <Command>'_ACTUSERINPUT</Command>
+          <Image ID="script"/>
+          <CLICommand>ACTUSERINPUT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="actstop">
+        <Macro>
+          <Name>Stop Recording...</Name>
+          <Command>^C^C_ACTSTOP</Command>
+          <Image ID="script"/>
+          <CLICommand>ACTSTOP</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bsearch">
+        <Macro>
+          <Name>Find Copies as Blocks</Name>
+          <Command>^C^C_BSEARCH</Command>
+          <Image ID="block"/>
+          <CLICommand>BSEARCH</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="standards">
+        <Macro>
+          <Name>Drawing Standards...</Name>
+          <Command>^C^C_STANDARDS</Command>
+          <Image ID="layer_translator"/>
+          <CLICommand>STANDARDS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="checkstandards">
+        <Macro>
+          <Name>Check Standards...</Name>
+          <Command>^C^C_CHECKSTANDARDS</Command>
+          <Image ID="layer_translator"/>
+          <CLICommand>CHECKSTANDARDS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="exportlayout">
+        <Macro>
+          <Name>Export Layout to Model...</Name>
+          <Command>^C^C_EXPORTLAYOUT</Command>
+          <Image ID="save"/>
+          <CLICommand>EXPORTLAYOUT</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="script">
         <Macro>
           <Name>Run Script...</Name>
@@ -10833,6 +10921,46 @@
           <Command>^C^C_CHSPACE</Command>
           <Image ID="ui/swap"/>
           <CLICommand>CHSPACE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="layvpi">
+        <Macro>
+          <Name>Isolate Layer in Viewport</Name>
+          <Command>^C^C_LAYVPI</Command>
+          <Image ID="layvpfrz"/>
+          <CLICommand>LAYVPI</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="breakline">
+        <Macro>
+          <Name>Break Line</Name>
+          <Command>^C^C_BREAKLINE</Command>
+          <Image ID="polyline"/>
+          <CLICommand>BREAKLINE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="xlist">
+        <Macro>
+          <Name>List Nested Object</Name>
+          <Command>^C^C_XLIST</Command>
+          <Image ID="list"/>
+          <CLICommand>XLIST</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="matchcell">
+        <Macro>
+          <Name>Match Table Cells</Name>
+          <Command>^C^C_MATCHCELL</Command>
+          <Image ID="table_cell_contents"/>
+          <CLICommand>MATCHCELL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="spacetrans">
+        <Macro>
+          <Name>Convert Length between Spaces</Name>
+          <Command>'_SPACETRANS</Command>
+          <Image ID="ui/swap"/>
+          <CLICommand>SPACETRANS</CLICommand>
         </Macro>
       </MenuMacro>
       <MenuMacro UID="vplayer">
@@ -12283,6 +12411,18 @@
               <MacroRef MenuMacroID="script"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Re&amp;cord Actions</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="actrecord"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>S&amp;top Recording...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="actstop"/>
+            </MenuItem>
+          </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuRef pUID="mnToolsNewUcs"/>
           <PopMenuItem>
@@ -12297,6 +12437,18 @@
             <NameRef>La&amp;yer Translator...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="laytrans"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Drawing &amp;Standards...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="standards"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Chec&amp;k Standards...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="checkstandards"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
@@ -12678,6 +12830,12 @@
             <NameRef>Delete D&amp;uplicate Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="overkill"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Find Copies as &amp;Blocks</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="bsearch"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
@@ -15660,6 +15818,30 @@
               <MacroRef MenuMacroID="drawingrecovery"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Recover...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="recover"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Convert Drawings...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="dwgconvert"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Export Layout to Mode&amp;l...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="exportlayout"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Who Has the Drawing...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="whohas"/>
+            </MenuItem>
+          </PopMenuItem>
         </PopMenu>
         <PopMenu UID="mnFileImport">
           <Name>&amp;Import</Name>
@@ -16630,6 +16812,11 @@
               <MacroRef MenuMacroID="attin"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="xlist"/>
+            </MenuItem>
+          </PopMenuItem>
         </PopMenu>
         <PopMenu UID="mnExpressText">
           <Name>&amp;Text</Name>
@@ -16709,6 +16896,16 @@
               <MacroRef MenuMacroID="vpscale"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="layvpi"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="spacetrans"/>
+            </MenuItem>
+          </PopMenuItem>
         </PopMenu>
         <PopMenu UID="mnExpressModify">
           <Name>&amp;Modify</Name>
@@ -16728,6 +16925,11 @@
             <NameRef>&amp;Delete Duplicate Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="overkill"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="breakline"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>

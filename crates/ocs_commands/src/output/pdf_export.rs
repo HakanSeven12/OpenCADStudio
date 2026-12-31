@@ -26,6 +26,7 @@ use std::path::Path;
 // Shared plot model: `PlotWire`, `PlotImage`, `PlotContent`, `PlotGroupSplits`
 // and friends live in `crate::output::plot`. The `Pdf*` names remain as aliases so
 // the scene, the print pipeline and every other call site keep compiling.
+use crate::output::plot_stamp::PlotStamp;
 pub use crate::output::plot::{
     PlotContent, PlotGroupSplits, PlotImage, PlotOptions as PdfPlotOptions,
     PlotPage as PdfPageInput, PlotQuality, PlotWire,
@@ -2738,8 +2739,8 @@ fn append_pdf_page(
     if options.merge_lines {
         ops.push(Op::RestoreGraphicsState);
     }
-    if options.stamp {
-        emit_plot_stamp(&mut ops);
+    if let Some(stamp) = page.plot_stamp() {
+        emit_plot_stamp(&mut ops, &stamp, text_fonts, options);
     }
 
     let page = PdfPage::new(Mm(paper_w), Mm(paper_h), ops);
@@ -3418,32 +3419,42 @@ fn emit_merged_fill<'a>(ops: &mut Vec<Op>, pieces: impl Iterator<Item = &'a [[f3
     });
 }
 
-fn emit_plot_stamp(ops: &mut Vec<Op>) {
-    let label = crate::output::svg_export::plot_stamp_label();
-    ops.extend([
-        Op::SaveGraphicsState,
-        Op::StartTextSection,
-        Op::SetTextCursor {
-            pos: Point::new(Mm(4.0), Mm(3.0)),
-        },
-        Op::SetFont {
-            font: PdfFontHandle::Builtin(BuiltinFont::Helvetica),
-            size: Pt(6.0),
-        },
-        Op::SetFillColor {
-            col: Color::Rgb(Rgb {
-                r: 0.25,
-                g: 0.25,
-                b: 0.25,
-                icc_profile: None,
-            }),
-        },
-        Op::ShowText {
-            items: vec![TextItem::Text(label)],
-        },
-        Op::EndTextSection,
-        Op::RestoreGraphicsState,
-    ]);
+/// The plot stamp, in the PDF's own Helvetica, else with the glyphs of its
+/// font.
+fn emit_plot_stamp(ops: &mut Vec<Op>, stamp: &PlotStamp, fonts: &mut TextFonts, options: PdfPlotOptions) {
+    ops.push(Op::SaveGraphicsState);
+    if stamp.is_plain() {
+        let [x, y] = stamp.at.map(|mm| mm as f32);
+        ops.extend([
+            Op::StartTextSection,
+            if stamp.vertical {
+                Op::SetTextMatrix {
+                    matrix: printpdf::TextMatrix::Raw([0.0, 1.0, -1.0, 0.0, x * MM_TO_PT, y * MM_TO_PT]),
+                }
+            } else {
+                Op::SetTextCursor { pos: Point::new(Mm(x), Mm(y)) }
+            },
+            Op::SetFont {
+                font: PdfFontHandle::Builtin(BuiltinFont::Helvetica),
+                size: Pt(stamp.height as f32 * MM_TO_PT),
+            },
+            Op::SetFillColor {
+                col: Color::Rgb(Rgb {
+                    r: 0.25,
+                    g: 0.25,
+                    b: 0.25,
+                    icc_profile: None,
+                }),
+            },
+            Op::ShowText {
+                items: vec![TextItem::Text(stamp.label.clone())],
+            },
+            Op::EndTextSection,
+        ]);
+    } else {
+        emit_text(ops, fonts, &[stamp.wire()], 0.0, 0.0, 1.0, None, options);
+    }
+    ops.push(Op::RestoreGraphicsState);
 }
 
 /// The gradient fills of the pages being rendered, each a PDF shading named
@@ -5467,6 +5478,7 @@ mod tests {
             options: PdfPlotOptions::default(),
             plot_style: None,
             geopdf: None,
+            stamp: None,
         }
     }
 

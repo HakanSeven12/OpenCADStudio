@@ -129,3 +129,23 @@ fn the_next_letter_opens_a_closed_list_again() {
     type_text(&mut app, "LINE");
     assert!(app.cursor_list_open());
 }
+
+/// With the choice in Options, a shown command line lists them itself; hidden
+/// (Ctrl+9), the list is at the cursor again.
+#[test]
+fn a_shown_command_line_lists_the_matches_without_a_click_on_it() {
+    crate::ui::with_headless_ui(|| {
+        let mut app = typing("LIN");
+        app.prefs.suggestions_at_command_line = true;
+        app.prefs.command_line_hidden = true;
+        assert!(app.cursor_list_open());
+        app.prefs.command_line_hidden = false;
+        assert!(!app.command_line.claimed);
+        assert!(!app.cursor_list_open(), "one list, not two");
+        let (rows, _) = app.command_line.dynamic_prompt_rows();
+        let second = rows[1].label.clone();
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), WINDOW, app.view_main());
+        assert!(ui.find(second.as_str()).is_ok(), "{second} is not listed");
+    });
+}

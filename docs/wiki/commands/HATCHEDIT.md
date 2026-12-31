@@ -27,6 +27,9 @@ ribbon: Home tab › Modify panel
 | **REmove boundaries** (`RE`) | Click near each boundary of the hatch to take away, then press Enter. The hatch shows without it as soon as you click. The hatch keeps at least one boundary. **Remove** on the Hatch tab and the Hatch settings panel's **Remove boundaries** button start it too. |
 | **Separate hatches** (`H`) | Splits a hatch with several separate areas into one hatch per area. |
 
+## Script form
+`-HATCHEDIT` is the same command: HATCHEDIT asks everything on the command line.
+
 ## Notes
 - The command is also on the right-click menu of a selected hatch.
 - The default pattern angle in angle brackets uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)), and the default pattern scale is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.

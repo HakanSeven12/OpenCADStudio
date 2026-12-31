@@ -2347,6 +2347,8 @@ impl OpenCADStudio {
                     ("DXF Files", "dxf")
                 } else if ext.eq_ignore_ascii_case("dwt") {
                     ("Drawing Template (*.dwt)", "dwt")
+                } else if ext.eq_ignore_ascii_case("dws") {
+                    ("Drawing Standards (*.dws)", "dws")
                 } else {
                     ("DWG Files", "dwg")
                 };
@@ -2694,7 +2696,7 @@ impl OpenCADStudio {
             let mut losses = self
                 .drawing_properties_loss(i, ext, version)
                 .unwrap_or_default();
-            if matches!(ext, "dwg" | "dwt" | "dxf") {
+            if matches!(ext, "dwg" | "dwt" | "dws" | "dxf") {
                 let doc = &self.tabs[i].scene.session.document;
                 losses.extend(
                     crate::io::mtext_losses_on_save(doc, version, ext == "dxf")
@@ -2731,7 +2733,7 @@ impl OpenCADStudio {
     ) -> Option<Vec<String>> {
         let (format, is_dxf) = match ext {
             "dxf" => ("DXF", true),
-            "dwg" | "dwt" => ("DWG", false),
+            "dwg" | "dwt" | "dws" => ("DWG", false),
             _ => return None,
         };
         let lost = crate::io::drawing_properties_lost_on_save(

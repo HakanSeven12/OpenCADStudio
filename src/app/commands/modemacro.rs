@@ -77,7 +77,7 @@ impl OpenCADStudio {
             "CTAB" => return Some(session.current_layout.clone()),
             "CMDACTIVE" => return flag(tab.active_cmd.is_some()),
             "CMDNAMES" => {
-                return Some(tab.active_cmd.as_ref().map_or("", |c| c.name()).to_string())
+                return Some(tab.active_cmd.as_ref().map_or("", |c| crate::command::known_name(c.name())).to_string())
             }
             "GRIDMODE" => return flag(self.panels_shown.show_grid),
             "SNAPMODE" => return flag(self.snapper.grid_snap()),

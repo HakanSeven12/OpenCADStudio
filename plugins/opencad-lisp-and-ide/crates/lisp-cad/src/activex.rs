@@ -1772,6 +1772,20 @@ fn vlax_invoke_method_inner(
         },
         VLA_LINETYPES => match method_upper {
             "ITEM" => activex_items::linetype_item(br, extra),
+            "LOAD" => match extra {
+                [Value::Str(name), Value::Str(file)] => {
+                    br.load_linetype(name, file).map_err(LispError::Cad)?;
+                    Ok(Value::Nil)
+                }
+                [_, _] => Err(LispError::TypeError {
+                    expected: "linetype name and file name strings",
+                    actual: format!("{} {}", extra[0], extra[1]),
+                }),
+                _ => Err(LispError::WrongArgCount {
+                    expected: "2 (linetype name, file name)",
+                    actual: extra.len(),
+                }),
+            },
             _ => Err(LispError::Cad(format!(
                 "ActiveX method '{}' is not supported on IAcadLineTypes",
                 method_upper
@@ -3161,7 +3175,8 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "INSERTBLOCK"
         ),
         VLA_LAYERS | VLA_BLOCKS | VLA_LAYOUTS => matches!(method_upper, "ITEM" | "ADD"),
-        VLA_LINETYPES | VLA_TEXTSTYLES => method_upper == "ITEM",
+        VLA_LINETYPES => matches!(method_upper, "ITEM" | "LOAD"),
+        VLA_TEXTSTYLES => method_upper == "ITEM",
         VLA_GROUPS => activex_groups::collection_has_method(method_upper),
         _ => {
             if let Some(item) = lookup_table_item(handle) {

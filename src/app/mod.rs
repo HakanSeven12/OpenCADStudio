@@ -3169,7 +3169,7 @@ pub(crate) struct PluginHost {
     /// The active tab and command plugins were last told of, so a message
     /// and a control request that both see a change tell it once (#4659).
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) published_command: Option<(u64, Option<&'static str>)>,
+    pub(super) published_command: Option<(u64, Option<String>)>,
     /// The last command dispatched (tab, verb) since plugins were last told.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) dispatched_command: Option<(u64, String)>,

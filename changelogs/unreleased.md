@@ -344,6 +344,7 @@
 - `TEXT` starts horizontal again after a text whose angle was picked with the mouse. Only an angle you type is kept for the next text (#6266).
 - **LISP:** `getdist`, `getangle` and the other input functions without a prompt of their own ask with the line the routine printed before, such as *Height <2.5>:*, no longer with *Specify second point:* (#6358).
 - **LISP:** `(command "DTEXT" point height angle)` waits until the text is typed on the drawing, so a routine can work on it afterwards, as those that join the letters of Persian SHX fonts do (#6266).
+- **LISP reactors:** a routine that changes the layer, color, linetype or lineweight when a command starts, such as a layer director, works: `setvar` no longer ends the command you are in. Reactors hear `RECTANG`, `CIRCLE` or `POLYGON` for every way to draw one, and `TEXT` and `MTEXT` end when the text is there. `S::STARTUP` runs once the files of a drawing are loaded (#6470).
 - **KATEB and routines like it** take text from the **Persian keyboard**: you see Persian in the box while you type, and the routine gets the keys you pressed. There is no need to switch to the English keyboard (#6368).
 - Panning again over the same part of a **large plan with references**, and turning the wheel back and forth near the overview, prepares the view faster. *([@zeber05](https://github.com/zeber05))* (#6267)
 - A **large plan** that is in view almost as a whole pans past its edge and zooms back in with less waiting. *([@zeber05](https://github.com/zeber05))*

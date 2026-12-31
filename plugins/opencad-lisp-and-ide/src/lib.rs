@@ -463,6 +463,11 @@ mod tests {
             self.sysvars.get(&name.to_ascii_uppercase()).cloned()
         }
         fn set_system_variable(&mut self, name: &str, value: ocs_plugin_api::host::HostSettingValue) -> Result<ocs_plugin_api::host::HostSettingValue, String> {
+            let text = match &value {
+                ocs_plugin_api::host::HostSettingValue::Number(n) => n.to_string(),
+                ocs_plugin_api::host::HostSettingValue::Text(t) => t.clone(),
+            };
+            self.commands.push(format!("SETVAR {} {text}", name.to_ascii_uppercase()));
             self.sysvars.insert(name.to_ascii_uppercase(), value.clone());
             Ok(value)
         }

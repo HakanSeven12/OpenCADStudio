@@ -605,6 +605,12 @@ pub trait CadBridge: Send + Sync {
         None
     }
 
+    /// Loads linetype `name` from the `.lin` file `file` (`vla-load`).
+    fn load_linetype(&mut self, name: &str, file: &str) -> Result<(), String> {
+        let _ = (name, file);
+        Err("loading linetypes is not supported by this host".into())
+    }
+
     fn tbl_search_setnext(&mut self, table: &str, symbol: &str, set_next: bool) -> Option<Vec<(i16, DxfValue)>> {
         let _ = set_next;
         self.tbl_search(table, symbol)

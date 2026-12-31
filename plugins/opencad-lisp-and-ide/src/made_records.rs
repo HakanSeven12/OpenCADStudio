@@ -138,6 +138,59 @@ fn linetype(name: String, elist: &[(i16, DxfValue)]) -> Result<TableOperation, S
     Ok(TableOperation::LinetypeLoad { definition })
 }
 
+/// The program's own linetypes.
+const LINETYPES: &str = include_str!("../../../assets/linetypes/OpenCADStudio.lin");
+
+/// Puts the program's linetype file in the Support folder, unless one is there.
+pub(super) fn ensure_linetype_file() {
+    let [support, _] = super::search_folders();
+    let file = support.join("OpenCADStudio.lin");
+    if !file.exists() && std::fs::create_dir_all(&support).is_ok() {
+        let _ = std::fs::write(file, LINETYPES);
+    }
+}
+
+/// The definition of linetype `name` in the text of a `.lin` file.
+fn lin_definition(source: &str, name: &str) -> Option<String> {
+    let mut lines = source.lines().skip_while(|line| {
+        line.trim().strip_prefix('*').is_none_or(|head| {
+            !head.split(',').next().unwrap_or_default().trim().eq_ignore_ascii_case(name.trim())
+        })
+    });
+    let head = lines.next()?.trim();
+    let pattern = lines
+        .map(str::trim)
+        .take_while(|line| !line.starts_with('*'))
+        .find(|line| !line.is_empty() && !line.starts_with(";;"))?;
+    Some(format!("{head}\n{pattern}\n"))
+}
+
+/// `vla-load`: linetype `name` from the `.lin` file `file`, by its path or in the
+/// support folders. The standard files a drawing program comes with stand for
+/// the program's own linetypes when they are not there.
+pub(super) fn load_linetype(name: &str, file: &str) -> Result<(), String> {
+    if with_document(|doc| doc.line_types.get(name).is_some())? {
+        return Err(format!("linetype {name:?} already exists"));
+    }
+    let path = std::path::PathBuf::from(if cfg!(windows) { file.to_owned() } else { file.replace('\\', "/") });
+    let found = std::iter::once(path.clone())
+        .chain(path.file_name().into_iter().flat_map(|name| super::search_folders().map(|dir| dir.join(name))))
+        .find(|candidate| candidate.is_file());
+    let source = match found {
+        Some(found) => super::read_lsp_text(&found).map_err(|e| format!("{file}: {e}"))?,
+        None if ["acad.lin", "acadiso.lin", "OpenCADStudio.lin"]
+            .iter()
+            .any(|own| path.file_name().is_some_and(|name| name.eq_ignore_ascii_case(own))) =>
+        {
+            LINETYPES.to_owned()
+        }
+        None => return Err(format!("linetype file {file:?} not found")),
+    };
+    let definition = lin_definition(&source, name)
+        .ok_or_else(|| format!("linetype {name:?} is not in {file:?}"))?;
+    super::table_op(TableOperation::LinetypeLoad { definition })
+}
+
 /// The space the layout name (410), or paper space (67) alone, gives an
 /// entity: the block of that layout. `None` without either: the current one.
 /// A layout the drawing does not have is refused.
@@ -202,4 +255,18 @@ fn in_model_space(doc: &CadDocument, entity: &EntityType) -> bool {
             .block_records
             .iter()
             .any(|r| r.handle == owner && r.name.eq_ignore_ascii_case("*Model_Space"))
+}
+
+#[cfg(test)]
+mod linetype_file_tests {
+    use super::lin_definition;
+
+    #[test]
+    fn a_definition_is_found_by_its_name_in_any_case() {
+        let source = "; own\n*GAS,Gas ---\nA,.5,-.2\n\n*HIDDEN2,x\n;;note\nA,.1,-.1\n*LAST,y";
+        assert_eq!(lin_definition(source, "hidden2").as_deref(), Some("*HIDDEN2,x\nA,.1,-.1\n"));
+        assert_eq!(lin_definition(source, "HIDDEN"), None);
+        assert_eq!(lin_definition(source, "LAST"), None);
+        assert!(lin_definition(super::LINETYPES, "HIDDEN").is_some());
+    }
 }

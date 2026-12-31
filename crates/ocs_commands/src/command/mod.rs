@@ -2524,6 +2524,24 @@ pub fn box_corner_options() -> Vec<CmdOption> {
     ]
 }
 
+/// The name users, plugins and macros know a command by: the ways to draw a
+/// circle (`CIRCLE_2P`) are all CIRCLE. Any other name stays as it is.
+pub fn known_name(name: &str) -> &str {
+    match name {
+        "MULTIPOINT" => "POINT",
+        "SPLINECV" => "SPLINE",
+        "ARRAY3D" => "3DARRAY",
+        "ZOOM WINDOW" => "ZOOM",
+        "TABLE CELL" => "TABLEDIT",
+        _ => match name.split('_').next() {
+            Some("RECT") => "RECTANG",
+            Some("POLY") => "POLYGON",
+            Some(family @ ("ARC" | "CIRCLE" | "ELLIPSE")) => family,
+            _ => name,
+        },
+    }
+}
+
 pub trait CadCommand: Send {
     /// What a command shows in the host's panels while it runs: the table cell it edits, the surface list, Quick Calc's pick step, the picked faces and the area preview.
     fn host_display(&self) -> Option<&dyn HostDisplay> {

@@ -2079,7 +2079,7 @@ impl OpenCADStudio {
     /// Tell plugins the active tab's command when it changed since they
     /// were last told: after every message, and after a control request,
     /// which a headless instance serves outside `update` (#4659). A
-    /// command's name is `&'static str`, so this runs on every message — a
+    /// name is copied only when it changed, so this runs on every message — a
     /// mouse move included — without allocating.
     ///
     /// A command parked under a point modifier or a transparent command
@@ -2089,36 +2089,52 @@ impl OpenCADStudio {
     /// 10,10` — is told as starting and then ending.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn publish_command_state(&mut self) {
-        let now = self.tabs.get(self.active_tab).map(|tab| {
-            (
-                tab.id,
-                tab.suspended_cmd
-                    .as_ref()
-                    .or(tab.active_cmd.as_ref())
-                    .map(|command| command.name()),
-            )
-        });
         let ran = self.plugins.dispatched_command.take();
         let publish = crate::plugin::v4_support::publish_command_state_changed;
-        if let (Some((tab_id, verb)), Some((now_tab, None))) = (ran, now) {
-            let idle_before = match self.plugins.published_command {
-                Some((tab, command)) => tab != tab_id || command.is_none(),
-                None => true,
-            };
-            if tab_id == now_tab && idle_before {
-                publish(tab_id, Some(verb));
+        let Some((tab_id, now)) = self.command_for_plugins() else {
+            self.plugins.published_command = None;
+            return;
+        };
+        let before = self.plugins.published_command.as_ref();
+        if let (Some((ran_tab, verb)), None) = (ran, now) {
+            let idle_before = before.is_none_or(|(tab, command)| *tab != tab_id || command.is_none());
+            if ran_tab == tab_id && idle_before {
+                publish(tab_id, Some(crate::command::known_name(&verb).to_owned()));
                 publish(tab_id, None);
-                self.plugins.published_command = now;
+                self.plugins.published_command = Some((tab_id, None));
                 return;
             }
         }
-        if now == self.plugins.published_command {
+        if before.is_some_and(|(tab, command)| *tab == tab_id && command.as_deref() == now) {
             return;
         }
-        self.plugins.published_command = now;
-        if let Some((tab_id, command)) = now {
-            publish(tab_id, command.map(str::to_owned));
+        let now = now.map(str::to_owned);
+        self.plugins.published_command = Some((tab_id, now.clone()));
+        publish(tab_id, now);
+    }
+
+    /// The active tab and the command plugins are told runs in it. A command
+    /// that asks for its text in an editor (TEXT, MTEXT, a leader) runs until
+    /// the text is there, so a layer set for it is still set then (#6470).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn command_for_plugins(&self) -> Option<(u64, Option<&str>)> {
+        let tab = self.tabs.get(self.active_tab)?;
+        if let Some(command) = tab.suspended_cmd.as_ref().or(tab.active_cmd.as_ref()) {
+            return Some((tab.id, Some(crate::command::known_name(command.reported_name()))));
         }
+        let (asked, new, edit) = if let Some(editor) = &self.mtext_editor {
+            (editor.editing.is_none() || editor.joins_run.is_some(), "MTEXT", "MTEDIT")
+        } else if let Some(editor) = &self.text_inline {
+            (editor.editing.is_none(), "TEXT", "TEXTEDIT")
+        } else {
+            return Some((tab.id, None));
+        };
+        let running = match &self.plugins.published_command {
+            _ if !asked => edit,
+            Some((told, Some(command))) if *told == tab.id => command.as_str(),
+            _ => new,
+        };
+        Some((tab.id, Some(running)))
     }
 
     /// The colour the Select Color panel shows as "Current", and whether the

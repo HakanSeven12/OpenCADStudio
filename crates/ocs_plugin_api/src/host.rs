@@ -2987,6 +2987,11 @@ pub trait HostApi {
     /// lacks it), `HPSCALE` (positive) and `HPANG` (degrees).
     /// `GEOMARKERVISIBILITY` (0 or 1) is kept with the drawing and is one
     /// undo step. `system_variable` reads them all back too.
+    ///
+    /// Every other variable SETVAR takes is set here too, and `CECOLOR` and
+    /// `CELTYPE`, with the value as SETVAR reads it. The command the user is in
+    /// goes on, nothing is written to the command line, and it is no undo step
+    /// of its own. A user can turn this off with `SCRIPTCOMMANDS`.
     fn set_system_variable(
         &mut self,
         _name: &str,

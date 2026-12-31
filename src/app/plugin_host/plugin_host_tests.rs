@@ -3721,6 +3721,44 @@ fn system_variables_change_without_command_reentry() {
     );
 }
 
+/// #6470: a reactor sets variables while the user's command runs. The command
+/// goes on, nothing is written to the command line, and U has no step for it.
+#[test]
+fn a_variable_set_while_a_command_runs_leaves_the_command_alone() {
+    use HostSettingValue::{Number, Text};
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let _ = app.dispatch_command("CIRCLE");
+    let lines = app.command_line.history.len();
+    let last = app.tabs[0].last_cmd.clone();
+    let mut host = HostSession::new(&mut app, 0);
+    for (name, value) in [
+        ("CECOLOR", Text("3".into())),
+        ("CELTYPE", Text("Continuous".into())),
+        ("CELWEIGHT", Number(25.0)),
+        ("CETRANSPARENCY", Number(40.0)),
+        ("LTSCALE", Number(2.5)),
+        ("FILLETRAD", Number(4.0)),
+    ] {
+        assert!(host.set_system_variable(name, value).is_ok(), "{name}");
+    }
+    assert!(host.set_system_variable("NOSUCHVAR", Number(1.0)).is_err());
+    assert!(host.set_system_variable("CELTYPE", Text("NoSuchLinetype".into())).is_err());
+    assert!(host.set_system_variable("SCRIPTCOMMANDS", Number(0.0)).is_err());
+    let tab = &app.tabs[0];
+    let header = &tab.scene.session.document.header;
+    assert_eq!(tab.active_cmd.as_ref().map(|c| c.name()), Some("CIRCLE"));
+    assert_eq!(header.current_entity_color, document::types::Color::Index(3));
+    assert_eq!(header.current_linetype_name, "Continuous");
+    assert_eq!(header.current_line_weight, 25);
+    assert_eq!(header.linetype_scale, 2.5);
+    assert!(tab.history.undo_stack.is_empty() && tab.history.pending.is_none());
+    assert_eq!(tab.last_cmd, last);
+    let written: Vec<_> = app.command_line.history[lines..].iter().map(|e| e.text.clone()).collect();
+    // Only the refusals are told.
+    assert!(!written.iter().any(|line| line.contains("CELWEIGHT") || line.contains("LTSCALE")), "{written:?}");
+}
+
 /// A plugin that writes the location hides its marker, in the same undo step
 /// as the rest of its work.
 #[test]

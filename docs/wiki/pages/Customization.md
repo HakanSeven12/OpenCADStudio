@@ -65,7 +65,7 @@ Your settings folder also has `patterns` and `linetypes` folders that work the s
 
 ## The status bar
 
-The menu at the right end of the status bar chooses which buttons it shows. Right-click a button for its settings.
+The menu at the right end of the status bar chooses which buttons it shows. Some are hidden at first, such as Grid, Snap, Visual Style, View Direction, Lasso and Quad. Right-click a button for its settings.
 
 ## System variables
 

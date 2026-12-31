@@ -33,7 +33,7 @@
           <Name>Civil Classic</Name>
         </WorkspaceConfig>
       </WorkspaceConfigRoot>
-      <Workspace UID="wsAllTools" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="wsAllTools" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>All Tools</Name>
         <Description>The ribbon with every tab: 2D drawing, 3D models and civil engineering.</Description>
         <WSPopRoot>
@@ -87,7 +87,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
-      <Workspace UID="wsDraftingAnnotation" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="wsDraftingAnnotation" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>Drafting &amp; Annotation</Name>
         <Description>The ribbon with the tabs for 2D drawing, dimensions and text.</Description>
         <WSPopRoot>
@@ -133,7 +133,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
-      <Workspace UID="ws3dBasics" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="ws3dBasics" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>3D Basics</Name>
         <Description>The ribbon with the tabs for simple 3D models.</Description>
         <WSPopRoot>
@@ -178,7 +178,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
-      <Workspace UID="ws3dModeling" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="ws3dModeling" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>3D Modeling</Name>
         <Description>The ribbon with the tabs for 3D models, surfaces and meshes.</Description>
         <WSPopRoot>
@@ -228,7 +228,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
-      <Workspace UID="wsCivil" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="wsCivil" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>Civil</Name>
         <Description>The ribbon with the tabs for civil engineering.</Description>
         <WSPopRoot>

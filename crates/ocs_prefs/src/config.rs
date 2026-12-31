@@ -378,6 +378,7 @@ impl AppConfig {
     /// same after an update. A toolbar kept below the ribbon showed the
     /// pull-down menus in the title bar: they stay there.
     pub fn migrate(&mut self) {
+        self.statusbar.migrate();
         if self.ribbon.layout.migrate_legacy() && self.settings.show_menu_bar {
             self.settings.menu_bar_position = crate::settings::MenuBarPosition::TitleBar;
         }

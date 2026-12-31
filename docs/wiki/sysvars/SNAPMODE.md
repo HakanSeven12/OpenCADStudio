@@ -13,4 +13,4 @@ related: SNAP, SNAPUNIT, GRIDMODE, DSETTINGS
 | 1 | The cursor moves in the steps [`SNAPUNIT`](SNAPUNIT-System-Variable) sets. |
 
 ## Notes
-- **F9** and the Snap button on the status bar switch it.
+- **F9** and the Snap button at the top left of the viewport switch it.

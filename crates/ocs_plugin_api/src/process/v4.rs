@@ -112,6 +112,7 @@ fn a_step_carries_out(payload: &PluginRequest) -> bool {
             | GetSystemVariable { .. }
             | QueryEntities { .. }
             | GetEntitiesBatch { .. }
+            | EntityBounds { .. }
             | ReadRecord { .. }
             | ReadXRecord { .. }
             | ReadXRecords { .. }
@@ -3003,5 +3004,16 @@ mod tests {
             served.iter().all(|a| !matches!(a, PluginResponse::Error(_))),
             "{served:?}"
         );
+    }
+
+    #[test]
+    fn entity_bounds_is_served_during_interactive_steps_and_questions() {
+        let req = PluginRequest::EntityBounds {
+            entity: Box::new(document::EntityType::Text(Box::new(
+                document::entities::Text::with_value("HI", document::types::Vector3::ZERO),
+            ))),
+        };
+        assert!(a_step_carries_out(&req));
+        assert!(a_question_reads(&req));
     }
 }

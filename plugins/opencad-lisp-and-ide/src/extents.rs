@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
 type Corners = ([f64; 3], [f64; 3]);
+type EntityMeasurer<'a> = &'a dyn Fn(&EntityType) -> Result<Option<Corners>, String>;
 
 /// Width of a letter by its height, as in `textbox`.
 const LETTER: f64 = 0.65;
@@ -25,11 +26,26 @@ const LETTER: f64 = 0.65;
 const LINE: f64 = 5.0 / 3.0;
 
 /// `None`: no such entity.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn of_handle(doc: &CadDocument, handle: u64) -> Option<Result<Corners, String>> {
+    of_handle_with_measurer(doc, handle, None)
+}
+
+/// `None`: no such entity. When `measure` is provided and supported by the host,
+/// text-bearing entities (`TEXT`, `MTEXT`, `ATTRIB`, `ATTDEF`) use the host's
+/// glyph-accurate layout extents instead of the fixed-width fallback.
+pub(super) fn of_handle_with_measurer(
+    doc: &CadDocument,
+    handle: u64,
+    measure: Option<EntityMeasurer<'_>>,
+) -> Option<Result<Corners, String>> {
+    let mut boxes = Boxes::new(doc, measure);
     let found = match find_insert_child(doc, handle) {
-        Some((insert, InsertChild::Attrib(at))) => attribute(insert.attributes.get(at)?),
+        Some((insert, InsertChild::Attrib(at))) => {
+            boxes.measure_attribute(insert.attributes.get(at)?)
+        }
         Some((_, InsertChild::Seqend)) => None,
-        None => Boxes::new(doc).entity(doc.get_entity(Handle::new(handle))?),
+        None => boxes.entity(doc.get_entity(Handle::new(handle))?),
     };
     Some(
         found
@@ -40,16 +56,58 @@ pub(super) fn of_handle(doc: &CadDocument, handle: u64) -> Option<Result<Corners
 
 struct Boxes<'a> {
     doc: &'a CadDocument,
+    measure: Option<EntityMeasurer<'a>>,
     /// Boxes of the definitions, in their own coordinates. One in work counts as empty, so a
     /// block that contains itself ends.
     blocks: HashMap<String, Option<BoundingBox3D>>,
 }
 
 impl<'a> Boxes<'a> {
-    fn new(doc: &'a CadDocument) -> Self {
+    fn new(doc: &'a CadDocument, measure: Option<EntityMeasurer<'a>>) -> Self {
         Self {
             doc,
+            measure,
             blocks: HashMap::new(),
+        }
+    }
+
+    fn measure_text_entity(
+        &self,
+        entity: &EntityType,
+        fallback: impl FnOnce() -> Option<BoundingBox3D>,
+    ) -> Option<BoundingBox3D> {
+        if let Some(measure) = self.measure {
+            match measure(entity) {
+                Ok(Some((min, max))) => {
+                    return Some(BoundingBox3D::new(
+                        Vector3::new(min[0], min[1], min[2]),
+                        Vector3::new(max[0], max[1], max[2]),
+                    ));
+                }
+                Ok(None) => return None,
+                Err(_) => {}
+            }
+        }
+        fallback()
+    }
+
+    fn measure_attribute(&self, a: &AttributeEntity) -> Option<BoundingBox3D> {
+        if self.measure.is_some() {
+            let entity = EntityType::AttributeEntity(Box::new(a.clone()));
+            self.measure_text_entity(&entity, || attribute(a))
+        } else {
+            attribute(a)
+        }
+    }
+
+    fn measure_constant_definition(&self, a: &AttributeDefinition) -> Option<BoundingBox3D> {
+        if self.measure.is_some() {
+            let mut shown = a.clone();
+            shown.tag = a.default_value.clone();
+            let entity = EntityType::AttributeDefinition(Box::new(shown));
+            self.measure_text_entity(&entity, || definition(a, &a.default_value))
+        } else {
+            definition(a, &a.default_value)
         }
     }
 
@@ -67,7 +125,7 @@ impl<'a> Boxes<'a> {
             };
             let one = match member {
                 EntityType::AttributeDefinition(a) if !a.flags.constant => None,
-                EntityType::AttributeDefinition(a) => definition(a, &a.default_value),
+                EntityType::AttributeDefinition(a) => self.measure_constant_definition(a),
                 _ => self.entity(member),
             };
             all = join(all, one);
@@ -98,7 +156,7 @@ impl<'a> Boxes<'a> {
             .attributes
             .iter()
             .filter(|a| !a.flags.invisible)
-            .map(attribute)
+            .map(|a| self.measure_attribute(a))
             .fold(drawn, join)
     }
 
@@ -108,10 +166,12 @@ impl<'a> Boxes<'a> {
             EntityType::Dimension(d) => self
                 .block(&d.base().block_name)
                 .or_else(|| Some(entity.as_entity().bounding_box())),
-            EntityType::Text(t) => text(t),
-            EntityType::MText(t) => mtext(t),
-            EntityType::AttributeEntity(a) => attribute(a),
-            EntityType::AttributeDefinition(a) => definition(a, &a.tag),
+            EntityType::Text(t) => self.measure_text_entity(entity, || text(t)),
+            EntityType::MText(t) => self.measure_text_entity(entity, || mtext(t)),
+            EntityType::AttributeEntity(a) => self.measure_text_entity(entity, || attribute(a)),
+            EntityType::AttributeDefinition(a) => {
+                self.measure_text_entity(entity, || definition(a, &a.tag))
+            }
             EntityType::Ellipse(e) => ellipse(e),
             EntityType::LwPolyline(p) => {
                 Some(from_groups(&entity_to_dxf(entity)).ocs_to_wcs(p.normal))
@@ -538,7 +598,7 @@ mod tests {
     }
 
     fn near(entity: EntityType, host: &DebugHost, min: [f64; 3], max: [f64; 3]) {
-        let got = Boxes::new(host.document()).entity(&entity).unwrap();
+        let got = Boxes::new(host.document(), None).entity(&entity).unwrap();
         let close = |a: Vector3, b: [f64; 3]| {
             let d = a - Vector3::new(b[0], b[1], b[2]);
             d.length() < 1e-3
@@ -683,5 +743,69 @@ mod tests {
                 && bb.min.x >= 80.0,
             "MTEXT bbox origin should remain at WCS insertion_point, got {bb:?}"
         );
+    }
+
+    #[test]
+    fn host_measurer_overrides_heuristic_for_text_mtext_and_attributes() {
+        let mut doc = CadDocument::new();
+
+        let mut text = Text::new();
+        text.value = "IIII".into();
+        text.height = 10.0;
+        let text_h = doc.add_entity(EntityType::Text(Box::new(text))).unwrap();
+
+        let mut mt = MText::default();
+        mt.value = "AB".into();
+        mt.height = 5.0;
+        let mt_h = doc.add_entity(EntityType::MText(Box::new(mt))).unwrap();
+
+        let mut ins = Insert::new("BLK", Vector3::ZERO);
+        let mut attr = AttributeEntity::default();
+        attr.common.handle = Handle::new(0x9001);
+        attr.value = "TAGVAL".into();
+        attr.height = 4.0;
+        ins.attributes.push(attr);
+        let _ins_h = doc.add_entity(EntityType::Insert(Box::new(ins))).unwrap();
+
+        let exact_text = ([0.5, -0.25, 0.0], [7.25, 10.0, 0.0]);
+        let exact_mt = ([1.0, -5.0, 0.0], [8.5, 0.0, 0.0]);
+        let exact_attr = ([2.0, 0.0, 0.0], [11.5, 4.0, 0.0]);
+        let measure = |ent: &EntityType| -> Result<Option<Corners>, String> {
+            match ent {
+                EntityType::Text(_) => Ok(Some(exact_text)),
+                EntityType::MText(_) => Ok(Some(exact_mt)),
+                EntityType::AttributeEntity(_) => Ok(Some(exact_attr)),
+                _ => Err("unsupported".into()),
+            }
+        };
+
+        assert_eq!(
+            of_handle_with_measurer(&doc, text_h.value(), Some(&measure)).unwrap().unwrap(),
+            exact_text
+        );
+        assert_eq!(
+            of_handle_with_measurer(&doc, mt_h.value(), Some(&measure)).unwrap().unwrap(),
+            exact_mt
+        );
+        assert_eq!(
+            of_handle_with_measurer(&doc, 0x9001, Some(&measure)).unwrap().unwrap(),
+            exact_attr
+        );
+
+        // Host reporting Ok(None) means genuinely no extents (no heuristic fallback).
+        let no_extents = |_ent: &EntityType| -> Result<Option<Corners>, String> { Ok(None) };
+        assert!(
+            of_handle_with_measurer(&doc, text_h.value(), Some(&no_extents))
+                .unwrap()
+                .is_err()
+        );
+
+        // Host reporting Err(_) falls back cleanly to the fixed-width heuristic.
+        let unsupported =
+            |_ent: &EntityType| -> Result<Option<Corners>, String> { Err("unsupported".into()) };
+        let fallback = of_handle_with_measurer(&doc, text_h.value(), Some(&unsupported))
+            .unwrap()
+            .unwrap();
+        assert!((fallback.1[0] - 26.0).abs() < 1e-9, "got {fallback:?}");
     }
 }

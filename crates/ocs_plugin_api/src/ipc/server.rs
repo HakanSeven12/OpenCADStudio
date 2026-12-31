@@ -570,6 +570,7 @@ pub fn handle_plugin_request(
         AddMapTiles { source, tiles, trouble } => {
             PluginResponse::Bool(host.add_map_tiles(&source, tiles, trouble))
         }
+        EntityBounds { entity } => PluginResponse::EntityBounds(host.entity_bounds(&entity)),
         RefreshPanelTable { panel_id } => PluginResponse::Bool(if plugin_id.is_empty() {
             host.refresh_table(&panel_id)
         } else {

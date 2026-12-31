@@ -678,6 +678,11 @@ pub enum PluginRequest {
         tiles: Vec<crate::live_map::MapTile>,
         trouble: Option<String>,
     },
+    /// v117 (additive; appended at the tail): `HostApi::entity_bounds`,
+    /// answered with [`PluginResponse::EntityBounds`].
+    EntityBounds {
+        entity: Box<EntityType>,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.
@@ -813,6 +818,9 @@ pub enum PluginResponse {
     PlotMediaNames(Result<Vec<String>, String>),
     /// v81 (additive): the verdict of a `SetDrawOrder`.
     SetDrawOrderResult(Result<(), String>),
+    /// v117 (additive; appended at the tail): answer to
+    /// [`PluginRequest::EntityBounds`].
+    EntityBounds(Result<Option<([f64; 3], [f64; 3])>, String>),
 }
 
 /// Messages sent from the host to the plugin runner.

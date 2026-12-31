@@ -1129,6 +1129,9 @@ mod cloud_snap_tests;
 #[path = "cloud_compare_tests.rs"]
 mod cloud_compare_tests;
 #[cfg(test)]
+#[path = "cloud_compare_ifc_tests.rs"]
+mod cloud_compare_ifc_tests;
+#[cfg(test)]
 #[path = "cloud_weed_tests.rs"]
 mod cloud_weed_tests;
 #[cfg(test)]

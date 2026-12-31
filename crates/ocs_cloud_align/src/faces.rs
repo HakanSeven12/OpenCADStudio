@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use crate::math::Vec3;
+use crate::solid::Solid;
 
 /// A place on the faces, seen from a point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,6 +20,16 @@ pub struct Place {
     /// hole) and the point is not square over it: it lies past the rim, and
     /// its distance is not one to the faces.
     pub beside: bool,
+    /// The object the place is on; 0 for the faces of a surface.
+    pub object: u32,
+}
+
+/// What a face of a body belongs to.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Owner {
+    pub object: u32,
+    /// The body has an inside.
+    pub closed: bool,
 }
 
 impl Place {
@@ -58,6 +69,10 @@ const SEAM: f64 = 1e-9;
 /// The most faces of a leaf of the search tree.
 const LEAF: usize = 4;
 
+/// How far from an edge of a body it is looked at which side of it a point is
+/// on.
+const STEP: f64 = 1e-5;
+
 struct Face {
     corners: [Vec3; 3],
     normal: Vec3,
@@ -65,6 +80,7 @@ struct Face {
     edges: [u32; 3],
     /// Its corners among all corners.
     vertices: [u32; 3],
+    owner: Owner,
 }
 
 /// The normals of the faces that meet at an edge or a corner, added up. Which
@@ -106,6 +122,10 @@ pub struct Faces {
     edges: Vec<Meeting>,
     corners: Vec<Meeting>,
     nodes: Vec<Node>,
+    /// The bodies the faces are of; none for a surface.
+    solid: Option<Solid>,
+    /// Where the bodies' own coordinates have their nought.
+    solid_at: Vec3,
 }
 
 fn low(a: Vec3, b: Vec3) -> Vec3 {
@@ -119,23 +139,37 @@ fn high(a: Vec3, b: Vec3) -> Vec3 {
 impl Faces {
     /// Triangles whose corners run anticlockwise as seen from the front.
     pub fn new(triangles: &[[Vec3; 3]]) -> Faces {
-        Faces::build(triangles, false)
+        Faces::build(triangles, None, false)
     }
 
     /// Triangles of a surface: the front is the upper side, whichever way the
     /// corners run.
     pub fn upward(triangles: &[[Vec3; 3]]) -> Faces {
-        Faces::build(triangles, true)
+        Faces::build(triangles, None, true)
     }
 
-    fn build(triangles: &[[Vec3; 3]], upward: bool) -> Faces {
+    /// Faces of bodies, one owner for each; they and the bodies are round
+    /// `origin`. Their rim is an edge like any other: past it the distance is
+    /// to the edge.
+    pub(crate) fn of_bodies(triangles: &[[Vec3; 3]], owners: &[Owner], solid: Solid, origin: Vec3) -> Faces {
+        let made = Faces::build(triangles, Some(owners), false);
+        Faces { solid: Some(solid), solid_at: made.origin, origin: made.origin + origin, ..made }
+    }
+
+    /// The faces are of objects, and a place says of which.
+    pub fn has_objects(&self) -> bool {
+        self.solid.is_some()
+    }
+
+    fn build(triangles: &[[Vec3; 3]], owners: Option<&[Owner]>, upward: bool) -> Faces {
         let finite = |t: &&[Vec3; 3]| t.iter().all(|p| p.is_finite());
         let origin = triangles.iter().find(finite).map_or(Vec3::ZERO, |t| t[0]);
         let mut numbers: HashMap<[u64; 3], u32> = HashMap::new();
         let mut pairs: HashMap<(u32, u32), u32> = HashMap::new();
         let (mut edges, mut corners): (Vec<Meeting>, Vec<Meeting>) = (Vec::new(), Vec::new());
         let mut faces = Vec::with_capacity(triangles.len());
-        for t in triangles.iter().filter(finite) {
+        for (k, t) in triangles.iter().enumerate().filter(|(_, t)| finite(t)) {
+            let owner = owners.map_or(Owner::default(), |all| all[k]);
             let mut c = t.map(|p| p - origin);
             let mut normal = (c[1] - c[0]).cross(c[2] - c[0]);
             if upward && normal.z < 0.0 {
@@ -173,7 +207,7 @@ impl Faces {
                 }
             }
             if !flat {
-                faces.push(Face { corners: c, normal, edges: around, vertices });
+                faces.push(Face { corners: c, normal, edges: around, vertices, owner });
             }
         }
         for ((a, b), k) in &pairs {
@@ -187,7 +221,7 @@ impl Faces {
         if !faces.is_empty() {
             split(&mut faces, 0, &mut nodes);
         }
-        Faces { origin, faces, edges, corners, nodes }
+        Faces { origin, faces, edges, corners, nodes, solid: None, solid_at: Vec3::ZERO }
     }
 
     pub fn len(&self) -> usize {
@@ -215,7 +249,14 @@ impl Faces {
             let (part, at) = closest(p, &face.corners);
             let d2 = (p - at).norm2();
             // the inside of a face wins over the edge of its neighbour
-            let better = d2 < *best || (d2 == *best && (found.is_none() || matches!(part, Part::Inside)));
+            let better = d2 < *best
+                || (d2 == *best
+                    && match found {
+                        None => true,
+                        // the same face of two objects is that of the first
+                        Some((other, ..)) if self.faces[other].owner.object != face.owner.object => face.owner.object < self.faces[other].owner.object,
+                        Some(_) => matches!(part, Part::Inside),
+                    });
             if better {
                 *best = d2;
                 found = Some((k, part, at));
@@ -234,8 +275,18 @@ impl Faces {
             None => (square.abs(), square),
             Some(m) => (away.norm(), away.dot(m.normal)),
         };
-        let beside = meeting.is_some_and(|m| m.open) && (away - face.normal * square).norm() > ON_EDGE;
-        Some(Place { distance, in_front: side >= 0.0, beside })
+        let Some(solid) = &self.solid else {
+            let beside = meeting.is_some_and(|m| m.open) && (away - face.normal * square).norm() > ON_EDGE;
+            return Some(Place { distance, in_front: side >= 0.0, beside, object: 0 });
+        };
+        // At an edge the faces that meet there may be of several bodies: the
+        // material itself says whether the way to the point starts in it.
+        let in_front = if meeting.is_some() && face.owner.closed && distance > 0.0 {
+            solid.around(self.solid_at + at + away * (STEP / distance).min(0.5)) <= 0
+        } else {
+            side >= 0.0
+        };
+        Some(Place { distance, in_front, beside: false, object: face.owner.object })
     }
 
     /// The nearest place on the line through `point` along `direction` (of
@@ -280,7 +331,7 @@ impl Faces {
         }, &mut best);
         let (k, t) = found?;
         let in_front = -t * direction.dot(self.faces[k].normal) >= 0.0;
-        Some(Place { distance: t.abs(), in_front, beside: false })
+        Some(Place { distance: t.abs(), in_front, beside: false, object: self.faces[k].owner.object })
     }
 
     /// Looks at the faces of every box whose `gap` (a squared distance) is no

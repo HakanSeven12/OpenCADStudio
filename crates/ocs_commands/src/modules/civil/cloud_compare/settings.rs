@@ -9,6 +9,7 @@ use document::{Document, Handle};
 pub use ocs_cloud_align::compare::Way;
 use ocs_cloud_align::compare::{CompareOptions, NormalOptions};
 
+use super::objects::Pick;
 use super::APP;
 use crate::modules::civil::cutfill_map::{Request, Scheme};
 
@@ -116,6 +117,21 @@ const MOST_ALONG: f64 = 100.0;
 
 /// The tallest text of the legend, in drawing units.
 const MOST_HEIGHT: f64 = 1e6;
+
+/// What a drawing keeps of the design a cloud was compared with.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kept {
+    Surface(Handle),
+    /// IFC references with the objects chosen of each.
+    Objects(Vec<(Handle, Pick)>),
+}
+
+/// Begins what is kept of one IFC reference.
+const IFC: &str = "IFC=";
+
+/// The most bytes kept on a cloud: an object of a drawing holds 16 KB for all
+/// applications together.
+const MOST_KEPT: usize = 14_000;
 
 /// Everything typed and chosen, as typed.
 #[derive(Clone, Debug, PartialEq)]
@@ -404,8 +420,21 @@ impl Typed {
         self.asked(Field::TextHeight, MOST_HEIGHT)
     }
 
-    /// Keeps the settings on a cloud, after its handle and that of the surface.
-    pub fn write(&self, surface: Handle, document: &mut Document, cloud: Handle) {
+    /// Keeps the settings on a cloud. False, and nothing is kept, when it is more
+    /// than an object of a drawing can hold.
+    pub fn write(&self, design: &Kept, document: &mut Document, cloud: Handle) -> bool {
+        let values = self.kept(design, cloud);
+        let fits = values.is_some();
+        if fits {
+            crate::entities::dispatch::set_entity_xdata(document, cloud, APP, values);
+        }
+        fits
+    }
+
+    /// What is kept on a cloud: its handle and that of the surface, or of the
+    /// first IFC reference, then the settings, then the IFC objects. None when it
+    /// is too much.
+    pub fn kept(&self, design: &Kept, cloud: Handle) -> Option<Vec<XDataValue>> {
         let way = WAYS.iter().find(|(way, _)| *way == self.way).map_or("", |(_, key)| key);
         let on = |on: bool| if on { "1" } else { "0" }.to_string();
         let mut lines = vec![
@@ -421,18 +450,43 @@ impl Typed {
             lines.extend(only.iter().map(|c| format!("CLASS={c}")));
         }
         lines.extend(self.names.iter().flat_map(|(c, name)| strings(&format!("NAME{c}"), name)));
-        crate::entities::dispatch::set_entity_xdata(document, cloud, APP, Some([cloud, surface].map(XDataValue::Handle).into_iter().chain(lines.into_iter().map(XDataValue::String)).collect()));
+        let first = match design {
+            Kept::Surface(surface) => *surface,
+            Kept::Objects(picks) => picks.first().map_or(Handle::NULL, |p| p.0),
+        };
+        let mut values: Vec<XDataValue> = [cloud, first].map(XDataValue::Handle).into_iter().chain(lines.into_iter().map(XDataValue::String)).collect();
+        if let Kept::Objects(picks) = design {
+            for (insert, pick) in picks {
+                values.extend([XDataValue::String(IFC.to_string()), XDataValue::Handle(*insert)]);
+                values.extend(pick.say().iter().flat_map(|(key, value)| strings(key, value)).map(XDataValue::String));
+            }
+        }
+        let size: usize = values.iter().map(|v| if let XDataValue::String(s) = v { s.len() + 4 } else { 9 }).sum();
+        (size <= MOST_KEPT).then_some(values)
     }
 
-    /// The settings a cloud keeps, and the handle of the surface.
-    pub fn read(document: &Document, cloud: Handle) -> Option<(Typed, Handle)> {
+    /// The settings a cloud keeps, and what it was compared with.
+    pub fn read(document: &Document, cloud: Handle) -> Option<(Typed, Kept)> {
         let record = document.get_entity(cloud)?.common().extended_data.get_record(APP)?;
-        let handles = record.values.iter().filter_map(|v| if let XDataValue::Handle(h) = v { Some(*h) } else { None });
-        let surface = handles.skip(1).next()?;
-        let lines = record.values.iter().filter_map(|v| match v {
-            XDataValue::String(s) => Some(s.as_str()),
-            _ => None,
-        });
+        let is_ifc = |v: &XDataValue| matches!(v, XDataValue::String(s) if s == IFC);
+        let mut shares = record.values.split(is_ifc);
+        let own = shares.next()?;
+        let text = |v: &'_ XDataValue| if let XDataValue::String(s) = v { Some(s.clone()) } else { None };
+        let handle = |v: &XDataValue| if let XDataValue::Handle(h) = v { Some(*h) } else { None };
+        let surface = own.iter().filter_map(handle).nth(1)?;
+        let picks: Vec<(Handle, Pick)> = shares
+            .filter_map(|share| {
+                let mut pick = Pick::default();
+                let said: Vec<String> = share.iter().filter_map(text).collect();
+                joined(said.iter().map(String::as_str)).iter().for_each(|(key, value)| {
+                    pick.hear(key, value);
+                });
+                Some((share.iter().find_map(handle)?, pick))
+            })
+            .collect();
+        let design = if picks.is_empty() { Kept::Surface(surface) } else { Kept::Objects(picks) };
+        let lines: Vec<String> = own.iter().filter_map(text).collect();
+        let lines = lines.iter().map(String::as_str);
         let mut typed = Typed::default();
         for (key, value) in joined(lines) {
             let value = value.as_str();
@@ -457,6 +511,6 @@ impl Typed {
                 }
             }
         }
-        Some((typed, surface))
+        Some((typed, design))
     }
 }

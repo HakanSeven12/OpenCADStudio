@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use document::Handle;
 
+use super::objects::Pick;
 use super::settings::{parts, scaled, Field, Typed, WAYS};
 use super::NAME;
 use crate::modules::civil::conform::{number, words};
@@ -19,6 +20,8 @@ pub struct Line {
     /// A handle or a name; none: the only one of the drawing.
     pub cloud: Option<String>,
     pub surface: Option<String>,
+    /// IFC references, each by its handle or its name, with the objects chosen.
+    pub ifc: Vec<(String, Pick)>,
     pub typed: Typed,
     /// Draw the legend and keep the settings on the cloud.
     pub keep: bool,
@@ -61,10 +64,19 @@ fn grows(field: Field, metres: f64, millimetres: bool) -> f64 {
     }
 }
 
-/// The line for a cloud, a surface (its name, or its handle) and what is
-/// typed; without a surface it finds the normals alone. `metres` is the length
-/// of a drawing unit.
-pub fn write(cloud: Handle, surface: Option<&str>, typed: &Typed, metres: f64) -> String {
+/// What a line compares the cloud with.
+pub enum With<'a> {
+    /// Its name, or its handle.
+    Surface(&'a str),
+    /// IFC references by their handles, with the objects chosen.
+    Objects(&'a [(Handle, Pick)]),
+    /// Nothing: the normals alone are found.
+    Nothing,
+}
+
+/// The line for a cloud, what it is compared with and what is typed. `metres`
+/// is the length of a drawing unit.
+pub fn write(cloud: Handle, with: &With<'_>, typed: &Typed, metres: f64) -> String {
     let mut line = format!("{NAME} CLOUD {:X}", cloud.value());
     let mut add = |key: &str, value: &str| {
         // a quote ends a value: none can be in it
@@ -77,11 +89,19 @@ pub fn write(cloud: Handle, surface: Option<&str>, typed: &Typed, metres: f64) -
         let factor = 1.0 / grows(field, metres, typed.millimetres);
         parts(&scaled(typed.get(field), factor)).collect::<Vec<_>>().join(",")
     };
-    if let Some(surface) = surface {
-        add("SURFACE", surface);
+    let measures = !matches!(with, With::Nothing);
+    match with {
+        With::Surface(surface) => add("SURFACE", surface),
+        With::Objects(picks) => {
+            for (insert, pick) in picks.iter() {
+                add("IFC", &format!("{:X}", insert.value()));
+                pick.say().iter().for_each(|(key, value)| add(key, value));
+            }
+        }
+        With::Nothing => add("NORMALSONLY", "YES"),
+    }
+    if measures {
         add("MEASURE", WAYS.iter().find(|(way, _)| *way == typed.way).map_or("", |(_, key)| key));
-    } else {
-        add("NORMALSONLY", "YES");
     }
     if let Some(only) = &typed.classes {
         let only: Vec<String> = only.iter().map(u8::to_string).collect();
@@ -93,15 +113,15 @@ pub fn write(cloud: Handle, surface: Option<&str>, typed: &Typed, metres: f64) -
     for (key, field, is_length) in WORDS {
         // what is not used is not said: it may be no number
         let used = match field {
-            Field::Most | Field::Decimals => surface.is_some(),
-            Field::TextHeight => surface.is_some() && typed.text_height().is_ok(),
-            _ => surface.is_none() || typed.wants_normals(),
+            Field::Most | Field::Decimals => measures,
+            Field::TextHeight => measures && typed.text_height().is_ok(),
+            _ => !measures || typed.wants_normals(),
         };
         if used {
             add(key, &if is_length { length(field) } else { typed.get(field).to_string() });
         }
     }
-    if surface.is_none() {
+    if !measures {
         return line;
     }
     let or_zero = |field: Field| Some(length(field)).filter(|v| !v.is_empty()).unwrap_or_else(|| "0".to_string());
@@ -122,6 +142,7 @@ pub fn read(text: &str, metres: f64) -> Result<Line, String> {
     let mut line = Line {
         cloud: None,
         surface: None,
+        ifc: Vec::new(),
         typed: Typed::default(),
         keep: false,
         report: None,
@@ -144,6 +165,11 @@ pub fn read(text: &str, metres: f64) -> Result<Line, String> {
         match key.as_str() {
             "CLOUD" => line.cloud = Some(value),
             "SURFACE" => line.surface = Some(value),
+            "IFC" => line.ifc.push((value, Pick::default())),
+            "TYPES" | "NAMES" | "OBJECTS" | "NOT" => {
+                let (_, pick) = line.ifc.last_mut().ok_or_else(|| format!("{key} says which objects of an IFC file: put IFC and its name before it."))?;
+                pick.hear(&key, &value);
+            }
             "MEASURE" => {
                 let way = WAYS.iter().find(|(_, k)| k.eq_ignore_ascii_case(&value));
                 let ways = WAYS.map(|(_, k)| k).join(", ");
@@ -213,5 +239,11 @@ pub fn read(text: &str, metres: f64) -> Result<Line, String> {
         typed.set(field, shown);
     }
     line.typed = typed;
+    if line.surface.is_some() && !line.ifc.is_empty() {
+        return Err("SURFACE or IFC, not both: a cloud is compared with one of them.".to_string());
+    }
+    if let Some((name, _)) = line.ifc.iter().find(|(_, pick)| pick.is_empty()) {
+        return Err(format!("Which objects of \"{name}\"? Say TYPES, NAMES or OBJECTS; TYPES \"*\" is all of them."));
+    }
     Ok(line)
 }

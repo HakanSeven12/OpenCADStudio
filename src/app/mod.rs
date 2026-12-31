@@ -2492,6 +2492,9 @@ pub(crate) struct SelectionUi {
     /// the gathering command), newest last: the objects each added, or with
     /// `true` the ones it removed. Undo takes them back one by one.
     pub(crate) selection_undo: (usize, Vec<(Vec<document::Handle>, bool)>),
+    /// The layers that show the parts clicked while LAYFRZ, LAYLCK, LAYULK or
+    /// LAYOFF gathers block references.
+    pub(crate) clicked_parts: Vec<(document::Handle, String)>,
     /// The next completed selection is an Undo: no report, no new step.
     pub(crate) selection_undoing: bool,
     /// Group at a Select objects: prompt is waiting for the group's name.
@@ -4002,6 +4005,7 @@ impl OpenCADStudio {
                 selection_filter_popup_open: false,
                 selection_cycling: 0,
                 selection_reprompt: false,
+                clicked_parts: Vec::new(),
                 selection_report: None,
                 selection_undo: (0, Vec::new()),
                 selection_undoing: false,

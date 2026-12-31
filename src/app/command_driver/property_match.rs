@@ -2,16 +2,18 @@ use super::*;
 use crate::command::CadCommand;
 
 impl OpenCADStudio {
-    pub(super) fn handle_match_entity_layer(&mut self, dest: Vec<Handle>, src: Handle, copy: bool) {
+    pub(super) fn handle_match_entity_layer(&mut self, dest: Vec<Handle>, to: crate::command::result::LayerSource, copy: bool) {
         let i = self.active_tab;
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         self.tabs[i].scene.clear_preview_wire();
-        let src_layer = self.tabs[i]
-            .scene
-            .session.document
-            .get_entity(src)
-            .map(|e| e.common().layer.clone());
+        let document = &self.tabs[i].scene.session.document;
+        let src_layer = match to {
+            crate::command::result::LayerSource::Object(src) => {
+                document.get_entity(src).map(|e| e.common().layer.clone())
+            }
+            crate::command::result::LayerSource::Name(name) => Some(name),
+        };
         let dest: Vec<_> = dest
             .into_iter()
             .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle))
@@ -32,10 +34,10 @@ impl OpenCADStudio {
             };
             // Pure mutation lives in the shared kernel; lock-filter (above)
             // plus undo, invalidate, dirty and echo stay caller-side.
-            let _ = crate::entities::match_props::match_layer_kernel(
+            crate::entities::match_props::set_layer_kernel(
                 &mut self.tabs[i].scene.session.document,
                 &dest,
-                src,
+                &layer,
             );
             // New layer changes the baked by-layer colour/linetype/
             // lineweight — re-tessellate the moved entities so they

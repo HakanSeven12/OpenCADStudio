@@ -255,6 +255,19 @@ impl MeasureGeomCommand {
         }
     }
 
+    /// DIST's Multiple points, from its first point on.
+    pub fn distance_chain(first: DVec3, plane: WorkingPlane) -> Self {
+        let mut command = Self {
+            name: "DIST",
+            mode: Mode::Distance,
+            multiple: true,
+            plane,
+            ..Self::new()
+        };
+        command.push_point(first);
+        command
+    }
+
     pub fn angle() -> Self {
         Self {
             name: "MEASUREANGLE",

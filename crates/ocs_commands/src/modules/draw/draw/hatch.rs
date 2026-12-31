@@ -663,6 +663,8 @@ pub struct HatchCommand {
     /// The Hatch panel's Inherit Properties: the next pick is a hatch whose
     /// settings the panel takes (#4982).
     inherit_pick: bool,
+    /// The Origin option: the next point is where the pattern starts.
+    origin_pick: bool,
 }
 
 /// Nearer than this to an object is on it: the ends of a gap are computed.
@@ -744,6 +746,7 @@ impl HatchCommand {
             searched: None,
             repairs: Vec::new(),
             inherit_pick: false,
+            origin_pick: false,
         };
         command.set_object_selection(selected_objects);
         command
@@ -1788,6 +1791,8 @@ impl CadCommand for HatchCommand {
     fn prompt(&self) -> String {
         let text = if self.inherit_pick {
             t!("Select hatch object:").into_owned()
+        } else if self.origin_pick {
+            t!("Specify new hatch origin point:").into_owned()
         } else if let Some(shape) = &self.shape {
             shape.prompt()
         } else {
@@ -1877,7 +1882,7 @@ impl CadCommand for HatchCommand {
 
     fn options(&self) -> Vec<crate::command::CmdOption> {
         use crate::command::CmdOption;
-        if self.inherit_pick {
+        if self.inherit_pick || self.origin_pick {
             return Vec::new();
         }
         if let Some(shape) = &self.shape {
@@ -1927,6 +1932,7 @@ impl CadCommand for HatchCommand {
                     if self.region_count() > 0 {
                         options.push(CmdOption::new("remove Boundaries", "B"));
                     }
+                    options.push(CmdOption::new("Origin", "O"));
                     options.push(CmdOption::new("Undo", "U"));
                     options.push(CmdOption::new("seTtings", "T"));
                     zoom_to_gap(&mut options);
@@ -1941,6 +1947,7 @@ impl CadCommand for HatchCommand {
                     if self.region_count() > 0 {
                         options.push(CmdOption::new("remove Boundaries", "B"));
                     }
+                    options.push(CmdOption::new("Origin", "O"));
                     options.push(CmdOption::new("Undo", "U"));
                     options.push(CmdOption::new("seTtings", "T"));
                     zoom_to_gap(&mut options);
@@ -1959,6 +1966,7 @@ impl CadCommand for HatchCommand {
                         options.push(CmdOption::new("Width", "W"));
                     }
                     options.push(CmdOption::new("Mode", "M"));
+                    options.push(CmdOption::new("Origin", "O"));
                     options.push(CmdOption::new("seTtings", "T"));
                     options
                 }
@@ -2000,6 +2008,12 @@ impl CadCommand for HatchCommand {
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         if self.inherit_pick {
+            return CmdResult::NeedPoint;
+        }
+        if self.origin_pick {
+            let at = self.plane.to_local(pt);
+            self.default_origin = [at.x, at.y];
+            self.origin_pick = false;
             return CmdResult::NeedPoint;
         }
         if let Some(shape) = &mut self.shape {
@@ -2090,6 +2104,10 @@ impl CadCommand for HatchCommand {
         if self.inherit_pick {
             // Enter or Esc leaves the pick and keeps the command.
             self.inherit_pick = false;
+            return CmdResult::NeedPoint;
+        }
+        if self.origin_pick {
+            self.origin_pick = false;
             return CmdResult::NeedPoint;
         }
         if let Some(shape) = &mut self.shape {
@@ -2205,7 +2223,7 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_undo_step(&mut self) -> Option<CmdResult> {
-        if self.step != HatchStep::Main || self.shape.is_some() {
+        if self.step != HatchStep::Main || self.shape.is_some() || self.origin_pick {
             return None;
         }
         match self.mode {
@@ -2222,8 +2240,9 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_escape(&mut self) -> CmdResult {
-        if self.inherit_pick {
+        if self.inherit_pick || self.origin_pick {
             self.inherit_pick = false;
+            self.origin_pick = false;
             return CmdResult::NeedPoint;
         }
         CmdResult::Cancel
@@ -2264,6 +2283,21 @@ impl CadCommand for HatchCommand {
         let invalid_keyword = || CmdResult::ReportError(t!("Invalid option keyword.").into_owned());
         // A typed coordinate is a point for whichever step asks for one.
         let typed_point = input.contains(',') || input.starts_with('@') || input.starts_with('<');
+        if self.origin_pick {
+            return if typed_point {
+                None
+            } else {
+                Some(CmdResult::ReportError(t!("Invalid point.").into_owned()))
+            };
+        }
+        if self.shape.is_none()
+            && self.step == HatchStep::Main
+            && (self.mode != HatchMode::Manual || self.manual_pts.is_empty())
+            && matches!(upper.as_str(), "O" | "ORIGIN")
+        {
+            self.origin_pick = true;
+            return Some(CmdResult::NeedPoint);
+        }
         if let Some(shape) = &mut self.shape {
             if shape.wants_tangent() {
                 return Some(CmdResult::ReportMeasurement(crate::tr!(
@@ -2525,6 +2559,7 @@ impl CadCommand for HatchCommand {
 impl crate::command::PointStepDetails for HatchCommand {
     fn wants_raw_point(&self) -> bool {
         !self.inherit_pick
+            && !self.origin_pick
             && self.shape.is_none()
             && (self.step == HatchStep::RemoveBoundary
                 || self.mode == HatchMode::PickInside && self.step == HatchStep::Main)
@@ -2543,6 +2578,7 @@ impl crate::command::EntityPickOptions for HatchCommand {
 impl crate::command::SelectionGathering for HatchCommand {
     fn is_selection_gathering(&self) -> bool {
         !self.inherit_pick
+            && !self.origin_pick
             && self.shape.is_none()
             && self.mode == HatchMode::SelectObjects
             && self.step == HatchStep::Main
@@ -2736,6 +2772,10 @@ impl crate::command::HatchPanel for HatchCommand {
     }
     fn set_hatch_settings(&mut self, settings: HatchSettings) {
         self.apply_settings(settings);
+    }
+    fn begin_hatch_origin(&mut self) -> bool {
+        self.origin_pick = true;
+        true
     }
     fn begin_hatch_inherit(&mut self) -> bool {
         self.inherit_pick = true;

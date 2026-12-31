@@ -438,6 +438,15 @@
 - **Ctrl+A selects the objects when the pointer is in the drawing**, also after a click in the Layer Manager; before, it selected the layers until you clicked in the drawing. While a command asks for objects, it adds them all to that command; before, it ended the command (#6372).
 - **Tracking lines** go when the command that showed them ends. In the Block Editor the line used to place a **Visibility** parameter stayed in the drawing (#6374).
 - **Tracking lines:** a thin X marks the point where two tracking lines cross, when that point holds the cursor (#6412).
+- **LAYFRZ**, **LAYLCK** and **LAYOFF** act on the layer that shows the clicked part of a block or an external reference, not on that of the whole reference. **Settings** of `LAYFRZ` and `LAYOFF` choose this and whether a viewport or the whole drawing changes (#6435).
+- **LAYDEL** takes layers by clicking their objects, with Undo and a question before it deletes. **LAYDEL**, **LAYMCH** and **COPYTOLAYER** have a **Name** option with the list of layers (#6436).
+- **LAYVPI** freezes the layer of a clicked object in every other viewport. **VPLAYER** has **Reset** and **?**, and works from the sheet, where it asks which viewports to change (#6437).
+- **BREAKLINE** draws a line with a break symbol in it (#6438).
+- **ROTATE** and **SCALE**: **Points** after Reference takes the new angle or length from two points. **DIST**: **Multiple points** adds up along any number of points (#6441).
+- **HATCH**: **Origin** and **Pick origin** in the panel take the start of the pattern from a click (#6442).
+- **ARRAY** asks for the type first, **ARRAYRECT** has **Levels**, and **ARRAYEDIT** has **Replace**, **Rows**, **Columns** and **Levels** (#6443).
+- **XLIST** tells the type, layer, color, linetype and block of a part inside a block or a reference. **MATCHCELL** gives table cells the format of another cell. **SPACETRANS** converts a length between model and paper space, also inside another command (#6445).
+- The list of matching commands at the cursor stays where it opened, wherever the pointer goes. **Options › Display › Command Line** can list them above the command line while it is shown; Ctrl+9 then switches between the two places (#6454).
 - **Interface text:** on a computer whose desktop font is missing or has no Latin letters, the interface takes another installed font instead of showing empty boxes (#6430).
 - **REFEDIT** keeps texts, dimensions, attributes, curved boundaries and associative hatches of a reference in place when it is scaled unevenly, mirrored or holds turned blocks, in the edit and after `REFCLOSE` (#6429). *([@zeber05](https://github.com/zeber05))*
 - **Grading groups:** a rebuilt group surface has no extra points along the ends of a grading (#6427), and a long side of a face is always kept as a breakline (#6428). With rows picked in the Grading Elevation Editor, only their points are marked in the drawing (#6425). The names of the tools under a pallet no longer run into each other (#6426). *([@ramox81](https://github.com/ramox81))*

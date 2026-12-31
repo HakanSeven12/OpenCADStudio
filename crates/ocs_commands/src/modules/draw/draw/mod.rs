@@ -1,6 +1,7 @@
 pub mod apollonius;
 pub mod arc;
 pub mod attdef;
+pub mod breakline;
 pub mod centerline;
 pub mod circle;
 pub mod dimcenter;

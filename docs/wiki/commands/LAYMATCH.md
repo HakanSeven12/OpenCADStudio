@@ -9,6 +9,11 @@ ribbon: Home tab › Layers panel
 2. At `Select source object to match layer from:`, pick an object on the layer you want.
 3. The selected objects move to that object's layer.
 
+## Options
+| Option | What it does |
+|---|---|
+| **Name** (`N`) | At the prompt for the source object: shows the list of layers. Click one, or type its name. Use it for a layer that has no object yet. |
+
 ## Notes
 - To move objects to the current layer instead, use [`LAYCUR`](LAYCUR-Command).
 - To put copies on another layer and keep the originals, use [`COPYTOLAYER`](COPYTOLAYER-Command).

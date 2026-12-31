@@ -1,25 +1,31 @@
 ---
-summary: Freezes or thaws layers in the current layout viewport only, or in all viewports of the layout.
-related: LAYER, VPCLIP, SYNCPVIEWPORTS, MSPACE
+summary: Freezes, thaws or resets layers in one, several or all viewports of a layout.
+related: LAYVPI, LAYER, VPCLIP, SYNCPVIEWPORTS, MSPACE
 ---
 
 ## Usage
-1. Switch to a paper layout and enter a viewport (double-click inside it, or use [`MSPACE`](MSPACE-Command)).
-2. Run `VPLAYER`. The command line lists the layers already frozen in that viewport.
-3. At `VPLAYER  F <layer> = Freeze  |  T <layer> = Thaw  |  Enter = Exit`, type `F` or `T` followed by one or more layer names, for example `F Walls Doors`.
-4. Repeat for more layers. Press Enter to finish.
+1. Switch to a paper layout. The command works inside a viewport and on the sheet itself.
+2. Run `VPLAYER`. Inside a viewport, the command line lists the layers already frozen in it.
+3. Choose an option and type the layer names, separated by spaces or commas. `*` and `?` are wildcards. A name with spaces goes in double quotes.
+4. Choose the viewports: **All**, **Select** (click them and press Enter), **Current**, or **eXcept current**. The last two are offered inside a viewport.
+5. Repeat for more layers. Press Enter to finish.
+
+On one line it goes faster: `F Walls Doors` freezes both layers in the current viewport at once, and `F ALL Walls` in every viewport of the layout. On the sheet, `F Walls` asks for the viewports.
 
 ## Options
 | Option | What it does |
 |---|---|
-| **Freeze** (`F`) | Freezes the named layers in the current viewport. |
-| **Thaw** (`T`) | Thaws the named layers in the current viewport. |
-| **ALL** | Typed after `F` or `T` (`F ALL Walls`), applies the change to every viewport in the layout. |
+| **?** | Lists the layers frozen in the current viewport, or in the one you click. |
+| **Freeze** (`F`) | Freezes the named layers. |
+| **Thaw** (`T`) | Thaws the named layers. |
+| **Reset** (`R`) | Puts the layers back to what they are in a new viewport: frozen if the layer is set to be frozen in new viewports, else thawed. Enter instead of a name takes all layers. |
+| **Color**, **Linetype**, **Lineweight**, **Transparency** | Gives the layers another property in the viewports. On one line: `COLOR Walls 8`. |
 
 ## Notes
-- Layer names are not case-sensitive. Separate several names with spaces.
-- The command stays active after each change, so you can freeze and thaw several layers in a row.
+- Layer names are not case-sensitive.
+- The command stays active after each change, so you can change several layers in a row.
 - The command line reports how many layers were frozen or thawed, and the Layer panel's viewport columns update at once.
-- In model space, or when no viewport is active, the command only prints a message.
+- In model space the command only prints a message.
+- To show a layer in one viewport only, use [`LAYVPI`](LAYVPI-Command).
 - Changes to the layers of an external reference (`reference|layer`) stay when the reference reloads, when you open the drawing again, and when you bind the reference.
 - Each change can be undone.

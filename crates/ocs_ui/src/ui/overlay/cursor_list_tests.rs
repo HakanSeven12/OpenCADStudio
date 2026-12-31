@@ -127,11 +127,14 @@ fn the_pointer_reaches_a_row_and_a_click_picks_it() {
     assert!(captured);
 }
 
+/// The list stays where it opened, wherever the pointer goes; the crosshairs
+/// go on without it (#6454).
 #[test]
-fn the_list_follows_a_pointer_that_moves_away_or_leaves_it() {
+fn the_list_keeps_its_place_while_the_pointer_goes_anywhere() {
     let mut list = List::at(Point::new(200.0, 200.0));
+    let place = list.block();
     assert!(!list.move_to(Point::new(150.0, 180.0)));
-    assert_eq!(list.block().position(), Point::new(164.0, 194.0));
+    assert_eq!(list.block(), place);
     let on_row = list.row(1);
     assert!(list.move_to(on_row));
     let outside = Point::new(500.0, 400.0);
@@ -139,7 +142,7 @@ fn the_list_follows_a_pointer_that_moves_away_or_leaves_it() {
         !list.move_to(outside),
         "the drawing hears the pointer again"
     );
-    assert_eq!(list.block().position(), Point::new(514.0, 414.0));
+    assert_eq!(list.block(), place);
     assert_eq!(list.interaction(outside), mouse::Interaction::None);
 }
 

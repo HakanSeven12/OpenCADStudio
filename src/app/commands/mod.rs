@@ -12,6 +12,8 @@ mod follow_line;
 mod follow_line_tests;
 mod survey_label;
 mod topo_grid;
+mod cell_and_space_tools;
+mod layer_targets;
 mod legend;
 mod attdef;
 mod attout;
@@ -1106,10 +1108,10 @@ impl OpenCADStudio {
         }
         let transparent = is_transparent(cmd)
             || (cmd == "PARAMETERS" && self.tabs[i].active_block_edit_session().is_some())
-            || (quoted && is_transparent_capable(cmd))
+            || (quoted && (is_transparent_capable(cmd) || cmd == "SPACETRANS"))
             || (self.tabs[i].transparent_resume && cmd.starts_with("ZOOM"));
         if transparent {
-            if zoom_prompts(cmd) && self.tabs[i].active_cmd.is_some() {
+            if (zoom_prompts(cmd) || cmd == "SPACETRANS") && self.tabs[i].active_cmd.is_some() {
                 // One command waits at a time: parking this one too would
                 // drop the one already waiting.
                 if self.tabs[i].suspended_cmd.is_some() {

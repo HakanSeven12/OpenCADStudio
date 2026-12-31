@@ -2177,6 +2177,8 @@ mod array_zoom_extents_tests {
         app.handle_assoc_array(
             vec![rectangle],
             AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
                 columns: 4,
                 rows: 4,
                 column_spacing: 20.0,
@@ -2200,6 +2202,8 @@ mod array_zoom_extents_tests {
     }
 }
 
+#[cfg(test)]
+mod array_and_viewport_options;
 #[cfg(test)]
 mod insert_and_dimstyle_commands;
 /// Per-viewport layer overrides and style commands.
@@ -2555,8 +2559,8 @@ mod layer_tool_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         for (instant, shown) in [
-            (false, "LAYOFF Choose when layers turn off <Batch>:"),
-            (true, "LAYOFF Choose when layers turn off <Instant>:"),
+            (false, "LAYOFF Choose when layers turn off, or a setting <Batch>:"),
+            (true, "LAYOFF Choose when layers turn off, or a setting <Instant>:"),
         ] {
             app.prefs.layoff_instant = instant;
             let _ = app.run_command_line("LAYOFF");

@@ -20,6 +20,12 @@ fn restore_layiso_layer(
 }
 
 impl OpenCADStudio {
+    /// The viewport of a layout being worked in, if any.
+    pub(in crate::app) fn layout_viewport(&self, i: usize) -> Option<document::Handle> {
+        let session = &self.tabs[i].scene.session;
+        session.active_viewport.filter(|_| session.current_layout != "Model")
+    }
+
     /// A command turned one layer off (or back on): one undo step, and the
     /// command stays for its next pick.
     pub(in crate::app) fn set_layer_on_from_command(&mut self, i: usize, layer: &str, on: bool) {
@@ -36,6 +42,11 @@ impl OpenCADStudio {
             .is_none_or(|record| record.flags.off != on)
         {
             return;
+        }
+        if !on && self.prefs.layoff_current_viewport {
+            if let Some(vp) = self.layout_viewport(i) {
+                return self.handle_vp_layer_update(vp, vec![layer.to_string()], vec![]);
+            }
         }
         let names = vec![layer.to_string()];
         let undo = self.begin_layer_undo(i, "LAYOFF", &names);
@@ -907,22 +918,21 @@ impl OpenCADStudio {
 
     fn set_selected_layer_lock(&mut self, i: usize, locked: bool) {
         let label = if locked { "LAYLCK" } else { "LAYULK" };
-        let scene = &self.tabs[i].scene;
-        let selected = scene.selected_entities();
-        if selected.is_empty() {
+        if self.tabs[i].scene.selected_entities().is_empty() {
+            self.selection_ui.clicked_parts.clear();
             let command = crate::modules::draw::select::SelectObjectsCommand::new(label);
             self.command_line.push_info(&command.prompt());
             self.tabs[i].active_cmd = Some(Box::new(command));
             return;
         }
-        let names: rustc_hash::FxHashSet<_> = selected.into_iter()
-            .filter_map(|(_, entity)| {
-                scene.session.document.layers.get(&entity.common().layer)
-                    .filter(|layer| layer.is_locked() != locked)
-                    .map(|layer| layer.name.clone())
-            })
+        let picked = self.take_picked_layers(i);
+        let layers = &self.tabs[i].scene.session.document.layers;
+        let names: Vec<_> = picked
+            .iter()
+            .filter_map(|name| layers.get(name))
+            .filter(|layer| layer.is_locked() != locked)
+            .map(|layer| layer.name.clone())
             .collect();
-        let names: Vec<_> = names.into_iter().collect();
         if !names.is_empty() {
             let undo = self.begin_layer_undo(i, label, &names);
             for name in &names {
@@ -1670,9 +1680,6 @@ impl crate::command::CadCommand for DrawingUnitsScaleCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandStart::new(&["LAYDEL"], || Box::new(
-    crate::command::ValuePromptCommand::new("LAYDEL", "LAYDEL  layer to delete:")
-)));
 
 /// The follow-up to the pallet's *Select Objects* button: the pick
 /// relaunches this name once the objects are in hand.
@@ -1996,63 +2003,6 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_laytrans_args,
 });
 
-fn start_laydel_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let name = cmd.trim_start_matches("LAYDEL").trim();
-    if name.is_empty() {
-        app.command_line
-            .push_error(crate::t!("Usage: LAYDEL <layer name>").as_ref());
-        return Some(Task::none());
-    }
-    let resolved = app.tabs[i]
-        .scene
-        .session.document
-        .layers
-        .names()
-        .find(|k| k.eq_ignore_ascii_case(name))
-        .map(|s| s.to_string());
-    let Some(layer) = resolved else {
-        app.command_line
-            .push_error(crate::tf!("LAYDEL: no layer named \"{name}\".").as_ref());
-        return Some(Task::none());
-    };
-    if layer == "0" {
-        app.command_line
-            .push_error(crate::t!("LAYDEL: layer \"0\" cannot be deleted.").as_ref());
-        return Some(Task::none());
-    }
-    if layer.eq_ignore_ascii_case(&app.tabs[i].active_layer) {
-        app.command_line.push_error(
-            crate::t!("LAYDEL: cannot delete the current layer. Make another layer current first.").as_ref(),
-        );
-        return Some(Task::none());
-    }
-    let handles: Vec<document::Handle> = app.tabs[i]
-        .scene
-        .session.document
-        .entities()
-        .filter(|e| e.common().layer == layer)
-        .map(|e| e.common().handle)
-        .collect();
-    app.push_undo_snapshot(i, "LAYDEL");
-    let n = handles.len();
-    if !handles.is_empty() {
-        app.tabs[i].scene.erase_entities(&handles);
-    }
-    app.tabs[i].scene.session.document.layers.remove(&layer);
-    app.tabs[i].dirty = true;
-    app.refresh_layer_panel();
-    app.command_line.push_output(
-        crate::tf!("LAYDEL: deleted layer \"{layer}\" and {n} object(s).").as_ref(),
-    );
-    Some(app.finish_dispatch(command_text))
-}
-
-inventory::submit!(crate::app::commands::AppCommandPrefix {
-    prefix: "LAYDEL ",
-    start: start_laydel_args,
-});
-
 fn start_laymrg_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd.trim_start_matches("LAYMRG").trim();
@@ -2194,8 +2144,8 @@ fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
             app.finish_dispatch(command_text),
         ]));
     }
-    let selected = app.tabs[i].scene.selected_entities();
-    if selected.is_empty() {
+    if app.tabs[i].scene.selected_entities().is_empty() {
+        app.selection_ui.clicked_parts.clear();
         // Gather a selection (picks and windows, as LAYFRZ does); Enter
         // comes back here with it. (#4273)
         let cmd = crate::modules::draw::select::SelectObjectsCommand::with_selection_keyword(
@@ -2212,10 +2162,18 @@ fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         app.tabs[i].active_cmd = Some(Box::new(cmd));
         return Some(app.command_interaction_index_task());
     } else {
+        let picked = app.take_picked_layers(i);
+        if app.prefs.layoff_current_viewport {
+            if let Some(vp) = app.layout_viewport(i) {
+                app.handle_vp_layer_update(vp, picked.into_iter().collect(), vec![]);
+                app.tabs[i].scene.session.deselect_all();
+                return Some(Task::none());
+            }
+        }
         let table = &app.tabs[i].scene.session.document.layers;
-        let layers: rustc_hash::FxHashSet<String> = selected
-            .into_iter()
-            .filter_map(|(_, entity)| table.get(&entity.common().layer))
+        let layers: rustc_hash::FxHashSet<String> = picked
+            .iter()
+            .filter_map(|name| table.get(name))
             .filter(|layer| !layer.flags.off)
             .map(|layer| layer.name.clone())
             .collect();
@@ -2262,19 +2220,26 @@ fn start_layoff_mode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let (current, prompt) = if app.prefs.layoff_instant {
         (
             "INSTANT",
-            "LAYOFF  Choose when layers turn off [Instant/Batch] <Instant>:",
+            "LAYOFF  Choose when layers turn off, or a setting [Instant/Batch/Viewports/bLock selection] <Instant>:",
         )
     } else {
         (
             "BATCH",
-            "LAYOFF  Choose when layers turn off [Instant/Batch] <Batch>:",
+            "LAYOFF  Choose when layers turn off, or a setting [Instant/Batch/Viewports/bLock selection] <Batch>:",
         )
     };
     let command = crate::command::KeywordCommand::new(
         "LAYOFF MODE",
         prompt,
-        vec![("Instant", "INSTANT", None), ("Batch", "BATCH", None)],
-    ).with_default(current);
+        vec![
+            ("Instant", "INSTANT", None),
+            ("Batch", "BATCH", None),
+            ("Viewports", "VIEWPORTS", None),
+            ("Block selection", "NESTING", None),
+        ],
+    )
+    .with_aliases(&[("B", "BATCH"), ("L", "NESTING")])
+    .with_default(current);
     app.command_line.push_info(&command.prompt());
     app.command_line.set_step_options(command.options());
     app.tabs[i].active_cmd = Some(Box::new(command));
@@ -2309,6 +2274,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_layoff_batch
 ));
 
+/// LAYFRZ or LAYOFF again, once one of its settings is stored.
+pub(super) fn restart_layer_command(app: &mut OpenCADStudio, freeze: bool, i: usize) -> Option<Task<Message>> {
+    if freeze { start_layfrz(app, "LAYFRZ", i) } else { start_layoff(app, "LAYOFF", i) }
+}
+
 fn start_layfrz(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
         .scene
@@ -2318,21 +2288,24 @@ fn start_layfrz(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         .collect();
     if handles.is_empty() {
         use crate::modules::draw::select::SelectObjectsCommand;
-        let cmd = SelectObjectsCommand::new("LAYFRZ");
+        app.selection_ui.clicked_parts.clear();
+        let cmd = SelectObjectsCommand::with_selection_keyword(
+            "LAYFRZ",
+            "Select objects or [Settings]:",
+            "Settings",
+            "SE",
+            || crate::command::CmdResult::Dispatch("LAYFRZ SETTINGS".to_string()),
+        );
         app.command_line.push_info(&cmd.prompt());
+        app.command_line.set_step_options(cmd.options());
         app.tabs[i].active_cmd = Some(Box::new(cmd));
     } else {
-        let layers: rustc_hash::FxHashSet<String> = app.tabs[i]
-            .scene
-            .selected_entities()
-            .into_iter()
-            .map(|(_, e)| e.common().layer.clone())
-            .collect();
+        let layers = app.take_picked_layers(i);
         // Inside a layout viewport the pick freezes the layer in
-        // that viewport only, the way VPLAYER Freeze does. (#3401)
-        let scene = &app.tabs[i].scene;
-        if scene.session.current_layout != "Model" {
-            if let Some(vp) = scene.session.active_viewport {
+        // that viewport only, the way VPLAYER Freeze does (#3401), unless
+        // the command's settings say everywhere.
+        if !app.prefs.layfrz_all_viewports {
+            if let Some(vp) = app.layout_viewport(i) {
                 app.handle_vp_layer_update(vp, layers.into_iter().collect(), vec![]);
                 app.tabs[i].scene.session.deselect_all();
                 return Some(Task::none());
@@ -2786,8 +2759,10 @@ fn start_laymatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         LayMatchCommand::copy_to_layer(dest)
     } else {
         LayMatchCommand::new(dest)
-    };
+    }
+    .with_layers(app.layer_names(i));
     app.command_line.push_info(&cmd.prompt());
+    app.command_line.set_step_options(cmd.options());
     app.tabs[i].active_cmd = Some(Box::new(cmd));
     Some(app.finish_dispatch(command_text))
 }

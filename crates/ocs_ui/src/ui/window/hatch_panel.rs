@@ -34,6 +34,8 @@ pub enum HatchPanelMsg {
     Double(bool),
     OriginX(String),
     OriginY(String),
+    /// Pick the origin in the drawing.
+    PickOrigin,
     Gap(String),
     Method(u8),
     Islands(u8),
@@ -498,6 +500,14 @@ pub fn view<'a>(
                     .unwrap_or_else(|| number(settings.origin[1])),
                 HatchPanelMsg::OriginY,
             ));
+        // Only while the command picks areas: HATCHEDIT has its own Origin.
+        if inherit {
+            fill = fill.push(dialog_button(
+                tr("pick-origin"),
+                Message::HatchPanel(HatchPanelMsg::PickOrigin),
+                false,
+            ));
+        }
     }
     let method = settings.method;
     let methods = column![

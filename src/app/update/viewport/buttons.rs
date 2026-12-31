@@ -2744,6 +2744,13 @@ properties={:.1}ms picked={}",
                                 )
                                 .filter(|&h| !box_corner && self.tabs[i].scene.passes_selection_filter(h));
                             if let Some(handle) = hit {
+                                self.note_clicked_part(
+                                    i,
+                                    handle,
+                                    p,
+                                    context,
+                                    &click_candidates,
+                                );
                                 selection_just_completed = self.commit_point_selection(
                                     i,
                                     handle,

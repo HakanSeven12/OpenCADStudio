@@ -4257,6 +4257,10 @@ pub trait HatchPanel {
     }
     /// Settings edited in the Hatch panel.
     fn set_hatch_settings(&mut self, _settings: crate::entities::hatch::HatchSettings) {}
+    /// The panel's Pick origin: ask for the point the pattern starts at.
+    fn begin_hatch_origin(&mut self) -> bool {
+        false
+    }
     /// The panel's Inherit Properties: ask for a hatch to take the settings
     /// from. `false` when the command has no such pick (HATCHEDIT).
     fn begin_hatch_inherit(&mut self) -> bool {

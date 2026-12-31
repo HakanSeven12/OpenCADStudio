@@ -5571,10 +5571,6 @@ const DYN_GAP: f32 = 6.0;
 const DYN_FONT: f32 = 11.0;
 const DYN_CHAR_W: f32 = DYN_FONT * 0.62;
 const DYN_BOX_H: f32 = DYN_FONT + DYN_PAD * 2.0;
-/// How near the list at the cursor the pointer must stay for the list to hold
-/// its place: the gap from the crosshairs to the list, so the pointer can
-/// cross it, and a pixel for rounding.
-const DYN_LIST_HOLD: f32 = DYN_OFFSET_X + 1.0;
 /// Shaping for Dynamic Input text. The web (WebGL) backend draws all-ASCII
 /// text only with Advanced shaping (#117), while NVIDIA's desktop OpenGL
 /// driver drew none of the Advanced-shaped box text but kept the Auto-shaped
@@ -5705,8 +5701,8 @@ struct DynInputCanvas {
 /// Where the pointer stands with the list at the cursor.
 #[derive(Default)]
 struct CursorListState {
-    /// The crosshair position the list holds its place for while the pointer
-    /// is on it or near it. `None`: the list follows the pointer.
+    /// The crosshair position the open list holds its place for. `None`: no
+    /// list is open, or the pointer has not moved since it opened.
     held: Option<Point>,
     /// The pointer as of the last event: iced gives every event of one batch
     /// the batch's final cursor, and a press must see the move before it.
@@ -6597,10 +6593,8 @@ impl canvas::Program<Message> for DynInputCanvas {
             | iced::Event::Touch(Touch::FingerMoved { .. })
                 if block.is_some() && !state.drawing_drag =>
             {
-                let near = block
-                    .zip(local)
-                    .is_some_and(|(block, at)| block.expand(DYN_LIST_HOLD).contains(at));
-                state.held = near.then(|| state.held.unwrap_or(self.cursor_screen));
+                // The list stays where it opened, wherever the pointer goes.
+                state.held = state.held.or(Some(self.cursor_screen));
                 on_list.map(|_| canvas::Action::request_redraw().and_capture())
             }
             _ => {

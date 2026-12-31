@@ -435,16 +435,53 @@ impl OpenCADStudio {
         freeze: Vec<String>,
         thaw: Vec<String>,
     ) {
-        let i = self.active_tab;
         let freeze = self.layers_named(&freeze.join(","));
         let thaw = self.layers_named(&thaw.join(","));
-        let scene = &self.tabs[i].scene;
         let targets = if vp_handle.is_null() {
-            scene.owned_layout_viewport_handles()
+            self.tabs[self.active_tab].scene.owned_layout_viewport_handles()
         } else {
             vec![vp_handle]
         };
-        let (frozen_count, thawed_count) = self.update_viewport_layer_freeze(&targets, &freeze, &thaw);
+        self.freeze_layers_in(&targets, &freeze, &thaw);
+    }
+
+    /// VPLAYER's option on the viewports chosen for it.
+    pub(crate) fn handle_vp_layers(
+        &mut self,
+        viewports: &[Handle],
+        action: crate::command::result::VpLayerAction,
+        layers: &[String],
+    ) {
+        use crate::command::result::VpLayerAction;
+        let names = layers.join(",");
+        if let VpLayerAction::Override(channel, value) = &action {
+            self.override_layers_in(viewports, &names, *channel, value);
+            return self.show_vplayer_prompt();
+        }
+        let handles = self.layers_named(&names);
+        let document = &self.tabs[self.active_tab].scene.session.document;
+        let (freeze, thaw): (Vec<_>, Vec<_>) = handles.into_iter().partition(|handle| match action {
+            VpLayerAction::Freeze => true,
+            VpLayerAction::Thaw => false,
+            // Back to the setting the layer has for new viewports.
+            _ => document
+                .layers
+                .iter()
+                .any(|layer| layer.handle == *handle && layer.flags.frozen_in_new_viewport),
+        });
+        self.freeze_layers_in(viewports, &freeze, &thaw);
+    }
+
+    fn show_vplayer_prompt(&mut self) {
+        let command = self.tabs[self.active_tab].active_cmd.as_ref();
+        if let Some((prompt, options)) = command.map(|c| (c.prompt(), c.options())) {
+            self.command_line.push_info(&prompt);
+            self.command_line.set_step_options(options);
+        }
+    }
+
+    fn freeze_layers_in(&mut self, targets: &[Handle], freeze: &[Handle], thaw: &[Handle]) {
+        let (frozen_count, thawed_count) = self.update_viewport_layer_freeze(targets, freeze, thaw);
         if frozen_count > 0 {
             self.command_line.push_info(
                 crate::tf!("VPLAYER: {frozen_count} layer(s) frozen in viewport.").as_ref(),
@@ -457,10 +494,7 @@ impl OpenCADStudio {
         }
 
         // Show updated prompt (command stays active for more operations).
-        let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
-        if let Some(p) = prompt {
-            self.command_line.push_info(&p);
-        }
+        self.show_vplayer_prompt();
     }
 
     /// Apply one layer-freeze operation to the named viewports. Capture each
@@ -550,15 +584,7 @@ impl OpenCADStudio {
         channel: crate::command::VpOverrideChannel,
         value: &str,
     ) {
-        use crate::command::VpOverrideChannel;
-        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
-
         let i = self.active_tab;
-        let layer_handles = self.layers_named(layer);
-        if layer_handles.is_empty() {
-            return;
-        }
-
         let target_handles: Vec<Handle> = if vp_handle == document::Handle::NULL {
             let block_handle = self.tabs[i].scene.current_layout_block_handle_pub();
             self.tabs[i]
@@ -574,6 +600,24 @@ impl OpenCADStudio {
         } else {
             vec![vp_handle]
         };
+        self.override_layers_in(&target_handles, layer, channel, value);
+    }
+
+    fn override_layers_in(
+        &mut self,
+        target_handles: &[Handle],
+        layer: &str,
+        channel: crate::command::VpOverrideChannel,
+        value: &str,
+    ) {
+        use crate::command::VpOverrideChannel;
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+
+        let i = self.active_tab;
+        let layer_handles = self.layers_named(layer);
+        if layer_handles.is_empty() {
+            return;
+        }
         if target_handles.is_empty() {
             self.command_line.push_error(
                 crate::t!("VPLAYER: no viewport to apply the override to.").as_ref(),

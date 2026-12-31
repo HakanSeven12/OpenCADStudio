@@ -1290,8 +1290,9 @@ fn start_arrayedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
         _ => None,
     };
     app.tabs[i].scene.session.deselect_all();
-    let command = ArrayEditCommand::new(array);
+    let command = ArrayEditCommand::new(array, &app.tabs[i].scene.session.document);
     app.command_line.push_info(&command.prompt());
+    app.command_line.set_step_options(command.options());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(app.finish_dispatch(command_text))
 }
@@ -1905,7 +1906,8 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 /// ARRAYEDIT's single-item edits: ARRAYEDIT_ITEM:<array>:<op>[:x,y,z…]
 /// with E (erase the item at a point), M (move the item at a
-/// point by an offset) or R (reset every item).
+/// point by an offset), R (reset every item) or P<objects> (show the objects
+/// at the first point in place of the items at the others).
 fn start_arrayedit_item_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     use crate::scene::assoc_array::{self, ItemEdit};
@@ -1940,6 +1942,15 @@ fn start_arrayedit_item_args(app: &mut OpenCADStudio, command_text: &str, i: usi
         ("M", Some(location), Some(offset)) => {
             assoc_array::edit_item(scene, &array, location, ItemEdit::Move(*offset))
         }
+        (op, ..) if op.starts_with('P') && points.len() > 1 => {
+            let objects: Vec<document::Handle> =
+                op[1..].split(',').filter_map(|h| h.parse().ok()).map(document::Handle::new).collect();
+            let items: Vec<[i32; 3]> = points[1..]
+                .iter()
+                .filter_map(|p| assoc_array::nearest_item(&scene.session.document, &array, *p))
+                .collect();
+            assoc_array::replace_items(scene, &array, &objects, points[0], &items)
+        }
         _ => Err(crate::t!("ARRAYEDIT: no array item there.").into_owned()),
     };
     match result {
@@ -1956,6 +1967,47 @@ fn start_arrayedit_item_args(app: &mut OpenCADStudio, command_text: &str, i: usi
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "ARRAYEDIT_ITEM:",
     start: start_arrayedit_item_args,
+});
+
+/// ARRAYEDIT's counts and spacings: ARRAYEDIT_VALUES:<array>:<name>=<value>…
+fn start_arrayedit_values_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::scene::assoc_array;
+    let mut parts = command_text["ARRAYEDIT_VALUES:".len()..].split(':');
+    let handle = document::Handle::new(parts.next()?.parse().unwrap_or(0));
+    let changes: Vec<(&str, f64)> = parts
+        .filter_map(|part| part.split_once('='))
+        .filter_map(|(name, value)| Some((name, value.parse().ok()?)))
+        .collect();
+    let document = &app.tabs[i].scene.session.document;
+    let Some(array) = assoc_array::array_of_insert(document, handle) else {
+        app.command_line
+            .push_error(crate::t!("ARRAYEDIT: the selected object is not an associative array.").as_ref());
+        return Some(Task::none());
+    };
+    let params = assoc_array::value_params(document, &array);
+    let counts = ["Items", "Rows", "Levels"].map(|name| {
+        let changed = changes.iter().find(|(known, _)| *known == name).map(|(_, value)| *value);
+        changed.or_else(|| assoc_array::param_value(params, name)).unwrap_or(1.0).max(1.0) as u64
+    });
+    if !assoc_array::array_items_within_limit(&counts) {
+        app.command_line.push_error(
+            crate::tf!("Array size exceeds the limit of {} items.", assoc_array::MAX_ARRAY_ITEMS).as_ref(),
+        );
+        return Some(Task::none());
+    }
+    app.push_undo_snapshot(i, "ARRAYEDIT");
+    match assoc_array::update(&mut app.tabs[i].scene, &array, &changes) {
+        Ok(()) => app.tabs[i].dirty = true,
+        Err(error) => app.command_line.push_error(crate::tf!("ARRAYEDIT: {error}").as_ref()),
+    }
+    app.finish_pending_history(i);
+    app.refresh_properties();
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ARRAYEDIT_VALUES:",
+    start: start_arrayedit_values_args,
 });
 
 fn start_block_point_picked_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {

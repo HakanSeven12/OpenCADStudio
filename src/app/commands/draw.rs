@@ -218,6 +218,19 @@ impl OpenCADStudio {
                 self.hatch_reprompt();
                 return Task::none();
             }
+            M::PickOrigin => {
+                let started = self.tabs[i]
+                    .active_cmd
+                    .as_mut()
+                    .and_then(|command| command.hatch_panel_mut())
+                    .is_some_and(|panel| panel.begin_hatch_origin());
+                if started {
+                    self.hatch_ui.hatch_drafts.origin_x = None;
+                    self.hatch_ui.hatch_drafts.origin_y = None;
+                    self.hatch_reprompt();
+                }
+                return Task::none();
+            }
             M::Inherit => {
                 let started = self.tabs[i]
                     .active_cmd

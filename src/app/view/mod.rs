@@ -4449,6 +4449,7 @@ bg={bg_ms:.1}ms n={view_count}"
         let dyn_lists = self.prefs.dyn_input
             && self.prefs.dyn_prompt
             && !self.command_line.claimed
+            && !self.command_line_lists()
             && self.tabs[self.active_tab].scene.drawing_feedback_shown();
         let allow_autocomplete = inline_allowed && !self.input_search_pending() && !dyn_lists;
         let dyn_capturing = self.dyn_capturing();
@@ -5888,6 +5889,7 @@ impl OpenCADStudio {
     /// line.
     fn cursor_list_rows(&self) -> (Vec<crate::ui::command_line::CursorRow>, usize) {
         if self.command_line.input.trim().is_empty()
+            || self.command_line_lists()
             || self.input_search_pending()
             || !self.autocomplete_allowed()
             || self.command_line.cursor_list_closed()
@@ -5896,6 +5898,13 @@ impl OpenCADStudio {
         } else {
             self.command_line.dynamic_prompt_rows()
         }
+    }
+
+    /// Whether the matches are listed at the command line, also for what is
+    /// typed in the drawing: chosen in Options, and only while it shows
+    /// (Ctrl+9). Else they are listed at the cursor.
+    fn command_line_lists(&self) -> bool {
+        self.prefs.suggestions_at_command_line && !self.prefs.command_line_hidden
     }
 
     /// Whether the list of matches is open at the cursor.

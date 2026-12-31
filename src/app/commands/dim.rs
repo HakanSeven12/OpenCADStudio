@@ -1167,9 +1167,47 @@ fn start_array(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["ARRAY", "ARRAYRECT"],
+    &["ARRAYRECT"],
     start_array
 ));
+
+/// ARRAY: the objects, then the type, then the command for that type.
+fn start_array_type(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let command: Box<dyn crate::command::CadCommand> = if app.tabs[i].scene.selected_entities().is_empty() {
+        Box::new(crate::modules::draw::select::SelectObjectsCommand::new("ARRAY"))
+    } else {
+        Box::new(
+            crate::command::KeywordCommand::new(
+                "ARRAY",
+                "ARRAY  Enter array type [Rectangular/PAth/POlar] <Rectangular>:",
+                vec![
+                    ("Rectangular", "RECTANGULAR", None),
+                    ("PAth", "PATH", None),
+                    ("POlar", "POLAR", None),
+                ],
+            )
+            .with_default("RECTANGULAR"),
+        )
+    };
+    app.command_line.push_info(&command.prompt());
+    app.command_line.set_step_options(command.options());
+    app.tabs[i].active_cmd = Some(command);
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(&["ARRAY"], start_array_type));
+
+/// `ARRAY <type>`: straight to the command for that type.
+fn start_array_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let word = command_text.split_whitespace().nth(1)?;
+    let command = [("PATH", "ARRAYPATH"), ("POLAR", "ARRAYPOLAR"), ("RECTANGULAR", "ARRAYRECT")]
+        .into_iter()
+        .find(|(kind, _)| kind.starts_with(word))
+        .map(|(_, command)| command)?;
+    Some(app.dispatch_command(command))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: "ARRAY ", start: start_array_args });
 
 /// ARRAYCLASSIC: the Array window for the selected objects (#4937).
 fn start_arrayclassic(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {

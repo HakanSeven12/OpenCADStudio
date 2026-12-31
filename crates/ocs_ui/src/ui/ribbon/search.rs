@@ -311,6 +311,7 @@ impl Ribbon {
                         RibbonItem::Tool(tool)
                         | RibbonItem::LabeledTool(tool)
                         | RibbonItem::LargeTool(tool)
+                        | RibbonItem::MediumTool { tool, .. }
                         | RibbonItem::PropertiesGroup { match_prop: tool } => {
                             found.push(tool_found(tool));
                         }
@@ -323,7 +324,8 @@ impl Ribbon {
                         }
                         RibbonItem::Dropdown { id, items, .. }
                         | RibbonItem::LabeledDropdown { id, items, .. }
-                        | RibbonItem::LargeDropdown { id, items, .. } => {
+                        | RibbonItem::LargeDropdown { id, items, .. }
+                        | RibbonItem::MediumDropdown { id, items, .. } => {
                             found.extend(items.iter().map(|&(command, label, ref icon)| {
                                 (
                                     crate::t!(label).into_owned(),

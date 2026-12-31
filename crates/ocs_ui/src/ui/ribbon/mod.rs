@@ -2,9 +2,11 @@
 //
 // Button sizes:
 //   LargeTool / LargeDropdown  — full ribbon height (3 rows), icon + label [+ ▾]
+//   MediumTool / MediumDropdown — half that height, 24 px icon, label optional
 //   Tool / Dropdown            — 1-row height, icon only [+ ▾ on right]
 //
-// Dropdown items within a group are collected into columns of 3 rows.
+// Small items within a group are collected into columns of 3 rows, medium
+// ones into columns of 2.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -184,6 +186,28 @@ fn hash_item_layout(item: &RibbonItem, hasher: &mut impl Hasher) {
                 for tool in row {
                     hash_tool_layout(tool, hasher);
                 }
+            }
+        }
+        RibbonItem::MediumTool { tool, show_label } => {
+            10u8.hash(hasher);
+            show_label.hash(hasher);
+            hash_tool_layout(tool, hasher);
+        }
+        RibbonItem::MediumDropdown {
+            id,
+            label,
+            items,
+            show_label,
+            ..
+        } => {
+            11u8.hash(hasher);
+            show_label.hash(hasher);
+            id.hash(hasher);
+            t!(*label).as_ref().hash(hasher);
+            items.len().hash(hasher);
+            for (command, item_label, _) in items {
+                command.hash(hasher);
+                t!(*item_label).as_ref().hash(hasher);
             }
         }
     }
@@ -2916,6 +2940,9 @@ impl Ribbon {
                 }
                 | RibbonItem::LargeDropdown {
                     id, items, default, ..
+                }
+                | RibbonItem::MediumDropdown {
+                    id, items, default, ..
                 } => (*id, items, *default),
                 _ => continue,
             };
@@ -3564,6 +3591,7 @@ fn render_group<'a>(
 ) -> Element<'a, Message> {
     let mut items_row: Vec<Element<Message>> = lead;
     let mut small_buf: Vec<Element<Message>> = Vec::new();
+    let mut medium_buf: Vec<Element<Message>> = Vec::new();
 
     let ctx = widgets::RenderCtx {
         active_tool,
@@ -3581,6 +3609,28 @@ fn render_group<'a>(
 
     let mut tools = group.tools.iter().peekable();
     while let Some(item) = tools.next() {
+        // Medium buttons stand in columns of two; a compact panel draws them
+        // small, as its large ones.
+        let is_medium = !compact
+            && matches!(
+                item,
+                RibbonItem::MediumTool { .. } | RibbonItem::MediumDropdown { .. }
+            );
+        if is_medium {
+            flush_small_col(&mut small_buf, &mut items_row);
+            medium_buf.push(widgets::render_medium(
+                item,
+                active_tool,
+                open_dd,
+                last_cmd,
+                state,
+            ));
+            if medium_buf.len() == 2 {
+                flush_small_col(&mut medium_buf, &mut items_row);
+            }
+            continue;
+        }
+        flush_small_col(&mut medium_buf, &mut items_row);
         // Dimensions: the small tools after the style / layer lists are their
         // bottom row (Linear, Quick, Continue), not a column of their own.
         if !compact
@@ -3638,6 +3688,7 @@ fn render_group<'a>(
             }
         }
     }
+    flush_small_col(&mut medium_buf, &mut items_row);
     flush_small_col(&mut small_buf, &mut items_row);
     // The Text Editor's Style and Formatting panels, and the Hatch tab's,
     // end with lists and boxes drawn from the open editor or command.
@@ -3704,10 +3755,14 @@ fn render_group<'a>(
 /// Layers/Properties/Styles panels still get an icon.
 fn first_tool_icon(group: &RibbonGroup) -> Option<IconKind> {
     group.tools.iter().find_map(|it| match it {
-        RibbonItem::Tool(t) | RibbonItem::LabeledTool(t) | RibbonItem::LargeTool(t) => Some(t.icon),
+        RibbonItem::Tool(t)
+        | RibbonItem::LabeledTool(t)
+        | RibbonItem::LargeTool(t)
+        | RibbonItem::MediumTool { tool: t, .. } => Some(t.icon),
         RibbonItem::Dropdown { icon, .. }
         | RibbonItem::LabeledDropdown { icon, .. }
-        | RibbonItem::LargeDropdown { icon, .. } => Some(*icon),
+        | RibbonItem::LargeDropdown { icon, .. }
+        | RibbonItem::MediumDropdown { icon, .. } => Some(*icon),
         RibbonItem::PropertiesGroup { match_prop } => Some(match_prop.icon),
         RibbonItem::LayerComboGroup { row2, .. } => row2.first().map(|t| t.icon),
         RibbonItem::StyleComboGroup { rows, .. } => {

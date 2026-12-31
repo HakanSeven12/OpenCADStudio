@@ -79,7 +79,8 @@ pub struct ToolDef {
     pub event: ModuleEvent,
 }
 
-/// One item in a ribbon group — plain button or dropdown, in small (1-row) or large (3-row) size.
+/// One item in a ribbon group — plain button or dropdown, in small
+/// (1-row), medium (half the panel) or large (3-row) size.
 #[derive(Clone)]
 pub enum RibbonItem {
     /// 1-row button — icon only, no label.
@@ -135,6 +136,20 @@ pub enum RibbonItem {
         manager_cmd: Option<&'static str>,
         /// Small tool rows rendered below the combo (0–2 rows).
         rows: Vec<Vec<ToolDef>>,
+    },
+    /// Medium button (API v117): a 24 px icon, two rows in the height of a
+    /// large button. With `show_label` its name stands beside the icon.
+    MediumTool { tool: ToolDef, show_label: bool },
+    /// Medium split dropdown (API v117): [`RibbonItem::LabeledDropdown`] in
+    /// the size of a [`RibbonItem::MediumTool`]. Without `show_label` only the
+    /// icon and the menu arrow show; the label still names it in lists.
+    MediumDropdown {
+        id: &'static str,
+        label: &'static str,
+        icon: IconKind,
+        items: Vec<(&'static str, &'static str, IconKind)>,
+        default: &'static str,
+        show_label: bool,
     },
 }
 

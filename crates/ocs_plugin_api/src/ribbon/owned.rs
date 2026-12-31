@@ -61,6 +61,19 @@ pub enum OwnedRibbonItem {
         manager_cmd: Option<String>,
         rows: Vec<Vec<OwnedToolDef>>,
     },
+    // Appended in API v117: earlier items keep their wire index.
+    MediumTool {
+        tool: OwnedToolDef,
+        show_label: bool,
+    },
+    MediumDropdown {
+        id: String,
+        label: String,
+        icon: OwnedIconKind,
+        items: Vec<(String, String, OwnedIconKind)>,
+        default: String,
+        show_label: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,10 +125,12 @@ fn collect_item_command_ids(item: &OwnedRibbonItem, out: &mut Vec<String>) {
     match item {
         OwnedRibbonItem::Tool(t)
         | OwnedRibbonItem::LabeledTool(t)
-        | OwnedRibbonItem::LargeTool(t) => push_tool_command(t, out),
+        | OwnedRibbonItem::LargeTool(t)
+        | OwnedRibbonItem::MediumTool { tool: t, .. } => push_tool_command(t, out),
         OwnedRibbonItem::Dropdown { items, .. }
         | OwnedRibbonItem::LabeledDropdown { items, .. }
-        | OwnedRibbonItem::LargeDropdown { items, .. } => {
+        | OwnedRibbonItem::LargeDropdown { items, .. }
+        | OwnedRibbonItem::MediumDropdown { items, .. } => {
             // Each entry is (command id, label, icon).
             out.extend(items.iter().map(|(id, _, _)| id.clone()));
         }
@@ -318,6 +333,28 @@ impl From<RibbonItem> for OwnedRibbonItem {
                     .collect(),
                 default: default.to_string(),
             },
+            RibbonItem::MediumTool { tool, show_label } => OwnedRibbonItem::MediumTool {
+                tool: tool.into(),
+                show_label,
+            },
+            RibbonItem::MediumDropdown {
+                id,
+                label,
+                icon,
+                items,
+                default,
+                show_label,
+            } => OwnedRibbonItem::MediumDropdown {
+                id: id.to_string(),
+                label: label.to_string(),
+                icon: icon.into(),
+                items: items
+                    .into_iter()
+                    .map(|(a, b, i)| (a.to_string(), b.to_string(), i.into()))
+                    .collect(),
+                default: default.to_string(),
+                show_label,
+            },
             RibbonItem::ToolGrid { columns } => OwnedRibbonItem::ToolGrid {
                 columns: columns
                     .into_iter()
@@ -419,6 +456,34 @@ impl OwnedRibbonItem {
                     .collect(),
                 default: &*Box::leak(default.into_boxed_str()),
             },
+            OwnedRibbonItem::MediumTool { tool, show_label } => RibbonItem::MediumTool {
+                tool: tool.to_static(),
+                show_label,
+            },
+            OwnedRibbonItem::MediumDropdown {
+                id,
+                label,
+                icon,
+                items,
+                default,
+                show_label,
+            } => RibbonItem::MediumDropdown {
+                id: &*Box::leak(id.into_boxed_str()),
+                label: &*Box::leak(label.into_boxed_str()),
+                icon: icon.to_static(),
+                items: items
+                    .into_iter()
+                    .map(|(a, b, i)| {
+                        (
+                            &*Box::leak(a.into_boxed_str()),
+                            &*Box::leak(b.into_boxed_str()),
+                            i.to_static(),
+                        )
+                    })
+                    .collect(),
+                default: &*Box::leak(default.into_boxed_str()),
+                show_label,
+            },
             OwnedRibbonItem::ToolGrid { columns } => RibbonItem::ToolGrid {
                 columns: columns
                     .into_iter()
@@ -501,6 +566,28 @@ impl From<&RibbonItem> for OwnedRibbonItem {
                     .map(|(a, b, i)| (a.to_string(), b.to_string(), i.into()))
                     .collect(),
                 default: default.to_string(),
+            },
+            RibbonItem::MediumTool { tool, show_label } => OwnedRibbonItem::MediumTool {
+                tool: tool.into(),
+                show_label: *show_label,
+            },
+            RibbonItem::MediumDropdown {
+                id,
+                label,
+                icon,
+                items,
+                default,
+                show_label,
+            } => OwnedRibbonItem::MediumDropdown {
+                id: id.to_string(),
+                label: label.to_string(),
+                icon: icon.into(),
+                items: items
+                    .iter()
+                    .map(|(a, b, i)| (a.to_string(), b.to_string(), i.into()))
+                    .collect(),
+                default: default.to_string(),
+                show_label: *show_label,
             },
             RibbonItem::ToolGrid { columns } => OwnedRibbonItem::ToolGrid {
                 columns: columns
@@ -840,6 +927,64 @@ mod tests {
         assert_eq!(CadModule::id(&module), "test.plugin::declared_commands");
         assert_eq!(CadModule::title(&module), "Civil");
         assert_eq!(module.ribbon_groups().len(), 2);
+    }
+
+    /// The v117 medium buttons are appended: earlier items keep their wire
+    /// index, and the new ones keep what they hold.
+    #[test]
+    fn medium_buttons_v117_are_appended() {
+        let index = |item: &OwnedRibbonItem| {
+            let bytes = bincode::serialize(item).expect("serialize");
+            u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+        };
+        let tool = ToolDef {
+            id: "LINE",
+            label: "Line",
+            icon: IconKind::Glyph("l"),
+            event: ModuleEvent::Command("LINE".to_string()),
+        };
+        let medium = RibbonItem::MediumTool {
+            tool,
+            show_label: true,
+        };
+        let list = RibbonItem::MediumDropdown {
+            id: "ARCS",
+            label: "Arc",
+            icon: IconKind::Glyph("a"),
+            items: vec![("ARC", "3-Point", IconKind::Glyph("a"))],
+            default: "ARC",
+            show_label: false,
+        };
+        let combo = OwnedRibbonItem::StyleComboGroup {
+            style_key: StyleKey::TextStyle,
+            combo_id: String::new(),
+            manager_cmd: None,
+            rows: Vec::new(),
+        };
+        assert_eq!(index(&combo), 9);
+        let wire = |item: &RibbonItem, tag: u32| {
+            let owned = OwnedRibbonItem::from(item);
+            assert_eq!(index(&owned), tag);
+            let bytes = bincode::serialize(&owned).expect("serialize");
+            bincode::deserialize::<OwnedRibbonItem>(&bytes)
+                .expect("deserialize")
+                .to_static()
+        };
+        assert!(matches!(
+            wire(&medium, 10),
+            RibbonItem::MediumTool { tool, show_label: true } if tool.id == "LINE"
+        ));
+        assert!(matches!(
+            wire(&list, 11),
+            RibbonItem::MediumDropdown {
+                id: "ARCS", label: "Arc", default: "ARC", show_label: false, items, ..
+            } if items.len() == 1
+        ));
+        let group = OwnedRibbonGroup {
+            title: String::new(),
+            tools: vec![medium.into(), list.into()],
+        };
+        assert_eq!(group.command_ids(), ["LINE", "ARC"]);
     }
 
     #[test]

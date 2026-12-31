@@ -23,13 +23,17 @@ fn tool_entry(t: &ToolDef) -> Entry<'_> {
 /// dispatches, which is what the dropdown's highlight looks for.
 fn item_entries(item: &RibbonItem) -> Vec<Entry<'_>> {
     match item {
-        RibbonItem::Tool(t) | RibbonItem::LabeledTool(t) | RibbonItem::LargeTool(t) => {
+        RibbonItem::Tool(t)
+        | RibbonItem::LabeledTool(t)
+        | RibbonItem::LargeTool(t)
+        | RibbonItem::MediumTool { tool: t, .. } => {
             vec![tool_entry(t)]
         }
         RibbonItem::PropertiesGroup { match_prop } => vec![tool_entry(match_prop)],
         RibbonItem::Dropdown { items, .. }
         | RibbonItem::LabeledDropdown { items, .. }
-        | RibbonItem::LargeDropdown { items, .. } => {
+        | RibbonItem::LargeDropdown { items, .. }
+        | RibbonItem::MediumDropdown { items, .. } => {
             items.iter().map(|(cmd, _, _)| (*cmd, Some(*cmd))).collect()
         }
         RibbonItem::ToolGrid { columns } | RibbonItem::StyleComboGroup { rows: columns, .. } => {
@@ -68,7 +72,10 @@ fn item_face(item: &RibbonItem, want: &str) -> Option<(&'static str, IconKind)> 
         (runs || tool.id.eq_ignore_ascii_case(want)).then_some((tool.label, tool.icon))
     };
     match item {
-        RibbonItem::Tool(t) | RibbonItem::LabeledTool(t) | RibbonItem::LargeTool(t) => tool_face(t),
+        RibbonItem::Tool(t)
+        | RibbonItem::LabeledTool(t)
+        | RibbonItem::LargeTool(t)
+        | RibbonItem::MediumTool { tool: t, .. } => tool_face(t),
         RibbonItem::PropertiesGroup { match_prop } => tool_face(match_prop),
         RibbonItem::ToolGrid { columns } | RibbonItem::StyleComboGroup { rows: columns, .. } => {
             columns.iter().flatten().find_map(tool_face)
@@ -102,6 +109,14 @@ fn item_face(item: &RibbonItem, want: &str) -> Option<(&'static str, IconKind)> 
             icon,
             items,
             default,
+        }
+        | RibbonItem::MediumDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+            ..
         } => {
             if id.eq_ignore_ascii_case(want) {
                 return Some((dropdown_name(label, items, default), *icon));
@@ -143,6 +158,14 @@ pub(crate) fn list_face(item: &RibbonItem) -> Option<(&'static str, (&'static st
             icon,
             items,
             default,
+        }
+        | RibbonItem::MediumDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+            ..
         } => Some((id, (dropdown_name(label, items, default), *icon))),
         _ => None,
     }
@@ -240,6 +263,13 @@ impl Ribbon {
                 ..
             }
             | RibbonItem::LargeDropdown {
+                id: dd,
+                label,
+                items,
+                default,
+                ..
+            }
+            | RibbonItem::MediumDropdown {
                 id: dd,
                 label,
                 items,

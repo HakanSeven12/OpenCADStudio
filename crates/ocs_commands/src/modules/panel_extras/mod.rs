@@ -50,7 +50,8 @@ impl MoreTool {
             Some(
                 RibbonItem::Dropdown { items, .. }
                 | RibbonItem::LabeledDropdown { items, .. }
-                | RibbonItem::LargeDropdown { items, .. },
+                | RibbonItem::LargeDropdown { items, .. }
+                | RibbonItem::MediumDropdown { items, .. },
             ) => items,
             _ => &[],
         }
@@ -62,7 +63,8 @@ impl MoreTool {
             Some(
                 RibbonItem::Dropdown { id, .. }
                 | RibbonItem::LabeledDropdown { id, .. }
-                | RibbonItem::LargeDropdown { id, .. },
+                | RibbonItem::LargeDropdown { id, .. }
+                | RibbonItem::MediumDropdown { id, .. },
             ) => Some(id),
             _ => None,
         }

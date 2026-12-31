@@ -352,6 +352,9 @@ impl Ribbon {
         }
         | RibbonItem::LargeDropdown {
             id, icon, items, ..
+        }
+        | RibbonItem::MediumDropdown {
+            id, icon, items, ..
         } = &mut item
         {
             if self.no_follow.borrow().contains(*id) {
@@ -1275,7 +1278,8 @@ fn slide_holds(built: &Built, open: &str) -> bool {
                 item,
                 RibbonItem::Dropdown { id, .. }
                     | RibbonItem::LabeledDropdown { id, .. }
-                    | RibbonItem::LargeDropdown { id, .. } if *id == open
+                    | RibbonItem::LargeDropdown { id, .. }
+                    | RibbonItem::MediumDropdown { id, .. } if *id == open
             ),
             Part::SubPanel(rows, _) => holds(rows, open),
             _ => false,

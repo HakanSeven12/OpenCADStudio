@@ -857,10 +857,14 @@ pub(super) fn tool_qat(tool: &crate::modules::ToolDef) -> Option<QatItem> {
 pub(super) fn item_qat(item: &crate::modules::RibbonItem) -> Option<QatItem> {
     use crate::modules::RibbonItem;
     match item {
-        RibbonItem::Tool(t) | RibbonItem::LabeledTool(t) | RibbonItem::LargeTool(t) => tool_qat(t),
+        RibbonItem::Tool(t)
+        | RibbonItem::LabeledTool(t)
+        | RibbonItem::LargeTool(t)
+        | RibbonItem::MediumTool { tool: t, .. } => tool_qat(t),
         RibbonItem::Dropdown { id, .. }
         | RibbonItem::LabeledDropdown { id, .. }
-        | RibbonItem::LargeDropdown { id, .. } => {
+        | RibbonItem::LargeDropdown { id, .. }
+        | RibbonItem::MediumDropdown { id, .. } => {
             // A copy on a panel of the user's is the list it copies.
             let id = super::user_panel::list_source(id);
             Some(QatItem::Command(id.to_string()))

@@ -201,6 +201,7 @@
 - The dialog of a plugin's command closes when you start another command. It stayed open without its command (#6225).
 - A picture in a plugin's window or panel can take clicks and drags, when the plugin asks for them (plugin API v114, #6208).
 - A plugin can give the texts on layers it names a **halo**, so that plot numbers and street names read over an aerial photo, on screen and on paper. Nothing of it is saved in the drawing (plugin API v113, #6179, #6199).
+- **Medium ribbon buttons** for plugins: a 24 px icon with or without its name, two in the height of a panel, as a button or as a split button with a list (`RibbonItem::MediumTool` and `MediumDropdown`, plugin API v117, #6432).
 - Plugin API 109: `DialogControl::Scroll`, a column of controls that scrolls past a height of its own, in a panel, a dialog or a popup. A search field above it stays in place (#6132).
 - A map in a dialog that replaces another one with the same map asks for its pictures again. It stayed grey until you moved it (#6263).
 
@@ -450,3 +451,4 @@
 - **Shaded view:** solids of colour 7 inside blocks show their shading on a white background (#6388), and `REFEDIT` fades the solids outside the working set as it does lines (#6389).
 - **Prompts in your language:** over 300 more command prompts can be translated, and are in Turkish now, among them those of `XLINE`, `DIVIDE`, `LENGTHEN` and `SOLIDEDIT` (#6390).
 - **Plugins:** a block made with a base point other than 0,0,0 lies where its objects were (#6382).
+- **Gradients:** a one-colour gradient from another program shows the second colour its file holds, on screen and in a plot, instead of a shade made up from the first. *([@ohagmann](https://github.com/ohagmann))* (#6431)

@@ -275,6 +275,19 @@ impl BuiltinPlugin for ExamplePlugin {
 ocs_plugin_api::export_plugin!(ExamplePlugin);
 ```
 
+A button comes in three sizes, which can stand in one panel:
+
+| Size | Icon | In the height of a panel | `RibbonItem` |
+|---|---|---|---|
+| Large | 32 px | 1 | `LargeTool`, `LargeDropdown` |
+| Medium (API v117) | 24 px | 2 | `MediumTool`, `MediumDropdown`, with `show_label` for the name beside the icon |
+| Small | 16 px | 3 | `Tool`, `Dropdown`; with the name `LabeledTool`, `LabeledDropdown` |
+
+Items of one size that follow each other share a column until it is full; another
+size starts a new column. In a narrow window the host draws large and medium
+buttons small. A host older than v117 can't read the medium ones, so a plugin that
+uses them declares API v117.
+
 ```toml
 # plugin.toml — shipped beside the binary; values mirror MANIFEST
 [plugin]

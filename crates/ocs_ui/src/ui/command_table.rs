@@ -172,7 +172,8 @@ fn add_group(out: &mut HashMap<String, Entry>, group: &RibbonGroup) {
         match item {
             RibbonItem::Tool(tool)
             | RibbonItem::LabeledTool(tool)
-            | RibbonItem::LargeTool(tool) => add_tool(out, tool),
+            | RibbonItem::LargeTool(tool)
+            | RibbonItem::MediumTool { tool, .. } => add_tool(out, tool),
             RibbonItem::Dropdown {
                 id,
                 default,
@@ -187,6 +188,13 @@ fn add_group(out: &mut HashMap<String, Entry>, group: &RibbonGroup) {
                 ..
             }
             | RibbonItem::LargeDropdown {
+                id,
+                default,
+                icon,
+                items,
+                ..
+            }
+            | RibbonItem::MediumDropdown {
                 id,
                 default,
                 icon,

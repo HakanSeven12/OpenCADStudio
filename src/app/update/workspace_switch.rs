@@ -734,7 +734,8 @@ mod tests {
             .find_map(|item| match item {
                 RibbonItem::Dropdown { id, items, .. }
                 | RibbonItem::LabeledDropdown { id, items, .. }
-                | RibbonItem::LargeDropdown { id, items, .. } => Some((*id, items.clone())),
+                | RibbonItem::LargeDropdown { id, items, .. }
+                | RibbonItem::MediumDropdown { id, items, .. } => Some((*id, items.clone())),
                 _ => None,
             });
         let (dropdown_id, items) = items.expect("the drop-down");

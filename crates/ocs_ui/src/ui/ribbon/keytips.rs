@@ -877,10 +877,14 @@ impl Ribbon {
                 match item {
                     RibbonItem::Tool(tool)
                     | RibbonItem::LabeledTool(tool)
-                    | RibbonItem::LargeTool(tool) => tips.push(self.tool_tip(scope, tool)),
+                    | RibbonItem::LargeTool(tool)
+                    | RibbonItem::MediumTool { tool, .. } => {
+                        tips.push(self.tool_tip(scope, tool))
+                    }
                     RibbonItem::Dropdown { id, .. }
                     | RibbonItem::LabeledDropdown { id, .. }
-                    | RibbonItem::LargeDropdown { id, .. } => {
+                    | RibbonItem::LargeDropdown { id, .. }
+                    | RibbonItem::MediumDropdown { id, .. } => {
                         tips.push(self.dropdown_tip(scope, id))
                     }
                     RibbonItem::ToolGrid { columns } => tips.extend(
@@ -987,10 +991,14 @@ impl Ribbon {
                 Part::Item { item, .. } => match item {
                     RibbonItem::Tool(tool)
                     | RibbonItem::LabeledTool(tool)
-                    | RibbonItem::LargeTool(tool) => tips.push(self.tool_tip(scope, tool)),
+                    | RibbonItem::LargeTool(tool)
+                    | RibbonItem::MediumTool { tool, .. } => {
+                        tips.push(self.tool_tip(scope, tool))
+                    }
                     RibbonItem::Dropdown { id, items, .. }
                     | RibbonItem::LabeledDropdown { id, items, .. }
-                    | RibbonItem::LargeDropdown { id, items, .. } => {
+                    | RibbonItem::LargeDropdown { id, items, .. }
+                    | RibbonItem::MediumDropdown { id, items, .. } => {
                         let held = if slide {
                             items.first().map_or("", |(command, _, _)| *command)
                         } else {
@@ -1096,6 +1104,7 @@ impl Ribbon {
                         RibbonItem::Tool(tool)
                         | RibbonItem::LabeledTool(tool)
                         | RibbonItem::LargeTool(tool)
+                        | RibbonItem::MediumTool { tool, .. }
                             if tool.id == target =>
                         {
                             return crate::t!(tool.label).into_owned();
@@ -1103,6 +1112,7 @@ impl Ribbon {
                         RibbonItem::Dropdown { id, items, .. }
                         | RibbonItem::LabeledDropdown { id, items, .. }
                         | RibbonItem::LargeDropdown { id, items, .. }
+                        | RibbonItem::MediumDropdown { id, items, .. }
                             if *id == target =>
                         {
                             return items
@@ -1181,6 +1191,7 @@ impl Ribbon {
                     RibbonItem::Dropdown { id, items, .. }
                     | RibbonItem::LabeledDropdown { id, items, .. }
                     | RibbonItem::LargeDropdown { id, items, .. }
+                    | RibbonItem::MediumDropdown { id, items, .. }
                         if *id == open =>
                     {
                         Some((*id, items))

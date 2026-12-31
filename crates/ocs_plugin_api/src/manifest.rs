@@ -681,8 +681,13 @@
 /// SDF glyphs for `Text` and `MText`), hiding non-null source handles while
 /// active.
 ///
+/// v117 appends `RibbonItem::MediumTool` and `RibbonItem::MediumDropdown`
+/// (wire tags 10 and 11, #6432): ribbon buttons with a 24 px icon, two rows in
+/// the height of a large one. A v116 host cannot decode them, so a plugin that
+/// uses them declares v117.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 116;
+pub const API_VERSION: u32 = 117;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

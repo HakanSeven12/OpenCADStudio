@@ -136,6 +136,25 @@ const LARGE_LABEL_SIZE: f32 = 12.0;
 const LARGE_LABEL_LINE: f32 = 14.0;
 /// Padding around a small button's icon.
 const SMALL_PAD: f32 = metrics::SMALL_PAD;
+/// The sizes a one-row and a medium button differ in.
+#[derive(Clone, Copy)]
+struct ButtonSize {
+    height: f32,
+    icon: f32,
+    /// Around an icon alone, and left of an icon with a name.
+    pad: f32,
+}
+const SMALL: ButtonSize = ButtonSize {
+    height: ROW_H,
+    icon: SMALL_ICON,
+    pad: SMALL_PAD,
+};
+/// Two medium buttons and their gap are as high as a large button.
+const MEDIUM: ButtonSize = ButtonSize {
+    height: metrics::MEDIUM_H,
+    icon: metrics::MEDIUM_ICON,
+    pad: (metrics::MEDIUM_H - metrics::MEDIUM_ICON) / 2.0,
+};
 /// Width of an icon-only small button.
 pub(super) const SMALL_W: f32 = metrics::SMALL_W;
 /// Width of the arrow part of a split button.
@@ -1071,6 +1090,7 @@ fn labeled_tool<'a>(
     active_tool: &Option<String>,
     state: ToggleState<'_>,
     width: Length,
+    size: ButtonSize,
 ) -> Element<'a, Message> {
     let active = is_active_tool(t.id, active_tool, &state);
     let event = t.event.clone();
@@ -1080,7 +1100,7 @@ fn labeled_tool<'a>(
     // One row: a label's line break becomes a space.
     let label = label.replace('\n', " ");
     let content = row![
-        make_icon(t.icon, SMALL_ICON),
+        make_icon(t.icon, size.icon),
         super::keytips::label_anchor(
             || super::keytips::label_id(t.id),
             text(label)
@@ -1097,12 +1117,12 @@ fn labeled_tool<'a>(
         )
         .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
         .width(width)
-        .height(ROW_H)
+        .height(size.height)
         .padding(Padding {
             top: 0.0,
             right: metrics::LABEL_PAD_RIGHT,
             bottom: 0.0,
-            left: SMALL_PAD,
+            left: size.pad,
         });
     super::keytips::anchor(
         t.id,
@@ -1128,7 +1148,7 @@ pub(super) fn render_row_item<'a>(
     match item {
         RibbonItem::LabeledTool(t) => super::ribbon_menu::tool_target(
             super::ribbon_menu::tool_qat(t),
-            labeled_tool(t, active_tool, state, Length::Shrink),
+            labeled_tool(t, active_tool, state, Length::Shrink, SMALL),
         ),
         _ => render_small(item, active_tool, open_dd, last_cmd, state),
     }
@@ -1147,6 +1167,62 @@ pub(super) fn render_small<'a>(
         super::ribbon_menu::item_qat(item),
         small_button(item, active_tool, open_dd, last_cmd, state),
     )
+}
+
+/// Render a medium button: its icon, with `show_label` its name beside it.
+/// Anything but a medium item is drawn small.
+pub(super) fn render_medium<'a>(
+    item: &RibbonItem,
+    active_tool: &Option<String>,
+    open_dd: &Option<String>,
+    last_cmd: &HashMap<&'static str, &'static str>,
+    state: ToggleState<'_>,
+) -> Element<'a, Message> {
+    let button = match item {
+        RibbonItem::MediumTool { tool, show_label } => {
+            if *show_label {
+                labeled_tool(tool, active_tool, state, Fill, MEDIUM)
+            } else {
+                small_tool(tool, active_tool, state, MEDIUM)
+            }
+        }
+        RibbonItem::MediumDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+            show_label,
+        } => {
+            if *show_label {
+                small_labeled_dropdown(
+                    id,
+                    label,
+                    icon,
+                    items,
+                    default,
+                    active_tool,
+                    open_dd,
+                    last_cmd,
+                    Fill,
+                    MEDIUM,
+                )
+            } else {
+                small_dropdown(
+                    id,
+                    icon,
+                    items,
+                    default,
+                    active_tool,
+                    open_dd,
+                    last_cmd,
+                    MEDIUM,
+                )
+            }
+        }
+        _ => return render_small(item, active_tool, open_dd, last_cmd, state),
+    };
+    super::ribbon_menu::tool_target(super::ribbon_menu::item_qat(item), button)
 }
 
 /// `item` as a narrow panel draws it: a small button with a name as its icon
@@ -1185,10 +1261,12 @@ pub(super) fn render_natural_item<'a>(
         small_button_sized(item, active_tool, open_dd, last_cmd, state, Length::Shrink),
     );
     match item {
-        RibbonItem::Tool(_) | RibbonItem::LargeTool(_) => {
+        RibbonItem::Tool(_) | RibbonItem::LargeTool(_) | RibbonItem::MediumTool { .. } => {
             container(element).width(Length::Fixed(SMALL_W)).into()
         }
-        RibbonItem::Dropdown { .. } | RibbonItem::LargeDropdown { .. } => container(element)
+        RibbonItem::Dropdown { .. }
+        | RibbonItem::LargeDropdown { .. }
+        | RibbonItem::MediumDropdown { .. } => container(element)
             .width(Length::Fixed(SMALL_W + ARROW_W))
             .into(),
         _ => element,
@@ -1217,9 +1295,11 @@ fn small_button_sized<'a>(
     match item {
         // Large variants render small too, so the ribbon can shrink a panel of
         // large buttons to icon-only columns when the width is tight.
-        RibbonItem::Tool(t) | RibbonItem::LargeTool(t) => small_tool(t, active_tool, state),
+        RibbonItem::Tool(t)
+        | RibbonItem::LargeTool(t)
+        | RibbonItem::MediumTool { tool: t, .. } => small_tool(t, active_tool, state, SMALL),
 
-        RibbonItem::LabeledTool(t) => labeled_tool(t, active_tool, state, labeled),
+        RibbonItem::LabeledTool(t) => labeled_tool(t, active_tool, state, labeled, SMALL),
 
         RibbonItem::Dropdown {
             id,
@@ -1234,7 +1314,23 @@ fn small_button_sized<'a>(
             items,
             default,
             ..
-        } => small_dropdown(id, icon, items, default, active_tool, open_dd, last_cmd),
+        }
+        | RibbonItem::MediumDropdown {
+            id,
+            icon,
+            items,
+            default,
+            ..
+        } => small_dropdown(
+            id,
+            icon,
+            items,
+            default,
+            active_tool,
+            open_dd,
+            last_cmd,
+            SMALL,
+        ),
 
         RibbonItem::LabeledDropdown {
             id,
@@ -1252,6 +1348,7 @@ fn small_button_sized<'a>(
             open_dd,
             last_cmd,
             labeled,
+            SMALL,
         ),
 
         _ => text("").into(),
@@ -1263,18 +1360,19 @@ fn small_tool<'a>(
     t: &ToolDef,
     active_tool: &Option<String>,
     state: ToggleState<'_>,
+    size: ButtonSize,
 ) -> Element<'a, Message> {
     let active = is_active_tool(t.id, active_tool, &state);
     let event = t.event.clone();
     let tool_id = t.id.to_string();
     let tip_text = tool_tip_text(&crate::ui::popup::view_direction_popup::tool_label(t.id, t.label), tip_command(t));
     let enabled = tool_enabled(&tool_id);
-    let btn = button(make_icon(t.icon, SMALL_ICON))
+    let btn = button(make_icon(t.icon, size.icon))
         .on_press_maybe(enabled.then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })))
         .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
         .width(Fill)
-        .height(ROW_H)
-        .padding(SMALL_PAD);
+        .height(size.height)
+        .padding(size.pad);
     super::keytips::anchor(
         t.id,
         super::preview::tooltip(
@@ -1291,6 +1389,7 @@ type ListItems = Vec<(&'static str, &'static str, IconKind)>;
 
 /// A small split button: the last tool picked from its list (else the
 /// first), and the arrow that opens the list.
+#[allow(clippy::too_many_arguments)]
 fn small_dropdown<'a>(
     id: &&'static str,
     icon: &IconKind,
@@ -1299,6 +1398,7 @@ fn small_dropdown<'a>(
     active_tool: &Option<String>,
     open_dd: &Option<String>,
     last_cmd: &HashMap<&'static str, &'static str>,
+    size: ButtonSize,
 ) -> Element<'a, Message> {
     let active = active_tool.as_deref() == Some(*id)
         || items
@@ -1328,7 +1428,7 @@ fn small_dropdown<'a>(
         .unwrap_or(*id);
     let tip_text = tool_tip_text(&t!(cur_label), last);
 
-    let icon_btn = button(make_icon(cur_icon, SMALL_ICON))
+    let icon_btn = button(make_icon(cur_icon, size.icon))
         .on_press(if follows {
             Message::Ribbon(RibbonMsg::ToolClick {
                 tool_id: last.to_string(),
@@ -1339,8 +1439,8 @@ fn small_dropdown<'a>(
         })
         .style(move |theme: &Theme, status| split_part_style(theme, active, status))
         .width(Fill)
-        .height(ROW_H)
-        .padding(SMALL_PAD);
+        .height(size.height)
+        .padding(size.pad);
 
     let arr_tip = format!("{} {}", t!(cur_label), t!("options"));
     let arr_btn = button(
@@ -1355,7 +1455,7 @@ fn small_dropdown<'a>(
     )))
     .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
     .width(Length::Fixed(ARROW_W))
-    .height(ROW_H)
+    .height(size.height)
     .padding(0);
 
     let icon_with_tip = super::preview::tooltip(
@@ -1378,7 +1478,7 @@ fn small_dropdown<'a>(
             row![icon_with_tip, arr_with_tip]
                 .spacing(0)
                 .width(Fill)
-                .height(ROW_H)
+                .height(size.height)
                 .into(),
         ),
     )
@@ -1397,6 +1497,7 @@ fn small_labeled_dropdown<'a>(
     open_dd: &Option<String>,
     last_cmd: &HashMap<&'static str, &'static str>,
     labeled: Length,
+    size: ButtonSize,
 ) -> Element<'a, Message> {
     let active = active_tool.as_deref() == Some(*id)
         || items
@@ -1427,7 +1528,7 @@ fn small_labeled_dropdown<'a>(
         t!(*label).into_owned()
     };
     let face = row![
-        make_icon(cur_icon, SMALL_ICON),
+        make_icon(cur_icon, size.icon),
         super::keytips::label_anchor(
             || super::keytips::label_id(id),
             text(localized_label.replace('\n', " "))
@@ -1449,7 +1550,7 @@ fn small_labeled_dropdown<'a>(
         })
         .style(move |theme: &Theme, status| split_part_style(theme, active, status))
         .width(labeled)
-        .height(ROW_H)
+        .height(size.height)
         .padding(Padding {
             top: 0.0,
             right: if labeled == Fill {
@@ -1458,7 +1559,7 @@ fn small_labeled_dropdown<'a>(
                 metrics::LABEL_PAD_RIGHT
             },
             bottom: 0.0,
-            left: SMALL_PAD,
+            left: size.pad,
         });
     let arrow = button(
         container(icons::dropdown_arrow())
@@ -1472,7 +1573,7 @@ fn small_labeled_dropdown<'a>(
     )))
     .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
     .width(Length::Fixed(ARROW_W))
-    .height(ROW_H)
+    .height(size.height)
     .padding(0);
     let face_tip = if follows {
         tool_tip_text(&localized_label, last)
@@ -1497,7 +1598,7 @@ fn small_labeled_dropdown<'a>(
     ]
     .spacing(0)
     .width(labeled)
-    .height(ROW_H);
+    .height(size.height);
     PosReport::new(id, split_outline(parts.into())).into()
 }
 
@@ -1875,7 +1976,10 @@ fn large_item<'a>(
     match item {
         // A plain Tool renders large too, so a collapsed panel can show its
         // representative tool as a big icon.
-        RibbonItem::LargeTool(t) | RibbonItem::Tool(t) | RibbonItem::LabeledTool(t) => {
+        RibbonItem::LargeTool(t)
+        | RibbonItem::Tool(t)
+        | RibbonItem::LabeledTool(t)
+        | RibbonItem::MediumTool { tool: t, .. } => {
             let active = is_active_tool(t.id, active_tool, &state);
             let event = t.event.clone();
             let tool_id = t.id.to_string();
@@ -1935,6 +2039,14 @@ fn large_item<'a>(
             icon,
             items,
             default,
+        }
+        | RibbonItem::MediumDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+            ..
         } => render_large_dropdown(id, *icon, Some(*label), items, default, ctx),
 
         RibbonItem::ToolGrid { columns } => columns
@@ -2268,7 +2380,7 @@ fn large_item<'a>(
                             if k == 0 {
                                 tool_row(std::slice::from_ref(t), active_tool)
                             } else {
-                                labeled_tool(t, active_tool, state, Length::Shrink)
+                                labeled_tool(t, active_tool, state, Length::Shrink, SMALL)
                             }
                         })
                         .collect();

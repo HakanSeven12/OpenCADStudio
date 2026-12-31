@@ -197,6 +197,8 @@ pub const COMBO_H: f32 = 22.0;
 pub const GAP: f32 = 2.0;
 /// Height of a large button: exactly three small rows.
 pub const LARGE_H: f32 = 3.0 * ROW_H + 2.0 * GAP;
+/// Height of a medium button: two and their gap are as high as a large one.
+pub const MEDIUM_H: f32 = (LARGE_H - GAP) / 2.0;
 /// A large button with its name beside the picture: two rows high.
 pub const WIDE_H: f32 = 2.0 * ROW_H + GAP;
 /// Width of an icon-only small button, and of the face of a small split
@@ -233,6 +235,8 @@ pub const MINIMIZED_BUTTON_ICON: f32 = 22.0;
 /// Size small icons are drawn at: ribbon, menu, slide-out, search-result
 /// and Quick Access icons.
 pub const SMALL_ICON: f32 = 16.0;
+/// Size the icons of medium buttons are drawn at.
+pub const MEDIUM_ICON: f32 = 24.0;
 /// Size large icons are drawn at.
 pub const LARGE_ICON: f32 = 32.0;
 /// From this logical size up an icon is drawn from its 32 px artwork

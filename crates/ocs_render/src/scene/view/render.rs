@@ -3547,7 +3547,7 @@ fn render_signature(
                 for component in color2 {
                     component.to_bits().hash(&mut h);
                 }
-                kind.shader_kind().hash(&mut h);
+                (*kind as u8).hash(&mut h);
                 invert.hash(&mut h);
                 shift.to_bits().hash(&mut h);
             }

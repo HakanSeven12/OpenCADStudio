@@ -1847,17 +1847,17 @@ pub fn view_tools_panel<'a>(state: &'a GradingTools, doc: &GradingDoc, names: &T
     if let Some(c) = doc.current().filter(|_| doc.expanded) {
         list = list.push(criteria_values(state, doc, names, c));
     }
-    let tool = |id: &'static str, label, icon| Tool { label, icon, on: false, press: Some(run(id)) };
+    // The pallet's title names what the tools work on: each shows its name
+    // without it, the full name on hover.
+    let tool = |id: &'static str, label, tip, icon| Tool { label, tip: Some(tip), icon, on: false, press: Some(run(id)) };
     let tools = vec![
-        tool("EDITOR", "Grading Editor", EDITOR_ICON),
-        tool("ELEVEDITOR", "Grading Elevation Editor", ELEVATION_ICON),
-        tool("PROPS", "Grading Properties", PROPS_ICON),
-        tool("VOLUME", "Grading Volume Tools", VOLUME_ICON),
-        tool("DETACHED", "Create Detached Surface", DETACH_ICON),
+        tool("EDITOR", "Editor", "Grading Editor", EDITOR_ICON),
+        tool("ELEVEDITOR", "Elevation Editor", "Grading Elevation Editor", ELEVATION_ICON),
+        tool("PROPS", "Properties", "Grading Properties", PROPS_ICON),
+        tool("VOLUME", "Volume Tools", "Grading Volume Tools", VOLUME_ICON),
+        tool("DETACHED", "Detached Surface", "Create Detached Surface", DETACH_ICON),
     ];
-    // Six lines under the icon: the longest name broken at the pallet's
-    // narrowest width (200).
-    kit::palette(title_bar, column![kit::scroll_area(list), tool_pallet::tools_bar(tools, 106.0)], width)
+    kit::palette(title_bar, column![kit::scroll_area(list), tool_pallet::tools_bar(tools, 60.0)], width)
 }
 
 /// Every value of the criteria under a bar per heading, a slope's with its

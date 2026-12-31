@@ -190,6 +190,55 @@ fn lao_family(
         .clone()
 }
 
+/// Whether text in `family` shows Latin letters. Plain ASCII interface text
+/// is drawn with this one face and no fallback, so a family that is not
+/// installed, or holds another script or symbols only, gives empty boxes.
+#[cfg(not(target_arch = "wasm32"))]
+fn draws_latin(
+    fonts: &mut iced::advanced::graphics::text::cosmic_text::FontSystem,
+    family: &str,
+) -> bool {
+    use iced::advanced::graphics::text::cosmic_text::fontdb::{Family, Query, Weight};
+
+    let query = Query { families: &[Family::Name(family)], ..Query::default() };
+    fonts
+        .db()
+        .query(&query)
+        .and_then(|id| fonts.get_font(id, Weight::NORMAL))
+        .is_some_and(|font| {
+            let charmap = font.as_swash().charmap();
+            "AZaz09".chars().all(|c| charmap.map(c) != 0)
+        })
+}
+
+/// A family that shows Latin letters, for a desktop whose own font and
+/// iced's default both do not (#6430): a common interface font, else any
+/// upright proportional one, else the bundled face.
+#[cfg(not(target_arch = "wasm32"))]
+fn readable_family(
+    fonts: &mut iced::advanced::graphics::text::cosmic_text::FontSystem,
+) -> Option<String> {
+    use iced::advanced::graphics::text::cosmic_text::fontdb::{Style, Weight};
+
+    const COMMON: [&str; 8] = [
+        "Noto Sans", "Open Sans", "Ubuntu Sans", "Ubuntu", "Cantarell", "DejaVu Sans",
+        "Liberation Sans", "Arial",
+    ];
+    if let Some(name) = COMMON.into_iter().find(|name| draws_latin(fonts, name)) {
+        return Some(name.to_string());
+    }
+    let others: Vec<String> = fonts
+        .db()
+        .faces()
+        .filter(|f| f.style == Style::Normal && f.weight == Weight::NORMAL && !f.monospaced)
+        .filter_map(|f| Some(f.families.first()?.0.clone()))
+        .collect();
+    others
+        .into_iter()
+        .find(|name| draws_latin(fonts, name))
+        .or_else(|| lao_family(fonts.db_mut()))
+}
+
 /// Counter that changes whenever the UI font does, for caches of measured
 /// UI text.
 pub fn generation() -> u32 {
@@ -198,9 +247,9 @@ pub fn generation() -> u32 {
 
 /// Make `system`'s family the generic sans-serif family in iced's font
 /// database. iced's `Font::DEFAULT` is `Family::SansSerif`, so all UI text
-/// picks it up. The family must be installed; otherwise (or with no desktop
-/// font) iced's own sans-serif choice is kept or restored, so text never ends
-/// up in per-glyph fallback faces. The font's weight and style are ignored:
+/// picks it up. The family must be installed and have Latin letters; otherwise
+/// (or with no desktop font) iced's own sans-serif choice is kept or restored,
+/// or another readable family taken when that one cannot be used either. The font's weight and style are ignored:
 /// regular UI text stays regular. Returns whether the mapping changed.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn apply(system: Option<&SystemUiFont>) -> bool {
@@ -243,6 +292,16 @@ pub fn apply(system: Option<&SystemUiFont>) -> bool {
         .flatten();
     let family = lao
         .or(installed)
+        .filter(|name| draws_latin(font_system.raw(), name))
+        .or_else(|| {
+            let default = applied.iced_default.clone();
+            draws_latin(font_system.raw(), &default).then_some(default)
+        })
+        .or_else(|| {
+            let family = readable_family(font_system.raw());
+            log::warn!("No usable UI font from the desktop; using {family:?}");
+            family
+        })
         .unwrap_or_else(|| applied.iced_default.clone());
     if family == applied.current {
         return false;
@@ -599,6 +658,16 @@ mod tests {
             Some("Ubuntu 11")
         );
         assert_eq!(parse_gvariant_string("1.25"), None);
+    }
+
+    /// A family that is missing or has no Latin letters is never kept (#6430).
+    #[test]
+    fn a_family_without_latin_letters_is_not_used() {
+        use iced::advanced::graphics::text::cosmic_text::{fontdb::Database, FontSystem};
+        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), Database::new());
+        assert!(!draws_latin(&mut fonts, "Arial"));
+        let bundled = readable_family(&mut fonts).unwrap();
+        assert!(draws_latin(&mut fonts, &bundled));
     }
 
     #[test]

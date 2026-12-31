@@ -2708,7 +2708,6 @@ common =
     .when-a-grip-is-stretched-show = グリップのストレッチ時に表示
     .resulting-dimension = 結果の寸法
     .length-change = 長さの変化
-    .angle-change = 角度の変化
     .dimensions-shown = 表示する寸法
     .one-at-a-time = 1 つずつ
     .two-at-a-time = 2 つずつ

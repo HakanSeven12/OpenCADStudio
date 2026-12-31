@@ -2721,7 +2721,6 @@ common =
     .when-a-grip-is-stretched-show = ເມື່ອດຶງຈຸດກຣິບ ໃຫ້ສະແດງ
     .resulting-dimension = ຂະໜາດຜົນໄດ້ຮັບ
     .length-change = ການປ່ຽນແປງຄວາມຍາວ
-    .angle-change = ການປ່ຽນແປງມຸມ
     .dimensions-shown = ຂະໜາດທີ່ສະແດງ
     .one-at-a-time = ເທື່ອລະອັນ
     .two-at-a-time = ເທື່ອລະສອງອັນ

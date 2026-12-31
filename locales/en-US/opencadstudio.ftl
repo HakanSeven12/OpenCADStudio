@@ -2721,7 +2721,6 @@ common =
     .when-a-grip-is-stretched-show = When a grip is stretched, show
     .resulting-dimension = Resulting Dimension
     .length-change = Length Change
-    .angle-change = Angle Change
     .dimensions-shown = Dimensions shown
     .one-at-a-time = One at a time
     .two-at-a-time = Two at a time

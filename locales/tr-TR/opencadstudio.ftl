@@ -2701,7 +2701,6 @@ common =
     .when-a-grip-is-stretched-show = Bir tutamak esnetildiğinde göster
     .resulting-dimension = Sonuç ölçüsü
     .length-change = Uzunluk değişimi
-    .angle-change = Açı değişimi
     .dimensions-shown = Gösterilen ölçüler
     .one-at-a-time = Birer birer
     .two-at-a-time = İkişer ikişer

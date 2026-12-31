@@ -2724,7 +2724,6 @@ common =
     .when-a-grip-is-stretched-show = Khi kéo giãn một grip, hiển thị
     .resulting-dimension = Kích thước kết quả
     .length-change = Thay đổi chiều dài
-    .angle-change = Thay đổi góc
     .dimensions-shown = Kích thước được hiển thị
     .one-at-a-time = Mỗi lần một
     .two-at-a-time = Mỗi lần hai

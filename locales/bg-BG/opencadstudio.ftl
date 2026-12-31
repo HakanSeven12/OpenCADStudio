@@ -2720,7 +2720,6 @@ common =
     .when-a-grip-is-stretched-show = При разтягане на манипулатор показвай
     .resulting-dimension = Резултатен размер
     .length-change = Промяна на дължината
-    .angle-change = Промяна на ъгъла
     .dimensions-shown = Показвани размери
     .one-at-a-time = Един по един
     .two-at-a-time = По два наведнъж

@@ -2721,7 +2721,6 @@ common =
     .when-a-grip-is-stretched-show = Al estirar un pinzamiento, mostrar
     .resulting-dimension = Dimensión resultante
     .length-change = Cambio de longitud
-    .angle-change = Cambio de ángulo
     .dimensions-shown = Dimensiones mostradas
     .one-at-a-time = Una a la vez
     .two-at-a-time = Dos a la vez

@@ -10013,7 +10013,6 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "When a grip is stretched, show" => Some(("common", "when-a-grip-is-stretched-show")),
         "Resulting Dimension" => Some(("common", "resulting-dimension")),
         "Length Change" => Some(("common", "length-change")),
-        "Angle Change" => Some(("common", "angle-change")),
         "Dimensions shown" => Some(("common", "dimensions-shown")),
         "One at a time" => Some(("common", "one-at-a-time")),
         "Two at a time" => Some(("common", "two-at-a-time")),

@@ -2721,7 +2721,6 @@ common =
     .when-a-grip-is-stretched-show = Bij het rekken van een greep tonen
     .resulting-dimension = Resulterende maat
     .length-change = Lengteverandering
-    .angle-change = Hoekverandering
     .dimensions-shown = Getoonde maten
     .one-at-a-time = Eén tegelijk
     .two-at-a-time = Twee tegelijk

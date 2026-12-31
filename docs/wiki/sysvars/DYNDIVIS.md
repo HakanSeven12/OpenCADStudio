@@ -10,7 +10,7 @@ related: DYNDIGRIP, DYNMODE
 | Value | Meaning |
 |---|---|
 | 0 | One dimension. |
-| 1 | Two dimensions. |
+| 1 | Two dimensions: the length and its change. An angle or a radius shows alone. |
 | 2 | All the dimensions DYNDIGRIP turns on. |
 
 ## Notes

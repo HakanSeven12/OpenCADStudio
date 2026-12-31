@@ -2725,7 +2725,6 @@ common =
     .when-a-grip-is-stretched-show = При растягивании ручки показывать
     .resulting-dimension = Результирующий размер
     .length-change = Изменение длины
-    .angle-change = Изменение угла
     .dimensions-shown = Показываемые размеры
     .one-at-a-time = По одному
     .two-at-a-time = По два

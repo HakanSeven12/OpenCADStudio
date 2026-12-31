@@ -2737,7 +2737,6 @@ common =
     .when-a-grip-is-stretched-show = عند تمديد مقبض، اعرض
     .resulting-dimension = البعد الناتج
     .length-change = تغيّر الطول
-    .angle-change = تغيّر الزاوية
     .dimensions-shown = الأبعاد المعروضة
     .one-at-a-time = واحد في كل مرة
     .two-at-a-time = اثنان في كل مرة

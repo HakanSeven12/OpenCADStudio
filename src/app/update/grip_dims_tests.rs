@@ -99,26 +99,21 @@ fn assert_at(point: DVec3, x: f64, y: f64) {
     assert!(point.distance(DVec3::new(x, y, 0.0)) < 1e-9, "{point:?}");
 }
 
-const FOUR: [DynRole; 4] = [
-    DynRole::LengthChange,
-    DynRole::Distance,
-    DynRole::Angle,
-    DynRole::AngleChange,
-];
+const THREE: [DynRole; 3] = [DynRole::LengthChange, DynRole::Distance, DynRole::Angle];
 
 /// A vertex between two segments measures both: the one before it first, and
-/// after its four boxes Tab goes on to the one after it.
+/// after its three boxes Tab goes on to the one after it.
 #[test]
 fn a_polyline_vertex_measures_the_segments_on_both_sides() {
     let (mut app, _) = hot_vertex(1, &[], false);
-    assert_eq!(roles(&app), [FOUR, FOUR].concat());
+    assert_eq!(roles(&app), [THREE, THREE].concat());
     assert_eq!(app.tabs[app.active_tab].dyn_guide, DynGuide::PolarDim);
     assert_at(anchor(&app), 0.0, 0.0);
-    tab(&mut app, 3);
+    tab(&mut app, 2);
     assert_at(anchor(&app), 0.0, 0.0);
     tab(&mut app, 1);
     assert_at(anchor(&app), 100.0, 50.0);
-    tab(&mut app, 4);
+    tab(&mut app, 3);
     assert_at(anchor(&app), 0.0, 0.0);
 }
 
@@ -126,12 +121,12 @@ fn a_polyline_vertex_measures_the_segments_on_both_sides() {
 #[test]
 fn an_end_vertex_measures_its_only_segment() {
     let (app, _) = hot_vertex(0, &[], false);
-    assert_eq!(roles(&app), FOUR);
+    assert_eq!(roles(&app), THREE);
     assert_at(anchor(&app), 100.0, 0.0);
     let (mut app, _) = hot_vertex(0, &[], true);
-    assert_eq!(roles(&app).len(), 8);
+    assert_eq!(roles(&app).len(), 6);
     assert_at(anchor(&app), 200.0, 50.0);
-    tab(&mut app, 4);
+    tab(&mut app, 3);
     assert_at(anchor(&app), 100.0, 0.0);
 }
 
@@ -140,7 +135,7 @@ fn an_end_vertex_measures_its_only_segment() {
 #[test]
 fn arc_segments_are_left_out() {
     let (app, _) = hot_vertex(1, &[0], false);
-    assert_eq!(roles(&app), FOUR);
+    assert_eq!(roles(&app), THREE);
     assert_at(anchor(&app), 100.0, 50.0);
     let (app, _) = hot_vertex(1, &[0, 1], false);
     assert_eq!(roles(&app), [DynRole::Distance, DynRole::Angle]);
@@ -202,7 +197,7 @@ fn a_typed_length_keeps_the_angle_of_the_cursor() {
 #[test]
 fn a_full_round_of_tab_is_back_at_the_length_change() {
     let (mut app, handle) = hot_vertex(0, &[], false);
-    tab(&mut app, 4);
+    tab(&mut app, 3);
     type_chars(&mut app, "3");
     enter(&mut app);
     assert_at(vertex(&app, handle, 0), -3.0, 0.0);
@@ -213,50 +208,29 @@ fn a_full_round_of_tab_is_back_at_the_length_change() {
 fn a_value_typed_for_one_segment_frees_the_other() {
     let (mut app, handle) = hot_vertex(1, &[], false);
     type_chars(&mut app, "7");
-    tab(&mut app, 4);
+    tab(&mut app, 3);
     type_chars(&mut app, "10");
     enter(&mut app);
     assert_at(vertex(&app, handle, 1), 100.0, -10.0);
 }
 
-/// The angle change turns the segment from where it was, counterclockwise
-/// for a positive value, whatever side the cursor is on.
+/// A length and an angle of the same segment go together.
 #[test]
-fn a_typed_angle_change_turns_the_segment() {
-    for (text, x, y) in [("90", 0.0, 100.0), ("-90", 0.0, -100.0)] {
-        let (mut app, handle) = hot_vertex(1, &[], false);
-        tab(&mut app, 3);
-        type_chars(&mut app, text);
-        enter(&mut app);
-        assert_at(vertex(&app, handle, 1), x, y);
-    }
+fn a_typed_length_goes_with_a_typed_angle() {
     // The second segment runs at -90° from its other end.
     let (mut app, handle) = hot_vertex(1, &[], false);
-    tab(&mut app, 5);
+    tab(&mut app, 4);
     type_chars(&mut app, "20");
-    tab(&mut app, 2);
-    type_chars(&mut app, "90");
+    tab(&mut app, 1);
+    type_chars(&mut app, "+0");
     enter(&mut app);
     assert_at(vertex(&app, handle, 1), 120.0, 50.0);
 }
 
-/// An angle and the angle change are one value: the last typed holds.
+/// The length change follows the cursor from the segment's own length, with a
+/// sign.
 #[test]
-fn a_typed_angle_replaces_a_typed_angle_change() {
-    let (mut app, _) = hot_vertex(0, &[], false);
-    tab(&mut app, 2);
-    type_chars(&mut app, "30");
-    tab(&mut app, 1);
-    type_chars(&mut app, "45");
-    let fields = &app.tabs[app.active_tab].dyn_fields;
-    assert_eq!(fields[2].buffer, None);
-    assert_eq!(fields[3].buffer.as_deref(), Some("45"));
-}
-
-/// The two change boxes follow the cursor from the segment's own length and
-/// angle, with a sign.
-#[test]
-fn the_change_boxes_follow_the_cursor() {
+fn the_length_change_follows_the_cursor() {
     let (app, _) = hot_vertex(1, &[], false);
     let i = app.active_tab;
     let read = |role, x, y| {
@@ -267,16 +241,13 @@ fn the_change_boxes_follow_the_cursor() {
     };
     assert_eq!(read(DynRole::LengthChange, 100.0, 0.0), 0.0);
     assert_eq!(read(DynRole::LengthChange, 70.0, 0.0), -30.0);
-    assert_eq!(read(DynRole::AngleChange, 100.0, 0.0), 0.0);
-    assert_eq!(read(DynRole::AngleChange, 0.0, 30.0), 90.0);
-    assert_eq!(read(DynRole::AngleChange, 30.0, -30.0), -45.0);
     assert_eq!(
         app.grip_dimension_text(i, DynRole::Distance, DVec3::ZERO),
         None
     );
 }
 
-/// DYNDIGRIP: one bit for each dimension; without any the grip keeps the
+/// DYNDIGRIP: one bit for each dimension, 8 for none; without any the grip keeps the
 /// distance and the angle from where it was. So it does without DYNMODE's
 /// dimension input.
 #[test]
@@ -285,15 +256,15 @@ fn dyndigrip_picks_the_dimensions() {
     for (value, wanted) in [
         (1, vec![DynRole::Distance]),
         (6, vec![DynRole::LengthChange, DynRole::Angle]),
-        (8, vec![DynRole::AngleChange]),
-        (31, FOUR.to_vec()),
+        (12, vec![DynRole::Angle]),
+        (31, THREE.to_vec()),
     ] {
         app.prefs.dyn_grip_dimensions = value;
         app.sync_dyn_fields();
         assert_eq!(roles(&app), wanted, "DYNDIGRIP {value}");
         assert_at(anchor(&app), 100.0, 0.0);
     }
-    for (dimensions, mode) in [(0, 3), (16, 3), (31, 1)] {
+    for (dimensions, mode) in [(0, 3), (8, 3), (16, 3), (31, 1)] {
         app.prefs.dyn_grip_dimensions = dimensions;
         app.prefs.dyn_mode = mode;
         app.sync_dyn_fields();
@@ -303,28 +274,26 @@ fn dyndigrip_picks_the_dimensions() {
     }
 }
 
-/// DYNDIVIS: the box in focus, its pair or all four of the segment. A typed
+/// DYNDIVIS: the box in focus, its pair or all of the segment. The
+/// angle has no pair. A typed
 /// value stays in sight.
 #[test]
 fn dyndivis_says_how_many_show_at_once() {
     let (mut app, _) = hot_vertex(1, &[], false);
     assert_eq!(app.prefs.dyn_grip_visible, 1, "two at a time by default");
-    assert_eq!(shown(&app), FOUR[..2]);
+    assert_eq!(shown(&app), THREE[..2]);
     tab(&mut app, 2);
-    assert_eq!(shown(&app), FOUR[2..]);
+    assert_eq!(shown(&app), [DynRole::Angle]);
     app.prefs.dyn_grip_visible = 0;
     assert_eq!(shown(&app), [DynRole::Angle]);
     app.prefs.dyn_grip_visible = 2;
-    assert_eq!(shown(&app), FOUR);
+    assert_eq!(shown(&app), THREE);
 
     let (mut app, _) = hot_vertex(1, &[], false);
     tab(&mut app, 1);
     type_chars(&mut app, "80");
     tab(&mut app, 1);
-    assert_eq!(
-        shown(&app),
-        [DynRole::Distance, DynRole::Angle, DynRole::AngleChange]
-    );
+    assert_eq!(shown(&app), [DynRole::Distance, DynRole::Angle]);
 }
 
 /// A comma makes the typed value the X of an offset from the grip.

@@ -2721,7 +2721,6 @@ common =
     .when-a-grip-is-stretched-show = Tutqich choʻzilganda koʻrsatish
     .resulting-dimension = Natijaviy oʻlcham
     .length-change = Uzunlik oʻzgarishi
-    .angle-change = Burchak oʻzgarishi
     .dimensions-shown = Koʻrsatiladigan oʻlchamlar
     .one-at-a-time = Bittadan
     .two-at-a-time = Ikkitadan

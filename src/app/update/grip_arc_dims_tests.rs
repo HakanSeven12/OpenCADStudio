@@ -109,11 +109,10 @@ fn roles(app: &OpenCADStudio) -> Vec<DynRole> {
     fields.iter().map(|field| field.role).collect()
 }
 
-const FIVE: [DynRole; 5] = [
+const FOUR: [DynRole; 4] = [
     DynRole::LengthChange,
     DynRole::Distance,
     DynRole::Angle,
-    DynRole::AngleChange,
     DynRole::Radius,
 ];
 
@@ -122,7 +121,7 @@ fn an_arc_end_shows_its_dimensions_from_the_centre() {
     for grip_id in [START, END] {
         let (app, _) = hot_arc(grip_id);
         let tab = &app.tabs[app.active_tab];
-        assert_eq!(roles(&app), FIVE);
+        assert_eq!(roles(&app), FOUR);
         assert_eq!(tab.dyn_guide, DynGuide::ArcDim);
         assert!(tab.dyn_anchor.expect("an anchor").length() < 1e-9);
     }
@@ -164,9 +163,6 @@ fn a_typed_angle_places_the_end_round_the_centre() {
     let arc = typed_arc(END, &["", "", "120"]);
     assert_own_circle(&arc);
     assert!(near(sweep(&arc).to_degrees(), 120.0), "{arc:?}");
-    let arc = typed_arc(END, &["", "", "", "-30"]);
-    assert_own_circle(&arc);
-    assert!(near(sweep(&arc).to_degrees(), 60.0), "{arc:?}");
 }
 
 /// A typed radius keeps the other end and the middle the arc had, and goes
@@ -176,24 +172,24 @@ fn a_typed_radius_keeps_the_other_end_and_the_middle() {
     let on_circle =
         |arc: &Arc, x: f64, y: f64| near((arc.center.x - x).hypot(arc.center.y - y), arc.radius);
     let half = 100.0 * std::f64::consts::FRAC_1_SQRT_2;
-    let arc = typed_arc(END, &["", "", "", "", "200"]);
+    let arc = typed_arc(END, &["", "", "", "200"]);
     assert!(near(arc.radius, 200.0), "{arc:?}");
     assert!(on_circle(&arc, 100.0, 0.0) && on_circle(&arc, half, half));
 
-    let arc = typed_arc(END, &["", "90", "", "", "200"]);
+    let arc = typed_arc(END, &["", "90", "", "200"]);
     assert!(near(arc.radius, 200.0), "{arc:?}");
     assert!(on_circle(&arc, 100.0, 0.0) && on_circle(&arc, half, half));
     assert!(near(sweep(&arc) * 200.0, 90.0), "{arc:?}");
 }
 
-/// The four that say where the end is free each other; the radius stays.
+/// The three that say where the end is free each other; the radius stays.
 #[test]
 fn only_the_radius_goes_with_another_value() {
     let (mut app, _) = hot_arc(END);
-    type_boxes(&mut app, &["5", "", "45", "", "200", "7"]);
+    type_boxes(&mut app, &["5", "", "45", "200", "7"]);
     let fields = &app.tabs[app.active_tab].dyn_fields;
     let typed: Vec<_> = fields.iter().map(|field| field.buffer.as_deref()).collect();
-    assert_eq!(typed, [Some("7"), None, None, None, Some("200")]);
+    assert_eq!(typed, [Some("7"), None, None, Some("200")]);
 }
 
 /// No arc of that radius reaches both points: the grip waits for another
@@ -201,7 +197,7 @@ fn only_the_radius_goes_with_another_value() {
 #[test]
 fn a_radius_too_small_places_nothing() {
     let (mut app, handle) = hot_arc(END);
-    type_boxes(&mut app, &["", "", "", "", "5"]);
+    type_boxes(&mut app, &["", "", "", "5"]);
     enter(&mut app);
     assert!(app.tabs[app.active_tab].active_grip.is_some(), "still hot");
     assert_own_circle(&arc_of(&app, handle));
@@ -248,7 +244,6 @@ fn the_boxes_follow_the_cursor() {
     assert!(close(read(DynRole::Radius, 0.0, 100.0), 100.0));
     assert!(close(read(DynRole::Distance, -100.0, 0.0), 314.16));
     assert!(close(read(DynRole::LengthChange, -100.0, 0.0), 157.08));
-    assert!(close(read(DynRole::AngleChange, -100.0, 0.0), 90.0));
     assert!(close(read(DynRole::Angle, -100.0, 0.0), 180.0));
 }
 
@@ -315,6 +310,21 @@ fn a_radius_typed_for_the_middle_keeps_both_ends() {
     assert_own_circle(&arc_of(&app, handle));
 }
 
+/// Tab at the angle shows the angle alone, and so the radius.
+#[test]
+fn the_angle_and_the_radius_show_alone() {
+    let (mut app, _) = hot_arc(END);
+    let i = app.active_tab;
+    for (active, wanted) in [(0, &FOUR[..2]), (1, &FOUR[..2]), (2, &FOUR[2..3]), (3, &FOUR[3..])] {
+        app.tabs[i].dyn_active = active;
+        let shown: Vec<_> = (0..FOUR.len())
+            .filter(|index| app.dyn_box_visible(i, *index))
+            .map(|index| FOUR[index])
+            .collect();
+        assert_eq!(shown, wanted);
+    }
+}
+
 /// Bit 16 of DYNDIGRIP is the radius.
 #[test]
 fn dyndigrip_16_is_the_radius() {
@@ -324,5 +334,5 @@ fn dyndigrip_16_is_the_radius() {
     assert_eq!(roles(&app), [DynRole::Radius]);
     app.prefs.dyn_grip_dimensions = 15;
     app.sync_dyn_fields();
-    assert_eq!(roles(&app), FIVE[..4]);
+    assert_eq!(roles(&app), FOUR[..3]);
 }

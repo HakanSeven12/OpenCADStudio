@@ -2720,7 +2720,6 @@ common =
     .when-a-grip-is-stretched-show = 그립을 신축할 때 표시
     .resulting-dimension = 결과 치수
     .length-change = 길이 변화
-    .angle-change = 각도 변화
     .dimensions-shown = 표시되는 치수
     .one-at-a-time = 한 번에 하나
     .two-at-a-time = 한 번에 둘

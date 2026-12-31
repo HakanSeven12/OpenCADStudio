@@ -5759,7 +5759,7 @@ impl DynInputCanvas {
         match b.role {
             // Formatted live values already carry their unit marker; typed
             // buffers stay unadorned while they are being edited.
-            DynRole::Angle | DynRole::AngleChange => b.value.clone(),
+            DynRole::Angle => b.value.clone(),
             _ if b.label.is_empty() => b.value.clone(),
             _ => format!("{}{}", b.label, b.value),
         }
@@ -6254,10 +6254,7 @@ impl DynInputCanvas {
                     });
                     frame.stroke(&dim, Self::dotted(theme));
                 }
-                if !dimensioned
-                    || self.shows(DynRole::Angle)
-                    || self.shows(DynRole::AngleChange)
-                {
+                if !dimensioned || self.shows(DynRole::Angle) {
                     // Reference line along `a_ref` (the +X axis, or the supplied
                     // reference direction), then the arc from it to the cursor.
                     let href = canvas::Path::new(|p| {
@@ -6352,16 +6349,6 @@ impl DynInputCanvas {
                 DynRole::LengthChange => Point {
                     x: cursor.x + 20.0 + Self::box_width(b) * 0.5,
                     y: cursor.y,
-                },
-                // With the angle, under its box. Never beside the crosshair: a
-                // plain number there reads as the length change.
-                DynRole::AngleChange => Point {
-                    x: on_arc.x,
-                    y: if self.shows(DynRole::Angle) {
-                        on_arc.y + DYN_BOX_H + DYN_GAP
-                    } else {
-                        on_arc.y
-                    },
                 },
                 DynRole::Distance if self.guide == DynGuide::PolarDim => Point {
                     x: base.x + dx * len * 0.5 + ox,
@@ -6901,10 +6888,9 @@ mod dyn_guide_tests {
         }
     }
 
-    /// The change of an angle and of a length are both plain numbers, one of
-    /// the two in focus at a time: only the length's stands at the crosshairs.
+    /// Only the length change stands at the crosshairs, the angle at its arc.
     #[test]
-    fn an_angle_change_shows_at_the_arc_and_a_length_change_at_the_crosshairs() {
+    fn an_angle_shows_at_the_arc_and_a_length_change_at_the_crosshairs() {
         use canvas::Program;
         use iced::advanced::graphics::geometry::Renderer as _;
         use iced::advanced::renderer::Headless;
@@ -6922,9 +6908,8 @@ mod dyn_guide_tests {
         // crosshairs, and how much of it anywhere.
         for (guide, roles, at_crosshairs) in [
             (DynGuide::PolarDim, &[DynRole::Distance, DynRole::LengthChange][..], true),
-            (DynGuide::PolarDim, &[DynRole::Angle, DynRole::AngleChange][..], false),
-            (DynGuide::PolarDim, &[DynRole::AngleChange][..], false),
-            (DynGuide::ArcDim, &[DynRole::Angle, DynRole::AngleChange][..], false),
+            (DynGuide::PolarDim, &[DynRole::Angle][..], false),
+            (DynGuide::ArcDim, &[DynRole::Angle][..], false),
         ] {
             let boxes = roles.iter().enumerate().map(|(n, role)| DynBox {
                 label: String::new(),

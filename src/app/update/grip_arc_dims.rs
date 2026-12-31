@@ -1,6 +1,5 @@
 //! The dimensions of an arc's hot end (DYNDIGRIP): its length, the length
-//! change, the angle of the end from the centre, the angle change and the
-//! radius. Its middle grip has the radius alone.
+//! change, the angle of the end from the centre and the radius. Its middle grip has the radius alone.
 //!
 //! Dragged freely, an end takes the arc through its other end, the middle it
 //! had and the cursor. A typed radius keeps the circle on the other end and
@@ -243,14 +242,10 @@ impl OpenCADStudio {
                     had + change_toward(text(DynRole::LengthChange).unwrap_or_default(), change, toward)
                 })
                 .or_else(|| length(DynRole::Distance)),
-            angle: text(DynRole::AngleChange)
-                .and_then(eval_dynamic_angle)
-                .map(|change| (arc.had.end_angle() + change, true))
-                .or_else(|| {
-                    let entry = text(DynRole::Angle)?;
-                    let signed = entry.trim().starts_with(['-', '+']);
-                    Some((eval_dynamic_angle(entry)?, signed))
-                }),
+            angle: text(DynRole::Angle).and_then(|entry| {
+                let signed = entry.trim().starts_with(['-', '+']);
+                Some((eval_dynamic_angle(entry)?, signed))
+            }),
         };
         arc.resolve(&typed, cursor)
     }
@@ -297,12 +292,10 @@ impl OpenCADStudio {
     ) -> Option<String> {
         use crate::entities::common::{format_angle, format_length};
         let run = self.grip_arc_run(i, arc, cursor).unwrap_or(arc.had);
-        let turned = short_angle(run.end_angle() - arc.had.end_angle());
         Some(match role {
             DynRole::LengthChange => format_length(clean_zero(run.length() - arc.had.length())),
             DynRole::Distance => format_length(run.length()),
             DynRole::Angle => format_angle(short_angle(run.end_angle()).abs()),
-            DynRole::AngleChange => format_angle(clean_zero(turned)),
             DynRole::Radius => format_length(run.radius),
             _ => return None,
         })

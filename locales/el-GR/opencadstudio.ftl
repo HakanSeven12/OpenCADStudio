@@ -2720,7 +2720,6 @@ common =
     .when-a-grip-is-stretched-show = Κατά το τέντωμα μιας λαβής, εμφάνιση
     .resulting-dimension = Τελική διάσταση
     .length-change = Μεταβολή μήκους
-    .angle-change = Μεταβολή γωνίας
     .dimensions-shown = Εμφανιζόμενες διαστάσεις
     .one-at-a-time = Μία κάθε φορά
     .two-at-a-time = Δύο κάθε φορά

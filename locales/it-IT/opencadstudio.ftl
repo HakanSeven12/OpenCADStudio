@@ -2720,7 +2720,6 @@ common =
     .when-a-grip-is-stretched-show = Quando si stira un grip, mostra
     .resulting-dimension = Dimensione risultante
     .length-change = Variazione di lunghezza
-    .angle-change = Variazione di angolo
     .dimensions-shown = Dimensioni mostrate
     .one-at-a-time = Una alla volta
     .two-at-a-time = Due alla volta

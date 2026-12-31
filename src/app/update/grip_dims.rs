@@ -1,6 +1,6 @@
 //! The dimensions Dynamic Input shows on a hot grip (DYNDIGRIP, DYNDIVIS):
 //! the straight segments that end at the grip, each with its resulting
-//! length, length change, angle and angle change. An arc's grips are measured
+//! length, length change and angle. An arc's grips are measured
 //! in `grip_arc_dims`.
 
 use super::dynamic::{eval_dynamic_angle, eval_dynamic_length};
@@ -11,22 +11,19 @@ use crate::scene::pick::grip::{GripEdit, GripEditMode};
 
 /// DYNDIGRIP's bits, in the order Tab steps through the dimensions. The last
 /// one is for arcs only.
-const GRIP_ROLES: [(u8, DynRole); 5] = [
+const GRIP_ROLES: [(u8, DynRole); 4] = [
     (2, DynRole::LengthChange),
     (1, DynRole::Distance),
     (4, DynRole::Angle),
-    (8, DynRole::AngleChange),
     (16, DynRole::Radius),
 ];
 
-/// The two dimensions of a pair that a typed value cannot hold at once: a
-/// length and its change, an angle and its change.
+/// The other one of the pair a length and its change make: they show together
+/// and a typed value cannot hold both. An angle and a radius stand alone.
 fn rival(role: DynRole) -> Option<DynRole> {
     match role {
         DynRole::LengthChange => Some(DynRole::Distance),
         DynRole::Distance => Some(DynRole::LengthChange),
-        DynRole::AngleChange => Some(DynRole::Angle),
-        DynRole::Angle => Some(DynRole::AngleChange),
         _ => None,
     }
 }
@@ -65,13 +62,13 @@ pub(super) fn change_toward(text: &str, change: f64, toward: f64) -> f64 {
     }
 }
 
-/// Whether DYNDIVIS shows the box at `position` of a segment while the box
-/// at `active` has the focus: that one alone (0), the two of its pair (1) or
+/// Whether DYNDIVIS shows the `role` box of a segment while its `active` box
+/// has the focus: that one alone (0), with the other one of its pair (1) or
 /// all of them (2).
-fn box_visible(visible: u8, position: usize, active: usize) -> bool {
+fn box_visible(visible: u8, role: DynRole, active: DynRole) -> bool {
     match visible {
-        0 => position == active,
-        1 => position / 2 == active / 2,
+        0 => role == active,
+        1 => role == active || Some(role) == rival(active),
         _ => true,
     }
 }
@@ -310,14 +307,9 @@ impl OpenCADStudio {
         ) else {
             return true;
         };
-        let per_segment = self.grip_dimension_roles(i).len().max(1);
         field.segment == focus.segment
             && (field.locked()
-                || box_visible(
-                    self.prefs.dyn_grip_visible,
-                    index % per_segment,
-                    tab.dyn_active % per_segment,
-                ))
+                || box_visible(self.prefs.dyn_grip_visible, field.role, focus.role))
     }
 
     /// What an untyped box of a hot grip shows for the cursor at `cursor`;
@@ -328,7 +320,7 @@ impl OpenCADStudio {
         role: DynRole,
         cursor: glam::DVec3,
     ) -> Option<String> {
-        use crate::entities::common::{format_angle, format_length};
+        use crate::entities::common::format_length;
         if let (DynRole::LengthChange, Some((_, change))) =
             (role, self.grip_radius_change(i, cursor))
         {
@@ -346,16 +338,6 @@ impl OpenCADStudio {
             DynRole::LengthChange => Some(format_length(clean_zero(
                 cursor.distance(fixed) - origin.distance(fixed),
             ))),
-            DynRole::AngleChange => {
-                let xf = tab.ucs_xform();
-                let angle = |point: glam::DVec3| {
-                    let along = xf.vec_to_ucs(point - fixed);
-                    along.y.atan2(along.x)
-                };
-                Some(format_angle(clean_zero(short_angle(
-                    angle(cursor) - angle(origin),
-                ))))
-            }
             _ => None,
         }
     }
@@ -409,20 +391,16 @@ impl OpenCADStudio {
             })
             .or_else(|| typed(DynRole::Distance).and_then(eval_dynamic_length));
         let xf = tab.ucs_xform();
-        let along = xf.vec_to_ucs(origin - fixed);
-        let angle = typed(DynRole::AngleChange)
-            .and_then(eval_dynamic_angle)
-            .map(|change| along.y.atan2(along.x) + change)
-            .or_else(|| {
-                let text = typed(DynRole::Angle)?;
-                let value = eval_dynamic_angle(text)?;
+        let angle = typed(DynRole::Angle)
+            .and_then(|text| Some((text, eval_dynamic_angle(text)?)))
+            .map(|(text, value)| {
                 // As for every polar entry: a bare angle takes the cursor's
                 // side.
-                Some(if text.trim().starts_with(['-', '+']) {
+                if text.trim().starts_with(['-', '+']) {
                     value
                 } else {
                     value.abs().copysign(xf.vec_to_ucs(cursor - fixed).y)
-                })
+                }
             });
         match (length, angle) {
             (None, None) => Some(cursor),
@@ -435,10 +413,10 @@ impl OpenCADStudio {
         }
     }
 
-    /// A length and its change say the same thing, and so do an angle and
-    /// its change: typing one frees the other. Typing in one segment of a
-    /// polyline frees what was typed for the other one. On an arc all four say
-    /// where its end is, and only the radius goes with one of them.
+    /// A length and its change say the same thing: typing one frees the
+    /// other. Typing in one segment of a polyline frees what was typed for the
+    /// other one. On an arc the lengths and the angle all say where its end
+    /// is, and only the radius goes with one of them.
     pub(super) fn release_rival_dimensions(&mut self, i: usize, typed: usize) {
         if !self.grip_dimensions_shown(i) {
             if self.grip_radius_change(i, glam::DVec3::ZERO).is_some() {

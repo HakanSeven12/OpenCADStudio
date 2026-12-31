@@ -2141,9 +2141,6 @@ pub enum DynRole {
     LengthChange,
     /// Angle from the anchor, degrees.
     Angle,
-    /// How far a line turns, counterclockwise: its resulting angle less the
-    /// angle it had.
-    AngleChange,
     /// Distance shown labelled `R` (circle/arc radius).
     Radius,
     /// Distance shown labelled `⌀`; displayed/typed value is twice the radius.
@@ -2186,7 +2183,6 @@ impl DynRole {
             DynRole::Distance
             | DynRole::LengthChange
             | DynRole::Angle
-            | DynRole::AngleChange
             | DynRole::Factor => "",
             DynRole::Radius => "R",
             DynRole::Diameter => "\u{2300}",

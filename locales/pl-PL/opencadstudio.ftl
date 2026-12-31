@@ -2720,7 +2720,6 @@ common =
     .when-a-grip-is-stretched-show = Podczas rozciągania uchwytu pokaż
     .resulting-dimension = Wymiar wynikowy
     .length-change = Zmiana długości
-    .angle-change = Zmiana kąta
     .dimensions-shown = Pokazywane wymiary
     .one-at-a-time = Jeden naraz
     .two-at-a-time = Dwa naraz

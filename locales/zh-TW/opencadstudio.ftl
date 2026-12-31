@@ -2720,7 +2720,6 @@ common =
     .when-a-grip-is-stretched-show = 拉伸掣點時顯示
     .resulting-dimension = 結果標註
     .length-change = 長度變化
-    .angle-change = 角度變化
     .dimensions-shown = 顯示的標註
     .one-at-a-time = 每次一個
     .two-at-a-time = 每次兩個

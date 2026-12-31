@@ -338,7 +338,7 @@ pub struct UserSettings {
     pub dyn_pointer_absolute: bool,
     pub dyn_pointer_on_type: bool,
     /// DYNDIGRIP: the dimensions a hot grip shows, one bit each (1 resulting
-    /// length, 2 length change, 4 angle, 8 angle change, 16 arc radius).
+    /// length, 2 length change, 4 angle, 16 arc radius; 8 is not used).
     pub dyn_grip_dimensions: u8,
     /// DYNDIVIS: how many of them show at once (0 one, 1 two, 2 all).
     pub dyn_grip_visible: u8,

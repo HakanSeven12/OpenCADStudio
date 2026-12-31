@@ -2705,7 +2705,6 @@ common =
     .when-a-grip-is-stretched-show = ग्रिप खींचने पर दिखाएँ
     .resulting-dimension = परिणामी आयाम
     .length-change = लंबाई में परिवर्तन
-    .angle-change = कोण में परिवर्तन
     .dimensions-shown = दिखाए गए आयाम
     .one-at-a-time = एक बार में एक
     .two-at-a-time = एक बार में दो

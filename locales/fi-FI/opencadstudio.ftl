@@ -2720,7 +2720,6 @@ common =
     .when-a-grip-is-stretched-show = Kun kahvaa venytetään, näytä
     .resulting-dimension = Tuloksena oleva mitta
     .length-change = Pituuden muutos
-    .angle-change = Kulman muutos
     .dimensions-shown = Näytettävät mitat
     .one-at-a-time = Yksi kerrallaan
     .two-at-a-time = Kaksi kerrallaan

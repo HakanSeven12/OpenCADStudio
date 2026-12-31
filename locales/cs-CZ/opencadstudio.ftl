@@ -2726,7 +2726,6 @@ common =
     .when-a-grip-is-stretched-show = Při protahování uzlu zobrazit
     .resulting-dimension = Výsledný rozměr
     .length-change = Změna délky
-    .angle-change = Změna úhlu
     .dimensions-shown = Zobrazené rozměry
     .one-at-a-time = Jeden najednou
     .two-at-a-time = Dva najednou

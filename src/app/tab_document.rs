@@ -111,7 +111,7 @@ pub(super) fn component_for_role(role: crate::command::DynRole) -> DynComponent 
         DynRole::Distance | DynRole::LengthChange | DynRole::Radius | DynRole::Diameter => {
             DynComponent::Distance
         }
-        DynRole::Angle | DynRole::AngleChange => DynComponent::Angle,
+        DynRole::Angle => DynComponent::Angle,
         DynRole::Factor | DynRole::Count => DynComponent::Scalar,
     }
 }

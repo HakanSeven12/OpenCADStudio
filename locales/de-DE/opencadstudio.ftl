@@ -2721,7 +2721,6 @@ common =
     .when-a-grip-is-stretched-show = Beim Strecken eines Griffs anzeigen
     .resulting-dimension = Resultierende Bemaßung
     .length-change = Längenänderung
-    .angle-change = Winkeländerung
     .dimensions-shown = Angezeigte Bemaßungen
     .one-at-a-time = Eine auf einmal
     .two-at-a-time = Zwei auf einmal

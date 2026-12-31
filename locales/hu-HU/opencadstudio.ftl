@@ -2721,7 +2721,6 @@ common =
     .when-a-grip-is-stretched-show = Fogópont nyújtásakor megjelenik
     .resulting-dimension = Eredő méret
     .length-change = Hosszváltozás
-    .angle-change = Szögváltozás
     .dimensions-shown = Megjelenített méretek
     .one-at-a-time = Egyszerre egy
     .two-at-a-time = Egyszerre kettő

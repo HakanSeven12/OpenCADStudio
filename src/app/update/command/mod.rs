@@ -258,7 +258,7 @@ impl OpenCADStudio {
         let field = &self.tabs[i].dyn_fields[a];
         let typed = format!("{}{s}", field.buffer.as_deref()?);
         let kind = match field.role {
-            DynRole::Angle | DynRole::AngleChange => EntryKind::Angle,
+            DynRole::Angle => EntryKind::Angle,
             DynRole::Factor | DynRole::Count => EntryKind::Scalar,
             _ => LENGTH,
         };

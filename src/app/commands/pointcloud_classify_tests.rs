@@ -146,8 +146,6 @@ fn a_run_finds_the_ground_keeps_the_classes_and_writes_the_report() {
     }
 }
 
-/// A cloud scaled to the grid in plan and not in height is classified as it
-/// stands in the drawing: its ground, tree and noise are found as well.
 #[test]
 fn a_hall_and_a_level_behind_a_wall_are_named() {
     // a hall of 12 by 10 m, 6 m high, and a level 3 m up behind a wall that
@@ -179,6 +177,8 @@ fn a_hall_and_a_level_behind_a_wall_are_named() {
     }
 }
 
+/// A cloud scaled to the grid in plan and not in height is classified as it
+/// stands in the drawing: its ground, tree and noise are found as well.
 #[test]
 fn a_plan_scaled_apart_from_the_heights_is_classified_too() {
     let options = AttachOptions {

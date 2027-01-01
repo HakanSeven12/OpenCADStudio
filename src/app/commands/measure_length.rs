@@ -478,6 +478,10 @@ mod tests {
             app.refresh_active_cmd_preview(i);
             assert_eq!(lit(&app, picked), [(0, true), (3000, true)], "drag mode {drag_mode}");
         }
+        // A pan keeps them too.
+        let _ = app.update(Message::Viewport(crate::ui::messages::ViewportMsg::MiddlePress));
+        assert_eq!(app.tabs[i].scene.shown_rubber_band().1.len(), 2);
+        let _ = app.update(Message::Viewport(crate::ui::messages::ViewportMsg::MiddleRelease));
         hover(&mut app, 6000.0, 1500.0);
         assert_eq!(lit(&app, picked), [(0, true), (3000, true)]);
         assert_eq!(lit(&app, WireModel::hover()).len(), 1, "the edge under the pointer");

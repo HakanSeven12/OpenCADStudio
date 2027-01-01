@@ -487,17 +487,18 @@ impl Scene {
     }
 
     /// The rubber band a frame draws: the live segment and the preview
-    /// wires of the running command, or nothing while the view is dragged.
-    pub fn shown_rubber_band(&self) -> (Option<&WireModel>, &[WireModel]) {
+    /// wires of the running command, or only what it highlights while the
+    /// view is dragged: that lies in the drawing, not at the cursor.
+    pub fn shown_rubber_band(&self) -> (Option<&WireModel>, Vec<&WireModel>) {
         if self.drawing_feedback_shown() {
-            (self.previews.interim_wire.as_ref(), &self.previews.preview_wires[..])
+            (self.previews.interim_wire.as_ref(), self.previews.preview_wires.iter().collect())
         } else if self.table_edit.table_cell_editing.is_some() {
             // The table being edited is drawn from these wires (its own
             // lines stand in for the hidden table), not a rubber band: they
             // stay while the view is dragged.
-            (None, &self.previews.preview_wires[..])
+            (None, self.previews.preview_wires.iter().collect())
         } else {
-            (None, &[])
+            (None, self.previews.preview_wires.iter().filter(|wire| wire.is_halo()).collect())
         }
     }
 

@@ -455,6 +455,9 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `DRAWORDER` | `DR` | Changes the visual display and plotting order of overlapping objects (Bring to Front, Send to Back, Above, Under). *Tip:* Use "Bring to front" for text and dimensions over hatch patterns. Use TEXTTOFRONT to handle all annotations at once. |
 | `DRAWORDER_ABOVE` | — | Draw order: puts selected objects above a reference object. † |
 | `DRAWORDER_BACK` | — | Draw order: sends selected objects to the back. † |
+| `DRAWORDER_BACKWARD` | — | Draw order: sends selected objects one step back, past the next object they overlap. † |
+| `DRAWORDER_CLEAR` | — | Draw order: draws all objects of the space in the order they were made in again. † |
+| `DRAWORDER_FORWARD` | — | Draw order: brings selected objects one step forward, past the next object they overlap. † |
 | `DRAWORDER_FRONT` | — | Draw order: brings selected objects to the front. † |
 | `DRAWORDER_UNDER` | — | Draw order: puts selected objects under a reference object. † |
 | `ERASE` | `E` | Removes selected objects from a drawing. *Tip:* Type L after starting ERASE to delete the Last created object. Type P select Previous selection set. |

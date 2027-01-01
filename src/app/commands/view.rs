@@ -877,7 +877,10 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
         "DRAWORDER_FRONT",
         "DRAWORDER_BACK",
         "DRAWORDER_ABOVE",
-        "DRAWORDER_UNDER"
+        "DRAWORDER_UNDER",
+        "DRAWORDER_FORWARD",
+        "DRAWORDER_BACKWARD",
+        "DRAWORDER_CLEAR"
     ],
     start_draworder_front
 ));

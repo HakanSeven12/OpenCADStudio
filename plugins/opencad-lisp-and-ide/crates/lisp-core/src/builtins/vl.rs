@@ -883,31 +883,14 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
             Value::Str(p) => {
-                let dir = if p.ends_with('/') || p.ends_with('\\') {
-                    let trimmed = p.trim_end_matches(['/', '\\']);
-                    if trimmed.is_empty() && !p.is_empty() {
-                        &p[..1]
-                    } else {
-                        trimmed
-                    }
-                } else if let Some(idx) = p.rfind(['/', '\\']) {
-                    if idx == 0 {
-                        &p[..1]
-                    } else {
-                        let prefix = &p[..idx];
-                        if prefix.len() == 2 && prefix.as_bytes()[1] == b':' {
-                            &p[..=idx]
-                        } else {
-                            let trimmed = prefix.trim_end_matches(['/', '\\']);
-                            if trimmed.is_empty() {
-                                &p[..1]
-                            } else {
-                                trimmed
-                            }
-                        }
-                    }
-                } else {
-                    ""
+                // A root keeps its separator: "/", "C:\".
+                let dir = match p.rfind(['/', '\\']) {
+                    None => "",
+                    Some(last) => match p[..last].trim_end_matches(['/', '\\']) {
+                        "" => &p[..1],
+                        drive if drive.len() == 2 && drive.ends_with(':') => &p[..3],
+                        dir => dir,
+                    },
                 };
                 Ok(Value::Str(dir.to_string()))
             }

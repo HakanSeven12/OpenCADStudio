@@ -1510,7 +1510,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     },
     ApiDoc {
         name: "vlax-ldata-get",
-        signature: "(vlax-ldata-get dict-key item-key [default-val]) -> value",
+        signature: "(vlax-ldata-get dict-or-object item-key [default-val [private]]) -> value",
         description: "Retrieves Lisp data stored under dict-key and item-key in the drawing's extension dictionary.",
         snippet: "(setq val (vlax-ldata-get \"MyApp\" \"Scale\" 1.0))\n",
         category: "Object Model",
@@ -1518,7 +1518,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     },
     ApiDoc {
         name: "vlax-ldata-put",
-        signature: "(vlax-ldata-put dict-key item-key value) -> value",
+        signature: "(vlax-ldata-put dict-or-object item-key value [private]) -> value",
         description: "Stores arbitrary Lisp data persistently in the drawing under dict-key and item-key.",
         snippet: "(vlax-ldata-put \"MyApp\" \"Scale\" 2.5)\n",
         category: "Object Model",
@@ -1526,7 +1526,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     },
     ApiDoc {
         name: "vlax-ldata-delete",
-        signature: "(vlax-ldata-delete dict-key item-key) -> boolean",
+        signature: "(vlax-ldata-delete dict-or-object item-key [private]) -> boolean",
         description: "Deletes an LData item from the drawing dictionary.",
         snippet: "(vlax-ldata-delete \"MyApp\" \"Scale\")\n",
         category: "Object Model",
@@ -1534,7 +1534,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     },
     ApiDoc {
         name: "vlax-ldata-list",
-        signature: "(vlax-ldata-list dict-key) -> alist",
+        signature: "(vlax-ldata-list dict-or-object [private]) -> alist",
         description: "Lists all (key . value) pairs stored under dict-key.",
         snippet: "(vlax-ldata-list \"MyApp\")\n",
         category: "Object Model",

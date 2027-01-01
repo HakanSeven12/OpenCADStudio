@@ -654,6 +654,8 @@ fn vl_builtins_parity_validation() {
     assert_eq!(eval_str(r#"(vl-filename-directory "/foo.dwg")"#, &mut env).unwrap(), Value::Str("/".into()));
     assert_eq!(eval_str(r#"(vl-filename-directory "/")"#, &mut env).unwrap(), Value::Str("/".into()));
     assert_eq!(eval_str(r#"(vl-filename-directory "C:\\foo.dwg")"#, &mut env).unwrap(), Value::Str("C:\\".into()));
+    assert_eq!(eval_str(r#"(vl-filename-directory "C:\\")"#, &mut env).unwrap(), Value::Str("C:\\".into()));
+    assert_eq!(eval_str(r#"(vl-filename-directory "C:/")"#, &mut env).unwrap(), Value::Str("C:/".into()));
     assert_eq!(eval_str(r#"(vl-filename-directory "foo.dwg")"#, &mut env).unwrap(), Value::Str(String::new()));
 
     assert_eq!(eval_str(r#"(vl-filename-extension "C:/dir.v1/")"#, &mut env).unwrap(), Value::Nil);

@@ -2042,7 +2042,7 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td>Erased objects</td><td><code>entget</code> raises an error instead of returning <code>nil</code>, and <code>entdel</code> does not bring the object back. Put the call inside <code>vl-catch-all-apply</code>, or do not keep enames of erased objects.</td></tr>
   <tr><td>entmod of a tblsearch list</td><td>Raises an error, because the list has no ename. Use <code>(entget (tblobjname "LAYER" name))</code>.</td></tr>
   <tr><td>TRIM and EXTEND from command</td><td>They start in the quick form: <code>(command "_.TRIM" pick "")</code>. The older order (edges, Enter, picks) does nothing; use the <code>"_T"</code> option of TRIM or <code>"_B"</code> of EXTEND to give the edges.</td></tr>
-  <tr><td>ActiveX</td><td><code>vla-ZoomExtents</code> is not supported, use <code>(command "_.ZOOM" "_E")</code>; <code>vla-Explode</code> supports non-array block references (polylines and array inserts are not supported); <code>vla-SetColorBookColor</code> stores names only without looking up RGB; <code>vla-GetCellTextHeight</code> and <code>vla-GetCellTextStyle</code> are not supported; <code>vlax-ldata-put</code> takes a dictionary name, not an ename or object.</td></tr>
+  <tr><td>ActiveX</td><td><code>vla-ZoomExtents</code> is not supported, use <code>(command "_.ZOOM" "_E")</code>; <code>vla-Explode</code> supports non-array block references (polylines and array inserts are not supported); <code>vla-SetColorBookColor</code> stores names only without looking up RGB; <code>vla-GetCellTextHeight</code> and <code>vla-GetCellTextStyle</code> are not supported; <code>vlax-ldata-put</code> keeps its data until the drawing is closed, it is not saved with it.</td></tr>
   </table>
 </section>
 

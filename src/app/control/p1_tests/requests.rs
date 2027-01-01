@@ -396,6 +396,351 @@ fn block_import_copies_named_block_definition_from_external_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `overwrite` puts the new contents in the block and keeps what is placed:
+/// the inserts in the drawing and the ones inside other blocks. One undo
+/// brings the old contents back.
+#[test]
+fn block_import_overwrite_keeps_the_placed_inserts() {
+    let library = BlockLibrary::new("keeps", |_| {});
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let nested = block_of(
+        &mut app,
+        "old",
+        r#"{"type":"Line","start":[0,0],"end":[9,0]}"#,
+        "DOOR",
+    );
+    let wall = define_block(&mut app, "wall", &nested, "WALL_UNIT");
+    let placed = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"entities_create","request_id":"place","document_id":{doc},"entities":[{"type":"Insert","block":"DOOR","position":[40,7]}]}"#,
+    );
+    assert_eq!(placed["ok"], true, "{placed}");
+    let placed = placed["result"]["handles"][0].as_str().unwrap().to_string();
+    let record = |app: &OpenCADStudio| drawing(app).block_records.get("DOOR").unwrap().handle;
+    let before = record(&app);
+    assert_eq!(contents(&app, "DOOR"), ["Line"]);
+    assert_eq!(contents(&app, "WALL_UNIT"), ["Insert"]);
+    let inserts = count_type(&mut app, "Insert");
+
+    let imported = library.overwrite_door(&mut app);
+    assert_eq!(imported["ok"], true, "{imported}");
+
+    assert_eq!(contents(&app, "DOOR"), ["Circle"], "the new contents");
+    assert_eq!(
+        contents(&app, "WALL_UNIT"),
+        ["Insert"],
+        "the DOOR inside WALL_UNIT"
+    );
+    assert_eq!(
+        record(&app),
+        before,
+        "what names the block by handle still finds it"
+    );
+    let insert = |handle: &str| {
+        let handle = document::Handle::new(u64::from_str_radix(handle, 16).unwrap());
+        match drawing(&app).get_entity(handle) {
+            Some(document::EntityType::Insert(insert)) => insert.clone(),
+            other => panic!("the insert {handle:?} is gone: {other:?}"),
+        }
+    };
+    assert_eq!(insert(&placed).block_name, "DOOR");
+    assert_eq!(
+        insert(&placed).insert_point,
+        document::types::Vector3::new(40.0, 7.0, 0.0)
+    );
+    assert_eq!(insert(&wall).block_name, "WALL_UNIT");
+    assert_eq!(
+        count_type(&mut app, "Insert"),
+        inserts,
+        "none lost, no stray one"
+    );
+
+    app.automation_op(r#"{"op":"undo"}"#);
+    assert_eq!(contents(&app, "DOOR"), ["Line"], "one undo");
+    assert_eq!(contents(&app, "WALL_UNIT"), ["Insert"]);
+    assert_eq!(count_type(&mut app, "Insert"), inserts);
+}
+
+/// The new version decides whether the block is dynamic: its visibility
+/// parameter comes along, and the one of the old version goes.
+#[test]
+fn block_import_overwrite_takes_the_parameters_of_the_new_version() {
+    let make_dynamic = |app: &mut OpenCADStudio| {
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        let door = document.block_records.get("DOOR").unwrap().handle;
+        crate::scene::block_visibility::create(document, door, document::types::Vector3::ZERO)
+            .expect("a visibility parameter");
+    };
+    let is_dynamic = |app: &OpenCADStudio| {
+        let door = drawing(app).block_records.get("DOOR").unwrap().handle;
+        crate::scene::block_visibility::parameter(drawing(app), door).is_some()
+    };
+    let dynamic = BlockLibrary::new("dynamic", make_dynamic);
+    let plain = BlockLibrary::new("plain", |_| {});
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    block_of(
+        &mut app,
+        "old",
+        r#"{"type":"Line","start":[0,0],"end":[9,0]}"#,
+        "DOOR",
+    );
+
+    let imported = dynamic.overwrite_door(&mut app);
+    assert_eq!(imported["ok"], true, "{imported}");
+    assert!(is_dynamic(&app), "the parameter of the new version");
+
+    let imported = plain.overwrite_door(&mut app);
+    assert_eq!(imported["ok"], true, "{imported}");
+    assert_eq!(contents(&app, "DOOR"), ["Circle"]);
+    assert!(!is_dynamic(&app), "the parameter of the old version");
+}
+
+/// A multileader in the new version names its text style by handle: the style
+/// of this drawing, not whatever has the library's handle here.
+#[test]
+fn block_import_overwrite_points_a_multileader_at_the_styles_here() {
+    let library = BlockLibrary::new("leader", |app| {
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let mut style = document::tables::TextStyle::new("NOTES");
+        style.handle = scene.session.document.allocate_handle();
+        let mut leader = document::entities::MultiLeader::new();
+        leader.text_style_handle = Some(style.handle);
+        scene.session.document.text_styles.add(style).unwrap();
+        scene
+            .redefine_block_raw(
+                "DOOR",
+                document::types::Vector3::ZERO,
+                vec![document::EntityType::MultiLeader(leader.into())],
+            )
+            .unwrap();
+    });
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    for name in ["A", "B", "DOOR"] {
+        block_of(
+            &mut app,
+            name,
+            r#"{"type":"Line","start":[0,0],"end":[9,0]}"#,
+            name,
+        );
+    }
+
+    let imported = library.overwrite_door(&mut app);
+
+    assert_eq!(imported["ok"], true, "{imported}");
+    let leader = drawing(&app)
+        .entities_in_block("DOOR")
+        .find_map(|entity| match entity {
+            document::EntityType::MultiLeader(leader) => Some(leader),
+            _ => None,
+        })
+        .expect("the multileader");
+    let notes = drawing(&app)
+        .text_styles
+        .get("NOTES")
+        .expect("the style comes along");
+    assert_eq!(leader.text_style_handle, Some(notes.handle));
+}
+
+/// A dimension style that comes with the new version draws its arrows with
+/// the arrow block of this drawing.
+#[test]
+fn block_import_overwrite_points_a_new_dimension_style_at_its_arrow_here() {
+    let library = BlockLibrary::new("arrow", |app| {
+        block_of(
+            app,
+            "tick",
+            r#"{"type":"Line","start":[0,0],"end":[1,1]}"#,
+            "TICK",
+        );
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let mut style = document::tables::DimStyle::new("ARCH");
+        style.handle = scene.session.document.allocate_handle();
+        style.dimblk = scene
+            .session
+            .document
+            .block_records
+            .get("TICK")
+            .unwrap()
+            .handle;
+        scene.session.document.dim_styles.add(style).unwrap();
+        let mut linear = document::entities::DimensionLinear::new(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(9.0, 0.0, 0.0),
+        );
+        linear.base.style_name = "ARCH".into();
+        let dimension = document::entities::Dimension::Linear(linear);
+        scene
+            .redefine_block_raw(
+                "DOOR",
+                document::types::Vector3::ZERO,
+                vec![document::EntityType::Dimension(Box::new(dimension))],
+            )
+            .unwrap();
+    });
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    for name in ["A", "B", "DOOR"] {
+        block_of(
+            &mut app,
+            name,
+            r#"{"type":"Line","start":[0,0],"end":[9,0]}"#,
+            name,
+        );
+    }
+
+    let imported = library.overwrite_door(&mut app);
+
+    assert_eq!(imported["ok"], true, "{imported}");
+    let tick = drawing(&app)
+        .block_records
+        .get("TICK")
+        .expect("the arrow comes along")
+        .handle;
+    let style = drawing(&app)
+        .dim_styles
+        .get("ARCH")
+        .expect("the style comes along");
+    assert_eq!(style.dimblk, tick);
+}
+
+/// A new version that holds a block this drawing builds from the replaced one
+/// would put the block inside itself: refused, with nothing changed.
+#[test]
+fn block_import_overwrite_refuses_a_block_inside_itself() {
+    // In the library DOOR holds WALL_UNIT; in the drawing WALL_UNIT holds DOOR.
+    let mut source = OpenCADStudio::new_for_test();
+    source.automation_op(r#"{"op":"new"}"#);
+    let inner = block_of(
+        &mut source,
+        "in",
+        r#"{"type":"Circle","center":[0,0],"radius":5}"#,
+        "WALL_UNIT",
+    );
+    define_block(&mut source, "out", &inner, "DOOR");
+    let library = BlockLibrary::save(source, "cycle");
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let nested = block_of(
+        &mut app,
+        "old",
+        r#"{"type":"Line","start":[0,0],"end":[9,0]}"#,
+        "DOOR",
+    );
+    define_block(&mut app, "wall", &nested, "WALL_UNIT");
+    let steps = app.tabs[app.active_tab].history.undo_stack.len();
+
+    let refused = library.overwrite_door(&mut app);
+
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(refused["code"], "block_cycle", "{refused}");
+    assert_eq!(contents(&app, "DOOR"), ["Line"]);
+    assert_eq!(contents(&app, "WALL_UNIT"), ["Insert"]);
+    assert_eq!(
+        app.tabs[app.active_tab].history.undo_stack.len(),
+        steps,
+        "no undo step"
+    );
+}
+
+fn drawing(app: &OpenCADStudio) -> &document::Document {
+    &app.tabs[app.active_tab].scene.session.document
+}
+
+/// The types of what block `name` holds.
+fn contents(app: &OpenCADStudio, name: &str) -> Vec<&'static str> {
+    let owner = drawing(app)
+        .block_records
+        .get(name)
+        .expect("the block")
+        .handle;
+    drawing(app)
+        .entities()
+        .filter(|entity| entity.common().owner_handle == owner)
+        .filter_map(|entity| match entity {
+            document::EntityType::Line(_) => Some("Line"),
+            document::EntityType::Circle(_) => Some("Circle"),
+            document::EntityType::Insert(_) => Some("Insert"),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A drawing file with a block DOOR, removed at the end of the test.
+struct BlockLibrary(std::path::PathBuf);
+
+impl BlockLibrary {
+    /// DOOR is a circle, changed by `edit`.
+    fn new(name: &str, edit: impl Fn(&mut OpenCADStudio)) -> Self {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        block_of(
+            &mut app,
+            "lib",
+            r#"{"type":"Circle","center":[0,0],"radius":5}"#,
+            "DOOR",
+        );
+        edit(&mut app);
+        Self::save(app, name)
+    }
+
+    fn save(app: OpenCADStudio, name: &str) -> Self {
+        let file = format!("ocs-block-overwrite-{name}-{}.dwg", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        crate::io::save(drawing(&app), &path).expect("the library is written");
+        Self(path)
+    }
+
+    fn overwrite_door(&self, app: &mut OpenCADStudio) -> Value {
+        let path = serde_json::to_string(&self.0).unwrap();
+        mutate(
+            app,
+            &format!(
+                r#"{{"protocol":1,"op":"block_import","request_id":{path},"document_id":{{doc}},"source_path":{path},"source_block":"DOOR","overwrite":true}}"#
+            ),
+        )
+    }
+}
+
+impl Drop for BlockLibrary {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Makes block `name` of one new entity; the handle of its insert.
+fn block_of(app: &mut OpenCADStudio, id: &str, entity: &str, name: &str) -> String {
+    let created = mutate(
+        app,
+        &format!(
+            r#"{{"protocol":1,"op":"entities_create","request_id":"{id}-c","document_id":{{doc}},"entities":[{entity}]}}"#
+        ),
+    );
+    assert_eq!(created["ok"], true, "{created}");
+    let member = created["result"]["handles"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    define_block(app, id, &member, name)
+}
+
+/// Makes `name` from the entity `member`; the handle of the insert that takes
+/// its place.
+fn define_block(app: &mut OpenCADStudio, id: &str, member: &str, name: &str) -> String {
+    let defined = mutate(
+        app,
+        &format!(
+            r#"{{"protocol":1,"op":"block_define","request_id":"{id}-d","document_id":{{doc}},"name":"{name}","base":[0,0],"handles":["{member}"]}}"#
+        ),
+    );
+    assert_eq!(defined["ok"], true, "{defined}");
+    defined["result"]["insert"].as_str().unwrap().to_string()
+}
 
 #[test]
 fn takeoff_and_check_clearances_return_grouped_metrics_and_overlaps() {

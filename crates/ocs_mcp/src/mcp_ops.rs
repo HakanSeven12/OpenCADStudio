@@ -1443,7 +1443,7 @@ pub static BLOCK_IMPORT: OpDef = OpDef {
         opt(
             "overwrite",
             Ty::Bool,
-            "Replace an existing block definition of the same name (defaults to false).",
+            "Replace the contents of an existing block of the same name; its placed references stay (defaults to false).",
         ),
     ],
     rules: &[],

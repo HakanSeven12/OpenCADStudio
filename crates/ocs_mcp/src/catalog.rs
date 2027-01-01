@@ -331,7 +331,7 @@ fn generated_tool_name(plugin_id: &str, command_id: &str) -> String {
 /// `query` `intersections` takes sloping lines and gives their heights (#6402).
 #[cfg(test)]
 pub(crate) const TOOL_SCHEMA_DIGEST: &str =
-    "6490d536e8df20df7722279abaae9fa3c5e80a08b51be91ada37de3bb0ccc283";
+    "0399deac38988c25a27e6da26cbd18b8709d9adb7f820959b510631b38cba401";
 
 pub const INSTRUCTIONS: &str = "Prefer intent tools: ocs_inspect, ocs_query, ocs_run, ocs_new/open/save, ocs_render. Plugin panels: ocs_panels, ocs_panel_action. ocs_read/ocs_execute: advanced work, explicit envelopes. ocs_session_id is optional with one session. Intent calls need no request_id; reuse one, query uncertain outcomes, never replay a mutation with a new id. Read capabilities/record_schema before unfamiliar ops; entity_schema for creation, validate to preflight. Preserve document_id and revision from state. running/waiting_input are not completion: follow state.command.accepts, options, input_example. Let the geometry kernel do the math. Before delivery, audit target format/version, then save_verified/ocs_save_verified to an absolute path. Announce bridge build on connect/change. Batches: response_detail summary; bindings reuse results; atomic:true + require/expect is all-or-nothing (one undo step or rollback); tx_begin/tx_commit/tx_rollback and checkpoint_* give held transactions/checkpoints. Guides: cad://guides/{name} or ocs_read op guide (workflow, architecture, capture, plugin-panels, batch-bindings). Architecture guide before floorplan work; capture guide before screenshots.";
 

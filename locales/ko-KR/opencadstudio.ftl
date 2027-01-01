@@ -18408,6 +18408,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = 선택한 배치를 모형으로 내보내기 (__ocs_fmt_0__)...
+    .many-title = 배치를 모형으로 내보내기
+    .replace = 이 파일들이 이미 있습니다. 바꾸시겠습니까?
+    .running = EXPORTLAYOUT이 아직 실행 중입니다.
+    .many-written = EXPORTLAYOUT: 배치 __ocs_fmt_1__개 중 __ocs_fmt_0__개를 기록했습니다
+    .open = 해당 도면이 열려 있습니다
 
 block-search =
     .no-copy = There is no such copy.

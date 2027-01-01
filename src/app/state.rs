@@ -384,6 +384,8 @@ pub(crate) struct DialogStates {
     pub(super) block_search: commands::block_search::SearchState,
     /// The standards files of STANDARDS and what CHECKSTANDARDS found.
     pub(super) standards: commands::standards::StandardsState,
+    /// The export of several layouts.
+    pub(super) layout_export: commands::export_layouts::ExportState,
     /// The files DWGCONVERT lists, and its run.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) dwg_convert: commands::dwg_convert::ConvertState,

@@ -895,7 +895,11 @@ fn layout_tab_context_menu(
             ),
             Item::new(
                 crate::tf!("Plot Selected Layouts ({count})..."),
-                Message::Layout(LayoutMsg::PlotMany(all)),
+                Message::Layout(LayoutMsg::PlotMany(all.clone())),
+            ),
+            Item::new(
+                crate::tf!("Export Selected Layouts to Model ({count})..."),
+                Message::Layout(LayoutMsg::ExportMany(all)),
             ),
             Item::new(t!("Publish..."), Message::Command("PUBLISH".to_string())),
             Item::Separator,

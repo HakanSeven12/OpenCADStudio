@@ -1625,6 +1625,8 @@ impl OpenCADStudio {
                     .push_error(crate::tf!("{context} failed: {detail}").as_ref());
                 if context == crate::app::commands::GEOMETRY_CLEANUP_SCAN_TASK {
                     self.geometry_cleanup_stop_scan();
+                } else if context == crate::app::commands::export_layouts::EXPORT_LAYOUTS_TASK {
+                    return self.layout_export_broke_off(detail);
                 } else if context == crate::app::update::documents::IMAGE_ATTACH_TASK
                     || context == crate::app::update::documents::IMAGE_EMBED_TASK
                     || context == crate::app::commands::IMAGE_BIND_TASK

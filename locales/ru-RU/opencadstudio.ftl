@@ -18431,6 +18431,12 @@ export-layout =
     .written = EXPORTLAYOUT: Лист __ocs_fmt_0__ записан в __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ не был записан: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Введите имя выходного файла:
+    .many = Экспорт выбранных листов в модель (__ocs_fmt_0__)...
+    .many-title = Экспорт листов в модель
+    .replace = Эти файлы уже существуют. Заменить их?
+    .running = EXPORTLAYOUT всё ещё работает.
+    .many-written = EXPORTLAYOUT: записано листов: __ocs_fmt_0__ из __ocs_fmt_1__
+    .open = этот чертёж открыт
 
 block-search =
     .no-copy = Такого копирования не существует.

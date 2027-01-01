@@ -18331,6 +18331,12 @@ export-layout =
     .written = EXPORTLAYOUT: __ocs_fmt_0__ yerleşimi __ocs_fmt_1__ dosyasına yazıldı
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ yazılmadı: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Çıktı dosyasının adını girin:
+    .many = Seçili yerleşimleri modele aktar (__ocs_fmt_0__)...
+    .many-title = Yerleşimleri modele aktar
+    .replace = Bu dosyalar zaten var. Değiştirilsin mi?
+    .running = EXPORTLAYOUT hâlâ çalışıyor.
+    .many-written = EXPORTLAYOUT: __ocs_fmt_1__ yerleşimden __ocs_fmt_0__ tanesi yazıldı
+    .open = o çizim açık
 
 block-search =
     .no-copy = Böyle bir kopya yok.

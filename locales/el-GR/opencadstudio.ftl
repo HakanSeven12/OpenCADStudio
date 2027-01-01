@@ -18419,6 +18419,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Εξαγωγή επιλεγμένων διατάξεων στο μοντέλο (__ocs_fmt_0__)...
+    .many-title = Εξαγωγή διατάξεων στο μοντέλο
+    .replace = Αυτά τα αρχεία υπάρχουν ήδη. Να αντικατασταθούν;
+    .running = Η EXPORTLAYOUT εκτελείται ακόμη.
+    .many-written = EXPORTLAYOUT: γράφτηκαν __ocs_fmt_0__ από __ocs_fmt_1__ διατάξεις
+    .open = αυτό το σχέδιο είναι ανοιχτό
 
 block-search =
     .no-copy = There is no such copy.

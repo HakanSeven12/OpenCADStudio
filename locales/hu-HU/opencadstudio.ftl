@@ -18397,6 +18397,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Kijelölt elrendezések exportálása modellbe (__ocs_fmt_0__)...
+    .many-title = Elrendezések exportálása modellbe
+    .replace = Ezek a fájlok már léteznek. Lecseréli őket?
+    .running = Az EXPORTLAYOUT még fut.
+    .many-written = EXPORTLAYOUT: __ocs_fmt_1__ elrendezésből __ocs_fmt_0__ kiírva
+    .open = ez a rajz meg van nyitva
 
 block-search =
     .no-copy = There is no such copy.

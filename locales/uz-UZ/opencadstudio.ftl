@@ -18419,6 +18419,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Tanlangan maketlarni modelga eksport qiliş (__ocs_fmt_0__)...
+    .many-title = Maketlarni modelga eksport qiliş
+    .replace = Bu fayllar allaqaçon mavjud. Almaştirilsinmi?
+    .running = EXPORTLAYOUT hali işlamoqda.
+    .many-written = EXPORTLAYOUT: __ocs_fmt_1__ ta maketdan __ocs_fmt_0__ tasi yozildi
+    .open = bu çizma oçiq
 
 block-search =
     .no-copy = There is no such copy.

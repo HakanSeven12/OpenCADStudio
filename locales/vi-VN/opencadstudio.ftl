@@ -18417,6 +18417,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Xuất các bố cục đã chọn sang mô hình (__ocs_fmt_0__)...
+    .many-title = Xuất bố cục sang mô hình
+    .replace = Các tệp này đã tồn tại. Thay thế chúng?
+    .running = EXPORTLAYOUT vẫn đang chạy.
+    .many-written = EXPORTLAYOUT: đã ghi __ocs_fmt_0__ trên __ocs_fmt_1__ bố cục
+    .open = bản vẽ đó đang mở
 
 block-search =
     .no-copy = There is no such copy.

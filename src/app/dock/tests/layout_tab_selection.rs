@@ -195,6 +195,7 @@ fn the_menu_of_a_selected_tab_acts_on_all_of_them() {
             "Delete Selected Layouts (2)",
             "Page Setup for Selected Layouts (2)...",
             "Plot Selected Layouts (2)...",
+            "Export Selected Layouts to Model (2)...",
         ];
         let rows = [&["Rename", "Delete"], &all[..]].concat();
         assert_eq!(menu_rows(&mut app, "South", &rows), all);

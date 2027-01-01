@@ -18416,6 +18416,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Vie valitut asettelut malliin (__ocs_fmt_0__)...
+    .many-title = Vie asettelut malliin
+    .replace = Nämä tiedostot ovat jo olemassa. Korvataanko ne?
+    .running = EXPORTLAYOUT on vielä käynnissä.
+    .many-written = EXPORTLAYOUT: __ocs_fmt_0__/__ocs_fmt_1__ asettelua kirjoitettu
+    .open = tämä piirustus on auki
 
 block-search =
     .no-copy = There is no such copy.

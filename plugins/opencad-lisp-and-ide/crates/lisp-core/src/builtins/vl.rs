@@ -1609,6 +1609,11 @@ pub fn register(env: &mut Env) {
         let mut out = String::new();
         let mut chars = format.chars().peekable();
         while let Some(c) = chars.next() {
+            if c == '%' && chars.peek() == Some(&'%') {
+                chars.next();
+                out.push('%');
+                continue;
+            }
             let arg = match chars.peek().and_then(|d| d.to_digit(10)) {
                 Some(n) if c == '%' && n >= 1 => rest.get(n as usize - 1),
                 _ => None,

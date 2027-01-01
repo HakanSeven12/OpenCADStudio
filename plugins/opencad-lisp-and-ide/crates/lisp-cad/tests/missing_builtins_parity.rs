@@ -619,3 +619,31 @@ fn autoload_autoarxload_arx_boole_and_boundp_parity() {
     assert!(eval_str("(write-line 123)", &mut env).is_err());
     assert!(eval_str("(write-line nil)", &mut env).is_err());
 }
+
+#[test]
+fn vlr_and_acet_parity_validation() {
+    let mut env = make_env();
+
+    // vlr-* constructors and owner/persistence functions validate argument types and arity.
+    assert!(eval_str("(vlr-command-reactor nil 123)", &mut env).is_err());
+    assert!(eval_str("(vlr-object-reactor 123 nil nil)", &mut env).is_err());
+    eval_str("(setq _r (vlr-command-reactor nil nil))", &mut env).unwrap();
+    assert!(eval_str("(vlr-owner-remove _r 123)", &mut env).is_err());
+    assert!(eval_str("(vlr-pers-release 123)", &mut env).is_err());
+    assert!(eval_str("(vlr-pers-list 123)", &mut env).is_err());
+    assert!(eval_str("(vlr-pers-list _r _r)", &mut env).is_err());
+    assert_eq!(eval_str("(vlr-pers-list _r)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlr-pers-list)", &mut env).unwrap(), Value::Nil);
+
+    // acet-str-format collapses escaped %% to literal %.
+    assert_eq!(
+        eval_str(r#"(acet-str-format "100%% of %1" 50)"#, &mut env).unwrap(),
+        Value::Str("100% of 50".into())
+    );
+
+    // acet-ui-message validates message, caption, and flags types.
+    assert!(eval_str("(acet-ui-message 123)", &mut env).is_err());
+    assert!(eval_str(r#"(acet-ui-message "hi" 123)"#, &mut env).is_err());
+    assert!(eval_str(r#"(acet-ui-message "hi" "cap" "bad")"#, &mut env).is_err());
+    assert!(eval_str(r#"(acet-ui-message "hi" nil 0)"#, &mut env).is_ok());
+}

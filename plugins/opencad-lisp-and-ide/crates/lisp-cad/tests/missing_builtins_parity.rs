@@ -619,3 +619,45 @@ fn autoload_autoarxload_arx_boole_and_boundp_parity() {
     assert!(eval_str("(write-line 123)", &mut env).is_err());
     assert!(eval_str("(write-line nil)", &mut env).is_err());
 }
+
+#[test]
+fn vl_builtins_parity_validation() {
+    let mut env = make_env();
+
+    // 0-arg vl-* builtins reject extra arguments.
+    assert!(eval_str("(vl-bt 1)", &mut env).is_err());
+    assert!(eval_str("(vl-load-com 1)", &mut env).is_err());
+    assert!(eval_str("(vl-load-reactors 1)", &mut env).is_err());
+    assert!(eval_str("(vl-version 1)", &mut env).is_err());
+
+    // vl-directory-files validates directories arg is integer or nil, and handles < 0 / > 0.
+    assert!(eval_str(r#"(vl-directory-files "." nil "bad")"#, &mut env).is_err());
+    assert!(eval_str(r#"(vl-directory-files "." nil 1.5)"#, &mut env).is_err());
+    assert!(eval_str(r#"(vl-directory-files "." nil nil)"#, &mut env).is_ok());
+
+    // vl-file-size returns 0 for directories (cross-platform).
+    let tmp = std::env::temp_dir();
+    let tmp_str = tmp.to_string_lossy().replace('\\', "/");
+    assert_eq!(
+        eval_str(&format!(r#"(vl-file-size "{tmp_str}")"#), &mut env).unwrap(),
+        Value::Int(0)
+    );
+
+    // vl-filename-* handle trailing separators and both '/' and '\' consistently cross-platform.
+    assert_eq!(eval_str(r#"(vl-filename-base "C:/dir/")"#, &mut env).unwrap(), Value::Str(String::new()));
+    assert_eq!(eval_str(r#"(vl-filename-base "/usr/local/")"#, &mut env).unwrap(), Value::Str(String::new()));
+    assert_eq!(eval_str(r#"(vl-filename-base "C:\\dir\\part.dwg")"#, &mut env).unwrap(), Value::Str("part".into()));
+    assert_eq!(eval_str(r#"(vl-filename-base "/home/user/part.dwg")"#, &mut env).unwrap(), Value::Str("part".into()));
+
+    assert_eq!(eval_str(r#"(vl-filename-directory "C:/dir/")"#, &mut env).unwrap(), Value::Str("C:/dir".into()));
+    assert_eq!(eval_str(r#"(vl-filename-directory "/usr/local/")"#, &mut env).unwrap(), Value::Str("/usr/local".into()));
+    assert_eq!(eval_str(r#"(vl-filename-directory "/foo.dwg")"#, &mut env).unwrap(), Value::Str("/".into()));
+    assert_eq!(eval_str(r#"(vl-filename-directory "/")"#, &mut env).unwrap(), Value::Str("/".into()));
+    assert_eq!(eval_str(r#"(vl-filename-directory "C:\\foo.dwg")"#, &mut env).unwrap(), Value::Str("C:\\".into()));
+    assert_eq!(eval_str(r#"(vl-filename-directory "foo.dwg")"#, &mut env).unwrap(), Value::Str(String::new()));
+
+    assert_eq!(eval_str(r#"(vl-filename-extension "C:/dir.v1/")"#, &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(r#"(vl-filename-extension "/opt/dir.v1/")"#, &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(r#"(vl-filename-extension "C:\\dir\\part.dwg")"#, &mut env).unwrap(), Value::Str(".dwg".into()));
+    assert_eq!(eval_str(r#"(vl-filename-extension "/home/user/.bashrc")"#, &mut env).unwrap(), Value::Nil);
+}

@@ -33,7 +33,10 @@ pub fn register_all(env: &mut Env) {
         }
         Ok(Value::Nil)
     });
-    env.def_subr("VL-VERSION", |_, _| {
+    env.def_subr("VL-VERSION", |args, _| {
+        if !args.is_empty() {
+            return Err(crate::error::LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
         Ok(Value::Str("OpenCAD LISP 2026 (opencad-lisp-engine native Rust engine v0.2.0)".into()))
     });
     env.def_subr("LISP-IMPLEMENTATION-TYPE", |_, _| {

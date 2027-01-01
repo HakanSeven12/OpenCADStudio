@@ -1263,7 +1263,7 @@ mod tests {
             (setq c (vla-Copy p))
             (vla-ScaleEntity c '(0.0 0.0 0.0) 2.0)
             (show "SCALED" (vlax-curve-getEndPoint c))
-            (setq l (vla-AddLine ms '(11.0 0.0 7.0) '(11.0 20.0 7.0)))
+            (setq l (vla-AddLine ms '(0.0 7.0 5.0) '(20.0 7.0 5.0)))
             (show "MEET" (vlax-safearray->list (vla-IntersectWith p l 0)))
             (entmake '((0 . "BLOCK") (2 . "B") (70 . 2) (10 0.0 0.0 0.0)))
             (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
@@ -1280,7 +1280,7 @@ mod tests {
         assert!(out.contains("MADE=3"), "{out}");
         assert!(out.contains("MIRROR=(11.0 12.0 -7.0)"), "{out}");
         assert!(out.contains("SCALED=(22.0 24.0 14.0)"), "{out}");
-        assert!(out.contains("MEET=(11.0 12.0 7.0)"), "{out}");
+        assert!(out.contains("MEET=(11.0 7.0 5.0)"), "{out}");
         let doc = host.document();
         let (mut polylines, mut tags) = (0, Vec::new());
         for ent in doc.entities() {

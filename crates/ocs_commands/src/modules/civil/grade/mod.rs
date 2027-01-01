@@ -78,5 +78,3 @@ mod random_tests;
 mod review_tests;
 #[cfg(test)]
 mod second_tests;
-#[cfg(test)]
-mod speed_tests;

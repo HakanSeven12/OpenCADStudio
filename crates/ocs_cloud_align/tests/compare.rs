@@ -431,48 +431,6 @@ fn the_search_finds_what_a_look_at_every_face_finds() {
     }
 }
 
-/// How long it takes and what it needs: `cargo test --release -p
-/// ocs_cloud_align --test compare -- --ignored --nocapture`.
-#[test]
-#[ignore = "takes long: only for measuring"]
-fn timing() {
-    let millions: usize = std::env::var("MILLIONS").ok().and_then(|n| n.parse().ok()).unwrap_or(20);
-    // 100 m by 100 m of hilly ground, 80,000 triangles
-    let z = |x: f64, y: f64| (x * 0.13).sin() * 2.0 + (y * 0.11).cos() * 2.0;
-    let mut triangles = Vec::new();
-    for i in 0..200 {
-        for j in 0..200 {
-            let p = |i: i32, j: i32| PLACES[1] + v(f64::from(i) * 0.5, f64::from(j) * 0.5, z(f64::from(i) * 0.5, f64::from(j) * 0.5));
-            triangles.push([p(i, j), p(i + 1, j), p(i + 1, j + 1)]);
-            triangles.push([p(i, j), p(i + 1, j + 1), p(i, j + 1)]);
-        }
-    }
-    let started = std::time::Instant::now();
-    let faces = Faces::upward(&triangles);
-    println!("{} faces ready in {:.2} s", faces.len(), started.elapsed().as_secs_f64());
-    let side = ((millions * 1_000_000) as f64).sqrt() as usize;
-    let step = 100.0 / side as f64;
-    let mut noise = Noise(5);
-    let points: Vec<Vec3> = (0..side * side)
-        .map(|k| {
-            // row after row of small tiles, as points of a file lie together
-            let (x, y) = ((k / side) as f64 * step, (k % side) as f64 * step);
-            PLACES[1] + v(x, y, z(x, y) + 0.02 + noise.next() * 0.01)
-        })
-        .collect();
-    for (name, options) in [
-        ("square", square(0.5)),
-        ("height", CompareOptions { way: Way::Height, ..square(0.5) }),
-        ("along, 0.05 m places, 0.5 m patch", along(0.5, normals(0.05, 0.5))),
-        ("along, 0.02 m places, 0.2 m patch", along(0.5, normals(0.02, 0.2))),
-    ] {
-        let started = std::time::Instant::now();
-        let found = run(&points, &faces, &options, None);
-        let good = found.values.iter().filter(|a| a.get().is_ok()).count();
-        println!("{} points, {name}: {:.1} s, {good} measured, {} places", points.len(), started.elapsed().as_secs_f64(), found.places.map_or(0, |p| p.len()));
-    }
-}
-
 #[test]
 fn normals_alone_say_how_flat_each_place_is() {
     let at = PLACES[1];

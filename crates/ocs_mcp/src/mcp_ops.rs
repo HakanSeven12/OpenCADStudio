@@ -782,15 +782,61 @@ pub static PANEL_ACTION: OpDef = OpDef {
     example: r#"{"op":"panel_action","panel_id":"epl_panel","control_id":"epl_button_ping","action":"click"}"#,
 };
 
+/// A length or an angle as a number, or as text in the units of the drawing.
+const NUMBER_OR_TEXT: Ty = Ty::Raw(r#"{"type":["number","string"]}"#);
+
 pub static ACTION: OpDef = OpDef {
     name: "action",
     doc: "Trigger a named GUI action or dialog command.",
     batchable: true,
-    params: &[req(
-        "name",
-        Ty::ActionName,
-        "Name of the UI action to execute.",
-    )],
+    // Every field that a handler in `src/app/control/ui_actions` reads: one
+    // that is not here gives a false warning, and managed mode refuses it.
+    params: &[
+        req("name", Ty::ActionName, "Name of the UI action to execute."),
+        opt(
+            "value",
+            Ty::Str,
+            "A value, or key=value for a field of a dialog.",
+        ),
+        opt("layer", Ty::Str, "layer_*: name."),
+        opt("x", NUMBER_OR_TEXT, "pointer_*: viewport pixels; ifc_plan."),
+        opt("y", NUMBER_OR_TEXT, "pointer_*: viewport pixels; ifc_plan."),
+        opt("tag", Ty::Str, "dialog_answer: tag or caption of the row."),
+        opt("page", Ty::Enum(&["next", "previous"]), "dialog_page."),
+        opt(
+            "dialog",
+            Ty::Str,
+            "dialog_inspect: default is the front one.",
+        ),
+        opt("item", Ty::Int, "customize_toolbar: button index."),
+        opt(
+            "storey",
+            NUMBER_OR_TEXT,
+            "ifc_plan: GlobalId, name or index.",
+        ),
+        opt(
+            "view_kind",
+            Ty::Enum(&["plan", "section", "elevation"]),
+            "ifc_plan.",
+        ),
+        opt("angle", Ty::Num, "ifc_plan."),
+        opt("reversed", Ty::Bool, "ifc_plan."),
+        opt("height", NUMBER_OR_TEXT, "ifc_plan."),
+        opt("depth", NUMBER_OR_TEXT, "ifc_plan."),
+        opt("rotation", NUMBER_OR_TEXT, "ifc_plan."),
+        opt("output", Ty::Enum(&["lines", "block", "xref"]), "ifc_plan."),
+        opt(
+            "layers",
+            Ty::Enum(&["standard", "object", "current"]),
+            "ifc_plan.",
+        ),
+        opt(
+            "placement",
+            Ty::Enum(&["origin", "pick", "xy"]),
+            "ifc_plan.",
+        ),
+        opt("dragging", Ty::Bool, "ifc_plan."),
+    ],
     rules: &[],
     rest_envelope: false,
     example: r#"{"op":"action","name":"zoom_extents"}"#,
@@ -1912,6 +1958,7 @@ pub static SAVE: OpDef = OpDef {
             Ty::Bool,
             "Acknowledge dropping unsupported passthrough records.",
         ),
+        opt("overwrite", Ty::Bool, "Replace another existing file."),
     ],
     rules: &[],
     rest_envelope: false,
@@ -3380,6 +3427,15 @@ mod tests {
             batch_res.warnings[0]
                 .contains("batch step 0: unknown parameter 'stray' ignored for op 'run'")
         );
+    }
+
+    /// Saving over another file fails without `overwrite`, so a warning that
+    /// it is ignored would lead a client to drop it.
+    #[test]
+    fn save_takes_overwrite_without_a_warning() {
+        let req = json!({"op":"save","request_id":"r","path":"a.dwg","overwrite":true});
+        let checked = crate::mcp_ops::validate_request(&req, false).unwrap();
+        assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);
     }
 
     #[test]

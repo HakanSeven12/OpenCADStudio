@@ -85,7 +85,8 @@ atomically when the finished file is placed. If another application creates
 the destination first, the save fails and preserves that application's file.
 On Unix this uses a hard link beside the destination; a filesystem without
 hard-link support refuses the save rather than replacing an existing file.
-The MCP save schema and REST `/save` route do not yet expose `overwrite`.
+The MCP `save` operation takes `overwrite` too; the REST `/save` route does
+not yet expose it.
 
 ### The legacy `run` line
 

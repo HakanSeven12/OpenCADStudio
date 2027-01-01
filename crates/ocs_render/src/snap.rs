@@ -1110,7 +1110,7 @@ impl Snapper {
             centre_cue: None,
             apparent_ref: None,
             parallel_dwell: None,
-            override_saved: None,
+            override_saved: self.override_saved.clone(),
             osnap_z_plane: None,
             tangent_lines: true,
             deferred_tangent: self.deferred_tangent,
@@ -1156,16 +1156,20 @@ impl Snapper {
             || self.offers_deferred()
     }
 
+    /// Whether TAN and PER may be taken with no drawing base yet. Where a line
+    /// starts they are only when asked for that one pick: with the running
+    /// modes its first point stays where it was clicked (#6408). Commands that
+    /// take tangent objects as picks take the running Tangent too.
+    fn takes_deferred(&self) -> bool {
+        !self.deferred_perpendicular || self.override_saved.is_some()
+    }
+
     /// Whether a point picked now may be a deferred TAN or PER: the step takes
-    /// one, the mode is on and there is no drawing base yet. LINE also supports
-    /// a fixed first point through running Nearest, so with Nearest on an
-    /// ordinary click there is not turned into a deferred constraint. A
-    /// one-shot TAN/PER override disables Nearest for that pick, and commands
-    /// that explicitly consume tangent references keep their behavior.
+    /// one, the mode is on and there is no drawing base yet.
     pub fn offers_deferred(&self) -> bool {
         self.snap_enabled
             && self.from_point.is_none()
-            && !(self.deferred_perpendicular && self.is_on(SnapType::Nearest))
+            && self.takes_deferred()
             && ((self.deferred_tangent && self.is_on(SnapType::Tangent))
                 || (self.deferred_perpendicular && self.is_on(SnapType::Perpendicular)))
     }

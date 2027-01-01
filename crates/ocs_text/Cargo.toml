@@ -16,7 +16,7 @@ workspace = true
 
 [dependencies]
 ocs_files = { path = "../ocs_files" }
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "18acc5382cf8ebeb02d8660813516ac001dd9081" }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "831e08c1b3929b8f6cc4070f87aa9a4d6046d3d8" }
 cosmic-text = "0.19"
 flate2 = "1"
 fontdb = "0.23"

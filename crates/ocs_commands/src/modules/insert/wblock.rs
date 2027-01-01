@@ -77,9 +77,11 @@ fn carry_dynamic_data(
     copies: &HashMap<document::Handle, document::Handle>,
 ) {
     use crate::scene::block_authoring as authoring;
-    use document::objects::ObjectType;
     let model_space = out.header.model_space_block_handle;
-    if let Some(graph) = authoring::export_graph(src, definition) {
+    let graph = authoring::carries_data(src, definition)
+        .then(|| authoring::export_graph(src, definition))
+        .flatten();
+    if let Some(graph) = graph {
         // A template's model space may hold data of its own: it stays beside
         // the block's.
         authoring::detach_graph(out, model_space);
@@ -87,6 +89,11 @@ fn carry_dynamic_data(
         out.import_block_graph(&graph, model_space, copies);
         authoring::retag_members(out, model_space);
         let carried = out.extension_dictionary_handle(model_space);
+        // The copies arrived in the order they are drawn: a table would only
+        // take the place of the template's own.
+        if let Some(carried) = carried.filter(|carried| Some(*carried) != own) {
+            drop_entry(out, carried, document::objects::SortEntitiesTable::DICTIONARY_KEY);
+        }
         if let (Some(own), Some(carried)) = (own, carried.filter(|carried| Some(*carried) != own)) {
             merge_dictionaries(out, model_space, carried, own);
         }
@@ -95,22 +102,24 @@ fn carry_dynamic_data(
         for app in [authoring::TRUE_NAME, authoring::GUID] {
             out.remove_object_xdata_record(model_space, app);
         }
-        let preventer = root.and_then(|root| match out.objects.get_mut(&root) {
-            Some(ObjectType::Dictionary(dictionary)) => {
-                let at = dictionary
-                    .entries
-                    .iter()
-                    .position(|(key, _)| key == authoring::PURGE_PREVENTER)?;
-                Some(dictionary.entries.remove(at).1)
-            }
-            _ => None,
-        });
-        if let Some(preventer) = preventer {
-            out.objects.remove(&preventer);
+        if let Some(root) = root {
+            drop_entry(out, root, authoring::PURGE_PREVENTER);
         }
     }
     if !crate::scene::bricscad_parameters::visibility_parameters(src, definition).is_empty() {
         adopt_visibility(src, out, &[(definition, model_space)]);
+    }
+}
+
+/// Take the entry `name` out of `dictionary`, with the object it holds.
+fn drop_entry(out: &mut Document, dictionary: document::Handle, name: &str) {
+    use document::objects::ObjectType;
+    let Some(ObjectType::Dictionary(held)) = out.objects.get_mut(&dictionary) else {
+        return;
+    };
+    if let Some(at) = held.entries.iter().position(|(key, _)| key.eq_ignore_ascii_case(name)) {
+        let object = held.entries.remove(at).1;
+        out.objects.remove(&object);
     }
 }
 

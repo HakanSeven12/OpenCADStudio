@@ -2052,3 +2052,33 @@ fn interactive_dialog_text_field_reports_each_edit() {
     );
     assert!(app.plugins.plugin_dialog_state.is_some(), "the dialog stays open");
 }
+
+/// What the file sent to the back stays at the back of the block made of it.
+#[test]
+fn import_document_as_block_keeps_the_draw_order() {
+    use document::objects::{ObjectType, SortEntitiesTable};
+    let mut doc = document::Document::new();
+    let first = doc.add_entity(EntityType::Line(Line::new())).unwrap();
+    let back = doc.add_entity(EntityType::Circle(document::entities::Circle::new())).unwrap();
+    let space = doc.header.model_space_block_handle;
+    let root = doc.ensure_extension_dictionary(space);
+    let mut order = SortEntitiesTable::for_block(space);
+    order.handle = doc.allocate_handle();
+    order.owner_handle = root;
+    order.add_entry(back, first);
+    order.add_entry(first, back);
+    let Some(ObjectType::Dictionary(dictionary)) = doc.objects.get_mut(&root) else {
+        panic!("no dictionary")
+    };
+    dictionary.entries.push((SortEntitiesTable::DICTIONARY_KEY.into(), order.handle));
+    doc.objects.insert(order.handle, ObjectType::SortEntitiesTable(order));
+
+    let mut app = fresh();
+    let name = app.import_document_as_block(doc, "Ordered".to_string()).unwrap();
+    let document = &app.tabs[app.active_tab].scene.session.document;
+    let record = document.block_records.get(&name).unwrap().handle;
+    let members = crate::scene::block_authoring::members(document, record);
+    let drawn = ocs_session::copy_entities::in_drawing_order(document, &members);
+    assert!(matches!(document.get_entity(drawn[0]), Some(EntityType::Circle(_))));
+    assert!(!crate::scene::block_authoring::carries_data(document, record));
+}

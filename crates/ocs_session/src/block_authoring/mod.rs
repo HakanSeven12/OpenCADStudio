@@ -440,8 +440,8 @@ pub fn dynamic(
 }
 
 /// `definition`'s object graph, for a copy of the definition to carry. An
-/// object the export cannot move (a draw-order table, an associative network,
-/// data of another program) used to drop the whole graph of a dynamic block,
+/// object the export cannot move (an associative network, data of another
+/// program) used to drop the whole graph of a dynamic block,
 /// parameters and actions included; the dictionary entry it hangs on is left
 /// behind instead.
 pub fn export_graph(
@@ -490,6 +490,23 @@ pub fn export_graph(
     }
     hang(&mut document, kept);
     document.export_block_graph(definition)
+}
+
+/// Whether `definition` holds parameters or other data of its own that a copy
+/// carries. A draw order alone is not that: any block may have one.
+pub fn carries_data(document: &Document, definition: Handle) -> bool {
+    let order_only = document.object_xdata(definition).is_none()
+        && document
+            .extension_dictionary_handle(definition)
+            .and_then(|root| match document.objects.get(&root) {
+                Some(ObjectType::Dictionary(dictionary)) => Some(&dictionary.entries),
+                _ => None,
+            })
+            .is_some_and(|entries| {
+                let order = document::objects::SortEntitiesTable::DICTIONARY_KEY;
+                !entries.is_empty() && entries.iter().all(|(key, _)| key.eq_ignore_ascii_case(order))
+            });
+    !order_only && export_graph(document, definition).is_some()
 }
 
 /// Take the dynamic parameters, actions and states off `definition`: they name

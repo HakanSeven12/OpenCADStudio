@@ -1997,7 +1997,7 @@ fn sole_reference(doc: &document::Document, model: Handle, name: &str) -> Option
     let block = doc.block_records.iter().find(|record| record.handle == shown)?;
     let stands_for_it = plain
         && (block.name.eq_ignore_ascii_case(name)
-            || crate::scene::block_authoring::export_graph(doc, shown).is_some());
+            || crate::scene::block_authoring::carries_data(doc, shown));
     stands_for_it.then(|| (shown, block.name.clone()))
 }
 

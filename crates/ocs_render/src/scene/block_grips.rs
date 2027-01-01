@@ -211,7 +211,7 @@ mod tests {
         if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&xdict) {
             d.add_entry("BDM_DATABASE", foreign);
         }
-        assert!(doc.export_block_graph(definition).is_none());
+        assert!(crate::scene::block_authoring::carries_data(doc, definition));
         let graph = crate::scene::block_authoring::export_graph(doc, definition).unwrap();
         let copy = doc.block_records.get("COPY").unwrap().handle;
         doc.import_block_graph(&graph, copy, &Default::default());

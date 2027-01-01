@@ -93,8 +93,7 @@ impl OpenCADStudio {
         let record_handle = br.handle;
         let description = br.description.clone();
         let dynamic = tab.scene.session.document.is_dynamic_block(record_handle)
-            || crate::scene::block_authoring::export_graph(&tab.scene.session.document, record_handle)
-                .is_some();
+            || crate::scene::block_authoring::carries_data(&tab.scene.session.document, record_handle);
         let annotative =
             crate::scene::annotative::block_is_annotative(&tab.scene.session.document, &canonical_name);
         let probe = EntityType::Insert(Box::new(Insert::new(canonical_name.clone(), Vector3::ZERO)));
@@ -520,11 +519,10 @@ impl OpenCADStudio {
         if self.prefs.block_redefine_mode == 2 {
             if let Some(record) = self.tabs[i].scene.session.document.block_records.get(&tool.name) {
                 if tool.dynamic
-                    || crate::scene::block_authoring::export_graph(
+                    || crate::scene::block_authoring::carries_data(
                         &self.tabs[i].scene.session.document,
                         record.handle,
                     )
-                    .is_some()
                 {
                     self.command_line
                         .push_error(&crate::tr!("tool-palettes", "redefine-dynamic"));

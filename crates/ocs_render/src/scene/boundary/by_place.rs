@@ -6,6 +6,7 @@
 //! thousands of them, so both questions go through an index of boxes.
 
 use super::*;
+use ocs_geom::geom2d::analytic_curve_bounds;
 
 /// The low and the high corner of a box.
 type Corners = ([f64; 2], [f64; 2]);
@@ -143,6 +144,16 @@ pub(super) struct SourcesByPlace<'a> {
     /// Each segment with the position of its source in `sources`.
     segments: Vec<(usize, Line)>,
     places: BoxesByPlace,
+    /// The curves of each source by place, made when they are first asked for.
+    curves: Vec<std::sync::OnceLock<CurvesByPlace>>,
+}
+
+/// The curves of one source by place.
+struct CurvesByPlace {
+    places: BoxesByPlace,
+    /// Splines, rays and construction lines: without a box of their own, they
+    /// are near everything.
+    unboxed: Vec<usize>,
 }
 
 impl<'a> SourcesByPlace<'a> {
@@ -171,14 +182,52 @@ impl<'a> SourcesByPlace<'a> {
             }
         }
         Self {
+            curves: sources.iter().map(|_| Default::default()).collect(),
             sources,
             segments,
             places: BoxesByPlace::new(boxes),
         }
     }
 
-    /// The sources with a segment in the box around `ring`.
-    fn near(&self, ring: &[[f64; 2]], pad: f64) -> Vec<&'a BoundarySource> {
+    /// The curves of `source` that can reach `place`, in their order.
+    fn curves_near(&self, source: usize, place: Corners) -> Vec<&'a Curve> {
+        let curves = &self.sources[source].1.curves;
+        let by_place = self.curves[source].get_or_init(|| {
+            let boxes: Vec<_> = curves
+                .iter()
+                .map(|curve| {
+                    analytic_curve_bounds(std::slice::from_ref(curve))
+                        .and_then(|(lo, hi)| box_of([lo, hi], 0.0))
+                })
+                .collect();
+            CurvesByPlace {
+                unboxed: (0..curves.len()).filter(|index| boxes[*index].is_none()).collect(),
+                places: BoxesByPlace::new(boxes),
+            }
+        });
+        let mut near = by_place.places.overlapping(place);
+        near.extend(&by_place.unboxed);
+        near.sort_unstable();
+        near.into_iter().map(|index| &curves[index]).collect()
+    }
+
+    /// The curve of `source` that runs closest to `edge`.
+    pub(super) fn closest_curve(&self, source: usize, edge: Line, tolerance: f64) -> Option<&'a Curve> {
+        let length = (edge.end[0] - edge.start[0]).hypot(edge.end[1] - edge.start[1]);
+        // A curve left out is farther than `reach` from each of the three
+        // points, so one that is not farther in all is the closest there is.
+        for reach in [tolerance * 4.0, length] {
+            let near = self.curves_near(source, box_of([edge.start, edge.end], reach)?);
+            match closest_to_edge(near, edge) {
+                Some((curve, error)) if error <= reach * 3.0 => return Some(curve),
+                _ => {}
+            }
+        }
+        closest_to_edge(&self.sources[source].1.curves, edge).map(|(curve, _)| curve)
+    }
+
+    /// The positions of the sources with a segment in the box around `ring`.
+    fn near(&self, ring: &[[f64; 2]], pad: f64) -> Vec<usize> {
         let Some(place) = box_of(ring.iter().copied(), pad) else {
             return Vec::new();
         };
@@ -190,9 +239,7 @@ impl<'a> SourcesByPlace<'a> {
             .collect();
         // Equal ones are neighbours: segments are in the order of their sources.
         near.dedup();
-        near.into_iter()
-            .map(|index| self.sources[index].1)
-            .collect()
+        near
     }
 
     /// Each segment that shares a stretch with `edge`: the position of its
@@ -236,7 +283,7 @@ impl<'a> SourcesByPlace<'a> {
 
     /// The curve each edge of `ring` was drawn from, where there is one.
     pub(super) fn edge_curves(&self, ring: &[[f64; 2]], tolerance: f64) -> Vec<Option<Curve>> {
-        let mut near: Option<Vec<&BoundarySource>> = None;
+        let mut near: Option<Vec<usize>> = None;
         ring_edges(ring)
             .map(|edge| {
                 let mut best = None;
@@ -247,19 +294,19 @@ impl<'a> SourcesByPlace<'a> {
                         longest = shared;
                     }
                 }
-                let candidates: Vec<&Curve> = match best {
-                    Some(source) => self.sources[source].1.curves.iter().collect(),
-                    None => near
-                        .get_or_insert_with(|| self.near(ring, tolerance.max(WELD_TOLERANCE)))
-                        .iter()
-                        .flat_map(|source| source.curves.iter())
-                        .filter(|curve| {
-                            distance_to(curve, edge.start).max(distance_to(curve, edge.end))
-                                <= tolerance * 4.0
-                        })
-                        .collect(),
-                };
-                closest_to_edge(candidates, edge)
+                if let Some(source) = best {
+                    return self.closest_curve(source, edge, tolerance).cloned();
+                }
+                let off = tolerance * 4.0;
+                let place = box_of([edge.start, edge.end], off)?;
+                let candidates = near
+                    .get_or_insert_with(|| self.near(ring, tolerance.max(WELD_TOLERANCE)))
+                    .iter()
+                    .flat_map(|source| self.curves_near(*source, place))
+                    .filter(|curve| {
+                        distance_to(curve, edge.start).max(distance_to(curve, edge.end)) <= off
+                    });
+                closest_to_edge(candidates, edge).map(|(curve, _)| curve.clone())
             })
             .collect()
     }
@@ -272,25 +319,28 @@ fn ring_edges(ring: &[[f64; 2]]) -> impl Iterator<Item = Line> + '_ {
         .map(|(&start, &end)| Line { start, end })
 }
 
-fn closest_to_edge(candidates: Vec<&Curve>, edge: Line) -> Option<Curve> {
+/// The curve closest to `edge`, and how far its ends and its middle are from
+/// it in all.
+fn closest_to_edge<'a>(
+    candidates: impl IntoIterator<Item = &'a Curve>,
+    edge: Line,
+) -> Option<(&'a Curve, f64)> {
+    // The flat side of a half disc has both ends on the arc too: only its
+    // middle tells the two apart.
     let middle = [
         (edge.start[0] + edge.end[0]) * 0.5,
         (edge.start[1] + edge.end[1]) * 0.5,
     ];
     candidates
         .into_iter()
-        .min_by(|left, right| {
-            // The flat side of a half disc has both ends on the arc too: only
-            // its middle tells the two apart.
-            let error = |curve: &Curve| {
-                [edge.start, middle, edge.end]
-                    .into_iter()
-                    .map(|point| distance_to(curve, point))
-                    .sum::<f64>()
-            };
-            error(left).total_cmp(&error(right))
+        .map(|curve| {
+            let error = [edge.start, middle, edge.end]
+                .into_iter()
+                .map(|point| distance_to(curve, point))
+                .sum::<f64>();
+            (curve, error)
         })
-        .cloned()
+        .min_by(|left, right| left.1.total_cmp(&right.1))
 }
 
 /// A ring that hashes by its coordinates and compares as they do.

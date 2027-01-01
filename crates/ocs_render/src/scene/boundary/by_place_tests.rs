@@ -1,6 +1,7 @@
 //! The index by place gives what reading everything gives, and reads little.
 
 use super::*;
+use ocs_geom::geom2d::{Arc, Circle};
 
 /// A fixed run of numbers from 0 to 1.
 fn numbers() -> impl FnMut() -> f64 {
@@ -187,8 +188,88 @@ fn paths_of_many_nested_loops_read_what_is_near_each() {
         assert_eq!(pair[0].edges.len(), 4);
     }
     assert!(
-        examined <= 200 * rings.len(),
+        examined <= 300 * rings.len(),
         "{examined} boxes were read for {} loops",
         rings.len()
+    );
+}
+
+/// Lines, circles, arcs and a spline of one source, as a block reference
+/// holds them: the curve found near an edge is the one all of them give.
+#[test]
+fn the_curve_of_an_edge_is_the_one_every_curve_gives() {
+    let mut next = numbers();
+    let mut curves: Vec<Curve> = Vec::new();
+    for _ in 0..150 {
+        let (x, y) = (next() * 100.0, next() * 100.0);
+        let radius = 0.5 + next() * 4.0;
+        curves.extend(sides(&rectangle(x, y, radius, radius * 1.5)).into_iter().map(Curve::Line));
+        curves.push(Curve::Circle(Circle { centre: [y, x], radius }));
+        curves.push(Curve::Arc(Arc {
+            centre: [x, 100.0 - y],
+            radius,
+            start_angle: next() * 6.0,
+            end_angle: next() * 6.0,
+        }));
+    }
+    let rings: Vec<Vec<[f64; 2]>> = curves
+        .iter()
+        .filter(|curve| matches!(curve, Curve::Circle(_)))
+        .map(|curve| {
+            let mut ring = curve.tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE);
+            ring.pop();
+            ring
+        })
+        .chain((0..40).map(|_| rectangle(next() * 100.0, next() * 100.0, 3.0, 2.0)))
+        .collect();
+    let sources = [(
+        Handle::new(1),
+        BoundarySource {
+            segments: live_segments_for_curves(&curves, None, 1.0e-6),
+            curves: curves.clone(),
+        },
+    )]
+    .into_iter()
+    .collect();
+    let by_place = SourcesByPlace::new(&rings, &sources, 1.0e-6);
+    for edge in rings.iter().flat_map(|ring| sides(ring)) {
+        let middle = [0, 1].map(|axis| (edge.start[axis] + edge.end[axis]) * 0.5);
+        let error = |curve: &Curve| -> f64 {
+            [edge.start, middle, edge.end]
+                .into_iter()
+                .map(|point| distance_to(curve, point))
+                .sum()
+        };
+        let every = curves
+            .iter()
+            .min_by(|left, right| error(left).total_cmp(&error(right)));
+        assert_eq!(by_place.closest_curve(0, edge, 1.0e-6), every);
+    }
+}
+
+/// The curves of a block are found by place too: each edge was set against
+/// all of them.
+#[test]
+fn edges_of_one_source_with_many_curves_read_what_is_near_each() {
+    const OUTLINES: usize = 1000;
+    let rings: Vec<_> = (0..OUTLINES)
+        .map(|index| rectangle((index % 40) as f64 * 10.0, (index / 40) as f64 * 10.0, 8.0, 6.0))
+        .collect();
+    let sources = [(
+        Handle::new(1),
+        source(rings.iter().flat_map(|ring| sides(ring)).collect()),
+    )]
+    .into_iter()
+    .collect();
+    let by_place = SourcesByPlace::new(&rings, &sources, 1.0e-6);
+    let before = examined();
+    for ring in &rings {
+        let curves = by_place.edge_curves(ring, 1.0e-6);
+        assert_eq!(curves, sides(ring).into_iter().map(|side| Some(Curve::Line(side))).collect::<Vec<_>>());
+    }
+    let examined = examined() - before;
+    assert!(
+        examined <= 200 * OUTLINES,
+        "{examined} boxes were read for {OUTLINES} outlines"
     );
 }

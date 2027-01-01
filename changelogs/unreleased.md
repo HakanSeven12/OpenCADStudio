@@ -148,6 +148,7 @@
 - Pan and zoom in a large plan, above all inside a viewport with displayed plot styles: fills keep their styled form while only the view moves, and the full detail for the place where you stop is prepared in the background (#6261). *([@zeber05](https://github.com/zeber05))*
 - **Moving and zooming in large plans:** full detail comes back sooner after the view stops when there is little to draw, and preparing it takes less memory. *([@zeber05](https://github.com/zeber05))* (#6306)
 - **Large TIFF pictures in a layout:** zooming in an active viewport no longer waits for the full pictures; each one loads as fine as it shows. *([@zeber05](https://github.com/zeber05))* (#6375)
+- **HATCH over a whole drawing:** filling thousands of selected outlines no longer stops the program for minutes, also when they are all in one block. *([@travisjhughes](https://github.com/travisjhughes), #6540)*
 
 ## External References
 

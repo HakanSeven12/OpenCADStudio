@@ -638,7 +638,6 @@ pub(crate) fn is_entity_method(method_upper: &str) -> bool {
 
 const MAX_ARRAY_COPIES: usize = 100_000;
 
-/// Whether `mat` can be applied to the object. One that lies in a plane (a
 fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -713,9 +712,18 @@ fn stays_in_xy_plane(mat: &[[f64; 4]; 4]) -> bool {
 fn is_pure_3d_point_entity(records: &[(i16, DxfValue)], etype: &str) -> bool {
     match etype {
         "LINE" | "POINT" | "RAY" | "XLINE" | "3DFACE" | "SPLINE" => true,
-        "POLYLINE" => dxf_i64(records, 70).unwrap_or(0) & 8 != 0,
+        // A 3D polyline, a polygon mesh or a polyface mesh.
+        "POLYLINE" => dxf_i64(records, 70).unwrap_or(0) & (8 | 16 | 64) != 0,
         _ => false,
     }
+}
+
+/// Whether the object is moved by way of its plane (group 210), which its points
+/// are given in. What [`check_plane`] lets through otherwise stays in its plane.
+fn turns_with_its_plane(records: &[(i16, DxfValue)], etype: &str, mat: &[[f64; 4]; 4]) -> bool {
+    is_planar_3d_supported(etype)
+        && !is_pure_3d_point_entity(records, etype)
+        && !(stays_in_xy_plane(mat) && has_default_normal(records))
 }
 
 /// Checks whether `mat` can be applied to `etype`. Pure 3D point entities, in-plane
@@ -1129,9 +1137,7 @@ fn invoke_rotate3d(
     };
     let mat = axis_rotation_matrix(p1, axis, angle);
     check_plane(records, etype, "Rotate3D", &mat)?;
-    if is_pure_3d_point_entity(records, etype)
-        || (stays_in_xy_plane(&mat) && has_default_normal(records))
-    {
+    if !turns_with_its_plane(records, etype, &mat) {
         transform_entity(br, handle, etype, &mat)?;
     } else {
         let parent_n = (etype == "POLYLINE")
@@ -1174,9 +1180,7 @@ fn invoke_mirror3d(
     };
     let mat = plane_reflection_matrix(p1, normal);
     check_plane(records, etype, "Mirror3D", &mat)?;
-    if is_pure_3d_point_entity(records, etype)
-        || (stays_in_xy_plane(&mat) && has_default_normal(records))
-    {
+    if !turns_with_its_plane(records, etype, &mat) {
         copy_entity(br, handle, etype, &|kind, recs| transform_records(kind, recs, &mat))
     } else {
         let parent_n = (etype == "POLYLINE")

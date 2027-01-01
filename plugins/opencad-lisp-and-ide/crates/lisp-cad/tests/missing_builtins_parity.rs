@@ -1105,6 +1105,21 @@ fn activex_bulged_polyline_offset_and_3d_ocs_transforms() {
     assert!((real("(caddr (vla-get-Normal _arcm))", &mut env) + 1.0).abs() < 1e-9);
     assert!((real("(vla-get-TotalAngle _arcm)", &mut env) - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
 
+    // A polygon mesh has its points in space, with no plane to turn by.
+    eval_str(
+        r#"(setq _mesh (entmakex '((0 . "POLYLINE") (66 . 1) (10 0.0 0.0 0.0) (70 . 16) (71 . 2) (72 . 2))))
+           (foreach p '((0.0 0.0 0.0) (4.0 0.0 1.0) (0.0 4.0 2.0) (4.0 4.0 3.0))
+             (entmake (list '(0 . "VERTEX") (cons 10 p) '(70 . 64))))
+           (entmake '((0 . "SEQEND")))
+           (vla-Rotate3D (vlax-ename->vla-object _mesh) '(0.0 0.0 0.0) '(1.0 0.0 0.0) (/ pi 2.0))
+           (setq _corner (cdr (assoc 10 (entget (entnext (entnext (entnext (entnext _mesh))))))))"#,
+        &mut env,
+    )
+    .unwrap();
+    for (axis, want) in [("car", 4.0), ("cadr", -3.0), ("caddr", 4.0)] {
+        assert!((real(&format!("({axis} _corner)"), &mut env) - want).abs() < 1e-9, "{axis}");
+    }
+
     // 5. Out-of-plane Rotate3D on ELLIPSE (90 deg about X axis: normal -> (0,-1,0), major axis unchanged along X).
     eval_str(
         r#"(setq _el3 (vla-AddEllipse _ms '(0.0 0.0 0.0) '(10.0 0.0 0.0) 0.5))

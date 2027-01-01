@@ -254,13 +254,16 @@ impl OpenCADStudio {
             given.editable.iter().map(move |section| plugin_edit_section(plugin, section, selected))
         });
         let shown: Vec<_> = read_only.chain(editable).collect();
-        let sections = &mut self.tabs[i].properties.sections;
-        sections.retain(|section| {
+        let panel = &mut self.tabs[i].properties;
+        panel.sections.retain(|section| {
             section.props.first().is_none_or(|row| {
                 row.field != PLUGIN_SELECTION_FIELD && row.field != crate::ui::properties::PLUGIN_EDIT_FIELD
             })
         });
-        sections.extend(shown);
+        panel.sections.extend(shown);
+        // A click into one of these rows has to find its field, or what is
+        // typed there is not applied when the field is left (#6509).
+        panel.field_key_by_id = crate::ui::properties::build_field_key_map(&panel.sections);
     }
 
     /// Rebuild the PropertiesPanel from the current entity selection.

@@ -438,6 +438,7 @@ impl OpenCADStudio {
                 );
             } else {
                 self.push_undo_snapshot(i, "XREF-PATH");
+                let files = self.tabs[i].reference_files();
                 let n = crate::io::xref::replace_path_prefix(
                     &mut self.tabs[i].scene.session.document,
                     &old,
@@ -447,6 +448,7 @@ impl OpenCADStudio {
                     crate::tf!("XREF: updated {} reference(s).", n).as_ref(),
                 );
                 if n > 0 {
+                    self.tabs[i].mark_moved_references(&files);
                     self.post_ref_op(i);
                 }
             }
@@ -473,6 +475,7 @@ impl OpenCADStudio {
                     );
                 } else {
                     self.push_undo_snapshot(i, "XREF-PATH");
+                    let files = self.tabs[i].reference_files();
                     let mut done = 0usize;
                     for e in matched {
                         match crate::io::xref::set_ref_path(
@@ -494,6 +497,7 @@ impl OpenCADStudio {
                         }
                     }
                     if done > 0 {
+                        self.tabs[i].mark_moved_references(&files);
                         self.post_ref_op(i);
                     }
                 }
@@ -539,6 +543,7 @@ impl OpenCADStudio {
             );
         } else {
             self.push_undo_snapshot(i, "XREF-PATHTYPE");
+            let files = self.tabs[i].reference_files();
             let mut done = 0usize;
             for e in matched {
                 match crate::io::xref::apply_pathtype(
@@ -561,6 +566,7 @@ impl OpenCADStudio {
                 }
             }
             if done > 0 {
+                self.tabs[i].mark_moved_references(&files);
                 self.post_ref_op(i);
             }
         }

@@ -599,6 +599,22 @@ fn a_plugin_edits_its_rows_in_properties_for_part_of_the_selection() {
         commit(&mut app, " 3.5 "),
         [format!("SelectionPropertyEdited({tab_id}, marks, height, 2 targets, Number(3.5))")]
     );
+    // Clicked into, typed in and left for another field or the drawing (#6509).
+    let field = crate::ui::properties::FieldKey::PluginEdit(key.clone()).widget_id();
+    for (pressed, typed) in [(false, "4.5"), (true, "5.5")] {
+        let _ = app.update(Message::Prop(PropMsg::SyncActive(Some(field.clone()))));
+        let _ = app.update(Message::Prop(PropMsg::PluginEditInput { key: key.clone(), value: typed.into() }));
+        let _ = if pressed {
+            // What a press in the drawing does before it picks.
+            app.commit_active_prop_field()
+        } else {
+            app.update(Message::Prop(PropMsg::SyncActive(None)))
+        };
+        assert_eq!(
+            edits(),
+            [format!("SelectionPropertyEdited({tab_id}, marks, height, 2 targets, Number({typed}))")]
+        );
+    }
     let position = match &shown[1].value {
         PropValue::PluginEdit { key, .. } => key.clone(),
         _ => unreachable!(),

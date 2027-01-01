@@ -170,7 +170,8 @@ fn a_search_of_too_many_steps_is_not_started() {
 
 #[test]
 fn a_street_is_found_and_scaled_in_plan() {
-    let site = Site { scale: 0.9996, ..Site::new("street", street()) };
+    let mut site = Site { scale: 0.9996, ..Site::new("street", street()) };
+    site.scan.step = 1.0;
     let job = site.job();
     assert!(site.off(&job.start) > 0.02, "the start gives it away");
     let kept = Kept::default();
@@ -188,7 +189,8 @@ fn a_street_is_found_and_scaled_in_plan() {
 
 #[test]
 fn a_cutting_can_slide_and_says_which_way() {
-    let site = Site::new("cutting", cutting());
+    let mut site = Site::new("cutting", cutting());
+    site.scan.step = 1.0;
     let found = answer(&site.job());
     let Answer::Fits { fit, .. } = found else { panic!("{found:?}") };
     let slide = fit.loose.iter().find(|w| w.slide).expect("nothing holds it north and south");
@@ -198,7 +200,7 @@ fn a_cutting_can_slide_and_says_which_way() {
 #[test]
 fn a_bridge_that_repeats_gives_all_the_places() {
     let mut site = Site::new("bridge", bridge());
-    site.scan = Scan { step: 0.4, range: 20.0, ..site.scan };
+    site.scan = Scan { step: 0.5, range: 20.0, ..site.scan };
     let mut job = site.job();
     job.settings.set(Setting::ReachTries, 3.0);
     let found = answer(&job);

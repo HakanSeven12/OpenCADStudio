@@ -1608,14 +1608,40 @@ impl Scene {
         }
         self.session.clear_other_space_layer_walks(space);
         self.session.set_space_layer_walk(space, visible);
+        self.refresh_model_shown();
         self.invalidate_view_visibility();
     }
 
     pub fn clear_layer_walk(&mut self) {
         if self.session.layer_walk_active() {
             self.session.clear_all_layer_walks();
+            self.refresh_model_shown();
             self.invalidate_view_visibility();
         }
+    }
+
+    /// Works out again what the Model tab shows while plugins hide layers there
+    /// (API v121): after their list, a layer walk or the layer table changed.
+    pub fn refresh_model_shown(&mut self) {
+        let hidden = Arc::clone(self.session.visibility.model_hidden.layers());
+        let layers = &self.session.document.layers;
+        let shown = (!hidden.is_empty() && layers.iter().any(|layer| hidden.has(&layer.name))).then(|| {
+            let walk = self.session.space_layer_walk(self.model_space_block_handle().value());
+            layers
+                .iter()
+                .filter(|layer| !hidden.has(&layer.name))
+                .map(|layer| layer.handle)
+                .filter(|layer| walk.is_none_or(|walk| walk.contains(layer)))
+                .collect::<HashSet<Handle>>()
+        });
+        if shown == self.session.visibility.model_shown {
+            return;
+        }
+        self.session.visibility.model_shown = shown;
+        self.invalidate_view_visibility();
+        // Without names it only lets go of selected objects that are not shown
+        // any more, which the next command would change unseen.
+        self.invalidate_layer_visibility(&[]);
     }
 
     pub(super) fn publish_visibility_delta(

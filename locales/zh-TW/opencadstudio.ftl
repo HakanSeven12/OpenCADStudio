@@ -1678,7 +1678,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS：請先解除現有視埠所在圖層的鎖定。
     .draworder-moved-entities-to-back = DRAWORDER：已將 __ocs_fmt_0__ 個物件移至 { common.back }。
     .draworder-select-objects-then-press-enter = DRAWORDER：請選取物件，然後按 Enter 鍵：
-    .draworder-above-under-front-back-back = DRAWORDER [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>：
+    .draworder-above-under-front-back-back = DRAWORDER [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/上移 (W)/下移 (K)/清除 (C)] <{ area.option-back }>：
     .the-solid-could-not-be-encoded-as-acis = 無法將實體編碼為 ACIS。
     .the-surface-could-not-be-encoded-as-acis = 無法將曲面編碼為 ACIS。
     .the-result-could-not-be-encoded-as-acis = 無法將結果編碼為 ACIS。
@@ -2496,14 +2496,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = 「__ocs_fmt_0__」 · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=「__ocs_fmt_0__」 · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }: __ocs_fmt_1__ · { properties.closed }: __ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }: __ocs_fmt_2__ · { properties.radius-ratio }: __ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = 非預期的「__ocs_fmt_0__」
@@ -3383,7 +3375,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = 用法：CAL <expression> 例如 CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = 用法：QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__，Y = __ocs_arg_y__，Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ 處理：__ocs_fmt_1__ 層：__ocs_fmt_2__ 顏色：__ocs_fmt_3__LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__）
     .massprop-total-area-2d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__）
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__）
@@ -3557,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE（軸）指定短軸點或輸入半長 [major r=__ocs_fmt_0__]：
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE（軸）指定主軸的第二個終點：
     .ellipse-arc-specify-center = ELLIPSE ARC 指定中心點：
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  指定主軸的第一端點：
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  指定主軸的第二個終點：
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC 指定端點角度點或輸入角度 [start=__ocs_arg_sa__]：
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC 指定長軸端點：
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC 指定短軸點或輸入半長 [major r=__ocs_arg_r__]：
@@ -5115,6 +5108,7 @@ insert =
     .xref-unresolved-external-references = XREF  未解析的外部參考：__ocs_fmt_0__ — 將參考的 DWG/DXF/IFC 檔案拖放到頁面上以註冊它們，然後重新開啟此圖面或執行 XRELOAD。
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ 物件已複製到剪貼簿（基準 __ocs_fmt_1__,__ocs_fmt_2__）。
     .object-s-copied-to-clipboard = 已將 __ocs_fmt_0__ 個物件複製到剪貼簿。
+    .copied-block-is-plain = 圖塊 "__ocs_fmt_0__" 已複製，但不含其動態參數：其中包含無法複製的資料。
     .object-s-cut-to-clipboard = 已將 __ocs_fmt_0__ 個物件剪下至剪貼簿。
     .object-s-cut-to-clipboard-base-3-3 = 已將 __ocs_fmt_0__ 個物件剪下至剪貼簿（基準點 __ocs_fmt_1__、__ocs_fmt_2__）。
 
@@ -6130,6 +6124,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [最前(Front)/最後(Back)/上方(Above)/下方(Under)]（依控制代碼輸入）：
     .draworder-moved-entities-to = DRAWORDER：已移動 __ocs_fmt_0__ 個物件至 __ocs_fmt_1__。
     .draworder-moved-entities-x = DRAWORDER：已移動 __ocs_fmt_0__ 個物件 __ocs_fmt_1__ __ocs_fmt_2__。
+    .draworder-nothing-in-front = DRAWORDER: 所選物件前面沒有與其重疊的物件。
+    .draworder-nothing-behind = DRAWORDER: 所選物件後面沒有與其重疊的物件。
+    .draworder-one-step-forward = DRAWORDER: 已上移一層。
+    .draworder-one-step-backward = DRAWORDER: 已下移一層。
+    .draworder-order-of-creation = DRAWORDER: 物件依建立順序繪製。
     .drawing-limits-4-4-to-4-4 = 繪圖界限：__ocs_fmt_0__,__ocs_fmt_1__ 至 __ocs_fmt_2__,__ocs_fmt_3__。
     .drawing = 圖面：__ocs_fmt_0__
     .file-tabs =
@@ -6244,7 +6243,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = 底圖 __ocs_fmt_0__：淡出=__ocs_fmt_1__，對比度=__ocs_fmt_2__，開啟=__ocs_fmt_3__，裁剪=__ocs_fmt_4__，單色=__ocs_fmt_5__
     .updated-changed-underlay-s = 已更新 __ocs_fmt_0__ 個底圖。
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = 用法： ANNOSCALE <scale>  例如 1:50, 2:1 或一個係數
-    .usage-draworder-f-front-b-back-a-above-handle = 用法： DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = 用法： DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = 用法： HYPERLINK <url>   （請先選取物件）
     .usage-plotstyle-load-clear-status = 用法： PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = 用法： SCALELISTEDIT DELETE <name>
@@ -9400,6 +9399,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  輸入要開啟的圖面名稱：
     .open-not-found = OPEN：找不到檔案：__ocs_fmt_0__
+    .no-file-dialog = 無法顯示檔案對話方塊：此桌面既沒有檔案入口，也沒有 zenity。請安裝 zenity，或安裝 xdg-desktop-portal 及適用於您桌面的元件。
     .saveas-format = SAVEAS  輸入檔案格式 [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>：
     .saveas-path = SAVEAS  圖面另存為 <__ocs_arg_name__>：
     .dxf-precision = 輸入精確度的小數位數 (0 到 16) 或 [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9860,6 +9860,7 @@ menu-labels =
     .boundary = 邊界...
     .bring-above-objects = 置於物件上方
     .bring-dimensions-to-front = 將標註置於最前
+    .bring-forward = 上移一層
     .bring-leaders-to-front = 將引線置於最前
     .bring-text-to-front = 將文字置於最前
     .change-space = 切換空間
@@ -9970,6 +9971,7 @@ menu-labels =
     .scale-list = 比例清單...
     .select-objects = 選取物件
     .send-hatches-to-back = 將填充線置於最後
+    .send-backward = 下移一層
     .send-under-objects = 置於物件下方
     .send = 傳送...
     .set-variable = 設定變數
@@ -18440,6 +18442,12 @@ export-layout =
     .written = EXPORTLAYOUT: 已將配置 __ocs_fmt_0__ 寫入 __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: 未寫入 __ocs_fmt_0__: __ocs_fmt_1__
     .name = EXPORTLAYOUT  輸入輸出檔案名稱:
+    .many = 將所選配置匯出至模型 (__ocs_fmt_0__)...
+    .many-title = 將配置匯出至模型
+    .replace = 這些檔案已存在。是否取代?
+    .running = EXPORTLAYOUT 仍在執行中。
+    .many-written = EXPORTLAYOUT: 已寫入 __ocs_fmt_0__ 個配置，共 __ocs_fmt_1__ 個
+    .open = 該圖面已開啟
 
 block-search =
     .no-copy = 沒有這類複本。
@@ -18526,3 +18534,22 @@ area-by-point =
 main-window =
     .remember = 記住主視窗大小
     .remember-off = 關閉，程式一律以最大化開啟
+
+layout-tab-selection =
+    .delete = 刪除所選配置 (__ocs_fmt_0__)
+    .deleted = 已刪除配置：__ocs_fmt_0__
+    .copy = 複製所選配置 (__ocs_fmt_0__)
+    .copied = 已複製配置：__ocs_fmt_0__
+    .plot = 出圖所選配置 (__ocs_fmt_0__)...
+    .page-setup = 所選配置的頁面設定 (__ocs_fmt_0__)...
+    .applies-to = 套用至：__ocs_fmt_0__
+
+hatch-merge =
+    .title = 合併填充線
+    .prompt = 選取要合併的填充線:
+    .too-few = 請至少選取兩個填充線。
+    .merged = 已合併的填充線: __ocs_fmt_0__
+    .plane = 這些填充線不在同一平面上。
+    .outline = 無法合併這些填充線的輪廓。
+    .separated = 已建立的個別填充線: __ocs_fmt_0__
+    .one-area = 該填充線只有一個區域，沒有可分離的內容。

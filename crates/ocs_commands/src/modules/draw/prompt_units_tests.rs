@@ -204,7 +204,7 @@ fn ellipse_arc_prompts_name_no_unit_and_show_the_start_in_aunits() {
         ..architectural()
     };
     let mut command = EllipseArcCommand::new();
-    command.on_point(DVec3::ZERO);
+    command.on_point(DVec3::new(-10.0, 0.0, 0.0));
     command.on_point(DVec3::new(10.0, 0.0, 0.0));
     command.on_text_input("5");
     assert_eq!(

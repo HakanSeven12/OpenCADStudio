@@ -142,6 +142,33 @@ fn the_text_editor_takes_the_start_along() {
     assert_starts_with_its_letters(&mut app, handle, "the editor");
 }
 
+/// The editor opens on the letters as drawn: at the displayed annotation scale.
+#[test]
+fn the_text_editor_opens_on_the_letters_of_the_displayed_scale() {
+    use crate::entities::annotative::{create_annotation_context, ensure_scale_object};
+    use document::objects::Scale;
+    let (mut app, handle) = drawing_with_a_text();
+    let i = app.active_tab;
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    for ratio in [1.0, 2.0] {
+        let scale = Scale::new(&format!("1:{ratio}"), 1.0, ratio);
+        let scale = ensure_scale_object(document(&mut app), &scale);
+        assert!(create_annotation_context(document(&mut app), handle, scale));
+    }
+    let mut opened = |name: &str| {
+        app.tabs[i].scene.set_annotation_scale_named(name).unwrap();
+        let _ = app.begin_text_edit(handle);
+        let editor = app.text_inline.take().unwrap();
+        (editor.drawn_width_px, editor.screen_anchor.x + editor.drawn_width_px / 2.0)
+    };
+    let (at_1, middle_at_1) = opened("1:1");
+    let (at_2, middle_at_2) = opened("1:2");
+    assert!(at_1 > 0.0);
+    assert!((at_2 / at_1 - 2.0).abs() < 0.01, "{at_1} {at_2}");
+    // Centred text grows to both sides of its point.
+    assert!((middle_at_1 - middle_at_2).abs() < 0.05 * at_1, "{middle_at_1} {middle_at_2}");
+}
+
 fn replace(app: &mut OpenCADStudio, search: &str, with: &str, how: FindMsg) {
     let _ = app.update(Message::Find(FindMsg::Search(search.into())));
     let _ = app.update(Message::Find(FindMsg::Replacement(with.into())));

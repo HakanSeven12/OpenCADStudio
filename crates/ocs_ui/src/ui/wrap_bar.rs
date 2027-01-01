@@ -27,6 +27,7 @@ use rustc_hash::FxHashMap;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{self, tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Renderer as _, Shell};
+use iced::keyboard::{self, Modifiers};
 use iced::{
     Background, Border, Element, Event, Length, Point, Rectangle, Renderer, Shadow, Size, Theme,
     Vector,
@@ -1426,6 +1427,12 @@ enum ReorderSource {
 struct ReorderState {
     pressed_at: Option<Point>,
     dragging: bool,
+    modifiers: Modifiers,
+}
+
+/// Whether a left press with these keys is a Mac's other way to right click.
+fn is_mac_right_click(mac: bool, held: Modifiers) -> bool {
+    mac && held.control() && !held.logo()
 }
 
 /// Transparent title wrapper that turns a normal tab into a drag source.
@@ -1579,11 +1586,34 @@ impl<'a> Widget<Message, Theme, Renderer> for ReorderTab<'a> {
         let state = tree.state.downcast_mut::<ReorderState>();
 
         match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(held)) => state.modifiers = *held,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if cursor.is_over(layout.bounds()) =>
             {
-                state.pressed_at = cursor.position();
+                let held = state.modifiers;
+                let drags = match &self.source {
+                    ReorderSource::Layout { from, targets } => {
+                        if is_mac_right_click(cfg!(target_os = "macos"), held) {
+                            shell.capture_event();
+                            return;
+                        }
+                        // With Ctrl or Shift the press selects.
+                        targets.contains(from)
+                            && !(held.command() || held.control() || held.shift())
+                    }
+                    _ => true,
+                };
+                state.pressed_at = cursor.position().filter(|_| drags);
                 state.dragging = false;
+            }
+            // Told from here: the menu around the tab takes the right click
+            // for itself, and a `mouse_area` under it hears nothing of it.
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
+                if cursor.is_over(layout.bounds()) =>
+            {
+                if let ReorderSource::Layout { from, .. } = &self.source {
+                    shell.publish(Message::Layout(LayoutMsg::TabRightPress(from.clone())));
+                }
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if let Some(start) = state.pressed_at {
@@ -1909,5 +1939,18 @@ mod centering_tests {
         let b = layout_of(flow.into(), f32::INFINITY);
         assert_eq!(b[0].x, 0.0);
         assert_eq!(b[1].x, 110.0);
+    }
+}
+
+#[cfg(test)]
+mod modifier_tests {
+    use super::*;
+
+    #[test]
+    fn control_is_a_right_click_on_a_mac_only() {
+        assert!(is_mac_right_click(true, Modifiers::CTRL));
+        assert!(!is_mac_right_click(true, Modifiers::LOGO));
+        assert!(!is_mac_right_click(true, Modifiers::empty()));
+        assert!(!is_mac_right_click(false, Modifiers::CTRL));
     }
 }

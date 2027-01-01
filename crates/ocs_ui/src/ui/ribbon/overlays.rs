@@ -905,7 +905,7 @@ pub(super) fn dropdown_list<'a>(
         .padding(DD_PAD);
         // An item says its name itself; one with a preview shows it beside
         // the list, under its full tooltip.
-        let item: Element<Message> = if preview::plays(cmd) {
+        let item: Element<Message> = if preview::plays(cmd) || preview::EllipseGuide::for_command(cmd).is_some() {
             preview::tooltip(
                 item,
                 widgets::tool_tip_text(&translated, cmd),

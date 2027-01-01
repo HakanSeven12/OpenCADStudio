@@ -1677,7 +1677,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: mở khóa các lớp khung nhìn hiện có trước tiên.
     .draworder-moved-entities-to-back = DRAWORDER: đã đưa __ocs_fmt_0__ đối tượng ra phía sau.
     .draworder-select-objects-then-press-enter = DRAWORDER chọn đối tượng rồi nhấn Enter:
-    .draworder-above-under-front-back-back = DRAWORDER [Trên/Dưới/Trước/Sau] <Sau>:
+    .draworder-above-under-front-back-back = DRAWORDER [Trên/Dưới/Trước/Sau/lên trước (W)/ra sau (K)/xóa (C)] <Sau>:
     .the-solid-could-not-be-encoded-as-acis = Không thể mã hóa khối rắn thành ACIS.
     .the-surface-could-not-be-encoded-as-acis = Bề mặt không thể được mã hóa dưới dạng ACIS.
     .the-result-could-not-be-encoded-as-acis = Kết quả không thể được mã hóa dưới dạng ACIS.
@@ -2501,14 +2501,6 @@ common =
         Kiểu: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }Khối: __ocs_fmt_0__
     .handles = { "\u000A" }Handle: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = từ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) đến (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  dài=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = tâm (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  diện tích=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = tâm (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  đầu=__ocs_fmt_4__ cuối=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ đỉnh  kín=__ocs_fmt_1__  cao độ=__ocs_fmt_2__
-    .h-4-at-4-4 = "__ocs_fmt_0__" h=__ocs_fmt_1__ tại (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = khối="__ocs_fmt_0__"  tại (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  tỷ lệ=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  xoay=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = __ocs_fmt_0__ điểm điều khiển  bậc=__ocs_fmt_1__  kín=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = tâm (__ocs_fmt_0__,__ocs_fmt_1__)  trục_lớn=__ocs_fmt_2__  tỷ_lệ=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ đỉnh
     .ctrl-pts = __ocs_fmt_0__ điểm điều khiển
     .unexpected = không mong đợi '__ocs_fmt_0__'
@@ -3388,7 +3380,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Cách dùng: CAL <biểu thức> ví dụ: CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Cách dùng: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Handle:__ocs_fmt_1__  Lớp:__ocs_fmt_2__  Màu:__ocs_fmt_3__  Kiểu đường:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Tổng (__ocs_fmt_0__)  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3563,6 +3554,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Trục)  Chỉ định điểm trục nhỏ hoặc nhập nửa chiều dài  [r lớn=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Trục)  Chỉ định điểm cuối thứ hai của trục lớn:
     .ellipse-arc-specify-center = ELLIPSE ARC Chỉ định tâm:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Chỉ định điểm cuối thứ nhất của trục lớn:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Chỉ định điểm cuối thứ hai của trục lớn:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Chỉ định điểm góc cuối hoặc nhập góc  [đầu=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Chỉ định điểm cuối trục lớn:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Chỉ định điểm trục nhỏ hoặc nhập nửa chiều dài  [r lớn=__ocs_arg_r__]:
@@ -5136,6 +5129,7 @@ insert =
     .xref-unresolved-external-references = XREF  Tham chiếu ngoài chưa phân giải: __ocs_fmt_0__ — thả các tệp DWG/DXF/IFC được tham chiếu vào trang để đăng ký, sau đó mở lại bản vẽ này hoặc chạy XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ đối tượng được sao chép vào bảng nhớ tạm (cơ sở __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ đối tượng được sao chép vào bảng nhớ tạm.
+    .copied-block-is-plain = Khối "__ocs_fmt_0__" được sao chép không kèm tham số động: chúng chứa dữ liệu không thể sao chép.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ đối tượng được cắt vào bảng nhớ tạm.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6136,6 +6130,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Trước / Sau]  (gõ Above/Under <handle>):
     .draworder-moved-entities-to = DRAWORDER: đã chuyển __ocs_fmt_0__ đối tượng sang __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: đã chuyển __ocs_fmt_0__ đối tượng __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: không có gì chồng lên vùng chọn nằm phía trước nó.
+    .draworder-nothing-behind = DRAWORDER: không có gì chồng lên vùng chọn nằm phía sau nó.
+    .draworder-one-step-forward = DRAWORDER: lên một lớp.
+    .draworder-one-step-backward = DRAWORDER: xuống một lớp.
+    .draworder-order-of-creation = DRAWORDER: các đối tượng được vẽ theo thứ tự tạo ra.
     .drawing-limits-4-4-to-4-4 = Giới hạn bản vẽ: __ocs_fmt_0__,__ocs_fmt_1__ đến __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = Bản vẽ: __ocs_fmt_0__
     .file-tabs =
@@ -6255,7 +6254,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Lớp nền __ocs_fmt_0__: fade=__ocs_fmt_1__, tương phản=__ocs_fmt_2__, on=__ocs_fmt_3__, clip=__ocs_fmt_4__, mono=__ocs_fmt_5__
     .updated-changed-underlay-s = Đã cập nhật __ocs_fmt_0__ lớp nền.
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Cách dùng: ANNOSCALE <ratio> ví dụ: 1:50, 2:1 hoặc một hệ số
-    .usage-draworder-f-front-b-back-a-above-handle = Cách dùng: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = Cách dùng: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Cách dùng: HYPERLINK <url> (chọn đối tượng trước)
     .usage-plotstyle-load-clear-status = Cách dùng: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Cách dùng: SCALELISTEDIT DELETE <tên>
@@ -9253,6 +9252,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Nhập tên bản vẽ cần mở:
     .open-not-found = OPEN: không tìm thấy tệp: __ocs_fmt_0__
+    .no-file-dialog = Không thể hiển thị hộp thoại tệp: màn hình nền này không có cổng tệp lẫn zenity. Hãy cài zenity, hoặc xdg-desktop-portal cùng phần dành cho môi trường của bạn.
     .saveas-format = SAVEAS  Nhập định dạng tệp [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Lưu bản vẽ thành <__ocs_arg_name__>:
     .dxf-precision = Nhập số chữ số thập phân chính xác (0 đến 16) hoặc [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9812,6 +9812,7 @@ menu-labels =
     .boundary = Đường biên...
     .bring-above-objects = Đưa lên trên đối tượng
     .bring-dimensions-to-front = Đưa kích thước lên trước
+    .bring-forward = Đưa lên một lớp
     .bring-leaders-to-front = Đưa đường dẫn lên trước
     .bring-text-to-front = Đưa văn bản lên trước
     .change-space = Đổi không gian
@@ -9922,6 +9923,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = Chọn đối tượng
     .send-hatches-to-back = Đưa mẫu tô ra sau
+    .send-backward = Đưa xuống một lớp
     .send-under-objects = Đưa xuống dưới đối tượng
     .send = Gửi...
     .set-variable = Đặt biến
@@ -18453,6 +18455,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Xuất các bố cục đã chọn sang mô hình (__ocs_fmt_0__)...
+    .many-title = Xuất bố cục sang mô hình
+    .replace = Các tệp này đã tồn tại. Thay thế chúng?
+    .running = EXPORTLAYOUT vẫn đang chạy.
+    .many-written = EXPORTLAYOUT: đã ghi __ocs_fmt_0__ trên __ocs_fmt_1__ bố cục
+    .open = bản vẽ đó đang mở
 
 block-search =
     .no-copy = There is no such copy.
@@ -18539,3 +18547,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Xóa các bố cục đã chọn (__ocs_fmt_0__)
+    .deleted = Các bố cục đã xóa: __ocs_fmt_0__
+    .copy = Sao chép các bố cục đã chọn (__ocs_fmt_0__)
+    .copied = Các bố cục đã sao chép: __ocs_fmt_0__
+    .plot = In các bố cục đã chọn (__ocs_fmt_0__)...
+    .page-setup = Thiết lập trang cho các bố cục đã chọn (__ocs_fmt_0__)...
+    .applies-to = Áp dụng cho: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Gộp mặt cắt
+    .prompt = Chọn các mặt cắt cần gộp:
+    .too-few = Chọn ít nhất hai mặt cắt.
+    .merged = Số mặt cắt đã gộp: __ocs_fmt_0__
+    .plane = Các mặt cắt không nằm trên cùng một mặt phẳng.
+    .outline = Không thể gộp đường bao của các mặt cắt này.
+    .separated = Số mặt cắt riêng đã tạo: __ocs_fmt_0__
+    .one-area = Mặt cắt chỉ có một vùng nên không có gì để tách.

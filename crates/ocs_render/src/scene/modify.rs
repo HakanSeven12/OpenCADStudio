@@ -69,6 +69,22 @@ struct InsertDrag {
     attribute: Option<(document::entities::AttributeEntity, glam::DVec3)>,
 }
 
+/// Move the parameters, grips and actions of the block `definition` with its
+/// geometry, which `transform` moved. The base point parameter is not among
+/// them. Returns how many objects that changed.
+pub fn reframe_parameters(
+    document: &mut document::Document,
+    definition: Handle,
+    transform: &document::types::Transform,
+) -> usize {
+    super::block_visibility::reframe(document, definition, transform)
+        + super::block_point_parameter::reframe(document, definition, transform)
+        + super::block_distance_parameter::reframe(document, definition, transform)
+        + super::block_orientation_parameter::reframe(document, definition, transform)
+        + super::block_lookup::reframe(document, definition, transform)
+        + super::block_actions::reframe(document, definition, transform)
+}
+
 impl Scene {
     /// Link a leader and its annotation, including the annotation's persistent reactor.
     pub fn link_leader_annotation(&mut self, leader: Handle, annotation: Handle) -> bool {
@@ -822,29 +838,8 @@ impl Scene {
         for handle in changed.iter().copied() {
             let _ = self.sync_displayed_annotation_context(handle);
         }
-        let parameter_changes =
-            super::block_visibility::reframe(&mut self.session.document, block_record, local_from_old)
-                + super::block_point_parameter::reframe(
-                    &mut self.session.document,
-                    block_record,
-                    local_from_old,
-                );
-        let parameter_changes = parameter_changes
-            + super::block_distance_parameter::reframe(
-                &mut self.session.document,
-                block_record,
-                local_from_old,
-            );
-        let parameter_changes = parameter_changes
-            + super::block_orientation_parameter::reframe(
-                &mut self.session.document,
-                block_record,
-                local_from_old,
-            );
-        let parameter_changes = parameter_changes
-            + basepoint_changes
-            + super::block_lookup::reframe(&mut self.session.document, block_record, local_from_old)
-            + super::block_actions::reframe(&mut self.session.document, block_record, local_from_old);
+        let parameter_changes = basepoint_changes
+            + reframe_parameters(&mut self.session.document, block_record, local_from_old);
         if !changed.is_empty() || parameter_changes > 0 {
             self.rebuild_derived_caches();
         }

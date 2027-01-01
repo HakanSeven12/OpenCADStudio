@@ -8,6 +8,15 @@ related: CHSPACE, WBLOCK, PLOT
 2. Run the command, or right-click the tab of the layout and choose **Export Layout to Model...**.
 3. Give the new drawing a name. The open drawing stays as it is.
 
+## Several layouts at once
+1. [Select the tabs](Layouts-and-Viewports#selecting-several-layouts) of the layouts.
+2. Right-click one of them and choose **Export Selected Layouts to Model...**.
+3. Pick a folder. Each layout becomes a drawing there, named after the open drawing and the layout, such as `Plan_A3.dwg`. In the web version each one is a download.
+
+If some of the files are there already, one question lists them. **Replace** writes all the layouts; **Cancel** writes none.
+
+The files are written in the background, and you can go on working. They show the drawing as it was when the export started. The command line reports each file, and a layout that cannot be written does not stop the others. Keep the program open until the last one is reported.
+
 ## Command-line form
 `EXPORTLAYOUT <path>` in one line. While a script runs, the command asks for the name on the command line. With the extension `.dxf` a DXF file is written.
 

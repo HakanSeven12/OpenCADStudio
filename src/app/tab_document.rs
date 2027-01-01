@@ -517,6 +517,8 @@ pub(super) struct DocumentTab {
     pub(super) vpmax_state: Option<super::VpMaxState>,
     /// The layout that was current last, which Model goes back to.
     pub(super) last_layout: Option<String>,
+    /// The layout tabs selected with Ctrl+click and Shift+click.
+    pub(super) layout_selection: crate::ui::statusbar::layout_selection::LayoutSelection,
 }
 
 /// [`DocumentTab::reads_record`] for when the tab itself is borrowed.
@@ -550,6 +552,34 @@ impl DocumentTab {
                 XrefStatus::Loaded | XrefStatus::Recovered => self.xref_stat_cache.remove(&key),
                 // Neither status records a new read of this host definition.
                 XrefStatus::Unloaded | XrefStatus::Deferred => {}
+            }
+        }
+    }
+
+    /// The file that each drawing reference reads, by its key.
+    pub(super) fn reference_files(&self) -> HashMap<u64, Option<PathBuf>> {
+        let folder = self.current_path.as_deref().and_then(std::path::Path::parent);
+        let folder = folder.unwrap_or(std::path::Path::new("."));
+        let file = |path: &str| {
+            let found = crate::io::xref::resolve_path(path, folder)?;
+            Some(std::fs::canonicalize(&found).unwrap_or(found))
+        };
+        let blocks = self.scene.session.document.block_records.iter();
+        blocks
+            .filter(|block| block.flags.is_xref || block.flags.is_xref_overlay)
+            .filter(|block| !crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&block.xref_path)))
+            .map(|block| (block.handle.value(), file(&block.xref_path)))
+            .collect()
+    }
+
+    /// After an edit of stored paths: a reference that read another file
+    /// `before` still shows that one, so it is stale until a reload.
+    pub(super) fn mark_moved_references(&mut self, before: &HashMap<u64, Option<PathBuf>>) {
+        use crate::io::xref_model::RefBaseline;
+
+        for (key, file) in self.reference_files() {
+            if before.get(&key).is_some_and(|old| *old != file) {
+                self.xref_stat_cache.0.insert(key, RefBaseline::NeedsReload);
             }
         }
     }
@@ -1348,6 +1378,7 @@ impl DocumentTab {
             recent_colors: Vec::new(),
             vpmax_state: None,
             last_layout: None,
+            layout_selection: Default::default(),
             layer_walk: None,
             layer_walk_rows: Vec::new(),
             layer_walk_picking: false,

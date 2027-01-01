@@ -1674,6 +1674,8 @@ impl OpenCADStudio {
                 self.layout_ui.layout_list_open = false;
                 self.on_layout_switch(name)
             }
+            LayoutMsg::TabPress(name) => self.on_layout_tab_press(name),
+            LayoutMsg::TabRightPress(name) => self.on_layout_tab_right_press(&name),
             LayoutMsg::Reorder { from, to, after } => {
                 let i = self.active_tab;
                 if self.tabs[i].is_start {
@@ -1706,6 +1708,9 @@ impl OpenCADStudio {
             }
             LayoutMsg::Create => self.on_layout_create(),
             LayoutMsg::Copy(name) => self.on_layout_copy(name),
+            LayoutMsg::CopyMany(names) => self.copy_layouts(names),
+            LayoutMsg::PageSetupMany { clicked, all } => self.open_page_setup_for(clicked, all),
+            LayoutMsg::PlotMany(names) => self.open_print_all_with(&names),
             LayoutMsg::PageSetup(name) => {
                 let switch_task = self.on_layout_switch(name);
                 Task::batch([switch_task, self.on_plot_dialog_open()])
@@ -1718,28 +1723,15 @@ impl OpenCADStudio {
                 let switch_task = self.on_layout_switch(name);
                 Task::batch([switch_task, Task::done(Message::Command("EXPORTLAYOUT".into()))])
             }
-            LayoutMsg::Delete(name) => {
-                let i = self.active_tab;
-                let deleting_current = self.tabs[i].scene.session.current_layout == name;
-                let cancel_task = if deleting_current {
-                    self.cancel_active_command_for_space_change()
-                } else {
-                    Task::none()
-                };
-                self.push_undo_snapshot(i, "LAYOUT DEL");
-                let switch_task = if deleting_current {
-                    self.on_layout_switch("Model".to_string())
-                } else {
-                    Task::none()
-                };
-                if self.tabs[i].scene.delete_layout(&name) {
-                    self.layout_ui.layout_rename_state = None;
-                    self.command_line
-                        .push_output(crate::tf!("Layout '{name}' deleted.").as_ref());
-                    self.tabs[i].dirty = true;
-                }
-                Task::batch([cancel_task, switch_task])
-            }
+            LayoutMsg::ExportMany(names) => self.export_layouts(names),
+            LayoutMsg::ExportTo {
+                tab,
+                layouts,
+                folder,
+            } => self.export_layouts_to(tab, layouts, folder),
+            LayoutMsg::ExportStep => self.export_next_layout(),
+            LayoutMsg::Delete(name) => self.delete_layouts(vec![name]),
+            LayoutMsg::DeleteMany(names) => self.delete_layouts(names),
             LayoutMsg::RenameStart(name) => {
                 if name != "Model" {
                     self.layout_ui.layout_rename_state = Some((name.clone(), name));
@@ -2247,32 +2239,16 @@ impl OpenCADStudio {
     }
 
     fn on_layout_manager_delete(&mut self) -> Task<Message> {
-        let i = self.active_tab;
         let name = self.layout_ui.layout_manager_selected.clone();
         if name == "Model" {
             self.command_line
                 .push_error(crate::t!("Cannot delete the Model layout.").as_ref());
             Task::none()
         } else {
-            let deleting_current = self.tabs[i].scene.session.current_layout == name;
-            let cancel_task = if deleting_current {
-                self.cancel_active_command_for_space_change()
-            } else {
-                Task::none()
-            };
-            self.push_undo_snapshot(i, "LAYOUT DELETE");
-            let switch_task = if deleting_current {
-                self.on_layout_switch("Model".to_string())
-            } else {
-                Task::none()
-            };
-            self.tabs[i].scene.delete_layout(&name);
-            self.tabs[i].dirty = true;
+            let task = self.delete_layouts(vec![name]);
             self.layout_ui.layout_manager_selected = "Model".to_string();
             self.layout_ui.layout_manager_rename_buf = String::new();
-            self.command_line
-                .push_output(crate::tf!("Layout '{name}' deleted.").as_ref());
-            Task::batch([cancel_task, switch_task])
+            task
         }
     }
 

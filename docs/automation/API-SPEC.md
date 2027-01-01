@@ -645,7 +645,7 @@ active document with one undo step when something changes:
 | `xref_unload` | `id` | Unloads without deleting the definition. Result includes `session_only` and `unchanged`; repeating an unloaded row creates no history. |
 | `xref_detach` | `id` | Detaches the definition, its insertion, and owned dependent records. Result includes `detached`, `id`, and `name`. |
 | `xref_bind` | `id` | Converts a direct DWG/DXF xref into a local block; result includes `block` and `unremapped`. Other kinds are refused. |
-| `xref_set_path` | `id` plus exactly one of `path` or `path_type` (`full`, `relative`, `none`) | Updates the stored path without implicitly reloading. Result includes `old_path`, `saved_path`, `reload_required`, `unchanged`, and the fresh `reference`. |
+| `xref_set_path` | `id` plus exactly one of `path` or `path_type` (`full`, `relative`, `none`) | Updates the stored path without implicitly reloading: a drawing reference that now names another file keeps its content, in plots too, and its `status` is `stale` until `xref_reload`. Result includes `old_path`, `saved_path`, `reload_required`, `unchanged`, and the fresh `reference`. |
 | `xref_set_type` | `id`, `reference_type` (`attach` or `overlay`) | Switches a direct DWG/DXF xref between attachment and overlay; result includes `reference` and `unchanged`. |
 
 Unknown IDs return `xref_missing`; nested rows return

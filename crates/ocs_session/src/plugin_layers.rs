@@ -1,5 +1,6 @@
-//! Layers whose texts a plugin has drawn with a halo (plugin API v113), so
-//! that they read over an aerial photo.
+//! Layers a plugin names for as long as the drawing is open: those whose texts
+//! have a halo, so that they read over an aerial photo (plugin API v113), and
+//! those hidden on the Model tab alone (v121).
 //!
 //! What the plugin says of them is state of the open drawing: never saved, no
 //! undo step, and gone with the drawing or the plugin.
@@ -7,11 +8,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// The layers whose texts have a halo, whatever case their names are in.
+/// Layers by name, whatever case the names are in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct HaloLayers(BTreeSet<String>);
+pub struct LayerNames(BTreeSet<String>);
 
-impl HaloLayers {
+impl LayerNames {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -23,21 +24,20 @@ impl HaloLayers {
 
 /// The layers every plugin named in one drawing.
 #[derive(Clone, Debug, Default)]
-pub struct TextHalos {
-    plugins: BTreeMap<String, HaloLayers>,
-    layers: Arc<HaloLayers>,
+pub struct PluginLayers {
+    plugins: BTreeMap<String, LayerNames>,
+    layers: Arc<LayerNames>,
 }
 
-impl TextHalos {
+impl PluginLayers {
     /// The layers of all plugins together.
-    pub fn layers(&self) -> &Arc<HaloLayers> {
+    pub fn layers(&self) -> &Arc<LayerNames> {
         &self.layers
     }
 
-    /// `plugin` wants a halo on the texts of `layers` and of no others. The
-    /// layers whose texts are to be drawn again.
+    /// `plugin` names `layers` and no others. The layers that came or went.
     pub fn set(&mut self, plugin: &str, layers: &[String]) -> Vec<String> {
-        let layers = HaloLayers(layers.iter().map(|layer| layer.to_uppercase()).collect());
+        let layers = LayerNames(layers.iter().map(|layer| layer.to_uppercase()).collect());
         if layers.is_empty() {
             self.plugins.remove(plugin);
         } else {
@@ -53,7 +53,7 @@ impl TextHalos {
     }
 
     fn gather(&mut self) -> Vec<String> {
-        let layers = HaloLayers(self.plugins.values().flat_map(|layers| layers.0.iter().cloned()).collect());
+        let layers = LayerNames(self.plugins.values().flat_map(|layers| layers.0.iter().cloned()).collect());
         let changed = layers.0.symmetric_difference(&self.layers.0).cloned().collect();
         self.layers = Arc::new(layers);
         changed

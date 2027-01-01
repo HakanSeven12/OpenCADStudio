@@ -1044,11 +1044,12 @@ pub fn base_points(document: &Document, entity: &EntityType) -> Option<Vec<Vecto
                     else {
                         return None;
                     };
-                    let index = o
-                        .site_members()
-                        .iter()
-                        .position(|h| *h == entity.common().handle.value())?;
-                    o.topology()?.edge_points(index)
+                    let topology = o.topology()?;
+                    let index = match ocs_model::entities::civil::feature_line_edge_at(a, &topology) {
+                        Some(index) => index,
+                        None => o.site_members().iter().position(|h| *h == entity.common().handle.value())?,
+                    };
+                    topology.edge_points(index)
                 }
                 "AECC_SVFIGURE" => a.survey_figure_geometry()?.vertices,
                 _ => return None,

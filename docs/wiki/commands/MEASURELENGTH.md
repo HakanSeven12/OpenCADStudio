@@ -5,7 +5,7 @@ related: MEASUREGEOM, MEASUREAREA, DIST, AREA, LIST
 
 ## Usage
 1. Run the command, or choose **Length** in [`MEASUREGEOM`](MEASUREGEOM-Command). A list opens beside the drawing. Objects that were selected before are in it as a whole.
-2. Pick the segments of polylines, and lines, arcs, circles, ellipses and splines. Each is highlighted and gets a line in the list with its length. The total is below.
+2. Pick the segments of polylines, and lines, arcs, circles, ellipses and splines. Each stays highlighted in the drawing and gets a line in the list with its length. What is under the cursor lights up in the hover color. The total is below.
 3. Pick a part again, or click the **×** in its line, to take it out.
 4. Press Enter to write the list and the total to the command line. Esc ends without that.
 

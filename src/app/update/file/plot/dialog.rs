@@ -6,6 +6,8 @@ impl OpenCADStudio {
     pub(in crate::app) fn on_plot_dialog_open(&mut self) -> Task<Message> {
         use crate::io::paper_catalog::Orientation;
         self.plot_ui.plot_preview_alone = false;
+        // For the open layout, unless the one who opens it says for which.
+        self.plot_ui.setup_layouts = None;
 
         let cur = self.tabs[self.active_tab].scene.session.current_layout.clone();
         let same_context = self
@@ -447,9 +449,7 @@ impl OpenCADStudio {
             M::PickWindow => self.on_plot_dlg_pick_window(),
             M::SelectSetup(name) => self.on_plot_dlg_select_setup(name),
             M::SetCurrent => {
-                self.apply_dialog_to_layout();
-                self.command_line
-                    .push_info(crate::t!("Page setup applied to the layout.").as_ref());
+                self.apply_page_setup_window();
                 Task::none()
             }
             M::NewSetup => self.on_plot_dlg_new_setup(),
@@ -815,6 +815,9 @@ impl OpenCADStudio {
             self.sync_dyn_fields();
         }
         self.close_active_modal();
+        if let Some(setup) = &mut self.plot_ui.setup_layouts {
+            setup.pick_starts = true;
+        }
         Task::done(Message::Command("PLOTWINDOW".into()))
     }
 
@@ -1418,7 +1421,7 @@ impl OpenCADStudio {
         // remembers the last plot the way other applications expect. The
         // runtime paper/scale choices drive this one plot operation either way.
         if !preview && d.save_to_layout {
-            self.apply_dialog_to_layout();
+            self.apply_page_setup_window();
         } else {
             self.sync_dialog_plot_runtime();
         }

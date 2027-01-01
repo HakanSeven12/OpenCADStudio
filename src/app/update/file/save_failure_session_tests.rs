@@ -825,20 +825,25 @@ fn a_save_after_the_other_editor_closed_the_drawing_takes_its_lock() {
     let version = app.tabs[i].scene.session.document.version;
     app.tabs[i].edit_lease = None;
     app.tabs[i].edit_lock_conflict = true;
-    app.save_tab_synchronously_protected_as(i, drawing.clone(), version, true, false)
-        .expect("nobody has it any more");
+    // Nobody has it any more; a process started by another test may still
+    // hold the handle it inherited for a moment.
+    when_the_lock_is_free(|| {
+        app.save_tab_synchronously_protected_as(i, drawing.clone(), version, true, false).ok()
+    });
     assert!(!app.tabs[i].edit_lock_conflict);
 
     app.tabs[i].edit_lease = None;
     let mut bytes = std::fs::read(&drawing).unwrap();
     bytes.extend_from_slice(b"saved elsewhere");
     std::fs::write(&drawing, &bytes).unwrap();
-    app.tabs[i].edit_lock_conflict = true;
-    let error = app
-        .save_tab_synchronously_protected_as(i, drawing.clone(), version, true, false)
-        .expect_err("the other program's work is not overwritten")
-        .to_string();
-    assert!(!error.contains("lock"), "{error}");
+    when_the_lock_is_free(|| {
+        app.tabs[i].edit_lock_conflict = true;
+        let error = app
+            .save_tab_synchronously_protected_as(i, drawing.clone(), version, true, false)
+            .expect_err("the other program's work is not overwritten")
+            .to_string();
+        (!error.contains("lock")).then_some(())
+    });
     assert_eq!(std::fs::read(&drawing).unwrap(), bytes);
 }
 

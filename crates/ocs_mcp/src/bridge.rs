@@ -2114,7 +2114,7 @@ pub(crate) fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{task_arguments, tool_result_era};
+    use crate::protocol::{task_arguments, tool_result};
     use crate::testsupport::*;
     #[test]
     fn intent_session_selection_prefers_an_explicit_non_empty_id() {
@@ -2605,7 +2605,7 @@ mod tests {
             }),
             "s1",
         );
-        assert!(tool_result_era(early, false)["structuredContent"]["state"].is_object());
+        assert!(tool_result(early)["structuredContent"]["state"].is_object());
 
         for status in ["failed", "cancelled", "waiting_input"] {
             let step = json!({"step":1,"op":"run","status":status,

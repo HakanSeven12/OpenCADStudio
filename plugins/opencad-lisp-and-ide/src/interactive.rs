@@ -1187,6 +1187,9 @@ impl InteractiveCoordinator {
                         if debug_ticks % 8 == 0 {
                             crate::rust_lisp::send_host_keepalive();
                         }
+                    } else if crate::rust_lisp::is_choosing_a_file() {
+                        // The dialog itself tells the host that the routine is alive.
+                        non_debug_elapsed = Duration::ZERO;
                     } else {
                         non_debug_elapsed += poll_interval;
                         if non_debug_elapsed

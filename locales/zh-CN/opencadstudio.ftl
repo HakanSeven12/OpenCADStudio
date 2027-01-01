@@ -1656,7 +1656,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS：请先解锁现有视口所在的图层。
     .draworder-moved-entities-to-back = DRAWORDER: 已移动 __ocs_fmt_0__ 实体到 { common.back } 。
     .draworder-select-objects-then-press-enter = DRAWORDER  选择对象，然后按 Enter：
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/前移 (W)/后移 (K)/清除 (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = 无法将实体编码为 ACIS。
     .the-surface-could-not-be-encoded-as-acis = 无法将曲面编码为 ACIS。
     .the-result-could-not-be-encoded-as-acis = 无法将结果编码为 ACIS。
@@ -2474,14 +2474,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = 意外的“__ocs_fmt_0__”
@@ -3360,7 +3352,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = 用法： CAL <expression>   e.g. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = 用法： QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__，  Y = __ocs_arg_y__，  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ 处理 :__ocs_fmt_1__ 层:__ocs_fmt_2__ 颜色:__ocs_fmt_3__LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  面积=__ocs_fmt_1__  周边=__ocs_fmt_2__  中心=(单位:千兆克;__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = 合计 (__ocs_fmt_0__)  面积=__ocs_fmt_1__  周边=__ocs_fmt_2__  中心=(单位:千兆克;__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面积=__ocs_fmt_1__  周边=__ocs_fmt_2__  中心=(单位:千兆克;__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3534,6 +3525,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE(轴)指定小轴点或类型为半长[major r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE(轴)指定主轴的第二个终点:
     .ellipse-arc-specify-center = ELLIPSE ARC  指定中心点：
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  指定主轴的第一端点 :
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  指定主轴的第二个终点:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  指定端点角度点或输入角度  [start=__ocs_arg_sa__]：
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  指定长轴端点：
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  指定短轴点或输入半长  [major r=__ocs_arg_r__]：
@@ -5092,6 +5085,7 @@ insert =
     .xref-unresolved-external-references = XREF  未解析的外部参照：__ocs_fmt_0__ —— 将参照的 DWG/DXF/IFC 文件拖放到页面上以注册它们，然后重新打开此图形或运行 XRELOAD。
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ 对象已复制到剪贴板( 基准 __ocs_fmt_1__,__ocs_fmt_2__) 。
     .object-s-copied-to-clipboard = __ocs_fmt_0__ 对象被复制到剪贴板。
+    .copied-block-is-plain = 块 "__ocs_fmt_0__" 已复制，但不含其动态参数：其中包含无法复制的数据。
     .object-s-cut-to-clipboard = __ocs_fmt_0__ 对象切入剪贴板。
     .object-s-cut-to-clipboard-base-3-3 = 已将 __ocs_fmt_0__ 个对象剪切到剪贴板（基点 __ocs_fmt_1__,__ocs_fmt_2__）。
 
@@ -6107,6 +6101,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [前线/后 (Above/under <handle> 通过打字):
     .draworder-moved-entities-to = DRAWORDER: 已移动 __ocs_fmt_0__ 实体到 __ocs_fmt_1__ 。
     .draworder-moved-entities-x = DRAWORDER：已移动 __ocs_fmt_0__ 个实体__ocs_fmt_1__ __ocs_fmt_2__。
+    .draworder-nothing-in-front = DRAWORDER: 所选对象前面没有与其重叠的对象。
+    .draworder-nothing-behind = DRAWORDER: 所选对象后面没有与其重叠的对象。
+    .draworder-one-step-forward = DRAWORDER: 已前移一层。
+    .draworder-one-step-backward = DRAWORDER: 已后移一层。
+    .draworder-order-of-creation = DRAWORDER: 对象按创建顺序绘制。
     .drawing-limits-4-4-to-4-4 = 绘图限制 : __ocs_fmt_0__,__ocs_fmt_1__ 到__ocs_fmt_2__,__ocs_fmt_3__ 。
     .drawing = 绘图 : __ocs_fmt_0__
     .file-tabs =
@@ -6221,7 +6220,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = 内饰 __ocs_fmt_0__: 淡出=( 淡出=)__ocs_fmt_1__,对比=__ocs_fmt_2__打开=__ocs_fmt_3__,夹=__ocs_fmt_4__单数=__ocs_fmt_5__
     .updated-changed-underlay-s = 已更新 __ocs_fmt_0__ 内置 。
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = 用法： ANNOSCALE <ratio>  e.g. 1:50, 2:1, or a factor
-    .usage-draworder-f-front-b-back-a-above-handle = 用法： DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = 用法： DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = 用法： HYPERLINK <url>   (select objects first)
     .usage-plotstyle-load-clear-status = 用法： PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = 用法： SCALELISTEDIT DELETE <name>
@@ -9317,6 +9316,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  输入要打开的图形名称:
     .open-not-found = OPEN: 找不到文件: __ocs_fmt_0__
+    .no-file-dialog = 无法显示文件对话框: 此桌面既没有文件门户，也没有 zenity。请安装 zenity，或安装 xdg-desktop-portal 及适用于您桌面的组件。
     .saveas-format = SAVEAS  输入文件格式 [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  图形另存为 <__ocs_arg_name__>:
     .dxf-precision = 输入精度的小数位数 (0 到 16) 或 [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9776,6 +9776,7 @@ menu-labels =
     .boundary = 边界…
     .bring-above-objects = 置于对象之上
     .bring-dimensions-to-front = 将标注置于顶层
+    .bring-forward = 前移一层
     .bring-leaders-to-front = 将引线置于顶层
     .bring-text-to-front = 将文字置于顶层
     .change-space = 更改空间
@@ -9886,6 +9887,7 @@ menu-labels =
     .scale-list = 比例列表…
     .select-objects = 选择对象
     .send-hatches-to-back = 将填充置于底层
+    .send-backward = 后移一层
     .send-under-objects = 置于对象之下
     .send = 发送…
     .set-variable = 设置变量
@@ -18420,6 +18422,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = 将所选布局导出到模型 (__ocs_fmt_0__)...
+    .many-title = 将布局导出到模型
+    .replace = 这些文件已存在。是否替换?
+    .running = EXPORTLAYOUT 仍在运行。
+    .many-written = EXPORTLAYOUT: 已写入 __ocs_fmt_0__ 个布局，共 __ocs_fmt_1__ 个
+    .open = 该图形已打开
 
 block-search =
     .no-copy = There is no such copy.
@@ -18506,3 +18514,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = 删除所选布局 (__ocs_fmt_0__)
+    .deleted = 已删除布局：__ocs_fmt_0__
+    .copy = 复制所选布局 (__ocs_fmt_0__)
+    .copied = 已复制布局：__ocs_fmt_0__
+    .plot = 打印所选布局 (__ocs_fmt_0__)...
+    .page-setup = 所选布局的页面设置 (__ocs_fmt_0__)...
+    .applies-to = 应用于：__ocs_fmt_0__
+
+hatch-merge =
+    .title = 合并图案填充
+    .prompt = 选择要合并的图案填充:
+    .too-few = 请至少选择两个图案填充。
+    .merged = 已合并的图案填充: __ocs_fmt_0__
+    .plane = 这些图案填充不在同一平面上。
+    .outline = 无法合并这些图案填充的轮廓。
+    .separated = 已创建的独立图案填充: __ocs_fmt_0__
+    .one-area = 该图案填充只有一个区域，没有可分离的内容。

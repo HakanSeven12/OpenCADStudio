@@ -1,7 +1,5 @@
-// In-place single-line TEXT editor: a plain text-entry box anchored at the
-// insertion-point click. Unlike MText, plain-text entities carry no inline
-// formatting, so there is no toolbar or rich preview — just a field the user
-// types into, committed on Enter.
+// In-place single-line TEXT editor: a plain field positioned over the text,
+// or at the insertion click for new text. Enter commits the draft.
 //
 // This module also hosts `begin_text_edit`, the shared router that opens the
 // right in-place editor (this plain box, or the rich MText editor) for any
@@ -110,8 +108,11 @@ pub struct TextInlineState {
     /// Fully prepared entity supplied by the interactive TEXT command. Editing
     /// existing text and legacy direct-open paths leave this empty.
     pub creation: Option<Text>,
-    /// Canvas-space anchor where the field is drawn (the insertion-point click).
+    /// Canvas-space left edge and vertical centre of the text, or the click
+    /// position when the drawing has no visible text to measure.
     pub screen_anchor: iced::Point,
+    /// Width of the original text in the drawing at the time editing began.
+    pub drawn_width_px: f32,
     /// The field's font size: the text's height on screen when the editor
     /// opened, so it reads at the size the drawing shows it.
     pub font_px: f32,
@@ -345,6 +346,7 @@ impl super::OpenCADStudio {
             field,
             creation,
             screen_anchor: iced::Point::new(60.0, 90.0),
+            drawn_width_px: 0.0,
             font_px: 13.0,
             typed_keys: Default::default(),
         };
@@ -362,6 +364,69 @@ impl super::OpenCADStudio {
             .last_move_pos
         {
             state.screen_anchor = p;
+        }
+        if field == TextEntityField::Text {
+            let scene = &self.tabs[self.active_tab].scene;
+            let document = &scene.session.document;
+            // An annotative text is drawn at the size of the displayed scale.
+            let shown = handle.and_then(|handle| {
+                use crate::scene::annotative as anno;
+                let entity = document.get_entity(handle)?;
+                let scale = scene.drawn_annotation_scale_handle(handle);
+                let factor = anno::effective_annotation_scale_for(document, entity, 1.0, scale);
+                let mut shown =
+                    anno::entity_for_annotation_context(document, entity, scale).into_owned();
+                if let EntityType::Text(text) = &mut shown {
+                    text.height *= f64::from(factor);
+                }
+                Some(shown)
+            });
+            if let Some(entity @ EntityType::Text(text)) = &shown {
+                let (lo, hi) = crate::entities::bounds::entity_bounds_in(document, entity);
+                let canvas = scene.selection.borrow().view.vp_size;
+                let (camera, bounds) = scene.viewport_edit_frame(canvas).unwrap_or_else(|| {
+                    (
+                        scene.view_state.camera.borrow().clone(),
+                        scene.active_model_tile_bounds(canvas.0, canvas.1),
+                    )
+                });
+                let project = camera.projector(bounds);
+                let mut min = glam::Vec2::splat(f32::INFINITY);
+                let mut max = glam::Vec2::splat(f32::NEG_INFINITY);
+                for x in [lo[0], hi[0]] {
+                    for y in [lo[1], hi[1]] {
+                        for z in [lo[2], hi[2]] {
+                            if let Some(point) = project(DVec3::new(x, y, z)) {
+                                min = min.min(point);
+                                max = max.max(point);
+                            }
+                        }
+                    }
+                }
+                if min.is_finite() && max.is_finite() && max.x > min.x {
+                    state.screen_anchor = iced::Point::new(
+                        bounds.x + min.x,
+                        bounds.y + f32::midpoint(min.y, max.y),
+                    );
+                    state.drawn_width_px = max.x - min.x;
+                }
+
+                // The drawing's pixel-scale cache only covers model space.
+                // Measure the text's height with the same camera as its bounds.
+                let (x_axis, y_axis) = crate::entities::transform::ocs_axes((
+                    text.normal.x,
+                    text.normal.y,
+                    text.normal.z,
+                ));
+                let (sin, cos) = text.rotation.sin_cos();
+                let up = DVec3::from(x_axis) * -sin + DVec3::from(y_axis) * cos;
+                let centre = DVec3::from_array(lo).lerp(DVec3::from_array(hi), 0.5);
+                if let (Some(base), Some(top)) =
+                    (project(centre), project(centre + up * text.height))
+                {
+                    state.font_px = (top - base).length().clamp(13.0, 72.0);
+                }
+            }
         }
         self.clear_navigation_hover(self.active_tab);
         self.text_inline = Some(state);

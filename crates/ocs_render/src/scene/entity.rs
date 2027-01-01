@@ -5,6 +5,7 @@ mod blocks;
 pub use blocks::{BlockObjectMode, CreateBlockOptions, wire_thumbnail_bgra};
 
 mod hatch_model;
+pub use hatch_model::filled_hatch_paths;
 pub(super) use hatch_model::{chain_path_edges, chain_path_edges_with_directions};
 
 mod fills;

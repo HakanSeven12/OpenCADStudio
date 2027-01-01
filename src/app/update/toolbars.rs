@@ -482,7 +482,7 @@ impl OpenCADStudio {
             }
         }
         self.cui_editor = Some(Box::new(state));
-        self.pick_first_ribbon_tab();
+        self.load_cui_page();
         self.active_modal = Some(crate::app::ModalKind::Cui);
         iced::Task::none()
     }
@@ -496,8 +496,19 @@ impl OpenCADStudio {
         if let Some(state) = self.cui_editor.as_mut() {
             state.node = node;
         }
-        self.pick_first_ribbon_tab();
+        self.load_cui_page();
         task
+    }
+
+    /// The page the Customize window opens on gets what a click on it in
+    /// the tree would give it: the keys and the aliases their rows (#6510).
+    fn load_cui_page(&mut self) {
+        use crate::ui::window::cui_editor::Node;
+        match self.cui_editor.as_ref().map(|state| state.node) {
+            Some(Node::Keyboard) => self.show_cui_keys(),
+            Some(Node::Aliases) => self.show_cui_aliases(),
+            _ => self.pick_first_ribbon_tab(),
+        }
     }
 }
 

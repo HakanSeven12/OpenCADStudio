@@ -388,6 +388,16 @@ impl OpenCADStudio {
 
     // ── Per-pane Model viewport (pane_grid) ───────────────────────────────
 
+    /// Focus Model pane `idx` for a pointer event it reported, unless a button
+    /// pressed in a pane is still down: a drag stays with the pane it began in.
+    /// Past that pane's edge both it and the pane under the pointer report
+    /// every move and the release.
+    pub(in crate::app) fn focus_pane_under_pointer(&mut self, idx: usize) {
+        if !self.layout_ui.pane_button_down {
+            self.focus_model_pane(idx);
+        }
+    }
+
     /// Focus Model pane `idx` (cursor entered it): swap in its camera, sync the
     /// render-mode / grid display. No-op if already active.
     pub(in crate::app) fn focus_model_pane(&mut self, idx: usize) {

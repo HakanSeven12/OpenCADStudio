@@ -559,6 +559,8 @@ impl Scene {
         self.session.visibility.attached_graphics = Default::default();
         self.session.visibility.raised = Default::default();
         self.session.visibility.text_halos = Default::default();
+        self.session.visibility.model_hidden = Default::default();
+        self.session.visibility.model_shown = None;
         self.session.erased_dictionaries.clear();
         self.session.native_edits.forget(self.epochs.document_epoch());
         self.caches.refedit_base.get_mut().take();

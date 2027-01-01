@@ -1,6 +1,8 @@
 use super::*;
 use crate::command::result::DocumentEdit;
 
+const KEEPS_ONE_BOUNDARY: &str = "HATCHEDIT: a hatch keeps at least one boundary.";
+
 impl OpenCADStudio {
     pub(super) fn handle_lengthen_entity(
         &mut self,
@@ -480,7 +482,8 @@ impl OpenCADStudio {
                 }
                 HatchEditOperation::Separate => {
                     self.push_undo_snapshot(i, "HATCHEDIT");
-                    self.tabs[i].scene.separate_hatch(handle);
+                    let pieces = self.tabs[i].scene.separate_hatch(handle);
+                    self.report_separated(pieces.len());
                     true
                 }
             };
@@ -790,6 +793,7 @@ impl OpenCADStudio {
         after: &crate::modules::draw::draw::hatch::HatchSettings,
         added: Vec<document::entities::BoundaryPath>,
         removed: &[[f64; 3]],
+        inherited: Option<&document::entities::Hatch>,
     ) -> usize {
         crate::scene::Scene::append_hatch_paths(hatch, added);
         let gone = if removed.is_empty() {
@@ -797,8 +801,60 @@ impl OpenCADStudio {
         } else {
             crate::modules::draw::draw::hatchedit::remove_hatch_paths_near(hatch, removed)
         };
-        apply_hatch_panel_props(hatch, before, after);
+        let taken = inherited.and_then(|source| take_hatch_pattern(hatch, source, before, after));
+        apply_hatch_panel_props(hatch, taken.as_ref().unwrap_or(before), after);
         gone
+    }
+
+    /// The hatch that the running HATCHEDIT took its settings from.
+    fn hatch_edit_source(&self, i: usize) -> Option<document::entities::Hatch> {
+        let command = self.tabs[i].active_cmd.as_ref()?;
+        command.hatch_panel()?.hatch_inherited().cloned()
+    }
+
+    /// The Hatch tab's Separate Hatches on an existing hatch, `running` when
+    /// it is being edited and not only selected: splits it at once, with the
+    /// other changes made so far, or says that there is nothing to split (#6523).
+    pub(in crate::app) fn separate_hatch_now(&mut self, running: bool) -> Task<Message> {
+        use crate::ui::window::hatch_panel::HatchPanelMsg;
+        let i = self.active_tab;
+        if !running && !self.edit_selected_hatch() {
+            return Task::none();
+        }
+        let edit = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.hatch_panel()?.hatch_panel_edit());
+        let hatch = edit.and_then(|(handle, before, after)| {
+            let entity = self.tabs[i].scene.session.document.get_entity(handle).cloned();
+            let Some(document::EntityType::Hatch(mut hatch)) = entity else {
+                return None;
+            };
+            let (added, removed) = self.hatch_loop_edits(i);
+            Self::edit_hatch(&mut hatch, &before, &after, added, &removed, None);
+            Some(hatch)
+        });
+        if hatch.is_some_and(|hatch| crate::scene::separated_hatch_path_groups(&hatch).len() > 1) {
+            let _ = self.on_hatch_panel(HatchPanelMsg::Separate(true));
+            return self.on_hatch_panel(HatchPanelMsg::Accept);
+        }
+        self.report_separated(1);
+        if running {
+            return Task::none();
+        }
+        self.on_hatch_panel(HatchPanelMsg::Cancel)
+    }
+
+    /// Say how many hatches Separate left of one.
+    fn report_separated(&mut self, count: usize) {
+        if count > 1 {
+            self.command_line
+                .push_output(crate::tf!("Separate hatches created: {}", count).as_ref());
+        } else {
+            self.command_line.push_info(
+                crate::t!("The hatch has only one area, so there is nothing to separate.").as_ref(),
+            );
+        }
     }
 
     /// The loops HATCHEDIT adds, and where it takes loops away.
@@ -836,7 +892,18 @@ impl OpenCADStudio {
         else {
             return;
         };
-        Self::edit_hatch(&mut hatch, &before, &after, added, &removed);
+        let source = self.hatch_edit_source(i);
+        let gone =
+            Self::edit_hatch(&mut hatch, &before, &after, added, &removed, source.as_ref());
+        if gone < removed.len() {
+            // Said at the pick, and the pick is dropped: it must not take a
+            // boundary added after it (#6513).
+            self.command_line.push_error(KEEPS_ONE_BOUNDARY);
+            let command = self.tabs[i].active_cmd.as_mut();
+            if let Some(panel) = command.and_then(|command| command.hatch_panel_mut()) {
+                panel.keep_hatch_removals(gone);
+            }
+        }
         let models = self.tabs[i]
             .scene
             .edited_hatch_preview(handle, &document::EntityType::Hatch(hatch));
@@ -891,10 +958,11 @@ impl OpenCADStudio {
         let separate = after.separate && !before.separate;
         let source_layer = hatch.common.layer.clone();
         let adds = !added.is_empty();
-        let gone = Self::edit_hatch(&mut hatch, before, after, added, &removed);
+        let source = self.hatch_edit_source(i);
+        let gone = Self::edit_hatch(&mut hatch, before, after, added, &removed, source.as_ref());
         if gone == 0 && !removed.is_empty() {
             self.command_line
-                .push_error("HATCHEDIT: a hatch keeps at least one boundary.");
+                .push_error(KEEPS_ONE_BOUNDARY);
             if before == after && !adds {
                 finish(self);
                 return;
@@ -957,6 +1025,9 @@ impl OpenCADStudio {
         self.refresh_properties();
         self.command_line
             .push_output(crate::t!("HATCHEDIT: hatch updated.").as_ref());
+        if separate {
+            self.report_separated(handles.len());
+        }
         finish(self);
     }
 
@@ -1258,6 +1329,37 @@ impl OpenCADStudio {
 
 /// The Hatch panel's edits on `hatch`: fill settings, colour, layer and
 /// transparency (annotative and draw order live outside the entity).
+/// Give `hatch` the pattern of `source` line by line, when the settings still
+/// name it: the catalogue may not have it, or have other lines under its name.
+/// Returns what the panel's settings are then measured against.
+fn take_hatch_pattern(
+    hatch: &mut document::entities::Hatch,
+    source: &document::entities::Hatch,
+    before: &crate::modules::draw::draw::hatch::HatchSettings,
+    after: &crate::modules::draw::draw::hatch::HatchSettings,
+) -> Option<crate::modules::draw::draw::hatch::HatchSettings> {
+    use crate::modules::draw::draw::hatch::{HatchFill, HatchSettings};
+    let of_source = crate::entities::hatch::panel_settings(source, before.annotative);
+    if !matches!(after.fill, HatchFill::Pattern(_)) || after.fill != of_source.fill {
+        return None;
+    }
+    hatch.pattern = source.pattern.clone();
+    hatch.pattern_type = source.pattern_type;
+    hatch.pattern_scale = source.pattern_scale;
+    hatch.pattern_angle = source.pattern_angle;
+    hatch.is_double = source.is_double;
+    hatch.is_solid = false;
+    hatch.gradient_color.enabled = false;
+    hatch.record_pattern_origin(source.pattern_origin());
+    Some(HatchSettings {
+        fill: of_source.fill,
+        scale: of_source.scale,
+        angle_deg: of_source.angle_deg,
+        origin: of_source.origin,
+        ..before.clone()
+    })
+}
+
 fn apply_hatch_panel_props(
     hatch: &mut document::entities::Hatch,
     before: &crate::modules::draw::draw::hatch::HatchSettings,

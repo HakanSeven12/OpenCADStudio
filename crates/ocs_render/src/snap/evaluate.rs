@@ -658,7 +658,10 @@ impl Snapper {
         }
         // The 2D master applies to the passes below: they rank their candidates
         // themselves, past the gate in `try_pt`.
-        if self.snap_enabled && self.is_on(SnapType::Tangent) {
+        if self.snap_enabled
+            && self.is_on(SnapType::Tangent)
+            && (self.from_point.is_some() || self.takes_deferred())
+        {
             pick.tangents(&near);
         }
         // With Nearest on, the point under the cursor on the curve wins, as the

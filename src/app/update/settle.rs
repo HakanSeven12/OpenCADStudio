@@ -201,6 +201,17 @@ impl OpenCADStudio {
         }
     }
 
+    /// Says that a file dialog could not be shown, which otherwise looks as if
+    /// the command did nothing.
+    pub(super) fn report_missing_file_dialog(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::sys::dialog_watch::take_failed() {
+            self.command_line.push_error(
+                crate::t!("No file dialog could be shown: this desktop has neither a file portal nor zenity. Install zenity, or xdg-desktop-portal with the part for your desktop.").as_ref(),
+            );
+        }
+    }
+
     /// Prints what the drawing's followers (centre marks, corridors, composite
     /// surfaces) had to say.
     pub(super) fn report_scene_notices(&mut self) {

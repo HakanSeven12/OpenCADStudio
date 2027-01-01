@@ -24,8 +24,8 @@ impl OpenCADStudio {
                     - top
                     - command_line_inset_for_tab(self, i)
                     - 8.0;
-                // Inherit Properties picks for a new hatch only.
-                let inherit = tab.active_cmd.as_ref().is_some_and(|command| {
+                // Pick origin is for a new hatch: HATCHEDIT has its own Origin.
+                let pick_origin = tab.active_cmd.as_ref().is_some_and(|command| {
                     command.hatch_panel().is_some_and(|c| c.hatch_panel_edit().is_none())
                 });
                 viewport_stack = viewport_stack.push(position_canvas_overlay(
@@ -36,7 +36,7 @@ impl OpenCADStudio {
                         defaults,
                         layers,
                         max_height,
-                        inherit,
+                        pick_origin,
                     ),
                 ));
             }

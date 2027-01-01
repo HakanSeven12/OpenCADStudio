@@ -166,6 +166,7 @@ mod entity;
 pub use camera_ops::named_view_center;
 pub use camera_ops::FindZoom;
 pub use crate::display::hatch_model::gradient_tint_color;
+pub use entity::filled_hatch_paths;
 pub use entity::normalize_block_terminators;
 pub use entity::wire_thumbnail_bgra;
 pub use entity::CreateBlockOptions;

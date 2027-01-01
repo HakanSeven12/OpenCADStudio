@@ -1678,7 +1678,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: 먼저 기존 뷰포트 도면층의 잠금을 해제하세요.
     .draworder-moved-entities-to-back = DRAWORDER: __ocs_fmt_0__ 엔터티를 { common.back }로 이동했습니다.
     .draworder-select-objects-then-press-enter = DRAWORDER 개체를 선택한 다음 Enter를 누릅니다.
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/앞으로 (W)/뒤로 (K)/지우기 (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = 솔리드를 ACIS로 인코딩할 수 없습니다.
     .the-surface-could-not-be-encoded-as-acis = 표면을 ACIS로 인코딩할 수 없습니다.
     .the-result-could-not-be-encoded-as-acis = 결과를 ACIS로 인코딩할 수 없습니다.
@@ -2496,14 +2496,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = 예상치 못한 “__ocs_fmt_0__”
@@ -3383,7 +3375,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = 사용법: CAL <expression> 예: CAL(2+3)*4
     .usage-qselect-type-layer-color-linetype-value = 사용법: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z =X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ 핸들:__ocs_fmt_1__ 레이어:__ocs_fmt_2__ 색상:__ocs_fmt_3__ LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ 면적=__ocs_fmt_1__ 둘레=__ocs_fmt_2__ 중심=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = 합계 (__ocs_fmt_0__) 면적=__ocs_fmt_1__ 둘레=__ocs_fmt_2__ 중심=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ 면적=__ocs_fmt_1__ 둘레=__ocs_fmt_2__ 중심=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3557,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE(축) 보조 축 점을 지정하거나 절반 길이를 입력합니다. [주 r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE(축) 주요 축의 두 번째 끝점을 지정합니다.
     .ellipse-arc-specify-center = ELLIPSE ARC 중심 지정:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  주요 축의 첫 번째 끝점을 지정합니다.
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  주요 축의 두 번째 끝점을 지정합니다.
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC 끝 각도 점 지정 또는 각도 입력 [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC 장축 끝점을 지정합니다.
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC 보조 축 점을 지정하거나 절반 길이를 입력합니다. [주 r=__ocs_arg_r__]:
@@ -5119,6 +5112,7 @@ insert =
     .xref-unresolved-external-references = XREF  확인되지 않은 외부 참조: __ocs_fmt_0__ — 참조된 DWG/DXF/IFC 파일을 페이지에 놓아 등록한 다음 이 도면을 다시 열거나 XRELOAD를 실행하세요.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ 개체가 클립보드에 복사되었습니다(기본 __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ 개체가 클립보드에 복사되었습니다.
+    .copied-block-is-plain = 블록 "__ocs_fmt_0__"이(가) 동적 매개변수 없이 복사되었습니다. 복사할 수 없는 데이터가 들어 있습니다.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ 개체를 클립보드로 잘라냈습니다.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6134,6 +6128,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ =DRAWORDER [앞/뒤] (입력하여 <handle> 위/아래):
     .draworder-moved-entities-to = DRAWORDER: __ocs_fmt_0__ 엔터티를 __ocs_fmt_1__로 이동했습니다.
     .draworder-moved-entities-x = DRAWORDER: __ocs_fmt_0__ 엔터티 __ocs_fmt_1__ __ocs_fmt_2__를 이동했습니다.
+    .draworder-nothing-in-front = DRAWORDER: 선택 항목 앞에 겹치는 객체가 없습니다.
+    .draworder-nothing-behind = DRAWORDER: 선택 항목 뒤에 겹치는 객체가 없습니다.
+    .draworder-one-step-forward = DRAWORDER: 한 단계 앞으로 이동했습니다.
+    .draworder-one-step-backward = DRAWORDER: 한 단계 뒤로 이동했습니다.
+    .draworder-order-of-creation = DRAWORDER: 객체를 만든 순서대로 그립니다.
     .drawing-limits-4-4-to-4-4 = 도면 제한: __ocs_fmt_0__,__ocs_fmt_1__ ~ __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = 그림: __ocs_fmt_0__
     .file-tabs =
@@ -6248,7 +6247,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = 언더레이 __ocs_fmt_0__: fade=__ocs_fmt_1__, 대비=__ocs_fmt_2__, on=__ocs_fmt_3__, 클립=__ocs_fmt_4__, 모노=__ocs_fmt_5__
     .updated-changed-underlay-s = __ocs_fmt_0__ 언더레이가 업데이트되었습니다.
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = 사용법: ANNOSCALE <ratio> 예: 1:50, 2:1 또는 요소
-    .usage-draworder-f-front-b-back-a-above-handle = 사용법: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = 사용법: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = 사용법: HYPERLINK <url>(객체를 먼저 선택)
     .usage-plotstyle-load-clear-status = 사용법: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = 사용법: SCALELISTEDIT DELETE <name>
@@ -9344,6 +9343,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  열 도면 이름 입력:
     .open-not-found = OPEN: 파일을 찾을 수 없음: __ocs_fmt_0__
+    .no-file-dialog = 파일 대화상자를 표시할 수 없습니다: 이 데스크톱에는 파일 포털도 zenity도 없습니다. zenity를 설치하거나, 사용 중인 데스크톱용 구성 요소와 함께 xdg-desktop-portal을 설치하십시오.
     .saveas-format = SAVEAS  파일 형식 입력 [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  다른 이름으로 도면 저장 <__ocs_arg_name__>:
     .dxf-precision = 정확도 소수 자릿수 입력(0~16) 또는 [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9803,6 +9803,7 @@ menu-labels =
     .boundary = 경계...
     .bring-above-objects = 객체 위로 가져오기
     .bring-dimensions-to-front = 치수를 맨 앞으로
+    .bring-forward = 앞으로 가져오기
     .bring-leaders-to-front = 지시선을 맨 앞으로
     .bring-text-to-front = 문자를 맨 앞으로
     .change-space = 공간 변경
@@ -9913,6 +9914,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = 객체 선택
     .send-hatches-to-back = 해치를 맨 뒤로
+    .send-backward = 뒤로 보내기
     .send-under-objects = 객체 아래로 보내기
     .send = 보내기...
     .set-variable = 변수 설정
@@ -18444,6 +18446,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = 선택한 배치를 모형으로 내보내기 (__ocs_fmt_0__)...
+    .many-title = 배치를 모형으로 내보내기
+    .replace = 이 파일들이 이미 있습니다. 바꾸시겠습니까?
+    .running = EXPORTLAYOUT이 아직 실행 중입니다.
+    .many-written = EXPORTLAYOUT: 배치 __ocs_fmt_1__개 중 __ocs_fmt_0__개를 기록했습니다
+    .open = 해당 도면이 열려 있습니다
 
 block-search =
     .no-copy = There is no such copy.
@@ -18530,3 +18538,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = 선택한 배치 삭제 (__ocs_fmt_0__)
+    .deleted = 삭제된 배치: __ocs_fmt_0__
+    .copy = 선택한 배치 복사 (__ocs_fmt_0__)
+    .copied = 복사된 배치: __ocs_fmt_0__
+    .plot = 선택한 배치 플롯 (__ocs_fmt_0__)...
+    .page-setup = 선택한 배치의 페이지 설정 (__ocs_fmt_0__)...
+    .applies-to = 적용 대상: __ocs_fmt_0__
+
+hatch-merge =
+    .title = 해치 병합
+    .prompt = 병합할 해치 선택:
+    .too-few = 해치를 두 개 이상 선택하십시오.
+    .merged = 병합된 해치: __ocs_fmt_0__
+    .plane = 해치가 한 평면에 있지 않습니다.
+    .outline = 이 해치들의 윤곽선을 병합할 수 없습니다.
+    .separated = 작성된 별도 해치: __ocs_fmt_0__
+    .one-area = 해치에 영역이 하나뿐이므로 분리할 것이 없습니다.

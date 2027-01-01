@@ -199,3 +199,45 @@ fn a_footprint_crosses_its_surface_where_it_passes_through() {
     assert!(found(&[[0.0, 5.0], [20.0, 5.0]], &whole, None).is_empty());
     assert!(found(&[[1.0, 2.0], [10.0, 2.0]], &[false, false, true, true], None).is_empty());
 }
+
+/// A record a grading is shown for comes back seen on save, whether the
+/// grading still stands or went some other way; a copy of the grading is a
+/// grading of its own and stays.
+#[test]
+fn a_record_shown_as_a_grading_is_saved_seen() {
+    for removed in [false, true] {
+        let mut document = Document::new();
+        let site = c3d::add_site(&mut document, "Site 1", "").unwrap();
+        let group = c3d::create::add_grading_group_in_site(&mut document, "Pad", site).unwrap();
+        let points = [Vector3::new(0.0, 0.0, 5.0), Vector3::new(30.0, 0.0, 6.0)];
+        let footprint = c3d::add_feature_line(&mut document, site, "F", &points, None).unwrap();
+        // Two lines stand for the record and its daylight's feature line.
+        let [grading, daylight] = [1.0, 2.0].map(|y| {
+            let line = document::entities::Line::from_points(Vector3::new(0.0, y, 0.0), Vector3::new(9.0, y, 0.0));
+            document.add_entity(EntityType::Line(line)).unwrap()
+        });
+        let spec = Spec { target: Target::Distance(8.0), cut_grade: 0.5, fill_grade: 0.5, grade: -0.5, side: Side::Right, range: None };
+        let kept = c3d::create::GradingHandles { copy: Handle::NULL, grading, lines: vec![daylight] };
+        let link = Link { footprint, group, criteria: "Grade to Distance".into(), spec, grades: [false; 3], styles: Default::default(), anchor: None, kept: Some(kept) };
+        show_records(&mut document, vec![(link, "0".into())]);
+        let hidden = |document: &Document| [grading, daylight].map(|h| document.get_entity(h).unwrap().common().invisible);
+        assert_eq!(hidden(&document), [true, true]);
+        let shown = members_of(&document, group)[0];
+        assert!(kept_as_record(&document, shown));
+        assert_eq!(delete(&mut document, shown), Err(KEPT_REFUSAL.into()));
+        let mut copy = document.get_entity(shown).unwrap().clone();
+        copy.common_mut().handle = Handle::NULL;
+        let copy = document.add_entity(copy).unwrap();
+        assert!(!kept_as_record(&document, copy));
+        if removed {
+            document.remove_entity(shown);
+        }
+        write_grading_records(&mut document);
+        assert_eq!(hidden(&document), [false, false]);
+        assert!(document.entities().all(|e| shown_as(e).is_none()) && !document.app_ids.contains(SHOWN_APP));
+        assert_eq!(members_of(&document, group), [copy]);
+        assert_eq!(document.get_entity(copy).and_then(link_of).unwrap().kept, None);
+        let Some(EntityType::Insert(insert)) = document.get_entity(copy) else { panic!("not a reference") };
+        assert!(document.block_records.get(&insert.block_name).is_some_and(|b| !b.entity_handles.is_empty()));
+    }
+}

@@ -11,5 +11,6 @@ ribbon: Block Editor tab › Open and Save panel
 
 ## Notes
 - The file holds the block as it stands in the editor, changes not saved with [`BSAVE`](BSAVE-Command) included.
+- The parameters, actions and grips of a dynamic block are in the file too, so a block inserted from it is dynamic.
 - The editor stays open, and the block definition in the drawing is not changed.
 - The file of a drawing that is open cannot be overwritten.

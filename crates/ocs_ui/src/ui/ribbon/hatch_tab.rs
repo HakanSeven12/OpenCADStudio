@@ -83,13 +83,6 @@ pub fn lit(id: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// Whether the tool `id` cannot be used now: the settings of another hatch
-/// are for a new one.
-pub(super) fn unavailable(id: &str) -> bool {
-    action(id).is_some_and(|(name, _)| name == "INHERIT")
-        && with(|state| state.editing).unwrap_or(false)
-}
-
 /// Whether the panel `key` shows controls of this tab, also without a
 /// button of its own.
 pub(super) fn has_trail(key: &str) -> bool {

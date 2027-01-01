@@ -527,6 +527,9 @@ mod scroll_intent_tests;
 mod style_depth_range_tests;
 
 #[cfg(test)]
+mod pane_focus_tests;
+
+#[cfg(test)]
 mod rapid_drawing_tests;
 
 #[cfg(test)]

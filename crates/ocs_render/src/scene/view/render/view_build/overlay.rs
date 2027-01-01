@@ -185,7 +185,7 @@ impl Scene {
             if let Some(iw) = interim_wire {
                 v.push(iw.clone());
             }
-            v.extend(command_preview.iter().cloned());
+            v.extend(command_preview.into_iter().cloned());
             v.extend(self.highlights.constraint_hover_wires.iter().cloned());
             v.extend(self.highlights.followed_source_wires.iter().cloned());
             v.extend(self.highlights.ducs_face_wires.iter().cloned());

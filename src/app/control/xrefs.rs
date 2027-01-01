@@ -1079,6 +1079,7 @@ impl OpenCADStudio {
             self.saved_host_dir(i)?;
         }
         self.push_undo_snapshot(i, "XREF-PATH");
+        let files = self.tabs[i].reference_files();
         let saved_path = if let Some(new_path) = new_path {
             match crate::io::xref::set_ref_path(&mut self.tabs[i].scene.session.document, id, &new_path) {
                 Ok(_) => new_path,
@@ -1115,6 +1116,7 @@ impl OpenCADStudio {
             }));
             return Ok(Task::none());
         }
+        self.tabs[i].mark_moved_references(&files);
         if target.kind == RefKind::Image {
             self.post_image_ref_op(i);
         } else {
@@ -1839,5 +1841,95 @@ mod tests {
             .cloned()
             .collect::<Vec<_>>();
         assert_eq!(retained, original);
+    }
+
+    /// How long the line in the reference's block is: which file it shows.
+    fn shown_length(app: &OpenCADStudio, id: &str) -> f64 {
+        let block = Handle::new(u64::from_str_radix(id, 16).unwrap());
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        let mut lines = document.entities().filter_map(|entity| match entity {
+            document::EntityType::Line(line) if line.common.owner_handle == block => Some(line.end.x),
+            _ => None,
+        });
+        lines.next().expect("the line of the reference")
+    }
+
+    fn status(app: &mut OpenCADStudio, id: &str) -> Value {
+        list(app).into_iter().find(|row| row["id"] == id).expect("the reference")["status"].clone()
+    }
+
+    /// Two drawings of the same age, so only the path tells them apart, and a
+    /// host that shows the first.
+    fn two_sources(scratch: &Scratch) -> (OpenCADStudio, String, PathBuf) {
+        let first = write_dwg(&scratch.0, "first.dwg", 10.0);
+        let second = write_dwg(&scratch.0, "second.dwg", 20.0);
+        let mut app = app_in(&scratch.0);
+        let (id, _) = placed_reference(&mut app, &first);
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("loaded")));
+        (app, id, second)
+    }
+
+    #[test]
+    fn a_path_to_another_drawing_is_stale_until_a_reload() {
+        let scratch = scratch("other-file");
+        let (mut app, id, second) = two_sources(&scratch);
+
+        let set = call(&mut app, json!({"op":"xref_set_path", "id":id, "path":second}));
+        assert_eq!(set["result"]["reference"]["status"], "stale", "{set}");
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("stale")));
+        // The same file written another way: what is shown is still the old one.
+        call(&mut app, json!({"op":"xref_set_path", "id":id, "path_type":"relative"}));
+        assert_eq!(status(&mut app, &id), "stale");
+
+        let reloaded = call(&mut app, json!({"op":"xref_reload", "id":id}));
+        assert_eq!(reloaded["ok"], true, "{reloaded}");
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (20.0, json!("loaded")));
+        call(&mut app, json!({"op":"xref_set_path", "id":id, "path_type":"full"}));
+        assert_eq!(status(&mut app, &id), "loaded");
+    }
+
+    #[test]
+    fn the_path_options_of_xref_leave_another_drawing_stale() {
+        for line in ["XREF Path first ./second.dwg", "XREF Path Find ./first.dwg ./second.dwg"] {
+            let scratch = scratch("path-command");
+            let (mut app, id, _) = two_sources(&scratch);
+            let _ = app.run_command_line(line);
+            let saved = list(&mut app)[0]["saved_path"].as_str().unwrap().to_owned();
+            assert!(saved.ends_with("second.dwg"), "{line}: {saved}");
+            assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("stale")), "{line}");
+            app.undo_active_tab();
+            assert_eq!(status(&mut app, &id), "loaded", "{line}");
+        }
+    }
+
+    #[test]
+    fn select_new_path_shows_the_picked_drawing_in_one_undo_step() {
+        use crate::ui::window::xref_manager::XrefMsg;
+
+        let scratch = scratch("select-new-path");
+        let (mut app, id, second) = two_sources(&scratch);
+        let pick = |app: &mut OpenCADStudio, path: &Path| {
+            app.refresh_xref_manager();
+            app.xref_ui.xref_manager.anchor = Some(0);
+            let _ = app.update(Message::Xref(XrefMsg::PathPickResult(Ok(path.to_path_buf()))));
+        };
+        let depth = history_depth(&app);
+        pick(&mut app, &second);
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (20.0, json!("loaded")));
+        assert_eq!(history_depth(&app), depth + 1);
+        app.undo_active_tab();
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("loaded")));
+
+        // A file that is no drawing leaves the old content, and says so.
+        let broken = scratch.0.join("broken.dwg");
+        std::fs::write(&broken, b"not a DWG").unwrap();
+        pick(&mut app, &broken);
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("stale")));
+        app.undo_active_tab();
+
+        let unloaded = call(&mut app, json!({"op":"xref_unload", "id":id}));
+        assert_eq!(unloaded["ok"], true, "{unloaded}");
+        pick(&mut app, &second);
+        assert_eq!(status(&mut app, &id), "unloaded");
     }
 }

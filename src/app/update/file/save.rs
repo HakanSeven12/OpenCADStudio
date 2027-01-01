@@ -57,6 +57,9 @@ impl OpenCADStudio {
             }
         }
         let document = self.tabs[i].document_for_save();
+        if let crate::modules::insert::block_cmdline::WblockSource::Block(name) = &source {
+            self.warn_of_plain_block(&document, name);
+        }
         self.settle_wblock_objects(i, &source, &path, unit);
         let ucs = self.tabs[i].ucs_xform();
         let display = match &source {
@@ -123,6 +126,19 @@ impl OpenCADStudio {
                     result,
                 }),
             )
+        }
+    }
+
+    /// Say so when the file of the block `name` goes without its parameters.
+    fn warn_of_plain_block(&mut self, document: &document::Document, name: &str) {
+        let plain = document.block_records.get(name).is_some_and(|record| {
+            document.is_dynamic_block(record.handle)
+                && crate::scene::block_authoring::export_graph(document, record.handle).is_none()
+        });
+        if plain {
+            self.command_line.push_warning(
+                crate::tf!("Block \"{}\" is copied without its dynamic parameters: they hold data that cannot be copied.", name).as_ref(),
+            );
         }
     }
 
@@ -202,6 +218,9 @@ impl OpenCADStudio {
         }
         let i = self.active_tab;
         let document = self.tabs[i].document_for_save();
+        if block_name != "*" {
+            self.warn_of_plain_block(&document, &block_name);
+        }
         let handles: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         // Native: extraction and the file write both run on a background
         // thread, unchanged.

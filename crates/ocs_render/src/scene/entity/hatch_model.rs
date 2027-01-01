@@ -359,6 +359,49 @@ fn styled_outline<'a>(
     rings: Vec<Vec<[f64; 2]>>,
     local_rings: Vec<LocalLoop<'a>>,
 ) -> HatchOutline<'a> {
+    let (keeps, depths) = kept_loops(dxf, &rings, &local_rings);
+    let mut outline = HatchOutline::default();
+    for (((ring, (local, path)), depth), keep) in
+        rings.into_iter().zip(local_rings).zip(depths).zip(keeps)
+    {
+        if !keep {
+            continue;
+        }
+        if !outline.boundary.is_empty() {
+            outline.boundary.push([f64::NAN, f64::NAN]);
+            outline.local.push([f32::NAN, f32::NAN]);
+        }
+        let range = outline.boundary.len()..outline.boundary.len() + ring.len();
+        outline.boundary.extend(ring);
+        outline.local.extend(local.iter().map(|&[x, y]| [x as f32, y as f32]));
+        if path
+            .edges
+            .iter()
+            .any(|edge| matches!(edge, document::entities::BoundaryEdge::Spline(_)))
+        {
+            outline.spline_paths.push((path, local, range));
+        }
+        outline.exterior.push(depth == 0);
+        outline.sources.push(path.boundary_handles.clone());
+    }
+    outline
+}
+
+/// The loops of `dxf` that bound its fill under its island style, by even-odd,
+/// as the hatch is drawn.
+pub fn filled_hatch_paths(dxf: &DxfHatch) -> Vec<BoundaryPath> {
+    let loops = hatch_loops(dxf);
+    let (keeps, _) = kept_loops(dxf, &loops.rings, &loops.local_rings);
+    let kept = loops.local_rings.iter().zip(keeps).filter(|(_, keep)| *keep);
+    kept.map(|((_, path), _)| (*path).clone()).collect()
+}
+
+/// Which loops the island style of `dxf` keeps, and how deep each one lies.
+fn kept_loops(
+    dxf: &DxfHatch,
+    rings: &[Vec<[f64; 2]>],
+    local_rings: &[LocalLoop<'_>],
+) -> (Vec<bool>, Vec<usize>) {
     // A single loop cannot nest inside anything, and nothing nests inside
     // it: its depth is definitionally zero, `Outer` and `Ignore` keep it
     // and `Normal` keeps it. Asking the kernel still runs the full
@@ -366,7 +409,7 @@ fn styled_outline<'a>(
     // hundreds of thousands of folded-back segments into minutes per
     // hatch while opening.
     let depths = if rings.len() > 1 {
-        ocs_geom::geom2d::ring_nesting_depths(&rings)
+        ocs_geom::geom2d::ring_nesting_depths(rings)
     } else {
         vec![0]
     };
@@ -395,9 +438,8 @@ fn styled_outline<'a>(
         }
     };
     let by_flags = local_rings.iter().any(|(_, path)| style_keeps(path));
-    let mut outline = HatchOutline::default();
-    for ((ring, (local, path)), depth) in rings.into_iter().zip(local_rings).zip(depths) {
-        let keep = if by_flags {
+    let keep = |(_, path): &LocalLoop<'_>, depth: usize| {
+        if by_flags {
             style_keeps(path)
                 || (matches!(
                     dxf.style,
@@ -410,28 +452,10 @@ fn styled_outline<'a>(
                 document::entities::HatchStyleType::Outer => depth <= 1,
                 document::entities::HatchStyleType::Ignore => depth == 0,
             }
-        };
-        if !keep {
-            continue;
         }
-        if !outline.boundary.is_empty() {
-            outline.boundary.push([f64::NAN, f64::NAN]);
-            outline.local.push([f32::NAN, f32::NAN]);
-        }
-        let range = outline.boundary.len()..outline.boundary.len() + ring.len();
-        outline.boundary.extend(ring);
-        outline.local.extend(local.iter().map(|&[x, y]| [x as f32, y as f32]));
-        if path
-            .edges
-            .iter()
-            .any(|edge| matches!(edge, document::entities::BoundaryEdge::Spline(_)))
-        {
-            outline.spline_paths.push((path, local, range));
-        }
-        outline.exterior.push(depth == 0);
-        outline.sources.push(path.boundary_handles.clone());
-    }
-    outline
+    };
+    let keeps = local_rings.iter().zip(&depths).map(|(ring, depth)| keep(ring, *depth)).collect();
+    (keeps, depths)
 }
 
 // Even-odd: whether `p` lies in the area the closed rings fill.

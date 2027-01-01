@@ -4686,6 +4686,22 @@
           <CLICommand>DRAWORDER_UNDER</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="draworder_forward_2">
+        <Macro>
+          <Name>Bring Forward</Name>
+          <Command>^C^C_DRAWORDER_FORWARD</Command>
+          <Image ID="modify_draworder_above"/>
+          <CLICommand>DRAWORDER_FORWARD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="draworder_backward_2">
+        <Macro>
+          <Name>Send Backward</Name>
+          <Command>^C^C_DRAWORDER_BACKWARD</Command>
+          <Image ID="modify_draworder_under"/>
+          <CLICommand>DRAWORDER_BACKWARD</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="draworder">
         <Macro>
           <Name>Draw Order</Name>
@@ -7477,6 +7493,14 @@
           <Command>^C^C_CLIP</Command>
           <Image ID="xclip"/>
           <CLICommand>CLIP</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="hatchmerge">
+        <Macro>
+          <Name>Merge Hatches</Name>
+          <Command>^C^C_HATCHMERGE</Command>
+          <Image ID="modify_hatchedit"/>
+          <CLICommand>HATCHMERGE</CLICommand>
         </Macro>
       </MenuMacro>
       <MenuMacro UID="hatchgenerateboundary">
@@ -13799,6 +13823,11 @@
               <MacroRef MenuMacroID="hatchgenerateboundary"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="hatchmerge"/>
+            </MenuItem>
+          </PopMenuItem>
           <PopMenuRef pUID="cmObjectHatchScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectHatchScale">
@@ -14417,6 +14446,16 @@
             <NameRef>Send Under Object</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="draworder_u"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_forward_2"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_backward_2"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
@@ -15140,6 +15179,16 @@
             <NameRef>Send &amp;Under Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="draworder_u"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_forward_2"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_backward_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
@@ -18477,6 +18526,16 @@
               <MacroRef MenuMacroID="draworder_under_2"/>
             </MenuItem>
           </ToolbarButton>
+          <ToolbarButton>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_forward_2"/>
+            </MenuItem>
+          </ToolbarButton>
+          <ToolbarButton>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_backward_2"/>
+            </MenuItem>
+          </ToolbarButton>
           <ToolbarButton IsSeparator="true"/>
           <ToolbarButton>
             <MenuItem>
@@ -21555,6 +21614,8 @@
                 <RibbonCommandButton MenuMacroID="draworder_back_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_above_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_under_2"/>
+                <RibbonCommandButton MenuMacroID="draworder_forward_2"/>
+                <RibbonCommandButton MenuMacroID="draworder_backward_2"/>
                 <RibbonSeparator SeparatorStyle="Line"/>
                 <RibbonCommandButton MenuMacroID="texttofront_t"/>
                 <RibbonCommandButton MenuMacroID="texttofront_d"/>
@@ -22301,6 +22362,8 @@
                 <RibbonCommandButton MenuMacroID="draworder_back_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_above_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_under_2"/>
+                <RibbonCommandButton MenuMacroID="draworder_forward_2"/>
+                <RibbonCommandButton MenuMacroID="draworder_backward_2"/>
                 <RibbonSeparator SeparatorStyle="Line"/>
                 <RibbonCommandButton MenuMacroID="texttofront_t"/>
                 <RibbonCommandButton MenuMacroID="texttofront_d"/>

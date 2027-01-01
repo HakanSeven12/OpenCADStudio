@@ -1677,7 +1677,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: ontgrendel eerst de lagen van de bestaande kijkvensters.
     .draworder-moved-entities-to-back = DRAWORDER: verplaatst __ocs_fmt_0__ entiteiten naar { common.back }.
     .draworder-select-objects-then-press-enter = DRAWORDER  selecteer objecten en druk daarna op Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/naar voren (W)/naar achteren (K)/wissen (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = Het volume kon niet als ACIS worden gecodeerd.
     .the-surface-could-not-be-encoded-as-acis = Het oppervlak kon niet als ACIS worden gecodeerd.
     .the-result-could-not-be-encoded-as-acis = Het resultaat kon niet als ACIS worden gecodeerd.
@@ -2495,14 +2495,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = onverwacht ‘__ocs_fmt_0__’
@@ -3384,7 +3376,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Gebruik: CAL <expression>   e.g. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Gebruik: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Handvat:__ocs_fmt_1__ Laag:__ocs_fmt_2__ Kleur:__ocs_fmt_3__ LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Totaal (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3558,6 +3549,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis) Vermeld het punt van de kleine as of de halve lengte van het type [major r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis) Geef het tweede eindpunt van de hoofdas aan:
     .ellipse-arc-specify-center = ELLIPSE ARC Centrum opgeven:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Geef het eerste eindpunt van de hoofdas:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Geef het tweede eindpunt van de hoofdas aan:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Geef eindhoekpunt op of typ een hoek [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Geef eindpunt van de hoofdas op:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Geef een punt van de kleine as of een halve lengte van het type [major r=__ocs_arg_r__]:
@@ -5118,6 +5111,7 @@ insert =
     .xref-unresolved-external-references = XREF  Onopgeloste externe referenties: __ocs_fmt_0__ — sleep de bedoelde DWG/DXF/IFC-bestanden naar de pagina om ze te registreren en open deze tekening daarna opnieuw of voer XRELOAD uit.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ object(en) naar het klembord gekopieerd (basispunt __ocs_fmt_1__, __ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ object(en) naar het klembord gekopieerd.
+    .copied-block-is-plain = Blok "__ocs_fmt_0__" is gekopieerd zonder de dynamische parameters: die bevatten gegevens die niet gekopieerd kunnen worden.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ object(en) naar het klembord geknipt.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6133,6 +6127,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Front / back] (Above/Under <handle> door te typen):
     .draworder-moved-entities-to = DRAWORDER: verplaatst __ocs_fmt_0__ entiteiten naar __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: verplaatst __ocs_fmt_0__ entiteiten __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: niets dat de selectie overlapt ligt ervoor.
+    .draworder-nothing-behind = DRAWORDER: niets dat de selectie overlapt ligt erachter.
+    .draworder-one-step-forward = DRAWORDER: één niveau naar voren.
+    .draworder-one-step-backward = DRAWORDER: één niveau naar achteren.
+    .draworder-order-of-creation = DRAWORDER: de objecten worden getekend in de volgorde waarin ze zijn gemaakt.
     .drawing-limits-4-4-to-4-4 = Tekengrenzen: __ocs_fmt_0__,__ocs_fmt_1__ tot __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = Tekening: __ocs_fmt_0__
     .file-tabs =
@@ -6247,7 +6246,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Onderlaag __ocs_fmt_0__: fade=__ocs_fmt_1__, contrast=__ocs_fmt_2__, on=__ocs_fmt_3__, clip=__ocs_fmt_4__, mono=__ocs_fmt_5__
     .updated-changed-underlay-s = Bijgewerkt __ocs_fmt_0__ underlay(s).
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Gebruik: ANNOSCALE <ratio>  e.g. 1:50, 2:1, or a factor
-    .usage-draworder-f-front-b-back-a-above-handle = Gebruik: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = Gebruik: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Gebruik: HYPERLINK <url>   (select objects first)
     .usage-plotstyle-load-clear-status = Gebruik: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Gebruik: SCALELISTEDIT DELETE <name>
@@ -9343,6 +9342,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Voer de naam in van de te openen tekening:
     .open-not-found = OPEN: bestand niet gevonden: __ocs_fmt_0__
+    .no-file-dialog = Er kon geen bestandsvenster worden getoond: dit bureaublad heeft geen bestandsportaal en geen zenity. Installeer zenity, of xdg-desktop-portal met het onderdeel voor uw bureaublad.
     .saveas-format = SAVEAS  Voer de bestandsindeling in [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Tekening opslaan als <__ocs_arg_name__>:
     .dxf-precision = Geef het aantal decimalen nauwkeurigheid op (0 tot 16) of [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9812,6 +9812,7 @@ menu-labels =
     .boundary = Begrenzing...
     .bring-above-objects = Boven objecten plaatsen
     .bring-dimensions-to-front = Bematingen naar voren halen
+    .bring-forward = Naar voren halen
     .bring-leaders-to-front = Verwijslijnen naar voren halen
     .bring-text-to-front = Tekst naar voren halen
     .change-space = Ruimte wijzigen
@@ -9922,6 +9923,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = Objecten selecteren
     .send-hatches-to-back = Arceringen naar achteren sturen
+    .send-backward = Naar achteren sturen
     .send-under-objects = Onder objecten plaatsen
     .send = Verzenden...
     .set-variable = Variabele instellen
@@ -18453,6 +18455,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Geselecteerde lay-outs naar model exporteren (__ocs_fmt_0__)...
+    .many-title = Lay-outs naar model exporteren
+    .replace = Deze bestanden bestaan al. Vervangen?
+    .running = EXPORTLAYOUT is nog bezig.
+    .many-written = EXPORTLAYOUT: __ocs_fmt_0__ van __ocs_fmt_1__ lay-outs geschreven
+    .open = die tekening is geopend
 
 block-search =
     .no-copy = There is no such copy.
@@ -18539,3 +18547,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Geselecteerde lay-outs verwijderen (__ocs_fmt_0__)
+    .deleted = Verwijderde lay-outs: __ocs_fmt_0__
+    .copy = Geselecteerde lay-outs kopiëren (__ocs_fmt_0__)
+    .copied = Gekopieerde lay-outs: __ocs_fmt_0__
+    .plot = Geselecteerde lay-outs afdrukken (__ocs_fmt_0__)...
+    .page-setup = Pagina-instelling van de geselecteerde lay-outs (__ocs_fmt_0__)...
+    .applies-to = Geldt voor: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Arceringen samenvoegen
+    .prompt = Selecteer de arceringen om samen te voegen:
+    .too-few = Selecteer ten minste twee arceringen.
+    .merged = Samengevoegde arceringen: __ocs_fmt_0__
+    .plane = De arceringen liggen niet in één vlak.
+    .outline = De omtrek van deze arceringen kan niet worden samengevoegd.
+    .separated = Afzonderlijke arceringen gemaakt: __ocs_fmt_0__
+    .one-area = De arcering heeft maar één gebied, dus er is niets te scheiden.

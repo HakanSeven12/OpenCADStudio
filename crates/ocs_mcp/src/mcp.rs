@@ -90,7 +90,7 @@ pub(crate) use crate::protocol::{
     answer_without_state, bridge_identity, error_result, handle_message_for, log_notification,
     modern_request,
     poll_task, protocol_result, response, rpc_error, server_info, supports_tasks,
-    task_arguments, task_operation_request, task_value, tool_result_era,
+    task_arguments, task_operation_request, task_value, tool_result,
     unsupported_protocol, with_bridge_identity,
 };
 #[cfg(test)]

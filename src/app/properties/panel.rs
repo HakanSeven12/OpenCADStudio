@@ -158,6 +158,7 @@ impl OpenCADStudio {
         // program reads from the object.
         let after_general = new_panel.sections.len().min(1);
         new_panel.sections.splice(after_general..after_general, self.property_set_sections(i, &cur_handles));
+        new_panel.field_key_by_id = crate::ui::properties::build_field_key_map(&new_panel.sections);
         *self.tabs[i].properties = new_panel;
         #[cfg(not(target_arch = "wasm32"))]
         self.show_plugin_selection_properties(i);

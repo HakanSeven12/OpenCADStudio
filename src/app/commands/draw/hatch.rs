@@ -495,6 +495,105 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_hatchedit
 ));
 
+/// HATCHMERGE: the selected hatches become one, which keeps everything but its
+/// area from the first one selected (#6524). Two or more selected beforehand are
+/// used at once.
+fn start_hatchmerge(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::select::SelectObjectsCommand;
+    if app.selected_hatches(i).len() > 1 {
+        app.merge_selected_hatches(i);
+        return Some(app.finish_dispatch(command_text));
+    }
+    let command = SelectObjectsCommand::filtered(
+        "HATCHMERGE",
+        "HATCHMERGEAPPLY",
+        "Select hatches to merge:",
+        |entity| matches!(entity, document::EntityType::Hatch(_)),
+    );
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["HATCHMERGE"],
+    start_hatchmerge
+));
+
+fn start_hatchmergeapply(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+    app.merge_selected_hatches(i);
+    Some(Task::none())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::internal(
+    &["HATCHMERGEAPPLY"],
+    start_hatchmergeapply
+));
+
+impl OpenCADStudio {
+    /// The selected hatches, the first one picked first.
+    fn selected_hatches(&self, i: usize) -> Vec<document::Handle> {
+        self.tabs[i]
+            .scene
+            .selected_entities()
+            .into_iter()
+            .filter(|(_, entity)| matches!(entity, document::EntityType::Hatch(_)))
+            .map(|(handle, _)| handle)
+            .collect()
+    }
+
+    fn merge_selected_hatches(&mut self, i: usize) {
+        use crate::modules::draw::modify::trim::{merge_hatches, MergeError};
+        let handles = self.selected_hatches(i);
+        if handles.len() < 2 {
+            self.command_line
+                .push_error(crate::t!("Select at least two hatches.").as_ref());
+            return;
+        }
+        if handles.iter().any(|handle| self.reject_locked_edit(i, *handle)) {
+            return;
+        }
+        let document = &self.tabs[i].scene.session.document;
+        let hatches: Vec<&document::entities::Hatch> = handles
+            .iter()
+            .filter_map(|handle| match document.get_entity(*handle) {
+                Some(document::EntityType::Hatch(hatch)) => Some(&**hatch),
+                _ => None,
+            })
+            .collect();
+        let merged = match merge_hatches(&hatches) {
+            Ok(merged) => merged,
+            Err(error) => {
+                let reason = match error {
+                    MergeError::Plane => crate::t!("The hatches do not lie in one plane."),
+                    MergeError::Outline => crate::t!("The outline of these hatches cannot be merged."),
+                };
+                self.command_line.push_error(reason.as_ref());
+                return;
+            }
+        };
+        let annotated = merged.common.xdictionary_handle.is_some();
+        self.push_undo_snapshot(i, "HATCHMERGE");
+        let scene = &mut self.tabs[i].scene;
+        scene.update_entity(document::EntityType::Hatch(Box::new(merged)));
+        if annotated {
+            // Its annotation scales keep outlines of their own.
+            crate::scene::annotative::sync_hatch_boundary_to_contexts(
+                &mut scene.session.document,
+                handles[0],
+            );
+            scene.session.poison_undo_recording();
+            scene.bump_entities(&[(handles[0], crate::scene::ChangeKind::Modified)]);
+        }
+        scene.erase_entities_exact(&handles[1..]);
+        scene.forget_hatch_sources();
+        self.tabs[i].dirty = true;
+        self.refresh_properties();
+        self.command_line
+            .push_output(crate::tf!("Hatches merged: {}", handles.len()).as_ref());
+    }
+}
+
 /// A hatch selected beforehand is used at once, as HATCHEDIT does; without
 /// one the command asks for objects.
 fn start_hatch_generate_boundary(

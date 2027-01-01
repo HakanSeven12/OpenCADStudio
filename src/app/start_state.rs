@@ -241,6 +241,7 @@ impl DialogStates {
             measure_list: Default::default(),
             block_search: Default::default(),
             standards: Default::default(),
+            layout_export: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             dwg_convert: Default::default(),
             txt2mtxt_dialog: None,
@@ -893,6 +894,7 @@ impl LayoutUi {
             layout_manager_rename_buf: String::new(),
             layout_manager_keys: Default::default(),
             pane_move_from: None,
+            pane_button_down: false,
         }
     }
 }
@@ -937,6 +939,7 @@ impl PlotUi {
             plot_context_setup: None,
             plot_reconcile_printer_media: None,
             plot_setup_template: None,
+            setup_layouts: None,
         }
     }
 }

@@ -67,6 +67,13 @@ fn field_id(index: usize) -> &'static str {
     ids[index]
 }
 
+/// Whether `entity` is a grading record: its fields show but are not
+/// written here, a field changed alone leaving its site's faces and
+/// container out of step with it.
+fn read_only(entity: &EntityType) -> bool {
+    matches!(entity, EntityType::Extended(x) if x.data.toolset_record().is_some_and(|(_, d)| d.dxf_name == "AECC_GRADING"))
+}
+
 /// The record's fields, texts and handle references, when `entity` is kept
 /// as a raw record the codec decodes.
 pub fn section(entity: &EntityType) -> Option<PropSection> {
@@ -89,6 +96,7 @@ pub fn section(entity: &EntityType) -> Option<PropSection> {
         });
     }
     let record = record(entity)?;
+    let fixed = read_only(entity);
     let mut props = Vec::new();
     for (index, field) in record.fields.iter().enumerate() {
         let (code, value) = match field.value {
@@ -103,6 +111,7 @@ pub fn section(entity: &EntityType) -> Option<PropSection> {
         };
         let id = field_id(index);
         let value = match field.value {
+            _ if fixed => PropValue::ReadOnly(value),
             FilerValue::Bit(value) => PropValue::BoolToggle { field: id, value },
             _ => PropValue::PlainText(value),
         };
@@ -114,7 +123,7 @@ pub fn section(entity: &EntityType) -> Option<PropSection> {
         props.push(Property {
             label: format!("#{index} TV"),
             field: field_id(index),
-            value: PropValue::PlainText(text.clone()),
+            value: if fixed { PropValue::ReadOnly(text.clone()) } else { PropValue::PlainText(text.clone()) },
         });
     }
     // ponytail: a long record (a vehicle tracking path has ~9000 values)
@@ -147,6 +156,9 @@ pub fn apply(entity: &mut EntityType, field: &str, value: &str) -> bool {
     else {
         return false;
     };
+    if read_only(entity) {
+        return true;
+    }
     let Some(mut record) = record(entity) else {
         return false;
     };

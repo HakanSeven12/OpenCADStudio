@@ -28,7 +28,7 @@ pub fn marker_graphic(
     }
     graphic
 }
-fn set_block_origin(document: &mut Document, definition: Handle, origin: Vector3) {
+pub fn set_block_origin(document: &mut Document, definition: Handle, origin: Vector3) {
     let Some(record) = document
         .block_records
         .iter_mut()

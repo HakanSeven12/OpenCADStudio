@@ -9,10 +9,10 @@
 use crate::ui::message::Message;
 use crate::io::paper_catalog::{self, CustomPaper, Margins, PaperSize, PaperUnits};
 use crate::output::plot_device::PrinterCapabilities;
-use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form;
 use crate::ui::style::form::{hdivider, vseparator as vsep};
+use crate::{t, tf};
 use iced::widget::{
     Row, Space, button, checkbox, column, container, mouse_area, row, scrollable, text, text_input,
 };
@@ -1409,11 +1409,13 @@ fn output_choices(printers: &[String]) -> Vec<PlotChoice> {
     }
 }
 
-pub fn view_window(
-    s: &PlotDialogState,
+/// `layouts`: the layouts the page setup goes to, when they are several.
+pub fn view_window<'a>(
+    s: &'a PlotDialogState,
     print_all_options: bool,
+    layouts: &[String],
     sizing: crate::ui::modal::ModalSizing,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     let width = sizing.width;
     let height = sizing.height;
     // The web build always outputs PDF, whatever a stored dialog state says;
@@ -1503,7 +1505,13 @@ pub fn view_window(
         .height(height);
     let toolbar = toolbar(left_bar, action, width);
 
-    container(column![toolbar, hdivider(width), body].spacing(0))
+    let applies_to = (!layouts.is_empty()).then(|| {
+        container(text(tf!("Applies to: {}", layouts.join(", "))).size(11))
+            .padding([5, 14])
+            .width(width)
+    });
+
+    container(column![toolbar, applies_to, hdivider(width), body].spacing(0))
         .style(|theme: &Theme| container::Style {
             background: Some(Background::Color(theme.palette().background.base.color)),
             ..Default::default()
@@ -2343,7 +2351,7 @@ mod sidebar_layout_tests {
         .expect("headless renderer");
         let mut visible = |state: &PlotDialogState, label: &str| {
             let mut ui = iced_test::runtime::user_interface::UserInterface::build(
-                view_window(state, false, crate::ui::modal::ModalSizing::FILL),
+                view_window(state, false, &[], crate::ui::modal::ModalSizing::FILL),
                 iced::Size::new(1100.0, 800.0),
                 iced_test::runtime::user_interface::Cache::default(),
                 &mut renderer,
@@ -2379,7 +2387,7 @@ mod sidebar_layout_tests {
         .expect("headless renderer");
         let mut visible = |state: &PlotDialogState| {
             let mut ui = iced_test::runtime::user_interface::UserInterface::build(
-                view_window(state, false, crate::ui::modal::ModalSizing::FILL),
+                view_window(state, false, &[], crate::ui::modal::ModalSizing::FILL),
                 iced::Size::new(1100.0, 800.0),
                 iced_test::runtime::user_interface::Cache::default(),
                 &mut renderer,
@@ -2419,7 +2427,7 @@ mod sidebar_layout_tests {
         .expect("headless renderer");
         let mut visible = |state: &PlotDialogState| {
             let mut ui = iced_test::runtime::user_interface::UserInterface::build(
-                view_window(state, false, crate::ui::modal::ModalSizing::FILL),
+                view_window(state, false, &[], crate::ui::modal::ModalSizing::FILL),
                 iced::Size::new(1100.0, 800.0),
                 iced_test::runtime::user_interface::Cache::default(),
                 &mut renderer,
@@ -2472,7 +2480,7 @@ mod sidebar_layout_tests {
             ..Default::default()
         };
         let mut ui = iced_test::runtime::user_interface::UserInterface::build(
-            view_window(&state, false, crate::ui::modal::ModalSizing::FILL),
+            view_window(&state, false, &[], crate::ui::modal::ModalSizing::FILL),
             iced::Size::new(1100.0, 360.0),
             iced_test::runtime::user_interface::Cache::default(),
             &mut renderer,

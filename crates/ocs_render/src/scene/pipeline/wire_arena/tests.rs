@@ -487,6 +487,17 @@ fn the_chunked_cull_keeps_what_a_per_slab_cull_keeps() {
             visible_wire_ranges(slabs.iter().copied(), view, eye, 800, 600),
             "view {number}",
         );
+        // The same with some slabs hidden: single ones, neighbours and many.
+        for (every, run) in [(97, 1), (40, 7), (3, 1), (1, 1)] {
+            let hides = |at: usize| at % every < run;
+            let barriers: Vec<(u32, u32)> = slabs.iter().enumerate().filter(|(at, _)| hides(*at)).map(|(_, slab)| (slab.inst_off, slab.inst_off + slab.inst_len)).collect();
+            let shown = slabs.iter().enumerate().filter(|(at, _)| !hides(*at)).map(|(_, slab)| *slab);
+            assert_eq!(
+                index.visible_around(&barriers, view, eye, 800, 600),
+                visible_wire_ranges_around(shown, &barriers, view, eye, 800, 600),
+                "view {number}, {run} of {every} hidden",
+            );
+        }
     }
     assert!(kept_some >= 8, "most views must keep something to compare");
 }

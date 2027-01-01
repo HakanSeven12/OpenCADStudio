@@ -166,6 +166,10 @@ fn takes_whole_line(tokens: &[&str]) -> bool {
         // SETVAR still opens the two-step prompt. What follows a value that
         // ends for certain is the next command, see `setvar_words`.
         || (is("SETVAR") && setvar_words(tokens).is_none())
+        // `ANNOSCALE 1/2" = 1'-0"`: the scale has spaces in its name. After a
+        // scale without spaces, CANNOSCALE leaves the rest to the next command.
+        || ((is("ANNOSCALE") || is("CANNOSCALE"))
+            && crate::scene::Scene::parse_scale_name_ratio(&words.join(" ")).is_some())
         // GROUP editing (`GROUP RENAME/ADD/REMOVE ...`) takes its names
         // and handles on one line; a bare `GROUP <name>` still creates a
         // group through the interactive command.

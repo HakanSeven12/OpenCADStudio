@@ -162,8 +162,9 @@ inventory::submit!(crate::command::CommandStart::new(&["UCSICON"], || {
 }));
 
 inventory::submit!(crate::command::CommandStart::new(&["ANNOSCALE"], || {
-    use crate::command::ValuePromptCommand;
-    Box::new(ValuePromptCommand::new(
+    // Free text: a space belongs to the name of an architectural scale.
+    use crate::command::FreeTextValuePromptCommand;
+    Box::new(FreeTextValuePromptCommand::new(
         "ANNOSCALE",
         "ANNOSCALE  new annotation scale  (e.g. 1:50, 2:1, or a factor):",
     ))

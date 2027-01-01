@@ -923,7 +923,7 @@ fn activex_core_added_document_utility_and_geometry() {
     // Offset LINE & CIRCLE
     eval_str(r#"(setq _lo (vla-AddLine _ms '(0.0 0.0 0.0) '(10.0 0.0 0.0)))"#, &mut env).unwrap();
     eval_str(r#"(setq _off (car (vlax-safearray->list (vla-Offset _lo 2.0))))"#, &mut env).unwrap();
-    assert_eq!(eval_str("(vla-get-StartPoint _off)", &mut env).unwrap().to_string(), "(0.0 2.0 0.0)");
+    assert_eq!(eval_str("(vla-get-StartPoint _off)", &mut env).unwrap().to_string(), "(0.0 -2.0 0.0)");
 
     eval_str(r#"(setq _ci (vla-AddCircle _ms '(0.0 0.0 0.0) 5.0))"#, &mut env).unwrap();
     eval_str(r#"(setq _cio (car (vlax-safearray->list (vla-Offset _ci 3.0))))"#, &mut env).unwrap();
@@ -969,4 +969,52 @@ fn activex_core_added_document_utility_and_geometry() {
         eval_str("(vlax-safearray->list (vla-IntersectWith _pl _probe 1))", &mut env).unwrap(),
         Value::Nil
     );
+}
+
+#[test]
+fn activex_geometry_follows_direction_height_and_plane() {
+    let mut env = make_env();
+    let real = |code: &str, env: &mut _| match eval_str(code, env).unwrap() {
+        Value::Real(r) => r,
+        other => panic!("{code}: {other}"),
+    };
+    eval_str("(setq _ms (vla-get-ModelSpace (vla-get-ActiveDocument (vlax-get-acad-object))))", &mut env).unwrap();
+
+    // A positive distance goes to the right: a counterclockwise square gets larger.
+    eval_str(
+        r#"(setq _sq (vla-AddLightWeightPolyline _ms '(0.0 0.0 10.0 0.0 10.0 10.0 0.0 10.0)))
+           (vla-put-Closed _sq :vlax-true)
+           (setq _big (car (vlax-safearray->list (vla-Offset _sq 1.0)))
+                 _small (car (vlax-safearray->list (vla-Offset _sq -1.0))))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert!((real("(vla-get-Area _big)", &mut env) - 144.0).abs() < 1e-9);
+    assert!((real("(vla-get-Area _small)", &mut env) - 64.0).abs() < 1e-9);
+    assert!(eval_str("(vla-Offset _sq -6.0)", &mut env).is_err(), "nothing is left of the square");
+
+    // The angle of an ellipse is seen from its center, the parameter is not.
+    eval_str("(setq _el (vla-AddEllipse _ms '(0.0 0.0 0.0) '(10.0 0.0 0.0) 0.5))", &mut env).unwrap();
+    assert!((real("(vla-get-EndAngle _el)", &mut env) - std::f64::consts::TAU).abs() < 1e-9);
+    eval_str("(vla-put-EndAngle _el (/ pi 4.0))", &mut env).unwrap();
+    assert!((real("(vla-get-EndAngle _el)", &mut env) - std::f64::consts::FRAC_PI_4).abs() < 1e-9);
+    assert!((real("(vla-get-EndParameter _el)", &mut env) - 2.0_f64.atan()).abs() < 1e-9);
+
+    // Lines that pass over each other do not meet.
+    eval_str(
+        r#"(setq _a (vla-AddLine _ms '(0.0 0.0 0.0) '(10.0 0.0 0.0))
+                 _b (vla-AddLine _ms '(5.0 -5.0 3.0) '(5.0 5.0 3.0)))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(eval_str("(vlax-safearray->list (vla-IntersectWith _a _b 0))", &mut env).unwrap(), Value::Nil);
+
+    // A circle is not turned out of its plane; a line is, and a circle about Z.
+    eval_str("(setq _c (vla-AddCircle _ms '(5.0 0.0 0.0) 2.0))", &mut env).unwrap();
+    assert!(eval_str("(vla-Rotate3D _c '(0.0 0.0 0.0) '(0.0 1.0 0.0) 0.5)", &mut env).is_err());
+    assert!(eval_str("(vla-Mirror3D _c '(0.0 0.0 0.0) '(1.0 0.0 1.0) '(0.0 1.0 0.0))", &mut env).is_err());
+    eval_str("(vla-Rotate3D _c '(0.0 0.0 0.0) '(0.0 0.0 1.0) pi)", &mut env).unwrap();
+    assert!((real("(vla-get-Radius _c)", &mut env) - 2.0).abs() < 1e-9);
+    eval_str("(vla-Rotate3D _a '(0.0 0.0 0.0) '(0.0 1.0 0.0) (/ pi -2.0))", &mut env).unwrap();
+    assert!((real("(caddr (vla-get-EndPoint _a))", &mut env) - 10.0).abs() < 1e-9);
 }

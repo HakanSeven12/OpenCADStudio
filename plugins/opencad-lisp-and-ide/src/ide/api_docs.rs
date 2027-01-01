@@ -3291,7 +3291,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "vla-SendCommand",
         signature: "(vla-SendCommand doc command-str) -> nil",
-        description: "Executes a command string in the document.",
+        description: "Executes a command string in the document. A space or a line end is an Enter.",
         snippet: "(vla-SendCommand doc \"REGEN \")\n",
         category: "Object Model",
         dxf_summary: None,
@@ -3539,7 +3539,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "vla-Rotate3D",
         signature: "(vla-Rotate3D obj pt1 pt2 angle-rad) -> nil",
-        description: "Rotates an entity in 3D space about the axis passing through pt1 and pt2 by angle-rad radians.",
+        description: "Rotates an entity in 3D space about the axis passing through pt1 and pt2 by angle-rad radians. A flat entity (circle, text, block) turns about an axis parallel to Z only.",
         snippet: "(vla-Rotate3D obj '(0 0 0) '(0 0 1) (/ pi 2.0))\n",
         category: "Object Model",
         dxf_summary: None,
@@ -3547,7 +3547,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "vla-Mirror3D",
         signature: "(vla-Mirror3D obj pt1 pt2 pt3) -> vla-object",
-        description: "Mirrors an entity across the 3D plane defined by three non-collinear points and returns the mirrored copy.",
+        description: "Mirrors an entity across the 3D plane defined by three non-collinear points and returns the mirrored copy. A flat entity (circle, text, block) needs an upright plane.",
         snippet: "(vla-Mirror3D obj '(5 0 0) '(5 1 0) '(5 0 1))\n",
         category: "Object Model",
         dxf_summary: None,
@@ -3555,7 +3555,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "vla-Offset",
         signature: "(vla-Offset obj distance) -> safearray",
-        description: "Creates an offset copy of a LINE, CIRCLE, ARC, or LWPOLYLINE by distance and returns it in a safearray.",
+        description: "Creates an offset copy of a LINE, CIRCLE, ARC, or LWPOLYLINE without arcs and returns it in a safearray. A positive distance makes a circle or an arc larger and goes to the right of the direction of a line or polyline.",
         snippet: "(vla-Offset obj 2.5)\n",
         category: "Object Model",
         dxf_summary: None,
@@ -3563,7 +3563,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "vla-IntersectWith",
         signature: "(vla-IntersectWith obj other-obj extend-option) -> safearray",
-        description: "Computes XY intersections between two geometric entities (LINE, RAY, XLINE, CIRCLE, ARC, LWPOLYLINE) with extend option 0-3 (acExtendNone..acExtendBoth), returning a flat double safearray.",
+        description: "Computes the intersections of two entities (LINE, RAY, XLINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE) at the same height with extend option 0-3 (acExtendNone..acExtendBoth), returning a flat double safearray.",
         snippet: "(vlax-safearray->list (vla-IntersectWith ln1 ln2 acExtendNone))\n",
         category: "Object Model",
         dxf_summary: None,

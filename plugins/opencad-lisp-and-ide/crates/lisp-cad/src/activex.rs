@@ -438,18 +438,98 @@ fn val_to_string(val: &Value) -> String {
     }
 }
 
-/// The attributes of an INSERT, in order. They follow it in the drawing up to its SEQEND.
-fn insert_attributes(br: &dyn CadBridge, insert: u64) -> Vec<Value> {
+/// The attributes of an INSERT or the vertices of a heavy POLYLINE, in order.
+/// They follow it in the drawing up to its SEQEND.
+pub(crate) fn sub_entities(br: &dyn CadBridge, owner: u64, etype: &str) -> Vec<u64> {
+    let kind = match etype {
+        "INSERT" => "ATTRIB",
+        "POLYLINE" => "VERTEX",
+        _ => return Vec::new(),
+    };
     let mut out = Vec::new();
-    let mut next = br.ent_next(Some(insert));
+    let mut next = br.ent_next(Some(owner));
     while let Some(h) = next {
         match br.ent_get(h, None) {
-            Ok(rec) if dxf_str(&rec, 0) == Some("ATTRIB") => out.push(Value::VlaObject(h)),
+            Ok(rec) if dxf_str(&rec, 0) == Some(kind) => out.push(h),
             _ => break,
         }
         next = br.ent_next(Some(h));
     }
     out
+}
+
+fn insert_attributes(br: &dyn CadBridge, insert: u64) -> Vec<Value> {
+    sub_entities(br, insert, "INSERT").into_iter().map(Value::VlaObject).collect()
+}
+
+/// Makes a copy of an object, each of its lists changed by `map`. An INSERT with
+/// attributes and a heavy POLYLINE are a sequence closed by a SEQEND: all of it
+/// is made, so the copy is whole and the next object can be made.
+pub(crate) fn copy_entity(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    etype: &str,
+    map: &dyn Fn(&str, Vec<(i16, DxfValue)>) -> Vec<(i16, DxfValue)>,
+) -> Result<Value, LispError> {
+    let strip = |recs: Vec<(i16, DxfValue)>| -> Vec<(i16, DxfValue)> {
+        recs.into_iter().filter(|(c, _)| *c != 5 && *c != -1).collect()
+    };
+    let children = sub_entities(br, handle, etype);
+    let mut head = map(etype, strip(br.ent_get(handle, None).map_err(LispError::Cad)?));
+    let copied = if children.is_empty() {
+        if etype == "INSERT" {
+            head.retain(|(c, _)| *c != 66);
+        }
+        br.ent_make(&head).map_err(LispError::Cad)?
+    } else {
+        set_dxf_code(&mut head, 66, DxfValue::Int(1));
+        let mut lists = vec![head];
+        for child in children {
+            let recs = strip(br.ent_get(child, None).map_err(LispError::Cad)?);
+            let kind = dxf_str(&recs, 0).unwrap_or("").to_ascii_uppercase();
+            lists.push(map(&kind, recs));
+        }
+        make_sequence(br, &lists)?
+    };
+    mark_vla_alive(copied);
+    Ok(Value::VlaObject(copied))
+}
+
+/// Makes an object and those that belong to it, and closes it with a SEQEND.
+pub(crate) fn make_sequence(
+    br: &mut dyn CadBridge,
+    lists: &[Vec<(i16, DxfValue)>],
+) -> Result<u64, LispError> {
+    let mut made = Vec::with_capacity(lists.len());
+    for list in lists {
+        match br.ent_make(list) {
+            Ok(h) => made.push(h),
+            Err(e) => {
+                br.cancel_ent_make();
+                return Err(LispError::Cad(e));
+            }
+        }
+    }
+    let end = br.ent_make(&[(0, DxfValue::Str("SEQEND".into()))]).map_err(LispError::Cad)?;
+    // The drawing answers the SEQEND with the finished object.
+    let is_end = br.ent_get(end, None).is_ok_and(|r| dxf_str(&r, 0) == Some("SEQEND"));
+    Ok(if is_end { made[0] } else { end })
+}
+
+/// Turns, moves or scales an object in place, with the objects that belong to it.
+pub(crate) fn transform_entity(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    etype: &str,
+    mat: &[[f64; 4]; 4],
+) -> Result<(), LispError> {
+    let children = sub_entities(br, handle, etype);
+    for h in std::iter::once(handle).chain(children) {
+        let recs = br.ent_get(h, None).map_err(LispError::Cad)?;
+        let kind = dxf_str(&recs, 0).unwrap_or("").to_ascii_uppercase();
+        br.ent_mod(&transform_records(&kind, recs, mat)).map_err(LispError::Cad)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn set_dxf_code(records: &mut Vec<(i16, DxfValue)>, code: i16, val: DxfValue) {
@@ -1785,7 +1865,12 @@ fn vlax_invoke_method_inner(
                         })
                     }
                 };
-                br.execute_command(cmd).map_err(LispError::Cad)?;
+                // A space or a line end is an Enter: the last one runs what stands
+                // before it, and one more after it is an empty answer.
+                let keys = cmd.replace("\r\n", " ").replace(['\r', '\n'], " ");
+                let keys = keys.strip_suffix(' ').unwrap_or(&keys);
+                let tokens: Vec<String> = keys.split(' ').map(str::to_owned).collect();
+                br.execute_command_args(&tokens).map_err(LispError::Cad)?;
                 Ok(Value::Nil)
             }
             "PURGEALL" => {
@@ -2472,28 +2557,7 @@ fn invoke_entity_method(
                     actual: extra.len(),
                 });
             }
-            let strip = |recs: Vec<(i16, DxfValue)>| -> Vec<(i16, DxfValue)> {
-                recs.into_iter().filter(|(c, _)| *c != 5 && *c != -1).collect()
-            };
-            let attribs = if etype == "INSERT" { insert_attributes(br, handle) } else { Vec::new() };
-            let mut cloned = strip(records);
-            if attribs.is_empty() {
-                let new_h = br.ent_make(&cloned).map_err(LispError::Cad)?;
-                return Ok(Value::VlaObject(new_h));
-            }
-            // An INSERT with attributes is a sequence (INSERT, ATTRIBs, SEQEND): make all of it,
-            // so the sequence is closed and the copy is the finished INSERT.
-            set_dxf_code(&mut cloned, 66, DxfValue::Int(1));
-            br.ent_make(&cloned).map_err(LispError::Cad)?;
-            for a in attribs {
-                let Value::VlaObject(ah) = a else { continue };
-                let recs = br.ent_get(ah, None).map_err(LispError::Cad)?;
-                br.ent_make(&strip(recs)).map_err(LispError::Cad)?;
-            }
-            let new_h = br
-                .ent_make(&[(0, DxfValue::Str("SEQEND".to_string()))])
-                .map_err(LispError::Cad)?;
-            Ok(Value::VlaObject(new_h))
+            copy_entity(br, handle, &etype, &|_, records| records)
         }
         "MOVE" => {
             if extra.len() != 2 {
@@ -2534,6 +2598,9 @@ fn invoke_entity_method(
                 set_dxf_code(&mut moved, 38, DxfValue::Real(dz));
             }
             br.ent_mod(&moved).map_err(LispError::Cad)?;
+            for child in sub_entities(br, handle, &etype) {
+                invoke_entity_method(br, child, method_upper, extra, env_rc)?;
+            }
             Ok(Value::Nil)
         }
         "ROTATE" => {
@@ -2573,6 +2640,9 @@ fn invoke_entity_method(
                 }
             }
             br.ent_mod(&rotated).map_err(LispError::Cad)?;
+            for child in sub_entities(br, handle, &etype) {
+                invoke_entity_method(br, child, method_upper, extra, env_rc)?;
+            }
             Ok(Value::Nil)
         }
         "SCALEENTITY" => {
@@ -2601,7 +2671,9 @@ fn invoke_entity_method(
                     if let DxfValue::Real(r) = val {
                         *r *= sf.abs();
                     }
-                } else if matches!(*code, 41 | 42 | 43) && etype == "INSERT" {
+                } else if (matches!(*code, 41 | 42 | 43) && etype == "INSERT")
+                    || (matches!(*code, 40 | 41) && matches!(etype.as_str(), "POLYLINE" | "VERTEX"))
+                {
                     if let DxfValue::Real(r) = val {
                         *r *= sf;
                     }
@@ -2609,6 +2681,9 @@ fn invoke_entity_method(
             }
             crate::activex_attdef::scale_width(&mut scaled, &etype, sf.abs());
             br.ent_mod(&scaled).map_err(LispError::Cad)?;
+            for child in sub_entities(br, handle, &etype) {
+                invoke_entity_method(br, child, method_upper, extra, env_rc)?;
+            }
             Ok(Value::Nil)
         }
         "MIRROR" => {
@@ -2636,53 +2711,51 @@ fn invoke_entity_method(
                 [2.0 * px - pt[0], 2.0 * py - pt[1], pt[2]]
             };
 
-            let mut mirrored: Vec<(i16, DxfValue)> = records
-                .into_iter()
-                .filter(|(c, _)| *c != 5 && *c != -1)
-                .collect();
-            let mut old_sa = None;
-            let mut old_ea = None;
-            let mut has_rot50 = false;
-            for (code, val) in &mut mirrored {
-                if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
-                    if let DxfValue::Point(pt) = val {
-                        *pt = map_point_group(&etype, *code, *pt, reflect_pt);
-                    }
-                } else if *code == 42 && etype == "LWPOLYLINE" {
-                    if let DxfValue::Real(b) = val {
-                        *b = -*b;
-                    }
-                } else if *code == 50 {
-                    if let DxfValue::Real(a) = val {
-                        if etype == "ARC" {
-                            old_sa = Some(*a);
-                        } else {
-                            *a = (2.0 * axis_ang - *a).rem_euclid(TAU);
-                            has_rot50 = true;
+            let mirror = |etype: &str, mut mirrored: Vec<(i16, DxfValue)>| {
+                let mut old_sa = None;
+                let mut old_ea = None;
+                let mut has_rot50 = false;
+                for (code, val) in &mut mirrored {
+                    if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
+                        if let DxfValue::Point(pt) = val {
+                            *pt = map_point_group(etype, *code, *pt, reflect_pt);
+                        }
+                    } else if *code == 42 && matches!(etype, "LWPOLYLINE" | "VERTEX") {
+                        if let DxfValue::Real(b) = val {
+                            *b = -*b;
+                        }
+                    } else if *code == 50 {
+                        if let DxfValue::Real(a) = val {
+                            if etype == "ARC" {
+                                old_sa = Some(*a);
+                            } else {
+                                *a = (2.0 * axis_ang - *a).rem_euclid(TAU);
+                                has_rot50 = true;
+                            }
+                        }
+                    } else if *code == 51 && etype == "ARC" {
+                        if let DxfValue::Real(a) = val {
+                            old_ea = Some(*a);
                         }
                     }
-                } else if *code == 51 && etype == "ARC" {
-                    if let DxfValue::Real(a) = val {
-                        old_ea = Some(*a);
+                }
+                if !has_rot50 && matches!(etype, "TEXT" | "MTEXT" | "INSERT" | "ATTDEF" | "ATTRIB") {
+                    let new_rot = (2.0 * axis_ang).rem_euclid(TAU);
+                    if new_rot > 1e-12 {
+                        set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_rot));
                     }
                 }
-            }
-            if !has_rot50 && matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT" | "ATTDEF" | "ATTRIB") {
-                let new_rot = (2.0 * axis_ang).rem_euclid(TAU);
-                if new_rot > 1e-12 {
-                    set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_rot));
+                if etype == "ARC" {
+                    if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
+                        let new_sa = (2.0 * axis_ang - ea).rem_euclid(TAU);
+                        let new_ea = (2.0 * axis_ang - sa).rem_euclid(TAU);
+                        set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_sa));
+                        set_dxf_code(&mut mirrored, 51, DxfValue::Real(new_ea));
+                    }
                 }
-            }
-            if etype == "ARC" {
-                if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
-                    let new_sa = (2.0 * axis_ang - ea).rem_euclid(TAU);
-                    let new_ea = (2.0 * axis_ang - sa).rem_euclid(TAU);
-                    set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_sa));
-                    set_dxf_code(&mut mirrored, 51, DxfValue::Real(new_ea));
-                }
-            }
-            let new_h = br.ent_make(&mirrored).map_err(LispError::Cad)?;
-            Ok(Value::VlaObject(new_h))
+                mirrored
+            };
+            copy_entity(br, handle, &etype, &mirror)
         }
         "TRANSFORMBY" => {
             if extra.len() != 1 {
@@ -2692,8 +2765,7 @@ fn invoke_entity_method(
                 });
             }
             let mat = parse_tmatrix(&extra[0])?;
-            let transformed = transform_records(&etype, records, &mat);
-            br.ent_mod(&transformed).map_err(LispError::Cad)?;
+            transform_entity(br, handle, &etype, &mat)?;
             Ok(Value::Nil)
         }
         "EXPLODE" if etype == "INSERT" => {
@@ -3065,6 +3137,8 @@ fn map_point_group(
         ("WIPEOUT", 13 | 14) => pt,
         // A viewport's view (12) and its snap and grid (13-15) are of the model it shows.
         ("VIEWPORT", 12..=15) => pt,
+        // The point of a heavy polyline only gives its elevation.
+        ("POLYLINE", 10) => [0.0, 0.0, map(pt)[2]],
         ("WIPEOUT", 11 | 12) | ("SPLINE", 12 | 13) | ("ELLIPSE", 11) => {
             let (origin, end) = (map([0.0; 3]), map(pt));
             std::array::from_fn(|i| end[i] - origin[i])
@@ -3568,7 +3642,7 @@ pub fn vlax_dump_object(
         // Curve & geometry properties
         "Length", "Area", "Circumference", "Radius", "Diameter", "Center", "StartPoint", "EndPoint",
         "StartAngle", "EndAngle", "TotalAngle", "ArcLength", "MajorRadius", "MinorRadius",
-        "MajorAxis", "RadiusRatio", "Angle", "Delta", "DirectionVector", "SecondPoint",
+        "MajorAxis", "RadiusRatio", "StartParameter", "EndParameter", "Angle", "Delta", "DirectionVector", "SecondPoint",
         "Degree", "ControlPoints", "FitPoints", "NumberOfControlPoints", "NumberOfFitPoints",
         "Closed", "Elevation", "ConstantWidth", "Coordinates", "BasePoint", "Origin",
         // Text, MText, Attribute & AttDef properties
@@ -3739,13 +3813,15 @@ pub(crate) fn transform_records(
                     *r *= scale_x;
                 }
             }
-        } else if matches!(*code, 41 | 42 | 43) && etype == "INSERT" {
+        } else if (matches!(*code, 41 | 42 | 43) && etype == "INSERT")
+            || (matches!(*code, 40 | 41) && matches!(etype, "POLYLINE" | "VERTEX"))
+        {
             if let DxfValue::Real(r) = val {
                 if scale_x > 1e-12 {
                     *r *= scale_x;
                 }
             }
-        } else if *code == 42 && etype == "LWPOLYLINE" && is_reflected {
+        } else if *code == 42 && matches!(etype, "LWPOLYLINE" | "VERTEX") && is_reflected {
             if let DxfValue::Real(b) = val {
                 *b = -*b;
             }

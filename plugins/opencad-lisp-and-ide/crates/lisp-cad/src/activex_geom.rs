@@ -10,8 +10,8 @@ use std::f64::consts::TAU;
 use lisp_core::{LispError, SafeArray, Value};
 
 use crate::activex::{
-    dxf_f64, dxf_i64, dxf_pt, dxf_str, is_vla_released, mark_vla_alive, pt_to_lisp, set_dxf_code,
-    transform_records, val_to_f64, val_to_point,
+    copy_entity, dxf_f64, dxf_i64, dxf_pt, dxf_str, is_vla_released, make_sequence, mark_vla_alive,
+    pt_to_lisp, set_dxf_code, transform_entity, transform_records, val_to_f64, val_to_point,
 };
 use crate::activex_items::vlax_bool;
 use crate::bridge::{CadBridge, DxfValue};
@@ -202,41 +202,22 @@ pub(crate) fn invoke_space_method(
             let is_3d = method_upper == "ADD3DPOLY";
             let poly_flags = if is_3d { 8 } else { 0 };
             let vtx_flags = if is_3d { 32 } else { 0 };
-            let poly_h = match br.ent_make(&[
+            // A 2D polyline lies at one height, which its own point gives.
+            let elevation = if is_3d { 0.0 } else { pts[0][2] };
+            let mut lists = vec![vec![
                 (0, DxfValue::Str("POLYLINE".into())),
                 (66, DxfValue::Int(1)),
                 (70, DxfValue::Int(poly_flags)),
-                (10, DxfValue::Point([0.0, 0.0, 0.0])),
-            ]) {
-                Ok(h) => h,
-                Err(e) => return Some(Err(LispError::Cad(e))),
-            };
-            for pt in pts {
-                if let Err(e) = br.ent_make(&[
+                (10, DxfValue::Point([0.0, 0.0, elevation])),
+            ]];
+            lists.extend(pts.into_iter().map(|pt| {
+                vec![
                     (0, DxfValue::Str("VERTEX".into())),
-                    (10, DxfValue::Point(pt)),
+                    (10, DxfValue::Point(if is_3d { pt } else { [pt[0], pt[1], elevation] })),
                     (70, DxfValue::Int(vtx_flags)),
-                ]) {
-                    br.cancel_ent_make();
-                    return Some(Err(LispError::Cad(e)));
-                }
-            }
-            match br.ent_make(&[(0, DxfValue::Str("SEQEND".into()))]) {
-                Ok(seq_h) => {
-                    let handle = if br
-                        .ent_get(seq_h, None)
-                        .ok()
-                        .and_then(|r| dxf_str(&r, 0).map(|s| s.eq_ignore_ascii_case("SEQEND")))
-                        .unwrap_or(false)
-                    {
-                        poly_h
-                    } else {
-                        seq_h
-                    };
-                    Ok(Value::VlaObject(handle))
-                }
-                Err(e) => Err(LispError::Cad(e)),
-            }
+                ]
+            }));
+            make_sequence(br, &lists).map(Value::VlaObject)
         }
         "ADDSPLINE" => {
             if extra.len() != 3 {
@@ -396,6 +377,21 @@ pub(crate) fn invoke_space_method(
                 elist.push((10, DxfValue::Point(pt)));
             }
             if let Some(h) = ann_handle {
+                let recs = match br.ent_get(h, None) {
+                    Ok(recs) => recs,
+                    Err(e) => return Some(Err(LispError::Cad(e))),
+                };
+                let kind = match dxf_str(&recs, 0).unwrap_or("") {
+                    "MTEXT" => 0,
+                    "TOLERANCE" => 1,
+                    "INSERT" => 2,
+                    other => {
+                        return Some(Err(LispError::Cad(format!(
+                            "AddLeader: the annotation must be an MText, a Tolerance or a block reference, not {other}"
+                        ))))
+                    }
+                };
+                elist.push((73, DxfValue::Int(kind)));
                 elist.push((340, DxfValue::Handle(h)));
             }
             br.ent_make(&elist)
@@ -415,7 +411,12 @@ pub(crate) fn has_entity_property(etype: &str, prop_upper: &str, check_writable:
         "RAY" | "XLINE" => matches!(prop_upper, "DIRECTIONVECTOR" | "SECONDPOINT"),
         "ELLIPSE" => matches!(
             prop_upper,
-            "MAJORAXIS" | "RADIUSRATIO" | "STARTANGLE" | "ENDANGLE"
+            "MAJORAXIS"
+                | "RADIUSRATIO"
+                | "STARTANGLE"
+                | "ENDANGLE"
+                | "STARTPARAMETER"
+                | "ENDPARAMETER"
         ),
         _ => false,
     };
@@ -436,6 +437,15 @@ pub(crate) fn has_entity_property(etype: &str, prop_upper: &str, check_writable:
         _ => false,
     };
     rw || ro
+}
+
+/// The angle of a direction after its part across the major axis is scaled by
+/// `ratio`, whole turns kept: with the radius ratio of an ellipse it turns a
+/// parameter into the angle seen from the center, with its inverse back again.
+fn stretch_angle(angle: f64, ratio: f64) -> f64 {
+    let turns = (angle / TAU).floor() * TAU;
+    let (s, c) = (angle - turns).sin_cos();
+    turns + (s * ratio).atan2(c).rem_euclid(TAU)
 }
 
 pub(crate) fn get_entity_property(
@@ -472,8 +482,16 @@ pub(crate) fn get_entity_property(
             Some(pt_to_lisp(major))
         }
         ("ELLIPSE", "RADIUSRATIO") => Some(Value::Real(dxf_f64(records, 40).unwrap_or(1.0))),
-        ("ELLIPSE", "STARTANGLE") => Some(Value::Real(dxf_f64(records, 41).unwrap_or(0.0))),
-        ("ELLIPSE", "ENDANGLE") => Some(Value::Real(dxf_f64(records, 42).unwrap_or(TAU))),
+        ("ELLIPSE", "STARTPARAMETER") => Some(Value::Real(dxf_f64(records, 41).unwrap_or(0.0))),
+        ("ELLIPSE", "ENDPARAMETER") => Some(Value::Real(dxf_f64(records, 42).unwrap_or(TAU))),
+        ("ELLIPSE", "STARTANGLE" | "ENDANGLE") => {
+            let param = if prop_upper == "STARTANGLE" {
+                dxf_f64(records, 41).unwrap_or(0.0)
+            } else {
+                dxf_f64(records, 42).unwrap_or(TAU)
+            };
+            Some(Value::Real(stretch_angle(param, dxf_f64(records, 40).unwrap_or(1.0))))
+        }
         ("SPLINE", "DEGREE") => Some(Value::Int(dxf_i64(records, 71).unwrap_or(3))),
         ("SPLINE", "CLOSED") => {
             let flags = dxf_i64(records, 70).unwrap_or(0);
@@ -578,26 +596,21 @@ pub(crate) fn put_entity_property(
             set_dxf_code(records, 40, DxfValue::Real(r));
             Some(Ok(()))
         }
-        ("ELLIPSE", "STARTANGLE") => {
+        ("ELLIPSE", "STARTANGLE" | "ENDANGLE" | "STARTPARAMETER" | "ENDPARAMETER") => {
             let a = match val_to_f64(val) {
                 Ok(a) => a,
                 Err(e) => return Some(Err(e)),
             };
             if !a.is_finite() {
-                return Some(Err(LispError::Cad(format!("Invalid StartAngle: {a}"))));
+                return Some(Err(LispError::Cad(format!("Invalid {prop_upper}: {a}"))));
             }
-            set_dxf_code(records, 41, DxfValue::Real(a));
-            Some(Ok(()))
-        }
-        ("ELLIPSE", "ENDANGLE") => {
-            let a = match val_to_f64(val) {
-                Ok(a) => a,
-                Err(e) => return Some(Err(e)),
+            let param = if prop_upper.ends_with("ANGLE") {
+                stretch_angle(a, 1.0 / dxf_f64(records, 40).filter(|r| *r > 0.0).unwrap_or(1.0))
+            } else {
+                a
             };
-            if !a.is_finite() {
-                return Some(Err(LispError::Cad(format!("Invalid EndAngle: {a}"))));
-            }
-            set_dxf_code(records, 42, DxfValue::Real(a));
+            let code = if prop_upper.starts_with("START") { 41 } else { 42 };
+            set_dxf_code(records, code, DxfValue::Real(param));
             Some(Ok(()))
         }
         _ => None,
@@ -623,12 +636,26 @@ pub(crate) fn is_entity_method(method_upper: &str) -> bool {
 
 const MAX_ARRAY_COPIES: usize = 100_000;
 
-fn strip_handles(records: &[(i16, DxfValue)], etype: &str) -> Vec<(i16, DxfValue)> {
-    records
-        .iter()
-        .filter(|(c, _)| *c != 5 && *c != -1 && !(etype == "INSERT" && *c == 66))
-        .cloned()
-        .collect()
+/// Whether `mat` can be applied to the object. One that lies in a plane (a
+/// circle, a text, a block) has its plane given apart from its points, and only
+/// a turn about Z or a mirror across an upright plane leaves that as it is.
+fn check_plane(
+    records: &[(i16, DxfValue)],
+    etype: &str,
+    method: &str,
+    mat: &[[f64; 4]; 4],
+) -> Result<(), LispError> {
+    let of_points = match etype {
+        "LINE" | "POINT" | "RAY" | "XLINE" | "3DFACE" | "SPLINE" => true,
+        "POLYLINE" => dxf_i64(records, 70).unwrap_or(0) & 8 != 0,
+        _ => false,
+    };
+    let stays_level = [mat[0][2], mat[1][2], mat[2][0], mat[2][1]].iter().all(|v| v.abs() < 1e-9);
+    if of_points || (stays_level && mat[2][2] > 0.0) {
+        Ok(())
+    } else {
+        Err(LispError::Cad(format!("{method}: turning {etype} out of its plane is not supported")))
+    }
 }
 
 fn translation_matrix(dx: f64, dy: f64, dz: f64) -> [[f64; 4]; 4] {
@@ -689,7 +716,7 @@ fn plane_reflection_matrix(p1: [f64; 3], normal: [f64; 3]) -> [[f64; 4]; 4] {
 
 pub(crate) fn invoke_entity_method(
     br: &mut dyn CadBridge,
-    _handle: u64,
+    handle: u64,
     records: &[(i16, DxfValue)],
     etype: &str,
     method_upper: &str,
@@ -699,12 +726,12 @@ pub(crate) fn invoke_entity_method(
         return None;
     }
     Some(match method_upper {
-        "ARRAYRECTANGULAR" => invoke_array_rectangular(br, records, etype, extra),
-        "ARRAYPOLAR" => invoke_array_polar(br, records, etype, extra),
-        "ROTATE3D" => invoke_rotate3d(br, records, etype, extra),
-        "MIRROR3D" => invoke_mirror3d(br, records, etype, extra),
+        "ARRAYRECTANGULAR" => invoke_array_rectangular(br, handle, etype, extra),
+        "ARRAYPOLAR" => invoke_array_polar(br, handle, etype, extra),
+        "ROTATE3D" => invoke_rotate3d(br, handle, records, etype, extra),
+        "MIRROR3D" => invoke_mirror3d(br, handle, records, etype, extra),
         "OFFSET" => invoke_offset(br, records, etype, extra),
-        "INTERSECTWITH" => invoke_intersect_with(br, records, etype, extra),
+        "INTERSECTWITH" => invoke_intersect_with(br, handle, records, etype, extra),
         _ => unreachable!(),
     })
 }
@@ -722,7 +749,7 @@ fn parse_pos_count(val: &Value, name: &str) -> Result<usize, LispError> {
 
 fn invoke_array_rectangular(
     br: &mut dyn CadBridge,
-    records: &[(i16, DxfValue)],
+    handle: u64,
     etype: &str,
     extra: &[Value],
 ) -> Result<Value, LispError> {
@@ -750,7 +777,6 @@ fn invoke_array_rectangular(
     if !dx.is_finite() || !dy.is_finite() || !dz.is_finite() {
         return Err(LispError::Cad("ArrayRectangular: distances must be finite".into()));
     }
-    let base = strip_handles(records, etype);
     let mut created = Vec::new();
     for l in 0..levels {
         for r in 0..rows {
@@ -759,10 +785,7 @@ fn invoke_array_rectangular(
                     continue;
                 }
                 let mat = translation_matrix(c as f64 * dx, r as f64 * dy, l as f64 * dz);
-                let moved = transform_records(etype, base.clone(), &mat);
-                let h = br.ent_make(&moved).map_err(LispError::Cad)?;
-                mark_vla_alive(h);
-                created.push(Value::VlaObject(h));
+                created.push(copy_entity(br, handle, etype, &|kind, recs| transform_records(kind, recs, &mat))?);
             }
         }
     }
@@ -771,7 +794,7 @@ fn invoke_array_rectangular(
 
 fn invoke_array_polar(
     br: &mut dyn CadBridge,
-    records: &[(i16, DxfValue)],
+    handle: u64,
     etype: &str,
     extra: &[Value],
 ) -> Result<Value, LispError> {
@@ -800,20 +823,17 @@ fn invoke_array_polar(
     } else {
         fill / (count - 1) as f64
     };
-    let base = strip_handles(records, etype);
     let mut created = Vec::with_capacity(count - 1);
     for i in 1..count {
         let mat = z_rotation_about_matrix(center, step * i as f64);
-        let rotated = transform_records(etype, base.clone(), &mat);
-        let h = br.ent_make(&rotated).map_err(LispError::Cad)?;
-        mark_vla_alive(h);
-        created.push(Value::VlaObject(h));
+        created.push(copy_entity(br, handle, etype, &|kind, recs| transform_records(kind, recs, &mat))?);
     }
     Ok(SafeArray::from_items(9, created))
 }
 
 fn invoke_rotate3d(
     br: &mut dyn CadBridge,
+    handle: u64,
     records: &[(i16, DxfValue)],
     etype: &str,
     extra: &[Value],
@@ -834,13 +854,14 @@ fn invoke_rotate3d(
         return Err(LispError::Cad("Rotate3D: axis points must be distinct".into()));
     };
     let mat = axis_rotation_matrix(p1, axis, angle);
-    let transformed = transform_records(etype, records.to_vec(), &mat);
-    br.ent_mod(&transformed).map_err(LispError::Cad)?;
+    check_plane(records, etype, "Rotate3D", &mat)?;
+    transform_entity(br, handle, etype, &mat)?;
     Ok(Value::Nil)
 }
 
 fn invoke_mirror3d(
     br: &mut dyn CadBridge,
+    handle: u64,
     records: &[(i16, DxfValue)],
     etype: &str,
     extra: &[Value],
@@ -867,10 +888,8 @@ fn invoke_mirror3d(
         ));
     };
     let mat = plane_reflection_matrix(p1, normal);
-    let mirrored = transform_records(etype, strip_handles(records, etype), &mat);
-    let h = br.ent_make(&mirrored).map_err(LispError::Cad)?;
-    mark_vla_alive(h);
-    Ok(Value::VlaObject(h))
+    check_plane(records, etype, "Mirror3D", &mat)?;
+    copy_entity(br, handle, etype, &|kind, recs| transform_records(kind, recs, &mat))
 }
 
 fn invoke_offset(
@@ -891,7 +910,8 @@ fn invoke_offset(
             "Offset: distance must be finite and non-zero, got {dist}"
         )));
     }
-    let mut copy = strip_handles(records, etype);
+    let mut copy = records.to_vec();
+    copy.retain(|(c, _)| *c != 5 && *c != -1);
     match etype {
         "LINE" => {
             let p1 = dxf_pt(records, 10).unwrap_or([0.0; 3]);
@@ -902,8 +922,9 @@ fn invoke_offset(
             if len <= 1e-12 {
                 return Err(LispError::Cad("Offset: degenerate line".into()));
             }
-            let ox = -dy / len * dist;
-            let oy = dx / len * dist;
+            // To the right of its direction, as an arc gets larger.
+            let ox = dy / len * dist;
+            let oy = -dx / len * dist;
             set_dxf_code(&mut copy, 10, DxfValue::Point([p1[0] + ox, p1[1] + oy, p1[2]]));
             set_dxf_code(&mut copy, 11, DxfValue::Point([p2[0] + ox, p2[1] + oy, p2[2]]));
         }
@@ -959,6 +980,8 @@ fn invoke_offset(
     Ok(SafeArray::from_items(9, vec![Value::VlaObject(h)]))
 }
 
+/// The vertices moved `dist` to the right of the direction they are drawn in, so
+/// a counterclockwise polygon gets larger.
 fn offset_polyline_vertices(
     verts: &[[f64; 3]],
     closed: bool,
@@ -976,8 +999,8 @@ fn offset_polyline_vertices(
         if len <= 1e-12 {
             return Err(LispError::Cad("Offset: zero-length polyline segment".into()));
         }
-        let nx = -dy / len * dist;
-        let ny = dx / len * dist;
+        let nx = dy / len * dist;
+        let ny = -dx / len * dist;
         seg_lines.push(([a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny]));
     }
     let mut out = Vec::with_capacity(n);
@@ -990,11 +1013,26 @@ fn offset_polyline_vertices(
         } else {
             let prev = seg_lines[(i + seg_count - 1) % seg_count];
             let curr = seg_lines[i % seg_count];
-            if let Some(p) = intersect_infinite_lines_2d(prev.0, prev.1, curr.0, curr.1) {
+            let back = (prev.1[0] - prev.0[0]) * (curr.1[0] - curr.0[0])
+                + (prev.1[1] - prev.0[1]) * (curr.1[1] - curr.0[1])
+                < 0.0;
+            let crossing = intersect_infinite_lines_2d(prev.0, prev.1, curr.0, curr.1);
+            if back && crossing.is_none() {
+                return Err(LispError::Cad("Offset: a polyline that runs back over itself is not supported".into()));
+            }
+            if let Some(p) = crossing {
                 out.push([p[0], p[1], z]);
             } else {
                 out.push([curr.0[0], curr.0[1], z]);
             }
+        }
+    }
+    // A segment that vanishes or turns round would have to be cut out.
+    for i in 0..seg_count {
+        let (a, b) = (out[i], out[(i + 1) % n]);
+        let (from, to) = seg_lines[i];
+        if (b[0] - a[0]) * (to[0] - from[0]) + (b[1] - a[1]) * (to[1] - from[1]) <= 0.0 {
+            return Err(LispError::Cad("Offset: the distance is too large for a segment of the polyline".into()));
         }
     }
     Ok(out)
@@ -1025,7 +1063,12 @@ enum GeomPrim {
     },
 }
 
-fn extract_prims(records: &[(i16, DxfValue)], etype: &str) -> Result<Vec<GeomPrim>, LispError> {
+fn extract_prims(
+    br: &dyn CadBridge,
+    handle: u64,
+    records: &[(i16, DxfValue)],
+    etype: &str,
+) -> Result<Vec<GeomPrim>, LispError> {
     match etype {
         "LINE" => {
             let p1 = dxf_pt(records, 10).unwrap_or([0.0; 3]);
@@ -1097,7 +1140,7 @@ fn extract_prims(records: &[(i16, DxfValue)], etype: &str) -> Result<Vec<GeomPri
             }
         }
         "LWPOLYLINE" | "POLYLINE" => {
-            let info = curve::extract_curve_info(records);
+            let info = crate::cad_builtins::curve_info(br, handle)?;
             let closed = info.is_closed;
             let mut prims = Vec::new();
             if let curve::CurveGeometry::Polyline { segments, .. } = info.geometry {
@@ -1172,6 +1215,11 @@ fn angle_on_arc(ang: f64, start: f64, sweep: f64, full: bool) -> bool {
     }
 }
 
+/// Objects that pass over each other at different heights do not meet.
+fn same_height(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-6 * (1.0 + a.abs().max(b.abs()))
+}
+
 fn intersect_prims(a: GeomPrim, ext_a: bool, b: GeomPrim, ext_b: bool, out: &mut Vec<[f64; 3]>) {
     const EPS: f64 = 1e-7;
     match (a, b) {
@@ -1207,8 +1255,8 @@ fn intersect_prims(a: GeomPrim, ext_a: bool, b: GeomPrim, ext_b: bool, out: &mut
                 && ((ext_a && a_ext_e) || t <= amax + EPS);
             let ok_b = ((ext_b && b_ext_s) || u >= bmin - EPS)
                 && ((ext_b && b_ext_e) || u <= bmax + EPS);
-            if ok_a && ok_b {
-                let z = a1[2] + t * (a2[2] - a1[2]);
+            let z = a1[2] + t * (a2[2] - a1[2]);
+            if ok_a && ok_b && same_height(z, b1[2] + u * (b2[2] - b1[2])) {
                 out.push([a1[0] + t * dax, a1[1] + t * day, z]);
             }
         }
@@ -1259,7 +1307,9 @@ fn intersect_prims(a: GeomPrim, ext_a: bool, b: GeomPrim, ext_b: bool, out: &mut
                 let x = p1[0] + t * dx;
                 let y = p1[1] + t * dy;
                 let ang = (y - center[1]).atan2(x - center[0]);
-                if (ext_b && can_ext) || angle_on_arc(ang, start_angle, sweep, full) {
+                if same_height(p1[2] + t * (p2[2] - p1[2]), center[2])
+                    && ((ext_b && can_ext) || angle_on_arc(ang, start_angle, sweep, full))
+                {
                     out.push([x, y, center[2]]);
                 }
             }
@@ -1288,7 +1338,7 @@ fn intersect_prims(a: GeomPrim, ext_a: bool, b: GeomPrim, ext_b: bool, out: &mut
             let dx = c2[0] - c1[0];
             let dy = c2[1] - c1[1];
             let d = dx.hypot(dy);
-            if d <= 1e-12 || d > r1 + r2 + EPS || d < (r1 - r2).abs() - EPS {
+            if !same_height(c1[2], c2[2]) || d <= 1e-12 || d > r1 + r2 + EPS || d < (r1 - r2).abs() - EPS {
                 return;
             }
             let a_dist = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
@@ -1318,6 +1368,7 @@ fn intersect_prims(a: GeomPrim, ext_a: bool, b: GeomPrim, ext_b: bool, out: &mut
 
 fn invoke_intersect_with(
     br: &mut dyn CadBridge,
+    handle: u64,
     records: &[(i16, DxfValue)],
     etype: &str,
     extra: &[Value],
@@ -1356,8 +1407,8 @@ fn invoke_intersect_with(
     };
     let other_recs = br.ent_get(other_handle, None).map_err(LispError::Cad)?;
     let other_type = dxf_str(&other_recs, 0).unwrap_or("").to_ascii_uppercase();
-    let prims_a = extract_prims(records, etype)?;
-    let prims_b = extract_prims(&other_recs, &other_type)?;
+    let prims_a = extract_prims(br, handle, records, etype)?;
+    let prims_b = extract_prims(br, other_handle, &other_recs, &other_type)?;
     let ext_a = ext_opt == 1 || ext_opt == 3;
     let ext_b = ext_opt == 2 || ext_opt == 3;
 

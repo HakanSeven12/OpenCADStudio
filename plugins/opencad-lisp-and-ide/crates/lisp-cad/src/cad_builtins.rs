@@ -4494,7 +4494,7 @@ fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
 /// is refused as the reference refuses it. For heavy 2D/3D `POLYLINE` entities
 /// whose vertices live in following `VERTEX` sub-entities (`entnext` until
 /// `SEQEND`), collects those vertices so all `vlax-curve-*` queries work.
-fn curve_info(br: &dyn CadBridge, handle: u64) -> Result<crate::curve::CurveInfo, LispError> {
+pub(crate) fn curve_info(br: &dyn CadBridge, handle: u64) -> Result<crate::curve::CurveInfo, LispError> {
     let mut records = br.ent_get(handle, None).map_err(LispError::Cad)?;
     let is_heavy_poly = records.iter().any(|(c, v)| {
         *c == 0 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case("POLYLINE"))

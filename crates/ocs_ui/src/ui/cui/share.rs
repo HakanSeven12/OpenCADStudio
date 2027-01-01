@@ -184,6 +184,19 @@ pub fn unpack(file: &mut CuiFile) -> Option<Shared> {
     Some(shared)
 }
 
+/// Take everything [`pack`] added out of `file`, also where it was added more
+/// than once, and keep only the pictures. How many could not be kept.
+pub fn strip(file: &mut CuiFile) -> usize {
+    let mut failed = 0;
+    while file.extra.iter().any(|raw| xml::tag_of(raw) == TAG) {
+        // One that cannot be read is out of the file too.
+        if let Some(shared) = unpack(file) {
+            failed += store_pictures(file, &shared.pictures);
+        }
+    }
+    failed
+}
+
 /// Keep `pictures` in the settings folder and let `file` use the copies: a
 /// copy is named by what it holds, not by the name the file gives. How many
 /// could not be kept.

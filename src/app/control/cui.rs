@@ -42,14 +42,23 @@ impl OpenCADStudio {
     }
 
     /// `cui_set`: `value`, a customization file's XML, in place of the
-    /// user's file.
+    /// user's file. Of what an exported file holds beside the customization
+    /// only the pictures are kept.
     pub(super) fn control_cui_set(&mut self, req: &Value) -> Result<(), Value> {
         let text = req
             .get("value")
             .and_then(Value::as_str)
             .ok_or_else(|| failure("invalid_request", "Missing value"))?;
-        let file = crate::ui::cui::xml::read(text)
+        let mut file = crate::ui::cui::xml::read(text)
             .map_err(|error| failure("invalid_value", format!("{error:?}")))?;
+        // An exported file also lists the aliases and the shortcuts of the
+        // settings. They are not part of the user's file: kept there, the
+        // next export would list them twice.
+        let lost = crate::ui::cui::share::strip(&mut file);
+        if lost > 0 {
+            self.command_line
+                .push_error(&crate::tr!("cui", "import-lost-pictures", count = lost));
+        }
         self.set_user_cui(file);
         Ok(())
     }

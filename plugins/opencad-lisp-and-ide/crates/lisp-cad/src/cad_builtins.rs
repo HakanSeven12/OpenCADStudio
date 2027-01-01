@@ -1646,16 +1646,24 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     // ── 8. LData Persistent Storage: (vlax-ldata-*) ───────────────────────────
 
+    fn ldata_dict_name(arg: &Value) -> Result<String, LispError> {
+        match arg {
+            Value::Str(s) => Ok(s.clone()),
+            Value::Sym(s) => Ok(s.as_str().to_string()),
+            Value::VlaObject(h) | Value::Ename(h) => Ok(format!("__VLAX_LDATA_OBJ_{h:X}")),
+            other => Err(LispError::TypeError {
+                expected: "dict string/symbol or vla-object/ename",
+                actual: other.to_string(),
+            }),
+        }
+    }
+
     let b = bridge.clone();
     env.def_subr("VLAX-LDATA-PUT", move |args, _| {
-        if args.len() != 3 {
-            return Err(LispError::WrongArgCount { expected: "3 (dict key val)", actual: args.len() });
+        if !(3..=4).contains(&args.len()) {
+            return Err(LispError::WrongArgCount { expected: "3 or 4 (dict key val [private])", actual: args.len() });
         }
-        let dict = match &args[0] {
-            Value::Str(s) => s.as_str(),
-            Value::Sym(s) => s.as_str(),
-            other => return Err(LispError::TypeError { expected: "dict string/symbol", actual: other.to_string() }),
-        };
+        let dict = ldata_dict_name(&args[0])?;
         let key = match &args[1] {
             Value::Str(s) => s.as_str(),
             Value::Sym(s) => s.as_str(),
@@ -1663,27 +1671,23 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let val_repr = lisp_core::ast::exact_repr(&args[2]);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
-        br.ldata_put(dict, key, &val_repr).map_err(LispError::Cad)?;
+        br.ldata_put(&dict, key, &val_repr).map_err(LispError::Cad)?;
         Ok(args[2].clone())
     });
 
     let b = bridge.clone();
     env.def_subr("VLAX-LDATA-GET", move |args, _| {
-        if !(2..=3).contains(&args.len()) {
-            return Err(LispError::WrongArgCount { expected: "2-3 (dict key [default])", actual: args.len() });
+        if !(2..=4).contains(&args.len()) {
+            return Err(LispError::WrongArgCount { expected: "2 to 4 (dict key [default [private]])", actual: args.len() });
         }
-        let dict = match &args[0] {
-            Value::Str(s) => s.as_str(),
-            Value::Sym(s) => s.as_str(),
-            other => return Err(LispError::TypeError { expected: "dict string/symbol", actual: other.to_string() }),
-        };
+        let dict = ldata_dict_name(&args[0])?;
         let key = match &args[1] {
             Value::Str(s) => s.as_str(),
             Value::Sym(s) => s.as_str(),
             other => return Err(LispError::TypeError { expected: "key string/symbol", actual: other.to_string() }),
         };
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
-        match br.ldata_get(dict, key) {
+        match br.ldata_get(&dict, key) {
             Some(s) => Ok(lisp_core::parse_one(&s).unwrap_or(Value::Str(s))),
             // A missing key gives the default, when there is one.
             None => Ok(args.get(2).cloned().unwrap_or(Value::Nil)),
@@ -1692,14 +1696,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("VLAX-LDATA-DELETE", move |args, _| {
-        if args.len() != 2 {
-            return Err(LispError::WrongArgCount { expected: "2 (dict key)", actual: args.len() });
+        if !(2..=3).contains(&args.len()) {
+            return Err(LispError::WrongArgCount { expected: "2 or 3 (dict key [private])", actual: args.len() });
         }
-        let dict = match &args[0] {
-            Value::Str(s) => s.as_str(),
-            Value::Sym(s) => s.as_str(),
-            other => return Err(LispError::TypeError { expected: "dict string/symbol", actual: other.to_string() }),
-        };
+        let dict = ldata_dict_name(&args[0])?;
         let key = match &args[1] {
             Value::Str(s) => s.as_str(),
             Value::Sym(s) => s.as_str(),
@@ -1707,25 +1707,21 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         // Nothing to delete gives nil.
-        if br.ldata_get(dict, key).is_none() {
+        if br.ldata_get(&dict, key).is_none() {
             return Ok(Value::Nil);
         }
-        br.ldata_delete(dict, key).map_err(LispError::Cad)?;
+        br.ldata_delete(&dict, key).map_err(LispError::Cad)?;
         Ok(Value::T)
     });
 
     let b = bridge.clone();
     env.def_subr("VLAX-LDATA-LIST", move |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (dict)", actual: args.len() });
+        if !(1..=2).contains(&args.len()) {
+            return Err(LispError::WrongArgCount { expected: "1 or 2 (dict [private])", actual: args.len() });
         }
-        let dict = match &args[0] {
-            Value::Str(s) => s.as_str(),
-            Value::Sym(s) => s.as_str(),
-            other => return Err(LispError::TypeError { expected: "dict string/symbol", actual: other.to_string() }),
-        };
+        let dict = ldata_dict_name(&args[0])?;
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
-        let items = br.ldata_list(dict);
+        let items = br.ldata_list(&dict);
         let mut list_pairs = Vec::new();
         for (k, v) in items {
             let val_node = lisp_core::parse_one(&v).unwrap_or(Value::Str(v));
@@ -3259,6 +3255,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         };
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         let info = curve_info(&*br, handle)?;
+        if matches!(
+            info.geometry,
+            crate::curve::CurveGeometry::Ray { .. } | crate::curve::CurveGeometry::XLine { .. }
+        ) {
+            return Ok(Value::Nil);
+        }
         Ok(Value::Real(crate::curve::curve_area(&info)))
     });
 
@@ -4055,7 +4057,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let handle = match &args[0] {
             Value::VlaObject(h) | Value::Ename(h) => *h,
-            _ => return Ok(Value::Nil),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "vla-object",
+                    actual: other.to_string(),
+                })
+            }
         };
         let _scope = crate::activex::ScopeGuard::for_bridge(&b);
         let br = b.lock().unwrap_or_else(|e| e.into_inner());

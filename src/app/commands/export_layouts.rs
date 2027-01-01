@@ -116,10 +116,14 @@ impl OpenCADStudio {
         layouts: Vec<String>,
         folder: PathBuf,
     ) -> Task<Message> {
-        if self.tabs[self.active_tab].id != tab || !self.can_export_layouts() {
+        // Another drawing may have come to the front while the folder was picked.
+        let Some(i) = self.tabs.iter().position(|open| open.id == tab) else {
+            return Task::none();
+        };
+        if !self.can_export_layouts() {
             return Task::none();
         }
-        let path = self.tabs[self.active_tab].current_path.as_ref();
+        let path = self.tabs[i].current_path.as_ref();
         let drawing = path.and_then(|path| path.file_stem()).map_or_else(
             || "Drawing".into(),
             |name| name.to_string_lossy().into_owned(),
@@ -150,7 +154,7 @@ impl OpenCADStudio {
             .map(|name| name.to_string_lossy().into_owned())
             .collect();
         if there.is_empty() {
-            return self.start_layout_export(self.active_tab, jobs);
+            return self.start_layout_export(i, jobs);
         }
         let mut def = DialogDef::new(crate::t!("Export Layouts to Model"))
             .with_control(DialogControl::InfoText {

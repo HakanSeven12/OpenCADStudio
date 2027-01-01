@@ -305,6 +305,19 @@ fn the_answer_exports_the_drawing_that_asked() {
     assert_eq!(app.active_tab, other, "that one stays in front");
 }
 
+/// The folder is for the drawing that asked, too.
+#[test]
+fn the_folder_exports_the_drawing_that_asked() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut app = plan(folder.path());
+    let message = to_folder(&app, &["B"], folder.path());
+    let _ = app.update_root(Message::Tab(TabMsg::New));
+    let other = app.active_tab;
+    run(&mut app, message);
+    assert_eq!(lines(&folder.path().join("Plan_B.dwg")), [2.0]);
+    assert_eq!(app.active_tab, other, "that one stays in front");
+}
+
 #[test]
 fn an_answer_during_another_export_replaces_nothing() {
     let (folder, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

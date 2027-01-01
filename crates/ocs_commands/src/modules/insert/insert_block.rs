@@ -955,6 +955,16 @@ impl CadCommand for InsertBlockCommand {
     fn command_line_assist_mut(&mut self) -> Option<&mut dyn crate::command::CommandLineAssist> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for InsertBlockCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::ScaleX | Step::Corner | Step::XyzX)
+    }
 }
 
 impl crate::command::CommandLineAssist for InsertBlockCommand {

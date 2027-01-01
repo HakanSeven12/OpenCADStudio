@@ -977,6 +977,16 @@ impl CadCommand for PlanSheetsCommand {
             false,
         ))
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for PlanSheetsCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::Second)
+    }
 }
 
 // ── Autocomplete registry ─────────────────────────────────

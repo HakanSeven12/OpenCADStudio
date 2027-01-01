@@ -146,7 +146,7 @@ fn start_topo_grid(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     let rest = command_text.split_once(' ').map_or("", |(_, rest)| rest).trim();
     if rest.is_empty() {
         use crate::command::CadCommand;
-        let command = ScriptPromptCommand::new("TOPOGRID", Box::new(flow));
+        let command = ScriptPromptCommand::new("TOPOGRID", Box::new(flow)).corner_at(1);
         app.command_line.push_info(&command.prompt());
         app.tabs[i].active_cmd = Some(Box::new(command));
         return Some(Task::none());

@@ -103,6 +103,16 @@ impl CadCommand for LimitsCommand {
             )),
         }
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for LimitsCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, LimitsStep::OppositeCorner(_))
+    }
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["LIMITS"] });

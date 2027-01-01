@@ -455,6 +455,16 @@ impl CadCommand for XclipCommand {
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for XclipCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        self.step == Step::RectSecond
+    }
 }
 
 impl crate::command::SelectionGathering for XclipCommand {
@@ -594,6 +604,10 @@ impl CadCommand for ClipCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        self.inner.as_ref()?.point_step_details()
     }
 }
 

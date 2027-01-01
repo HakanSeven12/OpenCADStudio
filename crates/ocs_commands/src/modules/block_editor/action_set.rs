@@ -546,6 +546,16 @@ impl CadCommand for ActionSetCommand {
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for ActionSetCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.mode, Some(Mode::Frame)) && !self.polygon_frame && self.frame.len() == 1
+    }
 }
 
 impl crate::command::SelectionGathering for ActionSetCommand {

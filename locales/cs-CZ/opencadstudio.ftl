@@ -3554,6 +3554,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (osa)  Určete bod vedlejší osy nebo zadejte délku poloosy [hlavní r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (osa) Určete druhý koncový bod hlavní osy:
     .ellipse-arc-specify-center = ELLIPSE ARC Určete střed:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Určete první koncový bod hlavní osy:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Určete druhý koncový bod hlavní osy:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Určete bod koncového úhlu nebo zadejte úhel [počátek=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Určete koncový bod hlavní osy:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Určete bod vedlejší osy nebo zadejte délku poloosy [hlavní r=__ocs_arg_r__]:

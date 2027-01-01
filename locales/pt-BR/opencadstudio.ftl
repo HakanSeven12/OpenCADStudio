@@ -3549,6 +3549,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Eixo)  Especifique o ponto do eixo menor ou digite o semicomprimento [r maior=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Eixo)  Especifique a segunda extremidade do eixo maior:
     .ellipse-arc-specify-center = ELLIPSE ARC  Especifique o centro:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Especifique a primeira extremidade do eixo maior:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Especifique a segunda extremidade do eixo maior:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Especifique o ponto do ângulo final ou digite um ângulo [início=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Especifique a extremidade do eixo maior:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Especifique o ponto do eixo menor ou digite o semicomprimento [r maior=__ocs_arg_r__]:

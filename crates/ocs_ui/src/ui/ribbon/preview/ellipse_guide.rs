@@ -1,5 +1,5 @@
-//! Ordered picks for the three ellipse tools. In this editor ELLIPSE_ARC
-//! starts at the centre, whereas ELLIPSE starts at an end of the first axis.
+//! Ordered picks for the three ellipse tools. ELLIPSE and ELLIPSE_ARC start at
+//! an end of the first axis, ELLIPSE_CENTER at the centre.
 use super::{canvas, chrome, mouse, Message, Point, Rectangle, Renderer, Theme, PI, TAU};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -40,7 +40,7 @@ impl canvas::Program<Message> for EllipseGuide {
         };
         let axis = |a, b| canvas::Path::line(a, b);
         let (left, right, top) = (point(PI), point(0.0), point(PI * 0.5));
-        let base = if *self == Self::Ends { left } else { center };
+        let base = if *self == Self::Center { center } else { left };
         let helper = canvas::Stroke::default()
             .with_width(1.0)
             .with_color(chrome::muted(theme));
@@ -77,10 +77,10 @@ impl canvas::Program<Message> for EllipseGuide {
                 ..Default::default()
             });
         };
-        if *self == Self::Ends {
-            mark(1, base, -12.0, 0.0);
-        } else {
+        if *self == Self::Center {
             mark(1, base, -7.0, 12.0);
+        } else {
+            mark(1, base, -12.0, 0.0);
         }
         mark(2, right, 12.0, 0.0);
         mark(3, top, -2.0, -13.0);

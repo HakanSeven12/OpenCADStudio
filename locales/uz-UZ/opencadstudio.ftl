@@ -3549,6 +3549,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Öq)  Kiçik öq nuqtasini belgilang yoki yarim uzunlikni kiriting  [katta r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Öq)  Katta öqning ikkinçi oxirgi nuqtasini belgilang:
     .ellipse-arc-specify-center = ELLIPSE ARC  Markazni belgilang:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Katta öqning birinçi oxirgi nuqtasini belgilang:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Katta öqning ikkinçi oxirgi nuqtasini belgilang:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Tugaş burçagi nuqtasini belgilang yoki burçak kiriting  [boşl.=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Katta öqning oxirgi nuqtasini belgilang:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Kiçik öq nuqtasini belgilang yoki yarim uzunlikni kiriting  [katta r=__ocs_arg_r__]:

@@ -564,8 +564,8 @@ pub struct DynSpec {
     pub anchor: DynAnchor,
     pub fields: Vec<DynFieldSpec>,
     pub guide: DynGuide,
-    /// Far end of a reference line through `anchor` (only used by
-    /// [`DynGuide::Perp`]); `None` otherwise.
+    /// Far end of a reference line through `anchor`: what [`DynGuide::Perp`] is
+    /// square to, and where an angle counts from.
     pub ref_point: Option<DVec3>,
 }
 

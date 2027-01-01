@@ -3525,6 +3525,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE(轴)指定小轴点或类型为半长[major r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE(轴)指定主轴的第二个终点:
     .ellipse-arc-specify-center = ELLIPSE ARC  指定中心点：
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  指定主轴的第一端点 :
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  指定主轴的第二个终点:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  指定端点角度点或输入角度  [start=__ocs_arg_sa__]：
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  指定长轴端点：
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  指定短轴点或输入半长  [major r=__ocs_arg_r__]：

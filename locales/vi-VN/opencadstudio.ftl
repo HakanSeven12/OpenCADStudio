@@ -3554,6 +3554,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Trục)  Chỉ định điểm trục nhỏ hoặc nhập nửa chiều dài  [r lớn=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Trục)  Chỉ định điểm cuối thứ hai của trục lớn:
     .ellipse-arc-specify-center = ELLIPSE ARC Chỉ định tâm:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Chỉ định điểm cuối thứ nhất của trục lớn:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Chỉ định điểm cuối thứ hai của trục lớn:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Chỉ định điểm góc cuối hoặc nhập góc  [đầu=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Chỉ định điểm cuối trục lớn:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Chỉ định điểm trục nhỏ hoặc nhập nửa chiều dài  [r lớn=__ocs_arg_r__]:

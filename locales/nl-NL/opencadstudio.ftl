@@ -3549,6 +3549,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis) Vermeld het punt van de kleine as of de halve lengte van het type [major r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis) Geef het tweede eindpunt van de hoofdas aan:
     .ellipse-arc-specify-center = ELLIPSE ARC Centrum opgeven:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Geef het eerste eindpunt van de hoofdas:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Geef het tweede eindpunt van de hoofdas aan:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Geef eindhoekpunt op of typ een hoek [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Geef eindpunt van de hoofdas op:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Geef een punt van de kleine as of een halve lengte van het type [major r=__ocs_arg_r__]:

@@ -623,11 +623,22 @@ impl OpenCADStudio {
                 // absolute CCW angle in the UCS plane, not a cursor-signed
                 // magnitude — keep it literal. Only the polar Distance+Angle
                 // pair uses the cursor-signed `angle_rad`.
+                // A step that reads it unsigned from a direction of its own (an
+                // elliptical arc's axis) shows it from there.
+                let from = self.tabs[i].dyn_ref.filter(|_| {
+                    let polar = self.tabs[i].dyn_guide == crate::command::DynGuide::Polar;
+                    let command = self.tabs[i].active_cmd.as_ref();
+                    polar && command.and_then(|c| c.dynamic_input()).is_some_and(|c| !c.dyn_auto_sign_angle())
+                });
+                let from = from.map_or(0.0, |to| {
+                    let to = xf.vec_to_ucs(to - base);
+                    to.y.atan2(to.x)
+                });
                 let a = fields[0]
                     .buffer
                     .as_deref()
                     .and_then(eval_dynamic_angle)
-                    .unwrap_or(live_a);
+                    .map_or(live_a, |typed| from + typed);
                 Some(rel(glam::DVec3::new(
                     live_d * a.cos(),
                     live_d * a.sin(),

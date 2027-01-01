@@ -3549,6 +3549,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axe) Spécifiez le point d'axe mineur ou la demi-longueur [grand r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis) Indiquez le deuxième paramètre de l'axe principal:
     .ellipse-arc-specify-center = ELLIPSE ARC Spécifier le centre:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Indiquez le premier paramètre de l'axe principal:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Indiquez le deuxième paramètre de l'axe principal:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Spécifier le point d'angle ou saisir un angle [départ=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Spécifiez le paramètre principal de l'axe :
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Spécifier un point d'axe mineur ou une demi-longueur [principale r=__ocs_arg_r__]:

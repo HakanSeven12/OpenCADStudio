@@ -3548,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Ос)  Посочи точка на малката ос или въведи половин дължина  [голяма r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Ос)  Посочи втора крайна точка на голямата ос:
     .ellipse-arc-specify-center = ELLIPSE ARC  Посочи център:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Посочи първа крайна точка на голямата ос:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Посочи втора крайна точка на голямата ос:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Посочи точка на краен ъгъл или въведи ъгъл  [начало=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Посочи крайна точка на голямата ос:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Посочи точка на малката ос или въведи половин дължина  [голяма r=__ocs_arg_r__]:

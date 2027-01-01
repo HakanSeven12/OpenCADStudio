@@ -3526,6 +3526,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Eksen)  Küçük eksen noktasını belirtin veya yarı uzunluğu yazın [büyük yarıçap=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Eksen)  Büyük eksenin ikinci uç noktasını belirtin:
     .ellipse-arc-specify-center = ELLIPSE ARC  Merkezi belirtin:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Büyük eksenin ilk uç noktasını belirtin:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Büyük eksenin ikinci uç noktasını belirtin:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Bitiş açısı noktasını belirtin veya açıyı yazın [başlangıç=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Büyük eksen uç noktasını belirtin:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Küçük eksen noktasını belirtin veya yarı uzunluğu yazın [büyük yarıçap=__ocs_arg_r__]:

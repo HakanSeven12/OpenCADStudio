@@ -3548,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Oś) Podaj punkt osi pomocniczej lub wpisz połowę długości [główny r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Oś) Określ drugi punkt końcowy osi głównej:
     .ellipse-arc-specify-center = ELLIPSE ARC Określ środek:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Określ pierwszy punkt końcowy osi głównej:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Określ drugi punkt końcowy osi głównej:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Określ punkt kąta końcowego lub wpisz kąt [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Określ punkt końcowy osi głównej:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Podaj punkt osi pomocniczej lub wpisz połowę długości [główny r=__ocs_arg_r__]:

@@ -3548,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Άξονας)  Ορίστε σημείο μικρού άξονα ή πληκτρολογήστε το ημιμήκος  [μεγ. r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Άξονας)  Ορίστε δεύτερο άκρο του μεγάλου άξονα:
     .ellipse-arc-specify-center = ELLIPSE ARC  Ορίστε κέντρο:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Ορίστε πρώτο άκρο του μεγάλου άξονα:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Ορίστε δεύτερο άκρο του μεγάλου άξονα:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Ορίστε σημείο τελικής γωνίας ή πληκτρολογήστε γωνία  [αρχή=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Ορίστε άκρο του μεγάλου άξονα:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Ορίστε σημείο μικρού άξονα ή πληκτρολογήστε το ημιμήκος  [μεγ. r=__ocs_arg_r__]:

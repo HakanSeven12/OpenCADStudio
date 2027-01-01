@@ -3549,6 +3549,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis)  ກຳນົດຈຸດແກນໂທ ຫຼື ພິມເຄິ່ງຄວາມຍາວ  [ແກນເອກ r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis)  ກຳນົດຈຸດປາຍທີສອງຂອງແກນເອກ:
     .ellipse-arc-specify-center = ELLIPSE ARC  ກຳນົດຈຸດໃຈກາງ:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  ກຳນົດຈຸດປາຍທຳອິດຂອງແກນເອກ:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  ກຳນົດຈຸດປາຍທີສອງຂອງແກນເອກ:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  ກຳນົດຈຸດມຸມສິ້ນສຸດ ຫຼື ພິມມຸມ  [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  ກຳນົດຈຸດປາຍແກນເອກ:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  ກຳນົດຈຸດແກນໂທ ຫຼື ພິມເຄິ່ງຄວາມຍາວ  [ແກນເອກ r=__ocs_arg_r__]:

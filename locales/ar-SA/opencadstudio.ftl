@@ -3565,6 +3565,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (محور)  حدد نقطة المحور الأصغر أو اكتب نصف الطول [نصف قطر الأكبر=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (محور)  حدد نقطة النهاية الثانية للمحور الأكبر:
     .ellipse-arc-specify-center = ELLIPSE ARC  حدد المركز:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  حدد نقطة النهاية الأولى للمحور الأكبر:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  حدد نقطة النهاية الثانية للمحور الأكبر:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  حدد نقطة زاوية النهاية أو اكتب الزاوية [البداية=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  حدد نقطة نهاية المحور الأكبر:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  حدد نقطة المحور الأصغر أو اكتب نصف الطول [نصف قطر الأكبر=__ocs_arg_r__]:

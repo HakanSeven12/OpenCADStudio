@@ -3558,6 +3558,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (ось)  Укажите конечную точку второй оси [первая полуось = __ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (ось)  Укажите конечную точку первой оси:
     .ellipse-arc-specify-center = ELLIPSE ARC  Укажите центр:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Укажите начальную точку первой оси:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Укажите конечную точку первой оси:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Укажите точку конечного угла или введите угол [начальный угол = __ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Укажите конечную точку первой оси:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Укажите конечную точку второй оси [первая полуось = __ocs_arg_r__]:

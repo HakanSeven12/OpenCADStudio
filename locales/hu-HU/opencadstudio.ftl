@@ -3544,6 +3544,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (tengely)  Jelöljön ki pontot a kistengelyen, vagy adja meg a félhosszát [nagyobb sugár=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (tengely)  Adja meg a főtengely második végpontját:
     .ellipse-arc-specify-center = ELLIPSE ARC  Adja meg a középpontot:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Adja meg a főtengely első végpontját:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Adja meg a főtengely második végpontját:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Jelölje ki a végszöget, vagy írja be a szöget [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Adja meg a főtengely végpontját:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Jelöljön ki pontot a kistengelyen, vagy adja meg a félhosszát [nagyobb sugár=__ocs_arg_r__]:

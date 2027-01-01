@@ -3536,6 +3536,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE（軸） 短軸点または半長を指定 [長軸半径=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE（軸） 長軸の 2 点目を指定:
     .ellipse-arc-specify-center = ELLIPSE ARC  中心を指定:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  長軸の 1 点目を指定:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  長軸の 2 点目を指定:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  終了角度点または角度を指定 [開始=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  長軸端点を指定:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  短軸点または半長を指定 [長軸半径=__ocs_arg_r__]:

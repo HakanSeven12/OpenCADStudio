@@ -3549,6 +3549,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Achse) Kleineren Achsenpunkt oder Typhalblänge angeben [großes r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Achse) Geben Sie den zweiten Endpunkt der Hauptachse an:
     .ellipse-arc-specify-center = ELLIPSE ARC Mittelpunkt angeben:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Geben Sie den ersten Endpunkt der Hauptachse an:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Geben Sie den zweiten Endpunkt der Hauptachse an:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Endwinkelpunkt oder Winkel angeben [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Endpunkt der Hauptachse angeben:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Kleinachsenpunkt oder Typhalblänge angeben [Hauptachse r=__ocs_arg_r__]:

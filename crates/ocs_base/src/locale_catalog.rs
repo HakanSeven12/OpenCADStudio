@@ -4630,6 +4630,8 @@ catalog! {
         "ELLIPSE (Axis)  Specify minor axis point or type half-length  [major r={}]:" => Some(("draw", "ellipse-axis-specify-minor-axis-point-or-type")),
         "ELLIPSE (Axis)  Specify second endpoint of major axis:" => Some(("draw", "ellipse-axis-specify-second-endpoint-of-major")),
         "ELLIPSE ARC  Specify center:" => Some(("draw", "ellipse-arc-specify-center")),
+        "ELLIPSE ARC  Specify first endpoint of major axis:" => Some(("draw", "ellipse-arc-specify-first-endpoint")),
+        "ELLIPSE ARC  Specify second endpoint of major axis:" => Some(("draw", "ellipse-arc-specify-second-endpoint")),
         "ELLIPSE ARC  Specify end angle point or type an angle  [start=%{sa}]:" => Some(("draw", "ellipse-arc-specify-end-angle-point-or-type-de")),
         "ELLIPSE ARC  Specify major axis endpoint:" => Some(("draw", "ellipse-arc-specify-major-axis-endpoint")),
         "ELLIPSE ARC  Specify minor axis point or type half-length  [major r=%{r}]:" => Some(("draw", "ellipse-arc-specify-minor-axis-point-or-type-h")),

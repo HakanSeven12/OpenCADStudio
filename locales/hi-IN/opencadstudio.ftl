@@ -3533,6 +3533,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis) लघु अक्ष बिंदु निर्दिष्ट करें या अर्ध-लंबाई दर्ज करें [दीर्घ अक्ष त्रिज्या=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis) प्रमुख अक्ष के दूसरे समापन बिंदु को निर्दिष्ट करें:
     .ellipse-arc-specify-center = ELLIPSE ARC निर्दिष्ट केंद्र:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  प्रमुख अक्ष के पहले समापन बिंदु को निर्दिष्ट करें:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  प्रमुख अक्ष के दूसरे समापन बिंदु को निर्दिष्ट करें:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC अंतिम कोण बिंदु निर्दिष्ट करें या कोण टाइप करें [ start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC प्रमुख अक्ष समापन बिंदु निर्दिष्ट करें:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC लघु अक्ष बिंदु या प्रकार अर्ध-लंबाई निर्दिष्ट करें [अंजूर r = __ocs_arg_r__]:

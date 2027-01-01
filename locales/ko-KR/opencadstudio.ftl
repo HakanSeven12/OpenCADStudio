@@ -3548,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE(축) 보조 축 점을 지정하거나 절반 길이를 입력합니다. [주 r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE(축) 주요 축의 두 번째 끝점을 지정합니다.
     .ellipse-arc-specify-center = ELLIPSE ARC 중심 지정:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  주요 축의 첫 번째 끝점을 지정합니다.
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  주요 축의 두 번째 끝점을 지정합니다.
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC 끝 각도 점 지정 또는 각도 입력 [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC 장축 끝점을 지정합니다.
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC 보조 축 점을 지정하거나 절반 길이를 입력합니다. [주 r=__ocs_arg_r__]:

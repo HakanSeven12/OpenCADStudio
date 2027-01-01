@@ -487,6 +487,7 @@
 - **Where a `LINE` starts:** with **Perpendicular** or **Tangent** on as running snaps, the first point stays where you click. `PER` and `TAN` typed or picked for that point start the line perpendicular or tangent, as before (#6408).
 - **`HATCHEDIT`, remove boundaries:** a click on the last boundary says at once that a hatch keeps at least one (#6513).
 - **Split model views:** moving the pointer into a pane of another visual style no longer rebuilds the drawing, and a pan or selection that leaves its pane stays with it. *([@ohagmann](https://github.com/ohagmann), #6514)*
+- **`TEXTEDIT`:** the box for a single-line text opens on the text itself and is as wide as the line, so a long note can be read whole while you edit it, also in a viewport and for annotative text. *([@david-oliveira88](https://github.com/david-oliveira88), #6515)*
 - **Gradings of other programs:** a drawing with many grading groups that can't be taken over opens faster. *([@ramox81](https://github.com/ramox81), #6511)*
 - **`LIST`** writes one property per line, with the attributes of a block and the name of a dynamic block, and opens the command history so that the text can be copied (#6505).
 - **Russian:** the interface, the command help and OpenCAD LISP are translated. *([@ArtemChalov](https://github.com/ArtemChalov))* (#6503)

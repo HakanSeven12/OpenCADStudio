@@ -368,9 +368,20 @@ impl super::OpenCADStudio {
         if field == TextEntityField::Text {
             let scene = &self.tabs[self.active_tab].scene;
             let document = &scene.session.document;
-            if let Some(entity @ EntityType::Text(text)) =
-                handle.and_then(|handle| document.get_entity(handle))
-            {
+            // An annotative text is drawn at the size of the displayed scale.
+            let shown = handle.and_then(|handle| {
+                use crate::scene::annotative as anno;
+                let entity = document.get_entity(handle)?;
+                let scale = scene.drawn_annotation_scale_handle(handle);
+                let factor = anno::effective_annotation_scale_for(document, entity, 1.0, scale);
+                let mut shown =
+                    anno::entity_for_annotation_context(document, entity, scale).into_owned();
+                if let EntityType::Text(text) = &mut shown {
+                    text.height *= f64::from(factor);
+                }
+                Some(shown)
+            });
+            if let Some(entity @ EntityType::Text(text)) = &shown {
                 let (lo, hi) = crate::entities::bounds::entity_bounds_in(document, entity);
                 let canvas = scene.selection.borrow().view.vp_size;
                 let (camera, bounds) = scene.viewport_edit_frame(canvas).unwrap_or_else(|| {
@@ -411,7 +422,7 @@ impl super::OpenCADStudio {
                 let up = DVec3::from(x_axis) * -sin + DVec3::from(y_axis) * cos;
                 let centre = DVec3::from_array(lo).lerp(DVec3::from_array(hi), 0.5);
                 if let (Some(base), Some(top)) =
-                    (project(centre), project(centre + up * state.height))
+                    (project(centre), project(centre + up * text.height))
                 {
                     state.font_px = (top - base).length().clamp(13.0, 72.0);
                 }

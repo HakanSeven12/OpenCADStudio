@@ -1250,6 +1250,11 @@ mod tests {
         );
         assert!(check(json!({"op":"input","request_id":"r","kind":"text","text":"a\nb"})).is_err());
         assert!(check(json!({"op":"action","request_id":"r","name":"toggle_grid"})).is_ok());
+        // An allowed action can be given what it needs.
+        assert_eq!(
+            check(json!({"op":"action","request_id":"r","name":"text_input","value":"hello"})),
+            Ok(())
+        );
         for name in [
             "command_submit",
             "command_type",

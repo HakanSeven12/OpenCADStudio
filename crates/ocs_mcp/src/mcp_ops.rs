@@ -3429,6 +3429,15 @@ mod tests {
         );
     }
 
+    /// Saving over another file fails without `overwrite`, so a warning that
+    /// it is ignored would lead a client to drop it.
+    #[test]
+    fn save_takes_overwrite_without_a_warning() {
+        let req = json!({"op":"save","request_id":"r","path":"a.dwg","overwrite":true});
+        let checked = crate::mcp_ops::validate_request(&req, false).unwrap();
+        assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);
+    }
+
     #[test]
     fn entities_set_rejects_unknown_fields_without_changing_legacy_warnings() {
         let request = json!({

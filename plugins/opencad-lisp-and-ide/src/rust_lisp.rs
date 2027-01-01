@@ -2644,6 +2644,9 @@ fn parse_point_token(tok: &str, last_pt: Option<[f64; 3]>) -> Option<[f64; 3]> {
     let t = tok.trim();
     let is_relative = t.starts_with('@');
     let clean = if is_relative { &t[1..] } else { t };
+    if is_relative && clean.is_empty() {
+        return last_pt;
+    }
     if clean.contains('<') {
         let parts: Vec<&str> = clean.split('<').collect();
         if parts.len() == 2 {
@@ -3505,6 +3508,16 @@ impl OpenCadRustBridge {
     pub fn process_stream_tokens(&mut self, tokens: &[&str]) -> bool {
         let mut handled_anything = false;
         let mut idx = 0;
+        // What `@` is measured from, also by the next command.
+        let mut last_point = match self.sysvars.get("LASTPOINT") {
+            Some(DxfValue::Point(point)) => *point,
+            _ => [0.0; 3],
+        };
+        let mut point = |token: &str| {
+            let read = parse_point_token(token, Some(last_point))?;
+            last_point = read;
+            Some(read)
+        };
 
         while idx < tokens.len() {
             let tok = tokens[idx].trim();
@@ -3594,7 +3607,7 @@ impl OpenCadRustBridge {
                     } else if tok.eq_ignore_ascii_case("ENTER") {
                         self.stream_state = None;
                         handled_anything = true;
-                    } else if let Some(pt) = parse_point_token(tok, points.last().copied()) {
+                    } else if let Some(pt) = point(tok) {
                         if let Some(prev) = points.last() {
                             let mut line = Line::from_coords(
                                 prev[0], prev[1], prev[2],
@@ -3615,7 +3628,7 @@ impl OpenCadRustBridge {
                         self.stream_state = None;
                         handled_anything = true;
                     } else if center.is_none() {
-                        if let Some(pt) = parse_point_token(tok, None) {
+                        if let Some(pt) = point(tok) {
                             *center = Some(pt);
                             handled_anything = true;
                         }
@@ -3630,7 +3643,7 @@ impl OpenCadRustBridge {
                             add_stream_entity(EntityType::Circle(circle));
                             self.stream_state = None;
                             handled_anything = true;
-                        } else if let Some(pt2) = parse_point_token(tok, None) {
+                        } else if let Some(pt2) = point(tok) {
                             let dx = pt2[0] - c[0];
                             let dy = pt2[1] - c[1];
                             let dz = pt2[2] - c[2];
@@ -3650,13 +3663,13 @@ impl OpenCadRustBridge {
                     if tok.eq_ignore_ascii_case("ENTER") {
                         self.stream_state = None;
                         handled_anything = true;
-                    } else if let Some(pt) = parse_point_token(tok, None) {
-                        let mut point = Point::from_coords(pt[0], pt[1], pt[2]);
-                        point.common.layer = cur_layer;
+                    } else if let Some(pt) = point(tok) {
+                        let mut drawn = Point::from_coords(pt[0], pt[1], pt[2]);
+                        drawn.common.layer = cur_layer;
                         if let Some(col) = self.current_color {
-                            point.common.color = col;
+                            drawn.common.color = col;
                         }
-                        add_stream_entity(EntityType::Point(point));
+                        add_stream_entity(EntityType::Point(drawn));
                         self.stream_state = None;
                         handled_anything = true;
                     }
@@ -3674,12 +3687,12 @@ impl OpenCadRustBridge {
                         *awaiting_fillet = false;
                         handled_anything = true;
                     } else if first_corner.is_none() {
-                        if let Some(pt) = parse_point_token(tok, None) {
+                        if let Some(pt) = point(tok) {
                             *first_corner = Some(pt);
                             handled_anything = true;
                         }
                     } else {
-                        if let Some(pt2) = parse_point_token(tok, None) {
+                        if let Some(pt2) = point(tok) {
                             let pt1 = first_corner.unwrap();
                             let r = *fillet;
                             let min_x = pt1[0].min(pt2[0]);
@@ -3727,6 +3740,9 @@ impl OpenCadRustBridge {
             idx += 1;
         }
 
+        if handled_anything {
+            self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(last_point));
+        }
         handled_anything
     }
 }
@@ -13821,6 +13837,48 @@ mod tests {
             }
             other => panic!("Expected CommitManyAndEnd(4), got {:?}", other),
         }
+    }
+
+    /// `@` counts from the last point given, as on the command line: within a
+    /// command, and in the next one from where the last one ended (#6528).
+    #[test]
+    fn a_relative_point_counts_from_the_last_point_given() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+            (defun c:testrelative (/ p)
+              (setq p (getpoint "\nCorner of the square: "))
+              (command "_.RECTANG" p "@10,10")
+              (command "_.CIRCLE" "@5,0" "@0,2")
+              (command "_.POINT" "@")
+              (command "_.LINE" "@1<0" "@3,4" "")
+            )
+        "#;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (worker_tx, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::Eval { code: code.to_string(), resp: tx, worker_tx });
+        assert!(rx.recv().unwrap().is_ok());
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let (done, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::ExecuteCommand { lisp_call: "(c:testrelative)".to_string(), worker_tx, done });
+        let mut cmd = loop {
+            match worker_rx.recv().unwrap() {
+                WorkerMsg::HostCall(mut task) => task(&mut host),
+                WorkerMsg::InteractiveStarted(c) => break c,
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
+                WorkerMsg::Finished(res) => panic!("no prompt: {res:?}"),
+            }
+        };
+        let ocs_plugin_api::host::CommandStep::CommitManyAndEnd(drawn) = cmd.on_point([5.0, 5.0, 0.0]) else {
+            panic!("nothing was drawn");
+        };
+        let [EntityType::LwPolyline(square), EntityType::Circle(circle), EntityType::Point(point), EntityType::Line(line)] = &drawn[..] else {
+            panic!("{drawn:?}");
+        };
+        let corners: Vec<_> = square.vertices.iter().map(|v| (v.location.x, v.location.y)).collect();
+        assert_eq!(corners, [(5.0, 5.0), (15.0, 5.0), (15.0, 15.0), (5.0, 15.0)]);
+        assert_eq!((circle.center.x, circle.center.y, circle.radius), (20.0, 15.0, 2.0));
+        assert_eq!((point.location.x, point.location.y), (20.0, 17.0));
+        assert_eq!((line.start.x, line.start.y, line.end.x, line.end.y), (21.0, 17.0, 24.0, 21.0));
     }
 
     #[test]

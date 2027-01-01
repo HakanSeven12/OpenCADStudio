@@ -1,8 +1,8 @@
 //! Up and Down in the lists of the Sheet Set Manager, the Point Cloud
-//! Manager, Geometry Cleanup, the Traverse Editor and the Design Center,
-//! after a click in the list. One panel has the keys at a time: the one
-//! clicked last, with the Files palette, External References and the Layer
-//! manager.
+//! Manager, Geometry Cleanup, the Traverse Editor, the Design Center and the
+//! Layer Walk, after a click in the list. One panel has the keys at a time:
+//! the one clicked last, with the Files palette, External References and the
+//! Layer manager.
 
 use iced::advanced::widget::operation::{Focusable, Outcome};
 use iced::advanced::widget::{Id, Operation};
@@ -23,7 +23,7 @@ use crate::ui::window::sheet_set::{self, SheetSetMsg, SsmTab};
 
 /// Every panel whose list takes Up and Down after a click in it. The first
 /// three have their own functions for the keys.
-const PANELS: [PanelId; 9] = [
+const PANELS: [PanelId; 10] = [
     PanelId::Layers,
     PanelId::Files,
     PanelId::ExternalReferences,
@@ -33,6 +33,7 @@ const PANELS: [PanelId; 9] = [
     PanelId::TraverseEditor,
     PanelId::DesignCenter,
     PanelId::SurfaceExplorer,
+    PanelId::Laywalk,
 ];
 
 impl OpenCADStudio {
@@ -66,8 +67,8 @@ impl OpenCADStudio {
     }
 
     /// Whether the list of `panel` has the keys. Each drawing has a Layer
-    /// manager and a Traverse Editor of its own: one that another drawing
-    /// hides counts too, or it would come back with the keys.
+    /// manager, a Traverse Editor and a Layer Walk of its own: one that
+    /// another drawing hides counts too, or it would come back with the keys.
     fn panel_list_has_keys(&self, panel: PanelId) -> bool {
         let palettes = &self.palettes;
         match panel {
@@ -86,6 +87,11 @@ impl OpenCADStudio {
                 .design_center
                 .as_ref()
                 .is_some_and(|state| state.source_keys.active || state.kind_keys.active),
+            PanelId::Laywalk => self
+                .tabs
+                .iter()
+                .filter_map(|tab| tab.layer_walk.as_ref())
+                .any(|walk| walk.list_focused),
             _ => false,
         }
     }
@@ -115,6 +121,15 @@ impl OpenCADStudio {
             PanelId::DesignCenter => {
                 if let Some(state) = self.dialogs.design_center.as_mut() {
                     state.release_keys();
+                }
+            }
+            PanelId::Laywalk => {
+                for walk in self
+                    .tabs
+                    .iter_mut()
+                    .filter_map(|tab| tab.layer_walk.as_mut())
+                {
+                    walk.list_focused = false;
                 }
             }
             _ => {}
@@ -148,6 +163,7 @@ impl OpenCADStudio {
             PanelId::GeometryCleanup => self.geometry_cleanup_arrow(direction),
             PanelId::TraverseEditor => self.traverse_arrow(direction),
             PanelId::DesignCenter => self.design_center_arrow(direction),
+            PanelId::Laywalk => self.layer_walk_arrow(direction),
             _ => None,
         }
     }

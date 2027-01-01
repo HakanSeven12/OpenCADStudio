@@ -18,6 +18,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::{DocumentTab, Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::ui::dock::PanelId;
+use crate::ui::messages::ArrowKey;
 use crate::ui::window::layer_walk::{
     self, LayerWalkMenuItem, LayerWalkMsg, LayerWalkRow, LayerWalkSession, LayerWalkSort,
 };
@@ -135,20 +136,17 @@ impl OpenCADStudio {
         )
     }
 
-    /// Whether the arrow keys belong to the walk list: a row was clicked and
-    /// nothing else took the keyboard since.
-    pub(super) fn layer_walk_owns_arrows(&self) -> bool {
-        self.tabs[self.active_tab]
-            .layer_walk
-            .as_ref()
-            .is_some_and(|s| s.list_focused)
-    }
-
-    /// The viewport (or any other widget) took the keyboard away from the list.
-    pub(super) fn layer_walk_lost_focus(&mut self) {
-        if let Some(session) = self.tabs[self.active_tab].layer_walk.as_mut() {
-            session.list_focused = false;
+    /// Up or Down after a click in the walk list. `None` leaves the key to the
+    /// rest of the app.
+    pub(super) fn layer_walk_arrow(&mut self, direction: ArrowKey) -> Option<Task<Message>> {
+        let walk = self.tabs[self.active_tab].layer_walk.as_ref()?;
+        // The purge question and the inspect card are about the selection, so
+        // it stays as it is while one is open.
+        if !walk.list_focused || walk.purge_confirm || walk.inspect {
+            return None;
         }
+        let up = matches!(direction, ArrowKey::Up);
+        Some(self.on_layer_walk(LayerWalkMsg::KeyNav { up }))
     }
 
     /// The space being interacted with changed (layout switch, viewport
@@ -327,6 +325,8 @@ impl OpenCADStudio {
                 // Typing is inert until Enter.
                 if let Some(session) = self.tabs[i].layer_walk.as_mut() {
                     session.filter_buf = text;
+                    // The arrows belong to the field now, not to the list.
+                    session.list_focused = false;
                 }
             }
             LayerWalkMsg::FilterApply => {

@@ -10,7 +10,9 @@ use crate::activex_block;
 use crate::activex_color;
 use crate::activex_dim;
 use crate::activex_dynamic;
+use crate::activex_geom;
 use crate::activex_surface;
+use crate::activex_utility;
 use crate::activex_layouts;
 use crate::activex_groups::{self, VLA_GROUPS};
 use crate::activex_prefs;
@@ -450,7 +452,7 @@ fn insert_attributes(br: &dyn CadBridge, insert: u64) -> Vec<Value> {
     out
 }
 
-fn set_dxf_code(records: &mut Vec<(i16, DxfValue)>, code: i16, val: DxfValue) {
+pub(crate) fn set_dxf_code(records: &mut Vec<(i16, DxfValue)>, code: i16, val: DxfValue) {
     if let Some(pos) = records.iter().position(|(c, _)| *c == code) {
         records[pos] = (code, val);
     } else {
@@ -631,6 +633,13 @@ fn vlax_get_property_inner(
                     _ => "0".to_string(),
                 };
                 Ok(Value::VlaObject(intern_table_item(TableItemKind::Layer, &clayer)))
+            }
+            "ACTIVELAYOUT" => {
+                let ctab = match br.get_var("CTAB") {
+                    Ok(DxfValue::Str(s)) if !s.is_empty() => s,
+                    _ => "Model".to_string(),
+                };
+                Ok(Value::VlaObject(intern_table_item(TableItemKind::Layout, &ctab)))
             }
             _ => Err(LispError::Cad(format!(
                 "ActiveX property '{}' is not supported on IAcadDocument",
@@ -880,6 +889,9 @@ fn get_entity_property(
             return done;
         }
     }
+    if let Some(value) = activex_geom::get_entity_property(&records, &etype, prop_upper) {
+        return Ok(value);
+    }
     if etype == activex_dim::DXF_NAME {
         if let Some(value) = activex_dim::get_property(br, handle, &records, prop_upper) {
             return Ok(value);
@@ -1087,9 +1099,38 @@ pub fn vlax_put_property(
                     .filter(|it| it.kind == TableItemKind::Layer)
                     .map(|it| it.name)
                     .ok_or_else(|| LispError::Cad("Expected layer object or layer name".into()))?,
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "layer object or layer name string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             br.set_var("CLAYER", DxfValue::Str(layer_name))
+                .map_err(LispError::Cad)?;
+            return Ok(Value::Nil);
+        }
+        if prop_upper == "ACTIVELAYOUT" {
+            let layout_name = match val {
+                Value::Str(s) => s.clone(),
+                Value::VlaObject(id) => lookup_table_item(*id)
+                    .filter(|it| it.kind == TableItemKind::Layout)
+                    .map(|it| it.name)
+                    .ok_or_else(|| LispError::Cad("Expected layout object or layout name".into()))?,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "layout object or layout name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let names = all_layout_names(br);
+            let canonical = names
+                .iter()
+                .find(|n| n.eq_ignore_ascii_case(&layout_name))
+                .cloned()
+                .ok_or_else(|| LispError::Cad(format!("Layout '{}' not found", layout_name)))?;
+            br.set_var("CTAB", DxfValue::Str(canonical))
                 .map_err(LispError::Cad)?;
             return Ok(Value::Nil);
         }
@@ -1172,8 +1213,13 @@ pub fn vlax_put_property(
         if item.kind == TableItemKind::Layer {
             match prop_upper {
                 "COLOR" => {
-                    let c = val_to_f64(val)? as i16;
-                    br.modify_layer_entry(&item.name, Some(c), None, None, None)
+                    let c = val_to_f64(val)?;
+                    if !c.is_finite() || c.fract() != 0.0 || !(1.0..=255.0).contains(&c) {
+                        return Err(LispError::Cad(format!(
+                            "Layer Color must be an integer from 1 to 255, got {val}"
+                        )));
+                    }
+                    br.modify_layer_entry(&item.name, Some(c as i16), None, None, None)
                         .map_err(LispError::Cad)?;
                     return Ok(Value::Nil);
                 }
@@ -1259,6 +1305,10 @@ pub fn vlax_put_property(
             return done;
         }
     }
+    if let Some(res) = activex_geom::put_entity_property(&mut records, &etype, prop_upper, val) {
+        res?;
+        return br.ent_mod(&records).map(|_| Value::Nil).map_err(LispError::Cad);
+    }
     if etype == activex_dim::DXF_NAME {
         if let Some(changed) = activex_dim::put_property(br, handle, &records, prop_upper, val) {
             let (code, value) = changed?;
@@ -1276,7 +1326,13 @@ pub fn vlax_put_property(
             set_dxf_code(&mut records, 8, DxfValue::Str(new_layer));
         }
         "COLOR" => {
-            let new_color = val_to_f64(val)? as i64;
+            let c = val_to_f64(val)?;
+            if !c.is_finite() || c.fract() != 0.0 || !(0.0..=256.0).contains(&c) {
+                return Err(LispError::Cad(format!(
+                    "Color must be an integer from 0 to 256, got {val}"
+                )));
+            }
+            let new_color = c as i64;
             // A true color left in the list would win over the new index.
             records.retain(|(c, _)| *c != 420 && *c != 430);
             set_dxf_code(&mut records, 62, DxfValue::Int(new_color));
@@ -1322,7 +1378,7 @@ pub fn vlax_put_property(
         }
         "LINETYPESCALE" => {
             let s = val_to_f64(val)?;
-            if s <= 0.0 {
+            if !s.is_finite() || s <= 0.0 {
                 return Err(LispError::Cad("LinetypeScale must be positive".into()));
             }
             set_dxf_code(&mut records, 48, DxfValue::Real(s));
@@ -1347,7 +1403,11 @@ pub fn vlax_put_property(
             set_dxf_code(&mut records, 1, DxfValue::Str(text));
         }
         "HEIGHT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB") => {
-            set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
+            let h = val_to_f64(val)?;
+            if !h.is_finite() || h <= 0.0 {
+                return Err(LispError::Cad("Height must be positive".into()));
+            }
+            set_dxf_code(&mut records, 40, DxfValue::Real(h));
         }
         "ROTATION" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "INSERT") => {
             set_dxf_code(&mut records, 50, DxfValue::Real(val_to_f64(val)?));
@@ -1366,7 +1426,11 @@ pub fn vlax_put_property(
             set_dxf_code(&mut records, 7, DxfValue::Str(style));
         }
         "SCALEFACTOR" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
-            set_dxf_code(&mut records, 41, DxfValue::Real(val_to_f64(val)?));
+            let s = val_to_f64(val)?;
+            if !s.is_finite() || s <= 0.0 {
+                return Err(LispError::Cad("ScaleFactor must be positive".into()));
+            }
+            set_dxf_code(&mut records, 41, DxfValue::Real(s));
         }
         "OBLIQUEANGLE" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
             set_dxf_code(&mut records, 51, DxfValue::Real(val_to_f64(val)?));
@@ -1454,10 +1518,18 @@ pub fn vlax_put_property(
             set_dxf_code(&mut records, 45, DxfValue::Real(val_to_f64(val)?));
         }
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
-            set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
+            let r = val_to_f64(val)?;
+            if !r.is_finite() || r <= 0.0 {
+                return Err(LispError::Cad("Radius must be positive".into()));
+            }
+            set_dxf_code(&mut records, 40, DxfValue::Real(r));
         }
         "DIAMETER" if etype == "CIRCLE" => {
-            set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)? * 0.5));
+            let d = val_to_f64(val)?;
+            if !d.is_finite() || d <= 0.0 {
+                return Err(LispError::Cad("Diameter must be positive".into()));
+            }
+            set_dxf_code(&mut records, 40, DxfValue::Real(d * 0.5));
         }
         "STARTANGLE" if etype == "ARC" => {
             set_dxf_code(&mut records, 50, DxfValue::Real(val_to_f64(val)?));
@@ -1465,7 +1537,7 @@ pub fn vlax_put_property(
         "ENDANGLE" if etype == "ARC" => {
             set_dxf_code(&mut records, 51, DxfValue::Real(val_to_f64(val)?));
         }
-        "CLOSED" if etype == "LWPOLYLINE" => {
+        "CLOSED" if matches!(etype.as_str(), "LWPOLYLINE" | "POLYLINE") => {
             let flags = dxf_i64(&records, 70).unwrap_or(0);
             let new_flags = if val_to_bool(val) { flags | 1 } else { flags & !1 };
             set_dxf_code(&mut records, 70, DxfValue::Int(new_flags));
@@ -1681,15 +1753,95 @@ fn vlax_invoke_method_inner(
         },
         VLA_DOC => match method_upper {
             "SAVEAS" => activex_groups::save_as(br, extra),
+            "SAVE" => {
+                if !extra.is_empty() {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0",
+                        actual: extra.len(),
+                    });
+                }
+                let path = br.document_full_name();
+                if path.trim().is_empty() {
+                    return Err(LispError::Cad(
+                        "Document has no file path; use SaveAs".to_string(),
+                    ));
+                }
+                br.save_document_as(&path).map_err(LispError::Cad)?;
+                Ok(Value::Nil)
+            }
+            "SENDCOMMAND" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1 (command-string)",
+                        actual: extra.len(),
+                    });
+                }
+                let cmd = match &extra[0] {
+                    Value::Str(s) => s.as_str(),
+                    other => {
+                        return Err(LispError::TypeError {
+                            expected: "string",
+                            actual: other.to_string(),
+                        })
+                    }
+                };
+                br.execute_command(cmd).map_err(LispError::Cad)?;
+                Ok(Value::Nil)
+            }
+            "PURGEALL" => {
+                if !extra.is_empty() {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0",
+                        actual: extra.len(),
+                    });
+                }
+                br.execute_command("-PURGE A * N").map_err(LispError::Cad)?;
+                Ok(Value::Nil)
+            }
             "STARTUNDOMARK" => {
+                if !extra.is_empty() {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0",
+                        actual: extra.len(),
+                    });
+                }
                 br.start_undo_mark().map_err(LispError::Cad)?;
                 Ok(Value::Nil)
             }
             "ENDUNDOMARK" => {
+                if !extra.is_empty() {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0",
+                        actual: extra.len(),
+                    });
+                }
                 br.end_undo_mark().map_err(LispError::Cad)?;
                 Ok(Value::Nil)
             }
             "REGEN" => {
+                if extra.len() > 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0 or 1 (which-viewports)",
+                        actual: extra.len(),
+                    });
+                }
+                if let Some(arg) = extra.first() {
+                    match arg {
+                        Value::Int(0 | 1) => {}
+                        Value::Int(other) => {
+                            return Err(LispError::Cad(format!(
+                                "Invalid Regen viewport mode: {} (expected 0 or 1)",
+                                other
+                            )))
+                        }
+                        other => {
+                            return Err(LispError::TypeError {
+                                expected: "integer (0 or 1)",
+                                actual: other.to_string(),
+                            })
+                        }
+                    }
+                }
                 br.redraw(None, None).map_err(LispError::Cad)?;
                 Ok(Value::Nil)
             }
@@ -1697,21 +1849,26 @@ fn vlax_invoke_method_inner(
             // The object a handle string (HandleToObject) or an ObjectID (the
             // handle as a number here) names (#5223).
             "HANDLETOOBJECT" | "OBJECTIDTOOBJECT" | "OBJECTIDTOOBJECT32" => {
-                let handle = match extra.first() {
-                    Some(Value::Str(text)) if method_upper == "HANDLETOOBJECT" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1",
+                        actual: extra.len(),
+                    });
+                }
+                let handle = match &extra[0] {
+                    Value::Str(text) if method_upper == "HANDLETOOBJECT" => {
                         u64::from_str_radix(text.trim(), 16).ok()
                     }
-                    Some(Value::Int(id)) if method_upper != "HANDLETOOBJECT" => u64::try_from(*id).ok(),
-                    Some(Value::Real(id)) if method_upper != "HANDLETOOBJECT" && id.fract() == 0.0 && *id > 0.0 => {
+                    Value::Int(id) if method_upper != "HANDLETOOBJECT" => u64::try_from(*id).ok(),
+                    Value::Real(id) if method_upper != "HANDLETOOBJECT" && id.fract() == 0.0 && *id > 0.0 => {
                         Some(*id as u64)
                     }
-                    Some(other) => {
+                    other => {
                         return Err(LispError::TypeError {
                             expected: if method_upper == "HANDLETOOBJECT" { "handle string" } else { "object id" },
                             actual: other.to_string(),
                         })
                     }
-                    None => return Err(LispError::WrongArgCount { expected: "1", actual: 0 }),
                 };
                 match handle.filter(|h| *h != 0 && br.ent_get(*h, None).is_ok()) {
                     Some(h) => {
@@ -1727,6 +1884,7 @@ fn vlax_invoke_method_inner(
             ))),
         },
         VLA_SUMMARY => invoke_summary_method(br, method_upper, extra, env_rc),
+        VLA_UTILITY => activex_utility::invoke(br, method_upper, extra, env_rc),
         VLA_MODELSPACE | VLA_PAPERSPACE => invoke_space_method(br, handle, method_upper, extra),
         VLA_LAYERS => match method_upper {
             "ITEM" => {
@@ -1767,7 +1925,12 @@ fn vlax_invoke_method_inner(
                 }
                 let name = match &extra[0] {
                     Value::Str(s) => s.clone(),
-                    other => other.to_string(),
+                    other => {
+                        return Err(LispError::TypeError {
+                            expected: "string",
+                            actual: other.to_string(),
+                        })
+                    }
                 };
                 br.add_layer_entry(&name).map_err(LispError::Cad)?;
                 Ok(Value::VlaObject(intern_table_item(TableItemKind::Layer, &name)))
@@ -1944,6 +2107,9 @@ pub(crate) fn invoke_space_method(
     method_upper: &str,
     extra: &[Value],
 ) -> Result<Value, LispError> {
+    if let Some(done) = activex_geom::invoke_space_method(br, method_upper, extra) {
+        return done;
+    }
     match method_upper {
         "ITEM" => {
             if extra.len() != 1 {
@@ -1992,6 +2158,9 @@ pub(crate) fn invoke_space_method(
             }
             let c = val_to_point(&extra[0])?;
             let r = val_to_f64(&extra[1])?;
+            if !r.is_finite() || r <= 0.0 {
+                return Err(LispError::Cad(format!("Invalid radius: {}", r)));
+            }
             let h = br
                 .ent_make(&[
                     (0, DxfValue::Str("CIRCLE".into())),
@@ -2010,6 +2179,9 @@ pub(crate) fn invoke_space_method(
             }
             let c = val_to_point(&extra[0])?;
             let r = val_to_f64(&extra[1])?;
+            if !r.is_finite() || r <= 0.0 {
+                return Err(LispError::Cad(format!("Invalid radius: {}", r)));
+            }
             let sa = val_to_f64(&extra[2])?;
             let ea = val_to_f64(&extra[3])?;
             let h = br
@@ -2032,10 +2204,18 @@ pub(crate) fn invoke_space_method(
             }
             let txt = match &extra[0] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let pt = val_to_point(&extra[1])?;
             let height = val_to_f64(&extra[2])?;
+            if !height.is_finite() || height <= 0.0 {
+                return Err(LispError::Cad(format!("Invalid text height: {}", height)));
+            }
             let h = br
                 .ent_make(&[
                     (0, DxfValue::Str("TEXT".into())),
@@ -2056,9 +2236,17 @@ pub(crate) fn invoke_space_method(
             }
             let pt = val_to_point(&extra[0])?;
             let width = val_to_f64(&extra[1])?;
+            if !width.is_finite() || width < 0.0 {
+                return Err(LispError::Cad(format!("Invalid MText width: {}", width)));
+            }
             let txt = match &extra[2] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let h = br
                 .ent_make(&[
@@ -2118,7 +2306,7 @@ pub(crate) fn invoke_space_method(
             Ok(Value::VlaObject(h))
         }
         "INSERTBLOCK" => {
-            if extra.len() < 2 {
+            if extra.len() < 2 || extra.len() > 6 {
                 return Err(LispError::WrongArgCount {
                     expected: "2 to 6 (pt name [sx sy sz rot])",
                     actual: extra.len(),
@@ -2127,11 +2315,21 @@ pub(crate) fn invoke_space_method(
             let pt = val_to_point(&extra[0])?;
             let name = match &extra[1] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let sx = extra.get(2).map(val_to_f64).transpose()?.unwrap_or(1.0);
             let sy = extra.get(3).map(val_to_f64).transpose()?.unwrap_or(1.0);
             let sz = extra.get(4).map(val_to_f64).transpose()?.unwrap_or(1.0);
+            for s in [sx, sy, sz] {
+                if !s.is_finite() || s == 0.0 {
+                    return Err(LispError::Cad(format!("Invalid scale factor: {}", s)));
+                }
+            }
             let rot = extra.get(5).map(val_to_f64).transpose()?.unwrap_or(0.0);
             let h = br
                 .ent_make(&[
@@ -2197,24 +2395,83 @@ fn invoke_entity_method(
             return done;
         }
     }
+    if let Some(done) =
+        activex_geom::invoke_entity_method(br, handle, &records, &etype, method_upper, extra)
+    {
+        return done;
+    }
 
     match method_upper {
         "DELETE" | "ERASE" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
             br.ent_del(handle).map_err(LispError::Cad)?;
             Ok(Value::Nil)
         }
         "GETDYNAMICBLOCKPROPERTIES" if etype == "INSERT" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
             activex_dynamic::properties(br, handle)
         }
         "GETEXTENSIONDICTIONARY" => {
             activex_dynamic::dictionary(br.extension_dictionary(handle), extra)
         }
-        "GETATTRIBUTES" if etype == "INSERT" => Ok(Value::from_slice(&insert_attributes(br, handle))),
-        "UPDATE" | "HIGHLIGHT" => {
+        "GETATTRIBUTES" if etype == "INSERT" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
+            Ok(Value::from_slice(&insert_attributes(br, handle)))
+        }
+        "UPDATE" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
+            let _ = br.redraw(Some(handle), None);
+            Ok(Value::Nil)
+        }
+        "HIGHLIGHT" => {
+            if extra.len() != 1 {
+                return Err(LispError::WrongArgCount {
+                    expected: "1 (highlight-flag)",
+                    actual: extra.len(),
+                });
+            }
+            match &extra[0] {
+                Value::Sym(s)
+                    if s.as_str().eq_ignore_ascii_case(":VLAX-TRUE")
+                        || s.as_str().eq_ignore_ascii_case(":VLAX-FALSE") => {}
+                Value::T | Value::Nil | Value::Int(_) => {}
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "boolean (:vlax-true or :vlax-false)",
+                        actual: other.to_string(),
+                    })
+                }
+            }
             let _ = br.redraw(Some(handle), None);
             Ok(Value::Nil)
         }
         "COPY" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
             let strip = |recs: Vec<(i16, DxfValue)>| -> Vec<(i16, DxfValue)> {
                 recs.into_iter().filter(|(c, _)| *c != 5 && *c != -1).collect()
             };
@@ -2327,6 +2584,9 @@ fn invoke_entity_method(
             }
             let base = val_to_point(&extra[0])?;
             let sf = val_to_f64(&extra[1])?;
+            if !sf.is_finite() || sf <= 0.0 {
+                return Err(LispError::Cad(format!("Invalid scale factor: {}", sf)));
+            }
             let mut scaled = records;
             for (code, val) in &mut scaled {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
@@ -2978,7 +3238,10 @@ pub fn vlax_property_available_p(
         }
         VLA_DOC => {
             if check_writable {
-                matches!(prop_upper, "ACTIVELAYER" | "ACTIVESPACE" | "MSPACE")
+                matches!(
+                    prop_upper,
+                    "ACTIVELAYER" | "ACTIVELAYOUT" | "ACTIVESPACE" | "MSPACE"
+                )
             } else {
                 matches!(
                     prop_upper,
@@ -2996,6 +3259,7 @@ pub fn vlax_property_available_p(
                         | "NAME"
                         | "FULLNAME"
                         | "ACTIVELAYER"
+                        | "ACTIVELAYOUT"
                         | "ACTIVESPACE"
                         | "MSPACE"
                 )
@@ -3073,6 +3337,9 @@ pub fn vlax_property_available_p(
             if crate::activex_attdef::has_property(&etype, prop_upper, check_writable) {
                 return true;
             }
+            if activex_geom::has_entity_property(&etype, prop_upper, check_writable) {
+                return true;
+            }
             if activex_dynamic::has_entity_property(&etype, prop_upper) {
                 return !check_writable;
             }
@@ -3094,6 +3361,7 @@ pub fn vlax_property_available_p(
                 "SHAPE" | "TOLERANCE" => prop_upper == "INSERTIONPOINT",
                 "IMAGE" => prop_upper == "ORIGIN",
                 "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION") || activex_polyline::has_property(prop_upper),
+                "POLYLINE" => prop_upper == "CLOSED",
                 "MULTILEADER" => activex_mleader::has_property(prop_upper, check_writable),
                 "MTEXT" => matches!(
                     prop_upper,
@@ -3157,7 +3425,7 @@ pub fn vlax_property_available_p(
 pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &str) -> bool {
     match handle {
         VLA_APP => method_upper == "GETINTERFACEOBJECT",
-        VLA_UTILITY => false,
+        VLA_UTILITY => activex_utility::has_method(method_upper),
         VLA_SUMMARY => matches!(
             method_upper,
             "NUMCUSTOMINFO"
@@ -3169,24 +3437,40 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "REMOVECUSTOMBYKEY"
                 | "REMOVECUSTOMBYINDEX"
         ),
-        VLA_DOC => matches!(method_upper, "STARTUNDOMARK" | "ENDUNDOMARK" | "REGEN" | "COPYOBJECTS" | "SAVEAS"),
-        VLA_MODELSPACE | VLA_PAPERSPACE => matches!(
+        VLA_DOC => matches!(
             method_upper,
-            "ITEM"
-                | "ADDLINE"
-                | "ADDCIRCLE"
-                | "ADDARC"
-                | "ADDTEXT"
-                | "ADDMTEXT"
-                | "ADDPOINT"
-                | "ADDLIGHTWEIGHTPOLYLINE"
-                | "ADDTABLE"
-                | "ADDHATCH"
-                | "ADDDIMALIGNED"
-                | "ADDDIMARC"
-                | "ADDDIMROTATED"
-                | "INSERTBLOCK"
+            "STARTUNDOMARK"
+                | "ENDUNDOMARK"
+                | "REGEN"
+                | "COPYOBJECTS"
+                | "SAVEAS"
+                | "SAVE"
+                | "SENDCOMMAND"
+                | "PURGEALL"
+                | "HANDLETOOBJECT"
+                | "OBJECTIDTOOBJECT"
+                | "OBJECTIDTOOBJECT32"
         ),
+        VLA_MODELSPACE | VLA_PAPERSPACE => {
+            activex_geom::is_space_method(method_upper)
+                || matches!(
+                    method_upper,
+                    "ITEM"
+                        | "ADDLINE"
+                        | "ADDCIRCLE"
+                        | "ADDARC"
+                        | "ADDTEXT"
+                        | "ADDMTEXT"
+                        | "ADDPOINT"
+                        | "ADDLIGHTWEIGHTPOLYLINE"
+                        | "ADDTABLE"
+                        | "ADDHATCH"
+                        | "ADDDIMALIGNED"
+                        | "ADDDIMARC"
+                        | "ADDDIMROTATED"
+                        | "INSERTBLOCK"
+                )
+        }
         VLA_LAYERS | VLA_BLOCKS | VLA_LAYOUTS => matches!(method_upper, "ITEM" | "ADD"),
         VLA_LINETYPES => matches!(method_upper, "ITEM" | "LOAD"),
         VLA_TEXTSTYLES => method_upper == "ITEM",
@@ -3234,22 +3518,23 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                     return known;
                 }
             }
-            matches!(
-                method_upper,
-                "DELETE"
-                    | "ERASE"
-                    | "COPY"
-                    | "MOVE"
-                    | "ROTATE"
-                    | "SCALEENTITY"
-                    | "MIRROR"
-                    | "TRANSFORMBY"
-                    | "GETBOUNDINGBOX"
-                    | "GETXDATA"
-                    | "SETXDATA"
-                    | "UPDATE"
-                    | "HIGHLIGHT"
-            )
+            activex_geom::is_entity_method(method_upper)
+                || matches!(
+                    method_upper,
+                    "DELETE"
+                        | "ERASE"
+                        | "COPY"
+                        | "MOVE"
+                        | "ROTATE"
+                        | "SCALEENTITY"
+                        | "MIRROR"
+                        | "TRANSFORMBY"
+                        | "GETBOUNDINGBOX"
+                        | "GETXDATA"
+                        | "SETXDATA"
+                        | "UPDATE"
+                        | "HIGHLIGHT"
+                )
         }
     }
 }
@@ -3275,13 +3560,17 @@ pub fn vlax_dump_object(
     }
     const KNOWN_PROPS: &[&str] = &[
         // Identity & container
-        "ObjectName", "EntityName", "Handle", "ObjectID", "Name", "EffectiveName", "FullName",
+        "ObjectName", "EntityName", "Handle", "ObjectID", "ObjectID32", "Name", "EffectiveName", "FullName",
         // Common entity properties
-        "Layer", "Color", "Linetype", "LinetypeScale", "Lineweight", "Thickness", "Visible", "Normal",
+        "Layer", "Color", "TrueColor", "Linetype", "LinetypeScale", "Lineweight", "Thickness", "Visible", "Normal",
+        // TrueColor (AcCmColor) properties
+        "ColorMethod", "ColorIndex", "Red", "Green", "Blue", "EntityColor", "ColorName", "BookName",
         // Curve & geometry properties
         "Length", "Area", "Circumference", "Radius", "Diameter", "Center", "StartPoint", "EndPoint",
-        "StartAngle", "EndAngle", "TotalAngle", "ArcLength", "MajorRadius", "MinorRadius", "Closed",
-        "Elevation", "ConstantWidth", "Coordinates", "BasePoint", "Origin",
+        "StartAngle", "EndAngle", "TotalAngle", "ArcLength", "MajorRadius", "MinorRadius",
+        "MajorAxis", "RadiusRatio", "Angle", "Delta", "DirectionVector", "SecondPoint",
+        "Degree", "ControlPoints", "FitPoints", "NumberOfControlPoints", "NumberOfFitPoints",
+        "Closed", "Elevation", "ConstantWidth", "Coordinates", "BasePoint", "Origin",
         // Text, MText, Attribute & AttDef properties
         "TextString", "TagString", "PromptString", "Height", "Rotation", "InsertionPoint",
         "StyleName", "ScaleFactor", "ObliqueAngle", "Alignment", "TextAlignmentPoint",
@@ -3308,16 +3597,24 @@ pub fn vlax_dump_object(
         "Drafting", "AlignmentPointAcquisition", "AutoSnapAperture", "AutoSnapApertureSize",
         "AutoSnapMagnet", "AutoSnapMarker", "AutoSnapMarkerColor", "AutoSnapMarkerSize",
         "AutoSnapTooltip", "AutoTrackTooltip", "FullScreenTrackingVector", "PolarTrackingVector",
+        // SummaryInfo properties
+        "Author", "HyperlinkBase", "Keywords", "LastSavedBy", "RevisionNumber", "Subject", "Title",
+        // Civil TIN surface properties
+        "Statistics", "MinElevation", "MaxElevation", "Area2D", "Area3D", "NumberOfTriangles",
+        "CutVolume", "FillVolume", "NetVolume",
         // Application & Document collections
-        "Count", "Version", "Preferences", "ActiveDocument", "ActiveLayer", "ActiveSpace",
-        "MSpace", "ModelSpace", "PaperSpace", "Layers", "Linetypes", "Blocks", "Layouts",
-        "TextStyles", "FontFile", "BigFontFile", "Groups", "Utility",
+        "Count", "Version", "Preferences", "ActiveDocument", "ActiveLayer", "ActiveLayout",
+        "ActiveSpace", "MSpace", "ModelSpace", "PaperSpace", "Layers", "Linetypes", "Blocks",
+        "Layouts", "TextStyles", "FontFile", "BigFontFile", "Groups", "Utility",
         "SummaryInfo", "Document", "Application",
     ];
     const KNOWN_METHODS: &[&str] = &[
         // Common entity methods
-        "Copy", "Delete", "Erase", "GetBoundingBox", "GetExtensionDictionary", "GetXData",
-        "Highlight", "Mirror", "Move", "Rotate", "ScaleEntity", "SetXData", "TransformBy", "Update",
+        "ArrayPolar", "ArrayRectangular", "Copy", "Delete", "Erase", "Explode", "GetBoundingBox",
+        "GetExtensionDictionary", "GetXData", "Highlight", "IntersectWith", "Mirror", "Mirror3D",
+        "Move", "Offset", "Rotate", "Rotate3D", "ScaleEntity", "SetXData", "TransformBy", "Update",
+        // Color & Surface methods
+        "SetRGB", "SetNames", "SetColorBookColor", "FindElevationAtXY",
         // Insert, Polyline, Hatch, Multileader & Table methods
         "GetAttributes", "GetDynamicBlockProperties", "GetBulge", "SetBulge", "GetWidth", "SetWidth",
         "AppendOuterLoop", "AppendInnerLoop", "Evaluate", "SetPattern",
@@ -3326,14 +3623,19 @@ pub fn vlax_dump_object(
         "GetColumnWidth", "SetCellTextHeight", "SetCellTextStyle", "SetCellAlignment",
         "GetCellAlignment", "MergeCells", "UnmergeCells", "SetTextStyle", "GetTextStyle",
         "SetTextHeight", "GetTextHeight", "RecomputeTableBlock",
-        // Collection, Document, Group, Layout & SummaryInfo methods
-        "Item", "Add", "AppendItems", "RemoveItems", "AddLine", "AddCircle", "AddArc", "AddText",
+        // Collection, Document, Group, Layout, Utility & SummaryInfo methods
+        "GetInterfaceObject", "Item", "Add", "Load", "AppendItems", "RemoveItems", "AddLine",
+        "AddCircle", "AddArc", "AddEllipse", "AddRay", "AddXline", "AddSolid", "Add3DFace",
+        "AddPolyline", "Add3DPoly", "AddSpline", "AddAttribute", "AddLeader", "AddText",
         "AddMText", "AddPoint", "AddLightWeightPolyline", "AddTable", "AddHatch", "AddDimAligned",
         "AddDimArc", "AddDimRotated", "InsertBlock", "StartUndoMark", "EndUndoMark", "Regen",
-        "CopyObjects", "SaveAs", "CopyFrom", "GetPaperSize", "GetPaperMargins",
-        "GetCanonicalMediaNames", "NumCustomInfo", "GetCustomByKey", "GetCustomByIndex",
-        "SetCustomByKey", "SetCustomByIndex", "AddCustomInfo", "RemoveCustomByKey",
-        "RemoveCustomByIndex",
+        "HandleToObject", "ObjectIdToObject", "ObjectIdToObject32", "CopyObjects", "Save",
+        "SaveAs", "SendCommand", "PurgeAll", "CopyFrom", "GetPaperSize", "GetPaperMargins",
+        "GetCanonicalMediaNames", "Prompt", "InitializeUserInput", "GetPoint", "GetCorner",
+        "GetDistance", "GetAngle", "GetInteger", "GetReal", "GetString", "GetKeyword",
+        "GetEntity", "PolarPoint", "AngleFromXAxis", "Distance", "NumCustomInfo",
+        "GetCustomByKey", "GetCustomByIndex", "SetCustomByKey", "SetCustomByIndex",
+        "AddCustomInfo", "RemoveCustomByKey", "RemoveCustomByIndex",
     ];
 
     let obj_name = vlax_get_property(br, handle, "OBJECTNAME")
@@ -3383,7 +3685,7 @@ pub(crate) fn collection_index(val: &Value) -> Result<usize, LispError> {
     }
 }
 
-fn transform_records(
+pub(crate) fn transform_records(
     etype: &str,
     mut transformed: Vec<(i16, DxfValue)>,
     mat: &[[f64; 4]; 4],

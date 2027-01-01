@@ -745,3 +745,228 @@ fn activex_submodules_parity_validation() {
     assert!(eval_str("(vla-put-HatchStyle _h 3)", &mut env).is_err());
     assert!(eval_str("(vla-put-HatchStyle _h -1)", &mut env).is_err());
 }
+
+#[test]
+fn activex_core_validation_and_reflection() {
+    let mut env = make_env();
+    eval_str(
+        r#"(setq _app (vlax-get-acad-object)
+                 _doc (vla-get-ActiveDocument _app)
+                 _ms  (vla-get-ModelSpace _doc))"#,
+        &mut env,
+    )
+    .unwrap();
+
+    // Section 1: ActiveLayer rejects non-string/non-layer; Layer.Color requires 1..=255.
+    assert!(eval_str("(vla-put-ActiveLayer _doc 123)", &mut env).is_err());
+    eval_str(r#"(setq _lay (vla-Add (vla-get-Layers _doc) "Walls"))"#, &mut env).unwrap();
+    assert!(eval_str("(vla-put-Color _lay 0)", &mut env).is_err());
+    assert!(eval_str("(vla-put-Color _lay 256)", &mut env).is_err());
+    assert!(eval_str("(vla-put-Color _lay 1.5)", &mut env).is_err());
+    assert!(eval_str("(vla-put-Color _lay 7)", &mut env).is_ok());
+
+    // Section 2: Entity Color (0..=256), positive Radius/Diameter/Height/LinetypeScale/ScaleFactor,
+    // and POLYLINE Closed property.
+    eval_str(r#"(setq _c (vla-AddCircle _ms '(0.0 0.0 0.0) 5.0))"#, &mut env).unwrap();
+    assert!(eval_str("(vla-put-Color _c -1)", &mut env).is_err());
+    assert!(eval_str("(vla-put-Color _c 257)", &mut env).is_err());
+    assert!(eval_str("(vla-put-Color _c 256)", &mut env).is_ok());
+    assert!(eval_str("(vla-put-Radius _c 0.0)", &mut env).is_err());
+    assert!(eval_str("(vla-put-Radius _c -2.0)", &mut env).is_err());
+    assert!(eval_str("(vla-put-Diameter _c 0.0)", &mut env).is_err());
+    assert!(eval_str("(vla-put-LinetypeScale _c 0.0)", &mut env).is_err());
+    eval_str(r#"(setq _t (vla-AddText _ms "Hi" '(0.0 0.0 0.0) 2.5))"#, &mut env).unwrap();
+    assert!(eval_str("(vla-put-Height _t 0.0)", &mut env).is_err());
+    assert!(eval_str("(vla-put-ScaleFactor _t -1.0)", &mut env).is_err());
+
+    eval_str(r#"(setq _pl3 (vla-Add3DPoly _ms '(0.0 0.0 0.0 10.0 0.0 0.0 10.0 10.0 0.0)))"#, &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-property-available-p _pl3 'Closed T)", &mut env).unwrap(), Value::T);
+    eval_str("(vla-put-Closed _pl3 :vlax-true)", &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-Closed _pl3)", &mut env).unwrap().to_string(), ":vlax-true");
+
+    // Section 3: Document & Space invoke validation.
+    assert!(eval_str("(vla-StartUndoMark _doc 1)", &mut env).is_err());
+    assert!(eval_str("(vla-EndUndoMark _doc 1)", &mut env).is_err());
+    assert!(eval_str("(vla-Regen _doc 2)", &mut env).is_err());
+    assert!(eval_str("(vla-Regen _doc 0 1)", &mut env).is_err());
+    assert!(eval_str("(vla-Regen _doc 1)", &mut env).is_ok());
+    assert!(eval_str(r#"(vla-HandleToObject _doc "1" "2")"#, &mut env).is_err());
+    assert!(eval_str("(vla-Add (vla-get-Layers _doc) 123)", &mut env).is_err());
+    assert!(eval_str("(vla-AddCircle _ms '(0.0 0.0 0.0) 0.0)", &mut env).is_err());
+    assert!(eval_str("(vla-AddArc _ms '(0.0 0.0 0.0) -1.0 0.0 1.0)", &mut env).is_err());
+    assert!(eval_str("(vla-AddText _ms 123 '(0.0 0.0 0.0) 2.5)", &mut env).is_err());
+    assert!(eval_str(r#"(vla-AddText _ms "ok" '(0.0 0.0 0.0) 0.0)"#, &mut env).is_err());
+    assert!(eval_str(r#"(vla-AddMText _ms '(0.0 0.0 0.0) -5.0 "ok")"#, &mut env).is_err());
+    assert!(eval_str("(vla-AddMText _ms '(0.0 0.0 0.0) 10.0 123)", &mut env).is_err());
+    assert!(eval_str("(vla-InsertBlock _ms '(0.0 0.0 0.0) 123)", &mut env).is_err());
+    assert!(eval_str(r#"(vla-InsertBlock _ms '(0.0 0.0 0.0) "B" 0.0 1.0 1.0 0.0)"#, &mut env).is_err());
+    assert!(eval_str(r#"(vla-InsertBlock _ms '(0.0 0.0 0.0) "B" 1 1 1 0 99)"#, &mut env).is_err());
+
+    // Section 4: Entity invoke arity & positive ScaleEntity.
+    assert!(eval_str("(vla-Update _c 1)", &mut env).is_err());
+    assert!(eval_str("(vla-Highlight _c)", &mut env).is_err());
+    assert!(eval_str(r#"(vla-Highlight _c "bad")"#, &mut env).is_err());
+    assert!(eval_str("(vla-Highlight _c :vlax-true)", &mut env).is_ok());
+    assert!(eval_str("(vla-Copy _c 1)", &mut env).is_err());
+    assert!(eval_str("(vla-Delete _c 1)", &mut env).is_err());
+    assert!(eval_str("(vla-ScaleEntity _c '(0.0 0.0 0.0) 0.0)", &mut env).is_err());
+    assert!(eval_str("(vla-ScaleEntity _c '(0.0 0.0 0.0) -2.0)", &mut env).is_err());
+
+    // Section 5: Reflection includes HandleToObject, TrueColor, Utility methods, etc.
+    assert_eq!(eval_str("(vlax-method-applicable-p _doc 'HandleToObject)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vlax-method-applicable-p _doc 'ObjectIdToObject)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vlax-property-available-p _doc 'ActiveLayout T)", &mut env).unwrap(), Value::T);
+    assert_eq!(
+        eval_str("(vlax-method-applicable-p (vla-get-Utility _doc) 'PolarPoint)", &mut env).unwrap(),
+        Value::T
+    );
+}
+
+#[test]
+fn activex_core_added_document_utility_and_geometry() {
+    let mut env = make_env();
+    eval_str(
+        r#"(setq _app  (vlax-get-acad-object)
+                 _doc  (vla-get-ActiveDocument _app)
+                 _util (vla-get-Utility _doc)
+                 _ms   (vla-get-ModelSpace _doc))"#,
+        &mut env,
+    )
+    .unwrap();
+
+    // Document: ActiveLayout, SendCommand, PurgeAll, Save (fails without file path).
+    assert_eq!(
+        eval_str("(vla-get-Name (vla-get-ActiveLayout _doc))", &mut env).unwrap(),
+        Value::Str("Model".into())
+    );
+    assert!(eval_str(r#"(vla-put-ActiveLayout _doc "Model")"#, &mut env).is_ok());
+    assert!(eval_str(r#"(vla-SendCommand _doc "REGEN ")"#, &mut env).is_ok());
+    assert!(eval_str("(vla-PurgeAll _doc)", &mut env).is_ok());
+    assert!(eval_str("(vla-Save _doc)", &mut env).is_err());
+
+    // Utility: Prompt, PolarPoint, AngleFromXAxis, Distance.
+    assert!(eval_str(r#"(vla-Prompt _util "hello\n")"#, &mut env).is_ok());
+    assert_eq!(
+        eval_str("(vlax-safearray->list (vla-PolarPoint _util '(1.0 2.0 3.0) 0.0 5.0))", &mut env)
+            .unwrap()
+            .to_string(),
+        "(6.0 2.0 3.0)"
+    );
+    let ang = match eval_str("(vla-AngleFromXAxis _util '(0.0 0.0 0.0) '(0.0 5.0 0.0))", &mut env).unwrap() {
+        Value::Real(r) => r,
+        other => panic!("expected real, got {other}"),
+    };
+    assert!((ang - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+    assert_eq!(
+        eval_str("(vla-Distance _util '(0.0 0.0 0.0) '(3.0 4.0 0.0))", &mut env).unwrap(),
+        Value::Real(5.0)
+    );
+
+    // Space Add* + new properties: LINE, ELLIPSE, RAY, XLINE, SOLID, 3DFACE, POLYLINE, SPLINE, ATTDEF, LEADER.
+    eval_str(r#"(setq _ln (vla-AddLine _ms '(0.0 0.0 0.0) '(3.0 4.0 0.0)))"#, &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-Delta _ln)", &mut env).unwrap().to_string(), "(3.0 4.0 0.0)");
+    let ln_ang = match eval_str("(vla-get-Angle _ln)", &mut env).unwrap() {
+        Value::Real(r) => r,
+        other => panic!("expected real, got {other}"),
+    };
+    assert!((ln_ang - 4.0_f64.atan2(3.0)).abs() < 1e-9);
+
+    eval_str(r#"(setq _el (vla-AddEllipse _ms '(0.0 0.0 0.0) '(10.0 0.0 0.0) 0.5))"#, &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-RadiusRatio _el)", &mut env).unwrap(), Value::Real(0.5));
+    eval_str("(vla-put-RadiusRatio _el 0.25)", &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-RadiusRatio _el)", &mut env).unwrap(), Value::Real(0.25));
+    assert!(eval_str("(vla-put-RadiusRatio _el 1.5)", &mut env).is_err());
+
+    eval_str(r#"(setq _ray (vla-AddRay _ms '(1.0 2.0 0.0) '(4.0 2.0 0.0)))"#, &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-DirectionVector _ray)", &mut env).unwrap().to_string(), "(1.0 0.0 0.0)");
+    assert_eq!(eval_str("(vla-get-SecondPoint _ray)", &mut env).unwrap().to_string(), "(2.0 2.0 0.0)");
+    eval_str("(vla-put-SecondPoint _ray '(1.0 10.0 0.0))", &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-DirectionVector _ray)", &mut env).unwrap().to_string(), "(0.0 1.0 0.0)");
+
+    assert!(eval_str("(vla-AddXline _ms '(0.0 0.0 0.0) '(1.0 1.0 0.0))", &mut env).is_ok());
+    assert!(eval_str("(vla-AddSolid _ms '(0 0 0) '(1 0 0) '(0 1 0) '(1 1 0))", &mut env).is_ok());
+    assert!(eval_str("(vla-Add3DFace _ms '(0 0 0) '(1 0 0) '(1 1 0))", &mut env).is_ok());
+    assert!(eval_str("(vla-AddPolyline _ms '(0.0 0.0 0.0 5.0 0.0 0.0 5.0 5.0 0.0))", &mut env).is_ok());
+
+    eval_str(r#"(setq _sp (vla-AddSpline _ms '(0.0 0.0 0.0 5.0 5.0 0.0 10.0 0.0 0.0) '(1.0 0.0 0.0) '(1.0 0.0 0.0)))"#, &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-Degree _sp)", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(vla-get-NumberOfFitPoints _sp)", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(vla-get-Closed _sp)", &mut env).unwrap().to_string(), ":vlax-false");
+
+    assert!(eval_str(r#"(vla-AddAttribute _ms 2.5 0 "Enter tag:" '(0 0 0) "TAG1" "VAL1")"#, &mut env).is_ok());
+    assert!(eval_str("(vla-AddLeader _ms '(0.0 0.0 0.0 5.0 5.0 0.0) nil 2)", &mut env).is_ok());
+
+    // Entity methods: ArrayRectangular, ArrayPolar, Rotate3D, Mirror3D, Offset, IntersectWith.
+    eval_str(r#"(setq _l1 (vla-AddLine _ms '(0.0 0.0 0.0) '(10.0 0.0 0.0)))"#, &mut env).unwrap();
+    assert_eq!(
+        eval_str("(length (vlax-safearray->list (vla-ArrayRectangular _l1 2 3 1 5.0 10.0 0.0)))", &mut env).unwrap(),
+        Value::Int(5)
+    );
+    assert_eq!(
+        eval_str("(length (vlax-safearray->list (vla-ArrayPolar _l1 4 6.283185307179586 '(0.0 0.0 0.0))))", &mut env).unwrap(),
+        Value::Int(3)
+    );
+    let as_real = |v: &Value| match v {
+        Value::Real(r) => *r,
+        Value::Int(i) => *i as f64,
+        other => panic!("expected number, got {other}"),
+    };
+    eval_str("(vla-Rotate3D _l1 '(0.0 0.0 0.0) '(0.0 0.0 1.0) 1.5707963267948966)", &mut env).unwrap();
+    let ep = eval_str("(vla-get-EndPoint _l1)", &mut env).unwrap().to_vec().unwrap();
+    assert!(as_real(&ep[0]).abs() < 1e-6);
+    assert!((as_real(&ep[1]) - 10.0).abs() < 1e-6);
+
+    eval_str(r#"(setq _m3 (vla-Mirror3D _l1 '(5.0 0.0 0.0) '(5.0 1.0 0.0) '(5.0 0.0 1.0)))"#, &mut env).unwrap();
+    let mp = eval_str("(vla-get-StartPoint _m3)", &mut env).unwrap().to_vec().unwrap();
+    assert!((as_real(&mp[0]) - 10.0).abs() < 1e-6);
+
+    // Offset LINE & CIRCLE
+    eval_str(r#"(setq _lo (vla-AddLine _ms '(0.0 0.0 0.0) '(10.0 0.0 0.0)))"#, &mut env).unwrap();
+    eval_str(r#"(setq _off (car (vlax-safearray->list (vla-Offset _lo 2.0))))"#, &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-StartPoint _off)", &mut env).unwrap().to_string(), "(0.0 2.0 0.0)");
+
+    eval_str(r#"(setq _ci (vla-AddCircle _ms '(0.0 0.0 0.0) 5.0))"#, &mut env).unwrap();
+    eval_str(r#"(setq _cio (car (vlax-safearray->list (vla-Offset _ci 3.0))))"#, &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-Radius _cio)", &mut env).unwrap(), Value::Real(8.0));
+
+    // IntersectWith: LINE-LINE (crossing & extended) and LINE-CIRCLE.
+    eval_str(r#"(setq _lx (vla-AddLine _ms '(0.0 0.0 0.0) '(10.0 0.0 0.0))
+                      _ly (vla-AddLine _ms '(5.0 -5.0 0.0) '(5.0 5.0 0.0))
+                      _ls (vla-AddLine _ms '(5.0 2.0 0.0) '(5.0 6.0 0.0)))"#, &mut env).unwrap();
+    assert_eq!(
+        eval_str("(vlax-safearray->list (vla-IntersectWith _lx _ly 0))", &mut env).unwrap().to_string(),
+        "(5.0 0.0 0.0)"
+    );
+    assert_eq!(
+        eval_str("(vlax-safearray->list (vla-IntersectWith _lx _ls 0))", &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str("(vlax-safearray->list (vla-IntersectWith _lx _ls 2))", &mut env).unwrap().to_string(),
+        "(5.0 0.0 0.0)"
+    );
+    let lc = eval_str("(vlax-safearray->list (vla-IntersectWith _lx _ci 1))", &mut env).unwrap().to_vec().unwrap();
+    assert_eq!(lc.len(), 6);
+
+    // Veteran audit regressions:
+    // 1. AddAttribute rejects out-of-range mode flags.
+    assert!(eval_str(r#"(vla-AddAttribute _ms 2.5 -1 "P" '(0 0 0) "T" "V")"#, &mut env).is_err());
+    assert!(eval_str(r#"(vla-AddAttribute _ms 2.5 64 "P" '(0 0 0) "T" "V")"#, &mut env).is_err());
+    // 2. ArrayRectangular / ArrayPolar reject excessive copy counts.
+    assert!(eval_str("(vla-ArrayRectangular _lx 1000 1000 1 1.0 1.0 0.0)", &mut env).is_err());
+    assert!(eval_str("(vla-ArrayPolar _lx 200000 6.283185307 '(0.0 0.0 0.0))", &mut env).is_err());
+    // 3. IntersectWith rejects released VLA objects.
+    eval_str(r#"(setq _tmp (vla-AddLine _ms '(0 0 0) '(1 1 0))) (vlax-release-object _tmp)"#, &mut env).unwrap();
+    assert!(eval_str("(vla-IntersectWith _lx _tmp 0)", &mut env).is_err());
+    // 4. IntersectWith on open LWPOLYLINE does not extend interior segments.
+    eval_str(
+        r#"(setq _pl (vla-AddLightWeightPolyline _ms '(0.0 0.0 10.0 0.0 10.0 10.0 20.0 10.0))
+                 _probe (vla-AddLine _ms '(9.0 15.0 0.0) '(11.0 15.0 0.0)))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert_eq!(
+        eval_str("(vlax-safearray->list (vla-IntersectWith _pl _probe 1))", &mut env).unwrap(),
+        Value::Nil
+    );
+}

@@ -619,3 +619,32 @@ fn autoload_autoarxload_arx_boole_and_boundp_parity() {
     assert!(eval_str("(write-line 123)", &mut env).is_err());
     assert!(eval_str("(write-line nil)", &mut env).is_err());
 }
+
+#[test]
+fn vlax_builtins_parity_validation() {
+    let mut env = make_env();
+
+    // vlax-curve-getArea returns nil for unbounded RAY and XLINE entities.
+    eval_str(r#"(entmake '((0 . "RAY") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))"#, &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-curve-getArea (entlast))", &mut env).unwrap(), Value::Nil);
+    eval_str(r#"(entmake '((0 . "XLINE") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))"#, &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-curve-getArea (entlast))", &mut env).unwrap(), Value::Nil);
+
+    // vlax-ldata-* accept vla-object/ename dicts and optional private flag.
+    eval_str(r#"(entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0)))"#, &mut env).unwrap();
+    eval_str("(setq _e (entlast) _obj (vlax-ename->vla-object _e))", &mut env).unwrap();
+    assert_eq!(eval_str(r#"(vlax-ldata-put _obj "k1" 42 t)"#, &mut env).unwrap(), Value::Int(42));
+    assert_eq!(eval_str(r#"(vlax-ldata-get _e "k1" 0 t)"#, &mut env).unwrap(), Value::Int(42));
+    assert_eq!(eval_str(r#"(vlax-ldata-get _obj "missing" 99 t)"#, &mut env).unwrap(), Value::Int(99));
+    assert_eq!(
+        eval_str(r#"(cdr (assoc "k1" (vlax-ldata-list _obj t)))"#, &mut env).unwrap(),
+        Value::Int(42)
+    );
+    assert_eq!(eval_str(r#"(vlax-ldata-delete _obj "k1" t)"#, &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str(r#"(vlax-ldata-get _obj "k1")"#, &mut env).unwrap(), Value::Nil);
+
+    // vlax-read-enabled-p rejects non-object arguments (matching vlax-write-enabled-p).
+    assert!(eval_str("(vlax-read-enabled-p 123)", &mut env).is_err());
+    assert!(eval_str("(vlax-read-enabled-p nil)", &mut env).is_err());
+    assert_eq!(eval_str("(vlax-read-enabled-p _obj)", &mut env).unwrap(), Value::T);
+}

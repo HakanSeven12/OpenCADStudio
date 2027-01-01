@@ -1099,6 +1099,21 @@ DGN Import window answers `dgn_import_dialog` with
 then `"ok"` to import or `"cancel"`. The window must already be open — run
 `DGNIMPORT` (or open the Import File dialog and pick a DGN) first.
 
+`dialog_ok`, `dialog_cancel` and `dialog_discard` press the buttons of the
+Customize window (`CUI`, `customize_toolbar`) too:
+
+- `dialog_ok` applies the changes and closes the window.
+- `dialog_discard` closes it without the changes.
+- `dialog_cancel` closes it when nothing changed. With changes the window
+  asks first, as it does for the user: answer with `dialog_ok` (apply),
+  `dialog_discard` or `dialog_cancel` (back to the window).
+- A smaller dialog in front of the window takes `dialog_ok` and
+  `dialog_cancel` first. One that has no such button answers `no_dialog`.
+
+`ribbon_tab` selects a tab that the user can see. A tab that the workspace
+leaves out, that the user hid, or that needs another selection answers
+`tab_hidden`; a tab that does not exist answers `no_tab`.
+
 ## Document, sheet and organization operations (protocol ops)
 
 Same envelope conventions as the entity operations: `protocol:1`,

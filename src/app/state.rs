@@ -1373,6 +1373,9 @@ pub(crate) struct LayoutUi {
     /// Pane-move drag in progress: the source pane's tile index, armed by the
     /// controls-bar drag handle. On release over another pane the two swap.
     pub(super) pane_move_from: Option<usize>,
+    /// A button pressed in a Model pane is still down. Whatever it drags stays
+    /// with that pane, the active one.
+    pub(super) pane_button_down: bool,
 }
 
 /// Annotation scales: the scale question, the monitor and the object-scale edit.

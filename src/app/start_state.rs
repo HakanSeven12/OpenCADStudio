@@ -893,6 +893,7 @@ impl LayoutUi {
             layout_manager_rename_buf: String::new(),
             layout_manager_keys: Default::default(),
             pane_move_from: None,
+            pane_button_down: false,
         }
     }
 }

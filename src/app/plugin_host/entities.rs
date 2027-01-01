@@ -370,6 +370,7 @@ impl<'a> HostSession<'a> {
             let Some(existing) = old.as_ref() else {
                 return false;
             };
+            ocs_plugin_api::entity_coverage::restore_storage_fields(existing, &mut entity);
             let bound = ocs_plugin_api::entity_coverage::bind_canvas_entity_references(
                 self.document(),
                 &mut entity,
@@ -439,6 +440,7 @@ impl<'a> HostSession<'a> {
             let Some(existing) = self.document().get_entity(handle).cloned() else {
                 continue;
             };
+            ocs_plugin_api::entity_coverage::restore_storage_fields(&existing, &mut entity);
             let bound = ocs_plugin_api::entity_coverage::bind_canvas_entity_references(
                 self.document(),
                 &mut entity,
@@ -507,6 +509,7 @@ impl<'a> HostSession<'a> {
                 return Err(format!("entity {handle:?} changes owner"));
             }
             fill_scripted_hatch(entity).map_err(|error| format!("entity {handle:?}: {error}"))?;
+            ocs_plugin_api::entity_coverage::restore_storage_fields(&existing, entity);
             ocs_plugin_api::entity_coverage::bind_canvas_entity_references(self.document(), entity)
                 .map_err(|error| format!("entity {handle:?}: {error}"))?;
             ocs_plugin_api::entity_coverage::validate_entity_mutation(&existing, entity)

@@ -227,7 +227,12 @@ impl<'a> HostSession<'a> {
         else {
             return false;
         };
-        *slot = attribute;
+        let was = EntityType::AttributeEntity(Box::new(slot.clone()));
+        let mut now = EntityType::AttributeEntity(Box::new(attribute));
+        ocs_plugin_api::entity_coverage::restore_storage_fields(&was, &mut now);
+        if let EntityType::AttributeEntity(now) = now {
+            *slot = *now;
+        }
         self.app.tabs[self.tab]
             .scene
             .update_entity_plugin(EntityType::Insert(insert))

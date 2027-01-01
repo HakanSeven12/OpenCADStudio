@@ -2778,6 +2778,40 @@ fn resolve_mline_style<'a>(
         })
 }
 
+/// Gives an entity a plugin sends back what its snapshot could not carry: the
+/// bytes of its XDATA as they were read from a DWG, proxy graphics and the
+/// like, and the same for the attributes of a block reference. XDATA the
+/// plugin changed keeps the plugin's values, without the old bytes. (#6532)
+#[cfg(feature = "host")]
+pub fn restore_storage_fields(
+    existing: &crate::host::EntityType,
+    entity: &mut crate::host::EntityType,
+) {
+    use crate::host::EntityType;
+    fn restore(existing: &EntityType, entity: &mut EntityType) {
+        entity.preserve_storage_data_from(existing);
+        let was = &existing.common().extended_data;
+        let now = &mut entity.common_mut().extended_data;
+        if now.raw_dwg_eed.is_empty() && now.records() == was.records() {
+            now.raw_dwg_eed = was.raw_dwg_eed.clone();
+        }
+    }
+    restore(existing, entity);
+    if let (EntityType::Insert(was), EntityType::Insert(now)) = (existing, entity) {
+        for attribute in &mut now.attributes {
+            let handle = attribute.common.handle;
+            let Some(was) = was.attributes.iter().find(|a| a.common.handle == handle) else {
+                continue;
+            };
+            let mut whole = EntityType::AttributeEntity(Box::new(attribute.clone()));
+            restore(&EntityType::AttributeEntity(Box::new(was.clone())), &mut whole);
+            if let EntityType::AttributeEntity(whole) = whole {
+                *attribute = *whole;
+            }
+        }
+    }
+}
+
 /// Fill name-based table references with stable handles before a new entity or
 /// replacement is committed. Existing non-null handles remain authoritative
 /// for legacy DWG entities whose fallback name can be stale.

@@ -903,3 +903,47 @@ fn a_scripted_ole_frame_move_keeps_its_header_corners_on_the_frame() {
         (Vector3::new(75.0, 50.0, 0.0), Vector3::new(15.0, 20.0, 0.0))
     );
 }
+
+/// A snapshot has no raw XDATA bytes of a DWG: the plugin sends the block back
+/// without them, and they are still there after the edit. (#6532)
+#[test]
+fn a_block_with_dwg_xdata_on_its_attributes_changes_layer() {
+    use document::entities::{AttributeEntity, Insert};
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let raw = vec![(0x1234_u64, vec![70, 1, 0])];
+    let mut insert = Insert::new("TITLE", document::types::Vector3::ZERO);
+    let mut attribute = AttributeEntity::new("SHEET".to_string(), "A1".to_string());
+    attribute.common.extended_data.raw_dwg_eed = raw.clone();
+    attribute.common.graphic_data = Some(vec![1, 2, 3]);
+    insert.attributes.push(attribute);
+    insert.common.extended_data.raw_dwg_eed = raw.clone();
+    let handle = host.add_entity(EntityType::Insert(Box::new(insert)));
+    let stored = |host: &HostSession| match host.document().get_entity(handle).unwrap() {
+        EntityType::Insert(insert) => insert.clone(),
+        other => panic!("unexpected {other:?}"),
+    };
+    assert_eq!(stored(&host).attributes[0].common.extended_data.raw_dwg_eed, raw);
+
+    for (layer, batch) in [("FRAME", true), ("BORDER", false)] {
+        let sent = serde_json::to_string(&EntityType::Insert(stored(&host))).unwrap();
+        let mut sent: EntityType = serde_json::from_str(&sent).unwrap();
+        sent.common_mut().layer = layer.to_string();
+        if batch {
+            assert_eq!(host.update_entities(vec![sent]), [true]);
+        } else {
+            host.update_entities_transaction("Layer", vec![sent]).unwrap();
+        }
+        let now = stored(&host);
+        assert_eq!(now.common.layer, layer);
+        assert_eq!(now.common.extended_data.raw_dwg_eed, raw);
+        assert_eq!(now.attributes[0].common.extended_data.raw_dwg_eed, raw);
+        assert_eq!(now.attributes[0].common.graphic_data, Some(vec![1, 2, 3]));
+    }
+
+    // A changed attribute value is still refused here.
+    let mut other = stored(&host);
+    other.attributes[0].value = "A2".to_string();
+    assert_eq!(host.update_entities(vec![EntityType::Insert(other)]), [false]);
+}

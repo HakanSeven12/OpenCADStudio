@@ -3871,19 +3871,36 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             });
         }
         let msg = match &args[0] {
-            Value::Str(s) => s.clone(),
-            other => other.to_string(),
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
         };
         let caption = match args.get(1) {
+            None | Some(Value::Nil) => None,
             Some(Value::Str(s)) => Some(s.as_str()),
-            _ => None,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "caption string",
+                    actual: other.to_string(),
+                })
+            }
         };
         let flags = match args.get(2) {
+            None | Some(Value::Nil) => 0,
             Some(Value::Int(n)) => *n as i32,
-            _ => 0,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "integer type flags",
+                    actual: other.to_string(),
+                })
+            }
         };
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
-        let res = br.msg_box(&msg, caption, flags).map_err(LispError::Cad)?;
+        let res = br.msg_box(msg, caption, flags).map_err(LispError::Cad)?;
         Ok(Value::Int(res as i64))
     });
 

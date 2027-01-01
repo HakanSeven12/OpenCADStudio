@@ -662,7 +662,9 @@ fn vl_builtins_parity_validation() {
     assert_eq!(eval_str(r#"(vl-filename-extension "/opt/dir.v1/")"#, &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str(r#"(vl-filename-extension "C:\\dir\\part.dwg")"#, &mut env).unwrap(), Value::Str(".dwg".into()));
     assert_eq!(eval_str(r#"(vl-filename-extension "/home/user/.bashrc")"#, &mut env).unwrap(), Value::Nil);
+}
 
+#[test]
 fn vlax_builtins_parity_validation() {
     let mut env = make_env();
 
@@ -689,4 +691,32 @@ fn vlax_builtins_parity_validation() {
     assert!(eval_str("(vlax-read-enabled-p 123)", &mut env).is_err());
     assert!(eval_str("(vlax-read-enabled-p nil)", &mut env).is_err());
     assert_eq!(eval_str("(vlax-read-enabled-p _obj)", &mut env).unwrap(), Value::T);
+}
+
+#[test]
+fn vlr_and_acet_parity_validation() {
+    let mut env = make_env();
+
+    // vlr-* constructors and owner/persistence functions validate argument types and arity.
+    assert!(eval_str("(vlr-command-reactor nil 123)", &mut env).is_err());
+    assert!(eval_str("(vlr-object-reactor 123 nil nil)", &mut env).is_err());
+    eval_str("(setq _r (vlr-command-reactor nil nil))", &mut env).unwrap();
+    assert!(eval_str("(vlr-owner-remove _r 123)", &mut env).is_err());
+    assert!(eval_str("(vlr-pers-release 123)", &mut env).is_err());
+    assert!(eval_str("(vlr-pers-list 123)", &mut env).is_err());
+    assert!(eval_str("(vlr-pers-list _r _r)", &mut env).is_err());
+    assert_eq!(eval_str("(vlr-pers-list _r)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlr-pers-list)", &mut env).unwrap(), Value::Nil);
+
+    // acet-str-format collapses escaped %% to literal %.
+    assert_eq!(
+        eval_str(r#"(acet-str-format "100%% of %1" 50)"#, &mut env).unwrap(),
+        Value::Str("100% of 50".into())
+    );
+
+    // acet-ui-message validates message, caption, and flags types.
+    assert!(eval_str("(acet-ui-message 123)", &mut env).is_err());
+    assert!(eval_str(r#"(acet-ui-message "hi" 123)"#, &mut env).is_err());
+    assert!(eval_str(r#"(acet-ui-message "hi" "cap" "bad")"#, &mut env).is_err());
+    assert!(eval_str(r#"(acet-ui-message "hi" nil 0)"#, &mut env).is_ok());
 }

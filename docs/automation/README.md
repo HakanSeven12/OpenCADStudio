@@ -100,7 +100,9 @@ layers, blocks, finite bounds, duplicate entity handles, DXF dangling handle
 references, source hash, and `dropped_on_save`, with the type and handle of each such
 record in `dropped_records`. A clean in-memory document can
 still be lossy for a different format, so target selection is part of the
-audit:
+audit. A template (`.dwt`) and a standards file (`.dws`) hold DWG data: the
+audit reads them as DWG, and a `path` with one of these extensions has the
+target format `dwg`.
 
 ```json
 {

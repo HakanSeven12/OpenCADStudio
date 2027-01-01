@@ -568,14 +568,19 @@ pub(super) fn requested_save_target(
         Some(value) => crate::io::parse_target_version(value)?,
         None => default_version,
     };
-    let path_format = path
+    let extension = path
         .and_then(std::path::Path::extension)
         .and_then(|value| value.to_str())
-        .map(str::to_ascii_lowercase)
-        .filter(|value| value == "dxf" || value == "dwg");
+        .map(str::to_ascii_lowercase);
+    let path_format = match extension.as_deref() {
+        Some("dxf") => Some("dxf"),
+        // A template and a standards file are written as DWG data.
+        Some("dwg" | "dwt" | "dws") => Some("dwg"),
+        _ => None,
+    };
     let requested_format = match req["target_format"].as_str() {
-        Some(value) if value.eq_ignore_ascii_case("dxf") => Some("dxf".to_string()),
-        Some(value) if value.eq_ignore_ascii_case("dwg") => Some("dwg".to_string()),
+        Some(value) if value.eq_ignore_ascii_case("dxf") => Some("dxf"),
+        Some(value) if value.eq_ignore_ascii_case("dwg") => Some("dwg"),
         Some(value) => {
             return Err(format!(
                 "unsupported target format {value:?}; use dwg or dxf"
@@ -583,10 +588,11 @@ pub(super) fn requested_save_target(
         }
         None => None,
     };
-    if let (Some(requested), Some(extension)) = (&requested_format, &path_format) {
-        if requested != extension {
+    if let (Some(requested), Some(held)) = (requested_format, path_format) {
+        if requested != held {
             return Err(format!(
-                "target_format {requested:?} conflicts with output extension .{extension}"
+                "target_format {requested:?} conflicts with output extension .{}",
+                extension.as_deref().unwrap_or_default()
             ));
         }
     }

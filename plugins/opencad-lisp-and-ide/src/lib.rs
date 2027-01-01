@@ -2496,6 +2496,72 @@ mod tests {
         ));
         assert_eq!(show(&mut host, "(vla-get-NumberOfLoops _h)"), "1");
     }
+
+    #[test]
+    fn activex_bulged_offset_and_3d_ocs_host_roundtrip() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let show = |host: &mut MockHost, code: &str| {
+            host.outputs.clear();
+            assert!(plugin.dispatch(host, code), "failed: {code}");
+            host.outputs.last().cloned().unwrap_or_default().trim().to_string()
+        };
+
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(progn
+                 (setq _ms (vla-get-ModelSpace (vla-get-ActiveDocument (vlax-get-acad-object))))
+                 (setq _el (vla-AddEllipse _ms '(95.0 5.0 0.0) '(6.0 0.0 0.0) 0.5))
+                 (vla-Rotate3D _el '(95.0 5.0 0.0) '(101.0 5.0 0.0) (/ pi 2.0))
+                 (setq _st (vla-AddLightWeightPolyline _ms '(0.0 0.0 10.0 0.0 10.0 10.0 0.0 10.0)))
+                 (vla-put-Closed _st :vlax-true)
+                 (vla-SetBulge _st 1 1.0)
+                 (vla-SetBulge _st 3 1.0)
+                 (setq _st_out (car (vlax-safearray->list (vla-Offset _st 1.0))))
+                 (setq _c (vla-AddCircle _ms '(5.0 0.0 0.0) 2.0))
+                 (vla-Rotate3D _c '(0.0 0.0 0.0) '(0.0 1.0 0.0) (/ pi 2.0))
+                 (setq _arc (vla-AddArc _ms '(0.0 0.0 4.0) 5.0 0.0 (/ pi 2.0)))
+                 (setq _arcm (vla-Mirror3D _arc '(0.0 0.0 0.0) '(1.0 0.0 0.0) '(0.0 1.0 0.0))))"#
+        ));
+        assert_eq!(show(&mut host, "(< (abs (+ (cadr (vla-get-Normal _el)) 1.0)) 1e-6)"), "T");
+        assert_eq!(show(&mut host, "(< (abs (- (vla-GetBulge _st_out 1) 1.0)) 1e-6)"), "T");
+        assert_eq!(show(&mut host, "(< (abs (- (car (vla-get-Normal _c)) 1.0)) 1e-6)"), "T");
+        assert_eq!(show(&mut host, "(< (abs (+ (caddr (vla-get-Normal _arcm)) 1.0)) 1e-6)"), "T");
+
+        // Verify every Space Add* constructor succeeds end-to-end through the real host ent_make pipeline.
+        for call in [
+            "(vla-AddLine _ms '(0 0 0) '(10 0 0))",
+            "(vla-AddCircle _ms '(0 0 0) 5.0)",
+            "(vla-AddArc _ms '(0 0 0) 5.0 0.0 1.5)",
+            "(vla-AddEllipse _ms '(0 0 0) '(6 0 0) 0.5)",
+            "(vla-AddRay _ms '(0 0 0) '(1 0 0))",
+            "(vla-AddXline _ms '(0 0 0) '(1 1 0))",
+            "(vla-AddSolid _ms '(0 0 0) '(1 0 0) '(0 1 0) '(1 1 0))",
+            "(vla-Add3DFace _ms '(0 0 0) '(1 0 0) '(1 1 0))",
+            "(vla-AddPolyline _ms '(0.0 0.0 0.0 5.0 0.0 0.0 5.0 5.0 0.0))",
+            "(vla-Add3DPoly _ms '(0.0 0.0 0.0 5.0 0.0 1.0 5.0 5.0 2.0))",
+            "(vla-AddSpline _ms '(0.0 0.0 0.0 5.0 5.0 0.0 10.0 0.0 0.0) '(1.0 0.0 0.0) '(1.0 0.0 0.0))",
+            r#"(vla-AddAttribute _ms 2.5 0 "Prompt:" '(0 0 0) "TAG1" "VAL1")"#,
+            "(vla-AddLeader _ms '(0.0 0.0 0.0 5.0 5.0 0.0) nil 2)",
+            r#"(vla-AddText _ms "Hello" '(0 0 0) 2.5)"#,
+            r#"(vla-AddMText _ms '(0 0 0) 10.0 "Multi")"#,
+            "(vla-AddPoint _ms '(1 2 3))",
+            "(vla-AddLightWeightPolyline _ms '(0.0 0.0 10.0 0.0 10.0 10.0))",
+            "(vla-AddTable _ms '(0 0 0) 3 2 5.0 10.0)",
+            r#"(vla-AddHatch _ms 1 "SOLID" :vlax-false)"#,
+            "(vla-AddDimAligned _ms '(0 0 0) '(10 0 0) '(5 3 0))",
+            "(vla-AddDimArc _ms '(0 0 0) '(5 0 0) '(0 5 0) '(4 4 0))",
+            "(vla-AddDimRotated _ms '(0 0 0) '(10 0 0) '(5 3 0) 0.0)",
+        ] {
+            host.errors.clear();
+            assert!(
+                plugin.dispatch(&mut host, call) && host.errors.is_empty(),
+                "Add* call failed: {call} -> {:?}",
+                host.errors
+            );
+        }
+    }
 }
 
 

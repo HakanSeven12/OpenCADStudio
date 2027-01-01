@@ -8,11 +8,11 @@ use ocs_cloud_align::fine_fit::{fit, fit_watched, FineFitOutcome, PlacedScan};
 use ocs_cloud_align::watch::Watch;
 
 use crate::common::index_options;
-use crate::places_answer::{bridge_pair, few};
+use crate::places_answer::{bridge_pair, bridge_pair_every, few};
 
 #[test]
 fn a_watched_run_reports_its_progress_and_ends_like_the_plain_run() {
-    let pair = bridge_pair(true);
+    let pair = bridge_pair_every(1.5, true);
     let placed = [PlacedScan { cloud: &pair.0, index: &pair.1 }];
     let plain = fit(&pair.2, &pair.3, &placed, pair.4, &few(None));
     let (stop, done, working) = (AtomicBool::new(false), AtomicU16::new(0), AtomicBool::new(true));
@@ -62,7 +62,7 @@ fn a_stopped_run_ends_without_a_result() {
 
 #[test]
 fn a_stopped_index_ends_without_a_result() {
-    let pair = bridge_pair(true);
+    let pair = bridge_pair_every(1.5, true);
     let (stop, done) = (AtomicBool::new(true), AtomicU16::new(0));
     assert!(CloudIndex::build_watched(&pair.0, &index_options(), &Watch::new(&stop, &done)).is_none());
     stop.store(false, Ordering::Relaxed);

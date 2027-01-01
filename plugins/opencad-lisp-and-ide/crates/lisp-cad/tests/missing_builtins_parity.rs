@@ -1009,12 +1009,124 @@ fn activex_geometry_follows_direction_height_and_plane() {
     .unwrap();
     assert_eq!(eval_str("(vlax-safearray->list (vla-IntersectWith _a _b 0))", &mut env).unwrap(), Value::Nil);
 
-    // A circle is not turned out of its plane; a line is, and a circle about Z.
+    // Planar OCS entities turn out of their plane via group 210, preserving radius;
+    // unsupported entities (like HATCH) are still refused cleanly.
     eval_str("(setq _c (vla-AddCircle _ms '(5.0 0.0 0.0) 2.0))", &mut env).unwrap();
-    assert!(eval_str("(vla-Rotate3D _c '(0.0 0.0 0.0) '(0.0 1.0 0.0) 0.5)", &mut env).is_err());
-    assert!(eval_str("(vla-Mirror3D _c '(0.0 0.0 0.0) '(1.0 0.0 1.0) '(0.0 1.0 0.0))", &mut env).is_err());
     eval_str("(vla-Rotate3D _c '(0.0 0.0 0.0) '(0.0 0.0 1.0) pi)", &mut env).unwrap();
     assert!((real("(vla-get-Radius _c)", &mut env) - 2.0).abs() < 1e-9);
+    // Rotate circle 90 deg about Y axis: normal (0,0,1) -> (1,0,0), radius stays 2.0.
+    eval_str("(vla-Rotate3D _c '(0.0 0.0 0.0) '(0.0 1.0 0.0) (/ pi 2.0))", &mut env).unwrap();
+    assert!((real("(vla-get-Radius _c)", &mut env) - 2.0).abs() < 1e-9);
+    assert!((real("(car (vla-get-Normal _c))", &mut env) - 1.0).abs() < 1e-9);
+    assert!(real("(caddr (vla-get-Normal _c))", &mut env).abs() < 1e-9);
+    // Rotating an already-tilted circle 90 deg about Z must also rotate its normal (1,0,0) -> (0,1,0).
+    eval_str("(vla-Rotate3D _c '(0.0 0.0 0.0) '(0.0 0.0 1.0) (/ pi 2.0))", &mut env).unwrap();
+    assert!(real("(car (vla-get-Normal _c))", &mut env).abs() < 1e-9);
+    assert!((real("(cadr (vla-get-Normal _c))", &mut env) - 1.0).abs() < 1e-9);
+
+    // Mirror3D across Z=0 plane flips normal (0,0,1) -> (0,0,-1) and keeps radius.
+    eval_str("(setq _c2 (vla-AddCircle _ms '(3.0 4.0 2.0) 5.0))", &mut env).unwrap();
+    eval_str("(setq _c2m (vla-Mirror3D _c2 '(0.0 0.0 0.0) '(1.0 0.0 0.0) '(0.0 1.0 0.0)))", &mut env).unwrap();
+    assert!((real("(vla-get-Radius _c2m)", &mut env) - 5.0).abs() < 1e-9);
+    assert!((real("(caddr (vla-get-Normal _c2m))", &mut env) + 1.0).abs() < 1e-9);
+
+    // Unsupported planar entity (HATCH) still refuses out-of-plane Rotate3D/Mirror3D.
+    eval_str(r#"(setq _ht (vla-AddHatch _ms 1 "SOLID" :vlax-false))"#, &mut env).unwrap();
+    assert!(eval_str("(vla-Rotate3D _ht '(0.0 0.0 0.0) '(0.0 1.0 0.0) 0.5)", &mut env).is_err());
+    assert!(eval_str("(vla-Mirror3D _ht '(0.0 0.0 0.0) '(1.0 0.0 1.0) '(0.0 1.0 0.0))", &mut env).is_err());
+
     eval_str("(vla-Rotate3D _a '(0.0 0.0 0.0) '(0.0 1.0 0.0) (/ pi -2.0))", &mut env).unwrap();
     assert!((real("(caddr (vla-get-EndPoint _a))", &mut env) - 10.0).abs() < 1e-9);
+}
+
+#[test]
+fn activex_bulged_polyline_offset_and_3d_ocs_transforms() {
+    let mut env = make_env();
+    let real = |code: &str, env: &mut _| match eval_str(code, env).unwrap() {
+        Value::Real(r) => r,
+        Value::Int(i) => i as f64,
+        other => panic!("expected number from {code}, got {other}"),
+    };
+    eval_str("(setq _ms (vla-get-ModelSpace (vla-get-ActiveDocument (vlax-get-acad-object))))", &mut env).unwrap();
+
+    // 1. Closed CCW stadium (two straight sides of length 10 + two semicircles of radius 5, bulge = 1.0).
+    // Original area = 10*10 + pi*5^2. Outward offset +1 => R=6, area = 10*12 + pi*6^2.
+    // Inward offset -1 => R=4, area = 10*8 + pi*4^2.
+    eval_str(
+        r#"(setq _stad (vla-AddLightWeightPolyline _ms '(0.0 0.0 10.0 0.0 10.0 10.0 0.0 10.0)))
+           (vla-put-Closed _stad :vlax-true)
+           (vla-SetBulge _stad 1 1.0)
+           (vla-SetBulge _stad 3 1.0)
+           (setq _stad_out (car (vlax-safearray->list (vla-Offset _stad 1.0)))
+                 _stad_in  (car (vlax-safearray->list (vla-Offset _stad -1.0))))"#,
+        &mut env,
+    )
+    .unwrap();
+    let expected_out = 10.0 * 12.0 + std::f64::consts::PI * 36.0;
+    let expected_in = 10.0 * 8.0 + std::f64::consts::PI * 16.0;
+    assert!((real("(vla-get-Area _stad_out)", &mut env) - expected_out).abs() < 1e-6);
+    assert!((real("(vla-get-Area _stad_in)", &mut env) - expected_in).abs() < 1e-6);
+    assert!((real("(vla-GetBulge _stad_out 1)", &mut env) - 1.0).abs() < 1e-6);
+    assert!((real("(vla-GetBulge _stad_in 3)", &mut env) - 1.0).abs() < 1e-6);
+    // Collapsing the radius (<= 0) is rejected cleanly.
+    assert!(eval_str("(vla-Offset _stad -5.0)", &mut env).is_err());
+
+    // 2. Open polyline with line + 90-deg CCW arc (bulge = tan(pi/8)) + line.
+    eval_str(
+        r#"(setq _arcpl (vla-AddLightWeightPolyline _ms '(0.0 0.0 10.0 0.0 15.0 5.0 15.0 15.0)))
+           (vla-SetBulge _arcpl 1 0.41421356237309503)
+           (setq _arcpl_out (car (vlax-safearray->list (vla-Offset _arcpl 2.0))))"#,
+        &mut env,
+    )
+    .unwrap();
+    // Start of line 0 shifts right (down) by 2 to (0, -2); end of line 2 shifts right (+X) by 2 to (17, 15).
+    assert!((real("(cadr (vla-get-StartPoint _arcpl_out))", &mut env) + 2.0).abs() < 1e-6);
+    assert!((real("(car (vla-get-EndPoint _arcpl_out))", &mut env) - 17.0).abs() < 1e-6);
+    assert!((real("(vla-GetBulge _arcpl_out 1)", &mut env) - 0.41421356237309503).abs() < 1e-6);
+
+    // 3. Out-of-plane Rotate3D on LWPOLYLINE (90 deg about X axis: normal (0,0,1) -> (0,-1,0)).
+    eval_str(
+        r#"(setq _pl (vla-AddLightWeightPolyline _ms '(0.0 0.0 10.0 0.0 10.0 5.0)))
+           (vla-Rotate3D _pl '(0.0 0.0 0.0) '(1.0 0.0 0.0) (/ pi 2.0))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert!((real("(cadr (vla-get-Normal _pl))", &mut env) + 1.0).abs() < 1e-9);
+    assert!(real("(caddr (vla-get-Normal _pl))", &mut env).abs() < 1e-9);
+
+    // 4. Out-of-plane Mirror3D on ARC across Z=0 plane: normal -> (0,0,-1), arc length preserved.
+    eval_str(
+        r#"(setq _arc (vla-AddArc _ms '(0.0 0.0 3.0) 4.0 0.0 (/ pi 2.0)))
+           (setq _arcm (vla-Mirror3D _arc '(0.0 0.0 0.0) '(1.0 0.0 0.0) '(0.0 1.0 0.0)))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert!((real("(vla-get-Radius _arcm)", &mut env) - 4.0).abs() < 1e-9);
+    assert!((real("(caddr (vla-get-Normal _arcm))", &mut env) + 1.0).abs() < 1e-9);
+    assert!((real("(vla-get-TotalAngle _arcm)", &mut env) - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+
+    // A polygon mesh has its points in space, with no plane to turn by.
+    eval_str(
+        r#"(setq _mesh (entmakex '((0 . "POLYLINE") (66 . 1) (10 0.0 0.0 0.0) (70 . 16) (71 . 2) (72 . 2))))
+           (foreach p '((0.0 0.0 0.0) (4.0 0.0 1.0) (0.0 4.0 2.0) (4.0 4.0 3.0))
+             (entmake (list '(0 . "VERTEX") (cons 10 p) '(70 . 64))))
+           (entmake '((0 . "SEQEND")))
+           (vla-Rotate3D (vlax-ename->vla-object _mesh) '(0.0 0.0 0.0) '(1.0 0.0 0.0) (/ pi 2.0))
+           (setq _corner (cdr (assoc 10 (entget (entnext (entnext (entnext (entnext _mesh))))))))"#,
+        &mut env,
+    )
+    .unwrap();
+    for (axis, want) in [("car", 4.0), ("cadr", -3.0), ("caddr", 4.0)] {
+        assert!((real(&format!("({axis} _corner)"), &mut env) - want).abs() < 1e-9, "{axis}");
+    }
+
+    // 5. Out-of-plane Rotate3D on ELLIPSE (90 deg about X axis: normal -> (0,-1,0), major axis unchanged along X).
+    eval_str(
+        r#"(setq _el3 (vla-AddEllipse _ms '(0.0 0.0 0.0) '(10.0 0.0 0.0) 0.5))
+           (vla-Rotate3D _el3 '(0.0 0.0 0.0) '(1.0 0.0 0.0) (/ pi 2.0))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert!((real("(cadr (vla-get-Normal _el3))", &mut env) + 1.0).abs() < 1e-9);
+    assert!((real("(car (vla-get-MajorAxis _el3))", &mut env) - 10.0).abs() < 1e-9);
 }

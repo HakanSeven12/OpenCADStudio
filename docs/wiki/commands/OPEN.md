@@ -14,3 +14,4 @@ With [`FILEDIA`](FILEDIA-System-Variable) set to 0, or while a script runs, OPEN
 
 ## Notes
 - If the typed file does not exist, an error is shown, and a running script stops.
+- On Linux the file dialog comes from the desktop portal (`xdg-desktop-portal`), or from `zenity` where there is none. With neither of them installed OPEN says so and asks for the file on the command line.

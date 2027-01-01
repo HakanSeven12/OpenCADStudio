@@ -1095,6 +1095,12 @@ impl<'a> HostSession<'a> {
         self.app.redraw_text_halos(self.tab, &changed);
     }
 
+    /// `plugin` wants these layers, and no others, hidden on the Model tab.
+    pub(crate) fn set_model_hidden_layers(&mut self, plugin: &str, layers: &[String]) {
+        self.app.tabs[self.tab].scene.session.visibility.model_hidden.set(plugin, layers);
+        self.app.refresh_model_shown(self.tab);
+    }
+
     /// The drawing's version now, and the last edits of whole objects.
     pub(crate) fn native_edits(&self) -> (u64, &ocs_session::native_edits::NativeEdits) {
         let scene = &self.app.tabs[self.tab].scene;

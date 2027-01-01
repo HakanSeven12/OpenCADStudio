@@ -1684,7 +1684,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: ປົດລັອກເລເຢີວິວພອດທີ່ມີຢູ່ກ່ອນ.
     .draworder-moved-entities-to-back = DRAWORDER: ຍ້າຍ __ocs_fmt_0__ ອົງປະກອບ ໄປທາງຫຼັງສຸດແລ້ວ.
     .draworder-select-objects-then-press-enter = DRAWORDER  ເລືອກວັດຖຸ, ແລ້ວກົດ Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [Above / Under / Front / Back] <Back>:
+    .draworder-above-under-front-back-back = DRAWORDER  [Above / Under / Front / Back / ໄປໜ້າ (W) / ໄປຫຼັງ (K) / ລ້າງ (C)] <Back>:
     .the-solid-could-not-be-encoded-as-acis = ບໍ່ສາມາດເຂົ້າລະຫັດຮູບຊົງຕັນເປັນ ACIS ໄດ້.
     .the-surface-could-not-be-encoded-as-acis = ບໍ່ສາມາດເຂົ້າລະຫັດພື້ນຜິວເປັນ ACIS ໄດ້.
     .the-result-could-not-be-encoded-as-acis = ບໍ່ສາມາດເຂົ້າລະຫັດຜົນຮັບເປັນ ACIS ໄດ້.
@@ -2503,14 +2503,6 @@ common =
           ປະເພດ: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }ບລັອກ: __ocs_fmt_0__
     .handles = { "\u000A" }ແຮນເດິລ: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = ຈາກ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) ຫາ (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  ຄວາມຍາວ=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  ເນື້ອທີ່=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  ເລີ່ມ=__ocs_fmt_4__ ສິ້ນສຸດ=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ ຈຸດຍອດ  ແບບປິດ=__ocs_fmt_1__  ລະດັບຄວາມສູງ=__ocs_fmt_2__
-    .h-4-at-4-4 = "__ocs_fmt_0__"  h=__ocs_fmt_1__  ທີ່ (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = ບລັອກ="__ocs_fmt_0__"  ທີ່ (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  ມາດຕາສ່ວນ=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  ໝຸນ=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = __ocs_fmt_0__ ຈຸດຄວບຄຸມ  ອົງສາ=__ocs_fmt_1__  ແບບປິດ=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__)  ຄວາມຍາວແກນຫຼັກ=__ocs_fmt_2__  ອັດຕາສ່ວນ=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ ຈຸດຍອດ
     .ctrl-pts = __ocs_fmt_0__ ຈຸດຄວບຄຸມ
     .unexpected = ບໍ່ຄາດຄິດ '__ocs_fmt_0__'
@@ -3384,7 +3376,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = ວິທີໃຊ້: CAL <ນິພົດ>   ຕົວຢ່າງ: CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = ວິທີໃຊ້: QSELECT TYPE|LAYER|COLOR|LINETYPE <ຄ່າ>
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Handle:__ocs_fmt_1__  ຊັ້ນງານ:__ocs_fmt_2__  ສີ:__ocs_fmt_3__  LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = ລວມ (__ocs_fmt_0__)  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3558,6 +3549,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis)  ກຳນົດຈຸດແກນໂທ ຫຼື ພິມເຄິ່ງຄວາມຍາວ  [ແກນເອກ r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis)  ກຳນົດຈຸດປາຍທີສອງຂອງແກນເອກ:
     .ellipse-arc-specify-center = ELLIPSE ARC  ກຳນົດຈຸດໃຈກາງ:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  ກຳນົດຈຸດປາຍທຳອິດຂອງແກນເອກ:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  ກຳນົດຈຸດປາຍທີສອງຂອງແກນເອກ:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  ກຳນົດຈຸດມຸມສິ້ນສຸດ ຫຼື ພິມມຸມ  [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  ກຳນົດຈຸດປາຍແກນເອກ:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  ກຳນົດຈຸດແກນໂທ ຫຼື ພິມເຄິ່ງຄວາມຍາວ  [ແກນເອກ r=__ocs_arg_r__]:
@@ -5130,6 +5123,7 @@ insert =
     .xref-display-height = ຄວາມສູງສະແດງຜົນ
     .object-s-copied-to-clipboard-base-3-3 = ສໍາເນົາ __ocs_fmt_0__ ວັດຖຸ ໄປຍັງຄລິບບອດແລ້ວ (ຈຸດພື້ນຖານ __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = ສໍາເນົາ __ocs_fmt_0__ ວັດຖຸ ໄປຍັງຄລິບບອດແລ້ວ.
+    .copied-block-is-plain = ບລັອກ "__ocs_fmt_0__" ຖືກສຳເນົາໂດຍບໍ່ມີພາຣາມິເຕີໄດນາມິກ: ມີຂໍ້ມູນທີ່ບໍ່ສາມາດສຳເນົາໄດ້.
     .object-s-cut-to-clipboard = ຕັດ __ocs_fmt_0__ ວັດຖຸ ໄປຍັງຄລິບບອດແລ້ວ.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6130,6 +6124,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [ໜ້າສຸດ / ຫຼັງສຸດ]  (ເໜືອ/ກ້ອງ <handle> ໂດຍການພິມ):
     .draworder-moved-entities-to = DRAWORDER: ຍ້າຍແລ້ວ __ocs_fmt_0__ ວັດຖຸ ໄປຍັງ __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: ຍ້າຍແລ້ວ __ocs_fmt_0__ ວັດຖຸ __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: ບໍ່ມີວັດຖຸທີ່ຊ້ອນທັບຢູ່ໜ້າສິ່ງທີ່ເລືອກ.
+    .draworder-nothing-behind = DRAWORDER: ບໍ່ມີວັດຖຸທີ່ຊ້ອນທັບຢູ່ຫຼັງສິ່ງທີ່ເລືອກ.
+    .draworder-one-step-forward = DRAWORDER: ໄປໜ້າໜຶ່ງຂັ້ນ.
+    .draworder-one-step-backward = DRAWORDER: ໄປຫຼັງໜຶ່ງຂັ້ນ.
+    .draworder-order-of-creation = DRAWORDER: ວັດຖຸຖືກແຕ້ມຕາມລຳດັບທີ່ສ້າງ.
     .drawing-limits-4-4-to-4-4 = ຂອບເຂດຮູບແຕ້ມ: __ocs_fmt_0__,__ocs_fmt_1__ ຫາ __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = ຮູບແຕ້ມ: __ocs_fmt_0__
     .file-tabs =
@@ -6249,7 +6248,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = ຊັ້ນຮອງພື້ນ __ocs_fmt_0__: ຄວາມຈາງ=__ocs_fmt_1__, ຄວາມຄົມຊັດ=__ocs_fmt_2__, ເປີດ=__ocs_fmt_3__, ຕັດຂອບ=__ocs_fmt_4__, ຂາວດໍາ=__ocs_fmt_5__
     .updated-changed-underlay-s = ອັບເດດແລ້ວ __ocs_fmt_0__ ຊັ້ນຮອງພື້ນ.
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = ວິທີໃຊ້: ANNOSCALE <ອັດຕາສ່ວນ>  ເຊັ່ນ 1:50, 2:1, ຫຼື ຕົວຄູນ
-    .usage-draworder-f-front-b-back-a-above-handle = ວິທີໃຊ້: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = ວິທີໃຊ້: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = ວິທີໃຊ້: HYPERLINK <url>   (ເລືອກວັດຖຸກ່ອນ)
     .usage-plotstyle-load-clear-status = ວິທີໃຊ້: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = ວິທີໃຊ້: SCALELISTEDIT DELETE <ຊື່>
@@ -9346,6 +9345,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  ປ້ອນຊື່ແຜ່ນແຕ້ມທີ່ຈະເປີດ:
     .open-not-found = OPEN: ບໍ່ພົບໄຟລ໌: __ocs_fmt_0__
+    .no-file-dialog = ບໍ່ສາມາດສະແດງໜ້າຕ່າງໄຟລ໌ໄດ້: ເດັສທັອບນີ້ບໍ່ມີທັງພອທັລໄຟລ໌ ແລະ zenity. ຕິດຕັ້ງ zenity ຫຼື xdg-desktop-portal ພ້ອມສ່ວນສຳລັບເດັສທັອບຂອງທ່ານ.
     .saveas-format = SAVEAS  ປ້ອນຮູບແບບໄຟລ໌ [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  ບັນທຶກແຜ່ນແຕ້ມເປັນ <__ocs_arg_name__>:
     .dxf-precision = ປ້ອນຈຳນວນຕຳແໜ່ງທົດສະນິຍົມ (0 ຫາ 16) ຫຼື [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9805,6 +9805,7 @@ menu-labels =
     .boundary = ຂອບເຂດ...
     .bring-above-objects = ນຳມາເທິງວັດຖຸ
     .bring-dimensions-to-front = ນຳຂະໜາດມາດ້ານໜ້າ
+    .bring-forward = ຍ້າຍໄປໜ້າໜຶ່ງຂັ້ນ
     .bring-leaders-to-front = ນຳເສັ້ນຊີ້ມາດ້ານໜ້າ
     .bring-text-to-front = ນຳຂໍ້ຄວາມມາດ້ານໜ້າ
     .change-space = ປ່ຽນພື້ນທີ່
@@ -9915,6 +9916,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = ເລືອກວັດຖຸ
     .send-hatches-to-back = ສົ່ງລວດລາຍແຮເງົາໄປດ້ານຫຼັງ
+    .send-backward = ຍ້າຍໄປຫຼັງໜຶ່ງຂັ້ນ
     .send-under-objects = ສົ່ງໄປລຸ່ມວັດຖຸ
     .send = ສົ່ງ...
     .set-variable = ຕັ້ງຄ່າຕົວແປ
@@ -18429,6 +18431,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = ສົ່ງອອກເລເອົາຕ໌ທີ່ເລືອກໄປໂມເດລ (__ocs_fmt_0__)...
+    .many-title = ສົ່ງອອກເລເອົາຕ໌ໄປໂມເດລ
+    .replace = ໄຟລ໌ເຫຼົ່ານີ້ມີຢູ່ແລ້ວ. ແທນທີ່ບໍ?
+    .running = EXPORTLAYOUT ຍັງເຮັດວຽກຢູ່.
+    .many-written = EXPORTLAYOUT: ຂຽນແລ້ວ __ocs_fmt_0__ ຈາກ __ocs_fmt_1__ ເລເອົາຕ໌
+    .open = ແບບແຕ້ມນັ້ນເປີດຢູ່
 
 block-search =
     .no-copy = There is no such copy.
@@ -18515,3 +18523,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = ລຶບເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)
+    .deleted = ເລເອົາຕ໌ທີ່ລຶບແລ້ວ: __ocs_fmt_0__
+    .copy = ຄັດລອກເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)
+    .copied = ເລເອົາຕ໌ທີ່ຄັດລອກແລ້ວ: __ocs_fmt_0__
+    .plot = ພິມເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)...
+    .page-setup = ການຕັ້ງຄ່າໜ້າຂອງເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)...
+    .applies-to = ນຳໃຊ້ກັບ: __ocs_fmt_0__
+
+hatch-merge =
+    .title = ລວມແຮັດ
+    .prompt = ເລືອກແຮັດທີ່ຈະລວມ:
+    .too-few = ເລືອກຢ່າງໜ້ອຍສອງແຮັດ.
+    .merged = ແຮັດທີ່ລວມແລ້ວ: __ocs_fmt_0__
+    .plane = ແຮັດບໍ່ຢູ່ໃນລະນາບດຽວກັນ.
+    .outline = ບໍ່ສາມາດລວມເສັ້ນຂອບຂອງແຮັດເຫຼົ່ານີ້ໄດ້.
+    .separated = ແຮັດແຍກທີ່ສ້າງແລ້ວ: __ocs_fmt_0__
+    .one-area = ແຮັດມີພຽງພື້ນທີ່ດຽວ, ບໍ່ມີຫຍັງໃຫ້ແຍກ.

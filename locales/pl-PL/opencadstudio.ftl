@@ -1678,7 +1678,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: najpierw odblokuj warstwy istniejących rzutni.
     .draworder-moved-entities-to-back = DRAWORDER: przeniesiono elementy __ocs_fmt_0__ do { common.back }.
     .draworder-select-objects-then-press-enter = DRAWORDER wybierz obiekty, a następnie naciśnij Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/do przodu (W)/do tyłu (K)/wyczyść (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = Nie udało się zakodować bryły jako ACIS.
     .the-surface-could-not-be-encoded-as-acis = Nie udało się zakodować powierzchni jako ACIS.
     .the-result-could-not-be-encoded-as-acis = Nie udało się zakodować wyniku jako ACIS.
@@ -2496,14 +2496,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = nieoczekiwane „__ocs_fmt_0__”
@@ -3383,7 +3375,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Zastosowanie: CAL <expression> np. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Sposób użycia: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z =X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Uchwyt: __ocs_fmt_1__ Warstwa: __ocs_fmt_2__ Kolor: __ocs_fmt_3__ LT: __ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Powierzchnia=__ocs_fmt_1__ Obwód=__ocs_fmt_2__ Środek ciężkości=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Razem (__ocs_fmt_0__) Powierzchnia=__ocs_fmt_1__ Obwód=__ocs_fmt_2__ Środek ciężkości=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Powierzchnia=__ocs_fmt_1__ Obwód=__ocs_fmt_2__ Środek ciężkości=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3557,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Oś) Podaj punkt osi pomocniczej lub wpisz połowę długości [główny r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Oś) Określ drugi punkt końcowy osi głównej:
     .ellipse-arc-specify-center = ELLIPSE ARC Określ środek:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Określ pierwszy punkt końcowy osi głównej:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Określ drugi punkt końcowy osi głównej:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Określ punkt kąta końcowego lub wpisz kąt [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Określ punkt końcowy osi głównej:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Podaj punkt osi pomocniczej lub wpisz połowę długości [główny r=__ocs_arg_r__]:
@@ -5119,6 +5112,7 @@ insert =
     .xref-unresolved-external-references = XREF  Nierozwiązane odniesienia zewnętrzne: __ocs_fmt_0__ — upuść przywoływane pliki DWG/DXF/IFC na stronę, aby je zarejestrować, a następnie otwórz ponownie ten rysunek lub uruchom XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = Obiekt(y) __ocs_fmt_0__ skopiowano do schowka (bazowe __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = Obiekt(y) __ocs_fmt_0__ skopiowano do schowka.
+    .copied-block-is-plain = Blok "__ocs_fmt_0__" skopiowano bez parametrów dynamicznych: zawierają dane, których nie można skopiować.
     .object-s-cut-to-clipboard = Obiekt(y) __ocs_fmt_0__ wycięty do schowka.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6134,6 +6128,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ =DRAWORDER [Przód / Tył] (Powyżej/Pod <handle> po wpisaniu):
     .draworder-moved-entities-to = DRAWORDER: przeniesiono elementy __ocs_fmt_0__ do __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: przeniesiono elementy __ocs_fmt_0__ __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: przed wyborem nie ma nic, co na niego zachodzi.
+    .draworder-nothing-behind = DRAWORDER: za wyborem nie ma nic, co na niego zachodzi.
+    .draworder-one-step-forward = DRAWORDER: o jeden poziom do przodu.
+    .draworder-one-step-backward = DRAWORDER: o jeden poziom do tyłu.
+    .draworder-order-of-creation = DRAWORDER: obiekty są rysowane w kolejności, w jakiej powstały.
     .drawing-limits-4-4-to-4-4 = Granice rysunku: __ocs_fmt_0__, __ocs_fmt_1__ do __ocs_fmt_2__, __ocs_fmt_3__.
     .drawing = Rysunek: __ocs_fmt_0__
     .file-tabs =
@@ -6248,7 +6247,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Podkład __ocs_fmt_0__: fade=__ocs_fmt_1__, kontrast=__ocs_fmt_2__, on=__ocs_fmt_3__, klip=__ocs_fmt_4__, mono=__ocs_fmt_5__
     .updated-changed-underlay-s = Zaktualizowano podkładki __ocs_fmt_0__.
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Zastosowanie: ANNOSCALE <ratio> np. 1:50, 2:1 lub współczynnik
-    .usage-draworder-f-front-b-back-a-above-handle = Zastosowanie: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = Zastosowanie: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Sposób użycia: HYPERLINK <url> (najpierw wybierz obiekty)
     .usage-plotstyle-load-clear-status = Zastosowanie: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Zastosowanie: SCALELISTEDIT DELETE <name>
@@ -9344,6 +9343,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Wprowadź nazwę rysunku do otwarcia:
     .open-not-found = OPEN: nie znaleziono pliku: __ocs_fmt_0__
+    .no-file-dialog = Nie można pokazać okna wyboru pliku: ten pulpit nie ma ani portalu plików, ani programu zenity. Zainstaluj zenity albo xdg-desktop-portal z częścią dla swojego pulpitu.
     .saveas-format = SAVEAS  Wprowadź format pliku [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Zapisz rysunek jako <__ocs_arg_name__>:
     .dxf-precision = Podaj liczbę miejsc dziesiętnych dokładności (0 do 16) lub [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9816,6 +9816,7 @@ menu-labels =
     .boundary = Granica...
     .bring-above-objects = Przenieś nad obiekty
     .bring-dimensions-to-front = Przenieś wymiary na wierzch
+    .bring-forward = Przesuń do przodu
     .bring-leaders-to-front = Przenieś linie odniesienia na wierzch
     .bring-text-to-front = Przenieś tekst na wierzch
     .change-space = Zmień obszar
@@ -9926,6 +9927,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = Wybierz obiekty
     .send-hatches-to-back = Przenieś kreskowania pod spód
+    .send-backward = Przesuń do tyłu
     .send-under-objects = Przenieś pod obiekty
     .send = Wyślij...
     .set-variable = Ustaw zmienną
@@ -18440,6 +18442,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Eksportuj wybrane układy do modelu (__ocs_fmt_0__)...
+    .many-title = Eksport układów do modelu
+    .replace = Te pliki już istnieją. Zastąpić je?
+    .running = EXPORTLAYOUT nadal działa.
+    .many-written = EXPORTLAYOUT: zapisane układy: __ocs_fmt_0__ z __ocs_fmt_1__
+    .open = ten rysunek jest otwarty
 
 block-search =
     .no-copy = There is no such copy.
@@ -18526,3 +18534,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Usuń wybrane układy (__ocs_fmt_0__)
+    .deleted = Usunięte układy: __ocs_fmt_0__
+    .copy = Kopiuj wybrane układy (__ocs_fmt_0__)
+    .copied = Skopiowane układy: __ocs_fmt_0__
+    .plot = Drukuj wybrane układy (__ocs_fmt_0__)...
+    .page-setup = Ustawienia strony wybranych układów (__ocs_fmt_0__)...
+    .applies-to = Dotyczy: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Scal kreskowania
+    .prompt = Wybierz kreskowania do scalenia:
+    .too-few = Wybierz co najmniej dwa kreskowania.
+    .merged = Scalone kreskowania: __ocs_fmt_0__
+    .plane = Kreskowania nie leżą w jednej płaszczyźnie.
+    .outline = Nie można scalić obrysu tych kreskowań.
+    .separated = Utworzone osobne kreskowania: __ocs_fmt_0__
+    .one-area = Kreskowanie ma tylko jeden obszar, więc nie ma czego rozdzielać.

@@ -889,6 +889,20 @@ impl OpenCADStudio {
             return Task::none();
         }
         let i = self.active_tab;
+        // Selected layout tabs go first; the next Esc is for the objects. An
+        // open selection window in the drawing is newer and goes before them.
+        let boxing = self.tabs[i]
+            .scene
+            .selection
+            .borrow()
+            .gesture
+            .box_anchor
+            .is_some();
+        let tab = &mut self.tabs[i];
+        if tab.active_cmd.is_none() && !boxing && !tab.layout_selection.is_empty() {
+            self.tabs[i].layout_selection.clear();
+            return Task::none();
+        }
         if self.tabs[i].active_cmd.is_some() {
             let result = self.tabs[i].active_cmd.as_mut().map(|c| c.on_escape());
             if let Some(r) = result {

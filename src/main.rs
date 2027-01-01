@@ -75,9 +75,12 @@ fn main() -> iced::Result {
         if let Some(level) = &args.log {
             std::env::set_var("RUST_LOG", level);
         }
-        if std::env::var_os("RUST_LOG").is_some() {
-            let _ = env_logger::try_init();
-        }
+        let shown = std::env::var_os("RUST_LOG").map(|_| {
+            let log = env_logger::Builder::from_default_env().build();
+            let level = log.filter();
+            (Box::new(log) as Box<dyn log::Log>, level)
+        });
+        OpenCADStudio::sys::dialog_watch::install(shown);
 
         // A headless control bridge for `--mcp --headless`: no window, no GPU.
         if args.headless_session {

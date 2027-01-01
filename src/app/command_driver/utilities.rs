@@ -1301,13 +1301,18 @@ impl OpenCADStudio {
         } else {
             None
         };
-        // HATCHEDIT starts over on the hatch picked, with its own values.
+        // HATCHEDIT starts over on the hatch picked, with its own values; once it
+        // has one, the pick is of a hatch to take the settings from.
         if let Some(handle) = picked_handle.filter(|handle| {
             !handle.is_null()
                 && self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|c| c.name() == "HATCHEDIT" && c.needs_entity_pick())
+                    .is_some_and(|c| {
+                        c.name() == "HATCHEDIT"
+                            && c.needs_entity_pick()
+                            && c.hatch_panel().is_none_or(|panel| panel.hatch_panel_edit().is_none())
+                    })
         }) {
             self.start_hatchedit_over(i, handle);
             return (Task::none(), true);

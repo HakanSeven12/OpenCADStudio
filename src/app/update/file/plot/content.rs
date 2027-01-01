@@ -302,6 +302,7 @@ pub(super) fn plot_scene_content_seen(
     rasters: Vec<crate::app::control::ShadedViewportPlot>,
     tab: Option<&crate::scene::view::camera::Camera>,
 ) -> PlotContent {
+    let _plotting = scene.plotting();
     let skip: Vec<document::Handle> = rasters.iter().map(|raster| raster.handle).collect();
     let (mut paper_wires, mut model_wires) =
         scene.plot_wire_groups_seen(render_mode_override, &skip, tab);

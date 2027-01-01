@@ -324,7 +324,7 @@ pub fn view<'a>(
     defaults: Defaults,
     layers: Vec<String>,
     max_height: f32,
-    inherit: bool,
+    pick_origin: bool,
 ) -> Element<'a, Message> {
     let mut fill = type_rows(&settings, drafts);
     fill = fill.push(preview(&settings));
@@ -373,7 +373,7 @@ pub fn view<'a>(
             .unwrap_or_else(|| number(settings.angle_deg)),
         HatchPanelMsg::Angle,
     ));
-    fill = with_pattern_size(fill, &settings, drafts, inherit);
+    fill = with_pattern_size(fill, &settings, drafts, pick_origin);
     let methods = method_rows(settings.method);
     let island_row = island_row(island_code(settings.islands));
     let check = |label: String, on: bool, msg: fn(bool) -> HatchPanelMsg| {
@@ -396,7 +396,7 @@ pub fn view<'a>(
     // Inherit Properties has a row of its own: with longer labels (es-ES
     // "Heredar propiedades") the three buttons do not fit the panel's width
     // and OK was squeezed to a sliver (#5639).
-    let buttons = footer_buttons(inherit);
+    let buttons = footer_buttons();
     let fields = column![
         text(crate::tr!("hatch-panel", "title")).size(13),
         fill,
@@ -586,7 +586,7 @@ fn with_pattern_size<'a>(
     mut fill: iced::widget::Column<'a, Message>,
     settings: &HatchSettings,
     drafts: &Drafts,
-    inherit: bool,
+    pick_origin: bool,
 ) -> iced::widget::Column<'a, Message> {
     match settings.fill {
         HatchFill::Pattern(_) => {
@@ -642,7 +642,7 @@ fn with_pattern_size<'a>(
                 HatchPanelMsg::OriginY,
             ));
         // Only while the command picks areas: HATCHEDIT has its own Origin.
-        if inherit {
+        if pick_origin {
             fill = fill.push(dialog_button(
                 tr("pick-origin"),
                 Message::HatchPanel(HatchPanelMsg::PickOrigin),
@@ -674,13 +674,13 @@ fn method_rows<'a>(method: u8) -> iced::widget::Column<'a, Message> {
     .spacing(4)
 }
 
-fn footer_buttons<'a>(inherit: bool) -> iced::widget::Column<'a, Message> {
+fn footer_buttons<'a>() -> iced::widget::Column<'a, Message> {
     column![
-        inherit.then(|| dialog_button(
+        dialog_button(
             crate::tr!("hatch-panel", "inherit"),
             Message::HatchPanel(HatchPanelMsg::Inherit),
             false
-        )),
+        ),
         row![
             iced::widget::Space::new().width(Length::Fill),
             dialog_button(

@@ -30,13 +30,14 @@ pub fn width(content: &str, size: f32, bold: bool) -> f32 {
         if let Some(width) = widths.get(content) {
             return *width;
         }
-        let width = measure(content, size, bold);
+        let width = measure(content, size, bold, text::Shaping::default());
         widths.insert(content.to_owned(), width);
         width
     })
 }
 
-fn measure(content: &str, size: f32, bold: bool) -> f32 {
+/// Measure transient text without putting each edit into the menu width cache.
+pub fn measure(content: &str, size: f32, bold: bool, shaping: text::Shaping) -> f32 {
     let font = if bold {
         Font {
             weight: iced::font::Weight::Bold,
@@ -53,7 +54,7 @@ fn measure(content: &str, size: f32, bold: bool) -> f32 {
         font,
         align_x: text::Alignment::Left,
         align_y: iced::alignment::Vertical::Top,
-        shaping: text::Shaping::default(),
+        shaping,
         wrapping: text::Wrapping::None,
         ellipsis: text::Ellipsis::None,
         // Hinting is off in the pinned iced: `iced_graphics::text::hint_factor`

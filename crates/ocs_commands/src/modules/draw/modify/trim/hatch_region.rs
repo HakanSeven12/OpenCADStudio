@@ -1,7 +1,7 @@
 //! Region-based HATCH trimming. Pattern strokes are display geometry, not
 //! independently trimmable lines: partition the stored fill boundary instead.
 
-use document::entities::{Hatch, HatchStyleType};
+use document::entities::{BoundaryPath, Hatch, HatchStyleType};
 use document::types::Vector2;
 use document::{EntityType, Handle};
 use glam::DVec3;
@@ -14,7 +14,7 @@ use rustc_hash::FxHashMap;
 use crate::command::WorkingPlane;
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::{
-    entity_boundary_source_on_plane, exact_hatch_paths, hatch_path_ring, live_segments_for_curves,
+    entity_boundary_source_on_plane, exact_hatch_paths, filled_hatch_paths, hatch_path_ring, live_segments_for_curves,
     BoundarySource,
 };
 
@@ -301,7 +301,8 @@ fn check_occupancy(
     Some(())
 }
 
-/// The outline around every cell except the clicked one, and a point inside
+/// The outline around every cell except the clicked one (an index past the
+/// last leaves none out), and a point inside
 /// each of them.
 fn surviving_outline(cells: &[Cell], clicked: usize) -> (Vec<Line>, Vec<[f64; 2]>) {
     // Union surviving cells by cancelling shared half-edges before tracing
@@ -511,6 +512,224 @@ impl HatchTrim {
         wires
     }
 }
+
+/// Why hatches stay apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MergeError {
+    /// They do not lie in one plane.
+    Plane,
+    /// Their outline cannot be worked out.
+    Outline,
+}
+
+/// The fill of one hatch to merge, in the plane of the hatches.
+struct Fill {
+    paths: Vec<BoundaryPath>,
+    rings: Vec<Ring>,
+    /// The exact edges of each loop.
+    curves: Vec<Vec<Curve>>,
+    min: [f64; 2],
+    max: [f64; 2],
+}
+
+impl Fill {
+    fn of(hatch: &Hatch) -> Option<Self> {
+        let paths = filled_hatch_paths(hatch);
+        let rings: Vec<Ring> = paths.iter().map(hatch_path_ring).collect::<Option<_>>()?;
+        if rings.is_empty() {
+            return None;
+        }
+        let mut curves = Vec::new();
+        for path in &paths {
+            let mut edges = Vec::new();
+            for edge in &path.edges {
+                let curve = crate::entities::hatch::edge_curve(edge)?;
+                let pieces = curve.segments();
+                if pieces.is_empty() {
+                    edges.push(curve);
+                } else {
+                    edges.extend(pieces);
+                }
+            }
+            curves.push(open_spline_seams(edges)?);
+        }
+        let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for point in rings.iter().flatten() {
+            for axis in 0..2 {
+                min[axis] = min[axis].min(point[axis]);
+                max[axis] = max[axis].max(point[axis]);
+            }
+        }
+        Some(Self { paths, rings, curves, min, max })
+    }
+
+    /// Whether the boxes of the two meet.
+    fn near(&self, other: &Self) -> bool {
+        (0..2).all(|axis| {
+            self.min[axis] <= other.max[axis] + TOLERANCE
+                && other.min[axis] <= self.max[axis] + TOLERANCE
+        })
+    }
+
+    /// By the exact edges: two hatches along one arc may cut it into other
+    /// chords, and what lies between the chords belongs to one of them.
+    fn holds(&self, point: [f64; 2]) -> bool {
+        (0..2).all(|axis| (self.min[axis]..=self.max[axis]).contains(&point[axis]))
+            && self
+                .curves
+                .iter()
+                .filter(|edges| contains(edges, point, Tolerance::new(TOLERANCE)))
+                .count()
+                % 2
+                == 1
+    }
+}
+
+/// One hatch over the areas of all `hatches`, with everything else of the
+/// first. Areas that touch or overlap become one area with one outline; areas
+/// apart keep their own boundaries, and the objects they follow.
+// ponytail: cells are matched against each other one by one; hatches with
+// thousands of loops in overlapping boxes need a grid here.
+pub fn merge_hatches(hatches: &[&Hatch]) -> Result<Hatch, MergeError> {
+    let (first, rest) = hatches.split_first().ok_or(MergeError::Outline)?;
+    let normal = |hatch: &Hatch| DVec3::new(hatch.normal.x, hatch.normal.y, hatch.normal.z);
+    if rest.iter().any(|hatch| {
+        (normal(hatch) - normal(first)).length() > 1e-9
+            || (hatch.elevation - first.elevation).abs() > TOLERANCE
+    }) {
+        return Err(MergeError::Plane);
+    }
+    if hatches.iter().any(|hatch| hatch.is_mpolygon) {
+        return Err(MergeError::Outline);
+    }
+    let fills: Vec<Fill> =
+        hatches.iter().map(|hatch| Fill::of(hatch)).collect::<Option<_>>().ok_or(MergeError::Outline)?;
+    let apart = fills
+        .iter()
+        .enumerate()
+        .all(|(index, fill)| fills[..index].iter().all(|other| !fill.near(other)));
+    let merged = if apart {
+        side_by_side(hatches, &fills)
+    } else {
+        united(hatches, &fills).ok_or(MergeError::Outline)?
+    };
+    Ok(merged)
+}
+
+/// The boxes around texts, which a hatch leaves clear.
+fn text_boxes(hatch: &Hatch) -> impl Iterator<Item = BoundaryPath> + '_ {
+    hatch.paths.iter().filter(|path| path.flags.bits() & 8 != 0).cloned()
+}
+
+/// The boundaries of every hatch in one, as they are.
+fn side_by_side(hatches: &[&Hatch], fills: &[Fill]) -> Hatch {
+    use document::entities::BoundaryPathFlags;
+    let mut merged = hatches[0].clone();
+    merged.is_associative = hatches.iter().all(|hatch| hatch.is_associative);
+    merged.seed_points = hatches.iter().flat_map(|hatch| hatch.seed_points.iter().copied()).collect();
+    merged.paths = hatches.iter().flat_map(|hatch| hatch.paths.iter().cloned()).collect();
+    let filled: usize = fills.iter().map(|fill| fill.paths.len()).sum();
+    if hatches.iter().any(|hatch| hatch.style != merged.style)
+        || filled_hatch_paths(&merged).len() != filled
+    {
+        // No one style reads all the loops as their own hatches do: keep the
+        // loops that bound the fill, each marked to be read.
+        merged.style = HatchStyleType::Normal;
+        merged.paths = fills.iter().flat_map(|fill| fill.paths.iter().cloned()).collect();
+        for path in &mut merged.paths {
+            let bits = path.flags.bits() | BoundaryPathFlags::DERIVED.bits();
+            path.flags = BoundaryPathFlags::from_bits(bits);
+        }
+        merged.paths.extend(hatches.iter().flat_map(|hatch| text_boxes(hatch)));
+    }
+    if !merged.is_associative {
+        for path in &mut merged.paths {
+            path.boundary_handles.clear();
+        }
+    }
+    merged
+}
+
+/// The union of fills that may touch or overlap.
+fn united(hatches: &[&Hatch], fills: &[Fill]) -> Option<Hatch> {
+    let sources: FxHashMap<Handle, BoundarySource> = fills
+        .iter()
+        .enumerate()
+        .map(|(index, fill)| {
+            let segments = fill.rings.iter().flat_map(|ring| ring_lines(ring)).collect();
+            let curves = fill.curves.iter().flatten().cloned().collect();
+            (Handle::new(index as u64 + 1), BoundarySource { segments, curves })
+        })
+        .collect();
+    let segments: Vec<_> =
+        sources.values().flat_map(|source| source.segments.iter().copied()).collect();
+    let rings = bounded_faces(&segments, Tolerance::new(TOLERANCE));
+    let parents = parents(&rings);
+    let owners = |point| fills.iter().filter(|fill| fill.holds(point)).count();
+    let filled = |point| owners(point) > 0;
+    let mut cells: Vec<Cell> = Vec::new();
+    let mut empty = Vec::new();
+    let mut area = 0.0;
+    let mut shared = false;
+    for (index, ring) in rings.iter().enumerate() {
+        let holes: Vec<Ring> = (0..rings.len())
+            .filter(|child| parents[*child] == Some(index))
+            .map(|child| rings[child].clone())
+            .collect();
+        let seed = interior(ring, &holes)?;
+        match owners(seed) {
+            0 => empty.push(seed),
+            count => {
+                shared |= count > 1;
+                area += signed_area(ring).abs()
+                    - holes.iter().map(|hole| signed_area(hole).abs()).sum::<f64>();
+                cells.push((index, seed, cell_edges(&rings, &parents, index)));
+            }
+        }
+    }
+    for fill in fills {
+        check_occupancy(&fill.rings, &rings, &parents, &cells, &filled)?;
+    }
+    let (outline, seeds) = surviving_outline(&cells, usize::MAX);
+    let edges: usize = cells.iter().map(|(_, _, edges)| edges.len()).sum();
+    if !shared && outline.len() == edges {
+        // Nothing touches: a hatch beside another, or in its hole.
+        return Some(side_by_side(hatches, fills));
+    }
+    let mut outlines = bounded_faces(&outline, Tolerance::new(TOLERANCE));
+    // A hole that meets the outline in a corner comes back as an area of its own.
+    let depths = ring_nesting_depths(&outlines);
+    let mut depth = depths.into_iter();
+    outlines.retain(|ring| {
+        depth.next() != Some(0) || interior(ring, &[]).is_some_and(|seed| filled(seed))
+    });
+    let mut merged = paths_hatch(hatches[0], &outlines, &sources, seeds)?;
+    if hatches.iter().any(|hatch| hatch.style != merged.style) {
+        merged.style = HatchStyleType::Normal;
+    }
+    // The outline holds what was filled, leaves out what was not, and is as
+    // large, but for the chords its arcs are measured in.
+    let drawn: Vec<Ring> =
+        filled_hatch_paths(&merged).iter().map(hatch_path_ring).collect::<Option<_>>()?;
+    let inside = |point| drawn.iter().filter(|ring| in_ring(ring, point)).count() % 2 == 1;
+    let drawn_area: f64 = ring_nesting_depths(&drawn)
+        .iter()
+        .zip(&drawn)
+        .map(|(depth, ring)| signed_area(ring).abs() * if depth % 2 == 0 { 1.0 } else { -1.0 })
+        .sum();
+    if cells.iter().any(|(_, seed, _)| !inside(*seed))
+        || empty.iter().any(|seed| inside(*seed))
+        || (drawn_area - area).abs() > 5e-3 * area
+    {
+        return None;
+    }
+    merged.paths.extend(hatches.iter().flat_map(|hatch| text_boxes(hatch)));
+    Some(merged)
+}
+
+#[cfg(test)]
+#[path = "hatch_merge_tests.rs"]
+mod merge_tests;
 
 #[cfg(test)]
 #[path = "hatch_tests.rs"]

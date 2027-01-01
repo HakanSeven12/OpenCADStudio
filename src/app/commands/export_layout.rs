@@ -725,6 +725,32 @@ pub(in crate::app) fn export_layout(source: &Document, layout: &str) -> Result<(
     Ok((out, notes))
 }
 
+/// Write an exported sheet. On the web it is a download.
+pub(super) fn write_drawing(document: Document, path: &std::path::Path) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::io::save_wblock_snapshot(document, path, None)?;
+    #[cfg(target_arch = "wasm32")]
+    {
+        let ext = path
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let bytes = crate::io::save_to_bytes(&document, &ext, document.version)?;
+        crate::sys::download_bytes(
+            &path.file_name().unwrap_or_default().to_string_lossy(),
+            &bytes,
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn is_open_drawing(app: &OpenCADStudio, path: &std::path::Path) -> bool {
+    app.tabs
+        .iter()
+        .any(|tab| tab.current_path.as_deref() == Some(path))
+}
+
 fn start_export_layout(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let file = command_text.split_once(' ').map_or("", |(_, rest)| rest).trim().trim_matches('"').to_string();
     let layout = app.tabs[i].scene.session.current_layout.clone();
@@ -770,25 +796,14 @@ fn start_export_layout(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     if path.extension().is_none() {
         path.set_extension("dwg");
     }
-    let open = |tab: &crate::app::DocumentTab| tab.current_path.as_ref().is_some_and(|open| *open == path);
-    if app.tabs.iter().any(open) {
+    if is_open_drawing(app, &path) {
         app.command_line
             .push_error(crate::t!("EXPORTLAYOUT: that drawing is open. Choose another name.").as_ref());
         return Some(app.finish_dispatch(command_text));
     }
     app.finish_all_pending_history();
     let made = export_layout(&app.tabs[i].scene.session.document, &layout);
-    let written = made.and_then(|(document, notes)| {
-        #[cfg(not(target_arch = "wasm32"))]
-        crate::io::save_wblock_snapshot(document, &path, None)?;
-        #[cfg(target_arch = "wasm32")]
-        {
-            let ext = path.extension().unwrap_or_default().to_string_lossy().into_owned();
-            let bytes = crate::io::save_to_bytes(&document, &ext, document.version)?;
-            crate::sys::download_bytes(&path.file_name().unwrap_or_default().to_string_lossy(), &bytes);
-        }
-        Ok(notes)
-    });
+    let written = made.and_then(|(document, notes)| write_drawing(document, &path).map(|()| notes));
     let name = path.display();
     match written {
         Ok(notes) => {

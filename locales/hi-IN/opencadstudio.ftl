@@ -1663,7 +1663,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: पहले मौजूदा व्यूपोर्ट की लेयर अनलॉक करें।
     .draworder-moved-entities-to-back = DRAWORDER: __ocs_fmt_0__ ऑब्जेक्ट { common.back } पर ले जाए गए।
     .draworder-select-objects-then-press-enter = DRAWORDER  ऑब्जेक्ट चुनें, फिर Enter दबाएँ:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/आगे (W)/पीछे (K)/साफ़ करें (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = ठोस को ACIS में एन्कोड नहीं किया जा सका।
     .the-surface-could-not-be-encoded-as-acis = सतह को ACIS में एन्कोड नहीं किया जा सका।
     .the-result-could-not-be-encoded-as-acis = परिणाम को ACIS में एन्कोड नहीं किया जा सका।
@@ -2481,14 +2481,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = अनपेक्षित “__ocs_fmt_0__”
@@ -3368,7 +3360,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = उपयोग: CAL <expression>   e.g. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = उपयोग: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ हैंडल:__ocs_fmt_1__ लेयर:__ocs_fmt_2__ कलर:__ocs_fmt_3__ LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = कुल (__ocs_fmt_0__)  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3542,6 +3533,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis) लघु अक्ष बिंदु निर्दिष्ट करें या अर्ध-लंबाई दर्ज करें [दीर्घ अक्ष त्रिज्या=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis) प्रमुख अक्ष के दूसरे समापन बिंदु को निर्दिष्ट करें:
     .ellipse-arc-specify-center = ELLIPSE ARC निर्दिष्ट केंद्र:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  प्रमुख अक्ष के पहले समापन बिंदु को निर्दिष्ट करें:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  प्रमुख अक्ष के दूसरे समापन बिंदु को निर्दिष्ट करें:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC अंतिम कोण बिंदु निर्दिष्ट करें या कोण टाइप करें [ start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC प्रमुख अक्ष समापन बिंदु निर्दिष्ट करें:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC लघु अक्ष बिंदु या प्रकार अर्ध-लंबाई निर्दिष्ट करें [अंजूर r = __ocs_arg_r__]:
@@ -5104,6 +5097,7 @@ insert =
     .xref-unresolved-external-references = XREF  अनसुलझे बाहरी संदर्भ: __ocs_fmt_0__ — उन्हें पंजीकृत करने के लिए संदर्भित DWG/DXF/IFC फ़ाइलों को पृष्ठ पर ड्रॉप करें, फिर इस चित्र को फिर से खोलें या XRELOAD चलाएँ।
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ ऑब्जेक्ट (s) क्लिपबोर्ड (बेस __ocs_fmt_1__, __ocs_fmt_2__) को कॉपी किया गया।
     .object-s-copied-to-clipboard = __ocs_fmt_0__ ऑब्जेक्ट (s) क्लिपबोर्ड पर कॉपी किया गया।
+    .copied-block-is-plain = ब्लॉक "__ocs_fmt_0__" अपने डायनामिक पैरामीटर के बिना कॉपी किया गया: उनमें ऐसा डेटा है जिसे कॉपी नहीं किया जा सकता।
     .object-s-cut-to-clipboard = __ocs_fmt_0__ ऑब्जेक्ट क्लिपबोर्ड पर काटे गए।
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6119,6 +6113,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Front / Back] (Above / Under <handle> by टाइपिंग):
     .draworder-moved-entities-to = DRAWORDER: __ocs_fmt_0__ ऑब्जेक्ट __ocs_fmt_1__ पर ले जाए गए।
     .draworder-moved-entities-x = DRAWORDER: __ocs_fmt_0__ ऑब्जेक्ट __ocs_fmt_1__ __ocs_fmt_2__ ले जाए गए।
+    .draworder-nothing-in-front = DRAWORDER: चयन के आगे उससे अतिव्यापी कुछ नहीं है।
+    .draworder-nothing-behind = DRAWORDER: चयन के पीछे उससे अतिव्यापी कुछ नहीं है।
+    .draworder-one-step-forward = DRAWORDER: एक स्तर आगे।
+    .draworder-one-step-backward = DRAWORDER: एक स्तर पीछे।
+    .draworder-order-of-creation = DRAWORDER: ऑब्जेक्ट उसी क्रम में बनाए जाते हैं जिसमें वे बने थे।
     .drawing-limits-4-4-to-4-4 = ड्रॉइंग सीमाएँ: __ocs_fmt_0__, __ocs_fmt_1__ से __ocs_fmt_2__, __ocs_fmt_3__.
     .drawing = ड्रॉइंग: __ocs_fmt_0__
     .file-tabs =
@@ -6233,7 +6232,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Underlay __ocs_fmt_0__: frequ = __ocs_fmt_1__, विपरीत = __ocs_fmt_2__, on=__ocs_fmt_3__, क्लिप =__ocs_fmt_4__, mono=__ocs_fmt_5__
     .updated-changed-underlay-s = अद्यतन __ocs_fmt_0__ underlay(s)).
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = उपयोग: ANNOSCALE <ratio>  e.g. 1:50, 2:1, or a factor
-    .usage-draworder-f-front-b-back-a-above-handle = उपयोग: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = उपयोग: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = उपयोग: HYPERLINK <url>   (select objects first)
     .usage-plotstyle-load-clear-status = उपयोग: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = उपयोग: SCALELISTEDIT DELETE <name>
@@ -9329,6 +9328,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  खोलने के लिए ड्रॉइंग का नाम दर्ज करें:
     .open-not-found = OPEN: फ़ाइल नहीं मिली: __ocs_fmt_0__
+    .no-file-dialog = फ़ाइल विंडो नहीं दिखाई जा सकी: इस डेस्कटॉप पर न फ़ाइल पोर्टल है और न zenity। zenity, या अपने डेस्कटॉप के भाग सहित xdg-desktop-portal स्थापित करें।
     .saveas-format = SAVEAS  फ़ाइल प्रारूप दर्ज करें [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  ड्रॉइंग को इस रूप में सहेजें <__ocs_arg_name__>:
     .dxf-precision = सटीकता के दशमलव स्थान दर्ज करें (0 से 16) या [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9798,6 +9798,7 @@ menu-labels =
     .boundary = सीमा...
     .bring-above-objects = ऑब्जेक्ट के ऊपर लाएँ
     .bring-dimensions-to-front = आयाम सामने लाएँ
+    .bring-forward = एक स्तर आगे लाएँ
     .bring-leaders-to-front = लीडर सामने लाएँ
     .bring-text-to-front = टेक्स्ट सामने लाएँ
     .change-space = स्पेस बदलें
@@ -9908,6 +9909,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = ऑब्जेक्ट चुनें
     .send-hatches-to-back = हैच पीछे भेजें
+    .send-backward = एक स्तर पीछे भेजें
     .send-under-objects = ऑब्जेक्ट के नीचे भेजें
     .send = भेजें...
     .set-variable = चर सेट करें
@@ -18422,6 +18424,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = चयनित लेआउट मॉडल में निर्यात करें (__ocs_fmt_0__)...
+    .many-title = लेआउट मॉडल में निर्यात करें
+    .replace = ये फ़ाइलें पहले से मौजूद हैं। क्या इन्हें बदलें?
+    .running = EXPORTLAYOUT अभी भी चल रहा है।
+    .many-written = EXPORTLAYOUT: __ocs_fmt_1__ में से __ocs_fmt_0__ लेआउट लिखे गए
+    .open = यह ड्रॉइंग खुली है
 
 block-search =
     .no-copy = There is no such copy.
@@ -18508,3 +18516,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = चयनित लेआउट हटाएँ (__ocs_fmt_0__)
+    .deleted = हटाए गए लेआउट: __ocs_fmt_0__
+    .copy = चयनित लेआउट कॉपी करें (__ocs_fmt_0__)
+    .copied = कॉपी किए गए लेआउट: __ocs_fmt_0__
+    .plot = चयनित लेआउट प्लॉट करें (__ocs_fmt_0__)...
+    .page-setup = चयनित लेआउट का पेज सेटअप (__ocs_fmt_0__)...
+    .applies-to = इन पर लागू: __ocs_fmt_0__
+
+hatch-merge =
+    .title = हैच मिलाएँ
+    .prompt = मिलाने के लिए हैच चुनें:
+    .too-few = कम से कम दो हैच चुनें।
+    .merged = मिलाए गए हैच: __ocs_fmt_0__
+    .plane = हैच एक ही तल में नहीं हैं।
+    .outline = इन हैचों की रूपरेखा नहीं मिलाई जा सकती।
+    .separated = बनाए गए अलग हैच: __ocs_fmt_0__
+    .one-area = हैच में केवल एक क्षेत्र है, इसलिए अलग करने के लिए कुछ नहीं है।

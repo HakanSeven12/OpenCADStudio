@@ -28,7 +28,8 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Tests of one list. Short lists keep every process busy to the end.
 LIST = 60
-# Threads of one process.
+# Threads of one process, and of the thread pool inside it: the processes use
+# the whole machine already, and a wide pool in each burns twice the time.
 THREADS = 2
 RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured", re.M)
 SLOW = 60  # seconds after which the harness names a test
@@ -104,7 +105,7 @@ def main():
 
     work = []
     with open(os.path.join(ROOT, ".cargo", "config.toml"), encoding="utf-8") as file:
-        given = {**cargo_env(file.read()), **os.environ}
+        given = {"RAYON_NUM_THREADS": str(THREADS), **cargo_env(file.read()), **os.environ}
     for package, name, file, folder in programs(build.stdout.splitlines()):
         env = {**given, "CARGO_MANIFEST_DIR": folder}
         listing = subprocess.run([file, "--list"], cwd=folder, env=env, capture_output=True, text=True, check=True)

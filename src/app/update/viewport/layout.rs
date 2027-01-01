@@ -343,31 +343,15 @@ impl OpenCADStudio {
                 .push_error(crate::tf!("\"{}\" name already in use", name).as_ref());
             return Task::none();
         }
-        let Some(name) = name.or_else(|| {
-            (2..)
-                .map(|n| format!("{source} ({n})"))
-                .find(|candidate| !existing.contains(candidate))
-        }) else {
-            return Task::none();
-        };
+        let name = name.unwrap_or_else(|| self.free_layout_copy_name(&source));
         let cancel_task = self.cancel_active_command_for_space_change();
         self.push_undo_snapshot(i, "LAYOUT");
-        let scene = &mut self.tabs[i].scene;
-        if let Err(e) = scene.add_layout(&name) {
+        if let Err(e) = self.copy_one_layout(&source, &name) {
             self.command_line
                 .push_error(crate::tf!("Failed to create layout: {e}").as_ref());
             return cancel_task;
         }
-        scene.copy_layout_page(&source, &name);
-        let handles = scene.layout_paper_entities(&source);
-        let (entities, deps) = crate::app::copy_to_clipboard_kernel(&scene.session.document, &handles);
-        crate::app::paste_entities_kernel(
-            &mut scene.session.document,
-            &entities,
-            &deps,
-            None,
-            crate::app::PasteSpace::Layout(&name),
-        );
+        let scene = &mut self.tabs[i].scene;
         scene.populate_meshes_from_document();
         scene.bump_geometry();
         self.tabs[i].dirty = true;
@@ -375,6 +359,38 @@ impl OpenCADStudio {
             .push_output(crate::tf!("Layout \"{source}\" copied as \"{name}\"").as_ref());
         let switch_task = self.on_layout_switch(name);
         Task::batch([cancel_task, switch_task])
+    }
+
+    /// The next free "source (n)".
+    pub(in crate::app) fn free_layout_copy_name(&self, source: &str) -> String {
+        let existing = self.tabs[self.active_tab].scene.layout_names();
+        (2..)
+            .map(|n| format!("{source} ({n})"))
+            .find(|candidate| !existing.contains(candidate))
+            .unwrap_or_default()
+    }
+
+    /// The layout `name`, with the page setup and the objects of `source`.
+    /// The undo step, the meshes and the redraw are the caller's.
+    pub(in crate::app) fn copy_one_layout(
+        &mut self,
+        source: &str,
+        name: &str,
+    ) -> Result<(), String> {
+        let scene = &mut self.tabs[self.active_tab].scene;
+        scene.add_layout(name).map_err(|e| e.to_string())?;
+        scene.copy_layout_page(source, name);
+        let handles = scene.layout_paper_entities(source);
+        let (entities, deps) =
+            crate::app::copy_to_clipboard_kernel(&scene.session.document, &handles);
+        crate::app::paste_entities_kernel(
+            &mut scene.session.document,
+            &entities,
+            &deps,
+            None,
+            crate::app::PasteSpace::Layout(name),
+        );
+        Ok(())
     }
 
     /// LAYOUT Template: the layouts of drawing `path` whose names match

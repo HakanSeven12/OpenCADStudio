@@ -1695,7 +1695,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: افتح قفل طبقات منافذ العرض الحالية أولًا.
     .draworder-moved-entities-to-back = DRAWORDER: نُقل __ocs_fmt_0__ كيان إلى { common.back }.
     .draworder-select-objects-then-press-enter = DRAWORDER  حدد الكائنات، ثم اضغط Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/للأمام (W)/للخلف (K)/مسح (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = تعذر ترميز الجسم الصلب بصيغة ACIS.
     .the-surface-could-not-be-encoded-as-acis = تعذر ترميز السطح بصيغة ACIS.
     .the-result-could-not-be-encoded-as-acis = تعذر ترميز النتيجة بصيغة ACIS.
@@ -2513,14 +2513,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = «__ocs_fmt_0__» غير متوقع
@@ -3400,7 +3392,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = الاستخدام: CAL <expression> مثلًا CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = الاستخدام: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__، Y = __ocs_arg_y__، Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  المعرّف:__ocs_fmt_1__  الطبقة:__ocs_fmt_2__  اللون:__ocs_fmt_3__  نوع الخط:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = الإجمالي (__ocs_fmt_0__)  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3574,6 +3565,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (محور)  حدد نقطة المحور الأصغر أو اكتب نصف الطول [نصف قطر الأكبر=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (محور)  حدد نقطة النهاية الثانية للمحور الأكبر:
     .ellipse-arc-specify-center = ELLIPSE ARC  حدد المركز:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  حدد نقطة النهاية الأولى للمحور الأكبر:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  حدد نقطة النهاية الثانية للمحور الأكبر:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  حدد نقطة زاوية النهاية أو اكتب الزاوية [البداية=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  حدد نقطة نهاية المحور الأكبر:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  حدد نقطة المحور الأصغر أو اكتب نصف الطول [نصف قطر الأكبر=__ocs_arg_r__]:
@@ -5136,6 +5129,7 @@ insert =
     .xref-unresolved-external-references = XREF  مراجع خارجية غير محلولة: __ocs_fmt_0__ — أفلت ملفات DWG/DXF/IFC المُشار إليها على الصفحة لتسجيلها، ثم أعد فتح هذا الرسم أو نفّذ XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = نُسخ __ocs_fmt_0__ كائن إلى الحافظة (الأساس __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = نُسخ __ocs_fmt_0__ كائن إلى الحافظة.
+    .copied-block-is-plain = تم نسخ الكتلة "__ocs_fmt_0__" بدون معاملاتها الديناميكية: فهي تحتوي على بيانات لا يمكن نسخها.
     .object-s-cut-to-clipboard = قُص __ocs_fmt_0__ كائن إلى الحافظة.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6151,6 +6145,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [أمام / خلف] (فوق/تحت <handle> بالكتابة):
     .draworder-moved-entities-to = DRAWORDER: نُقل __ocs_fmt_0__ كيان إلى __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: نُقل __ocs_fmt_0__ كيان __ocs_fmt_1__ ‏__ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: لا يوجد أمام التحديد ما يتداخل معه.
+    .draworder-nothing-behind = DRAWORDER: لا يوجد خلف التحديد ما يتداخل معه.
+    .draworder-one-step-forward = DRAWORDER: مستوى واحد للأمام.
+    .draworder-one-step-backward = DRAWORDER: مستوى واحد للخلف.
+    .draworder-order-of-creation = DRAWORDER: تُرسم الكائنات بترتيب إنشائها.
     .drawing-limits-4-4-to-4-4 = حدود الرسم: __ocs_fmt_0__,__ocs_fmt_1__ إلى __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = الرسم: __ocs_fmt_0__
     .file-tabs =
@@ -6265,7 +6264,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = الطبقة السفلية __ocs_fmt_0__: التلاشي=__ocs_fmt_1__، التباين=__ocs_fmt_2__، التشغيل=__ocs_fmt_3__، القص=__ocs_fmt_4__، الأحادي=__ocs_fmt_5__
     .updated-changed-underlay-s = تم تحديث __ocs_fmt_0__ طبقة سفلية.
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = الاستخدام: ANNOSCALE <ratio> مثلًا 1:50 أو 2:1 أو معامل
-    .usage-draworder-f-front-b-back-a-above-handle = الاستخدام: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = الاستخدام: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = الاستخدام: HYPERLINK <url> (حدد الكائنات أولًا)
     .usage-plotstyle-load-clear-status = الاستخدام: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = الاستخدام: SCALELISTEDIT DELETE <name>
@@ -9361,6 +9360,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  أدخل اسم الرسم المراد فتحه:
     .open-not-found = OPEN: الملف غير موجود: __ocs_fmt_0__
+    .no-file-dialog = تعذّر عرض نافذة الملفات: لا توجد في سطح المكتب هذا بوابة ملفات ولا zenity. ثبّت zenity، أو xdg-desktop-portal مع الجزء الخاص بسطح مكتبك.
     .saveas-format = SAVEAS  أدخل تنسيق الملف [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  حفظ الرسم باسم <__ocs_arg_name__>:
     .dxf-precision = أدخل عدد المنازل العشرية للدقة (0 إلى 16) أو [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9821,6 +9821,7 @@ menu-labels =
     .boundary = الحد...
     .bring-above-objects = إحضار فوق الكائنات
     .bring-dimensions-to-front = إحضار الأبعاد إلى الأمام
+    .bring-forward = إحضار للأمام
     .bring-leaders-to-front = إحضار خطوط القائد إلى الأمام
     .bring-text-to-front = إحضار النص إلى الأمام
     .change-space = تغيير الحيز
@@ -9931,6 +9932,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = تحديد الكائنات
     .send-hatches-to-back = إرسال التهشير إلى الخلف
+    .send-backward = إرسال للخلف
     .send-under-objects = إرسال تحت الكائنات
     .send = إرسال...
     .set-variable = تعيين متغير
@@ -18445,6 +18447,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = تصدير التخطيطات المحددة إلى النموذج (__ocs_fmt_0__)...
+    .many-title = تصدير التخطيطات إلى النموذج
+    .replace = هذه الملفات موجودة بالفعل. هل تريد استبدالها؟
+    .running = لا يزال EXPORTLAYOUT قيد التشغيل.
+    .many-written = EXPORTLAYOUT: تمت كتابة __ocs_fmt_0__ من __ocs_fmt_1__ من التخطيطات
+    .open = هذا الرسم مفتوح
 
 block-search =
     .no-copy = There is no such copy.
@@ -18531,3 +18539,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = حذف التخطيطات المحددة (__ocs_fmt_0__)
+    .deleted = التخطيطات المحذوفة: __ocs_fmt_0__
+    .copy = نسخ التخطيطات المحددة (__ocs_fmt_0__)
+    .copied = التخطيطات المنسوخة: __ocs_fmt_0__
+    .plot = طباعة التخطيطات المحددة (__ocs_fmt_0__)...
+    .page-setup = إعداد الصفحة للتخطيطات المحددة (__ocs_fmt_0__)...
+    .applies-to = ينطبق على: __ocs_fmt_0__
+
+hatch-merge =
+    .title = دمج التهشيرات
+    .prompt = حدد التهشيرات المراد دمجها:
+    .too-few = حدد تهشيرين على الأقل.
+    .merged = التهشيرات المدمجة: __ocs_fmt_0__
+    .plane = لا تقع التهشيرات في مستوى واحد.
+    .outline = لا يمكن دمج حدود هذه التهشيرات.
+    .separated = التهشيرات المنفصلة التي تم إنشاؤها: __ocs_fmt_0__
+    .one-area = للتهشير منطقة واحدة فقط، فلا يوجد ما يمكن فصله.

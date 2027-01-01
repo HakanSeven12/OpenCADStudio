@@ -6,6 +6,8 @@ pub mod crash_log;
 pub mod clipboard_dwg;
 pub mod clipboard_link;
 pub mod clipboard_svg;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dialog_watch;
 pub mod startup_times;
 pub mod ui_font;
 
@@ -818,6 +820,8 @@ impl FileDialog {
         if !shown {
             FILE_DIALOG_REFUSED.set(true);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        dialog_watch::begin();
         Self(shown.then(rfd::AsyncFileDialog::new))
     }
 

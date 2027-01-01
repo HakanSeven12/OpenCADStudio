@@ -636,7 +636,8 @@ impl OpenCADStudio {
         self.tabs[i].wireframe = wf;
         self.ribbon.set_wireframe(wf);
         self.tabs[i].visual_style = label.into();
-        self.tabs[i].scene.bump_geometry_no_blocks();
+        // No geometry bump, as in `apply_render_mode`: every render pass keys
+        // on the pane's own mode.
     }
 
     /// Project a pane-local cursor onto the active drawing plane and return a

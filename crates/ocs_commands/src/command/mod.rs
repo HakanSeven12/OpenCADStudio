@@ -564,8 +564,8 @@ pub struct DynSpec {
     pub anchor: DynAnchor,
     pub fields: Vec<DynFieldSpec>,
     pub guide: DynGuide,
-    /// Far end of a reference line through `anchor` (only used by
-    /// [`DynGuide::Perp`]); `None` otherwise.
+    /// Far end of a reference line through `anchor`: what [`DynGuide::Perp`] is
+    /// square to, and where an angle counts from.
     pub ref_point: Option<DVec3>,
 }
 
@@ -2589,9 +2589,15 @@ pub trait HatchPanel {
         false
     }
     /// The panel's Inherit Properties: ask for a hatch to take the settings
-    /// from. `false` when the command has no such pick (HATCHEDIT).
+    /// from. `false` when the command has no such pick.
     fn begin_hatch_inherit(&mut self) -> bool {
         false
+    }
+    /// HATCHEDIT: the hatch the settings were taken from. Its pattern may be
+    /// one that only its own drawing knows.
+    fn set_hatch_inherited(&mut self, _source: document::entities::Hatch) {}
+    fn hatch_inherited(&self) -> Option<&document::entities::Hatch> {
+        None
     }
     /// HATCHEDIT asks for boundaries to add to the hatch.
     fn picks_hatch_boundaries(&self) -> bool {
@@ -2620,6 +2626,9 @@ pub trait HatchPanel {
     fn hatch_removed_at(&self) -> &[[f64; 3]] {
         &[]
     }
+    /// Keep the first `count` of them: the hatch had no boundary to give for
+    /// the picks after those.
+    fn keep_hatch_removals(&mut self, _count: usize) {}
     /// Whether HATCHEDIT has anything to write: settings of the panel, or
     /// loops added or removed.
     fn hatch_edit_changes(&self) -> bool {

@@ -214,6 +214,7 @@ mod grip_arc_dims;
 mod grip_dims;
 mod interface_settings;
 mod layout_list_keys;
+mod layout_selection;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
 mod panel_list_keys;
@@ -485,6 +486,7 @@ impl OpenCADStudio {
         self.notify_plugins_tab_activated();
         self.notify_plugins_panels_on_screen();
         self.notify_plugins_layers_changed();
+        self.refresh_models_shown();
         let tab = &self.tabs[self.active_tab];
         let epoch = tab.scene.epochs.document_epoch();
         let key = (tab.id, epoch);
@@ -636,6 +638,7 @@ impl OpenCADStudio {
                 .map(|(_, panel)| self.dock_panel_wanted(panel));
             self.refresh_ribbon_toggles();
         }
+        self.report_missing_file_dialog();
         self.report_scene_notices();
         self.refresh_surface_explorer();
         self.track_options_child(from_options);
@@ -1465,6 +1468,8 @@ fn web_autosave_due(savetime_min: i32) -> bool {
 
 #[cfg(test)]
 mod layout_list_keys_tests;
+#[cfg(test)]
+mod layout_selection_tests;
 #[cfg(test)]
 mod point_style_dialog_tests;
 

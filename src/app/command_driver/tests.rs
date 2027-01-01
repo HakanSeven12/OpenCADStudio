@@ -38,6 +38,7 @@ mod last_object_tests;
 
 #[cfg(test)]
 mod block_field_travel_tests;
+mod block_file_parameter_tests;
 
 #[cfg(test)]
 mod paste_block_undo_tests;

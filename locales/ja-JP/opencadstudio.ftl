@@ -1666,7 +1666,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: 先に既存のビューポートが配置された画層のロックを解除してください。
     .draworder-moved-entities-to-back = DRAWORDER: __ocs_fmt_0__ 個の図形を { common.back } に移動しました。
     .draworder-select-objects-then-press-enter = DRAWORDER  オブジェクトを選択して Enter を押してください:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/前面へ (W)/背面へ (K)/クリア (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = ソリッドをACISに変換できませんでした。
     .the-surface-could-not-be-encoded-as-acis = サーフェスをACISに変換できませんでした。
     .the-result-could-not-be-encoded-as-acis = 結果をACISに変換できませんでした。
@@ -2484,14 +2484,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = 予期しない「__ocs_fmt_0__」
@@ -3371,7 +3363,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = 使用法: CAL <expression>   例: CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = 使用法: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__、Y = __ocs_arg_y__、Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  ハンドル:__ocs_fmt_1__  レイヤー:__ocs_fmt_2__  色:__ocs_fmt_3__  線種:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3545,6 +3536,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE（軸） 短軸点または半長を指定 [長軸半径=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE（軸） 長軸の 2 点目を指定:
     .ellipse-arc-specify-center = ELLIPSE ARC  中心を指定:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  長軸の 1 点目を指定:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  長軸の 2 点目を指定:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  終了角度点または角度を指定 [開始=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  長軸端点を指定:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  短軸点または半長を指定 [長軸半径=__ocs_arg_r__]:
@@ -5105,6 +5098,7 @@ insert =
     .xref-unresolved-external-references = XREF  未解決の外部参照: __ocs_fmt_0__ — 参照先の DWG/DXF/IFC ファイルをページ上にドロップして登録し、この図面を開き直すか XRELOAD を実行してください。
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ 個のオブジェクトをクリップボードにコピーしました（基点 __ocs_fmt_1__,__ocs_fmt_2__）。
     .object-s-copied-to-clipboard = __ocs_fmt_0__ 個のオブジェクトをクリップボードにコピーしました。
+    .copied-block-is-plain = ブロック "__ocs_fmt_0__" はダイナミック パラメータなしでコピーされました。コピーできないデータが含まれています。
     .object-s-cut-to-clipboard = __ocs_fmt_0__ 個のオブジェクトを切り取ってクリップボードに保存しました。
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6120,6 +6114,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [前面 / 背面]（入力で <handle> の上/下）:
     .draworder-moved-entities-to = DRAWORDER: __ocs_fmt_0__ 個の図形を __ocs_fmt_1__ に移動しました。
     .draworder-moved-entities-x = DRAWORDER: __ocs_fmt_0__ 個の図形を __ocs_fmt_1__ __ocs_fmt_2__ に移動しました。
+    .draworder-nothing-in-front = DRAWORDER: 選択オブジェクトの前面に、重なるオブジェクトはありません。
+    .draworder-nothing-behind = DRAWORDER: 選択オブジェクトの背面に、重なるオブジェクトはありません。
+    .draworder-one-step-forward = DRAWORDER: 1 つ前面へ移動しました。
+    .draworder-one-step-backward = DRAWORDER: 1 つ背面へ移動しました。
+    .draworder-order-of-creation = DRAWORDER: オブジェクトは作成順に描画されます。
     .drawing-limits-4-4-to-4-4 = 図面範囲: __ocs_fmt_0__,__ocs_fmt_1__ から __ocs_fmt_2__,__ocs_fmt_3__。
     .drawing = 図面: __ocs_fmt_0__
     .file-tabs =
@@ -6234,7 +6233,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = アンダーレイ __ocs_fmt_0__: フェード=__ocs_fmt_1__、コントラスト=__ocs_fmt_2__、表示=__ocs_fmt_3__、クリップ=__ocs_fmt_4__、モノクロ=__ocs_fmt_5__
     .updated-changed-underlay-s = __ocs_fmt_0__ 個のアンダーレイを更新しました。
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = 使用法: ANNOSCALE <ratio>  例: 1:50、2:1、または係数
-    .usage-draworder-f-front-b-back-a-above-handle = 使用法: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = 使用法: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = 使用法: HYPERLINK <url>   （先にオブジェクトを選択）
     .usage-plotstyle-load-clear-status = 使用法: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = 使用法: SCALELISTEDIT DELETE <name>
@@ -9330,6 +9329,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  開く図面の名前を入力:
     .open-not-found = OPEN: ファイルが見つかりません: __ocs_fmt_0__
+    .no-file-dialog = ファイル ダイアログを表示できません: このデスクトップにはファイル ポータルも zenity もありません。zenity、またはお使いのデスクトップ用の部分を含む xdg-desktop-portal をインストールしてください。
     .saveas-format = SAVEAS  ファイル形式を入力 [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  図面に名前を付けて保存 <__ocs_arg_name__>:
     .dxf-precision = 精度の小数点以下の桁数を入力 (0 ～ 16) または [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9789,6 +9789,7 @@ menu-labels =
     .boundary = 境界...
     .bring-above-objects = オブジェクトの前面へ
     .bring-dimensions-to-front = 寸法を最前面へ
+    .bring-forward = 前面へ移動
     .bring-leaders-to-front = 引出線を最前面へ
     .bring-text-to-front = 文字を最前面へ
     .change-space = 空間を変更
@@ -9899,6 +9900,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = オブジェクトを選択
     .send-hatches-to-back = ハッチングを最背面へ
+    .send-backward = 背面へ移動
     .send-under-objects = オブジェクトの背面へ
     .send = 送信...
     .set-variable = 変数を設定
@@ -18413,6 +18415,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = 選択したレイアウトをモデルに書き出し (__ocs_fmt_0__)...
+    .many-title = レイアウトをモデルに書き出し
+    .replace = これらのファイルは既に存在します。置き換えますか?
+    .running = EXPORTLAYOUT はまだ実行中です。
+    .many-written = EXPORTLAYOUT: __ocs_fmt_1__ 個中 __ocs_fmt_0__ 個のレイアウトを書き込みました
+    .open = その図面は開いています
 
 block-search =
     .no-copy = There is no such copy.
@@ -18499,3 +18507,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = 選択したレイアウトを削除 (__ocs_fmt_0__)
+    .deleted = 削除したレイアウト: __ocs_fmt_0__
+    .copy = 選択したレイアウトをコピー (__ocs_fmt_0__)
+    .copied = コピーしたレイアウト: __ocs_fmt_0__
+    .plot = 選択したレイアウトを印刷 (__ocs_fmt_0__)...
+    .page-setup = 選択したレイアウトのページ設定 (__ocs_fmt_0__)...
+    .applies-to = 適用先: __ocs_fmt_0__
+
+hatch-merge =
+    .title = ハッチングを結合
+    .prompt = 結合するハッチングを選択:
+    .too-few = ハッチングを2つ以上選択してください。
+    .merged = 結合したハッチング: __ocs_fmt_0__
+    .plane = ハッチングが同一平面上にありません。
+    .outline = これらのハッチングの輪郭は結合できません。
+    .separated = 作成した個別のハッチング: __ocs_fmt_0__
+    .one-area = ハッチングの領域は1つだけなので、分割するものがありません。

@@ -623,11 +623,22 @@ impl OpenCADStudio {
                 // absolute CCW angle in the UCS plane, not a cursor-signed
                 // magnitude — keep it literal. Only the polar Distance+Angle
                 // pair uses the cursor-signed `angle_rad`.
+                // A step that reads it unsigned from a direction of its own (an
+                // elliptical arc's axis) shows it from there.
+                let from = self.tabs[i].dyn_ref.filter(|_| {
+                    let polar = self.tabs[i].dyn_guide == crate::command::DynGuide::Polar;
+                    let command = self.tabs[i].active_cmd.as_ref();
+                    polar && command.and_then(|c| c.dynamic_input()).is_some_and(|c| !c.dyn_auto_sign_angle())
+                });
+                let from = from.map_or(0.0, |to| {
+                    let to = xf.vec_to_ucs(to - base);
+                    to.y.atan2(to.x)
+                });
                 let a = fields[0]
                     .buffer
                     .as_deref()
                     .and_then(eval_dynamic_angle)
-                    .unwrap_or(live_a);
+                    .map_or(live_a, |typed| from + typed);
                 Some(rel(glam::DVec3::new(
                     live_d * a.cos(),
                     live_d * a.sin(),
@@ -1166,7 +1177,13 @@ impl OpenCADStudio {
             wires
         } else if self.tabs[i].scene.session.document.header.drag_mode == 0 {
             // DRAGMODE 0: nothing is dragged, only the rubber band from the
-            // last point follows the cursor (#5051).
+            // last point follows the cursor (#5051). What a command keeps
+            // highlighted is not dragged.
+            let kept = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .and_then(|command| command.preview_extras())
+                .map_or(vec![], |c| c.persistent_preview_wires());
             self.point_input
                 .last_point
                 .map(|base| {
@@ -1178,6 +1195,7 @@ impl OpenCADStudio {
                     )
                 })
                 .into_iter()
+                .chain(kept)
                 .collect()
         } else {
             let tab = &mut self.tabs[i];

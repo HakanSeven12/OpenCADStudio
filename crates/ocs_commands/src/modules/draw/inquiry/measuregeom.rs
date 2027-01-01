@@ -41,6 +41,9 @@ use crate::modules::draw::inquiry::area::{AreaCommand, AreaMeasurement};
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::true_curves::{curve_drawn_by, ring_measure, BlockCurves};
 
+mod closed_areas;
+pub use closed_areas::ClosedAreas;
+
 // ── Ribbon definition ─────────────────────────────────────────────────────
 
 // ── Mode option (profile) ──────────────────────────────────────────────────
@@ -195,7 +198,8 @@ fn closed_area(xy: [f64; 2], sources: &Sources, blocks: &BlockCurves, plane: Wor
     let (mut area, mut perimeter) = (outer.area, outer.perimeter);
     // About the centre of the outline: no large products far from the origin.
     let mut moment = [0.0; 2];
-    for hole in holes {
+    let holes = joined_rings(holes);
+    for hole in &holes {
         let hole = ring_measure(hole, sources, blocks, plane);
         area -= hole.area;
         perimeter += hole.perimeter;
@@ -204,32 +208,44 @@ fn closed_area(xy: [f64; 2], sources: &Sources, blocks: &BlockCurves, plane: Wor
         }
     }
     let centre = [0, 1].map(|axis| outer.centre[axis] + if area > 0.0 { moment[axis] / area } else { 0.0 });
+    let rings = std::iter::once(rings[0].clone()).chain(holes).collect();
     Some(PickedArea { rings, area, perimeter, centre })
 }
 
-/// The closed regions of a drawing on one plane, for a command that keeps
-/// what it picked.
-pub struct ClosedAreas {
-    plane: WorkingPlane,
-    sources: Sources,
-    blocks: BlockCurves,
-}
-
-impl ClosedAreas {
-    pub fn read(scene: &crate::scene::Scene, plane: WorkingPlane) -> Self {
-        let mut blocks = BlockCurves::default();
-        let sources = area_sources(scene, plane, &mut blocks);
-        Self { plane, sources, blocks }
+/// The outlines of what `faces` cover together: an edge between two of them,
+/// such as the wall two rooms share, is inside and goes.
+fn joined_rings(faces: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
+    if faces.len() < 2 {
+        return faces.to_vec();
     }
-
-    pub fn plane(&self) -> WorkingPlane {
-        self.plane
+    // The faces of one search have their corners in common to the last bit and
+    // run the same way round, so a shared edge is there once each way.
+    type End = [u64; 2];
+    let key = |[x, y]: [f64; 2]| -> End { [x.to_bits(), y.to_bits()] };
+    let edges = || {
+        faces.iter().flat_map(|face| {
+            face.iter().enumerate().map(move |(n, &start)| (start, face[(n + 1) % face.len()]))
+        })
+    };
+    let all: rustc_hash::FxHashSet<(End, End)> = edges().map(|(a, b)| (key(a), key(b))).collect();
+    let mut next: FxHashMap<End, Vec<[f64; 2]>> = FxHashMap::default();
+    let outside: Vec<_> = edges().filter(|&(a, b)| !all.contains(&(key(b), key(a)))).collect();
+    for &(start, end) in &outside {
+        next.entry(key(start)).or_default().push(end);
     }
-
-    /// The region around `xy`, a point in the plane.
-    pub fn around(&self, xy: [f64; 2]) -> Option<PickedArea> {
-        closed_area(xy, &self.sources, &self.blocks, self.plane)
+    let mut rings = Vec::new();
+    for (start, _) in outside {
+        let mut ring = Vec::new();
+        let mut at = start;
+        while let Some(end) = next.get_mut(&key(at)).and_then(Vec::pop) {
+            ring.push(at);
+            at = end;
+        }
+        if ring.len() > 2 {
+            rings.push(ring);
+        }
     }
+    rings
 }
 
 /// The blocks QUICK read, and the curves of the references its lines reached.

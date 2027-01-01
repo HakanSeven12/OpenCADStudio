@@ -47,16 +47,14 @@ fn ellipse_major_radius_follows_lunits() {
         prompt_after(EllipseCommand::new(), &points),
         format!("ELLIPSE  {tail}")
     );
+    // The arc and the axis method take both ends of the axis: 36 apart.
+    let ends = [CENTER, CENTER + DVec3::new(36.0, 0.0, 0.0)];
     assert_eq!(
-        prompt_after(EllipseArcCommand::new(), &points),
+        prompt_after(EllipseArcCommand::new(), &ends),
         format!("ELLIPSE ARC  {tail}")
     );
-    // The axis method takes both ends of the axis: 36 apart.
     assert_eq!(
-        prompt_after(
-            EllipseAxisCommand::new(),
-            &[CENTER, CENTER + DVec3::new(36.0, 0.0, 0.0)]
-        ),
+        prompt_after(EllipseAxisCommand::new(), &ends),
         format!("ELLIPSE (Axis)  {tail}")
     );
 }

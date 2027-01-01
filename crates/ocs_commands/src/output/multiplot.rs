@@ -1426,14 +1426,20 @@ fn sanitize_pdf_stem(label: &str) -> String {
 
 /// Produce unique `.pdf` file names from sheet labels without overwriting collisions.
 pub fn unique_pdf_file_names(labels: &[String]) -> Vec<String> {
+    unique_file_names(labels, "pdf")
+}
+
+/// A file name for each label, with the extension `ext`. No two are the same
+/// file, also where the system takes `A` and `a` for one name.
+pub fn unique_file_names(labels: &[String], ext: &str) -> Vec<String> {
     let mut used = HashSet::<String>::new();
     let mut out = Vec::with_capacity(labels.len());
     for label in labels {
         let stem = sanitize_pdf_stem(label);
-        let mut candidate = format!("{stem}.pdf");
+        let mut candidate = format!("{stem}.{ext}");
         let mut suffix = 2usize;
-        while !used.insert(candidate.to_ascii_lowercase()) {
-            candidate = format!("{stem}-{suffix}.pdf");
+        while !used.insert(candidate.to_lowercase()) {
+            candidate = format!("{stem}-{suffix}.{ext}");
             suffix += 1;
         }
         out.push(candidate);
@@ -1914,6 +1920,21 @@ mod tests {
             "a-01".to_string(),
         ]);
         assert_eq!(names, vec!["A-01.pdf", "A_02.pdf", "A-01-2.pdf", "a-01-3.pdf"]);
+    }
+
+    #[test]
+    fn unique_file_names_are_valid_and_different() {
+        let labels = ["Plan_A/B", "Plan_A:B", "plan_a_b", "Plan_End.", "É", "é"].map(String::from);
+        let names = unique_file_names(&labels, "dwg");
+        let expected = [
+            "Plan_A_B.dwg",
+            "Plan_A_B-2.dwg",
+            "plan_a_b-3.dwg",
+            "Plan_End.dwg",
+            "É.dwg",
+            "é-2.dwg",
+        ];
+        assert_eq!(names, expected);
     }
 
     #[test]

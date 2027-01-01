@@ -54,6 +54,8 @@ Double-click a hatch, or use <img src="images/icons/modify_hatchedit.svg" width=
 
 Object snaps skip the strokes of hatch patterns. Set [`OSOPTIONS`](OSOPTIONS-System-Variable) to `2` to snap to them, and to `3` to skip them again. Separate boundary objects, such as lines and polylines, keep their own object snaps either way.
 
+`HATCHMERGE` joins several hatches into one with the properties of the first one you pick. **Separate Hatches** on the Hatch tab is the way back: one hatch for each separate area.
+
 `HATCHTOBACK` (`HB`) sends every hatch in the drawing behind the other objects.
 
 ## Your own patterns

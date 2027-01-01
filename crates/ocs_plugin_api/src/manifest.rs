@@ -701,8 +701,12 @@
 /// `ListBox`. An older host ignores the entry and cannot decode the value, so
 /// a plugin that sends it declares v120.
 ///
+/// v121 lets `drawing.marks@1` take `"model_hidden_layers"` (#6526): layers
+/// hidden on the Model tab alone, without a change to the drawing. Nothing is
+/// appended to the wire; an older host answers `InvalidRequest`.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 120;
+pub const API_VERSION: u32 = 121;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

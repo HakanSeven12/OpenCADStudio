@@ -167,8 +167,11 @@ fn feature_line_points(doc: &document::Document, e: &EntityType) -> Option<Vec<[
     let document::objects::ObjectType::Civil(o) = doc.objects.get(&Handle::new(container))? else { return None };
     // A siteless line's own container lists no members.
     let members = o.site_members();
-    let index = members.iter().position(|h| *h == e.common().handle.value()).or_else(|| members.is_empty().then_some(0))?;
     let topology = o.topology()?;
+    let index = match ocs_model::entities::civil::feature_line_edge_at(a, &topology) {
+        Some(index) => index,
+        None => members.iter().position(|h| *h == e.common().handle.value()).or_else(|| members.is_empty().then_some(0))?,
+    };
     Some(topology.edge_points(index).into_iter().map(|p| [p.x, p.y, p.z]).collect())
 }
 

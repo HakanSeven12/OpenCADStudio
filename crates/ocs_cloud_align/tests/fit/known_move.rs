@@ -25,6 +25,7 @@ struct Moved {
 fn moved(at: Vec3, scale: f64, scanner_known: bool) -> Moved {
     let mut plan = Plan::street(Vec3::new(0.0, -12.0, 1.6), 0.3, 11);
     plan.horizontal_fov = 360f64.to_radians();
+    plan.step = 0.75f64.to_radians();
     let (seen, _) = make_scan_without_pose(&scene::street(), "street", &plan);
     let mut rng = Rng::new(77);
     let mut noisy = |p: Vec3| p + Vec3::new(rng.normal(), rng.normal(), rng.normal()) * NOISE;

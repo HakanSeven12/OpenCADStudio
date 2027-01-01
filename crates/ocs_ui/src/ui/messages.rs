@@ -1244,6 +1244,10 @@ pub enum LayoutMsg {
     Settled,
     /// Switch to a named layout ("Model" or paper space layout name).
     Switch(String),
+    /// A click on a layout's tab: opens it, or with Ctrl or Shift selects.
+    TabPress(String),
+    /// A right click on a layout's tab, whose menu opens.
+    TabRightPress(String),
     /// Move a paper layout before/after another paper layout.
     Reorder {
         from: String,
@@ -1254,14 +1258,32 @@ pub enum LayoutMsg {
     Create,
     /// Copy the named layout, its page setup and paper-space objects.
     Copy(String),
+    /// Copy these layouts in one step.
+    CopyMany(Vec<String>),
     /// Open the named layout's page setup.
     PageSetup(String),
+    /// Open the page setup of `clicked`, for all the layouts `all`.
+    PageSetupMany { clicked: String, all: Vec<String> },
     /// Plot the named layout.
     Plot(String),
+    /// Open Print All with these layouts ticked.
+    PlotMany(Vec<String>),
     /// Go to the layout and write it to a drawing of its own.
     Export(String),
+    /// Ask for a folder and write each of these layouts to a drawing in it.
+    ExportMany(Vec<String>),
+    /// The folder for the layouts of the drawing with the id `tab`.
+    ExportTo {
+        tab: u64,
+        layouts: Vec<String>,
+        folder: std::path::PathBuf,
+    },
+    /// One layout of an export is done; the next one starts.
+    ExportStep,
     /// Delete the named paper space layout (Model cannot be deleted).
     Delete(String),
+    /// Delete these paper space layouts in one step.
+    DeleteMany(Vec<String>),
     /// Begin inline rename for the given layout tab.
     RenameStart(String),
     /// Live-update the rename text input buffer.

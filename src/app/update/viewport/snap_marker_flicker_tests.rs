@@ -173,12 +173,24 @@ fn first_point_with(modes: &[SnapType]) -> OpenCADStudio {
     app
 }
 
-/// A deferred PER at LINE's first point goes along with the cursor, with PER
-/// alone on and with others beside it, as at rest (#5498).
+/// With PER and TAN running, LINE's first point is the one clicked: they
+/// have nothing to measure from yet (#6408).
+#[test]
+fn running_perpendicular_and_tangent_leave_the_first_point_alone() {
+    let mut app = first_point_with(&[SnapType::Perpendicular, SnapType::Tangent]);
+    let at = screen(&app, DVec3::new(30.0, 0.0, 0.0));
+    let _ = move_to(&mut app, Point::new(at.x, at.y + 80.0));
+    assert_eq!(move_to(&mut app, at), None);
+    assert_eq!(rest(&mut app), None);
+}
+
+/// A deferred PER asked for at LINE's first point goes along with the cursor,
+/// whatever modes run, as at rest (#5498).
 #[test]
 fn a_deferred_perpendicular_does_not_blink_while_the_cursor_moves() {
-    for modes in [&[SnapType::Perpendicular][..], &[SnapType::Perpendicular, SnapType::Endpoint, SnapType::Intersection]] {
+    for modes in [&[SnapType::Perpendicular][..], &[SnapType::Nearest, SnapType::Endpoint, SnapType::Intersection]] {
         let mut app = first_point_with(modes);
+        app.snapper.set_override(SnapType::Perpendicular);
         let at = screen(&app, DVec3::new(30.0, 0.0, 0.0));
         let _ = move_to(&mut app, Point::new(at.x, at.y + 80.0));
         let _ = move_to(&mut app, at);

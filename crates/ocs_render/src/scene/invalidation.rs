@@ -765,9 +765,10 @@ impl Scene {
         }
     }
 
-    /// Until the returned guard goes, lines and texts are gathered for a plot
-    /// ([`Self::display_options`]).
-    pub(in crate::scene) fn plotting(&self) -> impl Drop + '_ {
+    /// Until the returned guard goes, what is gathered is for a plot: without the
+    /// fades of the screen ([`Self::display_options`]) and with the layers
+    /// plugins hide on the Model tab.
+    pub fn plotting(&self) -> impl Drop + '_ {
         struct Back<'a>(&'a std::cell::Cell<bool>, bool);
         impl Drop for Back<'_> {
             fn drop(&mut self) {

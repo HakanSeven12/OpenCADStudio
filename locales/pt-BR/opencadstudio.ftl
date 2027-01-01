@@ -1679,7 +1679,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: primeiro desbloqueie as camadas dos viewports existentes.
     .draworder-moved-entities-to-back = DRAWORDER: __ocs_fmt_0__ entidades movidas para { common.back }.
     .draworder-select-objects-then-press-enter = DRAWORDER  selecione objetos e pressione Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/avançar (W)/recuar (K)/limpar (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = Não foi possível codificar o sólido como ACIS.
     .the-surface-could-not-be-encoded-as-acis = Não foi possível codificar a superfície como ACIS.
     .the-result-could-not-be-encoded-as-acis = Não foi possível codificar o resultado como ACIS.
@@ -2497,14 +2497,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = “__ocs_fmt_0__” inesperado
@@ -3384,7 +3376,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Uso: CAL <expressão> por exemplo, CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Uso: QSELECT TYPE|LAYER|COLOR|LINETYPE <valor>
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Identificador:__ocs_fmt_1__  Camada:__ocs_fmt_2__  Cor:__ocs_fmt_3__  TL:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Total (__ocs_fmt_0__)  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3558,6 +3549,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Eixo)  Especifique o ponto do eixo menor ou digite o semicomprimento [r maior=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Eixo)  Especifique a segunda extremidade do eixo maior:
     .ellipse-arc-specify-center = ELLIPSE ARC  Especifique o centro:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Especifique a primeira extremidade do eixo maior:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Especifique a segunda extremidade do eixo maior:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Especifique o ponto do ângulo final ou digite um ângulo [início=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Especifique a extremidade do eixo maior:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Especifique o ponto do eixo menor ou digite o semicomprimento [r maior=__ocs_arg_r__]:
@@ -5121,6 +5114,7 @@ insert =
     .xref-unresolved-external-references = XREF  Referências externas não resolvidas: __ocs_fmt_0__ — solte os arquivos DWG/DXF/IFC referenciados na página para registrá-los e depois reabra este desenho ou execute XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ objetos copiados para a área de transferência (base __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ objetos copiados para a área de transferência.
+    .copied-block-is-plain = O bloco "__ocs_fmt_0__" foi copiado sem os parâmetros dinâmicos: eles contêm dados que não podem ser copiados.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ objetos recortados para a área de transferência.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6135,6 +6129,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Frente / Fundo] (Acima/Abaixo <identificador> digitando):
     .draworder-moved-entities-to = DRAWORDER: __ocs_fmt_0__ entidades movidas para __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: __ocs_fmt_0__ entidades movidas __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: nada que se sobreponha à seleção está à frente dela.
+    .draworder-nothing-behind = DRAWORDER: nada que se sobreponha à seleção está atrás dela.
+    .draworder-one-step-forward = DRAWORDER: um nível para a frente.
+    .draworder-one-step-backward = DRAWORDER: um nível para trás.
+    .draworder-order-of-creation = DRAWORDER: os objetos são desenhados na ordem em que foram criados.
     .drawing-limits-4-4-to-4-4 = Limites do desenho: __ocs_fmt_0__,__ocs_fmt_1__ até __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = Desenho: __ocs_fmt_0__
     .file-tabs =
@@ -6249,7 +6248,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Subjacência __ocs_fmt_0__: esmaecimento=__ocs_fmt_1__, contraste=__ocs_fmt_2__, ligada=__ocs_fmt_3__, delimitada=__ocs_fmt_4__, mono=__ocs_fmt_5__
     .updated-changed-underlay-s = __ocs_fmt_0__ subjacências atualizadas.
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Uso: ANNOSCALE <proporção> por exemplo, 1:50, 2:1 ou um fator
-    .usage-draworder-f-front-b-back-a-above-handle = Uso: DRAWORDER F|FRONT | B|BACK | A|ABOVE <identificador> | U|UNDER <identificador>
+    .usage-draworder-f-front-b-back-a-above-handle = Uso: DRAWORDER F|FRONT | B|BACK | A|ABOVE <identificador> | U|UNDER <identificador> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Uso: HYPERLINK <url> (selecione primeiro os objetos)
     .usage-plotstyle-load-clear-status = Uso: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Uso: SCALELISTEDIT DELETE <nome>
@@ -9345,6 +9344,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Insira o nome do desenho a abrir:
     .open-not-found = OPEN: arquivo não encontrado: __ocs_fmt_0__
+    .no-file-dialog = Não foi possível mostrar uma caixa de diálogo de arquivos: esta área de trabalho não tem portal de arquivos nem zenity. Instale o zenity, ou o xdg-desktop-portal com o componente do seu ambiente.
     .saveas-format = SAVEAS  Insira o formato do arquivo [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Salvar desenho como <__ocs_arg_name__>:
     .dxf-precision = Informe as casas decimais de precisão (0 a 16) ou [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9814,6 +9814,7 @@ menu-labels =
     .boundary = Limite...
     .bring-above-objects = Trazer acima dos objetos
     .bring-dimensions-to-front = Trazer cotas para a frente
+    .bring-forward = Avançar
     .bring-leaders-to-front = Trazer linhas de chamada para a frente
     .bring-text-to-front = Trazer texto para a frente
     .change-space = Alterar espaço
@@ -9924,6 +9925,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = Selecionar objetos
     .send-hatches-to-back = Enviar hachuras para trás
+    .send-backward = Recuar
     .send-under-objects = Enviar para baixo dos objetos
     .send = Enviar...
     .set-variable = Definir variável
@@ -18438,6 +18440,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Exportar layouts selecionados para o modelo (__ocs_fmt_0__)...
+    .many-title = Exportar layouts para o modelo
+    .replace = Estes arquivos já existem. Substituí-los?
+    .running = EXPORTLAYOUT ainda está em execução.
+    .many-written = EXPORTLAYOUT: __ocs_fmt_0__ de __ocs_fmt_1__ layouts gravados
+    .open = esse desenho está aberto
 
 block-search =
     .no-copy = There is no such copy.
@@ -18524,3 +18532,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Excluir layouts selecionados (__ocs_fmt_0__)
+    .deleted = Layouts excluídos: __ocs_fmt_0__
+    .copy = Copiar layouts selecionados (__ocs_fmt_0__)
+    .copied = Layouts copiados: __ocs_fmt_0__
+    .plot = Plotar layouts selecionados (__ocs_fmt_0__)...
+    .page-setup = Configuração de página dos layouts selecionados (__ocs_fmt_0__)...
+    .applies-to = Aplica-se a: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Mesclar hachuras
+    .prompt = Selecione as hachuras a mesclar:
+    .too-few = Selecione pelo menos duas hachuras.
+    .merged = Hachuras mescladas: __ocs_fmt_0__
+    .plane = As hachuras não estão em um mesmo plano.
+    .outline = O contorno destas hachuras não pode ser mesclado.
+    .separated = Hachuras separadas criadas: __ocs_fmt_0__
+    .one-area = A hachura tem apenas uma área, portanto não há nada para separar.

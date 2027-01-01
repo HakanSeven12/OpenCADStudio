@@ -24,13 +24,20 @@ struct Log {
     /// The frames that a pan or zoom waited for longest: they show a step that
     /// is slow outside the drawing itself, which `slow_frames` can't.
     late_frames: Vec<(f64, String)>,
+    /// The long steps logged since the frame before: a late frame names them.
+    long_steps: Vec<String>,
 }
+
+/// A step this long (ms) is named under the late frame it was part of.
+const LONG_STEP_MS: f64 = 5.0;
+const MAX_LONG_STEPS: usize = 12;
 
 static LOG: Mutex<Log> = Mutex::new(Log {
     lines: VecDeque::new(),
     diagnostics: VecDeque::new(),
     slow_frames: Vec::new(),
     late_frames: Vec::new(),
+    long_steps: Vec::new(),
 });
 
 /// What is measured for the frame that comes next.
@@ -202,6 +209,7 @@ pub fn note_frame_render(encode_ms: f64) {
     let now = iced::time::Instant::now();
     let prev = frame.last_frame.replace(now);
     drop(frame);
+    let steps = std::mem::take(&mut log().long_steps);
     if let Some(prev) = prev {
         let interval_ms = (now - prev).as_secs_f64() * 1000.0;
         let update_ms = update_us as f64 / 1000.0;
@@ -212,9 +220,13 @@ pub fn note_frame_render(encode_ms: f64) {
             if let Some(waited) = first_input.map(|first| (now - first).as_secs_f64() * 1000.0) {
                 // `interval` tells a slow frame from a late one: without a
                 // pause it is what the screen waited for.
-                let line = format!(
+                let mut line = format!(
                     "[perf] frame-late input={waited:.2}ms interval={interval_ms:.2}ms moves={moves} zooms={zooms} update={update_ms:.2}ms prepare={prepare_ms:.2}ms encode={encode_ms:.2}ms {gap}"
                 );
+                for step in &steps {
+                    line.push_str("\n    ");
+                    line.push_str(step);
+                }
                 keep_slowest(&mut log().late_frames, waited, line);
             }
             record(format_args!(
@@ -261,7 +273,28 @@ pub fn record(args: fmt::Arguments<'_>) {
     }
     let line = args.to_string();
     echo(&line);
-    keep(line, &mut log().lines, MAX_LINES);
+    let mut log = log();
+    note_long_step(&mut log.long_steps, &line);
+    keep(line, &mut log.lines, MAX_LINES);
+}
+
+/// Adds `line` to the long steps of the coming frame when a time in it is
+/// long. Stages of one step that count on from each other are named once.
+fn note_long_step(steps: &mut Vec<String>, line: &str) {
+    let step = line.trim_start_matches("[perf] ");
+    let name = |step: &str| step.split_whitespace().next().map(str::to_string);
+    let times = step.match_indices("ms").filter_map(|(at, _)| {
+        let number = step[..at].rsplit(|c: char| !c.is_ascii_digit() && c != '.').next()?;
+        number.parse::<f64>().ok()
+    });
+    let whole_frame = ["view-to-prepare", "frame-prepare", "frame-interval", "input-to-render"];
+    if steps.len() < MAX_LONG_STEPS
+        && !whole_frame.iter().any(|whole| step.starts_with(whole))
+        && times.fold(0.0, f64::max) >= LONG_STEP_MS
+        && steps.last().is_none_or(|last| name(last) != name(step))
+    {
+        steps.push(step.to_string());
+    }
 }
 
 /// Like [`record`], but the line also lands in the eviction-proof diagnostic
@@ -383,6 +416,7 @@ pub fn clear() {
     log.diagnostics.clear();
     log.slow_frames.clear();
     log.late_frames.clear();
+    log.long_steps.clear();
 }
 
 #[macro_export]
@@ -415,6 +449,22 @@ pub struct OpenTimings {
 #[cfg(test)]
 mod slow_frame_tests {
     use super::*;
+
+    /// A late frame names what took long in it, each step once.
+    #[test]
+    fn long_steps_are_picked_from_the_log_lines() {
+        let mut steps = Vec::new();
+        for line in [
+            "[perf] view-to-prepare    93.9ms layout=6.0 scene=87.1",
+            "[perf] hatch-lod     0.4ms instances=900",
+            "[perf] vp-build hatches=61.5ms",
+            "[perf] vp-build text=62.0ms",
+            "[perf] text-build chars=70 total=12.5ms",
+        ] {
+            note_long_step(&mut steps, line);
+        }
+        assert_eq!(steps, ["vp-build hatches=61.5ms", "text-build chars=70 total=12.5ms"]);
+    }
 
     /// The frames of a stutter are still in the copy after thousands of lines
     /// of the idle frames that follow it.

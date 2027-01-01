@@ -493,6 +493,7 @@ impl OpenCADStudio {
         let active_block = tab
             .active_block_edit_session()
             .map(|session| session.block_name.clone());
+        let selected_layouts = tab.layout_selection.names(&layout_names).into();
         crate::ui::statusbar::StatusBarLayoutState {
             layouts: layout_names,
             block_tabs,
@@ -506,6 +507,7 @@ impl OpenCADStudio {
             show_layout_tabs: self.panels_shown.show_layout_tabs,
             layout_tabs_one_row: self.panels_shown.layout_tabs_one_row,
             last_layout: tab.last_layout.as_deref(),
+            selected_layouts,
             annotation_scale: tab.scene.display_settings.annotation_scale,
             scale_pill_enabled,
             annotation_all_visible: tab.scene.annotation_all_visible(),

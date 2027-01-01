@@ -1504,7 +1504,7 @@ pub const API_DOCS: &[ApiDoc] = &[
         name: "vlax-invoke",
         signature: "(vlax-invoke vla-obj method-sym [args ...]) -> value",
         description: "Shorthand alias for vlax-invoke-method with automatic argument conversion.",
-        snippet: "(vlax-invoke obj 'Update)\n",
+        snippet: "(vlax-invoke surface 'FindElevationAtXY 1250.0 830.0) ; level of a civil TIN surface\n",
         category: "Object Model",
         dxf_summary: None,
     },

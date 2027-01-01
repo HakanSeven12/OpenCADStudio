@@ -423,7 +423,7 @@ pub fn register(env: &mut Env) {
         }
 
         match std::fs::read(&filename).map(|b| decode_lsp_bytes(&b)) {
-            Ok(code) => crate::eval_str(&code, env_rc),
+            Ok(code) => crate::eval_file(&code, &filename, env_rc),
             Err(e) => {
                 if args.len() == 2 {
                     Ok(args[1].clone())

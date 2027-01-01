@@ -538,6 +538,11 @@ pub trait CadBridge: Send + Sync {
         None
     }
 
+    /// A civil TIN surface of the drawing; `None` for another object.
+    fn surface(&self, _handle: u64) -> Option<crate::activex_surface::Surface> {
+        None
+    }
+
     // LData dictionary storage
     fn ldata_put(&mut self, _dict: &str, _key: &str, _val: &str) -> Result<(), String> {
         Ok(())

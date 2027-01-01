@@ -1087,7 +1087,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                 crate::context::set_worker_tx(Some(worker_tx));
                                 begin_command_batch(&tab_bridge);
                                 let eval_res: Result<Value, LispError> = match read_lsp_text(&path) {
-                                    Ok(content) => eval_str(&content, &mut env),
+                                    Ok(content) => lisp_core::eval_file(&content, &path.to_string_lossy(), &mut env),
                                     Err(e) => Err(LispError::Io(e.to_string())),
                                 };
                                 finish_host_dirty_batch(&tab_bridge);
@@ -1423,7 +1423,7 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
                     if let Ok(mut map) = LOADED_LISP_SCRIPTS.lock() {
                         cache_script_keys(&mut map, &resolved.to_string_lossy(), &code);
                     }
-                    return eval_str(&code, env_rc);
+                    return lisp_core::eval_file(&code, &resolved.to_string_lossy(), env_rc);
                 }
                 Err(e) => {
                     if args.len() == 2 {
@@ -1434,7 +1434,7 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
             }
         }
         if let Some(in_mem_code) = get_loaded_script(&filename) {
-            return eval_str(&in_mem_code, env_rc);
+            return lisp_core::eval_file(&in_mem_code, &filename, env_rc);
         }
         if args.len() == 2 {
             Ok(args[1].clone())
@@ -6517,6 +6517,30 @@ impl CadBridge for OpenCadRustBridge {
             }
         }
         Ok(())
+    }
+
+    fn surface(&self, handle: u64) -> Option<lisp_cad::activex_surface::Surface> {
+        use ocs_plugin_api::host::codec::classes::aec::civil::TinOperation;
+        use ocs_plugin_api::host::codec::entities::ExtendedEntityData;
+        self.flush_host_writes_now();
+        with_document(|doc| {
+            let EntityType::Extended(entity) = doc.get_entity(Handle::new(handle))? else { return None };
+            let ExtendedEntityData::Civil(data) = &entity.data else { return None };
+            let tin = data.tin_surface().or_else(|| data.tin_snapshot())?;
+            let volume_factors = data.tin_definitions().and_then(|(list, _)| {
+                list.into_iter().find_map(|d| match d.operation {
+                    TinOperation::TinVolume { cut_factor, fill_factor } => Some((cut_factor, fill_factor)),
+                    _ => None,
+                })
+            });
+            Some(lisp_cad::activex_surface::Surface {
+                name: data.surface_name().unwrap_or_default(),
+                triangles: tin.visible_triangles().map(|t| t.map(|p| [p.x, p.y, p.z])).collect(),
+                volume_factors,
+            })
+        })
+        .ok()
+        .flatten()
     }
 
     fn extension_dictionary(&self, owner: u64) -> Option<u64> {
@@ -11715,6 +11739,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         }
         EntityType::BlockEnd(_) => {
             list.insert(0, (0, DxfValue::Str("ENDBLK".into())));
+        }
+        EntityType::Extended(e) => {
+            list.insert(0, (0, DxfValue::Str(e.class_name().into())));
         }
         _ => {
             list.insert(0, (0, DxfValue::Str("UNKNOWN".into())));

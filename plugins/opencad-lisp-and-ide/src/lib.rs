@@ -1181,6 +1181,41 @@ mod tests {
         }
     }
 
+    /// A civil surface: found by its type, its name and levels.
+    #[test]
+    fn civil_surfaces_answer_through_vla() {
+        use ocs_plugin_api::host::codec::classes::aec::civil as c3d;
+        let mut host = MockHost::new();
+        let square = |z: [f64; 4]| {
+            let at = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+            [0, 1, 2, 3].map(|i| ocs_plugin_api::host::codec::types::Vector3::new(at[i].0, at[i].1, z[i]))
+        };
+        let mut add = |name: &str, z: [f64; 4]| {
+            c3d::add_tin_surface_from_triangles(&mut host.doc, name, &square(z), &[[0, 1, 2], [0, 2, 3]], &[false; 2], None).unwrap()
+        };
+        let base = add("EG", [100.0, 110.0, 110.0, 100.0]);
+        add("FG", [105.0; 4]);
+        let plugin = OpenCadLispPlugin;
+        let load = format!("(setq eg (vlax-ename->vla-object (handent \"{:X}\")))", base.value());
+        assert!(plugin.dispatch(&mut host, &load));
+        let cases = [
+            ("(sslength (ssget \"X\" '((0 . \"AECC_TIN_SURFACE\"))))", "2"),
+            ("(cdr (assoc 0 (entget (vlax-vla-object->ename eg))))", "\"AECC_TIN_SURFACE\""),
+            ("(list (vla-get-name eg) (vla-get-objectname eg))", "(\"EG\" \"AeccDbSurfaceTin\")"),
+            ("(vlax-invoke eg 'FindElevationAtXY 2.5 7)", "102.5"),
+            ("(vlax-invoke-method eg 'FindElevationAtXY 10 10)", "110.0"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'vlax-invoke (list eg 'FindElevationAtXY 11 5)))", "T"),
+            ("(list (vlax-get eg 'MinElevation) (vlax-get-property (vlax-get eg 'Statistics) 'MaxElevation))", "(100.0 110.0)"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'vlax-get (list eg 'CutVolume)))", "T"),
+            ("(list (vlax-property-available-p eg 'AREA3D) (vlax-method-applicable-p eg 'FindElevationAtXY))", "(T T)"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}: {:?}", host.errors);
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+    }
+
     #[test]
     fn view_variables_come_from_the_host_view() {
         use ocs_plugin_api::host::HostSettingValue::{Number, Text};
@@ -1683,7 +1718,7 @@ mod tests {
         // 1. OCS command line should ONLY receive the concise function error, with no multi-line output clutter
         assert_eq!(
             host.errors,
-            vec!["OpenCAD LISP Error in CALC-OFFSET: Type error in +: expected number, got \"not-a-number\" [(+ BASE DELTA)]".to_string()],
+            vec!["OpenCAD LISP Error in CALC-OFFSET: Type error in +: expected number, got \"not-a-number\" [(+ BASE DELTA)] (line 3)".to_string()],
             "Expected concise function error on OCS command line, got: {:?}",
             host.errors
         );

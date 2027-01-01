@@ -10,6 +10,7 @@ use crate::activex_block;
 use crate::activex_color;
 use crate::activex_dim;
 use crate::activex_dynamic;
+use crate::activex_surface;
 use crate::activex_layouts;
 use crate::activex_groups::{self, VLA_GROUPS};
 use crate::activex_prefs;
@@ -272,6 +273,7 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
         "ATTRIB" => "AcDbAttribute".to_string(),
         "ATTDEF" => "AcDbAttributeDefinition".to_string(),
         "POINT" => "AcDbPoint".to_string(),
+        "AECC_TIN_SURFACE" => "AeccDbSurfaceTin".to_string(),
         "SOLID" => "AcDbSolid".to_string(),
         "TRACE" => "AcDbTrace".to_string(),
         "DIMENSION" => "AcDbDimension".to_string(),
@@ -838,6 +840,11 @@ fn get_entity_property(
     }
     if let Some(value) = activex_dynamic::entity_property(br, handle, &etype, prop_upper) {
         return Ok(value);
+    }
+    if etype == activex_surface::DXF_NAME {
+        if let Some(found) = activex_surface::get_property(br, handle, prop_upper) {
+            return found;
+        }
     }
     let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
         "AcDb3dPolyline".to_string()
@@ -2165,6 +2172,11 @@ fn invoke_entity_method(
     } else {
         dxf_type_to_object_name(&etype)
     };
+    if etype == activex_surface::DXF_NAME {
+        if let Some(done) = activex_surface::invoke(br, handle, method_upper, extra) {
+            return done;
+        }
+    }
     if etype == activex_hatch::DXF_NAME {
         if let Some(done) = activex_hatch::invoke(br, handle, method_upper, extra) {
             return done;
@@ -3129,6 +3141,7 @@ pub fn vlax_property_available_p(
                 "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => prop_upper == "TEXTSTRING",
                 activex_dim::DXF_NAME => activex_dim::has_property(&records, prop_upper, false),
                 activex_hatch::DXF_NAME => activex_hatch::has_property(prop_upper, false),
+                activex_surface::DXF_NAME => activex_surface::has_property(prop_upper),
                 activex_table::DXF_NAME => activex_table::has_property(prop_upper, false),
                 _ => false,
             };
@@ -3205,6 +3218,9 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 return dxf_str(&records, 0) == Some("INSERT");
             }
             if dxf_str(&records, 0) == Some(activex_hatch::DXF_NAME) && activex_hatch::has_method(method_upper) {
+                return true;
+            }
+            if dxf_str(&records, 0) == Some(activex_surface::DXF_NAME) && activex_surface::has_method(method_upper) {
                 return true;
             }
             if dxf_str(&records, 0) == Some(activex_polyline::DXF_NAME) && activex_polyline::has_method(method_upper) {

@@ -30,6 +30,7 @@ mod activex_block;
 mod activex_color;
 mod activex_dynamic;
 mod activex_prefs;
+pub mod activex_surface;
 
 use std::cell::RefCell;
 use std::rc::Rc;

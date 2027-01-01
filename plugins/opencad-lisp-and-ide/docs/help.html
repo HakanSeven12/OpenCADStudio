@@ -2032,6 +2032,26 @@ selected entry: " (vl-princ-to-string pick)))
   <p>These 62 functions are in the plugin's function list but no test was run on them for this page (mostly dialog functions; the DCL ones are on the dialog cards): <code>acet-ui-message</code>, <code>action_tile</code>, <code>add_list</code>, <code>client_data_tile</code>, <code>dimx_tile</code>, <code>dimy_tile</code>, <code>done_dialog</code>, <code>end_image</code>, <code>end_list</code>, <code>fill_image</code>, <code>get_attr</code>, <code>get_tile</code>, <code>load_dialog</code>, <code>mode_tile</code>, <code>msgbox</code>, <code>new_dialog</code>, <code>oc-button</code>, <code>oc-checkbox</code>, <code>oc-choice</code>, <code>oc-color</code>, <code>oc-column</code>, <code>oc-date</code>, <code>oc-dcl-&gt;lisp</code>, <code>oc-dialog</code>, <code>oc-dialog-show</code>, <code>oc-fields</code>, <code>oc-file</code>, <code>oc-folder</code>, <code>oc-get</code>, <code>oc-get-bool</code>, <code>oc-get-int</code>, <code>oc-get-real</code>, <code>oc-get-str</code>, <code>oc-info</code>, <code>oc-listbox</code>, <code>oc-msgbox</code>, <code>oc-number</code>, <code>oc-panel-get</code>, <code>oc-panel-get-bool</code>, <code>oc-panel-get-num</code>, <code>oc-panel-get-real</code>, <code>oc-panel-get-str</code>, <code>oc-panel-register</code>, <code>oc-panel-toggle</code>, <code>oc-panel-update</code>, <code>oc-password</code>, <code>oc-radio</code>, <code>oc-row</code>, <code>oc-slider</code>, <code>oc-styled-text</code>, <code>oc-svg</code>, <code>oc-svg-button</code>, <code>oc-table</code>, <code>oc-text</code>, <code>set_tile</code>, <code>slide_image</code>, <code>start_dialog</code>, <code>start_image</code>, <code>start_list</code>, <code>term_dialog</code>, <code>unload_dialog</code>, <code>vector_image</code>.</p>
 </section>
 
+<section class="ex" id="civil-surfaces" data-title="Civil surfaces">
+  <h2><span class="num">R17</span>Civil surfaces</h2>
+  <p>A TIN surface is found by its type and answers as an object. Levels, areas and volumes are in drawing units.</p>
+  <pre><code>(vl-load-com)
+(setq ss (ssget "X" '((0 . "AECC_TIN_SURFACE"))))
+(setq srf (vlax-ename-&gt;vla-object (ssname ss 0)))
+(vlax-get srf 'Name)
+(vlax-get srf 'MinElevation)                    ; also MaxElevation, Area2D, Area3D
+(vlax-invoke srf 'FindElevationAtXY 1250.0 830.0) ; an error outside the surface
+; a volume surface, adjusted by its factors:
+(vlax-get srf 'CutVolume)                       ; also FillVolume, NetVolume</code></pre>
+  <p>Surfaces are made and changed with the commands, as in <code>(command "SURFACEADDPOINT" ...)</code>. Grid surfaces, alignments and gradings do not answer yet.</p>
+</section>
+
+<section class="ex" id="error-place" data-title="Where an error is">
+  <h2><span class="num">R18</span>Where an error is</h2>
+  <p>An error names the function, the expression, and the file with the line: <code>in C:BOX: Type error in +: expected number, got "x" [(+ A "x")] (box.lsp, line 12)</code>. The console of the IDE also gives the whole path and the calls that led there.</p>
+  <p>For an editor of your own, <code>LOGFILEON</code> writes the command line, with these errors, to a text file as it goes, and shows its path. <code>LOGFILEPATH</code> sets the folder.</p>
+</section>
+
 <section class="ex" id="limits" data-title="Known limits">
   <h2><span class="num">!</span>Known limits</h2>
   <p>Found while running the checks above. The second column gives a workaround where there is one.</p>

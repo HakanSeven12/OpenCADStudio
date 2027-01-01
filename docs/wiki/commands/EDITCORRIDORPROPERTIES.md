@@ -1,5 +1,5 @@
 ---
-summary: Changes a corridor's regions, how often each applies its assembly, and its width, level and surface targets.
+summary: Changes a corridor's regions, how often each applies its assembly, its width, level and surface targets, and the strips that take their crossfall from two strings.
 related: CREATECORRIDOR, REBUILDCORRIDOR, VIEWEDITCORRIDORSECTION
 ---
 
@@ -16,6 +16,7 @@ related: CREATECORRIDOR, REBUILDCORRIDOR, VIEWEDITCORRIDORSECTION
 | **Stations on curves** | At an increment, by curvature (the **Mid-ordinate** is how far the curve may stand off the straight between two sections), or both. |
 | **At …** | More sections at the points named. |
 | **Targets** | For each part of the assembly that takes one: the surface its slope runs to, the lines its width runs to, or the lines its outer edge takes its level from. **Use selected** takes the lines selected before the panel was opened; of several, the nearest is used unless **To the farthest of the lines** is ticked. |
+| **Crossfall from two strings** | For each lane or strip of the assembly: two 3D polylines or feature lines whose slope it carries on. **Pick** steps aside to pick one in the drawing (press Enter to come back); **Clear** gives the strip its own slope again. Under the rows the panel shows the slope the strings give at the region's start. |
 
 ## Notes
 - Each **Apply** is one undo step.
@@ -25,5 +26,10 @@ related: CREATECORRIDOR, REBUILDCORRIDOR, VIEWEDITCORRIDORSECTION
 - A width target can be an alignment, such as the edge of a widening or the ramp beside a road. The alignment the region itself runs along is not taken.
 - A level target moves the outer edge of a lane, shoulder or other strip to the elevation of the line and gives the strip the slope that takes it there, in place of its own or the superelevation's. It does not change the width.
 - Where a line does not reach a section, that section keeps the assembly's shape, and the rebuild says so.
+- Crossfall from two strings: at every section the strip takes the slope from where the first string crosses it to where the second does (the level difference over the offset difference), turned outwards for the strip's side. The two strings can be named in either order. Where a string crosses a section more than once, the crossing nearest the strip's inner edge counts.
+- Which slope wins: a level target on the strip's outer edge, then the two strings, then superelevation, then the assembly's own slope. A pavement course with a slope of its own keeps it.
+- Where a string does not reach a section, or the two cross it less than 0.1 apart, or a string has no levels, that section keeps the assembly's shape: the slope of the last good section is not carried on. The rebuild names the region, the part and the string.
+- The strings' corners are stations when the region's settings ask for the corners of width targets. Editing a string, undo and redo build the corridor again.
+- The rule is kept with the corridor in the drawing and follows its region when the region is split; it goes when the region is removed or gets another assembly. Another program shows the sections as they were saved; if it rebuilds the corridor, the strip goes back to the assembly's own slope.
 - Only targets OpenCAD Studio follows are offered. Any other target of a region is counted and kept as it is.
 - The parameter names written for new targets are those of the stock subassemblies (TargetHA for a width, TargetVA for a level, TargetDTM for a surface). Other programs ignore a target its subassembly does not define.

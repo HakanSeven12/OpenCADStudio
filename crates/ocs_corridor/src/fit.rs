@@ -92,6 +92,44 @@ impl Reach {
     }
 }
 
+/// Two strings whose slope across the road a strip carries on at.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Between {
+    pub lines: [u64; 2],
+}
+
+/// Why two strings give no slope at a section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoSlope {
+    /// The string does not cross the section, or has no levels there.
+    Missing(u64),
+    /// They cross nearer to each other than [`APART`].
+    Together,
+}
+
+/// Strings that cross nearer than this give no slope: at 0.1 apart a
+/// millimetre of level is already 1 %.
+pub const APART: f64 = 0.1;
+
+impl Between {
+    /// The slope from the first crossing to the second, rising to the right
+    /// positive: the change of level over the change of offset, so the order
+    /// of the two does not matter. Of the crossings of each string, the one
+    /// nearest to offset `from`, as targets take them.
+    pub fn slope(&self, site: &dyn Site, at: &Placed, from: f64) -> Result<f64, NoSlope> {
+        let crossing = |line: u64| {
+            let found = site.levels(line, at).into_iter().filter(|p| p[0].is_finite() && p[1].is_finite());
+            found.min_by(|a, b| (a[0] - from).abs().total_cmp(&(b[0] - from).abs())).ok_or(NoSlope::Missing(line))
+        };
+        let (a, b) = (crossing(self.lines[0])?, crossing(self.lines[1])?);
+        let run = b[0] - a[0];
+        if run.abs() < APART {
+            return Err(NoSlope::Together);
+        }
+        Ok((b[1] - a[1]) / run)
+    }
+}
+
 /// A stretch of a [`Face`] and the point it ends at.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Step {
@@ -123,11 +161,13 @@ pub enum Fit {
     /// A strip between an inner and an outer edge: its top takes `slope`,
     /// its outer edge moves to `reach`. Where a line of `level` crosses the
     /// section, the top falls or rises to that line's elevation at the outer
-    /// edge instead.
+    /// edge instead. With `between`, the top takes the slope of the two
+    /// strings over `slope`; where they give none, the assembly's own.
     Strip {
         slope: Option<Slopes>,
         reach: Option<Reach>,
         level: Option<Reach>,
+        between: Option<Between>,
     },
     /// A link to a surface at an offset from the baseline, or at `slope`
     /// where the surface is not.
@@ -216,7 +256,7 @@ impl Fit {
     /// `from`.
     pub(crate) fn apply(&self, shape: &Shape, from: (f64, f64), scene: &Scene<'_>) -> Shape {
         match self {
-            Fit::Strip { slope, reach, level } => strip(shape, from, scene, slope, reach, level),
+            Fit::Strip { slope, reach, level, between } => strip(shape, from, scene, slope, reach, level, between),
             Fit::ToSurface {
                 surface,
                 reach,
@@ -261,6 +301,7 @@ fn strip(
     slope: &Option<Slopes>,
     reach: &Option<Reach>,
     level: &Option<Reach>,
+    between: &Option<Between>,
 ) -> Shape {
     let mut out = shape.moved(from);
     let Some((width, pairs)) = strip_edges(shape) else {
@@ -276,7 +317,14 @@ fn strip(
     let level = level.as_ref().and_then(|l| l.level(scene, to));
     let held = level.zip(pairs.first()).filter(|_| wide > NEAR);
     let held = held.map(|(l, (_, i))| (l - out.points[*i].elevation) / wide);
-    let tilt = held.or_else(|| slope.as_ref().and_then(|s| s.at(scene.station)));
+    // Turned from left to right into outwards for the side of the strip.
+    let side = if width < 0.0 { -1.0 } else { 1.0 };
+    let strings = between.as_ref().map(|b| b.slope(scene.site, scene.at, from.0).ok().map(|s| s * side));
+    let tilt = match (held, strings) {
+        (Some(h), _) => Some(h),
+        (None, Some(s)) => s,
+        (None, None) => slope.as_ref().and_then(|s| s.at(scene.station)),
+    };
     for (o, i) in pairs {
         let own = fall(o, i);
         // A course with a slope of its own keeps it (measured).
@@ -443,6 +491,7 @@ mod tests {
                 farthest: false,
             }),
             level: None,
+            between: None,
         };
         // Hung at offset -1, the line at -6 is 5 away. Only the top tilts.
         let made = fit.apply(&lane(-1.0), (-1.0, 0.1), &scene(&Flat(0.0)));
@@ -461,6 +510,7 @@ mod tests {
                 farthest: false,
             }),
             level: None,
+            between: None,
         };
         assert_eq!(fit.apply(&lane(1.0), (0.0, 0.0), &scene(&Bare)), lane(1.0));
     }
@@ -470,7 +520,7 @@ mod tests {
         let line = |n, farthest| Some(Reach { lines: n, farthest });
         let made = |reach, level, site: &dyn Site| {
             let slope = Some(Slopes::new(vec![(0.0, 0.06)]));
-            let fit = Fit::Strip { slope, reach, level };
+            let fit = Fit::Strip { slope, reach, level, between: None };
             places(&fit.apply(&lane(1.0), (1.0, 0.1), &scene(site)))
         };
         let flat = Flat(0.0);
@@ -547,5 +597,91 @@ mod tests {
         assert_eq!(places(&on)[1], [-3.0, 2.0]);
         let off = fit.apply(&shape, (0.0, 0.0), &scene(&Bare));
         assert_eq!(places(&off)[1], [-3.0, 0.75]);
+    }
+
+    /// Strings each listed as (offset, elevation) where they cross.
+    struct Strings(Vec<(u64, Vec<[f64; 2]>)>);
+
+    impl Site for Strings {
+        fn offsets(&self, target: u64, at: &Placed) -> Vec<f64> {
+            self.levels(target, at).into_iter().map(|p| p[0]).collect()
+        }
+        fn levels(&self, target: u64, _at: &Placed) -> Vec<[f64; 2]> {
+            self.0.iter().filter(|(n, _)| *n == target).flat_map(|(_, p)| p.clone()).collect()
+        }
+        fn ground(&self, _s: u64, _at: &Placed, _from: f64, _to: f64) -> Vec<Vec<[f64; 2]>> {
+            Vec::new()
+        }
+    }
+
+    /// A strip with the two strings `lines`, a superelevation of +6 % and
+    /// an elevation target `level`, hung at offset 1 or -1, 0.1 above the
+    /// baseline: its points (outer edge of the top is the second).
+    fn carried(side: f64, lines: [u64; 2], level: Option<u64>, site: &dyn Site) -> Vec<[f64; 2]> {
+        let fit = Fit::Strip {
+            slope: Some(Slopes::new(vec![(0.0, 0.06)])),
+            reach: None,
+            level: level.map(|n| Reach { lines: vec![n], farthest: false }),
+            between: Some(Between { lines }),
+        };
+        places(&fit.apply(&lane(side), (side, 0.1), &scene(site)))
+    }
+
+    #[test]
+    fn a_strip_carries_on_at_the_slope_between_two_strings() {
+        // Right: string 1 at offset 4, 100.10; string 2 at 7, 100.16.
+        // Slope 0.06 / 3 = 2 % rising to the right, so rising outwards.
+        // The edge at 1 + 3.5 = 4.5 is 0.1 + 3.5 x 0.02 = 0.17; the course
+        // below keeps its own 1 %: -0.4 + 3.5 x 0.01 = -0.365.
+        let right = Strings(vec![(1, vec![[4.0, 100.10]]), (2, vec![[7.0, 100.16]])]);
+        let want = [[1.0, 0.1], [4.5, 0.17], [1.0, -0.4], [4.5, -0.365]];
+        assert_eq!(carried(1.0, [1, 2], None, &right), want);
+        assert_eq!(carried(1.0, [2, 1], None, &right), want, "either order");
+        // Left, the same strings mirrored: offset -4 at 100.10, -7 at
+        // 100.16. Left to right the slope is 0.06 / -3 = -2 %: rising to
+        // the left, outwards again.
+        let left = Strings(vec![(1, vec![[-4.0, 100.10]]), (2, vec![[-7.0, 100.16]])]);
+        let mirrored = [[-1.0, 0.1], [-4.5, 0.17], [-1.0, -0.4], [-4.5, -0.365]];
+        assert_eq!(carried(-1.0, [1, 2], None, &left), mirrored);
+        assert_eq!(carried(-1.0, [2, 1], None, &left), mirrored);
+        // Falling outwards on the right: 100.16 at 4, 100.10 at 7, -2 %:
+        // 0.1 - 0.07 = 0.03.
+        let falling = Strings(vec![(1, vec![[4.0, 100.16]]), (2, vec![[7.0, 100.10]])]);
+        assert_eq!(carried(1.0, [1, 2], None, &falling)[1], [4.5, 0.03]);
+    }
+
+    #[test]
+    fn a_level_target_wins_over_two_strings_and_they_over_superelevation() {
+        // Line 3 at offset 4.5, 100.50: the edge goes to 0.5 whatever the
+        // two strings say.
+        let site = Strings(vec![(1, vec![[4.0, 100.10]]), (2, vec![[7.0, 100.16]]), (3, vec![[4.5, 100.5]])]);
+        assert_eq!(carried(1.0, [1, 2], Some(3), &site)[1], [4.5, 0.5]);
+        // Without line 3 at this section, the two strings: 0.17, not the
+        // superelevation's 0.1 + 3.5 x 0.06 = 0.31.
+        assert_eq!(carried(1.0, [1, 2], Some(4), &site)[1], [4.5, 0.17]);
+    }
+
+    #[test]
+    fn two_strings_that_give_no_slope_leave_the_assembly_s() {
+        // The assembly's own -2 %: 0.1 - 0.07 = 0.03, never the
+        // superelevation's 0.31.
+        let own = [4.5, 0.03];
+        let one = Strings(vec![(1, vec![[4.0, 100.10]])]);
+        assert_eq!(carried(1.0, [1, 2], None, &one)[1], own, "string 2 does not reach");
+        let together = Strings(vec![(1, vec![[4.0, 100.10]]), (2, vec![[4.05, 100.30]])]);
+        assert_eq!(carried(1.0, [1, 2], None, &together)[1], own, "5 cm apart");
+        let same = Strings(vec![(1, vec![[4.0, 100.10]]), (2, vec![[4.0, 100.30]])]);
+        assert_eq!(carried(1.0, [1, 2], None, &same)[1], own, "at the same offset");
+        assert_eq!(Between { lines: [1, 2] }.slope(&one, &AT, 1.0), Err(NoSlope::Missing(2)));
+        assert_eq!(Between { lines: [1, 2] }.slope(&same, &AT, 1.0), Err(NoSlope::Together));
+    }
+
+    #[test]
+    fn of_several_crossings_the_one_nearest_the_inner_edge_counts() {
+        // String 1 crosses at 4 (100.10) and at 20 (105.0); string 2 at 7
+        // (100.16) and at -9 (90.0). Nearest the inner edge at 1: 4 and 7.
+        let site = Strings(vec![(1, vec![[20.0, 105.0], [4.0, 100.10]]), (2, vec![[-9.0, 90.0], [7.0, 100.16]])]);
+        assert_eq!(carried(1.0, [1, 2], None, &site)[1], [4.5, 0.17]);
+        assert_eq!(Between { lines: [1, 2] }.slope(&site, &AT, 1.0).map(|s| (s * 1e9).round() / 1e9), Ok(0.02));
     }
 }

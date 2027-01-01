@@ -599,7 +599,7 @@ mod invented {
                 objects: vec![line.value()],
                 farthest: true,
             }];
-            corridor_edit::change(doc, corridor, &definition).unwrap().write(doc).unwrap();
+            corridor_edit::change(doc, corridor, &definition, None).unwrap().write(doc).unwrap();
         };
         // The stations, each with the width checked, and the notes.
         let check = |doc: &Document, width: &dyn Fn(f64) -> f64, within: f64| {
@@ -771,5 +771,181 @@ mod invented {
         assert_eq!(check(&doc, &|s| 0.02 * (s + 1.0)), []);
         document::classes::aec::civil::create::set_feature_line_vertices(&mut doc, feature, &vertices(1.02)).unwrap();
         assert!(drawn(&doc), "and is back");
+    }
+
+    /// A lane carried on at the slope between two 3D strings to its right:
+    /// string A 2 off the road at 50.10 all along, string B 6 off falling
+    /// from 50.18 at station 0 by 0.0016 a metre, as far as station 80. The
+    /// slope from A to B is (0.08 - 0.0016 s) / 4 = 2 % - 0.04 % a metre:
+    /// +2 % at 0, level at 50, -1.2 % at 80, and the edge 3.5 out is 3.5
+    /// times that. Past 80 the lane keeps its own -2 %, and the rebuild says
+    /// so. Editing B, or the rule, undoes what was drawn; the rule is saved
+    /// with the drawing and opened again.
+    #[test]
+    fn a_lane_carries_on_at_the_slope_between_two_strings() {
+        use ocs_model::entities::corridor::rebuild_at;
+        use ocs_model::entities::corridor_crossfall::{self as crossfall, Crossfall};
+        let mut doc = CadDocument::new();
+        doc.version = DxfVersion::AC1032;
+        let straight = [Vector2::new(0.0, 0.0), Vector2::new(100.0, 0.0)];
+        let alignment = add_alignment_with_curves(&mut doc, "Road", &straight, &[], None).unwrap();
+        let level = [Vector2::new(0.0, 50.0), Vector2::new(100.0, 50.0)];
+        let profile = add_profile(&mut doc, alignment, "Grade", &level, &[], None).unwrap();
+        let assembly = add_assembly(&mut doc, "Section", Vector3::new(300.0, 0.0, 0.0), None).unwrap();
+        let (lane, source) = strip("Lane", "3.5", "-0.07", &["ETW"]);
+        let part = add_pkt_subassembly(&mut doc, assembly, "Lane", &source, &lane, PktSide::Right, &[], None).unwrap();
+        let corridor = add_corridor(&mut doc, "Corridor", "B", "R", alignment, profile, assembly, None).unwrap();
+        let string = |doc: &mut CadDocument, points: &[(f64, f64, f64)]| {
+            let line = document::entities::Polyline3D::from_points(points.iter().map(|(x, y, z)| Vector3::new(*x, *y, *z)).collect());
+            doc.add_entity(EntityType::Polyline3D(Box::new(line))).unwrap()
+        };
+        // To the right of the road is -y.
+        let a = string(&mut doc, &[(-1.0, -2.0, 50.10), (101.0, -2.0, 50.10)]);
+        let b = string(&mut doc, &[(0.0, -6.0, 50.18), (80.0, -6.0, 50.18 - 0.0016 * 80.0)]);
+        let mut doc = Document::from(doc);
+        let arch = |doc: &Document| {
+            let Some(EntityType::Extended(x)) = doc.get_entity(corridor) else { panic!("the corridor is in the drawing") };
+            let ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
+            data.clone()
+        };
+        let rule = |lines| Crossfall { baseline: 0, region: 0, subassembly: part.value(), lines };
+        crossfall::set(&mut doc, corridor, &[rule([a.value(), b.value()])]).unwrap();
+        let check = |doc: &Document, edge: &dyn Fn(f64) -> f64| {
+            let built = rebuild_at(doc, corridor).unwrap();
+            let sections = &built.baselines[0].regions[0].sections;
+            assert!(sections.iter().any(|s| s.station < 80.0) && sections.iter().any(|s| s.station > 80.0));
+            for s in sections {
+                let points = &s.subassemblies[0].shape.points;
+                assert!((points[1].offset - 3.5).abs() < 1e-9, "the lane keeps its width");
+                assert!((points[1].elevation - edge(s.station)).abs() < 1e-9, "at {}: {points:?}", s.station);
+            }
+            built.notes
+        };
+        let carried = |s: f64| if s <= 80.0 { 3.5 * (0.02 - 0.0004 * s) } else { -0.07 };
+        assert_eq!(check(&doc, &carried), [Note::Crossfall(0, 0, part.value(), Some(b.value()))]);
+        // Named the other way round: the same.
+        crossfall::set(&mut doc, corridor, &[rule([b.value(), a.value()])]).unwrap();
+        assert_eq!(check(&doc, &carried), [Note::Crossfall(0, 0, part.value(), Some(b.value()))]);
+
+        let rebuilds = Rebuilds::default();
+        let drawn = |doc: &Document| ocs_model::entities::corridor::shown(doc, &arch(doc)).is_some();
+        let Ok(Outcome::Rebuilt { notes, .. }) = rebuild_drawn(&rebuilds, &doc, corridor) else { panic!("it is rebuilt") };
+        assert_eq!(notes, [Note::Crossfall(0, 0, part.value(), Some(b.value()))]);
+        assert!(drawn(&doc));
+        // B carried on to 100 at the same fall: the slope runs on.
+        let Some(EntityType::Polyline3D(line)) = doc.get_entity_mut(b) else { panic!("B is a 3D polyline") };
+        line.add_vertex(Vector3::new(101.0, -6.0, 50.18 - 0.0016 * 101.0));
+        assert!(!drawn(&doc), "the string changed");
+        assert_eq!(check(&doc, &|s| 3.5 * (0.02 - 0.0004 * s)), []);
+        assert!(matches!(rebuild_drawn(&rebuilds, &doc, corridor), Ok(Outcome::Rebuilt { .. })));
+        assert!(drawn(&doc));
+        crossfall::set(&mut doc, corridor, &[]).unwrap();
+        assert!(!drawn(&doc), "the rule went");
+        crossfall::set(&mut doc, corridor, &[rule([b.value(), a.value()])]).unwrap();
+        assert!(drawn(&doc), "and is back");
+
+        // Saved and opened again, the rule is there and the strings are
+        // still the drawing's.
+        let bytes = DwgWriter::write_to_vec(&doc).unwrap();
+        let back = Document::from(DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
+        assert_eq!(crossfall::of_handle(&back, corridor.value()), [rule([b.value(), a.value()])]);
+        assert_eq!(check(&back, &|s| 3.5 * (0.02 - 0.0004 * s)), []);
+    }
+
+    /// Survey coordinates, a left lane on a curve, and two strings that
+    /// cross. The road runs east from E 500000, N 6900000; the lane is to
+    /// its left (+y), 3 wide, falling 3 %. String A is 1 off at 100.00;
+    /// string B starts 5 off and comes in to 1 off at station 60, and on
+    /// to -3 off at 120, at 100.20 all along. Left to right A to B is
+    /// (100.20 - 100.00) / (-o_B + 1): at station 0, o_B = -5, the slope
+    /// left to right is 0.2 / -4 = -5 %, rising outwards to the left: +5 %.
+    /// At 60 they meet: no slope, the assembly's -3 %. At 120, o_B = 3:
+    /// 0.2 / 2 = +10 % left to right, falling outwards: -10 %.
+    #[test]
+    fn two_strings_that_cross_turn_the_slope_over() {
+        use ocs_model::entities::corridor::rebuild_at;
+        use ocs_model::entities::corridor_crossfall::{self as crossfall, Crossfall};
+        let (e, n) = (500_000.0, 6_900_000.0);
+        let mut doc = CadDocument::new();
+        doc.version = DxfVersion::AC1032;
+        let straight = [Vector2::new(e, n), Vector2::new(e + 120.0, n)];
+        let alignment = add_alignment_with_curves(&mut doc, "Road", &straight, &[], None).unwrap();
+        let level = [Vector2::new(0.0, 100.0), Vector2::new(120.0, 100.0)];
+        let profile = add_profile(&mut doc, alignment, "Grade", &level, &[], None).unwrap();
+        let assembly = add_assembly(&mut doc, "Section", Vector3::new(e, n - 300.0, 0.0), None).unwrap();
+        let (mut lane, source) = strip("Lane", "3", "-0.09", &["ETW"]);
+        lane.parameters = vec![parameter_side(PktSide::Left)];
+        let part = add_pkt_subassembly(&mut doc, assembly, "Lane", &source, &lane, PktSide::Left, &[], None).unwrap();
+        let corridor = add_corridor(&mut doc, "Corridor", "B", "R", alignment, profile, assembly, None).unwrap();
+        let string = |doc: &mut CadDocument, points: &[(f64, f64, f64)]| {
+            let line = document::entities::Polyline3D::from_points(points.iter().map(|(x, y, z)| Vector3::new(e + x, n + y, *z)).collect());
+            doc.add_entity(EntityType::Polyline3D(Box::new(line))).unwrap()
+        };
+        let a = string(&mut doc, &[(-1.0, 1.0, 100.0), (121.0, 1.0, 100.0)]);
+        let b = string(&mut doc, &[(0.0, 5.0, 100.2), (120.0, -3.0, 100.2)]);
+        let mut doc = Document::from(doc);
+        let rule = Crossfall { baseline: 0, region: 0, subassembly: part.value(), lines: [a.value(), b.value()] };
+        crossfall::set(&mut doc, corridor, &[rule]).unwrap();
+        let built = rebuild_at(&doc, corridor).unwrap();
+        let sections = &built.baselines[0].regions[0].sections;
+        let mut seen = 0;
+        for s in sections {
+            let points = &s.subassemblies[0].shape.points;
+            assert!((points[1].offset + 3.0).abs() < 1e-9, "the lane is to the left, 3 wide");
+            // B's offset left to right: -5 + s / 15.
+            let o_b = -5.0 + s.station / 15.0;
+            let want = if (o_b + 1.0).abs() < 0.1 { -0.09 } else { 3.0 * -(0.2 / (o_b + 1.0)) };
+            assert!((points[1].elevation - want).abs() < 1e-6, "at {}: {points:?} not {want}", s.station);
+            seen += usize::from((o_b + 1.0).abs() < 0.1);
+        }
+        assert!(sections.iter().any(|s| s.station == 0.0) && sections.iter().any(|s| s.station > 100.0));
+        if seen > 0 {
+            assert_eq!(built.notes, [Note::Crossfall(0, 0, part.value(), None)]);
+        }
+    }
+
+    /// A road 100 long with one lane 3.5 wide to its right, falling 2 %, and
+    /// strings A 2 right at 50.10 and B 6 right at 50.06: the corridor, the
+    /// lane and the two strings.
+    fn one_lane() -> (Document, document::Handle, document::Handle, [document::Handle; 2]) {
+        let mut doc = CadDocument::new();
+        doc.version = DxfVersion::AC1032;
+        let straight = [Vector2::new(0.0, 0.0), Vector2::new(100.0, 0.0)];
+        let alignment = add_alignment_with_curves(&mut doc, "Road", &straight, &[], None).unwrap();
+        let level = [Vector2::new(0.0, 50.0), Vector2::new(100.0, 50.0)];
+        let profile = add_profile(&mut doc, alignment, "Grade", &level, &[], None).unwrap();
+        let assembly = add_assembly(&mut doc, "Section", Vector3::new(300.0, 0.0, 0.0), None).unwrap();
+        let (lane, source) = strip("Lane", "3.5", "-0.07", &["ETW"]);
+        let part = add_pkt_subassembly(&mut doc, assembly, "Lane", &source, &lane, PktSide::Right, &[], None).unwrap();
+        let corridor = add_corridor(&mut doc, "Corridor", "B", "R", alignment, profile, assembly, None).unwrap();
+        let string = |doc: &mut CadDocument, y: f64, z: f64| {
+            let line = document::entities::Polyline3D::from_points(vec![Vector3::new(-1.0, y, z), Vector3::new(101.0, y, z)]);
+            doc.add_entity(EntityType::Polyline3D(Box::new(line))).unwrap()
+        };
+        let a = string(&mut doc, -2.0, 50.10);
+        let b = string(&mut doc, -6.0, 50.06);
+        (Document::from(doc), corridor, part, [a, b])
+    }
+
+    /// Rules kept in a version this program does not know cannot be read,
+    /// so a rule added in the panel cannot be written beside them: the
+    /// change is refused before anything is done, where it used to say it
+    /// was done and drop the rule. Without a new rule the rest of the
+    /// change goes on and the record is left as it is.
+    #[test]
+    fn a_rule_is_refused_beside_rules_of_a_version_not_known() {
+        use document::xdata::{ExtendedDataRecord, XDataValue};
+        use ocs_model::entities::corridor_crossfall::{self as crossfall, Crossfall};
+        use ocs_model::entities::corridor_edit::{self, Refusal};
+        let (mut doc, corridor, part, [a, b]) = one_lane();
+        let mut record = ExtendedDataRecord::new(crossfall::APP);
+        record.values = vec![XDataValue::Integer16(9), XDataValue::String("later".into())];
+        doc.get_entity_mut(corridor).unwrap().common_mut().extended_data.upsert_record(record.clone());
+        let definition = corridor_edit::definition(&doc, corridor).unwrap();
+        let rule = Crossfall { baseline: 0, region: 0, subassembly: part.value(), lines: [a.value(), b.value()] };
+        assert_eq!(corridor_edit::change(&doc, corridor, &definition, Some(&[rule])).err(), Some(Refusal::RulesNotKnown));
+        let change = corridor_edit::change(&doc, corridor, &definition, Some(&[])).unwrap();
+        change.write(&mut doc).unwrap();
+        assert_eq!(doc.get_entity(corridor).unwrap().common().extended_data.get_record(crossfall::APP), Some(&record));
     }
 }

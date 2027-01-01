@@ -17,6 +17,7 @@ pub mod point_group_query;
 pub mod point_convert;
 pub mod point_pick;
 pub mod surface_pick;
+pub mod corridor_string_pick;
 pub mod cloud_adjust;
 pub mod cloud_align;
 pub mod cloud_compare;

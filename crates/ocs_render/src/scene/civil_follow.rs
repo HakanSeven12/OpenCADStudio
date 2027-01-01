@@ -8,6 +8,7 @@
 
 use super::{ChangeKind, Scene};
 use crate::entities::corridor::{self, Outcome, Rebuilds, Source};
+use crate::entities::corridor_crossfall;
 use document::classes::ToolsetEntity;
 use document::classes::aec::civil::CivilKind;
 use document::entities::{EntityType, ExtendedEntityData};
@@ -88,6 +89,8 @@ fn follower(document: &Document, own: &EntityType) -> Option<Follower> {
     let handle = own.common().handle;
     let mut from = FxHashMap::default();
     let mut named: Vec<u64> = data.typed_handles().iter().map(|r| r.0).collect();
+    // The strings a strip carries on from are kept beside the record.
+    named.extend(corridor_crossfall::of(own).into_iter().flat_map(|r| r.lines));
     named.sort_unstable();
     named.dedup();
     while let Some(h) = named.pop() {
@@ -226,20 +229,21 @@ fn follow_corridor(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntit
     };
     let then = |h: u64| was.from.get(&h).map(|(e, line)| Source { entity: e, line: *line }).or_else(|| corridor::source(document, h));
     let itself = changed.contains_key(&was.handle);
-    let mut from = corridor::inputs(&then, old);
-    from.extend(corridor::inputs(&|h| corridor::source(document, h), data));
+    let (rules_then, rules_now) = (corridor_crossfall::of(&was.own), corridor_crossfall::of_handle(document, was.handle.value()));
+    let mut from = corridor::inputs(&then, old, &rules_then);
+    from.extend(corridor::inputs(&|h| corridor::source(document, h), data, &rules_now));
     if !itself && !from.iter().any(|h| changed.contains_key(&Handle::new(*h))) {
         return false;
     }
     let built = corridor::is_built(old);
     if before && built {
-        corridor::keep_stored(rebuilds, &then, old);
+        corridor::keep_stored(rebuilds, &then, old, was.handle.value(), &rules_then);
     }
     if corridor::is_settled(rebuilds, document, data) {
         return true;
     }
     let drawn = corridor::was_rebuilt(rebuilds, old);
-    let inputs_changed = from.iter().any(|h| changed.contains_key(&Handle::new(*h))) || !corridor::same_definition(old, data);
+    let inputs_changed = from.iter().any(|h| changed.contains_key(&Handle::new(*h))) || !corridor::same_definition(old, data) || rules_then != rules_now;
     // One nothing has built or drawn is left alone, and one restyled keeps
     // the sections the drawing holds.
     if !(built || drawn) || !inputs_changed && !drawn {

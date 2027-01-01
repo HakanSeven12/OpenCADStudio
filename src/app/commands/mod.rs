@@ -174,7 +174,7 @@ mod surface_list;
 pub(in crate::app) mod composite_surface;
 mod conform_surface;
 pub(crate) mod change_elevation;
-mod corridor_panels;
+pub(in crate::app) mod corridor_panels;
 pub(crate) mod section_volumes;
 pub(crate) mod section_sheets;
 pub(crate) mod pointcloud_classify;

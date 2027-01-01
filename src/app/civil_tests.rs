@@ -1525,7 +1525,7 @@ fn a_refused_corridor_definition_leaves_no_undo_step() {
     app.finish_pending_history(i);
     assert_eq!(app.tabs[i].history.undo_stack.len(), steps);
     assert!(app.tabs[i].scene.session.document == was);
-    assert!(edit::change(&was, corridor, &edit::definition(&was, corridor).unwrap()).is_ok());
+    assert!(edit::change(&was, corridor, &edit::definition(&was, corridor).unwrap(), None).is_ok());
 }
 
 /// The picture other programs draw a profile view and an alignment from
@@ -1568,6 +1568,130 @@ fn a_geometry_edit_draws_the_saved_pictures_again() {
     undo(&mut app);
     undo(&mut app);
     assert_eq!((picture(&app, view), picture(&app, alignment)), (of_view, of_road));
+}
+
+/// Crossfall from two strings in Corridor Properties: the strip's two
+/// strings are picked in the drawing, Apply builds the corridor with their
+/// slope, the section panel marks it, and one undo takes it all back. The
+/// road rises 2 % from 50; string A is 2 right of it 0.10 above the road,
+/// string B 6 right 0.06 above: A to B falls 0.04 over 4, 1 % outwards,
+/// so the lane's edge 3.5 out is 0.035 below the road in place of 0.07.
+#[test]
+fn a_strip_takes_its_crossfall_from_two_strings_picked_in_the_panel() {
+    use crate::entities::corridor_crossfall as crossfall;
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let string = |app: &mut OpenCADStudio, y: f64, above: f64| {
+        let points = [-1.0, 101.0].map(|x: f64| document::types::Vector3::new(x, y, 50.0 + 0.02 * x + above)).to_vec();
+        app.tabs[i].scene.session.document.add_entity(EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(points)))).unwrap()
+    };
+    let (a, b) = (string(&mut app, -2.0, 0.10), string(&mut app, -6.0, 0.06));
+    let flat = document::entities::Line::from_points(document::types::Vector3::new(0.0, -8.0, 0.0), document::types::Vector3::new(100.0, -8.0, 0.0));
+    let flat = app.tabs[i].scene.session.document.add_entity(EntityType::Line(flat)).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    app.finish_pending_history(i);
+    let first = corridor_points(&app, corridor);
+    let steps = app.tabs[i].history.undo_stack.len();
+    // The lane's outer edge: the points 3.5 right of the road.
+    let edge = |points: &[[f64; 3]]| points.iter().filter(|p| (p[1] + 3.5).abs() < 1e-6).map(|p| p[2] - (50.0 + 0.02 * p[0])).collect::<Vec<_>>();
+    assert!(!edge(&first).is_empty() && edge(&first).iter().all(|d| (d + 0.07).abs() < 1e-6));
+
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert!(!state.changed(), "nothing to apply yet");
+    let strip = state.strips()[0].subassembly;
+    let pick = |app: &mut OpenCADStudio, which: usize, line: Handle| {
+        let _ = app.update_corridor_properties(P::CrossfallPick(strip, which));
+        assert_eq!(app.active_modal, None, "the panel steps aside");
+        let _ = app.dispatch_command(&format!("{} {:X}", crate::modules::civil::corridor_string_pick::STRING_PICKED, line.value()));
+        assert_eq!(app.active_modal, Some(crate::app::ModalKind::CorridorProperties), "and comes back");
+    };
+    // A line without levels is refused, with words.
+    pick(&mut app, 0, flat);
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert!(state.error.as_deref().is_some_and(|e| e.contains("no levels")) && state.rules.is_empty());
+    pick(&mut app, 0, b);
+    pick(&mut app, 1, a);
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.start_slopes.get(&strip).map(String::as_str), Some("At the region's start the strings give -1.00 %."));
+    let _ = app.update_corridor_properties(P::Apply);
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.error, None);
+    assert!(!state.changed(), "the panel opens again on what was written");
+    let doc = &app.tabs[i].scene.session.document;
+    assert_eq!(crossfall::of_handle(doc, corridor.value()).iter().map(|c| c.lines).collect::<Vec<_>>(), [[b.value(), a.value()]]);
+    let carried = corridor_points(&app, corridor);
+    assert!(edge(&carried).len() == edge(&first).len() && edge(&carried).iter().all(|d| (d + 0.035).abs() < 1e-6), "{:?}", edge(&carried));
+    app.close_active_modal();
+
+    // The section panel marks the strings and the slope.
+    let _ = app.run_command_line("VIEWEDITCORRIDORSECTION");
+    let cut = app.dialogs.corridor_section_dialog.as_ref().unwrap().shown().unwrap().clone();
+    let mark = &cut.strings[0];
+    let road_at = 50.0 + 0.02 * cut.station;
+    assert_eq!(mark.slope.map(|s| (s * 1e6).round() / 1e6), Some(-0.01));
+    let [Some(on_b), Some(on_a)] = mark.crossings else { panic!("both cross: {mark:?}") };
+    assert!((on_a[0] - 2.0).abs() < 1e-6 && (on_a[1] - road_at - 0.10).abs() < 1e-6 && (on_b[0] - 6.0).abs() < 1e-6, "{mark:?}");
+    app.close_active_modal();
+
+    // One undo step takes the rule and the levels back.
+    undo(&mut app);
+    assert!(crossfall::of_handle(&app.tabs[i].scene.session.document, corridor.value()).is_empty());
+    assert_eq!(corridor_points(&app, corridor), first);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+    redo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), carried);
+}
+
+/// Clicks Apply of the open Corridor Properties in the whole window at
+/// `width` x `height`: it is inside the window, and the click reaches it.
+pub(crate) fn apply_in_reach(app: &mut OpenCADStudio, width: f32, height: f32) {
+    let messages: Vec<crate::app::Message> = {
+        let _one = crate::headless_ui_lock();
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(width, height), app.view_main());
+        let apply = ui.find("Apply").expect("Apply is shown").bounds();
+        assert!(apply.y >= 0.0 && apply.y + apply.height <= height, "Apply at {apply:?} in a window {width} x {height}");
+        ui.click("Apply").expect("Apply takes the click");
+        ui.into_messages().collect()
+    };
+    assert!(!messages.is_empty(), "the click did something");
+    for m in messages {
+        let _ = app.update(m);
+    }
+}
+
+/// Corridor Properties scrolls between the corridor list and its buttons: on
+/// a small screen, with an assembly of three strips, Apply is still in reach
+/// and applies.
+#[test]
+fn corridor_properties_keeps_apply_in_reach_on_a_small_screen() {
+    use c3d::pkt::{chain, new_part_name, parameter_side, point_delta, PktPackage, PktSide};
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let assembly = crate::entities::corridor_edit::definition(doc, corridor).unwrap().baselines[0].regions[0].assembly;
+    let mut strip = PktPackage::new_package("Strip", &new_part_name("Strip"));
+    strip.parameters = vec![parameter_side(PktSide::Right)];
+    (strip.flowchart, strip.start) = chain(vec![
+        point_delta(1, "P1", None, None, "0", "0", &[]),
+        point_delta(2, "P2", Some("P1"), Some(("L1", &["Top"])), "3.5", "-0.07", &["ETW"]),
+    ]);
+    let source = c3d::PktSource { library: "[ \"C:\\\\Strip.pkt\" ]".into(), path: "C:\\Strip.pkt".into() };
+    for name in ["Lane 2", "Lane 3"] {
+        c3d::add_pkt_subassembly(doc, Handle::new(assembly), name, &source, &strip, PktSide::Left, &[], None).unwrap();
+    }
+    app.tabs[i].scene.bump_geometry();
+    for (width, height, name) in [(1366.0, 768.0, "Small"), (1920.0, 1080.0, "Large")] {
+        let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+        assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().strips().len(), 3);
+        let _ = app.update_corridor_properties(P::Name(name.into()));
+        apply_in_reach(&mut app, width, height);
+        let now = crate::entities::corridor_edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap();
+        assert_eq!(now.baselines[0].regions[0].name, name, "applied at {width} x {height}");
+    }
 }
 
 /// A DXF keeps civil records as proxies: opened again, the alignment in it is

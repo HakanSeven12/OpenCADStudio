@@ -101,7 +101,8 @@ impl canvas::Program<Message> for Picture<'_> {
             frame.fill_text(Text { content: t!("No section to show.").into_owned(), position: Point::new(10.0, h / 2.0), color: faint, size: 12.0.into(), ..Text::default() });
             return vec![frame.into_geometry()];
         };
-        let places = || cut.points.iter().map(|p| p.0);
+        let marked = || cut.strings.iter().flat_map(|m| m.crossings.iter().flatten().copied());
+        let places = || cut.points.iter().map(|p| p.0).chain(marked());
         let ground = || self.0.ground_line.iter().flatten().copied();
         let ends = |at: usize, from: &mut dyn Iterator<Item = [f64; 2]>| from.fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[at]), b.max(p[at])));
         let (x0, x1) = ends(0, &mut places().chain(ground()));
@@ -129,8 +130,25 @@ impl canvas::Program<Message> for Picture<'_> {
             };
             run(places, colour, width);
         }
-        for p in places() {
+        for p in cut.points.iter().map(|p| p.0) {
             frame.fill(&Path::circle(at(p), 2.0), ink);
+        }
+        // The strings a strip takes its crossfall from: a dashed line
+        // between where they cross, its slope written over it.
+        let string = Color::from_rgb(0.85, 0.35, 0.1);
+        for mark in &cut.strings {
+            for p in mark.crossings.iter().flatten() {
+                let c = at(*p);
+                frame.stroke(&Path::line(Point::new(c.x - 4.0, c.y - 4.0), Point::new(c.x + 4.0, c.y + 4.0)), Stroke::default().with_color(string).with_width(1.5));
+                frame.stroke(&Path::line(Point::new(c.x - 4.0, c.y + 4.0), Point::new(c.x + 4.0, c.y - 4.0)), Stroke::default().with_color(string).with_width(1.5));
+            }
+            if let [Some(a), Some(b)] = mark.crossings {
+                let dash = canvas::LineDash { segments: &[4.0, 3.0], offset: 0 };
+                frame.stroke(&Path::line(at(a), at(b)), Stroke { line_dash: dash, ..Stroke::default().with_color(string).with_width(1.0) });
+                let words = mark.slope.map_or_else(|| t!("no slope").into_owned(), |v| format!("{:+.2} %", v * 100.0));
+                let middle = at([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
+                frame.fill_text(Text { content: words, position: Point::new(middle.x - 18.0, middle.y - 18.0), color: string, size: 11.0.into(), ..Text::default() });
+            }
         }
         let title = crate::tf!("Station {}", format!("{:.3}", cut.station)).into_owned();
         frame.fill_text(Text { content: title, position: Point::new(8.0, 6.0), color: ink, size: 12.0.into(), ..Text::default() });
@@ -187,6 +205,13 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             rows = rows.push(text(words).size(11).font(iced::Font::MONOSPACE));
         }
         page = page.push(text(t!("Offset, elevation and codes of each point")).size(12)).push(scrollable(rows).height(130).width(wide));
+        for mark in &cut.strings {
+            let words = match mark.slope {
+                Some(v) => crate::tf!("Crossfall from two strings: {} between the marks.", format!("{:+.2} %", v * 100.0)),
+                None => t!("Crossfall from two strings: no slope here, the strip keeps the assembly's own."),
+            };
+            page = page.push(text(words.into_owned()).size(11).style(muted_style).width(wide));
+        }
     }
     let stored = state.cuts.as_ref().is_some_and(|c| c.stored).then(|| t!("These are the sections the drawing holds.").into_owned());
     for words in stored.iter().chain(&state.locked) {

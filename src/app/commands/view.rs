@@ -2123,3 +2123,7 @@ mod typed_unit_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "vpscale_annotation_tests.rs"]
+mod vpscale_annotation_tests;

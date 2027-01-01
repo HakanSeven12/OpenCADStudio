@@ -225,7 +225,9 @@ impl OpenCADStudio {
             }
             tab.scene.watch_civil_followers();
             for left in std::mem::take(&mut tab.scene.civil_follow.notices) {
+                let gone: Vec<String> = left.gone.iter().map(crate::app::commands::corridor_panels::gone_name).collect();
                 self.command_line.push_error(&match left.reason {
+                    None if !gone.is_empty() => crate::app::commands::corridor_panels::gone_said(&left.name, &gone),
                     None => crate::tf!("Corridor {} is out of date: it keeps the sections the drawing holds, because rebuilding it here would lose some of them.", left.name),
                     Some(reason) => crate::tf!("Corridor {} was not rebuilt: {}.", left.name, reason),
                 });

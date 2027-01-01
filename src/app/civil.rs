@@ -791,11 +791,18 @@ impl OpenCADStudio {
             Outcome::Rebuilt { sections, notes, left } => {
                 lines.push(crate::tf!("Corridor {} rebuilt with {} section(s).", name, sections).into_owned());
                 lines.extend(left.iter().map(|s| format!("  {}", crate::tf!("Its surface {} keeps the triangles the drawing holds: its boundary or an edit of it is not followed.", s))));
-                notes
+                notes.as_slice()
             }
             Outcome::KeptBuilt { notes } => {
                 lines.push(crate::tf!("Corridor {} keeps the sections the drawing holds: rebuilding it here would lose some of them.", name).into_owned());
-                notes
+                notes.as_slice()
+            }
+            Outcome::KeptLast { .. } => {
+                let scene = &self.tabs[i].scene;
+                let gone = crate::entities::corridor_gone::gone_known(&scene.session.document, h, &scene.civil_follow.names);
+                let gone: Vec<String> = gone.iter().map(super::commands::corridor_panels::gone_name).collect();
+                lines.push(super::commands::corridor_panels::gone_said(&name, &gone).into_owned());
+                &[]
             }
         };
         let doc = &self.tabs[i].scene.session.document;

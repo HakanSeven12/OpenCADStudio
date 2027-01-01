@@ -76,9 +76,9 @@ pub(super) fn build_of(document: &Document, new: &CorridorDefinition, rules: &[s
 
 /// Puts into the records of a drawing about to be saved what its corridors
 /// draw since they were rebuilt: their sections, feature lines and
-/// surfaces. One whose rebuild left something out, or whose record cannot
-/// be written, is saved as its record has it. Returns the corridors
-/// written.
+/// surfaces, and the names of the lines they follow. One whose rebuild left
+/// something out, or whose record cannot be written, is saved as its record
+/// has it. Returns the corridors written.
 pub fn write_drawn(document: &mut Document) -> Vec<Handle> {
     let is_drawn = |h: &Handle| civil(document, h.value(), CivilKind::Corridor).is_some_and(|data| shown(document, data).is_some());
     let corridors: Vec<Handle> = document.entities().map(|e| e.common().handle).filter(is_drawn).collect();
@@ -95,6 +95,11 @@ pub fn write_drawn(document: &mut Document) -> Vec<Handle> {
             // One that cannot be written keeps the triangles it had.
             let _kept = c3d::set_tin_surface_stored_triangles(document, surface, &tin);
         }
+        // The names of the lines it follows go with it, also for targets
+        // set elsewhere, so one replaced later is offered by its name. Rules
+        // kept in a version not known stay as they are.
+        let rules = super::corridor_crossfall::of_handle(document, h.value());
+        let _kept = super::corridor_crossfall::set(document, h, &rules);
         written.push(h);
     }
     written

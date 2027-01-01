@@ -167,6 +167,48 @@ fn line(document: &Document, entity: &EntityType) -> Option<Line> {
     Some(Line { pieces, levels, corners })
 }
 
+/// A line a target could follow, as told to someone choosing it.
+pub(super) struct Seen {
+    /// Places along it in plan: its ends and corners and between them, no
+    /// more than a few metres apart.
+    pub samples: Vec<[f64; 2]>,
+    /// Its length in plan.
+    pub length: f64,
+    /// Its first point, at its own level where it has one.
+    pub start: [f64; 3],
+    /// Whether it has elevations of its own.
+    pub levels: bool,
+}
+
+/// `entity` as a line a target could follow; `None` when it is none.
+pub(super) fn seen(document: &Document, entity: &EntityType) -> Option<Seen> {
+    let found = line(document, entity)?;
+    let (mut samples, mut length) = (Vec::new(), 0.0);
+    for piece in &found.pieces {
+        let [a, b] = ends(piece);
+        let across = match piece {
+            Piece::Line(..) => (b[0] - a[0]).hypot(b[1] - a[1]),
+            Piece::Arc(arc) => (1..=32).map(|i| {
+                let (p, q) = (arc.sample(f64::from(i - 1) / 32.0), arc.sample(f64::from(i) / 32.0));
+                (q[0] - p[0]).hypot(q[1] - p[1])
+            }).sum(),
+        };
+        length += across;
+        // A few metres apart: a short region is not stepped over.
+        let steps = ((across / 2.0).ceil() as usize).clamp(1, 2000);
+        for i in 0..=steps {
+            let t = i as f64 / steps as f64;
+            samples.push(match piece {
+                Piece::Line(..) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
+                Piece::Arc(arc) => arc.sample(t),
+            });
+        }
+    }
+    let first = found.pieces.first().map(|p| ends(p)[0])?;
+    let z = found.levels.as_ref().and_then(|l| l.first()).map_or(0.0, |l| l[0]);
+    Some(Seen { samples, length, start: [first[0], first[1], z], levels: found.levels.is_some() })
+}
+
 impl<'a> Ground<'a> {
     pub fn new(document: &'a Document) -> Self {
         Self {

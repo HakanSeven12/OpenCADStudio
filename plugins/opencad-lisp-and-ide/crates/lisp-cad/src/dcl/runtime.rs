@@ -1104,6 +1104,11 @@ pub fn register_dcl_runtime(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         count(args, 1, 3, "1 to 3 (key [operation [index]])")?;
         let key = str_arg(args, 0)?;
         let op = if args.len() > 1 { int_arg(args, 1)? } else { 3 };
+        if !(1..=3).contains(&op) {
+            return Err(LispError::Eval(format!(
+                "start_list: invalid operation {op} (expected 1, 2, or 3)"
+            )));
+        }
         let index = if args.len() > 2 { int_arg(args, 2)?.max(0) as usize } else { 0 };
         let mut s = lock(&st);
         let Some((d, i)) = s.tile(key) else {

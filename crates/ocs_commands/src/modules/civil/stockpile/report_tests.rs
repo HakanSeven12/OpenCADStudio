@@ -121,4 +121,6 @@ fn the_csv_report_has_a_row_for_every_pile() {
     assert_eq!(fields.len(), 13, "{:?}", fields);
     assert_eq!(fields[2], "flat");
     assert_eq!(fields[12], "overlay");
+    // The highest point is written in full, to the millimetre.
+    assert_eq!((fields[10], fields[11]), ("500000.000", "6900000.000"));
 }

@@ -1425,6 +1425,50 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
         }
     });
 
+    // AUTOLOAD: commands that load their file at the first use.
+    env.def_subr("AUTOLOAD", |args, env_rc| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount { expected: "2 (filename command-list)", actual: args.len() });
+        }
+        let Value::Str(filename) = &args[0] else {
+            return Err(LispError::TypeError { expected: "filename string", actual: args[0].to_string() });
+        };
+        let file = filename.replace('\\', "\\\\").replace('"', "\\\"");
+        let mut rest = &args[1];
+        while let Value::Cons(cell) = rest {
+            let name = match &cell.car {
+                Value::Str(name) => name.to_uppercase(),
+                Value::Sym(name) => name.to_string().to_uppercase(),
+                other => return Err(LispError::TypeError { expected: "command name", actual: other.to_string() }),
+            };
+            let name = name.strip_prefix("C:").unwrap_or(&name);
+            if name.is_empty() || name.contains(|c: char| c.is_whitespace() || "()\"';\\".contains(c)) {
+                return Err(LispError::TypeError { expected: "command name", actual: cell.car.to_string() });
+            }
+            eval_str(&format!("(defun c:{name} () (oc-autoload-run \"{file}\" \"{name}\"))"), env_rc)?;
+            rest = &cell.cdr;
+        }
+        Ok(Value::Nil)
+    });
+
+    // What a command made by AUTOLOAD does: load the file, then run what it defined.
+    env.def_subr("OC-AUTOLOAD-RUN", |args, env_rc| {
+        let [file @ Value::Str(filename), Value::Str(name)] = args else {
+            return Err(LispError::WrongArgCount { expected: "2 (filename command)", actual: args.len() });
+        };
+        let command = lisp_core::ast::Symbol::new(&format!("C:{name}"));
+        let before = env_rc.borrow().get(&command);
+        let load = env_rc.borrow().get(&lisp_core::ast::Symbol::new("LOAD")).unwrap_or(Value::Nil);
+        lisp_core::eval::apply(&load, std::slice::from_ref(file), env_rc)?;
+        let after = env_rc.borrow().get(&command);
+        match after {
+            Some(defined) if !defined.is_nil() && Some(&defined) != before.as_ref() => {
+                lisp_core::eval::apply(&defined, &[], env_rc)
+            }
+            _ => Err(LispError::UserError(format!("{filename} does not define the command {name}"))),
+        }
+    });
+
     // Host-aware VL-LOAD-ALL: loads the script into the active tab via LOAD, and propagates it to
     // every other open tab and every future tab opened during this session.
     let b_vl_load = bridge.clone();
@@ -11605,6 +11649,7 @@ pub fn ensure_tab_initialized(host: &mut dyn HostApi) {
     if !already_init {
         let _ = auto_load_lisp_scripts(host);
     }
+    crate::customization::sync(host);
 }
 
 /// Ensure that a drawing tab has had startup scripts auto-loaded headlessly at
@@ -11617,6 +11662,7 @@ pub fn ensure_tab_initialized_headless(tab_id: u64) -> usize {
     if newly_inserted {
         crate::context::set_thread_tab_id(Some(tab_id));
         let loaded = auto_load_lisp_scripts_headless();
+        crate::customization::sync_headless();
         crate::context::set_thread_tab_id(None);
         loaded
     } else {
@@ -11629,6 +11675,7 @@ pub fn clean_tab_state(tab_id: u64) {
     get_initialized_tabs().lock().unwrap_or_else(|e| e.into_inner()).remove(&tab_id);
     get_registered_commands().lock().unwrap_or_else(|e| e.into_inner()).remove(&tab_id);
     let _ = take_deferred_edits(|e| e.tab_id == tab_id);
+    crate::customization::forget(tab_id);
     crate::interactive::clear_selection_for_tab(tab_id);
     // Defer bridge + ActiveX scope removal to the worker's `CloseTab` task so any
     // previously queued tasks on `tab_id` run and drop before `drop_scope` executes.
@@ -12559,6 +12606,8 @@ pub fn auto_load_lisp_scripts(host: &mut dyn HostApi) -> usize {
         let _ = load_lisp_file(&path.to_string_lossy(), host);
     }
     let _ = crate::appload::auto_load_startup_scripts(host);
+    crate::customization::forget(tab_id);
+    crate::customization::sync(host);
     let after_count = get_registered_commands()
         .lock()
         .unwrap()
@@ -12625,6 +12674,8 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
         let _ = load_lisp_file_headless(&path);
     }
     let _ = crate::appload::auto_load_startup_scripts_headless();
+    crate::customization::forget(tab_id);
+    crate::customization::sync_headless();
     let after_count = get_registered_commands()
         .lock()
         .unwrap()

@@ -6,6 +6,7 @@
 use iced::widget::column;
 use iced::Element;
 
+use super::tree_search::{finds, fits, menu_fits, needle};
 use super::{msg, Ctx, Drag, Msg, Node, TreeTarget};
 use crate::ui::cui::{ControlKind, CuiFile, Toolbar, ToolbarItem};
 use crate::ui::message::Message;
@@ -308,7 +309,7 @@ pub(super) fn dragged<'a>(
         TreeTarget::QatItem(index) => ctx.cui.qat.as_ref()?.items.get(*index)?,
         TreeTarget::Menu((top, path)) => return dragged_menu_entry(ctx.cui, top, path),
         TreeTarget::WsEntry(_) | TreeTarget::WsItem(..) => {
-            return super::workspaces::dragged(ctx, target).map(|title| (None, title));
+            return super::workspaces::dragged(ctx, target);
         }
         _ => return super::ribbon::dragged(ctx, target),
     };
@@ -514,6 +515,8 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
                     | Node::Workspaces
                     | Node::MouseButtons
                     | Node::DoubleClick
+                    | Node::Keyboard
+                    | Node::Lisp
             )
         });
         if !holds {
@@ -531,7 +534,16 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
     // stands in for it (its menu, and picking nothing).
     let single = nodes.len() == 1;
     let group_key = group_fold(group.unwrap_or_default());
-    let group_open = !ctx.state.folded.contains(&group_key);
+    // A search shows what it finds, also in a file folded shut.
+    let needle = needle(ctx);
+    let searching = match ctx.state.node {
+        Node::Keyboard => ctx.keys.as_ref().is_some_and(|keys| keys.searching()),
+        _ => !needle.is_empty(),
+    };
+    if searching && !nodes.iter().any(|node| finds(ctx, *node, group)) {
+        return;
+    }
+    let group_open = searching || !ctx.state.folded.contains(&group_key);
     let menu_target = match nodes {
         [Node::Workspaces] if group.is_none() => TreeTarget::WsRoot,
         _ => target.clone(),
@@ -549,9 +561,12 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
         return;
     }
     for &node in nodes {
+        if searching && !finds(ctx, node, group) {
+            continue;
+        }
         // The Ribbon's Tabs and Panels fold shut each.
         let node_key = node_fold(group.unwrap_or_default(), node);
-        let node_open = !ctx.state.folded.contains(&node_key);
+        let node_open = searching || !ctx.state.folded.contains(&node_key);
         if !single {
             // A file's own node: the main file's is not the one picked. Its
             // menu makes new ones of its kind, in its file.
@@ -589,13 +604,15 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
         // tab.
         match node {
             // Pages of rows of their own, without a tree.
-            Node::ObjectProps | Node::Keyboard | Node::Aliases => {}
+            Node::ObjectProps | Node::Aliases => {}
+            Node::Keyboard => super::keys::tree_rows(ctx, group, rows),
             Node::Toolbars => {
                 // By their shown title: their order does nothing.
                 let mut toolbars: Vec<&Toolbar> = ctx
                     .cui
                     .toolbars
                     .iter()
+                    .filter(|t| fits(&needle, &crate::ui::toolbars::button::title(&t.title)))
                     .filter(|t| mine(node, &t.alias))
                     .collect();
                 toolbars.sort_by_cached_key(|t| {
@@ -606,7 +623,8 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
                 }
             }
             Node::Menus => {
-                for menu in ctx.cui.menus.iter().filter(|m| mine(node, &m.alias)) {
+                let menus = ctx.cui.menus.iter();
+                for menu in menus.filter(|m| menu_fits(&needle, m) && mine(node, &m.alias)) {
                     menu_rows(ctx, &menu.alias, menu, Vec::new(), 2, rows);
                 }
             }
@@ -619,9 +637,13 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
                     .map(|q| q.items.as_slice())
                     .unwrap_or_default();
                 for (index, item) in items.iter().enumerate() {
+                    let label = item_label(ctx.cui, item);
+                    if !fits(&needle, &label) {
+                        continue;
+                    }
                     rows.push(drop_target(
                         ctx,
-                        ctx.row(item_label(ctx.cui, item))
+                        ctx.row(label)
                             .depth(ctx.indent(2))
                             .caret_room()
                             .icon(item_icon(ctx.cui, item))
@@ -639,6 +661,7 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
             Node::RibbonTabs | Node::RibbonPanels => {
                 super::ribbon::tree_rows(ctx, node, group, rows);
             }
+            Node::Lisp => super::lisp::tree_rows(ctx, group, rows),
             Node::MouseButtons | Node::DoubleClick => {
                 super::mouse::tree_rows(ctx, node, group, rows);
             }
@@ -650,8 +673,10 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
 /// The right-click menus of the main file (`None`) or partial file `group`,
 /// in their two groups.
 fn shortcut_rows<'a>(ctx: &Ctx<'a>, group: Option<&str>, rows: &mut Vec<Element<'a, Message>>) {
+    let needle = needle(ctx);
     let (general, objects): (Vec<_>, Vec<_>) = shortcut_menus(ctx.cui)
         .into_iter()
+        .filter(|m| fits(&needle, &shortcut_title(m)))
         .filter(|m| owner(ctx, Node::ShortcutMenus, &m.alias) == group)
         .partition(|m| is_general(m));
     for (is_general, menus) in [(true, general), (false, objects)] {
@@ -665,7 +690,7 @@ fn shortcut_rows<'a>(ctx: &Ctx<'a>, group: Option<&str>, rows: &mut Vec<Element<
         };
         let key = shortcut_fold(group.unwrap_or_default(), is_general);
         let own = TreeTarget::ShortcutKind(group.map(str::to_string), is_general);
-        let open = !ctx.state.folded.contains(&key);
+        let open = !needle.is_empty() || !ctx.state.folded.contains(&key);
         let row = ctx
             .row(label)
             .depth(ctx.indent(2))
@@ -776,6 +801,19 @@ fn menu_rows<'a>(
         TreeTarget::Menu((top.to_string(), path.clone())),
     ));
     if !open {
+        // Shut, it still shows the submenus the search finds.
+        let needle = needle(ctx);
+        if needle.is_empty() || ctx.state.node != Node::Menus {
+            return;
+        }
+        for (index, entry) in menu.items.iter().enumerate() {
+            if let MenuItem::Sub(sub) = entry {
+                if menu_fits(&needle, sub) {
+                    let child = [path.as_slice(), &[index]].concat();
+                    menu_rows(ctx, top, sub, child, depth + 1, out);
+                }
+            }
+        }
         return;
     }
     for (index, entry) in menu.items.iter().enumerate() {

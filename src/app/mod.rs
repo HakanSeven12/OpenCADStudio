@@ -742,6 +742,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) scripts: ScriptRunner,
     /// Fonts a drawing needs that are not installed, and fetching them (`MissingFontsUi`).
     pub(crate) missing_fonts_ui: MissingFontsUi,
+    /// The LISP files of the customization files.
+    pub(crate) cui_lisp: Box<update::LispState>,
     /// The question about the servers of a drawing's references.
     pub(crate) server_prompt: server_prompt::ServerPrompt,
     /// The plot style table editor (`PlotStylePanel`).
@@ -3644,6 +3646,7 @@ impl OpenCADStudio {
                 escape_keeps_rows: false,
                 note_rows: false,
             },
+            cui_lisp: Default::default(),
             server_prompt: Default::default(),
             missing_fonts_ui: MissingFontsUi {
                 font_source_input: String::new(),

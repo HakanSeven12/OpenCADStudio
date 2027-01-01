@@ -140,18 +140,23 @@ fn escape_closes_the_question_then_the_dialog() {
 #[test]
 fn escape_takes_out_an_unfinished_new_row_first() {
     use crate::ui::window::alias_editor::AliasMsg;
-    for (command, add) in [
-        ("ALIASEDIT", Message::Alias(AliasMsg::EditorAdd)),
-        ("SHORTCUTS", Message::Shortcut(ShortcutMsg::EditorAdd)),
-    ] {
+    for command in ["ALIASEDIT", "SHORTCUTS"] {
         let mut app = with_dialog(command, ModalKind::Cui);
-        let _ = app.update_root(add);
-        let _ = app.update_root(Message::Shortcut(ShortcutMsg::CaptureClear));
+        if command == "ALIASEDIT" {
+            let _ = app.update_root(Message::Alias(AliasMsg::EditorAdd));
+        } else {
+            app.shortcut_editor.take_action(None, "LINE".into());
+        }
         let pending = |app: &OpenCADStudio| {
             app.alias_editor.alias_pending_add || app.shortcut_editor.shortcut_pending_add
         };
         assert!(pending(&app), "{command}");
-        press_escape(&mut app);
+        // The key is waited for: the keyboard sends Esc to the page.
+        if app.shortcut_editor.capturing() {
+            let _ = app.update_root(Message::Shortcut(ShortcutMsg::CaptureCancel));
+        } else {
+            press_escape(&mut app);
+        }
         assert!(!pending(&app), "{command}: the row is gone");
         assert!(
             app.dialog_open(ModalKind::Cui),

@@ -135,7 +135,10 @@ pub enum MenuAction {
     DropBlock,
     /// A plugin's own entry (plugin API v53): hand the pick of `entry` with
     /// the selection to plugin `plugin`.
-    Plugin { plugin: String, entry: String },
+    Plugin {
+        plugin: String,
+        entry: String,
+    },
 }
 
 /// One selectable row.
@@ -272,12 +275,7 @@ impl ContextMenu {
                 } => {
                     out.push(Selectable {
                         action: MenuAction::ToggleSubmenu(*id),
-                        mnemonic: mnemonic.or_else(|| {
-                            label
-                                .chars()
-                                .find(|c| c.is_alphanumeric())
-                                .and_then(|c| c.to_uppercase().next())
-                        }),
+                        mnemonic: header_letter(label, *mnemonic),
                         enabled: !items.is_empty(),
                         header: Some(*id),
                     });
@@ -380,7 +378,9 @@ impl ContextMenu {
             match row {
                 MenuRow::Item(_) => y += MENU_ROW_H,
                 MenuRow::Separator => y += MENU_SEP_H,
-                MenuRow::Submenu { open: true, items, .. } if !items.is_empty() => return Some(y),
+                MenuRow::Submenu {
+                    open: true, items, ..
+                } if !items.is_empty() => return Some(y),
                 MenuRow::Submenu { open, items, .. } => {
                     y += MENU_ROW_H;
                     if *open {
@@ -503,29 +503,79 @@ pub enum MenuContext {
 /// Customize window on the menu.
 pub fn customize_row() -> MenuRow {
     MenuRow::Item(
-        MenuItem::new(crate::tr!("context-menu", "customize"), MenuAction::Customize)
-            .icon(MenuIcon::Chrome(crate::ui::icons::GEAR)),
+        MenuItem::new(
+            crate::tr!("context-menu", "customize"),
+            MenuAction::Customize,
+        )
+        .icon(MenuIcon::Chrome(crate::ui::icons::GEAR)),
     )
 }
 
 /// The rows of the right-click menu `cui` holds for `ctx`, with
 /// `open_submenu` expanded. `known` answers whether a command line starts
-/// something OCS has (a row whose command it lacks is greyed), and `group`
-/// is the partial file the workspace in use comes from.
+/// something OCS has (a row whose command it lacks is greyed), `diesel`
+/// works out a label's DIESEL, and `group` is the partial file the workspace
+/// in use comes from.
 pub fn build_context_menu(
     cui: &crate::ui::cui::CuiFile,
     ctx: &MenuContext,
     known: &dyn Fn(&str) -> bool,
+    diesel: &dyn Fn(&str) -> String,
     open_submenu: Option<SubmenuId>,
     group: Option<&str>,
 ) -> ContextMenu {
-    let mut rows = shortcut_rows::rows(cui, ctx, known, open_submenu, group);
+    let mut rows = shortcut_rows::rows(cui, ctx, known, diesel, open_submenu, group);
     // The menus whose rows have no keywords of their own: each row's first
     // letter picks it (shared letters cycle).
     if matches!(ctx, MenuContext::Idle { .. } | MenuContext::Snap) {
         give_mnemonics(&mut rows);
     }
+    // An option of the running command has its letter to itself.
+    if let MenuContext::Command { options, .. } = ctx {
+        let taken: Vec<char> = options
+            .iter()
+            .filter_map(|option| mnemonic_for(&option.keyword))
+            .collect();
+        for row in &mut rows {
+            let letter = match row {
+                MenuRow::Item(item) if !matches!(item.action, MenuAction::Option(_)) => {
+                    &mut item.mnemonic
+                }
+                _ => continue,
+            };
+            *letter = letter.filter(|c| !taken.contains(c));
+        }
+    }
     ContextMenu::from_rows(rows)
+}
+
+/// The letter that opens submenu `label`: its own, else its first.
+pub fn header_letter(label: &str, own: Option<char>) -> Option<char> {
+    own.or_else(|| {
+        label
+            .chars()
+            .find(|c| c.is_alphanumeric())
+            .and_then(|c| c.to_uppercase().next())
+    })
+}
+
+/// Where in `label` the `letter` that picks its row is underlined: at the
+/// start of a word if it can be.
+pub fn letter_at(label: &str, letter: Option<char>) -> Option<usize> {
+    let letter = letter?;
+    let is_it = |c: char| c.to_uppercase().next() == Some(letter);
+    let mut before = ' ';
+    let mut first = None;
+    for (at, c) in label.char_indices() {
+        if is_it(c) {
+            if !before.is_alphanumeric() {
+                return Some(at);
+            }
+            first = first.or(Some(at));
+        }
+        before = c;
+    }
+    first
 }
 
 impl ContextMenu {
@@ -597,7 +647,14 @@ mod tests {
 
     /// The shipped menu for `ctx`, every command known.
     fn build(ctx: &MenuContext, open: Option<SubmenuId>) -> ContextMenu {
-        build_context_menu(crate::ui::cui::main_cui(), ctx, &|_| true, open, None)
+        build_context_menu(
+            crate::ui::cui::main_cui(),
+            ctx,
+            &|_| true,
+            &str::to_string,
+            open,
+            None,
+        )
     }
 
     fn labels(menu: &ContextMenu) -> Vec<String> {
@@ -812,7 +869,11 @@ mod tests {
             .rows
             .iter()
             .find_map(|r| match r {
-                MenuRow::Submenu { id: SubmenuId::RecentInput, items, .. } => items.get(1).cloned(),
+                MenuRow::Submenu {
+                    id: SubmenuId::RecentInput,
+                    items,
+                    ..
+                } => items.get(1).cloned(),
                 _ => None,
             })
             .unwrap();
@@ -962,7 +1023,7 @@ mod tests {
         assert_eq!(menu.find_mnemonic('c', None), Some(3));
         assert_eq!(menu.find_mnemonic('C', Some(3)), Some(4));
         assert_eq!(menu.find_mnemonic('C', Some(4)), Some(3));
-        assert_eq!(menu.find_mnemonic('Z', None), None);
+        assert_eq!(menu.find_mnemonic('7', None), None);
     }
 
     #[test]
@@ -1022,13 +1083,23 @@ mod tests {
         };
         *object_menus = vec!["OBJECT_LWPOLYLINE".into()];
         let known = |line: &str| !line.to_ascii_uppercase().contains("PEDIT");
-        let menu = build_context_menu(crate::ui::cui::main_cui(), &ctx, &known, None, None);
+        let menu = build_context_menu(
+            crate::ui::cui::main_cui(),
+            &ctx,
+            &known,
+            &str::to_string,
+            None,
+            None,
+        );
         let sel = menu.selectable();
         let edit = sel
             .iter()
             .position(|s| s.action == MenuAction::Command("PEDIT".into()))
             .expect("Edit Polyline");
-        let erase = sel.iter().position(|s| s.action == MenuAction::DeleteSelected).unwrap();
+        let erase = sel
+            .iter()
+            .position(|s| s.action == MenuAction::DeleteSelected)
+            .unwrap();
         assert!(edit < erase);
         assert!(!sel[edit].enabled);
 
@@ -1071,14 +1142,21 @@ mod tests {
         let cui = Cui::new(main_cui().clone(), vec![file], CuiFile::default());
         let known = |line: &str| !line.to_ascii_uppercase().contains("NOSUCH");
         let labels = |group: Option<&str>| -> Vec<String> {
-            build_context_menu(cui.resolved(), &idle_ctx(false), &known, None, group)
-                .rows
-                .into_iter()
-                .filter_map(|row| match row {
-                    MenuRow::Item(item) => Some(item.label),
-                    _ => None,
-                })
-                .collect()
+            build_context_menu(
+                cui.resolved(),
+                &idle_ctx(false),
+                &known,
+                &str::to_string,
+                None,
+                group,
+            )
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                MenuRow::Item(item) => Some(item.label),
+                _ => None,
+            })
+            .collect()
         };
         let mut both: Vec<String> = build(&idle_ctx(false), None)
             .rows
@@ -1125,9 +1203,18 @@ pub fn plugin_rows(entries: Vec<(String, String, String)>) -> Vec<MenuRow> {
 /// The menu a selection dropped by a right-button drag opens.
 pub fn drop_rows() -> Vec<MenuRow> {
     let mut rows = vec![
-        MenuRow::Item(MenuItem::new(t!("Move Here").into_owned(), MenuAction::DropMove).command_icon("MOVE").default()),
-        MenuRow::Item(MenuItem::new(t!("Copy Here").into_owned(), MenuAction::DropCopy).command_icon("COPY")),
-        MenuRow::Item(MenuItem::new(t!("Paste as Block").into_owned(), MenuAction::DropBlock).command_icon("PASTEBLOCK")),
+        MenuRow::Item(
+            MenuItem::new(t!("Move Here").into_owned(), MenuAction::DropMove)
+                .command_icon("MOVE")
+                .default(),
+        ),
+        MenuRow::Item(
+            MenuItem::new(t!("Copy Here").into_owned(), MenuAction::DropCopy).command_icon("COPY"),
+        ),
+        MenuRow::Item(
+            MenuItem::new(t!("Paste as Block").into_owned(), MenuAction::DropBlock)
+                .command_icon("PASTEBLOCK"),
+        ),
         MenuRow::Separator,
         MenuRow::Item(MenuItem::new(t!("Cancel").into_owned(), MenuAction::Cancel).hint("Esc")),
     ];
@@ -1154,4 +1241,3 @@ fn tidy_separators(rows: Vec<MenuRow>) -> Vec<MenuRow> {
     }
     tidy
 }
-

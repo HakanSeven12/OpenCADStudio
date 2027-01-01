@@ -350,3 +350,9 @@ color-purple-lavender = Violet / Lavande (#BD93F9)
 color-magenta = Magenta (#FF79C6)
 color-classic-purple = Violet classique (#800080)
 color-sienna-brown = Brun sienne (#A0522D)
+
+cui-own-file = vos personnalisations
+cui-loaded = Fichiers LISP de { $group } chargés : { $files }
+cui-err-not-found = Fichier LISP d’un fichier de personnalisation introuvable : { $path }
+cui-err-changed = Non chargé, modifié depuis votre autorisation : { $path }. Autorisez-le sur la page LISP de CUI.
+cui-err-load-failed = { $path } n’a pas été chargé : { $error }

@@ -314,6 +314,10 @@ mod tests {
 /// The Customize window's columns: the tree's and the Command List's
 /// widths (the properties take the rest).
 pub const CUI_TREE_W: f32 = 290.0;
+/// The same of the Keyboard shortcuts page, whose rows start with their
+/// keys and which has no Command List, and the room for those keys.
+pub const CUI_KEYS_W: f32 = 440.0;
+pub const CUI_KEY_W: f32 = 132.0;
 pub const CUI_LIST_W: f32 = 270.0;
 /// The Properties page: the width of a column of ticks.
 pub const PROPS_TICK_W: f32 = 72.0;

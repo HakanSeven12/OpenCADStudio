@@ -1925,6 +1925,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
     Some(match kind {
         ModalKind::Options => "OPTIONS",
+        ModalKind::CuiLisp => "CUILOAD",
         ModalKind::Filter => "FILTER",
         ModalKind::QuickSelect => "QSELECT",
         ModalKind::LayerStateManager | ModalKind::LayerStateEditor => "LAYERSTATE",
@@ -2000,6 +2001,11 @@ impl OpenCADStudio {
     /// command line, else the focused tool window. `None` opens the help
     /// home page.
     pub(in crate::app) fn help_context(&self) -> Option<String> {
+        if let Some(state) = self.cui_editor.as_ref() {
+            if self.tool_active(ModalKind::Cui) {
+                return Some(crate::ui::window::cui_editor::help_of(state).to_string());
+            }
+        }
         if let Some(topic) = self.active_modal.and_then(dialog_help_topic) {
             return Some(topic.to_string());
         }
@@ -2016,9 +2022,14 @@ impl OpenCADStudio {
             .map(str::to_string)
     }
 
-    /// Opens the help page of `topic` (the home page for `None`).
+    /// Opens the help page of `topic` (the home page for `None`), at its
+    /// heading when it has one (`CUI#partial-files`).
     pub(in crate::app) fn open_help(&mut self, topic: Option<&str>) -> Task<Message> {
-        let url = help_url(topic);
+        let heading = topic.and_then(|topic| topic.split_once('#'));
+        let url = match heading {
+            Some((topic, heading)) => format!("{}#{heading}", help_url(Some(topic))),
+            None => help_url(topic),
+        };
         self.command_line
             .push_info(crate::tf!("Opening help: {}", url).as_ref());
         crate::sys::open_url(&url, self.windows.main_window)

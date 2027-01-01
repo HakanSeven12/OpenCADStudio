@@ -50,11 +50,13 @@ impl OpenCADStudio {
             }
             Msg::RevertCommand(id) => {
                 let base = self.cui.base_commands().to_vec();
+                let keys = self.key_rows_of(&id);
                 self.edit_cui(|user, _| {
                     edit_command::revert_command(user, &base, &id)
                         .then_some(())
                         .ok_or(EditError::Missing)
                 });
+                self.refresh_key_rows(&keys, &id);
             }
             Msg::Label(text) => self.edit_picked_place(|tool| tool.label = text),
             Msg::Ctx(change) => self.context_menu_edit(change),
@@ -90,6 +92,7 @@ impl OpenCADStudio {
             | Msg::SelectToolbar(_)
             | Msg::SelectMenu(_)
             | Msg::SelectQat(_)
+            | Msg::SelectKey(_)
             | Msg::Node(_)
             | Msg::Tab(_)
             | Msg::Mouse(crate::ui::window::cui_editor::mouse::MouseEdit::Select(_))
@@ -176,7 +179,9 @@ impl OpenCADStudio {
         let Some(id) = self.picked_command_id() else {
             return;
         };
+        let keys = self.key_rows_of(&id);
         self.edit_cui(|user, resolved| edit_command::set_command(user, resolved, &id, change));
+        self.refresh_key_rows(&keys, &id);
     }
 
     /// The picked button or menu item of the node on show.
@@ -237,7 +242,15 @@ impl OpenCADStudio {
                     ..Tool::default()
                 })
             }
-            Node::ObjectProps | Node::Keyboard | Node::Aliases => None,
+            // The command the picked key runs.
+            Node::Keyboard => {
+                let id = self.key_row_command(self.shortcut_editor.shortcut_selected?)?;
+                Some(Tool {
+                    cmd: id,
+                    ..Tool::default()
+                })
+            }
+            Node::ObjectProps | Node::Aliases | Node::Lisp => None,
         }
     }
 
@@ -281,7 +294,8 @@ impl OpenCADStudio {
             | Node::DoubleClick
             | Node::ObjectProps
             | Node::Keyboard
-            | Node::Aliases => {}
+            | Node::Aliases
+            | Node::Lisp => {}
         }
     }
 }

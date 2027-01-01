@@ -24,6 +24,8 @@ pub enum Kind {
 pub enum Part {
     /// A loaded partial file, by its group.
     Partial(String),
+    /// A LISP file of the user's list, by its path.
+    LispFile(String),
     Workspace(String),
     /// The order of the switch list and its separators. Its entries
     /// (`Child`): a workspace taken out (`entries/-key#n`), or one shown or
@@ -59,6 +61,7 @@ pub enum Part {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Category {
     Files,
+    Lisp,
     Workspaces,
     Toolbars,
     Menus,
@@ -75,6 +78,7 @@ impl Part {
     pub fn category(&self) -> Category {
         match self {
             Part::Partial(_) => Category::Files,
+            Part::LispFile(_) => Category::Lisp,
             Part::Workspace(_) | Part::SwitchList => Category::Workspaces,
             Part::Toolbar(_) => Category::Toolbars,
             Part::Menu(_) => Category::Menus,
@@ -131,6 +135,7 @@ pub fn changes(cui: &Cui) -> Vec<Change> {
     let (base, user) = (cui.below_user(), cui.user());
     let mut out = Vec::new();
     file_changes(cui, &mut out);
+    lisp_changes(user, &mut out);
     workspace_changes(base, user, &mut out);
     toolbar_and_menu_changes(base, user, &mut out);
     ribbon_changes(base, user, &mut out);
@@ -172,6 +177,21 @@ fn file_changes(cui: &Cui, out: &mut Vec<Change>) {
             kind: Kind::Added,
             positional: false,
             props: vec![prop("prop-name", None, partial.group.clone())],
+        });
+    }
+}
+
+/// The LISP files of the user's list: they have no other.
+fn lisp_changes(user: &CuiFile, out: &mut Vec<Change>) {
+    for file in &user.lisp_files {
+        out.push(Change {
+            part: Part::LispFile(file.path.clone()),
+            heading: None,
+            children: Vec::new(),
+            title: super::lisp::name_of(&file.path).to_string(),
+            kind: Kind::Added,
+            positional: false,
+            props: vec![prop("lisp-path", None, file.path.clone())],
         });
     }
 }
@@ -787,7 +807,7 @@ fn command_changes(cui: &Cui, out: &mut Vec<Change>) {
             positional: false,
             props: vec![
                 prop(
-                    "prop-name",
+                    "prop-command-name",
                     before.map(|c| c.name.clone()),
                     command.name.clone(),
                 ),
@@ -944,6 +964,7 @@ pub fn revert(user: &mut CuiFile, below: &CuiFile, part: &Part) {
     match part {
         Part::Child(parent, id) => revert_child(user, below, parent, id),
         Part::Partial(_) => {}
+        Part::LispFile(path) => user.lisp_files.retain(|f| !f.is(path)),
         Part::Workspace(name) => user.workspaces.retain(|w| !same(&w.name, name)),
         // The files' order and separators again; what the user took out,
         // added or hid stays.
@@ -2153,6 +2174,7 @@ fn image(image: &Option<super::Image>) -> String {
 pub fn prop_label(name: &str) -> String {
     match name {
         "prop-name" => crate::tr!("cui", "prop-name"),
+        "prop-command-name" => crate::tr!("cui", "prop-command-name"),
         "prop-title" => crate::tr!("cui", "prop-title"),
         "prop-position" => crate::tr!("cui", "prop-position"),
         "prop-display" => crate::tr!("cui", "prop-display"),

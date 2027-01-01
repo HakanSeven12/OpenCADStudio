@@ -68,6 +68,7 @@ impl OpenCADStudio {
                         state.ws_pick = None;
                         state.mouse_pick = None;
                     }
+                    state.lisp_pick = None;
                     state.toolbox_draft = None;
                     state.tools_pick = Some(target);
                     state.command_pick = None;
@@ -109,7 +110,13 @@ impl OpenCADStudio {
             }
             Msg::DeleteTool(id) => {
                 let heading = crate::tr!("cui", "delete-tool");
-                let places = crate::ui::cui::command::places_of(self.cui.resolved(), &id);
+                let mut places = crate::ui::cui::command::places_of(self.cui.resolved(), &id);
+                let keys = self.keys_of_command(&id);
+                let keys = keys.iter().map(|key| {
+                    let key = crate::ui::window::shortcuts::key_text(key);
+                    format!("{}: {key}", crate::tr!("cui", "place-keyboard"))
+                });
+                places.extend(keys);
                 let shipped = !self.cui.from_partial(&id)
                     && crate::ui::cui::edit_command::is_shipped(self.cui.base_commands(), &id);
                 let dialog = if !places.is_empty() {

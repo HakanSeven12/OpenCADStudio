@@ -513,6 +513,50 @@ pub fn search<'a, M: Clone + 'a>(
     )
 }
 
+/// The room a button in a search field takes.
+const SEARCH_BUTTON_W: f32 = 28.0;
+
+/// [`search`] with a cross in it that empties it while something is typed,
+/// and `button` at its right end.
+pub fn search_clear<'a, M: Clone + 'a>(
+    placeholder: &str,
+    value: &str,
+    on: impl Fn(String) -> M + 'a,
+    button: Option<Element<'a, M>>,
+) -> Element<'a, M> {
+    let empty = (!value.is_empty()).then(|| on(String::new()));
+    let count = u8::from(empty.is_some()) + u8::from(button.is_some());
+    let field = text_input(placeholder, value)
+        .on_input(on)
+        .size(13)
+        .padding(iced::Padding {
+            right: SEARCH_PADDING.right + f32::from(count) * SEARCH_BUTTON_W,
+            ..SEARCH_PADDING
+        })
+        .style(input_style);
+    search_buttons(field.into(), empty, button)
+}
+
+/// A cross that sends `empty`, if there is something to empty, and `button`
+/// at the right end of search field `field`.
+fn search_buttons<'a, M: Clone + 'a>(
+    field: Element<'a, M>,
+    empty: Option<M>,
+    button: Option<Element<'a, M>>,
+) -> Element<'a, M> {
+    let cross = empty.map(|empty| {
+        let tip = crate::tr!("cui", "search-clear");
+        icon_button_tinted(art::CLOSE, tip, Some(empty), MUTED())
+    });
+    // Always the same shape, so the field keeps its caret as the cross
+    // comes and goes.
+    let buttons = container(iced::widget::Row::new().extend(cross).extend(button))
+        .padding(iced::Padding::ZERO.right(2.0))
+        .align_right(Length::Fill)
+        .center_y(Length::Fill);
+    crate::ui::kit::with_buttons(search_around(field), buttons)
+}
+
 /// The magnifier of [`search`] over a field the caller made.
 pub fn search_around<'a, M: 'a>(field: Element<'a, M>) -> Element<'a, M> {
     crate::ui::kit::marked(
@@ -905,7 +949,34 @@ pub fn search_row<'a, M: Clone + 'a>(
     on: impl Fn(String) -> M + 'a,
     submit: Option<M>,
 ) -> Element<'a, M> {
-    let mut field = text_input(placeholder, value)
+    let mut field = bare_search(placeholder, value, on);
+    if let Some(submit) = submit {
+        field = field.on_submit(submit);
+    }
+    column![search_around(field.into()), rule()].into()
+}
+
+/// [`search_row`] with the cross of [`search_clear`].
+pub fn search_row_clear<'a, M: Clone + 'a>(
+    placeholder: &str,
+    value: &str,
+    on: impl Fn(String) -> M + 'a,
+) -> Element<'a, M> {
+    let empty = (!value.is_empty()).then(|| on(String::new()));
+    let field = bare_search(placeholder, value, on).padding(iced::Padding {
+        right: SEARCH_PADDING.right + SEARCH_BUTTON_W,
+        ..SEARCH_PADDING
+    });
+    column![search_buttons(field.into(), empty, None), rule()].into()
+}
+
+/// A search field without a frame.
+fn bare_search<'a, M: Clone + 'a>(
+    placeholder: &str,
+    value: &str,
+    on: impl Fn(String) -> M + 'a,
+) -> iced::widget::TextInput<'a, M> {
+    text_input(placeholder, value)
         .on_input(on)
         .size(13)
         .padding(SEARCH_PADDING)
@@ -913,15 +984,7 @@ pub fn search_row<'a, M: Clone + 'a>(
             background: Background::Color(Color::TRANSPARENT),
             border: Border::default(),
             ..input_style(theme, status)
-        });
-    if let Some(submit) = submit {
-        field = field.on_submit(submit);
-    }
-    column![
-        search_around(field.into()),
-        rule(),
-    ]
-    .into()
+        })
 }
 
 /// A preview that stands free on the window: no box, as high as its

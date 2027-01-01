@@ -35,7 +35,7 @@ WALL,   *MLINE
 
 ## Keyboard shortcuts
 
-`CUI` › **Keyboard shortcuts** assigns key combinations to commands: pick a command, press the keys, and save. The default shortcuts are listed in [Keyboard Shortcuts](Keyboard-Shortcuts).
+`CUI` › **Keyboard shortcuts** gives keys to commands: drag a command to the keys, press the key, and **Apply**. The default shortcuts are listed in [Keyboard Shortcuts](Keyboard-Shortcuts).
 
 ## The ribbon and menus
 

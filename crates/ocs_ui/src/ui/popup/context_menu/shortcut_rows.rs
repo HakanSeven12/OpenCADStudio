@@ -38,12 +38,14 @@ pub fn alias_for(ctx: &MenuContext) -> &'static str {
 }
 
 /// The rows of `cui`'s menu for `ctx`, with the submenu `open` expanded.
-/// `known` answers whether a command line starts something OCS has, and
-/// `group` is the partial file the workspace in use comes from.
+/// `known` answers whether a command line starts something OCS has,
+/// `diesel` works out a label's DIESEL, and `group` is the partial file the
+/// workspace in use comes from.
 pub fn rows(
     cui: &CuiFile,
     ctx: &MenuContext,
     known: &dyn Fn(&str) -> bool,
+    diesel: &dyn Fn(&str) -> String,
     open: Option<SubmenuId>,
     group: Option<&str>,
 ) -> Vec<MenuRow> {
@@ -57,6 +59,7 @@ pub fn rows(
         cui,
         ctx,
         known,
+        diesel,
         open,
         group,
     };
@@ -92,6 +95,7 @@ struct Build<'a> {
     cui: &'a CuiFile,
     ctx: &'a MenuContext,
     known: &'a dyn Fn(&str) -> bool,
+    diesel: &'a dyn Fn(&str) -> String,
     open: Option<SubmenuId>,
     /// The partial file the workspace in use comes from.
     group: Option<&'a str>,
@@ -214,7 +218,7 @@ impl Build<'_> {
             match item {
                 cui::MenuItem::Item(tool) => self.missing(self.item(tool), rows),
                 cui::MenuItem::Sub(sub) => {
-                    let (label, _) = label_of(&sub.title);
+                    let label = self.label_of(&sub.title).text;
                     let have = rows.iter().any(|row| {
                         matches!(row, MenuRow::Submenu { label: l, .. } if same_label(l, &label))
                     });
@@ -322,13 +326,19 @@ impl Build<'_> {
             ),
             _ => (SubmenuId::Cui(n), None),
         };
-        let (label, mnemonic) = label_of(&sub.title);
+        let label = self.label_of(&sub.title);
+        // One without items is greyed.
+        let items = if label.greyed {
+            Vec::new()
+        } else {
+            self.flat_items(sub)
+        };
         MenuRow::Submenu {
             id,
-            label,
-            mnemonic,
+            label: label.text,
+            mnemonic: label.letter,
             icon,
-            items: self.flat_items(sub),
+            items,
             open: self.open == Some(id),
         }
     }
@@ -338,11 +348,12 @@ impl Build<'_> {
         let plain = plain_macro(&tool.command);
         let macro_ = plain.as_deref().unwrap_or(tool.command.trim());
         let upper = macro_.to_ascii_uppercase();
-        let (mut label, mnemonic) = label_of(&crate::ui::cui::tool_title(tool));
+        let shown = self.label_of(&crate::ui::cui::tool_title(tool));
+        let (mut label, mnemonic) = (shown.text, shown.letter);
         if label.trim().is_empty() {
             // A label that is all DIESEL: the command's name.
             if let Some(command) = self.cui.command(&tool.cmd) {
-                label = label_of(&command.name).0;
+                label = self.label_of(&command.name).text;
             }
         }
         let grip = match self.ctx {
@@ -388,6 +399,7 @@ impl Build<'_> {
                     t!("Repeat %{last}", last = last.clone()).into_owned(),
                     MenuAction::Command(last.to_uppercase()),
                 )
+                .mnemonic(mnemonic)
                 .command_icon(last)
                 .default()
             }
@@ -402,6 +414,7 @@ impl Build<'_> {
                     None => label.clone(),
                 };
                 MenuItem::new(label, MenuAction::Undo)
+                    .mnemonic(mnemonic)
                     .icon(MenuIcon::Chrome(crate::ui::icons::undo_icon()))
                     .hint("Ctrl+Z")
                     .enabled(idle.is_none() || undo.is_some())
@@ -413,6 +426,7 @@ impl Build<'_> {
                     None => label.clone(),
                 };
                 MenuItem::new(label, MenuAction::Redo)
+                    .mnemonic(mnemonic)
                     .icon(MenuIcon::Chrome(crate::ui::icons::redo_icon()))
                     .hint("Ctrl+Y")
                     .enabled(idle.is_none() || redo.is_some())
@@ -475,8 +489,32 @@ impl Build<'_> {
                 item
             }
         };
-        Some(item)
+        let (ticked, enabled) = (item.checked || shown.ticked, item.enabled && !shown.greyed);
+        Some(item.checked(ticked).enabled(enabled))
     }
+
+    /// Label `title` as it shows now, translated.
+    fn label_of(&self, title: &str) -> Label {
+        let value = title.contains("$(").then(|| (self.diesel)(title));
+        let (title, ticked, greyed) = crate::ui::menu_bar::marks_of(title, value);
+        let text = crate::ui::toolbars::button::title(&cui::command::plain_name(&title));
+        Label {
+            letter: crate::ui::menu_bar::access_letter(&cui::xml::without_key(&title), &text),
+            text,
+            ticked,
+            greyed,
+        }
+    }
+}
+
+/// A row's label.
+struct Label {
+    text: String,
+    /// The one after its `&`, while the text has it.
+    letter: Option<char>,
+    /// What its DIESEL says: a tick, greyed out.
+    ticked: bool,
+    greyed: bool,
 }
 
 /// The command line a macro that cancels (or runs transparently) and types
@@ -650,19 +688,6 @@ fn verb_of(macro_: &str) -> String {
         .next()
         .unwrap_or_default()
         .to_ascii_uppercase()
-}
-
-/// A row's label, translated, and the letter after its `&`.
-fn label_of(title: &str) -> (String, Option<char>) {
-    let title = cui::xml::without_diesel(title);
-    let title = cui::xml::without_key(&title);
-    let mnemonic = title
-        .split_once('&')
-        .and_then(|(_, rest)| rest.chars().next())
-        .filter(|c| *c != '&')
-        .map(|c| c.to_ascii_uppercase());
-    let plain = cui::command::plain_name(title);
-    (crate::ui::toolbars::button::title(&plain), mnemonic)
 }
 
 /// The Enter row's hint: a command's default value (OFFSET's `<0.5000>`),

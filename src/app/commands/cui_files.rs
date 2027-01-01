@@ -217,7 +217,11 @@ fn parse_customization(path: &str, bytes: Vec<u8>) -> Result<Box<Incoming>, Stri
         let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
         return cui::legacy_panels::incoming_from_str(&text).map(Box::new);
     }
-    super::toolbar::parse_cui(bytes).map(|file| Box::new(Incoming::new(file)))
+    let mut file = super::toolbar::parse_cui(bytes)?;
+    // LISP files beside it are not found from the file they come into.
+    let folder = std::path::Path::new(path).parent();
+    crate::app::update::with_found_paths(&mut file.lisp_files, folder);
+    Ok(Box::new(Incoming::new(file)))
 }
 
 /// What the picked or named file at `path` brings, once read.

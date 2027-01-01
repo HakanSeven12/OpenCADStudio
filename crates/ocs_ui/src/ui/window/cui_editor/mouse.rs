@@ -15,6 +15,7 @@ use super::props::{
     command_props, hinted_field, instant_field, prop_head_edited, prop_marked, prop_note,
     read_only, Prop,
 };
+use super::tree_search::fits;
 use super::{look, msg, Ctx, Dialog, Msg, Node, ToolDraft, TreeTarget};
 use crate::ui::cui::command::CommandDef;
 use crate::ui::cui::merge::{group_alias, without_group, Cui, Revision};
@@ -69,10 +70,14 @@ pub enum Place {
         fixed: bool,
     },
     Button(String, usize),
+    /// A row of the Keyboard shortcuts page, by its place; `None` for a new
+    /// one.
+    Key(Option<usize>),
 }
 
 impl Place {
-    /// The row it is for; `None` while no kind of object is picked.
+    /// The row it is for; `None` while no kind of object is picked, and for
+    /// a key.
     pub fn target(&self) -> Option<TreeTarget> {
         match self {
             Place::DoubleClick { file, kind, .. } => {
@@ -86,6 +91,7 @@ impl Place {
                 }))
             }
             Place::Button(alias, button) => Some(TreeTarget::MouseButton(alias.clone(), *button)),
+            Place::Key(_) => None,
         }
     }
 }
@@ -369,6 +375,14 @@ fn place_row<'a>(ctx: &Ctx<'a>, shown: &PlaceRow, depth: u16) -> Element<'a, Mes
     super::tree::drop_target(ctx, row.view(), target.clone())
 }
 
+/// Whether the search keeps a button or a double-click of `group`.
+pub(super) fn finds(ctx: &Ctx<'_>, node: Node, group: Option<&str>, needle: &str) -> bool {
+    place_rows(ctx, node, group)
+        .iter()
+        .any(|row| fits(needle, &row.label))
+        || node == Node::MouseButtons && GROUPS.iter().any(|a| fits(needle, &group_title(a)))
+}
+
 /// The rows of `node` in the main file (`None`) or partial file `group`.
 pub fn tree_rows<'a>(
     ctx: &Ctx<'a>,
@@ -377,16 +391,25 @@ pub fn tree_rows<'a>(
     rows: &mut Vec<Element<'a, Message>>,
 ) {
     let places = place_rows(ctx, node, group);
+    let needle = super::tree_search::needle(ctx);
     if node != Node::MouseButtons {
-        rows.extend(places.iter().map(|place| place_row(ctx, place, 2)));
+        let found = places.iter().filter(|place| fits(&needle, &place.label));
+        rows.extend(found.map(|place| place_row(ctx, place, 2)));
         return;
     }
     for (alias, buttons) in GROUPS.iter().zip(places.chunks(BUTTONS.len())) {
         let key = button_fold(&id_in(group, alias));
-        let open = !ctx.state.folded.contains(&key);
+        let open = !needle.is_empty() || !ctx.state.folded.contains(&key);
         let fold = msg(Msg::FoldTree(key));
+        // A group found shows all its buttons.
+        let title = group_title(alias);
+        let all = fits(&needle, &title);
+        let kept = |place: &&PlaceRow| all || fits(&needle, &place.label);
+        if !buttons.iter().any(|place| kept(&place)) {
+            continue;
+        }
         rows.push(
-            ctx.row(group_title(alias))
+            ctx.row(title)
                 .depth(2)
                 .fold(open, fold.clone())
                 .active(ctx.active)
@@ -394,7 +417,8 @@ pub fn tree_rows<'a>(
                 .view(),
         );
         if open {
-            rows.extend(buttons.iter().map(|place| place_row(ctx, place, 3)));
+            let kept = buttons.iter().filter(kept);
+            rows.extend(kept.map(|place| place_row(ctx, place, 3)));
         }
     }
 }
@@ -654,6 +678,23 @@ pub(super) fn dialog_top<'a>(ctx: &Ctx<'a>, place: &Place) -> DialogTop<'a> {
             .into()
     };
     match place {
+        Place::Key(at) => {
+            let view = ctx.keys.as_ref();
+            let row = at.and_then(|idx| view?.rows.get(idx));
+            DialogTop {
+                title: match at {
+                    Some(_) => crate::tr!("cui", "replace-command"),
+                    None => crate::tr!("cui", "new-shortcut"),
+                },
+                rows: row
+                    .map(|row| (crate::tr!("cui", "prop-keys"), pl::keycaps(&row.key)))
+                    .into_iter()
+                    .collect(),
+                note: None,
+                ready: true,
+                change: at.is_some(),
+            }
+        }
         Place::Button(id, button) => DialogTop {
             title: crate::tr!("cui", "change-command"),
             rows: vec![

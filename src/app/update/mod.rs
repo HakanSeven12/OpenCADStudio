@@ -1062,6 +1062,7 @@ impl OpenCADStudio {
         // The 2D lock (PLANLOCK) checks the view once the message is handled.
         self.enforce_plan_lock();
         task = Task::batch([task, self.ask_about_servers(), self.scroll_plugin_lists()]);
+        task = Task::batch([task, self.follow_cui_lisp()]);
         // A selection or a refresh in the Xref Manager asked for a preview:
         // it decodes on a worker.
         if let Some(request) = self.xref_ui.xref_manager.take_preview_request() {
@@ -1543,9 +1544,27 @@ impl OpenCADStudio {
                             Node::Aliases if self.alias_editor.alias_pending_add => {
                                 return self.update(Message::Alias(AliasMsg::EditorDraftCancel));
                             }
-                            Node::Keyboard if self.shortcut_editor.shortcut_pending_add => {
+                            Node::Keyboard
+                                if self.shortcut_editor.shortcut_pending_add
+                                    || self.shortcut_editor.shortcut_taken.is_some() =>
+                            {
                                 return self
                                     .update(Message::Shortcut(ShortcutMsg::CaptureCancel));
+                            }
+                            // A search is emptied first, too.
+                            Node::Aliases if !self.alias_editor.alias_filter.is_empty() => {
+                                return self
+                                    .update(Message::Alias(AliasMsg::EditorFilter(String::new())));
+                            }
+                            Node::Keyboard if !self.shortcut_editor.shortcut_filter.is_empty() => {
+                                return self.update(Message::Shortcut(ShortcutMsg::EditorFilter(
+                                    String::new(),
+                                )));
+                            }
+                            _ if state.tree_searching() => {
+                                return self.update_cui_editor(
+                                    crate::ui::window::cui_editor::Msg::TreeSearch(String::new()),
+                                );
                             }
                             _ => {}
                         }
@@ -2047,9 +2066,13 @@ mod cui_tools;
 mod cui_duplicate;
 mod cui_editor;
 mod cui_keys;
+mod cui_lisp;
+pub(crate) use cui_lisp::LispState;
+pub(in crate::app) use cui_lisp::with_found_paths;
 mod cui_mouse;
 mod cui_object_props;
 mod cui_pick;
+mod cui_replace;
 mod cui_ribbon;
 mod cui_workspaces;
 mod dispatch;
@@ -2547,9 +2570,6 @@ fn mcp_client_setup() -> (String, String) {
 mod doc_tab_layouts_tests;
 #[cfg(test)]
 mod style_list_keys_tests;
-
-#[cfg(test)]
-mod shortcut_suggestion_tests;
 
 #[cfg(test)]
 mod tool_list_keys_tests;

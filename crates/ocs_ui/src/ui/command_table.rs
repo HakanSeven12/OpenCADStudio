@@ -48,6 +48,8 @@ thread_local! {
     /// upper-case command line or list id. The window is drawn and the tabs
     /// change on one thread.
     static LOADED: RefCell<HashMap<String, Entry>> = RefCell::default();
+    /// The ids in there that stand for a list, not for a command.
+    static LISTS: RefCell<std::collections::HashSet<String>> = RefCell::default();
 }
 
 /// Make the commands and lists on the ribbon tabs `modules` known: every
@@ -55,16 +57,30 @@ thread_local! {
 /// they have there. Again whenever plugins come or go.
 pub fn publish_loaded(modules: &[Box<dyn CadModule>]) {
     let mut out = HashMap::new();
+    let mut lists = std::collections::HashSet::new();
     for group in modules.iter().flat_map(|module| module.ribbon_groups()) {
         add_group(&mut out, group);
         // A list goes by its own text, not its first tool's.
         for item in &group.tools {
             if let Some((id, face)) = crate::ui::ribbon::locate::list_face(item) {
-                out.insert(id.to_ascii_uppercase(), face);
+                let id = id.to_ascii_uppercase();
+                if out.insert(id.clone(), face).is_none() {
+                    lists.insert(id);
+                }
             }
         }
     }
     LOADED.set(out);
+    LISTS.set(lists);
+}
+
+/// Whether `line` is a list on a loaded plugin's tab as a whole: a place to
+/// put on a toolbar, which runs nothing by itself.
+pub fn is_loaded_list(line: &str) -> bool {
+    LISTS.with_borrow(|lists| {
+        let key = crate::ui::cui::xml::plain_line(line.trim().trim_start_matches('\''));
+        !lists.is_empty() && lists.contains(&key.to_ascii_uppercase())
+    })
 }
 
 /// Make command line `line` of a loaded plugin known as `title`, until the
@@ -107,9 +123,9 @@ pub fn command_icon(command: &str) -> Option<&'static [u8]> {
         })
 }
 
-/// [`command_icon`] for a canvas, which cannot draw a picture from a file:
-/// the shipped one stands in for it.
-pub fn canvas_icon(command: &str) -> Option<&'static [u8]> {
+/// [`command_icon`] for the 3D mouse, which gets an icon's own art and not a
+/// picture from a file: the shipped one stands in for it.
+pub fn driver_icon(command: &str) -> Option<&'static [u8]> {
     command_icon(command)
         .filter(|bytes| !crate::ui::user_commands::is_own_art(bytes))
         .or_else(|| shipped_icon(command))

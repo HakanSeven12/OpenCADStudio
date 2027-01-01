@@ -8,6 +8,7 @@ use iced::Element;
 
 use super::pick::PickInto;
 use super::props::{places_prop, prop_head, prop_head_edited, prop_note, prop_row, Prop, UsedAt};
+use super::tree_search::fits;
 use super::{look, msg, Ctx, Dialog, Msg, Node, TreeTarget};
 use crate::ui::cui::edit_workspace::WsList;
 use crate::ui::cui::partial_move::What;
@@ -458,6 +459,22 @@ fn panel_rows<'a>(
     }
 }
 
+/// Whether tab `tab`, or a panel on it, is kept by the search.
+fn tab_fits(ctx: &Ctx<'_>, tab: &crate::ui::cui::ribbon::RibbonTabDef, needle: &str) -> bool {
+    let panel = |alias: &String| fits(needle, &panel_title(ctx, alias));
+    fits(needle, &tab_title(tab)) || tab.panels.iter().any(panel)
+}
+
+/// Whether the search keeps a tab or a panel (`node`) of `group`.
+pub(super) fn finds(ctx: &Ctx<'_>, node: Node, group: Option<&str>, needle: &str) -> bool {
+    if node == Node::RibbonTabs {
+        let mut tabs = ctx.cui.ribbon_tabs.iter();
+        return tabs.any(|t| from_group(ctx, &t.alias, group) && tab_fits(ctx, t, needle));
+    }
+    own_panels(ctx, group)
+        .any(|p| fits(needle, &crate::ui::toolbars::button::title(p.tree_title())))
+}
+
 /// The tree's rows under Tabs or Panels.
 pub fn tree_rows<'a>(
     ctx: &Ctx<'a>,
@@ -466,13 +483,14 @@ pub fn tree_rows<'a>(
     out: &mut Vec<Element<'a, Message>>,
 ) {
     let state = ctx.state;
+    let needle = super::tree_search::needle(ctx);
     match node {
         Node::RibbonTabs => {
             for tab in ctx
                 .cui
                 .ribbon_tabs
                 .iter()
-                .filter(|t| from_group(ctx, &t.alias, group))
+                .filter(|t| from_group(ctx, &t.alias, group) && tab_fits(ctx, t, &needle))
             {
                 let key = tab_key(&tab.alias);
                 let open = state.open_ribbon.contains(&key);
@@ -484,11 +502,15 @@ pub fn tree_rows<'a>(
                         .view(),
                     target,
                 ));
-                if !open {
+                // Shut, it still shows the panels the search finds.
+                if !open && needle.is_empty() {
                     continue;
                 }
                 for (index, alias) in tab.panels.iter().enumerate() {
                     let label = panel_title(ctx, alias);
+                    if !open && !fits(&needle, &label) {
+                        continue;
+                    }
                     let target = TreeTarget::RibbonTabPanel(tab.alias.clone(), index);
                     // A double-click opens the panel on the Panels node.
                     let reveal = msg(Msg::OpenTabPanel(tab.alias.clone(), index));
@@ -505,7 +527,10 @@ pub fn tree_rows<'a>(
         }
         Node::RibbonPanels => {
             // By their shown title: a tab has the order.
-            let mut panels: Vec<&RibbonPanelDef> = own_panels(ctx, group).collect();
+            let title = |p: &RibbonPanelDef| crate::ui::toolbars::button::title(p.tree_title());
+            let mut panels: Vec<&RibbonPanelDef> = own_panels(ctx, group)
+                .filter(|p| fits(&needle, &title(p)))
+                .collect();
             panels.sort_by_cached_key(|p| {
                 crate::ui::toolbars::button::title(p.tree_title()).to_lowercase()
             });
@@ -551,8 +576,9 @@ pub fn tree_rows<'a>(
         }
         _ => {}
     }
-    // After Panels, a node of its own, as Tabs and Panels are.
-    if node == Node::RibbonPanels && group.is_none() {
+    // After Panels, a node of its own, as Tabs and Panels are. The search
+    // is for those two.
+    if node == Node::RibbonPanels && group.is_none() && needle.is_empty() {
         state_rows(ctx, out);
     }
 }
@@ -624,6 +650,30 @@ fn part_items(ctx: &Ctx<'_>, alias: &str, part: &Part, paste_item: bool) -> Vec<
         }
         return out;
     }
+    let panel = ctx.cui.ribbon_panel(alias);
+    let is_control = match part {
+        Part::Item(path, index) => panel
+            .and_then(|p| p.item_at(path, *index))
+            .is_some_and(|item| matches!(item, PanelItem::Control { .. })),
+        _ => false,
+    };
+    // A button, or a command in a split button's list: it can run another.
+    let is_button =
+        match part {
+            Part::Item(path, index) => panel
+                .and_then(|p| p.item_at(path, *index))
+                .is_some_and(|item| matches!(item, PanelItem::Button { .. })),
+            Part::Entry(path, index, entry) => panel
+                .and_then(|p| p.item_at(path, *index))
+                .is_some_and(|item| match item {
+                    PanelItem::Split(split) => {
+                        let entries = split.entries();
+                        matches!(entries.get(*entry), Some(SplitEntry::Tool(_)))
+                    }
+                    _ => false,
+                }),
+            _ => false,
+        };
     let mut out = vec![
         item!("add-row", RibbonEdit::NewRow),
         item!("add-sub-panel", RibbonEdit::NewSubPanel),
@@ -641,6 +691,11 @@ fn part_items(ctx: &Ctx<'_>, alias: &str, part: &Part, paste_item: bool) -> Vec<
         Part::Item(..) => {
             out.insert(7, item!("copy", RibbonEdit::Copy));
             out.push(Item::Separator);
+            out.extend(super::tree_menu::replace_command(is_button));
+            out.extend(super::tree_menu::replace_control(
+                &TreeTarget::PanelPart(alias.to_string(), part.clone()),
+                is_control,
+            ));
             out.push(item!("move-up", RibbonEdit::Move(true)));
             out.push(item!("move-down", RibbonEdit::Move(false)));
             out.push(item!("delete", RibbonEdit::Delete));
@@ -667,7 +722,10 @@ fn part_items(ctx: &Ctx<'_>, alias: &str, part: &Part, paste_item: bool) -> Vec<
                 item!("move-up", RibbonEdit::Move(true)),
                 item!("move-down", RibbonEdit::Move(false)),
                 item!("delete", RibbonEdit::Delete),
-            ];
+            ]
+            .into_iter()
+            .chain(super::tree_menu::replace_command(is_button))
+            .collect();
         }
     }
     out
@@ -750,7 +808,10 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
             add_state_tab(key),
             Item::Separator,
             item!("remove-from-state", RibbonEdit::Delete),
-        ],
+        ]
+        .into_iter()
+        .chain(super::tree_menu::replace_item(target))
+        .collect(),
         TreeTarget::RibbonTabPanel(tab, index) => {
             // Edit panel…: the panel itself, picked in the Panels list.
             let panel = ctx
@@ -779,6 +840,9 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
                 item!("move-down", RibbonEdit::Move(false)),
                 item!("remove", RibbonEdit::Delete),
             ]
+            .into_iter()
+            .chain(super::tree_menu::replace_item(target))
+            .collect()
         }
         TreeTarget::RibbonPanel(alias) => {
             let shipped = ctx.below_user.ribbon_panel(alias).is_some();
@@ -925,9 +989,14 @@ fn tool_props<'a>(ctx: &Ctx<'a>, tool: &crate::ui::cui::Tool) -> Vec<Prop<'a>> {
         prop_head(crate::tr!("cui", "tool-props")),
         prop_row(
             crate::tr!("cui", "prop-label"),
-            field(ctx, Field::ToolTitle, &tool.label),
+            // Without a label of its own, the command's name, greyed.
+            hinted_field(
+                ctx,
+                Field::ToolTitle,
+                &tool.label,
+                &crate::ui::toolbars::button::title(&crate::ui::cui::tool_title(tool)),
+            ),
         ),
-        prop_note(crate::tr!("cui", "label-hint"), false),
         prop_row(
             crate::tr!("cui", "keytip"),
             field(ctx, Field::ItemKeyTip, &tool.keytip),
@@ -1051,15 +1120,16 @@ fn item_props<'a>(ctx: &Ctx<'a>, item: &'a PanelItem) -> Vec<Prop<'a>> {
                     field(ctx, Field::ItemKeyTip, keytip),
                 ),
             ];
-            // How wide the list may be; empty takes its own width.
+            // How wide the list may be; empty sets no limit.
+            let no_limit = crate::tr!("cui", "value-no-limit");
             let number = |value: Option<u16>| value.map(|v| v.to_string()).unwrap_or_default();
             out.push(prop_row(
                 crate::tr!("cui", "min-width"),
-                field(ctx, Field::MinWidth, &number(width.min)),
+                hinted_field(ctx, Field::MinWidth, &number(width.min), &no_limit),
             ));
             out.push(prop_row(
                 crate::tr!("cui", "max-width"),
-                field(ctx, Field::MaxWidth, &number(width.max)),
+                hinted_field(ctx, Field::MaxWidth, &number(width.max), &no_limit),
             ));
             out
         }

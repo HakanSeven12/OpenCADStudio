@@ -279,3 +279,35 @@ fn a_workspace_is_copied_with_what_it_shows() {
     assert!(office.menus.as_ref().is_some_and(|m| !m.is_empty()));
     assert!(fresh.resolved().toolbar("ET:TB_Mine").is_some());
 }
+
+/// A toolbox of OCS is copied with all its commands, once.
+#[test]
+fn a_toolbox_of_ocs_is_copied_whole() {
+    let mut cui = setup(CuiFile::default());
+    let name = main_cui().toolboxes[0].name.clone();
+    let count = main_cui().toolbox_tools(&name).len();
+    for _ in 0..2 {
+        put(&mut cui, What::Toolbox(name.clone()));
+        let there = elsewhere(&cui);
+        let tools = there.resolved().toolbox_tools(&format!("ET:{name}"));
+        assert_eq!(tools.len(), count);
+        assert!(tools.iter().all(|c| c.id.starts_with("ET:")));
+    }
+    assert_eq!(cui.resolved().toolbox_tools(&name).len(), count);
+}
+
+/// A command of the user's own moves, but one a toolbar uses stays there
+/// and is copied.
+#[test]
+fn a_command_in_use_is_copied_and_another_moves() {
+    let mut cui = setup(CuiFile {
+        commands: vec![own("used"), own("free")],
+        toolbars: vec![bar("TB_Mine", vec![tool("used")])],
+        ..CuiFile::default()
+    });
+    put(&mut cui, What::Command("used".into()));
+    put(&mut cui, What::Command("free".into()));
+    let left: Vec<_> = cui.user().commands.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(left, ["used"]);
+    assert_eq!(elsewhere(&cui).partials()[0].commands.len(), 2);
+}

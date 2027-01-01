@@ -251,7 +251,7 @@ pub(super) fn command_props<'a>(
             edited.then(|| msg(Msg::RevertCommand(id.to_string()))),
         ),
         prop_marked(
-            crate::tr!("cui", "prop-name"),
+            crate::tr!("cui", "prop-command-name"),
             // Without a name of its own, the one its places show, greyed.
             field(CmdField::Name, &command.name, &command.shown_name()),
             changed(&command.name, |c| c.name.clone()),
@@ -490,17 +490,23 @@ fn item_props<'a>(ctx: &Ctx<'a>, item: &'a ToolbarItem) -> Vec<Prop<'a>> {
                 .filter(|k| !k.ribbon_only() && !k.qat_only())
                 .map(|k| (k, super::tree::control_name(k)))
                 .collect();
+            // On the Quick Access Toolbar a list takes what room there is.
+            let own = match ctx.state.node {
+                Node::Qat => None,
+                _ => crate::ui::toolbars::controls::own_len(*kind),
+            };
             vec![
                 prop_head(crate::tr!("cui", "control-props")),
                 prop_row(
                     crate::tr!("cui", "prop-control"),
                     select(*kind, kinds, Msg::Control),
                 ),
-                // Empty: its own width.
+                // Empty: its own width, greyed.
                 prop_row(
                     crate::tr!("cui", "width"),
-                    field(
+                    hinted_field(
                         &width.map(|w| w.to_string()).unwrap_or_default(),
+                        &look::default_hint(own),
                         Msg::ControlWidth,
                     ),
                 ),
@@ -557,7 +563,8 @@ pub fn view<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
     }
     match state.node {
         // Pages of rows of their own, without a tree.
-        Node::ObjectProps | Node::Keyboard | Node::Aliases => {}
+        Node::ObjectProps | Node::Aliases => {}
+        Node::Keyboard => parts.extend(super::keys::props(ctx)),
         Node::Toolbars => {
             let toolbar = state
                 .toolbar
@@ -604,6 +611,7 @@ pub fn view<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
             None => parts.push(prop_note(crate::tr!("cui", "shortcut-menus-hint"), false)),
         },
         Node::Workspaces => parts.extend(super::workspaces::props(ctx)),
+        Node::Lisp => parts.extend(super::lisp::props(ctx)),
         Node::MouseButtons | Node::DoubleClick => parts.extend(super::mouse::props(ctx)),
     }
     sections(parts)
@@ -758,11 +766,36 @@ const PLACES_SHOWN: usize = 3;
 /// Where something is used: the kind of place, its name there and its row.
 pub(super) type UsedAt = (String, String, TreeTarget);
 
-/// Where a command is used (see [`places_prop`]).
+/// Where a command is used (see [`places_prop`]); last the keys it has.
 fn used_in<'a>(ctx: &Ctx<'a>, id: &str) -> Prop<'a> {
+    places_prop(ctx, id, command_places(ctx, id))
+}
+
+/// Where LISP command `name` is used: the places of every command whose
+/// macro starts it, by its name or as `(c:name)`.
+pub(super) fn lisp_used_in<'a>(ctx: &Ctx<'a>, name: &str) -> Prop<'a> {
+    let starts = |macro_: &str| {
+        let verb = crate::ui::cui::xml::cli_command(macro_);
+        let called = verb.strip_prefix("(C:").map(|v| v.trim_end_matches(')'));
+        called.unwrap_or(&verb).eq_ignore_ascii_case(name)
+    };
+    let commands = ctx.cui.commands.iter().filter(|c| starts(&c.macro_));
+    let mut places: Vec<UsedAt> = commands.flat_map(|c| command_places(ctx, &c.id)).collect();
+    // Of several commands: kind by kind.
+    places.sort_by(|a, b| a.0.cmp(&b.0));
+    places_prop(ctx, name, places)
+}
+
+fn command_places(ctx: &Ctx<'_>, id: &str) -> Vec<UsedAt> {
     let places = crate::ui::cui::command::uses_of(ctx.cui, id);
     let places = places.into_iter().map(|place| used_at(ctx, place));
-    places_prop(ctx, id, places.collect())
+    let keys = ctx.keys_of.as_ref().map(|of| of(id)).unwrap_or_default();
+    let keys = keys.into_iter().map(|key| {
+        let shown = crate::ui::window::shortcuts::key_text(&key);
+        let kind = crate::tr!("cui", "place-keyboard");
+        (kind, shown, TreeTarget::KeyNamed(key))
+    });
+    places.chain(keys).collect()
 }
 
 /// Used in: what to do, and under it a quieter row for each kind of the
@@ -968,11 +1001,16 @@ fn menu_props<'a>(ctx: &Ctx<'a>) -> Vec<Prop<'a>> {
             let mut out = vec![
                 prop_head(crate::tr!("cui", "menu-item-props")),
                 prop_marked(
-                    crate::tr!("cui", "prop-label"),
-                    field(&tool.label, Msg::Label),
+                    crate::tr!("cui", "prop-name"),
+                    // Without a name of its own, the command's, greyed.
+                    hinted_field(
+                        &tool.label,
+                        &crate::ui::toolbars::button::title(&crate::ui::cui::tool_title(tool)),
+                        Msg::Label,
+                    ),
                     was.is_none_or(|was| was.label != tool.label),
                 ),
-                prop_note(crate::tr!("cui", "mnemonic-hint"), false),
+                prop_note(crate::tr!("cui", "menu-item-hint"), false),
             ];
             out.extend(command_props(ctx, &tool.cmd, &|w, v, h| {
                 instant_field(ctx, w, v, h)

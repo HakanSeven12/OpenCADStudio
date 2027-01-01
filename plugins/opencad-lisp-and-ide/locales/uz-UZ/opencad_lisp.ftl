@@ -350,3 +350,9 @@ color-purple-lavender = Binafşa / Lavanda (#BD93F9)
 color-magenta = Puşti-binafşa (#FF79C6)
 color-classic-purple = Klassik binafşa (#800080)
 color-sienna-brown = Siyena jigarrang (#A0522D)
+
+cui-own-file = sozlamalaringiz
+cui-loaded = { $group } LISP fayllari yuklandi: { $files }
+cui-err-not-found = Moslash faylining LISP fayli topilmadi: { $path }
+cui-err-changed = Yuklanmadi, ruxsat berganingizdan beri o‘zgargan: { $path }. CUI ning LISP sahifasida ruxsat bering.
+cui-err-load-failed = { $path } yuklanmadi: { $error }

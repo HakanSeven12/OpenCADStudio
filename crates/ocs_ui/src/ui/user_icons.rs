@@ -55,7 +55,8 @@ pub enum Picture {
 
 /// A file's picture as it was read.
 enum Read {
-    Vector(Vec<u8>),
+    /// An SVG and its own size.
+    Vector(Vec<u8>, iced::Size),
     Pixels(::image::RgbaImage),
 }
 
@@ -81,14 +82,15 @@ impl Read {
                 .into_rgba8();
             return Ok(Read::Pixels(pixels));
         }
-        resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
+        let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
             .map_err(|_| Refused::Unreadable)?;
-        Ok(Read::Vector(bytes.to_vec()))
+        let size = iced::Size::new(tree.size().width(), tree.size().height());
+        Ok(Read::Vector(bytes.to_vec(), size))
     }
 
     fn picture(self) -> Picture {
         match self {
-            Read::Vector(bytes) => Picture::Vector(svg::Handle::from_memory(bytes)),
+            Read::Vector(bytes, _) => Picture::Vector(svg::Handle::from_memory(bytes)),
             Read::Pixels(pixels) => {
                 let (width, height) = pixels.dimensions();
                 Picture::Pixels(image::Handle::from_rgba(width, height, pixels.into_raw()))
@@ -106,12 +108,22 @@ const KEPT_SIDES: [u32; 2] = [32, 64];
 /// picture small by skipping pixels, which looks rough, so a picture with
 /// pixels is made smaller once, with a good filter, when it is loaded.
 #[derive(Clone, Debug)]
-pub struct Sizes(Vec<(u32, Picture)>);
+pub struct Sizes {
+    /// By their longest side.
+    sizes: Vec<(u32, Picture)>,
+    /// The picture's own size.
+    natural: iced::Size,
+}
 
 impl Sizes {
     fn new(read: Read) -> Sizes {
         let pixels = match read {
-            Read::Vector(_) => return Sizes(vec![(u32::MAX, read.picture())]),
+            Read::Vector(_, natural) => {
+                return Sizes {
+                    natural,
+                    sizes: vec![(u32::MAX, read.picture())],
+                }
+            }
             Read::Pixels(pixels) => pixels,
         };
         let (width, height) = pixels.dimensions();
@@ -130,19 +142,38 @@ impl Sizes {
             })
             .collect();
         sizes.push((side, Read::Pixels(pixels).picture()));
-        Sizes(sizes)
+        Sizes {
+            sizes,
+            natural: iced::Size::new(width as f32, height as f32),
+        }
     }
 
     /// The picture to draw `size` wide: the smallest one at least twice
     /// that, or the largest there is.
     pub fn for_size(&self, size: f32) -> &Picture {
         let wanted = (2.0 * size).ceil() as u32;
-        let Sizes(sizes) = self;
-        let (_, picture) = sizes
+        let (_, picture) = self
+            .sizes
             .iter()
             .find(|(side, _)| *side >= wanted)
-            .unwrap_or_else(|| sizes.last().expect("a picture has one size at least"));
+            .unwrap_or_else(|| self.sizes.last().expect("a picture has one size at least"));
         picture
+    }
+
+    /// Draws the picture on a canvas, fitted in `square`, in its own colours.
+    pub fn draw(&self, frame: &mut iced::widget::canvas::Frame, square: iced::Rectangle) {
+        let fitted = ContentFit::Contain.fit(self.natural, square.size());
+        let bounds = iced::Rectangle::new(
+            iced::Point::new(
+                square.center_x() - fitted.width / 2.0,
+                square.center_y() - fitted.height / 2.0,
+            ),
+            fitted,
+        );
+        match self.for_size(square.width) {
+            Picture::Vector(handle) => frame.draw_svg(bounds, handle),
+            Picture::Pixels(handle) => frame.draw_image(bounds, handle),
+        }
     }
 }
 

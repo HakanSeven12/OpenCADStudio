@@ -268,3 +268,26 @@ fn a_renamed_toolbox_is_a_change_that_goes_back() {
     assert!(cui.resolved().toolbox("Draw").is_some());
     assert!(cui.resolved().toolbox("Shapes").is_none());
 }
+
+/// A copy of a command sits after it, in the same toolbox and file, with an
+/// id of its own.
+#[test]
+fn a_duplicated_tool_follows_the_one_it_is_of() {
+    let mut cui = setup();
+    for (id, toolbox) in [("line", "Draw"), ("ET:x", "ET:Draw")] {
+        let copy = run(&mut cui, |files, _, resolved, _| {
+            crate::ui::cui::duplicate::command(files, resolved, id)
+        })
+        .expect("copied");
+        let tools = ids(&cui, toolbox);
+        let at = tools.iter().position(|t| t == id).expect("still there");
+        assert_eq!(tools.get(at + 1), Some(&copy), "{tools:?}");
+        let (from, copy) = (
+            cui.resolved().command(id).unwrap(),
+            cui.resolved().command(&copy).unwrap(),
+        );
+        assert_eq!(from.macro_, copy.macro_);
+        assert_ne!(from.name, copy.name);
+    }
+    assert_eq!(cui.user().commands.len(), 1, "the other is in the partial");
+}

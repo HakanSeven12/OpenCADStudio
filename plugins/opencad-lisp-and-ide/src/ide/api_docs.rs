@@ -1121,6 +1121,22 @@ pub const API_DOCS: &[ApiDoc] = &[
         dxf_summary: None,
     },
     ApiDoc {
+        name: "autoload",
+        signature: "(autoload filename cmd-list) -> nil",
+        description: "Defines the commands in cmd-list without loading the file. The first use of one loads the file, found as load finds it, and runs the command.",
+        snippet: "(autoload \"mytools\" '(\"CMD1\" \"CMD2\"))\n",
+        category: "Console & Files",
+        dxf_summary: None,
+    },
+    ApiDoc {
+        name: "oc-autoload-run",
+        signature: "(oc-autoload-run filename cmd) -> value",
+        description: "What a command made by autoload does: loads the file and runs the command it defines.",
+        snippet: "(oc-autoload-run \"mytools\" \"CMD1\")\n",
+        category: "Console & Files",
+        dxf_summary: None,
+    },
+    ApiDoc {
         name: "getenv",
         signature: "(getenv var-name) -> string | nil",
         description: "Retrieves the value of an operating system environment variable.",

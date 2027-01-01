@@ -974,7 +974,11 @@ fn toggle_on_my_tools(
 
 /// The user's copy of the tabs shown while `rule` holds, made from what is
 /// in effect: the user's rule stands for the whole rule.
-fn own_rule<'u>(user: &'u mut CuiFile, resolved: &CuiFile, rule: &ContextRule) -> &'u mut TabRule {
+pub(super) fn own_rule<'u>(
+    user: &'u mut CuiFile,
+    resolved: &CuiFile,
+    rule: &ContextRule,
+) -> &'u mut TabRule {
     let at = match user.tab_rules.iter().position(|r| r.rule == *rule) {
         Some(at) => at,
         None => {

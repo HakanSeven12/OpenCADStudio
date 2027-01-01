@@ -495,21 +495,10 @@ impl OpenCADStudio {
         if std::mem::replace(&mut state.keys_loaded, true) {
             return;
         }
-        state.keys_selected = None;
-        let mut rows: Vec<(String, String)> = self
-            .shortcut_editor
-            .shortcut_bindings
-            .iter()
-            .map(|(key, command)| (key.clone(), command.clone()))
-            .collect();
-        rows.sort_by(|a, b| a.0.cmp(&b.0));
         let editor = &mut self.shortcut_editor;
-        editor.shortcut_editor_rows = rows;
+        let keys = editor.shortcut_bindings.clone();
+        editor.show_rows(&keys);
         editor.shortcut_filter.clear();
-        editor.shortcut_capture_row = None;
-        editor.shortcut_pending_add = false;
-        editor.shortcut_suggest = None;
-        editor.shortcut_reset_confirm = false;
         self.cui_keys_read();
     }
 
@@ -524,9 +513,17 @@ impl OpenCADStudio {
         let keys = std::mem::take(&mut state.keys_loaded);
         let aliases = std::mem::take(&mut state.aliases_loaded);
         if keys {
-            let filter = std::mem::take(&mut self.shortcut_editor.shortcut_filter);
+            let editor = &mut self.shortcut_editor;
+            let filter = std::mem::take(&mut editor.shortcut_filter);
+            // The row picked stays picked, by its key.
+            let picked = editor.shortcut_selected;
+            let picked = picked.and_then(|at| editor.shortcut_editor_rows.get(at).cloned());
             self.show_cui_keys();
-            self.shortcut_editor.shortcut_filter = filter;
+            let editor = &mut self.shortcut_editor;
+            editor.shortcut_filter = filter;
+            let mut rows = editor.shortcut_editor_rows.iter();
+            editor.shortcut_selected =
+                picked.and_then(|(key, _)| rows.position(|(its, _)| !key.is_empty() && *its == key));
         }
         if aliases {
             let filter = std::mem::take(&mut self.alias_editor.alias_filter);

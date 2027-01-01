@@ -111,6 +111,23 @@ impl OpenCADStudio {
         }
     }
 
+    /// Save partial file as… to `path`: with LISP files elsewhere, it asks
+    /// first whether they go along.
+    pub(in crate::app) fn save_partial_to(
+        &mut self,
+        group: &str,
+        path: &str,
+        then: Then,
+    ) -> Task<Message> {
+        let files = self.lisp_to_copy(group, path);
+        if files.is_empty() || self.cui_editor.is_none() {
+            return self.write_partial_file(group, path, then);
+        }
+        let ask = Dialog::CopyLisp(group.to_string(), path.to_string(), then, files);
+        self.ask_in_customize(ask);
+        Task::none()
+    }
+
     /// Write the partial file of `group` to `path`; it is where Save goes
     /// from now on. Not written, a place is asked for when it was the file's
     /// own.
@@ -147,6 +164,7 @@ impl OpenCADStudio {
         }
         let print = cui::merge::print_of(text.as_bytes());
         self.cui.set_origin(group, origin_path(path), print);
+        self.check_cui_lisp_again();
         self.save_cui_partials();
         self.show_applied_cui();
         self.command_line.push_output(&crate::tr!(
@@ -309,6 +327,12 @@ impl OpenCADStudio {
             (Some(Dialog::UnsavedPartial(group, then)), Some(false)) => {
                 self.after_partial(&group, then)
             }
+            (Some(Dialog::CopyLisp(group, path, then, files)), Some(copy)) => {
+                if copy {
+                    self.copy_lisp_beside(&files, &path);
+                }
+                self.write_partial_file(&group, &path, then)
+            }
             _ => Task::none(),
         }
     }
@@ -440,7 +464,23 @@ impl OpenCADStudio {
                 }
             }
         }
+        // From the right column's list: picked there, the page stays.
+        if let (
+            What::Toolbar(from) | What::Menu(from) | What::Tab(from) | What::Panel(from),
+            Some(state),
+        ) = (what, self.cui_editor.as_mut())
+        {
+            let listed = state.item_pick.as_ref();
+            if listed.is_some_and(|id| id.eq_ignore_ascii_case(from)) {
+                state.item_pick = Some(taken.alias);
+                return true;
+            }
+        }
         let row = match what {
+            What::Command(_) | What::Toolbox(_) => {
+                self.show_in_command_list(what, taken.alias);
+                return true;
+            }
             What::Toolbar(_) => {
                 if let Some(state) = self.cui_editor.as_mut() {
                     state.open.insert(taken.alias.clone());
@@ -463,6 +503,31 @@ impl OpenCADStudio {
         };
         let _ = self.cui_reveal(row);
         true
+    }
+
+    /// Command or toolbox `name`, just put in a partial file, picked in the
+    /// Command List with what it is in unfolded.
+    fn show_in_command_list(&mut self, what: &What, name: String) {
+        use crate::ui::window::cui_editor::tools;
+        let command = self.cui.resolved().command(&name);
+        let toolbox = match what {
+            What::Command(_) => command.map(|c| c.group.clone()).unwrap_or_default(),
+            _ => name.clone(),
+        };
+        let groups = self.cui.partials().iter().map(|p| p.group.clone());
+        let mut groups = groups.collect::<Vec<_>>().into_iter();
+        let group = groups.find(|g| cui::merge::without_group(g, &name).is_some());
+        if let Some(state) = self.cui_editor.as_mut() {
+            state.folded.remove(&tools::group_key(group.as_deref()));
+            state.open_toolboxes.insert(tools::box_key(&toolbox));
+            if matches!(what, What::Command(_)) {
+                state.command_pick = Some(name);
+                state.tools_pick = None;
+            } else {
+                state.command_pick = None;
+                state.tools_pick = Some(TreeTarget::Toolbox(name));
+            }
+        }
     }
 
     fn load_in_window(&mut self, read: LoadedFile) {
@@ -605,6 +670,42 @@ mod tests {
         assert!(std::fs::read_to_string(&copy).unwrap().contains("Five"));
 
         let _ = std::fs::remove_file(copy);
+
+        // Saved elsewhere, its LISP files go along when asked to, and not
+        // over another file of that name.
+        let other = folder.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        for name in ["one.lsp", "two.lsp"] {
+            std::fs::write(folder.join(name), "(defun c:psave () nil)").unwrap();
+        }
+        std::fs::write(other.join("two.lsp"), "theirs").unwrap();
+        let names = ["one.lsp", "two.lsp"].map(cui::lisp::LispFile::new);
+        let file = CuiFile {
+            lisp_files: names.to_vec(),
+            ..file
+        };
+        std::fs::write(&path, cui::xml::write(&file)).unwrap();
+        let _ = app.open_customize(None);
+        load(&mut app, &path);
+        // Read, and not asked about: no plugin is there to run them.
+        for _ in 0..3 {
+            let task = app.follow_cui_lisp();
+            app.drive_headless_task(task).expect("read");
+        }
+        assert_eq!(dialog(&app), None);
+        let sources = app.lisp_to_copy("PSAVE", &other.join("p.cui").display().to_string());
+        assert_eq!(sources.len(), 2);
+        assert!(sources.iter().all(|s| !app.cui_lisp.view.allows(s)));
+        let to = other.join("p.cui").display().to_string();
+        let _ = app.update_cui_editor(Msg::SavePartialTo("PSAVE".into(), to.clone(), Then::Stay));
+        assert!(matches!(dialog(&app), Some(Dialog::CopyLisp(..))));
+        let _ = app.view_main();
+        let _ = app.update_cui_editor(Msg::PartialAnswer(Some(true)));
+        assert!(std::path::Path::new(&to).exists());
+        let there = |name: &str| std::fs::read_to_string(other.join(name)).unwrap();
+        assert_eq!(there("one.lsp"), "(defun c:psave () nil)");
+        assert_eq!(there("two.lsp"), "theirs");
+        let _ = store::save_partials(&[]);
         let _ = std::fs::remove_dir_all(folder);
     }
 

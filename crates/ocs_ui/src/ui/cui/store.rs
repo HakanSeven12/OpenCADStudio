@@ -87,6 +87,32 @@ pub fn load() -> Loaded {
     Loaded { cui, problems }
 }
 
+/// The LISP files that may run.
+const LISP_TRUST: &str = "lisp-trust.json";
+/// The LISP files the LISP plugin loads in every drawing.
+const LISP_LOAD: &str = "lisp-load.json";
+
+/// The LISP files the user allowed (none when that cannot be read).
+pub fn lisp_trust() -> super::lisp::Trust {
+    let text = read_text(LISP_TRUST).ok().flatten();
+    text.and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_lisp_trust(trust: &super::lisp::Trust) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(trust).map_err(|e| e.to_string())?;
+    write_text(LISP_TRUST, Some(&text))
+}
+
+/// Write the list for the LISP plugin (see [`super::lisp::load_list`]);
+/// whether it is another than before.
+pub fn save_lisp_load(list: Option<&str>) -> Result<bool, String> {
+    if read_text(LISP_LOAD).ok().flatten().as_deref() == list {
+        return Ok(false);
+    }
+    write_text(LISP_LOAD, list).map(|()| true)
+}
+
 /// Where the user's file is kept, as shown: its path on the desktop.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn user_file() -> Option<std::path::PathBuf> {
@@ -124,6 +150,7 @@ pub fn holds_changes(user: &CuiFile) -> bool {
         && user.double_clicks.is_empty()
         && user.mouse_buttons.is_empty()
         && user.object_props.is_empty()
+        && user.lisp_files.is_empty()
         && user.extra.is_empty())
 }
 

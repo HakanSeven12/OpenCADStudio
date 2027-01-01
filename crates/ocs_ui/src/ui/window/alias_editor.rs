@@ -334,11 +334,10 @@ pub fn page<'a>(view: &AliasView<'a>) -> Element<'a, Message> {
     pl::page_card(
         crate::tr!("ribbon-customize", "aliases"),
         tools,
-        pl::search_row(
+        pl::search_row_clear(
             &crate::tr!("ribbon-customize", "aliases-search"),
             view.filter,
             |typed| Message::Alias(AliasMsg::EditorFilter(typed)),
-            None,
         ),
         head.into(),
         list,

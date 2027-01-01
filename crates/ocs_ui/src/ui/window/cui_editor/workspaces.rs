@@ -12,6 +12,7 @@ use crate::ui::cui::partial_move::What;
 use crate::ui::cui::{
     ButtonSize, CuiFile, PanelState, ToolbarPos, Tristate, Workspace, WsListEntry, WsPanel, WsQat,
 };
+use crate::ui::dock::PanelId;
 use crate::ui::kit;
 use crate::ui::kit::menu::{Item, Mark};
 use crate::ui::message::Message;
@@ -290,23 +291,43 @@ pub(super) fn uses_in(ctx: &Ctx<'_>, which: WsList, alias: &str) -> Vec<UsedAt> 
     ctx.cui.workspaces.iter().filter_map(used).collect()
 }
 
-/// What row `target` of this page is called, for its preview as it is
-/// dragged.
-pub(super) fn dragged(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<String> {
+/// The picture (a palette's) and the name of row `target` of this page, for
+/// its preview as it is dragged.
+pub(super) fn dragged<'a>(
+    ctx: &Ctx<'_>,
+    target: &TreeTarget,
+) -> Option<(Option<Element<'a, Message>>, String)> {
     match target {
         TreeTarget::WsEntry(index) => {
             let list = ctx.cui.switch_list();
             let entry = list.get(*index)?;
-            Some(if entry.is_separator() {
+            let title = if entry.is_separator() {
                 entry.name.clone()
             } else {
                 crate::ui::cui::workspace_title(&entry.name)
-            })
+            };
+            Some((None, title))
         }
         TreeTarget::WsItem(name, which, index) => {
-            Some(entry_label(ctx, ctx.cui.workspace(name)?, *which, *index).0)
+            let workspace = ctx.cui.workspace(name)?;
+            let picture = (*which == WsList::Panels)
+                .then(|| crate::ui::cui::edit_workspace::panels_of(workspace))
+                .and_then(|panels| Some(palette_icon(&panels.get(*index)?.id, true)));
+            Some((picture, entry_label(ctx, workspace, *which, *index).0))
         }
         _ => None,
+    }
+}
+
+/// The picture of palette `id` in a row, greyed when it is not `shown`.
+pub(super) fn palette_icon<'a>(id: &str, shown: bool) -> Element<'a, Message> {
+    use crate::ui::style::kit_metrics as km;
+    use crate::ui::style::panel_look as pl;
+    match crate::ui::dock::PanelId::from_cui_id(id) {
+        Some(panel) if shown => crate::ui::icons::tool(panel.icon(), km::ROW_ICON),
+        Some(panel) => crate::ui::icons::tool_disabled(panel.icon(), km::ROW_ICON),
+        // One of another program.
+        None => pl::ui_icon(pl::art::LAYOUT, km::ROW_ICON, pl::FAINT()),
     }
 }
 
@@ -347,7 +368,14 @@ pub fn tree_rows<'a>(ctx: &Ctx<'a>, group: Option<&str>, out: &mut Vec<Element<'
             .find(|e| !e.is_separator())
             .map(|e| owner(&e.name))
     };
+    let needle = super::tree_search::needle(ctx);
     for (index, entry) in list.iter().cloned().enumerate() {
+        let title = crate::ui::cui::workspace_title(&entry.name);
+        if !needle.is_empty()
+            && (entry.is_separator() || !super::tree_search::fits(&needle, &title))
+        {
+            continue;
+        }
         let target = TreeTarget::WsEntry(index);
         let mine = if entry.is_separator() {
             group.is_none() && next_owner(index) == Some(None)
@@ -482,7 +510,7 @@ fn palette_rows<'a>(ctx: &Ctx<'a>, workspace: &'a Workspace, out: &mut Vec<Eleme
             let shown = ref_shown(ctx.cui, workspace, WsList::Panels, index);
             let target = TreeTarget::WsItem(name.clone(), WsList::Panels, index);
             let row = row_line(ctx, label, 5, target.clone())
-                .shown(shown)
+                .icon(palette_icon(&panels[index].id, shown))
                 .muted(!known || !shown);
             out.push(super::tree::drop_target(ctx, row.view(), target));
         }
@@ -509,6 +537,7 @@ pub fn tool_dialog() -> Dialog {
         picked: None,
         toolbox: String::new(),
         draft: ToolDraft::default(),
+        replace: false,
     }
 }
 
@@ -712,6 +741,8 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
         let len = ctx.cui.workspace(name).map_or(0, |w| {
             crate::ui::cui::edit_workspace::list_len(ctx.cui, w, *which)
         });
+        let at = out.len() - 1;
+        out.splice(at..at, super::tree_menu::replace_item(target));
         // The palettes are listed A to Z.
         if *which != WsList::Panels {
             let (name, which) = (name.clone(), *which);
@@ -728,11 +759,21 @@ pub fn menu_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<Vec<Item>> {
 /// A text property. What is typed waits as a draft and takes effect on
 /// Enter (or when another row is picked, or on Apply).
 fn field<'a>(ctx: &Ctx<'a>, which: WsField, value: &str) -> Element<'a, Message> {
+    hinted_field(ctx, which, value, "")
+}
+
+/// [`field`] showing `hint` greyed while it is empty.
+fn hinted_field<'a>(
+    ctx: &Ctx<'a>,
+    which: WsField,
+    value: &str,
+    hint: &str,
+) -> Element<'a, Message> {
     look::draft_input(
         &ctx.state.ws_draft,
         &which,
         value,
-        "",
+        hint,
         move |s| edit(WsEdit::Draft(which, s)),
         edit(WsEdit::Commit),
     )
@@ -1155,27 +1196,38 @@ fn panel_props<'a>(ctx: &Ctx<'a>, workspace: &Workspace, panel: &WsPanel) -> Vec
         ),
     ];
     let row = |key: String, which: WsField, value: String| prop_row(key, field(ctx, which, &value));
+    // A size or position the workspace does not give: greyed, its default.
+    let sized = |key: String, which: WsField, value: Option<f32>, default: Option<f32>| {
+        let hint = look::default_hint(default);
+        prop_row(key, hinted_field(ctx, which, &num(value), &hint))
+    };
+    let (left, top) = crate::ui::dock::FLOAT_AT;
+    let width = PanelId::from_cui_id(&panel.id).map(PanelId::default_width);
     match panel.state {
         Some(PanelState::Floating) => {
-            out.push(row(
+            out.push(sized(
                 crate::tr!("cui", "ws-float-left"),
                 WsField::FloatLeft,
-                num(panel.float_x),
+                panel.float_x,
+                Some(left),
             ));
-            out.push(row(
+            out.push(sized(
                 crate::tr!("cui", "ws-float-top"),
                 WsField::FloatTop,
-                num(panel.float_y),
+                panel.float_y,
+                Some(top),
             ));
-            out.push(row(
+            out.push(sized(
                 crate::tr!("cui", "ws-float-width"),
                 WsField::FloatWidth,
-                num(panel.float_width),
+                panel.float_width,
+                width,
             ));
-            out.push(row(
+            out.push(sized(
                 crate::tr!("cui", "ws-float-height"),
                 WsField::FloatHeight,
-                num(panel.float_height),
+                panel.float_height,
+                Some(crate::ui::dock::FLOAT_H),
             ));
         }
         Some(_) => {
@@ -1192,15 +1244,17 @@ fn panel_props<'a>(ctx: &Ctx<'a>, workspace: &Workspace, panel: &WsPanel) -> Vec
                 WsField::Place,
                 shown(place.map(|(_, row)| row)),
             ));
-            out.push(row(
+            out.push(sized(
                 crate::tr!("cui", "ws-dock-width"),
                 WsField::DockWidth,
-                num(panel.dock_width),
+                panel.dock_width,
+                None,
             ));
-            out.push(row(
+            out.push(sized(
                 crate::tr!("cui", "ws-dock-height"),
                 WsField::DockHeight,
-                num(panel.dock_height),
+                panel.dock_height,
+                None,
             ));
         }
         None => {}

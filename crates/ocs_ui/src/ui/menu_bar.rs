@@ -293,10 +293,16 @@ fn marked_title(title: &str, diesel: &[(String, String)]) -> (String, bool, bool
     let value = diesel
         .iter()
         .find(|(raw, _)| raw == title)
-        .map(|(_, value)| value.as_str())
-        .filter(|value| !value.contains("$?"));
-    let mut rest = match value {
-        Some(value) => value.to_string(),
+        .map(|(_, value)| value.clone());
+    let (rest, ticked, greyed) = marks_of(title, value);
+    (shown_title(&rest), ticked, greyed)
+}
+
+/// Label `title` without its DIESEL and the marks that made, and whether
+/// they tick it and grey it out; `value` is what its DIESEL works out to.
+pub fn marks_of(title: &str, value: Option<String>) -> (String, bool, bool) {
+    let mut rest = match value.filter(|value| !value.contains("$?")) {
+        Some(value) => value,
         None => cui::xml::without_diesel(title).into_owned(),
     };
     let (mut ticked, mut greyed) = (false, false);
@@ -311,7 +317,7 @@ fn marked_title(title: &str, diesel: &[(String, String)]) -> (String, bool, bool
             break;
         }
     }
-    (shown_title(&rest), ticked, greyed)
+    (rest, ticked, greyed)
 }
 
 /// Whether the Start tab keeps menu `menu`: it has no drawing for the

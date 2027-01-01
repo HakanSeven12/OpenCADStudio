@@ -23,6 +23,7 @@ const MANAGE_H: f32 = 320.0;
 pub(super) fn category_name(category: Category) -> String {
     match category {
         Category::Files => crate::tr!("cui", "manage-files"),
+        Category::Lisp => crate::tr!("cui", "lisp-files"),
         Category::Workspaces => crate::tr!("cui", "node-workspaces"),
         Category::Toolbars => crate::tr!("cui", "node-toolbars"),
         Category::Menus => crate::tr!("cui", "node-menus"),
@@ -268,7 +269,7 @@ fn manage_dialog<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
         .align_y(iced::Center),
     ]
     .spacing(km::FORM_BUTTON_GAP);
-    look::popover(
+    look::popover_help(
         crate::tr!("cui", "manage-title"),
         close.clone(),
         body,
@@ -388,10 +389,16 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
             create,
             picked,
             draft,
+            replace,
             ..
         } => {
             let top = super::ribbon::launcher_dialog(ctx);
-            tool_dialog(ctx, *create, picked.as_ref(), draft, None, top)
+            let mode = if *replace {
+                ToolMode::Replace
+            } else {
+                ToolMode::Add(None)
+            };
+            tool_dialog(ctx, *create, picked.as_ref(), draft, mode, top)
         }
         Dialog::Mouse {
             place,
@@ -400,7 +407,8 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
             draft,
         } => {
             let top = super::mouse::dialog_top(ctx, place);
-            tool_dialog(ctx, *create, picked.as_ref(), draft, None, Some(top))
+            let mode = ToolMode::Add(None);
+            tool_dialog(ctx, *create, picked.as_ref(), draft, mode, Some(top))
         }
         Dialog::Manage => manage_dialog(ctx),
         Dialog::ContextMenu(draft) => super::context_menu::view(draft, ctx.state.area),
@@ -411,7 +419,10 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
             picked,
             draft,
             ..
-        } => tool_dialog(ctx, *create, picked.as_ref(), draft, Some(into), None),
+        } => {
+            let mode = ToolMode::Add(Some(into));
+            tool_dialog(ctx, *create, picked.as_ref(), draft, mode, None)
+        }
         Dialog::Notice(heading, text) => popover(
             heading.clone(),
             close.clone(),
@@ -479,6 +490,17 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
             crate::tr!("cui", "dont-save"),
             Msg::PartialAnswer,
         ),
+        Dialog::LispConsent => super::lisp::consent_dialog(ctx.lisp),
+        Dialog::CopyLisp(_, _, _, files) => {
+            let names: Vec<String> = files.iter().map(super::lisp::label).collect();
+            ask_dialog(
+                crate::tr!("cui", "lisp-copy-title"),
+                crate::tr!("cui", "lisp-copy-text", files = names.join(", ")),
+                crate::tr!("cui", "lisp-copy"),
+                crate::tr!("cui", "lisp-copy-paths"),
+                Msg::PartialAnswer,
+            )
+        }
     };
     // Over the window, which a press outside the dialog does not reach,
     // nor the pointer: the rows under the dialog do not light up as it
@@ -516,6 +538,16 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
     )
 }
 
+/// What the tool dialog does with the tool.
+#[derive(Clone, Copy, PartialEq)]
+enum ToolMode<'n> {
+    /// Adds it, to that toolbox of the Command List or where the picked row
+    /// is.
+    Add(Option<&'n str>),
+    /// Puts it in the place of the picked row's.
+    Replace,
+}
+
 /// "Add tool…": a switch between picking an available tool, from one box
 /// holding the search and the tools with the picked one summed up under
 /// it, and making a new one in a short form. The main button names what
@@ -525,9 +557,13 @@ fn tool_dialog<'a>(
     create: bool,
     picked: Option<&ToolDraft>,
     draft: &ToolDraft,
-    into: Option<&str>,
+    what: ToolMode<'_>,
     top: Option<super::mouse::DialogTop<'a>>,
 ) -> Element<'a, Message> {
+    let into = match what {
+        ToolMode::Add(into) => into,
+        ToolMode::Replace => None,
+    };
     let close = msg(Msg::Dialog(None));
     let mode = pl::segmented(
         vec![
@@ -553,10 +589,8 @@ fn tool_dialog<'a>(
             |s| msg(Msg::DialogSearch(s)),
             scrollable(column(rows)),
         );
-        match picked {
-            Some(tool) => column![list, look::tool_summary(tool)].spacing(10).into(),
-            None => list.into(),
-        }
+        // Always there, as high: the list keeps its place as one is picked.
+        column![list, look::tool_summary(picked)].spacing(10).into()
     };
     let (ok, label) = if create {
         (
@@ -570,12 +604,14 @@ fn tool_dialog<'a>(
     let mut height = TOOL_BODY_H;
     let (title, ok, label) = match top {
         Some(top) => {
-            content = content.push(look::form_surface(top.rows));
+            // The rows on top take their room from the list.
+            if !top.rows.is_empty() {
+                height = PICK_H;
+                content = content.push(look::form_surface(top.rows));
+            }
             if let Some(note) = top.note {
                 content = content.push(kit::form::note(note, false));
             }
-            // The rows on top take their room from the list.
-            height = PICK_H;
             let label = if top.change {
                 crate::tr!("cui", "ok")
             } else {
@@ -583,6 +619,11 @@ fn tool_dialog<'a>(
             };
             (top.title, ok && top.ready, label)
         }
+        None if what == ToolMode::Replace => (
+            crate::tr!("cui", "replace-command"),
+            ok,
+            crate::tr!("cui", "replace"),
+        ),
         None if ctx.state.node == super::Node::Workspaces => {
             (crate::tr!("cui", "ws-add-onswitch"), ok, label)
         }
@@ -593,7 +634,7 @@ fn tool_dialog<'a>(
             .height(Length::Fixed(height))
             .align_y(iced::Top),
     );
-    look::popover(
+    look::popover_help(
         title,
         close.clone(),
         content,
@@ -626,7 +667,12 @@ fn tool_form<'a>(ctx: &Ctx<'a>, draft: &ToolDraft, into: Option<&str>) -> Elemen
         ),
         (
             crate::tr!("cui", "prop-command"),
-            tool_input(&draft.command, ToolField::Command, true, ""),
+            iced::widget::column![
+                tool_input(&draft.command, ToolField::Command, true, ""),
+                look::note(crate::tr!("cui", "command-hint"), false),
+            ]
+            .spacing(4)
+            .into(),
         ),
         (
             crate::tr!("cui", "prop-help"),

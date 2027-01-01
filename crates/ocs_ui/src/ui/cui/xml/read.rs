@@ -9,6 +9,7 @@ use super::names::{
 use super::{attr, child_text, yes, CuiError, Node, Reader};
 use crate::ui::cui::command::CommandDef;
 use crate::ui::cui::ids::shortcut_menu_id;
+use crate::ui::cui::lisp::LispFile;
 use crate::ui::cui::object_props::Which;
 use crate::ui::cui::ribbon::{
     ButtonStyle, Collapse, PanelItem, PanelRow, RibbonPanelDef, RibbonTabDef, SplitBehavior,
@@ -103,6 +104,17 @@ impl<'a, 'input> Reader<'a, 'input> {
                             file.workspace_list = Some(self.workspace_list(ws));
                         }
                         _ => file.extra.push(self.raw(ws)),
+                    }
+                }
+            } else if child.has_tag_name("LSPFiles")
+                && elements(child).any(|c| c.has_tag_name("LSPFile"))
+            {
+                for one in elements(child).filter(|c| c.has_tag_name("LSPFile")) {
+                    let path = one.text().unwrap_or_default().trim().to_string();
+                    let load = attr(one, "OcsLoad") != "0";
+                    let have = file.lisp_files.iter().any(|f| f.is(&path));
+                    if !path.is_empty() && !have {
+                        file.lisp_files.push(LispFile { path, load });
                     }
                 }
             } else {

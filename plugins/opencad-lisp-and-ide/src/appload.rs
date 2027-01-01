@@ -162,7 +162,7 @@ fn load_startup_scripts_headless(files: &[PathBuf], report: &mut dyn FnMut(Strin
 
 /// Shows an error in the host: through the plugin sender when there is one, else through the
 /// active host session, so a missing startup file is never skipped without a word.
-fn report_error(msg: String) {
+pub(crate) fn report_error(msg: String) {
     if let Some(sender) = crate::context::get_global_sender() {
         let _ = sender.request(ocs_plugin_api::ipc::protocol::PluginRequest::PushError(msg));
     } else {

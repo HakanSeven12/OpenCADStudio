@@ -46,6 +46,10 @@ pub fn dispatch_command(host: &mut dyn HostApi, cmd: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
+    // The files of the customization files were looked at above.
+    if trimmed.eq_ignore_ascii_case(crate::customization::SYNC_COMMAND) {
+        return true;
+    }
     if trimmed.eq_ignore_ascii_case(crate::rust_lisp::FLUSH_OUTPUT_COMMAND) {
         return true;
     }

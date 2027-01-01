@@ -13,6 +13,7 @@ You can also give the path directly: `CUILOAD C:\path\tools.cui`.
 
 ## Notes
 - A partial file adds its toolbars, menus, right-click menus, ribbon panels and tabs, and workspaces to the ones OCS ships. Its toolbar names get the file's group name in front, for example `ET:Blocks`, so they never clash with other toolbars.
+- When the file names LISP files, or has a `.mnl` file of the same name beside it, OCS asks before it loads them, and again when one has changed. See [LISP](CUI-Command#lisp).
 - A copy of the file is kept with your settings, so it stays loaded after a restart, even if the original moves.
 - Loading a file whose group is already loaded replaces it. Changes that were not saved to its file are kept as `<group>.cui.bak` in the `cui` folder of your settings.
 - What you change in a partial file in the Customize window is kept in OCS's copy. **Save partial file** there writes it to the file you loaded, see [`CUI`](CUI-Command).

@@ -6052,13 +6052,13 @@ impl DynInputCanvas {
                 );
             }
             if let Some(bytes) = bytes {
-                frame.draw_svg(
-                    iced::Rectangle::new(
-                        snap_point(Point { x: pos.x + DYN_PAD, y: y + 2.0 }),
-                        Size::new(icon, icon),
-                    ),
-                    crate::ui::icons::semantic_svg(bytes, theme, icon),
+                let square = iced::Rectangle::new(
+                    snap_point(Point { x: pos.x + DYN_PAD, y: y + 2.0 }),
+                    Size::new(icon, icon),
                 );
+                if !crate::ui::user_commands::draw(bytes, frame, square, theme) {
+                    frame.draw_svg(square, crate::ui::icons::semantic_svg(bytes, theme, icon));
+                }
             }
             self.draw_text(
                 frame,

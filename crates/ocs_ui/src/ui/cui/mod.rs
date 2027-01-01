@@ -19,13 +19,16 @@ pub mod edit_workspace;
 pub mod ids;
 pub mod legacy_panels;
 pub mod import;
+pub mod lisp;
 pub mod merge;
 pub mod mouse;
 pub mod object_props;
 pub mod rename;
+pub mod replace;
 pub mod palette_layout;
 pub mod partial;
 pub mod partial_move;
+pub mod partial_tools;
 pub mod qat;
 pub mod ribbon;
 pub mod share;
@@ -53,6 +56,11 @@ pub enum Msg {
     ImportRead(String, Result<Box<import::Incoming>, String>),
     /// Export… picked where the user's customizations go.
     ExportTo(String),
+    /// The LISP files of the customization files were read, and the list of
+    /// those APPLOAD loads.
+    LispRead(Vec<(lisp::Source, lisp::Read)>, Vec<String>),
+    /// Load the LISP files that were asked about, or not.
+    LispAnswer(bool),
     /// Something in the Customize window.
     Editor(crate::ui::window::cui_editor::Msg),
 }
@@ -229,6 +237,8 @@ pub struct CuiFile {
     /// The properties Quick Properties and the tooltip show, by kind of
     /// object.
     pub object_props: Vec<object_props::ObjectProps>,
+    /// The LISP files that load with it.
+    pub lisp_files: Vec<lisp::LispFile>,
     /// Elements this version does not know, kept as their source text so a
     /// file from a later version survives a save.
     pub extra: Vec<String>,

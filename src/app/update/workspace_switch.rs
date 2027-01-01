@@ -6,7 +6,7 @@ use iced::Task;
 
 use crate::app::OpenCADStudio;
 use crate::ui::cui::{palette_layout, PanelState, Tristate, Workspace, WsPanel, WsQat, WsStack};
-use crate::ui::dock::{DockGroup, FloatPanel, PanelId};
+use crate::ui::dock::{DockGroup, FloatPanel, PanelId, FLOAT_AT, FLOAT_H};
 use crate::ui::message::Message;
 use crate::ui::prefs::DockSide;
 
@@ -52,10 +52,6 @@ pub(crate) fn with_kept(mut now: Vec<WsPanel>, before: &[WsPanel]) -> Vec<WsPane
     );
     now
 }
-
-/// Where a panel floats when its workspace gives no frame.
-const FLOAT_AT: (f32, f32) = (300.0, 160.0);
-const FLOAT_H: f32 = 420.0;
 
 impl OpenCADStudio {
     /// Switch to workspace `name`, as WSCURRENT and the switch lists do:

@@ -38,6 +38,10 @@ pub enum What {
     ShortcutMenu(String),
     Tab(String),
     Panel(String),
+    /// A command of the Command List, by its id.
+    Command(String),
+    /// A toolbox of the Command List with its commands.
+    Toolbox(String),
     /// What a double-click on an object of that kind runs.
     DoubleClick(String),
     /// What a button of a group (`AUX2`) runs.
@@ -351,6 +355,9 @@ pub fn take(
     if matches!(what, What::DoubleClick(_) | What::MouseButton(..)) {
         return take_mouse(files, main, resolved, what, group);
     }
+    if matches!(what, What::Command(_) | What::Toolbox(_)) {
+        return super::partial_tools::take(files, main, resolved, what, group);
+    }
     let Files { user, partials } = files;
     let at = partials
         .iter()
@@ -378,7 +385,9 @@ pub fn take(
             None
         }
         // Handled above.
-        What::DoubleClick(_) | What::MouseButton(..) => return Err(EditError::Missing),
+        What::Command(_) | What::Toolbox(_) | What::DoubleClick(_) | What::MouseButton(..) => {
+            return Err(EditError::Missing)
+        }
     };
     if let Some((kind, alias)) = &root {
         let my_tools = *kind == Kind::Tab && same(alias, MY_TOOLS);

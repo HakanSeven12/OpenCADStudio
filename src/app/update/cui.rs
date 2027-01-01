@@ -18,6 +18,8 @@ impl OpenCADStudio {
             Msg::Loaded(path, file) => self.finish_partial_load(&path, file),
             Msg::ExportTo(path) => self.export_customizations_to(&path),
             Msg::ImportRead(path, read) => self.show_cui_import(path, read),
+            Msg::LispRead(files, startup) => self.take_in_cui_lisp(files, startup),
+            Msg::LispAnswer(load) => self.answer_cui_lisp(load),
             Msg::Editor(msg) => return self.update_cui_editor(msg),
         }
         Task::none()

@@ -420,7 +420,7 @@ pub fn list_len(resolved: &CuiFile, workspace: &Workspace, which: WsList) -> usi
 }
 
 /// The menus `workspace` lists, made explicit.
-fn menus_of<'w>(resolved: &CuiFile, workspace: &'w mut Workspace) -> &'w mut Vec<WsRef> {
+pub(super) fn menus_of<'w>(resolved: &CuiFile, workspace: &'w mut Workspace) -> &'w mut Vec<WsRef> {
     workspace.menus.get_or_insert_with(|| {
         resolved
             .menus

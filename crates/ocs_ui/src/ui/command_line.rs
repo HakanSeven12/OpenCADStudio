@@ -1670,12 +1670,8 @@ impl CommandLine {
             .skip(first)
             .take(5)
             .map(|row| match row {
-                // A user's command keeps its picture to the command line's
-                // list: the canvas draws only icon art.
                 PopupRow::Command { name, contextual_index } => CursorRow {
-                    icon: self
-                        .icon_by(&name, crate::ui::command_table::canvas_icon)
-                        .filter(|icon| !crate::ui::user_commands::is_own_art(icon)),
+                    icon: self.command_icon(&name),
                     label: name.clone(),
                     summary: (contextual_index.is_none() && self.show_descriptions)
                         .then(|| self.summary_of(&name))
@@ -1683,14 +1679,14 @@ impl CommandLine {
                     pick: CommandLineMsg::SuggestionPick(name),
                 },
                 PopupRow::SystemVariable(name) => CursorRow {
-                    icon: crate::ui::command_table::canvas_icon(&name)
-                        .or_else(|| crate::ui::command_table::canvas_icon("SETVAR")),
+                    icon: crate::ui::command_table::command_icon(&name)
+                        .or_else(|| crate::ui::command_table::command_icon("SETVAR")),
                     label: name.clone(),
                     summary: crate::command::command_summary(&name).filter(|_| self.show_descriptions).map(Into::into),
                     pick: CommandLineMsg::SuggestionPick(name),
                 },
                 PopupRow::Content(item) => CursorRow {
-                    icon: crate::ui::command_table::canvas_icon(item.kind.icon_command()),
+                    icon: crate::ui::command_table::command_icon(item.kind.icon_command()),
                     label: item.name.clone(),
                     summary: None,
                     pick: CommandLineMsg::ContentSuggestionPick(item),
@@ -1702,7 +1698,7 @@ impl CommandLine {
                 } => {
                     let arrow = if expanded { "▾" } else { "▸" };
                     CursorRow {
-                        icon: crate::ui::command_table::canvas_icon(group.icon_command()),
+                        icon: crate::ui::command_table::command_icon(group.icon_command()),
                         label: format!("{arrow} {} ({count})", group.label()),
                         summary: None,
                         pick: CommandLineMsg::ToggleSuggestionGroup(group),
@@ -1727,15 +1723,7 @@ impl CommandLine {
     /// The icon of command `name`: its own, its alias target's, the user's
     /// command's picture, or the LISP command icon.
     fn command_icon(&self, name: &str) -> Option<&'static [u8]> {
-        self.icon_by(name, crate::ui::command_table::command_icon)
-    }
-
-    /// [`Self::command_icon`] with `look` as the table lookup.
-    fn icon_by(
-        &self,
-        name: &str,
-        look: fn(&str) -> Option<&'static [u8]>,
-    ) -> Option<&'static [u8]> {
+        let look = crate::ui::command_table::command_icon;
         look(name)
             .or_else(|| self.command_aliases.get(name).and_then(|target| look(target)))
             .or_else(|| crate::ui::user_commands::face(name).map(|(_, icon)| icon))

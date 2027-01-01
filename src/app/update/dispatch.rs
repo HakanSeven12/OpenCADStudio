@@ -1001,6 +1001,10 @@ impl OpenCADStudio {
                         crate::ui::window::server_prompt::ServerMsg::Refuse,
                     ));
                 }
+                // Closed without an answer, the LISP files do not load.
+                if self.active_modal == Some(super::super::ModalKind::CuiLisp) {
+                    return self.update(Message::Cui(crate::ui::cui::Msg::LispAnswer(false)));
+                }
                 // The Options window's × and Esc behave like its Close button.
                 if self.active_modal == Some(super::super::ModalKind::Options) {
                     return self.update(Message::Options(OptionsMsg::Close));

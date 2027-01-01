@@ -216,6 +216,51 @@ fn hatch_over_many_selected_outlines_reads_each_source_a_few_times() {
     );
 }
 
+/// A block reference is one boundary source however much it holds. Reading
+/// all of it for each of its outlines froze HATCH for minutes.
+#[test]
+fn hatch_over_one_source_with_many_outlines_reads_what_is_near_each() {
+    const OUTLINES: usize = 400;
+    let segments: Vec<Line> = (0..OUTLINES)
+        .flat_map(|index| {
+            let (x, y) = ((index % 20) as f64 * 10.0, (index / 20) as f64 * 10.0);
+            let ring = rect(x, y, x + 8.0, y + 6.0);
+            (0..4).map(move |side| Line {
+                start: ring[side],
+                end: ring[(side + 1) % 4],
+            })
+        })
+        .collect();
+    let handle = Handle::new(1);
+    let sources = [(
+        handle,
+        crate::scene::BoundarySource {
+            curves: Vec::new(),
+            segments,
+        },
+    )]
+    .into_iter()
+    .collect();
+    let command = HatchCommand::new(sources, vec![handle], None, WorkingPlane::default());
+    assert_eq!(command.object_regions.len(), OUTLINES);
+
+    let examined = || crate::scene::PLACES_EXAMINED.with(std::cell::Cell::get);
+    let before = examined();
+    let preview = command
+        .hatch_panel()
+        .and_then(|c| c.hatch_preview_models())
+        .expect("a hatch preview");
+    let examined = examined() - before;
+
+    let paths = preview[0].boundary_paths.as_ref().expect("boundary paths");
+    assert_eq!(paths.len(), OUTLINES);
+    assert!(paths.iter().all(|path| path.boundary_handles == [handle]));
+    assert!(
+        examined <= 100 * OUTLINES,
+        "the hatch read {examined} places for {OUTLINES} outlines"
+    );
+}
+
 #[test]
 fn three_nested_levels() {
     let a = rect(-30.0, -30.0, 30.0, 30.0);

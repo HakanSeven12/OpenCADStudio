@@ -2383,3 +2383,6 @@ fn search_around(
 
 #[cfg(test)]
 mod boundary_xline_tests;
+
+#[cfg(test)]
+mod by_place_tests;

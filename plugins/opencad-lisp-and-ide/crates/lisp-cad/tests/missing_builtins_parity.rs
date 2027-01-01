@@ -720,3 +720,28 @@ fn vlr_and_acet_parity_validation() {
     assert!(eval_str(r#"(acet-ui-message "hi" "cap" "bad")"#, &mut env).is_err());
     assert!(eval_str(r#"(acet-ui-message "hi" nil 0)"#, &mut env).is_ok());
 }
+
+#[test]
+fn activex_submodules_parity_validation() {
+    let mut env = make_env();
+
+    // activex_color: SetNames and SetColorBookColor require strings.
+    eval_str(r#"(setq _col (vla-GetInterfaceObject (vlax-get-acad-object) "AcCmColor"))"#, &mut env).unwrap();
+    assert!(eval_str(r#"(vla-SetNames _col 123 "Book")"#, &mut env).is_err());
+    assert!(eval_str(r#"(vla-SetNames _col "Red" 123)"#, &mut env).is_err());
+    assert!(eval_str(r#"(vla-SetColorBookColor _col 123 "Red")"#, &mut env).is_err());
+    assert!(eval_str(r#"(vla-SetColorBookColor _col "Book" 123)"#, &mut env).is_err());
+    assert!(eval_str(r#"(vla-SetNames _col "Red" "Book")"#, &mut env).is_ok());
+    assert!(eval_str(r#"(vla-SetColorBookColor _col "Book" "Red")"#, &mut env).is_ok());
+
+    // activex_hatch: HatchStyle validates 0..=2.
+    eval_str(
+        r#"(setq _doc (vla-get-ActiveDocument (vlax-get-acad-object))
+                 _ms (vla-get-ModelSpace _doc)
+                 _h (vla-AddHatch _ms 1 "SOLID" :vlax-false))"#,
+        &mut env,
+    )
+    .unwrap();
+    assert!(eval_str("(vla-put-HatchStyle _h 3)", &mut env).is_err());
+    assert!(eval_str("(vla-put-HatchStyle _h -1)", &mut env).is_err());
+}

@@ -53,12 +53,19 @@ pub(crate) fn get_property(
     if let Some(value) = activex_dynamic::definition_property(br, name, prop) {
         return Some(Ok(value));
     }
+    if is_layout(name) {
+        return Some(Ok(match prop {
+            "ORIGIN" => activex::pt_to_lisp([0.0; 3]),
+            "ISLAYOUT" => vlax_bool(true),
+            _ => vlax_bool(false),
+        }));
+    }
     let Some(record) = br.tbl_search("BLOCK", name) else {
         return Some(Err(LispError::Cad(format!("Block '{name}' not found"))));
     };
     Some(Ok(match prop {
         "ORIGIN" => activex::pt_to_lisp(activex::dxf_pt(&record, 10).unwrap_or([0.0; 3])),
-        "ISLAYOUT" => vlax_bool(is_layout(name)),
+        "ISLAYOUT" => vlax_bool(false),
         _ => vlax_bool(activex::dxf_i64(&record, 70).unwrap_or(0) & 4 != 0),
     }))
 }

@@ -74,9 +74,15 @@ fn boundary(val: &Value) -> Result<Vec<u64>, LispError> {
         expected: "array of objects",
         actual: val.to_string(),
     };
-    let objects: Vec<u64> = val
-        .to_vec()
-        .ok_or_else(wrong)?
+    let inner = match val {
+        Value::Variant(v) => &v.value,
+        other => other,
+    };
+    let raw_items = match inner {
+        Value::SafeArray(a) => a.items.borrow().clone(),
+        other => other.to_vec().ok_or_else(wrong)?,
+    };
+    let objects: Vec<u64> = raw_items
         .iter()
         .map(|item| match item {
             Value::VlaObject(h) | Value::Ename(h) => Ok(*h),
@@ -273,7 +279,13 @@ pub(crate) fn put_property(
         "PATTERNSCALE" => positive(val).map(HatchEdit::Scale),
         "PATTERNANGLE" => val_to_f64(val).map(HatchEdit::Angle),
         "ASSOCIATIVEHATCH" => Ok(HatchEdit::Associative(val_to_bool(val))),
-        "HATCHSTYLE" => int(val).map(HatchEdit::Style),
+        "HATCHSTYLE" => int(val).and_then(|s| {
+            if (0..=2).contains(&s) {
+                Ok(HatchEdit::Style(s))
+            } else {
+                Err(LispError::Cad(format!("HatchStyle must be 0, 1, or 2, not {s}")))
+            }
+        }),
         _ => return None,
     };
     Some(edit.and_then(|edit| change(br, handle, edit)))

@@ -22,7 +22,7 @@ The new name applies to every placement of the reference. For a drawing, depende
 | **?** | Lists the references matching a name pattern (`*` lists all) with their type and path. |
 | **Bind** (`B`) | Turns the named references into ordinary blocks of this drawing. |
 | **Detach** (`D`) | Removes the named references. |
-| **Path** (`P`) | Shows the old path of a reference and asks for a new one. |
+| **Path** (`P`) | Shows the old path of a reference and asks for a new one. The reference shows the old file, and is listed as **Stale**, until you reload it. |
 | **pathType** (`T`) | Changes how the path is stored: **Full** (`F`), **Relative** (`R`) or **None** (`N`). |
 | **Unload** (`U`) | Unloads the named references; they stay listed but are not shown. |
 | **Reload** (`R`) | Reads the named references again from their files. |

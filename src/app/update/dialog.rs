@@ -1423,6 +1423,7 @@ impl OpenCADStudio {
     ) -> usize {
         let mut done = 0usize;
         let host = host.unwrap_or_else(|| std::path::PathBuf::from("."));
+        let files = self.tabs[i].reference_files();
         for (key, name, _, is_nested) in picked {
             if *is_nested {
                 self.command_line.push_error(crate::tf!(
@@ -1447,6 +1448,7 @@ impl OpenCADStudio {
                 Err(msg) => self.command_line.push_error(msg.as_str()),
             }
         }
+        self.tabs[i].mark_moved_references(&files);
         done
     }
 
@@ -1560,7 +1562,7 @@ impl OpenCADStudio {
     }
 
     /// Load the picked references again. Gives how many changed.
-    fn reload_rows(
+    pub(super) fn reload_rows(
         &mut self,
         i: usize,
         picked: &[PickedRow],

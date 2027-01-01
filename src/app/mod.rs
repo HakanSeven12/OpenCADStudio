@@ -1211,14 +1211,25 @@ impl OpenCADStudio {
         }
     }
 
-    pub(crate) fn new() -> Self {
+    /// What the crates below ask the application for.
+    fn publish_checks() {
         commands::publish_runnable();
         crate::ui::runnable::publish_registered(&[]);
         // Surface records are built by the surface engine, not the codec.
         crate::entities::civil::use_surface_engine();
+    }
+
+    pub(crate) fn new() -> Self {
+        Self::publish_checks();
         crate::sys::startup_times::mark("App::new: begin");
         let (config, config_notice) = config::AppConfig::load();
         crate::sys::startup_times::mark("App::new: config loaded");
+        Self::with_config(config, config_notice)
+    }
+
+    /// The application as `config` starts it; `config_notice` is what to say
+    /// about a settings file that could not be read.
+    fn with_config(config: config::AppConfig, config_notice: Option<String>) -> Self {
         if let Err(error) = crate::i18n::set_language(config.settings.language) {
             eprintln!("Unable to apply saved UI language: {error}");
         }
@@ -1298,14 +1309,11 @@ impl OpenCADStudio {
 
     #[cfg(test)]
     pub(crate) fn new_for_test() -> Self {
-        let mut app = Self::new();
-        // `new` loads the real settings file, so without this every test runs
-        // against whatever the developer last set in the application — a suite
-        // that passes on a clean machine and fails on a used one. It surfaced
-        // when a persisted `GRIPOBJLIMIT` made the grip-limit test see 32767
-        // where it expected the default, and the number of persisted settings
-        // only grows.
-        app.apply_config(crate::app::config::AppConfig::default());
+        Self::publish_checks();
+        // The default settings, not the stored ones: tests of one process
+        // share a settings folder, and one that saved `GRIPOBJLIMIT` once made
+        // the grip-limit test see 32767 where it expected the default.
+        let mut app = Self::with_config(config::AppConfig::default(), None);
         // MText tests exercise editing behavior, not the platform spell-check
         // COM server. Keep its thread-local interface out of short-lived test
         // worker threads, whose teardown order differs from the app UI thread.

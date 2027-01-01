@@ -613,9 +613,10 @@ fn every_listed_action_has_a_row() {
     );
 }
 
-#[test]
-fn every_action_answers_as_its_rows_say() {
-    let failures: Vec<String> = ROWS.iter().filter_map(run_row).collect();
+/// In parts, which run at the same time: each row gets an application.
+#[rstest::rstest]
+fn every_action_answers_as_its_rows_say(#[values(0, 1, 2, 3)] part: usize) {
+    let failures: Vec<String> = ROWS.iter().skip(part).step_by(4).filter_map(run_row).collect();
     assert!(
         failures.is_empty(),
         "{} of {} rows:\n{}",

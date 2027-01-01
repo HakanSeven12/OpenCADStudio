@@ -384,28 +384,9 @@ pub fn active_language_tag() -> String {
         .to_string()
 }
 
-/// Catalog ids of a source string, memoized per thread. The catalog is one
-/// string `match` over thousands of arms, a linear scan per call; labels are
-/// looked up on every view pass and per selected object in the Properties
-/// panel, so the scan dominated those paths (#1999).
+/// Catalog ids of a source string.
 fn catalog_ids(source: &str) -> Option<(&'static str, &'static str)> {
-    type Ids = rustc_hash::FxHashMap<Box<str>, Option<(&'static str, &'static str)>>;
-    thread_local! {
-        static IDS: std::cell::RefCell<Ids> = std::cell::RefCell::default();
-    }
-    IDS.with(|ids| {
-        if let Some(found) = ids.borrow().get(source) {
-            return *found;
-        }
-        let found = locale_catalog::message_attribute(source);
-        let mut ids = ids.borrow_mut();
-        // Runtime text (names, values) can reach `t!` too; stay bounded.
-        if ids.len() >= 16_384 {
-            ids.clear();
-        }
-        ids.insert(source.into(), found);
-        found
-    })
+    locale_catalog::message_attribute(source)
 }
 
 /// Whether the catalogs have a key for the English text `source`, so that a
@@ -509,7 +490,7 @@ pub fn language_generation() -> u64 {
 }
 
 /// A label that is already rendered is the same string every time, so the
-/// translated text is memoized per thread on top of the id memo. A view pass
+/// translated text is memoized per thread. A view pass
 /// translates hundreds of labels and the Properties panel translates dozens
 /// per selected object; without this each hit still walked the Fluent bundles
 /// and allocated a fresh `String`.

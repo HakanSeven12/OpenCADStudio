@@ -20,16 +20,22 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request replaces the run of the older one. A run on
+  # main is left to end: main moves faster than the tests, so replacing runs
+  # there left most commits untested, and a cancelled run stores no build
+  # cache for the next one. Of the runs that wait, GitHub keeps the newest.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
-    name: test (${{ matrix.os }})
+    name: test (${{ matrix.os }}, part ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-22.04","windows-latest"]' || '["ubuntu-22.04","windows-latest","macos-15"]') }}
+        # Each part builds everything and runs its half of the tests.
+        part: ["1/2", "2/2"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -51,10 +57,19 @@ jobs:
 
       # LC_ALL=C: a few tests compare English message text. The GPU-backed
       # tests are #[ignore]d and need an adapter, so they do not run here.
-      - name: cargo test
+      # scripts/test.py runs each test program several times at once, with a
+      # part of its tests each: in one process they use half of the machine.
+      - name: Tests
+        shell: bash
         env:
           LC_ALL: C
-        run: cargo test --workspace --locked
+        run: python3 scripts/test.py --shard ${{ matrix.part }}
+
+      - name: Doc tests
+        if: startsWith(matrix.part, '1/')
+        env:
+          LC_ALL: C
+        run: cargo test --doc --workspace --locked
 
       - name: Runner memory (macOS)
         if: always() && runner.os == 'macOS'
@@ -147,6 +162,7 @@ jobs:
       - name: Run repository script checks
         run: |
           python3 scripts/test_release.py
+          python3 scripts/test_test.py
           python3 scripts/test_site.py
 
       # Informational until pre-existing duplicate keys / missing entries in

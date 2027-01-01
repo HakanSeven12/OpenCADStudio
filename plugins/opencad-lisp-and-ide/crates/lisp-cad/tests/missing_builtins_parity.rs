@@ -1018,3 +1018,128 @@ fn activex_geometry_follows_direction_height_and_plane() {
     eval_str("(vla-Rotate3D _a '(0.0 0.0 0.0) '(0.0 1.0 0.0) (/ pi -2.0))", &mut env).unwrap();
     assert!((real("(caddr (vla-get-EndPoint _a))", &mut env) - 10.0).abs() < 1e-9);
 }
+
+#[test]
+fn missing_standard_builtins_and_acet_utilities() {
+    let mut env = make_env();
+
+    // SafeArray bounds: 1-D and 2-D, plus out-of-range dimension errors.
+    eval_str("(setq _sa1 (vlax-make-safearray vlax-vbDouble '(2 . 5)))", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-safearray-get-l-bound _sa1 1)", &mut env).unwrap(), Value::Int(2));
+    assert_eq!(eval_str("(vlax-safearray-get-u-bound _sa1 1)", &mut env).unwrap(), Value::Int(5));
+    assert!(eval_str("(vlax-safearray-get-l-bound _sa1 0)", &mut env).is_err());
+    assert!(eval_str("(vlax-safearray-get-u-bound _sa1 2)", &mut env).is_err());
+    eval_str("(setq _sa2 (vlax-make-safearray vlax-vbLong '(0 . 1) '(10 . 12)))", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-safearray-get-l-bound _sa2 2)", &mut env).unwrap(), Value::Int(10));
+    assert_eq!(eval_str("(vlax-safearray-get-u-bound _sa2 2)", &mut env).unwrap(), Value::Int(12));
+
+    // Product keys, vl-bt-off, vl-get-resource, *push/pop-error-using-command*, initcommandversion.
+    assert!(matches!(eval_str("(vlax-product-key)", &mut env).unwrap(), Value::Str(s) if s.contains("OpenCADStudio")));
+    assert!(matches!(eval_str("(vlax-machine-product-key)", &mut env).unwrap(), Value::Str(s) if s.contains("OpenCADStudio")));
+    assert!(matches!(eval_str("(vlax-user-product-key)", &mut env).unwrap(), Value::Str(s) if s.contains("OpenCADStudio")));
+    assert_eq!(eval_str("(vl-bt-off)", &mut env).unwrap(), Value::Nil);
+    assert!(eval_str("(vl-bt-off 1)", &mut env).is_err());
+    assert_eq!(eval_str(r#"(vl-get-resource "missing.txt")"#, &mut env).unwrap(), Value::Nil);
+    assert!(eval_str("(vl-get-resource 123)", &mut env).is_err());
+    assert_eq!(eval_str("(*push-error-using-command*)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(*pop-error-using-command*)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(initcommandversion)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(initcommandversion 2)", &mut env).unwrap(), Value::T);
+    assert!(eval_str("(initcommandversion 3)", &mut env).is_err());
+
+    // acet-str-* utilities.
+    assert_eq!(
+        eval_str(r#"(acet-str-replace "foo" "bar" "Foo foo FOO" T)"#, &mut env).unwrap(),
+        Value::Str("bar bar bar".into())
+    );
+    assert_eq!(
+        eval_str(r#"(acet-str-replace "a" "X" "banana" nil nil 2)"#, &mut env).unwrap(),
+        Value::Str("bXnXna".into())
+    );
+    assert_eq!(
+        eval_str(r#"(acet-str-to-list "," "a,b,c")"#, &mut env).unwrap().to_string(),
+        r#"("a" "b" "c")"#
+    );
+    assert_eq!(eval_str(r#"(acet-str-to-list "," "")"#, &mut env).unwrap(), Value::Nil);
+    assert_eq!(
+        eval_str(r#"(acet-list-to-str '("a" "b" "c") "-")"#, &mut env).unwrap(),
+        Value::Str("a-b-c".into())
+    );
+    assert_eq!(
+        eval_str(r#"(acet-str-lr-trim " []" " [hello] ")"#, &mut env).unwrap(),
+        Value::Str("hello".into())
+    );
+    assert_eq!(
+        eval_str(r#"(acet-str-space-trim "  hi \t\n")"#, &mut env).unwrap(),
+        Value::Str("hi".into())
+    );
+
+    // acet-list-* utilities.
+    assert_eq!(
+        eval_str("(acet-list-remove-duplicates '(1 2 1 3 2))", &mut env).unwrap().to_string(),
+        "(1 2 3)"
+    );
+    assert_eq!(
+        eval_str("(acet-list-remove-duplicates '(1.0 1.001 2.0) 0.01)", &mut env).unwrap().to_string(),
+        "(1.0 2.0)"
+    );
+    assert_eq!(
+        eval_str("(acet-list-remove-nth 1 '(a b c))", &mut env).unwrap().to_string(),
+        "(A C)"
+    );
+    assert_eq!(
+        eval_str("(acet-list-put-nth 'x '(a b c) 1)", &mut env).unwrap().to_string(),
+        "(A X C)"
+    );
+    assert_eq!(
+        eval_str("(acet-list-m-assoc 10 '((10 0 0) (40 . 5) (10 1 2)))", &mut env).unwrap().to_string(),
+        "((10 0 0) (10 1 2))"
+    );
+    assert_eq!(
+        eval_str("(acet-list-assoc-put '(8 . \"W\") '((0 . \"LINE\") (8 . \"0\")))", &mut env).unwrap().to_string(),
+        r#"((0 . "LINE") (8 . "W"))"#
+    );
+    assert_eq!(
+        eval_str("(acet-list-assoc-remove 62 '((0 . \"LINE\") (62 . 1) (8 . \"0\")))", &mut env).unwrap().to_string(),
+        r#"((0 . "LINE") (8 . "0"))"#
+    );
+
+    // acet-geom-* utilities.
+    assert_eq!(eval_str("(acet-geom-midpoint '(0 0 0) '(10 4 2))", &mut env).unwrap().to_string(), "(5.0 2.0 1.0)");
+    assert_eq!(eval_str("(acet-geom-vector-add '(1 2) '(3 4))", &mut env).unwrap().to_string(), "(4.0 6.0)");
+    assert_eq!(eval_str("(acet-geom-vector-sub '(5 7) '(2 3))", &mut env).unwrap().to_string(), "(3.0 4.0)");
+    assert_eq!(eval_str("(acet-geom-vector-scale '(2 3 4) 2.0)", &mut env).unwrap().to_string(), "(4.0 6.0 8.0)");
+    assert_eq!(eval_str("(acet-geom-delta-vector '(1 2 3) '(4 6 9))", &mut env).unwrap().to_string(), "(3.0 4.0 6.0)");
+    assert_eq!(eval_str("(acet-geom-unit-vector '(0 0 0) '(3 4 0))", &mut env).unwrap().to_string(), "(0.6 0.8 0.0)");
+    assert_eq!(eval_str("(acet-geom-cross-product '(1 0 0) '(0 1 0))", &mut env).unwrap().to_string(), "(0.0 0.0 1.0)");
+    assert_eq!(eval_str("(acet-geom-z-axis '(0 0 0) '(2 0 0) '(0 3 0))", &mut env).unwrap().to_string(), "(0.0 0.0 1.0)");
+    assert_eq!(
+        eval_str("(acet-geom-list-extents '((0 5) (10 -2) (3 8)))", &mut env).unwrap().to_string(),
+        "((0.0 -2.0) (10.0 8.0))"
+    );
+    assert_eq!(
+        eval_str("(acet-geom-point-inside '(5 5) '((0 0) (10 0) (10 10) (0 10)) 0.001)", &mut env).unwrap(),
+        Value::T
+    );
+    assert_eq!(
+        eval_str("(acet-geom-point-inside '(15 5) '((0 0) (10 0) (10 10) (0 10)) 0.001)", &mut env).unwrap(),
+        Value::Nil
+    );
+
+    // acet-ss-to-list / acet-list-to-ss, acet-ui-progress / status, acet-file-cwd.
+    eval_str(r#"(entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0)))
+                (setq _e1 (entlast))
+                (entmake '((0 . "CIRCLE") (10 0.0 0.0 0.0) (40 . 2.0)))
+                (setq _e2 (entlast))"#, &mut env).unwrap();
+    eval_str("(setq _ss (acet-list-to-ss (list _e1 _e2)))", &mut env).unwrap();
+    assert_eq!(eval_str("(sslength _ss)", &mut env).unwrap(), Value::Int(2));
+    assert_eq!(eval_str("(length (acet-ss-to-list _ss))", &mut env).unwrap(), Value::Int(2));
+    assert_eq!(eval_str("(acet-ss-to-list nil)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(acet-list-to-ss nil)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(r#"(acet-ui-progress "Working" 10)"#, &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(acet-ui-progress 5)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(acet-ui-progress)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(r#"(acet-ui-status "Ready")"#, &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(acet-ui-status)", &mut env).unwrap(), Value::Nil);
+    assert!(matches!(eval_str("(acet-file-cwd)", &mut env).unwrap(), Value::Str(s) if !s.is_empty()));
+}

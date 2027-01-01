@@ -3911,6 +3911,139 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         Ok(Value::Nil)
     });
 
+    // (acet-ui-progress [label-or-pos [max]])
+    env.def_subr("ACET-UI-PROGRESS", |args, _| {
+        match args.len() {
+            0 => Ok(Value::Nil),
+            1 => match &args[0] {
+                Value::Int(_) | Value::Real(_) => Ok(Value::T),
+                Value::Nil => Ok(Value::Nil),
+                other => Err(LispError::TypeError {
+                    expected: "number or nil",
+                    actual: other.to_string(),
+                }),
+            },
+            2 => {
+                match &args[0] {
+                    Value::Str(_) => {}
+                    other => {
+                        return Err(LispError::TypeError {
+                            expected: "string (label)",
+                            actual: other.to_string(),
+                        })
+                    }
+                }
+                match &args[1] {
+                    Value::Int(_) | Value::Real(_) => Ok(Value::T),
+                    other => Err(LispError::TypeError {
+                        expected: "number (max)",
+                        actual: other.to_string(),
+                    }),
+                }
+            }
+            n => Err(LispError::WrongArgCount {
+                expected: "0, 1, or 2 ([label-or-pos [max]])",
+                actual: n,
+            }),
+        }
+    });
+
+    // (acet-ui-status [msg])
+    env.def_subr("ACET-UI-STATUS", |args, _| {
+        if args.len() > 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "0 or 1 ([message])",
+                actual: args.len(),
+            });
+        }
+        match args.first() {
+            None | Some(Value::Nil) => Ok(Value::Nil),
+            Some(Value::Str(s)) => {
+                lisp_core::write_output(s);
+                Ok(Value::T)
+            }
+            Some(other) => Err(LispError::TypeError {
+                expected: "string or nil",
+                actual: other.to_string(),
+            }),
+        }
+    });
+
+    // (acet-ss-to-list ss)
+    let b = bridge.clone();
+    env.def_subr("ACET-SS-TO-LIST", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (selection-set)",
+                actual: args.len(),
+            });
+        }
+        let ss_handle = match &args[0] {
+            Value::Nil => return Ok(Value::Nil),
+            Value::PickSet(h) => *h,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "selection set",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let br = b.lock().unwrap_or_else(|e| e.into_inner());
+        let len = br.ss_length(ss_handle);
+        let mut out = Vec::with_capacity(len);
+        for i in 0..len {
+            if let Some(h) = br.ss_name(ss_handle, i) {
+                out.push(Value::Ename(h));
+            }
+        }
+        Ok(Value::from_slice(&out))
+    });
+
+    // (acet-list-to-ss ename-list)
+    let b = bridge.clone();
+    env.def_subr("ACET-LIST-TO-SS", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (ename-list)",
+                actual: args.len(),
+            });
+        }
+        let items = match &args[0] {
+            Value::Nil => return Ok(Value::Nil),
+            Value::Cons(_) => args[0].to_vec().ok_or_else(|| LispError::TypeError {
+                expected: "proper list of entity names",
+                actual: args[0].to_string(),
+            })?,
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "list of entity names",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let mut handles = Vec::with_capacity(items.len());
+        for item in &items {
+            match item {
+                Value::Ename(h) => handles.push(*h),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "entity name",
+                        actual: other.to_string(),
+                    })
+                }
+            }
+        }
+        if handles.is_empty() {
+            return Ok(Value::Nil);
+        }
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ss_handle: Option<u64> = None;
+        for h in handles {
+            ss_handle = Some(br.ss_add(h, ss_handle).map_err(LispError::Cad)?);
+        }
+        Ok(ss_handle.map_or(Value::Nil, Value::PickSet))
+    });
+
     let b = bridge.clone();
     env.def_subr("TBLOBJNAME", move |args, _| {
         if args.len() != 2 {

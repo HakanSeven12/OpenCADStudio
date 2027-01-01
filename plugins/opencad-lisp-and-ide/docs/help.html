@@ -1626,6 +1626,13 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>vl-string-trim</code></td><td>Strips characters in char-set from both ends of str</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>wcmatch</code></td><td>Performs wild-card pattern matching on str using *, ?, #, ~, and comma-separated...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>acet-str-format</code></td><td>Returns format with each %1 to %9 replaced by that argument, as princ shows it</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>acet-str-replace</code></td><td>Replaces occurrences of find with replace in str (optional ignore-case and count)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>acet-str-to-list</code></td><td>Splits a string by delimiter into a list of strings (see also <code>acet-list-to-str</code>, <code>acet-str-lr-trim</code>, <code>acet-str-space-trim</code>)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>acet-list-remove-duplicates</code></td><td>Removes duplicate items from a list with optional numeric fuzz (also <code>acet-list-remove-nth</code>, <code>acet-list-put-nth</code>, <code>acet-list-m-assoc</code>, <code>acet-list-assoc-put</code>, <code>acet-list-assoc-remove</code>)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>acet-geom-midpoint</code></td><td>Returns the midpoint of two points (also <code>acet-geom-vector-add</code>/<code>sub</code>/<code>scale</code>, <code>acet-geom-delta-vector</code>, <code>acet-geom-unit-vector</code>, <code>acet-geom-cross-product</code>, <code>acet-geom-z-axis</code>, <code>acet-geom-list-extents</code>, <code>acet-geom-point-inside</code>)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>acet-ss-to-list</code></td><td>Converts a selection set to a list of entity names (pair with <code>acet-list-to-ss</code>)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>acet-file-cwd</code></td><td>Returns the current working directory (also <code>acet-file-backup</code>, <code>acet-file-remove</code>, <code>acet-ui-progress</code>, <code>acet-ui-status</code>)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>*push-error-using-command*</code></td><td>Marks an <code>*error*</code> handler as using <code>(command ...)</code> (pair with <code>*pop-error-using-command*</code>; see also <code>initcommandversion</code>, <code>vl-bt-off</code>, <code>vl-get-resource</code>)</td><td class="st ok">works</td><td></td></tr>
   </table>
 </section>
 
@@ -1920,6 +1927,8 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>vlax-release-object</code></td><td>Releases a VLA object reference so vlax-object-released-p returns T</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlax-safearray-&gt;list</code></td><td>Converts an ActiveX safearray into a standard LISP list</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-safearray-fill</code></td><td>Populates a safearray with the elements of value-list and returns it</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-safearray-get-l-bound</code></td><td>Returns the lower index bound of a 1-based dimension of a safearray (pair with <code>vlax-safearray-get-u-bound</code>)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-product-key</code></td><td>Returns the application registry product key path (also <code>vlax-machine-product-key</code>, <code>vlax-user-product-key</code>)</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-vla-object-&gt;ename</code></td><td>Converts a VLA object wrapper back to an OpenCAD LISP entity name (ENAME)</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-write-enabled-p</code></td><td>Returns T if vla-object is live, unreleased, and not on a locked layer, otherwise nil</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlax-get-acad-object</code></td><td>Returns the top-level CAD application VLA object</td><td class="st ok">works</td><td></td></tr>

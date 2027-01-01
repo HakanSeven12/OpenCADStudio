@@ -45,6 +45,14 @@
 **Tools**
 - [Measuring and Inquiry](Measuring-and-Inquiry)
 - [Customization](Customization)
+  - [Commands and Images](Customize-Commands)
+  - [Ribbon](Customize-Ribbon)
+  - [Toolbars and Menus](Customize-Toolbars-and-Menus)
+  - [Mouse and Shortcut Menus](Customize-Mouse-and-Shortcut-Menus)
+  - [Properties of Objects](Customize-Properties)
+  - [Workspaces](Customize-Workspaces)
+  - [Files and Sharing](Customize-Files)
+  - [LISP](Customize-LISP)
 - [Automation and Plugins](Automation-and-Plugins)
 - [Translating](Translating)
 

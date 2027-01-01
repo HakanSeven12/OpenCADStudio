@@ -9340,6 +9340,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Namen der zu öffnenden Zeichnung eingeben:
     .open-not-found = OPEN: Datei nicht gefunden: __ocs_fmt_0__
+    .no-file-dialog = Es konnte kein Dateidialog angezeigt werden: Auf diesem Desktop gibt es weder ein Dateiportal noch zenity. Installieren Sie zenity oder xdg-desktop-portal mit dem Teil für Ihren Desktop.
     .saveas-format = SAVEAS  Dateiformat eingeben [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Zeichnung speichern unter <__ocs_arg_name__>:
     .dxf-precision = Anzahl der Dezimalstellen für die Genauigkeit eingeben (0 bis 16) oder [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

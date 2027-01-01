@@ -9342,6 +9342,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Entrez le nom du dessin à ouvrir :
     .open-not-found = OPEN : fichier introuvable : __ocs_fmt_0__
+    .no-file-dialog = Aucune boîte de dialogue de fichier n'a pu être affichée : ce bureau n'a ni portail de fichiers ni zenity. Installez zenity, ou xdg-desktop-portal avec le module de votre bureau.
     .saveas-format = SAVEAS  Entrez le format de fichier [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Enregistrer le dessin sous <__ocs_arg_name__>:
     .dxf-precision = Entrez le nombre de décimales de précision (0 à 16) ou [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

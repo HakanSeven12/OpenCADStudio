@@ -9343,6 +9343,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  ປ້ອນຊື່ແຜ່ນແຕ້ມທີ່ຈະເປີດ:
     .open-not-found = OPEN: ບໍ່ພົບໄຟລ໌: __ocs_fmt_0__
+    .no-file-dialog = ບໍ່ສາມາດສະແດງໜ້າຕ່າງໄຟລ໌ໄດ້: ເດັສທັອບນີ້ບໍ່ມີທັງພອທັລໄຟລ໌ ແລະ zenity. ຕິດຕັ້ງ zenity ຫຼື xdg-desktop-portal ພ້ອມສ່ວນສຳລັບເດັສທັອບຂອງທ່ານ.
     .saveas-format = SAVEAS  ປ້ອນຮູບແບບໄຟລ໌ [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  ບັນທຶກແຜ່ນແຕ້ມເປັນ <__ocs_arg_name__>:
     .dxf-precision = ປ້ອນຈຳນວນຕຳແໜ່ງທົດສະນິຍົມ (0 ຫາ 16) ຫຼື [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

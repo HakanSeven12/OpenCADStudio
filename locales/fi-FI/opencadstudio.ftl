@@ -9339,6 +9339,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Anna avattavan piirustuksen nimi:
     .open-not-found = OPEN: tiedostoa ei löydy: __ocs_fmt_0__
+    .no-file-dialog = Tiedostoikkunaa ei voitu näyttää: tässä työpöydässä ei ole tiedostoportaalia eikä zenityä. Asenna zenity tai xdg-desktop-portal työpöytäsi osan kanssa.
     .saveas-format = SAVEAS  Anna tiedostomuoto [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Tallenna piirustus nimellä <__ocs_arg_name__>:
     .dxf-precision = Anna tarkkuuden desimaalien määrä (0–16) tai [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

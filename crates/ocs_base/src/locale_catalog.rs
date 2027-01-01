@@ -10814,6 +10814,7 @@ catalog! {
         "-PLOT sends to a file only; answer Yes to write the plot to a file." => Some(("dash-command", "plot-file-only")),
         "Plot written to {}" => Some(("dash-command", "plot-written")),
         "OPEN  Enter name of drawing to open:" => Some(("script-files", "open-prompt")),
+        "No file dialog could be shown: this desktop has neither a file portal nor zenity. Install zenity, or xdg-desktop-portal with the part for your desktop." => Some(("script-files", "no-file-dialog")),
         "OPEN: file not found: {}" => Some(("script-files", "open-not-found")),
         "MEASUREAREA  Click inside a closed region to add it or take it out:" => Some(("area-by-point", "prompt")),
         "Area by Point" => Some(("area-by-point", "title")),

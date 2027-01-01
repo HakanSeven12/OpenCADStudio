@@ -9341,6 +9341,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  열 도면 이름 입력:
     .open-not-found = OPEN: 파일을 찾을 수 없음: __ocs_fmt_0__
+    .no-file-dialog = 파일 대화상자를 표시할 수 없습니다: 이 데스크톱에는 파일 포털도 zenity도 없습니다. zenity를 설치하거나, 사용 중인 데스크톱용 구성 요소와 함께 xdg-desktop-portal을 설치하십시오.
     .saveas-format = SAVEAS  파일 형식 입력 [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  다른 이름으로 도면 저장 <__ocs_arg_name__>:
     .dxf-precision = 정확도 소수 자릿수 입력(0~16) 또는 [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

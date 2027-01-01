@@ -9343,6 +9343,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Введите имя открываемого чертежа:
     .open-not-found = OPEN: файл не найден: __ocs_fmt_0__
+    .no-file-dialog = Не удалось показать окно выбора файла: в этой среде нет ни файлового портала, ни zenity. Установите zenity или xdg-desktop-portal с частью для вашей среды.
     .saveas-format = SAVEAS  Введите формат файла [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Сохранить чертёж как <__ocs_arg_name__>:
     .dxf-precision = Число десятичных знаков точности (от 0 до 16) или [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

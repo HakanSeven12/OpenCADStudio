@@ -9326,6 +9326,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  खोलने के लिए ड्रॉइंग का नाम दर्ज करें:
     .open-not-found = OPEN: फ़ाइल नहीं मिली: __ocs_fmt_0__
+    .no-file-dialog = फ़ाइल विंडो नहीं दिखाई जा सकी: इस डेस्कटॉप पर न फ़ाइल पोर्टल है और न zenity। zenity, या अपने डेस्कटॉप के भाग सहित xdg-desktop-portal स्थापित करें।
     .saveas-format = SAVEAS  फ़ाइल प्रारूप दर्ज करें [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  ड्रॉइंग को इस रूप में सहेजें <__ocs_arg_name__>:
     .dxf-precision = सटीकता के दशमलव स्थान दर्ज करें (0 से 16) या [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

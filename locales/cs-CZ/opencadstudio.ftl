@@ -9345,6 +9345,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Zadejte název výkresu k otevření:
     .open-not-found = OPEN: soubor nenalezen: __ocs_fmt_0__
+    .no-file-dialog = Nelze zobrazit dialog pro výběr souboru: tato plocha nemá ani souborový portál, ani zenity. Nainstalujte zenity nebo xdg-desktop-portal s částí pro vaše prostředí.
     .saveas-format = SAVEAS  Zadejte formát souboru [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Uložit výkres jako <__ocs_arg_name__>:
     .dxf-precision = Zadejte počet desetinných míst přesnosti (0 až 16) nebo [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

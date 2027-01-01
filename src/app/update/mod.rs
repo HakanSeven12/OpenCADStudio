@@ -636,6 +636,7 @@ impl OpenCADStudio {
                 .map(|(_, panel)| self.dock_panel_wanted(panel));
             self.refresh_ribbon_toggles();
         }
+        self.report_missing_file_dialog();
         self.report_scene_notices();
         self.refresh_surface_explorer();
         self.track_options_child(from_options);

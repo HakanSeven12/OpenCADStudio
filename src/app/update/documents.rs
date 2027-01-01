@@ -32,7 +32,15 @@ impl OpenCADStudio {
     pub(super) fn update_file_open(&mut self, msg: FileOpenMsg) -> Task<Message> {
         match msg {
             FileOpenMsg::OpenFile => self.on_open_file(),
-            FileOpenMsg::OpenPathPicked(None) => Task::none(),
+            FileOpenMsg::OpenPathPicked(None) => {
+                // Without a dialog the file can still be named.
+                self.report_missing_file_dialog();
+                #[cfg(not(target_arch = "wasm32"))]
+                if crate::sys::dialog_watch::last_failed() && self.tabs[self.active_tab].active_cmd.is_none() {
+                    self.ask_drawing_to_open();
+                }
+                Task::none()
+            }
             FileOpenMsg::OpenUrl(url) => crate::sys::open_url(&url, self.windows.main_window),
             FileOpenMsg::OpenRecent(path) => self.on_file_open_open_recent(path),
             FileOpenMsg::OpenExternal(path) => self.on_file_open_open_external(path),

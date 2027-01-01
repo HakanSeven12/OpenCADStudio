@@ -9358,6 +9358,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  أدخل اسم الرسم المراد فتحه:
     .open-not-found = OPEN: الملف غير موجود: __ocs_fmt_0__
+    .no-file-dialog = تعذّر عرض نافذة الملفات: لا توجد في سطح المكتب هذا بوابة ملفات ولا zenity. ثبّت zenity، أو xdg-desktop-portal مع الجزء الخاص بسطح مكتبك.
     .saveas-format = SAVEAS  أدخل تنسيق الملف [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  حفظ الرسم باسم <__ocs_arg_name__>:
     .dxf-precision = أدخل عدد المنازل العشرية للدقة (0 إلى 16) أو [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

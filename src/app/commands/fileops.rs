@@ -289,6 +289,13 @@ impl OpenCADStudio {
         Task::none()
     }
 
+    /// Asks for the drawing to open on the command line.
+    pub(in crate::app) fn ask_drawing_to_open(&mut self) {
+        let c = crate::command::FreeTextValuePromptCommand::new("OPEN", "OPEN  Enter name of drawing to open:");
+        self.command_line.push_info(&c.prompt());
+        self.tabs[self.active_tab].active_cmd = Some(Box::new(c));
+    }
+
     /// OPEN with a typed path. Under SDI the current drawing is closed by
     /// the open itself (`OpenPathPicked`).
     fn open_from_command_line(&mut self, path: std::path::PathBuf) -> Task<Message> {
@@ -1567,12 +1574,9 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 /// With FILEDIA 0, or while a script runs, OPEN and SAVEAS ask on
 /// the command line instead of showing a file dialog.
-fn start_open(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_open(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     if app.file_name_on_command_line() {
-        use crate::command::FreeTextValuePromptCommand;
-        let c = FreeTextValuePromptCommand::new("OPEN", "OPEN  Enter name of drawing to open:");
-        app.command_line.push_info(&c.prompt());
-        app.tabs[i].active_cmd = Some(Box::new(c));
+        app.ask_drawing_to_open();
     } else {
         return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenFile)));
     }

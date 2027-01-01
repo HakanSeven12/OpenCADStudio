@@ -9250,6 +9250,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Nhập tên bản vẽ cần mở:
     .open-not-found = OPEN: không tìm thấy tệp: __ocs_fmt_0__
+    .no-file-dialog = Không thể hiển thị hộp thoại tệp: màn hình nền này không có cổng tệp lẫn zenity. Hãy cài zenity, hoặc xdg-desktop-portal cùng phần dành cho môi trường của bạn.
     .saveas-format = SAVEAS  Nhập định dạng tệp [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Lưu bản vẽ thành <__ocs_arg_name__>:
     .dxf-precision = Nhập số chữ số thập phân chính xác (0 đến 16) hoặc [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

@@ -9343,6 +9343,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Enter name of drawing to open:
     .open-not-found = OPEN: file not found: __ocs_fmt_0__
+    .no-file-dialog = No file dialog could be shown: this desktop has neither a file portal nor zenity. Install zenity, or xdg-desktop-portal with the part for your desktop.
     .saveas-format = SAVEAS  Enter file format [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Save drawing as <__ocs_arg_name__>:
     .dxf-precision = Enter decimal places of accuracy (0 to 16) or [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

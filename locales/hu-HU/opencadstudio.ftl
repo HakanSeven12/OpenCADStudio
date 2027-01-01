@@ -9320,6 +9320,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Adja meg a megnyitandó rajz nevét:
     .open-not-found = OPEN: a fájl nem található: __ocs_fmt_0__
+    .no-file-dialog = Nem jeleníthető meg fájlpárbeszéd: ezen az asztalon sem fájlportál, sem zenity nincs. Telepítse a zenity programot, vagy az xdg-desktop-portal csomagot az asztalához való résszel.
     .saveas-format = SAVEAS  Adja meg a fájlformátumot [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Rajz mentése másként <__ocs_arg_name__>:
     .dxf-precision = Adja meg a pontosság tizedesjegyeinek számát (0–16) vagy [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

@@ -9397,6 +9397,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  輸入要開啟的圖面名稱：
     .open-not-found = OPEN：找不到檔案：__ocs_fmt_0__
+    .no-file-dialog = 無法顯示檔案對話方塊：此桌面既沒有檔案入口，也沒有 zenity。請安裝 zenity，或安裝 xdg-desktop-portal 及適用於您桌面的元件。
     .saveas-format = SAVEAS  輸入檔案格式 [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>：
     .saveas-path = SAVEAS  圖面另存為 <__ocs_arg_name__>：
     .dxf-precision = 輸入精確度的小數位數 (0 到 16) 或 [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

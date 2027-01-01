@@ -9340,6 +9340,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Voer de naam in van de te openen tekening:
     .open-not-found = OPEN: bestand niet gevonden: __ocs_fmt_0__
+    .no-file-dialog = Er kon geen bestandsvenster worden getoond: dit bureaublad heeft geen bestandsportaal en geen zenity. Installeer zenity, of xdg-desktop-portal met het onderdeel voor uw bureaublad.
     .saveas-format = SAVEAS  Voer de bestandsindeling in [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Tekening opslaan als <__ocs_arg_name__>:
     .dxf-precision = Geef het aantal decimalen nauwkeurigheid op (0 tot 16) of [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

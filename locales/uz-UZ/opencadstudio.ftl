@@ -9343,6 +9343,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Oçiladigan çizma nomini kiriting:
     .open-not-found = OPEN: fayl topilmadi: __ocs_fmt_0__
+    .no-file-dialog = Fayl oynasini ko‘rsatib bo‘lmadi: bu ish stolida fayl portali ham, zenity ham yo‘q. zenity yoki ish stolingizga mos qismi bilan xdg-desktop-portal o‘rnating.
     .saveas-format = SAVEAS  Fayl formatini kiriting [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Çizmani boşqa nom bilan saqlaş <__ocs_arg_name__>:
     .dxf-precision = Aniqlikning kasr xonalari sonini kiriting (0 dan 16 gaça) yoki [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

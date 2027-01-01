@@ -9342,6 +9342,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Insira o nome do desenho a abrir:
     .open-not-found = OPEN: arquivo não encontrado: __ocs_fmt_0__
+    .no-file-dialog = Não foi possível mostrar uma caixa de diálogo de arquivos: esta área de trabalho não tem portal de arquivos nem zenity. Instale o zenity, ou o xdg-desktop-portal com o componente do seu ambiente.
     .saveas-format = SAVEAS  Insira o formato do arquivo [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Salvar desenho como <__ocs_arg_name__>:
     .dxf-precision = Informe as casas decimais de precisão (0 a 16) ou [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

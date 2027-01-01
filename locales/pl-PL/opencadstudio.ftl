@@ -9341,6 +9341,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Wprowadź nazwę rysunku do otwarcia:
     .open-not-found = OPEN: nie znaleziono pliku: __ocs_fmt_0__
+    .no-file-dialog = Nie można pokazać okna wyboru pliku: ten pulpit nie ma ani portalu plików, ani programu zenity. Zainstaluj zenity albo xdg-desktop-portal z częścią dla swojego pulpitu.
     .saveas-format = SAVEAS  Wprowadź format pliku [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Zapisz rysunek jako <__ocs_arg_name__>:
     .dxf-precision = Podaj liczbę miejsc dziesiętnych dokładności (0 do 16) lub [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

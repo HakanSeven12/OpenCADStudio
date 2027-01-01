@@ -9342,6 +9342,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Εισαγάγετε όνομα σχεδίου για άνοιγμα:
     .open-not-found = OPEN: το αρχείο δεν βρέθηκε: __ocs_fmt_0__
+    .no-file-dialog = Δεν ήταν δυνατή η εμφάνιση παραθύρου αρχείων: αυτή η επιφάνεια εργασίας δεν έχει ούτε πύλη αρχείων ούτε zenity. Εγκαταστήστε το zenity ή το xdg-desktop-portal με το τμήμα για το περιβάλλον σας.
     .saveas-format = SAVEAS  Εισαγάγετε μορφή αρχείου [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Αποθήκευση σχεδίου ως <__ocs_arg_name__>:
     .dxf-precision = Εισαγάγετε δεκαδικά ψηφία ακρίβειας (0 έως 16) ή [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

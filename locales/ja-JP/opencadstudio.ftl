@@ -9327,6 +9327,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  開く図面の名前を入力:
     .open-not-found = OPEN: ファイルが見つかりません: __ocs_fmt_0__
+    .no-file-dialog = ファイル ダイアログを表示できません: このデスクトップにはファイル ポータルも zenity もありません。zenity、またはお使いのデスクトップ用の部分を含む xdg-desktop-portal をインストールしてください。
     .saveas-format = SAVEAS  ファイル形式を入力 [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  図面に名前を付けて保存 <__ocs_arg_name__>:
     .dxf-precision = 精度の小数点以下の桁数を入力 (0 ～ 16) または [Objects/Binary/Version/Preview] <__ocs_arg_name__>:

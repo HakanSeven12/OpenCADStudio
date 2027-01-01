@@ -24,7 +24,7 @@
 // to f32 loses several hundredths of a unit at survey-scale coordinates).
 
 use crate::t;
-use document::entities::{BoundaryPathFlags, LwPolyline, LwVertex};
+use document::entities::{LwPolyline, LwVertex};
 use document::types::Vector2;
 use document::{EntityType, Handle};
 use glam::{DVec2, DVec3, Vec2};
@@ -40,6 +40,9 @@ use crate::modules::draw::draw::polyline::{arc_for, compute_bulge, seg_exit_tang
 use crate::modules::draw::inquiry::area::{AreaCommand, AreaMeasurement};
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::true_curves::{curve_drawn_by, ring_measure, BlockCurves};
+
+mod closed_areas;
+pub use closed_areas::ClosedAreas;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
 
@@ -195,7 +198,8 @@ fn closed_area(xy: [f64; 2], sources: &Sources, blocks: &BlockCurves, plane: Wor
     let (mut area, mut perimeter) = (outer.area, outer.perimeter);
     // About the centre of the outline: no large products far from the origin.
     let mut moment = [0.0; 2];
-    for hole in holes {
+    let holes = joined_rings(holes);
+    for hole in &holes {
         let hole = ring_measure(hole, sources, blocks, plane);
         area -= hole.area;
         perimeter += hole.perimeter;
@@ -204,72 +208,44 @@ fn closed_area(xy: [f64; 2], sources: &Sources, blocks: &BlockCurves, plane: Wor
         }
     }
     let centre = [0, 1].map(|axis| outer.centre[axis] + if area > 0.0 { moment[axis] / area } else { 0.0 });
+    let rings = std::iter::once(rings[0].clone()).chain(holes).collect();
     Some(PickedArea { rings, area, perimeter, centre })
 }
 
-/// The closed regions of a drawing on one plane, for a command that keeps
-/// what it picked.
-pub struct ClosedAreas {
-    plane: WorkingPlane,
-    sources: Sources,
-    blocks: BlockCurves,
-}
-
-impl ClosedAreas {
-    pub fn read(scene: &crate::scene::Scene, plane: WorkingPlane) -> Self {
-        let mut blocks = BlockCurves::default();
-        let sources = area_sources(scene, plane, &mut blocks);
-        Self { plane, sources, blocks }
+/// The outlines of what `faces` cover together: an edge between two of them,
+/// such as the wall two rooms share, is inside and goes.
+fn joined_rings(faces: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
+    if faces.len() < 2 {
+        return faces.to_vec();
     }
-
-    /// What the boundaries stored in the visible hatches enclose: their
-    /// outlines may be gone from the drawing. Kept apart from the curves, so
-    /// that an outline and its hatch do not cut each other up.
-    pub fn read_hatches(scene: &crate::scene::Scene, plane: WorkingPlane) -> Self {
-        let mut sources = Sources::default();
-        for handle in scene.visible_hatch_handles_for_edit() {
-            let Some(EntityType::Hatch(hatch)) = scene.session.document.get_entity(handle) else { continue };
-            let storage = crate::entities::curve::ocs_plane(hatch.normal, hatch.elevation);
-            let origin = plane.to_local(DVec3::from_array(storage.origin));
-            let [x, y] = [storage.x_axis, storage.y_axis].map(|axis| plane.vector_to_local(DVec3::from_array(axis)));
-            if origin.z.abs() > 1e-6 || x.z.abs() > 1e-9 || y.z.abs() > 1e-9 {
-                continue;
-            }
-            let transform = Transform {
-                origin: [origin.x, origin.y].into(),
-                x_axis: [x.x, x.y].into(),
-                y_axis: [y.x, y.y].into(),
-            };
-            // The gaps left for texts are no openings.
-            let paths = hatch.paths.iter().filter(|path| path.flags.bits() & BoundaryPathFlags::TEXTBOX.bits() == 0);
-            let curves: Option<Vec<Curve>> = paths
-                .flat_map(|path| &path.edges)
-                .map(|edge| crate::entities::hatch::edge_curve(edge)?.transformed(&transform))
-                .collect();
-            let curves: Vec<Curve> = curves
-                .unwrap_or_default()
-                .into_iter()
-                .flat_map(|curve| {
-                    let segments = curve.segments();
-                    if segments.is_empty() { vec![curve] } else { segments }
-                })
-                .collect();
-            let segments = crate::scene::live_segments_for_curves(&curves, None, 1e-6);
-            if !segments.is_empty() {
-                sources.insert(handle, crate::scene::BoundarySource { segments, curves });
-            }
+    // The faces of one search have their corners in common to the last bit and
+    // run the same way round, so a shared edge is there once each way.
+    type End = [u64; 2];
+    let key = |[x, y]: [f64; 2]| -> End { [x.to_bits(), y.to_bits()] };
+    let edges = || {
+        faces.iter().flat_map(|face| {
+            face.iter().enumerate().map(move |(n, &start)| (start, face[(n + 1) % face.len()]))
+        })
+    };
+    let all: rustc_hash::FxHashSet<(End, End)> = edges().map(|(a, b)| (key(a), key(b))).collect();
+    let mut next: FxHashMap<End, Vec<[f64; 2]>> = FxHashMap::default();
+    let outside: Vec<_> = edges().filter(|&(a, b)| !all.contains(&(key(b), key(a)))).collect();
+    for &(start, end) in &outside {
+        next.entry(key(start)).or_default().push(end);
+    }
+    let mut rings = Vec::new();
+    for (start, _) in outside {
+        let mut ring = Vec::new();
+        let mut at = start;
+        while let Some(end) = next.get_mut(&key(at)).and_then(Vec::pop) {
+            ring.push(at);
+            at = end;
         }
-        Self { plane, sources, blocks: BlockCurves::default() }
+        if ring.len() > 2 {
+            rings.push(ring);
+        }
     }
-
-    pub fn plane(&self) -> WorkingPlane {
-        self.plane
-    }
-
-    /// The region around `xy`, a point in the plane.
-    pub fn around(&self, xy: [f64; 2]) -> Option<PickedArea> {
-        closed_area(xy, &self.sources, &self.blocks, self.plane)
-    }
+    rings
 }
 
 /// The blocks QUICK read, and the curves of the references its lines reached.

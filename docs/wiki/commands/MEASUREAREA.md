@@ -19,7 +19,8 @@ In the list, **Show in** converts the values from the **Drawing unit** to anothe
 ## Notes
 - The region can be enclosed by separate lines, arcs and other curves that cross. What runs past a corner is not counted. A gap of any size leaves the region open.
 - A closed shape inside the region, such as an opening, is left out of the area, and its edge is added to the perimeter. Click in it to list it as a region of its own.
-- A hatch whose outline is no longer in the drawing is a region too: its stored boundary is measured. Where a hatch lies inside a larger outline, such as the frame of the sheet, a click in it takes the hatch.
+- A hatch whose outline is no longer in the drawing is a region too, in a block as well: its stored boundary is measured. Where it lies inside a larger outline, such as the frame of the sheet, a click in it takes the hatch, and a click beside it takes the frame without the hatch.
+- Shapes side by side inside a region, such as rooms with a wall in common, are left out together: only their outer edge is added to the perimeter.
 - An edge two regions share counts in the perimeter of each.
 - Curves are measured exactly. The annotation scale has no effect.
 - Object snap and Ortho do not move the clicks.

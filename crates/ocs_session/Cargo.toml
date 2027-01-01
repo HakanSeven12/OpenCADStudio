@@ -22,7 +22,7 @@ rustc-hash = "2"
 glam = { version = "0.34", features = ["bytemuck"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_constraints = { path = "../ocs_constraints" }
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "831e08c1b3929b8f6cc4070f87aa9a4d6046d3d8", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "5f6d1eb7ccf1d8dd67d5cca2f328f8438c021d22", features = ["serde", "mline-pilot", "toolsets"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = "0.4"

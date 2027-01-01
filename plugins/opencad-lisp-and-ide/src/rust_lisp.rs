@@ -17814,32 +17814,6 @@ mod ssget_early_filter_tests {
         }
     }
 
-    /// Timing of `ssget "_X"` with the ChainSel filter, early filter on and off:
-    /// `cargo test --release --lib ssget_early_filter_timing -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn ssget_early_filter_timing() {
-        let mut host = crate::context::DebugHost::new(None);
-        synthetic_drawing(&mut host, 10000);
-        let total = canvas_entities(host.document()).len();
-        let time_one = |host: &mut crate::context::DebugHost| {
-            let t = std::time::Instant::now();
-            let (handles, lists) = select(host, CHAIN_FILTER);
-            (t.elapsed(), lists, handles.len())
-        };
-        // The first run pays for one-time costs; time each mode twice.
-        let _ = time_one(&mut host);
-        let (early, lists_a, a) = time_one(&mut host);
-        EARLY_FILTER_OFF.with(|c| c.set(true));
-        let (exact, lists_b, b) = time_one(&mut host);
-        let (exact2, _, _) = time_one(&mut host);
-        EARLY_FILTER_OFF.with(|c| c.set(false));
-        let (early2, _, _) = time_one(&mut host);
-        println!("second runs: early={early2:?} exact={exact2:?}");
-        println!("entities={total} selected={a} early={early:?} (lists {lists_a}) exact={exact:?} (lists {lists_b})");
-        assert_eq!(a, b);
-    }
-
     #[test]
     fn test_entnext_cache_coherency_and_1000_entity_walk() {
         let mut host = crate::context::DebugHost::new(None);

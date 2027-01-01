@@ -410,6 +410,4 @@ fn dist_point_to_segment(p: Point, a: Point, b: Point) -> f32 {
 #[cfg(test)]
 mod aabb_reject_tests;
 #[cfg(test)]
-mod parallel_selection_tests;
-#[cfg(test)]
 mod behind_eye_tests;

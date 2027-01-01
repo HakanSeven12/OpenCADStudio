@@ -1028,8 +1028,11 @@ fn tip_text(label: &str, id: &str, own: Option<String>) -> String {
             // Broken at word ends so a long summary stays a narrow tip.
             let mut wrapped = String::new();
             let mut line = 0;
+            let guide = super::preview::EllipseGuide::for_command(&id).is_some();
             for word in description.split(' ') {
-                if line > 0 && line + word.len() > 56 {
+                // In the illustrated tips, count letters rather than UTF-8 bytes.
+                let width = if guide { word.chars().count() } else { word.len() };
+                if line > 0 && line + width > (if guide { 43 } else { 56 }) {
                     wrapped.push('\n');
                     line = 0;
                 } else if line > 0 {
@@ -1037,7 +1040,7 @@ fn tip_text(label: &str, id: &str, own: Option<String>) -> String {
                     line += 1;
                 }
                 wrapped.push_str(word);
-                line += word.len();
+                line += width;
             }
             format!("{label}\n{wrapped}\n{} {id}", t!("Command:"))
         }

@@ -5357,6 +5357,7 @@ catalog! {
         "Layouts deleted: {}" => Some(("layout-tab-selection", "deleted")),
         "Copy Selected Layouts ({count})" => Some(("layout-tab-selection", "copy")),
         "Layouts copied: {}" => Some(("layout-tab-selection", "copied")),
+        "Plot Selected Layouts ({count})..." => Some(("layout-tab-selection", "plot")),
         "Layout \"{new_name}\" created — use MVIEW to add a viewport" => Some(("common", "layout-new-name-created-use-mview-to-add-a-vie")),
         "Layout \"{orig}\" → \"{new_name}\"" => Some(("common", "layout-orig-new-name")),
         "Layout '{name}' created." => Some(("common", "layout-name-created")),

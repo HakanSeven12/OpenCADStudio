@@ -18508,3 +18508,4 @@ layout-tab-selection =
     .deleted = Odstraněná rozvržení: __ocs_fmt_0__
     .copy = Kopírovat vybraná rozvržení (__ocs_fmt_0__)
     .copied = Zkopírovaná rozvržení: __ocs_fmt_0__
+    .plot = Vykreslit vybraná rozvržení (__ocs_fmt_0__)…

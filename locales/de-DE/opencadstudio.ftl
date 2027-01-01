@@ -18499,3 +18499,4 @@ layout-tab-selection =
     .deleted = Gelöschte Layouts: __ocs_fmt_0__
     .copy = Ausgewählte Layouts kopieren (__ocs_fmt_0__)
     .copied = Kopierte Layouts: __ocs_fmt_0__
+    .plot = Ausgewählte Layouts plotten (__ocs_fmt_0__)...

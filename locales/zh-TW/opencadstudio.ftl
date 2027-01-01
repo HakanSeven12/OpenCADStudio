@@ -18486,3 +18486,4 @@ layout-tab-selection =
     .deleted = 已刪除配置：__ocs_fmt_0__
     .copy = 複製所選配置 (__ocs_fmt_0__)
     .copied = 已複製配置：__ocs_fmt_0__
+    .plot = 出圖所選配置 (__ocs_fmt_0__)...

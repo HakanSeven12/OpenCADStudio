@@ -18498,3 +18498,4 @@ layout-tab-selection =
     .deleted = Poistetut asettelut: __ocs_fmt_0__
     .copy = Kopioi valitut asettelut (__ocs_fmt_0__)
     .copied = Kopioidut asettelut: __ocs_fmt_0__
+    .plot = Tulosta valitut asettelut (__ocs_fmt_0__)...

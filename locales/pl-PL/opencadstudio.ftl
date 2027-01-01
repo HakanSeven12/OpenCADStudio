@@ -18503,3 +18503,4 @@ layout-tab-selection =
     .deleted = Usunięte układy: __ocs_fmt_0__
     .copy = Kopiuj wybrane układy (__ocs_fmt_0__)
     .copied = Skopiowane układy: __ocs_fmt_0__
+    .plot = Drukuj wybrane układy (__ocs_fmt_0__)...

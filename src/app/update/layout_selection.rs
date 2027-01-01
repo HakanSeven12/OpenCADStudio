@@ -116,6 +116,16 @@ impl OpenCADStudio {
         Task::batch([cancel_task, switch_task])
     }
 
+    /// Opens Print All with the layouts `ticked` picked, empty ones too: the
+    /// user has chosen them.
+    pub(super) fn open_print_all_with(&mut self, ticked: &[String]) -> Task<Message> {
+        let task = self.on_print_all_open();
+        for (name, picked) in &mut self.print_all.print_all_layouts {
+            *picked = ticked.contains(name);
+        }
+        task
+    }
+
     /// Takes out of the selection what the drawing no longer has, whoever
     /// renamed or deleted it.
     pub(in crate::app) fn drop_gone_layout_tabs(&mut self) {

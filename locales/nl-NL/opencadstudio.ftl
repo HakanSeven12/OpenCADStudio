@@ -18499,3 +18499,4 @@ layout-tab-selection =
     .deleted = Verwijderde lay-outs: __ocs_fmt_0__
     .copy = Geselecteerde lay-outs kopiëren (__ocs_fmt_0__)
     .copied = Gekopieerde lay-outs: __ocs_fmt_0__
+    .plot = Geselecteerde lay-outs afdrukken (__ocs_fmt_0__)...

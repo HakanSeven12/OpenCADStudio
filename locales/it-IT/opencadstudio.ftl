@@ -18500,3 +18500,4 @@ layout-tab-selection =
     .deleted = Layout eliminati: __ocs_fmt_0__
     .copy = Copia layout selezionati (__ocs_fmt_0__)
     .copied = Layout copiati: __ocs_fmt_0__
+    .plot = Stampa layout selezionati (__ocs_fmt_0__)...

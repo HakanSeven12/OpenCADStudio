@@ -884,7 +884,11 @@ fn layout_tab_context_menu(
             ),
             Item::new(
                 crate::tf!("Delete Selected Layouts ({count})"),
-                Message::Layout(LayoutMsg::DeleteMany(all)),
+                Message::Layout(LayoutMsg::DeleteMany(all.clone())),
+            ),
+            Item::new(
+                crate::tf!("Plot Selected Layouts ({count})..."),
+                Message::Layout(LayoutMsg::PlotMany(all)),
             ),
             Item::new(t!("Publish..."), Message::Command("PUBLISH".to_string())),
             Item::Separator,

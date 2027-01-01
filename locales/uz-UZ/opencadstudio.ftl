@@ -18501,3 +18501,4 @@ layout-tab-selection =
     .deleted = Öçirilgan maketlar: __ocs_fmt_0__
     .copy = Tanlangan maketlarni nusxalaş (__ocs_fmt_0__)
     .copied = Nusxalangan maketlar: __ocs_fmt_0__
+    .plot = Tanlangan maketlarni çop etiş (__ocs_fmt_0__)...

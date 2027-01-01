@@ -18502,3 +18502,4 @@ layout-tab-selection =
     .deleted = Presentaciones eliminadas: __ocs_fmt_0__
     .copy = Copiar presentaciones seleccionadas (__ocs_fmt_0__)
     .copied = Presentaciones copiadas: __ocs_fmt_0__
+    .plot = Trazar presentaciones seleccionadas (__ocs_fmt_0__)...

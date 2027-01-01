@@ -18490,3 +18490,4 @@ layout-tab-selection =
     .deleted = 삭제된 배치: __ocs_fmt_0__
     .copy = 선택한 배치 복사 (__ocs_fmt_0__)
     .copied = 복사된 배치: __ocs_fmt_0__
+    .plot = 선택한 배치 플롯 (__ocs_fmt_0__)...

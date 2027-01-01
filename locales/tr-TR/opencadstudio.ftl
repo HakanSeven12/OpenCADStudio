@@ -18413,3 +18413,4 @@ layout-tab-selection =
     .deleted = Silinen yerleşimler: __ocs_fmt_0__
     .copy = Seçili yerleşimleri kopyala (__ocs_fmt_0__)
     .copied = Kopyalanan yerleşimler: __ocs_fmt_0__
+    .plot = Seçili yerleşimleri yazdır (__ocs_fmt_0__)...

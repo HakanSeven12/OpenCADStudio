@@ -18476,3 +18476,4 @@ layout-tab-selection =
     .deleted = 削除したレイアウト: __ocs_fmt_0__
     .copy = 選択したレイアウトをコピー (__ocs_fmt_0__)
     .copied = コピーしたレイアウト: __ocs_fmt_0__
+    .plot = 選択したレイアウトを印刷 (__ocs_fmt_0__)...

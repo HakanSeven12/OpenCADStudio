@@ -18479,3 +18479,4 @@ layout-tab-selection =
     .deleted = Törölt elrendezések: __ocs_fmt_0__
     .copy = Kijelölt elrendezések másolása (__ocs_fmt_0__)
     .copied = Másolt elrendezések: __ocs_fmt_0__
+    .plot = Kijelölt elrendezések nyomtatása (__ocs_fmt_0__)...

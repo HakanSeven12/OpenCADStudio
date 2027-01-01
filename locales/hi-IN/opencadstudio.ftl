@@ -18485,3 +18485,4 @@ layout-tab-selection =
     .deleted = हटाए गए लेआउट: __ocs_fmt_0__
     .copy = चयनित लेआउट कॉपी करें (__ocs_fmt_0__)
     .copied = कॉपी किए गए लेआउट: __ocs_fmt_0__
+    .plot = चयनित लेआउट प्लॉट करें (__ocs_fmt_0__)...

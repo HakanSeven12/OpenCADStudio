@@ -29,7 +29,7 @@
 
 ## [Unreleased] - 2026-12-28
 
-> **Summary:** Normal hatches now fill nested islands consistently whether you select outlines or pick a point. See the [full Unreleased notes](changelogs/unreleased.md).
+> **Summary:** Normal hatches now fill nested islands consistently whether you select outlines or pick a point. HATCHMERGE uses the same boundaries. See the [full Unreleased notes](changelogs/unreleased.md).
 
 ## [v2026.53] - 2026-12-28
 

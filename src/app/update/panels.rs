@@ -685,46 +685,36 @@ impl OpenCADStudio {
         let auto_scale = self.anno_scale.annotation_auto_scale;
         // Say why nothing changed instead of leaving the list silent
         // (#2626).
-        if let Some(tab) = self.tabs.get(self.active_tab) {
-            match tab.scene.scale_target_viewport() {
-                None => {
-                    self.command_line.push_error(
-                        crate::t!(
-                            "Select a viewport or double-click into one to set its scale."
-                        )
-                        .as_ref(),
-                    );
-                    return Task::none();
-                }
-                Some(viewport) if tab.scene.session.viewport_display_locked(viewport) => {
-                    self.command_line.push_error(
-                        crate::t!("The viewport's display is locked; unlock it to change its scale.")
-                            .as_ref(),
-                    );
-                    return Task::none();
-                }
-                Some(_) => {}
-            }
-        }
         let i = self.active_tab;
-        self.push_undo_snapshot(i, "VPSCALE");
-        let mut applied = false;
-        if let Some(tab) = self.tabs.get_mut(i) {
-            let previous = tab.scene.displayed_annotation_scale_handle();
-            tab.scene.ensure_sheet_scale(&scale);
-            if let Some(handle) = tab.scene.set_viewport_scale_named(&scale) {
-                applied = true;
-                if auto_scale > 0 {
-                    tab.scene.add_annotation_scale_to_objects(
-                        handle,
-                        previous,
-                        auto_scale as u8,
-                    );
-                }
-                tab.dirty = true;
-            }
+        let Some(tab) = self.tabs.get(i) else {
+            return Task::none();
+        };
+        let Some(viewport) = tab.scene.scale_target_viewport() else {
+            self.command_line.push_error(
+                crate::t!("Select a viewport or double-click into one to set its scale.").as_ref(),
+            );
+            return Task::none();
+        };
+        if tab.scene.session.viewport_display_locked(viewport) {
+            self.command_line.push_error(
+                crate::t!("The viewport's display is locked; unlock it to change its scale.")
+                    .as_ref(),
+            );
+            return Task::none();
         }
-        if !applied {
+        self.push_undo_snapshot(i, "VPSCALE");
+        let tab = &mut self.tabs[i];
+        let applied = tab
+            .scene
+            .change_viewport_scale(viewport, auto_scale, |scene| {
+                scene.ensure_sheet_scale(&scale);
+                scene
+                    .set_viewport_scale_named_for(viewport, &scale)
+                    .is_some()
+            });
+        if applied {
+            tab.dirty = true;
+        } else {
             self.discard_last_undo_entry(i);
         }
         Task::none()
@@ -1684,6 +1674,8 @@ impl OpenCADStudio {
                 self.layout_ui.layout_list_open = false;
                 self.on_layout_switch(name)
             }
+            LayoutMsg::TabPress(name) => self.on_layout_tab_press(name),
+            LayoutMsg::TabRightPress(name) => self.on_layout_tab_right_press(&name),
             LayoutMsg::Reorder { from, to, after } => {
                 let i = self.active_tab;
                 if self.tabs[i].is_start {
@@ -1716,6 +1708,9 @@ impl OpenCADStudio {
             }
             LayoutMsg::Create => self.on_layout_create(),
             LayoutMsg::Copy(name) => self.on_layout_copy(name),
+            LayoutMsg::CopyMany(names) => self.copy_layouts(names),
+            LayoutMsg::PageSetupMany { clicked, all } => self.open_page_setup_for(clicked, all),
+            LayoutMsg::PlotMany(names) => self.open_print_all_with(&names),
             LayoutMsg::PageSetup(name) => {
                 let switch_task = self.on_layout_switch(name);
                 Task::batch([switch_task, self.on_plot_dialog_open()])
@@ -1728,28 +1723,8 @@ impl OpenCADStudio {
                 let switch_task = self.on_layout_switch(name);
                 Task::batch([switch_task, Task::done(Message::Command("EXPORTLAYOUT".into()))])
             }
-            LayoutMsg::Delete(name) => {
-                let i = self.active_tab;
-                let deleting_current = self.tabs[i].scene.session.current_layout == name;
-                let cancel_task = if deleting_current {
-                    self.cancel_active_command_for_space_change()
-                } else {
-                    Task::none()
-                };
-                self.push_undo_snapshot(i, "LAYOUT DEL");
-                let switch_task = if deleting_current {
-                    self.on_layout_switch("Model".to_string())
-                } else {
-                    Task::none()
-                };
-                if self.tabs[i].scene.delete_layout(&name) {
-                    self.layout_ui.layout_rename_state = None;
-                    self.command_line
-                        .push_output(crate::tf!("Layout '{name}' deleted.").as_ref());
-                    self.tabs[i].dirty = true;
-                }
-                Task::batch([cancel_task, switch_task])
-            }
+            LayoutMsg::Delete(name) => self.delete_layouts(vec![name]),
+            LayoutMsg::DeleteMany(names) => self.delete_layouts(names),
             LayoutMsg::RenameStart(name) => {
                 if name != "Model" {
                     self.layout_ui.layout_rename_state = Some((name.clone(), name));
@@ -2257,32 +2232,16 @@ impl OpenCADStudio {
     }
 
     fn on_layout_manager_delete(&mut self) -> Task<Message> {
-        let i = self.active_tab;
         let name = self.layout_ui.layout_manager_selected.clone();
         if name == "Model" {
             self.command_line
                 .push_error(crate::t!("Cannot delete the Model layout.").as_ref());
             Task::none()
         } else {
-            let deleting_current = self.tabs[i].scene.session.current_layout == name;
-            let cancel_task = if deleting_current {
-                self.cancel_active_command_for_space_change()
-            } else {
-                Task::none()
-            };
-            self.push_undo_snapshot(i, "LAYOUT DELETE");
-            let switch_task = if deleting_current {
-                self.on_layout_switch("Model".to_string())
-            } else {
-                Task::none()
-            };
-            self.tabs[i].scene.delete_layout(&name);
-            self.tabs[i].dirty = true;
+            let task = self.delete_layouts(vec![name]);
             self.layout_ui.layout_manager_selected = "Model".to_string();
             self.layout_ui.layout_manager_rename_buf = String::new();
-            self.command_line
-                .push_output(crate::tf!("Layout '{name}' deleted.").as_ref());
-            Task::batch([cancel_task, switch_task])
+            task
         }
     }
 

@@ -253,6 +253,10 @@ Bug reports, focused pull requests, translations, documentation improvements, an
 - Use [Discussions](https://github.com/HakanSeven12/OpenCADStudio/discussions) for questions and ideas.
 - Report vulnerabilities privately by following the [security policy](SECURITY.md).
 
+Run the tests with `python3 scripts/test.py` (`-p ocs_render` for one package, `--filter hatch` for
+some of them): it runs each test program several times at once, faster than `cargo test`. A new file
+of integration tests goes in the list in `tests/suite.rs`.
+
 Application translations live in `locales/*/opencadstudio.ftl`; source labels map through
 `crates/ocs_base/src/locale_catalog.rs`. After editing translations, run `python3 scripts/export-locales.py`
 to refresh web and desktop packaging labels. Validate with `python3 scripts/test_site.py`

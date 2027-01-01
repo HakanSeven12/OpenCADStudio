@@ -1549,7 +1549,8 @@ pub fn source_is_dxf(path: Option<&Path>, document: &Document) -> bool {
         .as_deref()
     {
         Some("dxf") => true,
-        Some("dwg") => false,
+        // A template and a standards file hold DWG data.
+        Some("dwg" | "dwt" | "dws") => false,
         // A converter's own file is neither; it is not read as DXF.
         Some(extension) if ocs_save::external_format(extension).is_some() => false,
         _ => document.dwg_source_version.is_none(),

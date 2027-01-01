@@ -161,15 +161,3 @@ fn one_undo_takes_the_import_back() {
     app.undo_active_tab();
     assert!(rows(&app).is_empty());
 }
-
-/// Times a file of named points (run by hand: `--ignored --nocapture`).
-#[test]
-#[ignore]
-fn time_named_points() {
-    for count in [500, 2000, 5000] {
-        let text: String = (0..count).map(|k| format!("CG{k:05},{},{},10.5,EP\n", 6_000_000 + k, 500_000 + k)).collect();
-        let started = std::time::Instant::now();
-        let (points, _) = import(&mut new_app(), "PNEZD", text.as_bytes());
-        println!("{count} named points: {:.2} s, {} imported", started.elapsed().as_secs_f64(), points.len());
-    }
-}

@@ -379,20 +379,22 @@ fn commit_cell(
     )));
 }
 
-/// S08, part 1: a 10,000-row table is served by the host in bounded pages
+/// S08, part 1: a 1,000-row table is served by the host in bounded pages
 /// and produces zero row frames — the plugin receives no row of the bound
 /// data, the op pages are fetched host-internally through the real
 /// dispatch, and the window the host keeps stays at the plan's
 /// host-internal page cap.
 #[test]
-fn a_10k_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
+fn a_1000_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
     {
-        // The drawing holds 10,000 real COGO points, created the way the
-        // host's own creation functions create them.
+        // The drawing holds 1,000 real COGO points, created the way the
+        // host's own creation functions create them: twice the window the
+        // host keeps. Each creation reads all points before it, so more
+        // rows would cost minutes and page the same way.
         let doc = &mut app.tabs[0].scene.session.document;
-        for number in 1..=10_000u32 {
+        for number in 1..=1_000u32 {
             document::classes::aec::civil::add_cogo_point(
                 doc,
                 Some(number),
@@ -414,7 +416,7 @@ fn a_10k_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
             "acme.points",
             points_panel("points", false, &grant)
         ),
-        "the object list of 10,000 points registers"
+        "the object list of 1,000 points registers"
     );
     // The first page is served at registration; the rest through the
     // panel's fetch-next path. The window is re-fetched from scratch so
@@ -442,11 +444,11 @@ fn a_10k_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
         served += outcome.served;
     }
     assert_eq!(
-        served, 10_000,
+        served, 1_000,
         "the host pages through the whole kind: every row is served once"
     );
-    // The bound op pages at its own page cap: 10,000 rows over 50 pages.
-    assert_eq!(fetches, 50, "10,000 rows are served in {fetches} pages");
+    // The bound op pages at its own page cap: 1,000 rows over 5 pages.
+    assert_eq!(fetches, 5, "1,000 rows are served in {fetches} pages");
     // The window the host keeps is the host-internal page cap.
     assert!(
         app.host_table_state("survey", "points").unwrap().rows.len()

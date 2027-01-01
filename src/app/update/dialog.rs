@@ -624,6 +624,14 @@ impl OpenCADStudio {
             for def in defs.iter().chain(file_def.iter()) {
                 import_block_def_graph(document, def, &records);
             }
+            // A file does not name its block; the definition made of it does.
+            if let Some(record) = file_def
+                .as_ref()
+                .and_then(|_| document.block_records.get(&name))
+                .map(|record| record.handle)
+            {
+                crate::scene::block_authoring::refresh_copied_identity(document, record, &name);
+            }
         }
         if !redefine {
             let named = defs.iter().map(|def| (def.source, def.name.as_str()));
@@ -1415,6 +1423,7 @@ impl OpenCADStudio {
     ) -> usize {
         let mut done = 0usize;
         let host = host.unwrap_or_else(|| std::path::PathBuf::from("."));
+        let files = self.tabs[i].reference_files();
         for (key, name, _, is_nested) in picked {
             if *is_nested {
                 self.command_line.push_error(crate::tf!(
@@ -1439,6 +1448,7 @@ impl OpenCADStudio {
                 Err(msg) => self.command_line.push_error(msg.as_str()),
             }
         }
+        self.tabs[i].mark_moved_references(&files);
         done
     }
 
@@ -1552,7 +1562,7 @@ impl OpenCADStudio {
     }
 
     /// Load the picked references again. Gives how many changed.
-    fn reload_rows(
+    pub(super) fn reload_rows(
         &mut self,
         i: usize,
         picked: &[PickedRow],

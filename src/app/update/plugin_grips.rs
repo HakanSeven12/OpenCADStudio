@@ -798,6 +798,7 @@ impl OpenCADStudio {
                     .retain_alive(|plugin| visible(plugin));
                 let halos = &mut self.tabs[i].scene.session.visibility.text_halos;
                 without_halo.push((i, halos.retain_alive(|plugin| visible(plugin))));
+                self.tabs[i].scene.session.visibility.model_hidden.retain_alive(|plugin| visible(plugin));
                 if overlays_changed {
                     let wires = self.tabs[i].plugin_overlays.wires();
                     self.tabs[i].scene.set_plugin_overlay_wires(wires);
@@ -838,6 +839,7 @@ impl OpenCADStudio {
         for (tab, layers) in without_halo {
             self.redraw_text_halos(tab, &layers);
         }
+        self.refresh_models_shown();
         if dying_drag {
             let _ = self.cancel_plugin_grip_drag();
         }
@@ -880,6 +882,22 @@ impl OpenCADStudio {
     pub(in crate::app) fn redraw_text_halos(&mut self, tab: usize, layers: &[String]) {
         if !layers.is_empty() {
             self.redraw_unchanged(tab, |scene| scene.invalidate_layer_dependencies(layers));
+        }
+    }
+
+    /// Shows and hides on the Model tab what plugins have hidden there.
+    pub(in crate::app) fn refresh_model_shown(&mut self, tab: usize) {
+        self.redraw_unchanged(tab, |scene| scene.refresh_model_shown());
+    }
+
+    /// [`Self::refresh_model_shown`] of every drawing a plugin hides layers in:
+    /// a layer may have been added or renamed since.
+    pub(in crate::app) fn refresh_models_shown(&mut self) {
+        for tab in 0..self.tabs.len() {
+            let visibility = &self.tabs[tab].scene.session.visibility;
+            if visibility.model_shown.is_some() || !visibility.model_hidden.layers().is_empty() {
+                self.refresh_model_shown(tab);
+            }
         }
     }
 

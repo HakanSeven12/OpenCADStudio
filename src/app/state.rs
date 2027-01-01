@@ -1373,6 +1373,9 @@ pub(crate) struct LayoutUi {
     /// Pane-move drag in progress: the source pane's tile index, armed by the
     /// controls-bar drag handle. On release over another pane the two swap.
     pub(super) pane_move_from: Option<usize>,
+    /// A button pressed in a Model pane is still down. Whatever it drags stays
+    /// with that pane, the active one.
+    pub(super) pane_button_down: bool,
 }
 
 /// Annotation scales: the scale question, the monitor and the object-scale edit.
@@ -1444,6 +1447,17 @@ pub(crate) struct PlotUi {
     pub(super) plot_reconcile_printer_media: Option<String>,
     /// Full source settings behind the fields currently shown in Plot.
     pub(super) plot_setup_template: Option<document::objects::PlotSettings>,
+    /// The layouts the page setup window was opened for, when several tabs
+    /// were selected, and the id of their drawing.
+    pub(super) setup_layouts: Option<SetupLayouts>,
+}
+
+/// See [`PlotUi::setup_layouts`].
+pub(super) struct SetupLayouts {
+    pub(super) tab: u64,
+    pub(super) layouts: Vec<String>,
+    /// The window closed for its own Pick Window, which has yet to start.
+    pub(super) pick_starts: bool,
 }
 
 pub(crate) struct SelectionReport {

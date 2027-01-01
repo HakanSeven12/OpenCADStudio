@@ -1684,7 +1684,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: nejprve odemkněte hladiny existujících výřezů.
     .draworder-moved-entities-to-back = DRAWORDER: objekty (__ocs_fmt_0__) přesunuty: { common.back }.
     .draworder-select-objects-then-press-enter = DRAWORDER: vyberte objekty a stiskněte Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/dopředu (W)/dozadu (K)/vymazat (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = Těleso nelze zakódovat jako ACIS.
     .the-surface-could-not-be-encoded-as-acis = Plochu nelze zakódovat jako ACIS.
     .the-result-could-not-be-encoded-as-acis = Výsledek nelze zakódovat jako ACIS.
@@ -2502,14 +2502,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = „__ocs_fmt_0__“ · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=„__ocs_fmt_0__“ · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = neočekávané „__ocs_fmt_0__“
@@ -3389,7 +3381,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Použití: CAL <výraz>, např. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Použití: QSELECT TYPE|LAYER|COLOR|LINETYPE <hodnota>
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Úchyt:__ocs_fmt_1__ Hladina:__ocs_fmt_2__ Barva:__ocs_fmt_3__ Typ čáry:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Celkem (__ocs_fmt_0__) Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3563,6 +3554,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (osa)  Určete bod vedlejší osy nebo zadejte délku poloosy [hlavní r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (osa) Určete druhý koncový bod hlavní osy:
     .ellipse-arc-specify-center = ELLIPSE ARC Určete střed:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Určete první koncový bod hlavní osy:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Určete druhý koncový bod hlavní osy:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Určete bod koncového úhlu nebo zadejte úhel [počátek=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Určete koncový bod hlavní osy:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Určete bod vedlejší osy nebo zadejte délku poloosy [hlavní r=__ocs_arg_r__]:
@@ -5123,6 +5116,7 @@ insert =
     .xref-unresolved-external-references = XREF  Nevyřešené externí reference: __ocs_fmt_0__ — přetáhněte odkazované soubory DWG/DXF/IFC na stránku, aby se zaregistrovaly, a poté tento výkres znovu otevřete nebo spusťte XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = Do schránky zkopírováno objektů: __ocs_fmt_0__ (základní bod __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = Do schránky zkopírováno objektů: __ocs_fmt_0__.
+    .copied-block-is-plain = Blok "__ocs_fmt_0__" je zkopírován bez dynamických parametrů: obsahují data, která nelze zkopírovat.
     .object-s-cut-to-clipboard = Do schránky vyjmuto objektů: __ocs_fmt_0__.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6138,6 +6132,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Dopředu / Dozadu] (pro Nad/Pod zadejte <úchyt>):
     .draworder-moved-entities-to = DRAWORDER: objekty (__ocs_fmt_0__) přesunuty: __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: objekty (__ocs_fmt_0__) přesunuty: __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: před výběrem není nic, co ho překrývá.
+    .draworder-nothing-behind = DRAWORDER: za výběrem není nic, co ho překrývá.
+    .draworder-one-step-forward = DRAWORDER: o jednu úroveň dopředu.
+    .draworder-one-step-backward = DRAWORDER: o jednu úroveň dozadu.
+    .draworder-order-of-creation = DRAWORDER: objekty se kreslí v pořadí, v jakém vznikly.
     .drawing-limits-4-4-to-4-4 = Meze výkresu: __ocs_fmt_0__,__ocs_fmt_1__ až __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = Výkres: __ocs_fmt_0__
     .file-tabs =
@@ -6252,7 +6251,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Podklad __ocs_fmt_0__: zeslabení=__ocs_fmt_1__, kontrast=__ocs_fmt_2__, zapnuto=__ocs_fmt_3__, oříznutí=__ocs_fmt_4__, černobíle=__ocs_fmt_5__
     .updated-changed-underlay-s = Aktualizováno podkladů: __ocs_fmt_0__.
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Použití: ANNOSCALE <poměr>, např. 1:50, 2:1 nebo faktor
-    .usage-draworder-f-front-b-back-a-above-handle = Použití: DRAWORDER F|FRONT | B|BACK | A|ABOVE <úchyt> | U|UNDER <úchyt>
+    .usage-draworder-f-front-b-back-a-above-handle = Použití: DRAWORDER F|FRONT | B|BACK | A|ABOVE <úchyt> | U|UNDER <úchyt> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Použití: HYPERLINK <url> (nejprve vyberte objekty)
     .usage-plotstyle-load-clear-status = Použití: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Použití: SCALELISTEDIT DELETE <název>
@@ -9348,6 +9347,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Zadejte název výkresu k otevření:
     .open-not-found = OPEN: soubor nenalezen: __ocs_fmt_0__
+    .no-file-dialog = Nelze zobrazit dialog pro výběr souboru: tato plocha nemá ani souborový portál, ani zenity. Nainstalujte zenity nebo xdg-desktop-portal s částí pro vaše prostředí.
     .saveas-format = SAVEAS  Zadejte formát souboru [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Uložit výkres jako <__ocs_arg_name__>:
     .dxf-precision = Zadejte počet desetinných míst přesnosti (0 až 16) nebo [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9821,6 +9821,7 @@ menu-labels =
     .boundary = Hranice…
     .bring-above-objects = Přenést nad objekty
     .bring-dimensions-to-front = Přenést kóty do popředí
+    .bring-forward = Posunout dopředu
     .bring-leaders-to-front = Přenést odkazy do popředí
     .bring-text-to-front = Přenést text do popředí
     .change-space = Změnit prostor
@@ -9931,6 +9932,7 @@ menu-labels =
     .scale-list = Seznam měřítek…
     .select-objects = Vybrat objekty
     .send-hatches-to-back = Přesunout šrafy do pozadí
+    .send-backward = Posunout dozadu
     .send-under-objects = Přesunout pod objekty
     .send = Odeslat…
     .set-variable = Nastavit proměnnou
@@ -12823,6 +12825,7 @@ civil-cmd =
     .stockpile-drawn-toe-is-left-out = drawn toe __ocs_fmt_0__ is left out: __ocs_fmt_1__
     .stockpile-is-not-measured = __ocs_fmt_0__ is not measured: __ocs_fmt_1__
     .stockpile-line-cuts-no-pile-in-two = line __ocs_fmt_0__ cuts no pile in two.
+    .stockpile-line-ends-inside-which-is-not-cut = line __ocs_fmt_0__ ends inside __ocs_fmt_1__, which is not cut: draw the line right across it.
     .stockpile-line-cuts-a-pile-another-line-already = line __ocs_fmt_0__ cuts a pile another line already cuts; one line a pile.
     .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: __ocs_fmt_1__ toes drawn on layer "__ocs_fmt_2__" (one undo step).
     .stockpile-which-points-ground-classes-from-point = Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL.
@@ -18509,3 +18512,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Odstranit vybraná rozvržení (__ocs_fmt_0__)
+    .deleted = Odstraněná rozvržení: __ocs_fmt_0__
+    .copy = Kopírovat vybraná rozvržení (__ocs_fmt_0__)
+    .copied = Zkopírovaná rozvržení: __ocs_fmt_0__
+    .plot = Vykreslit vybraná rozvržení (__ocs_fmt_0__)…
+    .page-setup = Nastavení stránky vybraných rozvržení (__ocs_fmt_0__)…
+    .applies-to = Platí pro: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Sloučit šrafy
+    .prompt = Vyberte šrafy ke sloučení:
+    .too-few = Vyberte alespoň dvě šrafy.
+    .merged = Sloučené šrafy: __ocs_fmt_0__
+    .plane = Šrafy neleží v jedné rovině.
+    .outline = Obrys těchto šraf nelze sloučit.
+    .separated = Vytvořené samostatné šrafy: __ocs_fmt_0__
+    .one-area = Šrafa má jen jednu oblast, není co oddělit.

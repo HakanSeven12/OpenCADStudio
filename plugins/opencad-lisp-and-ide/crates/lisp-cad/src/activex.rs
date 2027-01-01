@@ -10,6 +10,9 @@ use crate::activex_block;
 use crate::activex_color;
 use crate::activex_dim;
 use crate::activex_dynamic;
+use crate::activex_geom;
+use crate::activex_surface;
+use crate::activex_utility;
 use crate::activex_layouts;
 use crate::activex_groups::{self, VLA_GROUPS};
 use crate::activex_prefs;
@@ -272,6 +275,7 @@ pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
         "ATTRIB" => "AcDbAttribute".to_string(),
         "ATTDEF" => "AcDbAttributeDefinition".to_string(),
         "POINT" => "AcDbPoint".to_string(),
+        "AECC_TIN_SURFACE" => "AeccDbSurfaceTin".to_string(),
         "SOLID" => "AcDbSolid".to_string(),
         "TRACE" => "AcDbTrace".to_string(),
         "DIMENSION" => "AcDbDimension".to_string(),
@@ -434,13 +438,19 @@ fn val_to_string(val: &Value) -> String {
     }
 }
 
-/// The attributes of an INSERT, in order. They follow it in the drawing up to its SEQEND.
-fn insert_attributes(br: &dyn CadBridge, insert: u64) -> Vec<Value> {
+/// The attributes of an INSERT or the vertices of a heavy POLYLINE, in order.
+/// They follow it in the drawing up to its SEQEND.
+pub(crate) fn sub_entities(br: &dyn CadBridge, owner: u64, etype: &str) -> Vec<u64> {
+    let kind = match etype {
+        "INSERT" => "ATTRIB",
+        "POLYLINE" => "VERTEX",
+        _ => return Vec::new(),
+    };
     let mut out = Vec::new();
-    let mut next = br.ent_next(Some(insert));
+    let mut next = br.ent_next(Some(owner));
     while let Some(h) = next {
         match br.ent_get(h, None) {
-            Ok(rec) if dxf_str(&rec, 0) == Some("ATTRIB") => out.push(Value::VlaObject(h)),
+            Ok(rec) if dxf_str(&rec, 0) == Some(kind) => out.push(h),
             _ => break,
         }
         next = br.ent_next(Some(h));
@@ -448,7 +458,81 @@ fn insert_attributes(br: &dyn CadBridge, insert: u64) -> Vec<Value> {
     out
 }
 
-fn set_dxf_code(records: &mut Vec<(i16, DxfValue)>, code: i16, val: DxfValue) {
+fn insert_attributes(br: &dyn CadBridge, insert: u64) -> Vec<Value> {
+    sub_entities(br, insert, "INSERT").into_iter().map(Value::VlaObject).collect()
+}
+
+/// Makes a copy of an object, each of its lists changed by `map`. An INSERT with
+/// attributes and a heavy POLYLINE are a sequence closed by a SEQEND: all of it
+/// is made, so the copy is whole and the next object can be made.
+pub(crate) fn copy_entity(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    etype: &str,
+    map: &dyn Fn(&str, Vec<(i16, DxfValue)>) -> Vec<(i16, DxfValue)>,
+) -> Result<Value, LispError> {
+    let strip = |recs: Vec<(i16, DxfValue)>| -> Vec<(i16, DxfValue)> {
+        recs.into_iter().filter(|(c, _)| *c != 5 && *c != -1).collect()
+    };
+    let children = sub_entities(br, handle, etype);
+    let mut head = map(etype, strip(br.ent_get(handle, None).map_err(LispError::Cad)?));
+    let copied = if children.is_empty() {
+        if etype == "INSERT" {
+            head.retain(|(c, _)| *c != 66);
+        }
+        br.ent_make(&head).map_err(LispError::Cad)?
+    } else {
+        set_dxf_code(&mut head, 66, DxfValue::Int(1));
+        let mut lists = vec![head];
+        for child in children {
+            let recs = strip(br.ent_get(child, None).map_err(LispError::Cad)?);
+            let kind = dxf_str(&recs, 0).unwrap_or("").to_ascii_uppercase();
+            lists.push(map(&kind, recs));
+        }
+        make_sequence(br, &lists)?
+    };
+    mark_vla_alive(copied);
+    Ok(Value::VlaObject(copied))
+}
+
+/// Makes an object and those that belong to it, and closes it with a SEQEND.
+pub(crate) fn make_sequence(
+    br: &mut dyn CadBridge,
+    lists: &[Vec<(i16, DxfValue)>],
+) -> Result<u64, LispError> {
+    let mut made = Vec::with_capacity(lists.len());
+    for list in lists {
+        match br.ent_make(list) {
+            Ok(h) => made.push(h),
+            Err(e) => {
+                br.cancel_ent_make();
+                return Err(LispError::Cad(e));
+            }
+        }
+    }
+    let end = br.ent_make(&[(0, DxfValue::Str("SEQEND".into()))]).map_err(LispError::Cad)?;
+    // The drawing answers the SEQEND with the finished object.
+    let is_end = br.ent_get(end, None).is_ok_and(|r| dxf_str(&r, 0) == Some("SEQEND"));
+    Ok(if is_end { made[0] } else { end })
+}
+
+/// Turns, moves or scales an object in place, with the objects that belong to it.
+pub(crate) fn transform_entity(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    etype: &str,
+    mat: &[[f64; 4]; 4],
+) -> Result<(), LispError> {
+    let children = sub_entities(br, handle, etype);
+    for h in std::iter::once(handle).chain(children) {
+        let recs = br.ent_get(h, None).map_err(LispError::Cad)?;
+        let kind = dxf_str(&recs, 0).unwrap_or("").to_ascii_uppercase();
+        br.ent_mod(&transform_records(&kind, recs, mat)).map_err(LispError::Cad)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn set_dxf_code(records: &mut Vec<(i16, DxfValue)>, code: i16, val: DxfValue) {
     if let Some(pos) = records.iter().position(|(c, _)| *c == code) {
         records[pos] = (code, val);
     } else {
@@ -629,6 +713,13 @@ fn vlax_get_property_inner(
                     _ => "0".to_string(),
                 };
                 Ok(Value::VlaObject(intern_table_item(TableItemKind::Layer, &clayer)))
+            }
+            "ACTIVELAYOUT" => {
+                let ctab = match br.get_var("CTAB") {
+                    Ok(DxfValue::Str(s)) if !s.is_empty() => s,
+                    _ => "Model".to_string(),
+                };
+                Ok(Value::VlaObject(intern_table_item(TableItemKind::Layout, &ctab)))
             }
             _ => Err(LispError::Cad(format!(
                 "ActiveX property '{}' is not supported on IAcadDocument",
@@ -839,6 +930,11 @@ fn get_entity_property(
     if let Some(value) = activex_dynamic::entity_property(br, handle, &etype, prop_upper) {
         return Ok(value);
     }
+    if etype == activex_surface::DXF_NAME {
+        if let Some(found) = activex_surface::get_property(br, handle, prop_upper) {
+            return found;
+        }
+    }
     let obj_name = if etype == "POLYLINE" && (dxf_i64(&records, 70).unwrap_or(0) & 8 != 0) {
         "AcDb3dPolyline".to_string()
     } else if etype == "INSERT"
@@ -872,6 +968,9 @@ fn get_entity_property(
         if let Some(done) = activex_polyline::get_property(&records, prop_upper) {
             return done;
         }
+    }
+    if let Some(value) = activex_geom::get_entity_property(&records, &etype, prop_upper) {
+        return Ok(value);
     }
     if etype == activex_dim::DXF_NAME {
         if let Some(value) = activex_dim::get_property(br, handle, &records, prop_upper) {
@@ -1080,9 +1179,38 @@ pub fn vlax_put_property(
                     .filter(|it| it.kind == TableItemKind::Layer)
                     .map(|it| it.name)
                     .ok_or_else(|| LispError::Cad("Expected layer object or layer name".into()))?,
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "layer object or layer name string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             br.set_var("CLAYER", DxfValue::Str(layer_name))
+                .map_err(LispError::Cad)?;
+            return Ok(Value::Nil);
+        }
+        if prop_upper == "ACTIVELAYOUT" {
+            let layout_name = match val {
+                Value::Str(s) => s.clone(),
+                Value::VlaObject(id) => lookup_table_item(*id)
+                    .filter(|it| it.kind == TableItemKind::Layout)
+                    .map(|it| it.name)
+                    .ok_or_else(|| LispError::Cad("Expected layout object or layout name".into()))?,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "layout object or layout name string",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let names = all_layout_names(br);
+            let canonical = names
+                .iter()
+                .find(|n| n.eq_ignore_ascii_case(&layout_name))
+                .cloned()
+                .ok_or_else(|| LispError::Cad(format!("Layout '{}' not found", layout_name)))?;
+            br.set_var("CTAB", DxfValue::Str(canonical))
                 .map_err(LispError::Cad)?;
             return Ok(Value::Nil);
         }
@@ -1165,8 +1293,13 @@ pub fn vlax_put_property(
         if item.kind == TableItemKind::Layer {
             match prop_upper {
                 "COLOR" => {
-                    let c = val_to_f64(val)? as i16;
-                    br.modify_layer_entry(&item.name, Some(c), None, None, None)
+                    let c = val_to_f64(val)?;
+                    if !c.is_finite() || c.fract() != 0.0 || !(1.0..=255.0).contains(&c) {
+                        return Err(LispError::Cad(format!(
+                            "Layer Color must be an integer from 1 to 255, got {val}"
+                        )));
+                    }
+                    br.modify_layer_entry(&item.name, Some(c as i16), None, None, None)
                         .map_err(LispError::Cad)?;
                     return Ok(Value::Nil);
                 }
@@ -1252,6 +1385,10 @@ pub fn vlax_put_property(
             return done;
         }
     }
+    if let Some(res) = activex_geom::put_entity_property(&mut records, &etype, prop_upper, val) {
+        res?;
+        return br.ent_mod(&records).map(|_| Value::Nil).map_err(LispError::Cad);
+    }
     if etype == activex_dim::DXF_NAME {
         if let Some(changed) = activex_dim::put_property(br, handle, &records, prop_upper, val) {
             let (code, value) = changed?;
@@ -1269,7 +1406,13 @@ pub fn vlax_put_property(
             set_dxf_code(&mut records, 8, DxfValue::Str(new_layer));
         }
         "COLOR" => {
-            let new_color = val_to_f64(val)? as i64;
+            let c = val_to_f64(val)?;
+            if !c.is_finite() || c.fract() != 0.0 || !(0.0..=256.0).contains(&c) {
+                return Err(LispError::Cad(format!(
+                    "Color must be an integer from 0 to 256, got {val}"
+                )));
+            }
+            let new_color = c as i64;
             // A true color left in the list would win over the new index.
             records.retain(|(c, _)| *c != 420 && *c != 430);
             set_dxf_code(&mut records, 62, DxfValue::Int(new_color));
@@ -1315,7 +1458,7 @@ pub fn vlax_put_property(
         }
         "LINETYPESCALE" => {
             let s = val_to_f64(val)?;
-            if s <= 0.0 {
+            if !s.is_finite() || s <= 0.0 {
                 return Err(LispError::Cad("LinetypeScale must be positive".into()));
             }
             set_dxf_code(&mut records, 48, DxfValue::Real(s));
@@ -1340,7 +1483,11 @@ pub fn vlax_put_property(
             set_dxf_code(&mut records, 1, DxfValue::Str(text));
         }
         "HEIGHT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB") => {
-            set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
+            let h = val_to_f64(val)?;
+            if !h.is_finite() || h <= 0.0 {
+                return Err(LispError::Cad("Height must be positive".into()));
+            }
+            set_dxf_code(&mut records, 40, DxfValue::Real(h));
         }
         "ROTATION" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "ATTRIB" | "INSERT") => {
             set_dxf_code(&mut records, 50, DxfValue::Real(val_to_f64(val)?));
@@ -1359,7 +1506,11 @@ pub fn vlax_put_property(
             set_dxf_code(&mut records, 7, DxfValue::Str(style));
         }
         "SCALEFACTOR" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
-            set_dxf_code(&mut records, 41, DxfValue::Real(val_to_f64(val)?));
+            let s = val_to_f64(val)?;
+            if !s.is_finite() || s <= 0.0 {
+                return Err(LispError::Cad("ScaleFactor must be positive".into()));
+            }
+            set_dxf_code(&mut records, 41, DxfValue::Real(s));
         }
         "OBLIQUEANGLE" if matches!(etype.as_str(), "TEXT" | "ATTRIB") => {
             set_dxf_code(&mut records, 51, DxfValue::Real(val_to_f64(val)?));
@@ -1447,10 +1598,18 @@ pub fn vlax_put_property(
             set_dxf_code(&mut records, 45, DxfValue::Real(val_to_f64(val)?));
         }
         "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
-            set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
+            let r = val_to_f64(val)?;
+            if !r.is_finite() || r <= 0.0 {
+                return Err(LispError::Cad("Radius must be positive".into()));
+            }
+            set_dxf_code(&mut records, 40, DxfValue::Real(r));
         }
         "DIAMETER" if etype == "CIRCLE" => {
-            set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)? * 0.5));
+            let d = val_to_f64(val)?;
+            if !d.is_finite() || d <= 0.0 {
+                return Err(LispError::Cad("Diameter must be positive".into()));
+            }
+            set_dxf_code(&mut records, 40, DxfValue::Real(d * 0.5));
         }
         "STARTANGLE" if etype == "ARC" => {
             set_dxf_code(&mut records, 50, DxfValue::Real(val_to_f64(val)?));
@@ -1458,7 +1617,7 @@ pub fn vlax_put_property(
         "ENDANGLE" if etype == "ARC" => {
             set_dxf_code(&mut records, 51, DxfValue::Real(val_to_f64(val)?));
         }
-        "CLOSED" if etype == "LWPOLYLINE" => {
+        "CLOSED" if matches!(etype.as_str(), "LWPOLYLINE" | "POLYLINE") => {
             let flags = dxf_i64(&records, 70).unwrap_or(0);
             let new_flags = if val_to_bool(val) { flags | 1 } else { flags & !1 };
             set_dxf_code(&mut records, 70, DxfValue::Int(new_flags));
@@ -1674,15 +1833,100 @@ fn vlax_invoke_method_inner(
         },
         VLA_DOC => match method_upper {
             "SAVEAS" => activex_groups::save_as(br, extra),
+            "SAVE" => {
+                if !extra.is_empty() {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0",
+                        actual: extra.len(),
+                    });
+                }
+                let path = br.document_full_name();
+                if path.trim().is_empty() {
+                    return Err(LispError::Cad(
+                        "Document has no file path; use SaveAs".to_string(),
+                    ));
+                }
+                br.save_document_as(&path).map_err(LispError::Cad)?;
+                Ok(Value::Nil)
+            }
+            "SENDCOMMAND" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1 (command-string)",
+                        actual: extra.len(),
+                    });
+                }
+                let cmd = match &extra[0] {
+                    Value::Str(s) => s.as_str(),
+                    other => {
+                        return Err(LispError::TypeError {
+                            expected: "string",
+                            actual: other.to_string(),
+                        })
+                    }
+                };
+                // A space or a line end is an Enter: the last one runs what stands
+                // before it, and one more after it is an empty answer.
+                let keys = cmd.replace("\r\n", " ").replace(['\r', '\n'], " ");
+                let keys = keys.strip_suffix(' ').unwrap_or(&keys);
+                let tokens: Vec<String> = keys.split(' ').map(str::to_owned).collect();
+                br.execute_command_args(&tokens).map_err(LispError::Cad)?;
+                Ok(Value::Nil)
+            }
+            "PURGEALL" => {
+                if !extra.is_empty() {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0",
+                        actual: extra.len(),
+                    });
+                }
+                br.execute_command("-PURGE A * N").map_err(LispError::Cad)?;
+                Ok(Value::Nil)
+            }
             "STARTUNDOMARK" => {
+                if !extra.is_empty() {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0",
+                        actual: extra.len(),
+                    });
+                }
                 br.start_undo_mark().map_err(LispError::Cad)?;
                 Ok(Value::Nil)
             }
             "ENDUNDOMARK" => {
+                if !extra.is_empty() {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0",
+                        actual: extra.len(),
+                    });
+                }
                 br.end_undo_mark().map_err(LispError::Cad)?;
                 Ok(Value::Nil)
             }
             "REGEN" => {
+                if extra.len() > 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "0 or 1 (which-viewports)",
+                        actual: extra.len(),
+                    });
+                }
+                if let Some(arg) = extra.first() {
+                    match arg {
+                        Value::Int(0 | 1) => {}
+                        Value::Int(other) => {
+                            return Err(LispError::Cad(format!(
+                                "Invalid Regen viewport mode: {} (expected 0 or 1)",
+                                other
+                            )))
+                        }
+                        other => {
+                            return Err(LispError::TypeError {
+                                expected: "integer (0 or 1)",
+                                actual: other.to_string(),
+                            })
+                        }
+                    }
+                }
                 br.redraw(None, None).map_err(LispError::Cad)?;
                 Ok(Value::Nil)
             }
@@ -1690,21 +1934,26 @@ fn vlax_invoke_method_inner(
             // The object a handle string (HandleToObject) or an ObjectID (the
             // handle as a number here) names (#5223).
             "HANDLETOOBJECT" | "OBJECTIDTOOBJECT" | "OBJECTIDTOOBJECT32" => {
-                let handle = match extra.first() {
-                    Some(Value::Str(text)) if method_upper == "HANDLETOOBJECT" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1",
+                        actual: extra.len(),
+                    });
+                }
+                let handle = match &extra[0] {
+                    Value::Str(text) if method_upper == "HANDLETOOBJECT" => {
                         u64::from_str_radix(text.trim(), 16).ok()
                     }
-                    Some(Value::Int(id)) if method_upper != "HANDLETOOBJECT" => u64::try_from(*id).ok(),
-                    Some(Value::Real(id)) if method_upper != "HANDLETOOBJECT" && id.fract() == 0.0 && *id > 0.0 => {
+                    Value::Int(id) if method_upper != "HANDLETOOBJECT" => u64::try_from(*id).ok(),
+                    Value::Real(id) if method_upper != "HANDLETOOBJECT" && id.fract() == 0.0 && *id > 0.0 => {
                         Some(*id as u64)
                     }
-                    Some(other) => {
+                    other => {
                         return Err(LispError::TypeError {
                             expected: if method_upper == "HANDLETOOBJECT" { "handle string" } else { "object id" },
                             actual: other.to_string(),
                         })
                     }
-                    None => return Err(LispError::WrongArgCount { expected: "1", actual: 0 }),
                 };
                 match handle.filter(|h| *h != 0 && br.ent_get(*h, None).is_ok()) {
                     Some(h) => {
@@ -1720,6 +1969,7 @@ fn vlax_invoke_method_inner(
             ))),
         },
         VLA_SUMMARY => invoke_summary_method(br, method_upper, extra, env_rc),
+        VLA_UTILITY => activex_utility::invoke(br, method_upper, extra, env_rc),
         VLA_MODELSPACE | VLA_PAPERSPACE => invoke_space_method(br, handle, method_upper, extra),
         VLA_LAYERS => match method_upper {
             "ITEM" => {
@@ -1760,7 +2010,12 @@ fn vlax_invoke_method_inner(
                 }
                 let name = match &extra[0] {
                     Value::Str(s) => s.clone(),
-                    other => other.to_string(),
+                    other => {
+                        return Err(LispError::TypeError {
+                            expected: "string",
+                            actual: other.to_string(),
+                        })
+                    }
                 };
                 br.add_layer_entry(&name).map_err(LispError::Cad)?;
                 Ok(Value::VlaObject(intern_table_item(TableItemKind::Layer, &name)))
@@ -1937,6 +2192,9 @@ pub(crate) fn invoke_space_method(
     method_upper: &str,
     extra: &[Value],
 ) -> Result<Value, LispError> {
+    if let Some(done) = activex_geom::invoke_space_method(br, method_upper, extra) {
+        return done;
+    }
     match method_upper {
         "ITEM" => {
             if extra.len() != 1 {
@@ -1985,6 +2243,9 @@ pub(crate) fn invoke_space_method(
             }
             let c = val_to_point(&extra[0])?;
             let r = val_to_f64(&extra[1])?;
+            if !r.is_finite() || r <= 0.0 {
+                return Err(LispError::Cad(format!("Invalid radius: {}", r)));
+            }
             let h = br
                 .ent_make(&[
                     (0, DxfValue::Str("CIRCLE".into())),
@@ -2003,6 +2264,9 @@ pub(crate) fn invoke_space_method(
             }
             let c = val_to_point(&extra[0])?;
             let r = val_to_f64(&extra[1])?;
+            if !r.is_finite() || r <= 0.0 {
+                return Err(LispError::Cad(format!("Invalid radius: {}", r)));
+            }
             let sa = val_to_f64(&extra[2])?;
             let ea = val_to_f64(&extra[3])?;
             let h = br
@@ -2025,10 +2289,18 @@ pub(crate) fn invoke_space_method(
             }
             let txt = match &extra[0] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let pt = val_to_point(&extra[1])?;
             let height = val_to_f64(&extra[2])?;
+            if !height.is_finite() || height <= 0.0 {
+                return Err(LispError::Cad(format!("Invalid text height: {}", height)));
+            }
             let h = br
                 .ent_make(&[
                     (0, DxfValue::Str("TEXT".into())),
@@ -2049,9 +2321,17 @@ pub(crate) fn invoke_space_method(
             }
             let pt = val_to_point(&extra[0])?;
             let width = val_to_f64(&extra[1])?;
+            if !width.is_finite() || width < 0.0 {
+                return Err(LispError::Cad(format!("Invalid MText width: {}", width)));
+            }
             let txt = match &extra[2] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let h = br
                 .ent_make(&[
@@ -2111,7 +2391,7 @@ pub(crate) fn invoke_space_method(
             Ok(Value::VlaObject(h))
         }
         "INSERTBLOCK" => {
-            if extra.len() < 2 {
+            if extra.len() < 2 || extra.len() > 6 {
                 return Err(LispError::WrongArgCount {
                     expected: "2 to 6 (pt name [sx sy sz rot])",
                     actual: extra.len(),
@@ -2120,11 +2400,21 @@ pub(crate) fn invoke_space_method(
             let pt = val_to_point(&extra[0])?;
             let name = match &extra[1] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let sx = extra.get(2).map(val_to_f64).transpose()?.unwrap_or(1.0);
             let sy = extra.get(3).map(val_to_f64).transpose()?.unwrap_or(1.0);
             let sz = extra.get(4).map(val_to_f64).transpose()?.unwrap_or(1.0);
+            for s in [sx, sy, sz] {
+                if !s.is_finite() || s == 0.0 {
+                    return Err(LispError::Cad(format!("Invalid scale factor: {}", s)));
+                }
+            }
             let rot = extra.get(5).map(val_to_f64).transpose()?.unwrap_or(0.0);
             let h = br
                 .ent_make(&[
@@ -2165,6 +2455,11 @@ fn invoke_entity_method(
     } else {
         dxf_type_to_object_name(&etype)
     };
+    if etype == activex_surface::DXF_NAME {
+        if let Some(done) = activex_surface::invoke(br, handle, method_upper, extra) {
+            return done;
+        }
+    }
     if etype == activex_hatch::DXF_NAME {
         if let Some(done) = activex_hatch::invoke(br, handle, method_upper, extra) {
             return done;
@@ -2185,46 +2480,84 @@ fn invoke_entity_method(
             return done;
         }
     }
+    if let Some(done) =
+        activex_geom::invoke_entity_method(br, handle, &records, &etype, method_upper, extra)
+    {
+        return done;
+    }
 
     match method_upper {
         "DELETE" | "ERASE" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
             br.ent_del(handle).map_err(LispError::Cad)?;
             Ok(Value::Nil)
         }
         "GETDYNAMICBLOCKPROPERTIES" if etype == "INSERT" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
             activex_dynamic::properties(br, handle)
         }
         "GETEXTENSIONDICTIONARY" => {
             activex_dynamic::dictionary(br.extension_dictionary(handle), extra)
         }
-        "GETATTRIBUTES" if etype == "INSERT" => Ok(Value::from_slice(&insert_attributes(br, handle))),
-        "UPDATE" | "HIGHLIGHT" => {
+        "GETATTRIBUTES" if etype == "INSERT" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
+            Ok(Value::from_slice(&insert_attributes(br, handle)))
+        }
+        "UPDATE" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
+            let _ = br.redraw(Some(handle), None);
+            Ok(Value::Nil)
+        }
+        "HIGHLIGHT" => {
+            if extra.len() != 1 {
+                return Err(LispError::WrongArgCount {
+                    expected: "1 (highlight-flag)",
+                    actual: extra.len(),
+                });
+            }
+            match &extra[0] {
+                Value::Sym(s)
+                    if s.as_str().eq_ignore_ascii_case(":VLAX-TRUE")
+                        || s.as_str().eq_ignore_ascii_case(":VLAX-FALSE") => {}
+                Value::T | Value::Nil | Value::Int(_) => {}
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "boolean (:vlax-true or :vlax-false)",
+                        actual: other.to_string(),
+                    })
+                }
+            }
             let _ = br.redraw(Some(handle), None);
             Ok(Value::Nil)
         }
         "COPY" => {
-            let strip = |recs: Vec<(i16, DxfValue)>| -> Vec<(i16, DxfValue)> {
-                recs.into_iter().filter(|(c, _)| *c != 5 && *c != -1).collect()
-            };
-            let attribs = if etype == "INSERT" { insert_attributes(br, handle) } else { Vec::new() };
-            let mut cloned = strip(records);
-            if attribs.is_empty() {
-                let new_h = br.ent_make(&cloned).map_err(LispError::Cad)?;
-                return Ok(Value::VlaObject(new_h));
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
             }
-            // An INSERT with attributes is a sequence (INSERT, ATTRIBs, SEQEND): make all of it,
-            // so the sequence is closed and the copy is the finished INSERT.
-            set_dxf_code(&mut cloned, 66, DxfValue::Int(1));
-            br.ent_make(&cloned).map_err(LispError::Cad)?;
-            for a in attribs {
-                let Value::VlaObject(ah) = a else { continue };
-                let recs = br.ent_get(ah, None).map_err(LispError::Cad)?;
-                br.ent_make(&strip(recs)).map_err(LispError::Cad)?;
-            }
-            let new_h = br
-                .ent_make(&[(0, DxfValue::Str("SEQEND".to_string()))])
-                .map_err(LispError::Cad)?;
-            Ok(Value::VlaObject(new_h))
+            copy_entity(br, handle, &etype, &|_, records| records)
         }
         "MOVE" => {
             if extra.len() != 2 {
@@ -2265,6 +2598,9 @@ fn invoke_entity_method(
                 set_dxf_code(&mut moved, 38, DxfValue::Real(dz));
             }
             br.ent_mod(&moved).map_err(LispError::Cad)?;
+            for child in sub_entities(br, handle, &etype) {
+                invoke_entity_method(br, child, method_upper, extra, env_rc)?;
+            }
             Ok(Value::Nil)
         }
         "ROTATE" => {
@@ -2304,6 +2640,9 @@ fn invoke_entity_method(
                 }
             }
             br.ent_mod(&rotated).map_err(LispError::Cad)?;
+            for child in sub_entities(br, handle, &etype) {
+                invoke_entity_method(br, child, method_upper, extra, env_rc)?;
+            }
             Ok(Value::Nil)
         }
         "SCALEENTITY" => {
@@ -2315,6 +2654,9 @@ fn invoke_entity_method(
             }
             let base = val_to_point(&extra[0])?;
             let sf = val_to_f64(&extra[1])?;
+            if !sf.is_finite() || sf <= 0.0 {
+                return Err(LispError::Cad(format!("Invalid scale factor: {}", sf)));
+            }
             let mut scaled = records;
             for (code, val) in &mut scaled {
                 if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
@@ -2329,7 +2671,9 @@ fn invoke_entity_method(
                     if let DxfValue::Real(r) = val {
                         *r *= sf.abs();
                     }
-                } else if matches!(*code, 41 | 42 | 43) && etype == "INSERT" {
+                } else if (matches!(*code, 41 | 42 | 43) && etype == "INSERT")
+                    || (matches!(*code, 40 | 41) && matches!(etype.as_str(), "POLYLINE" | "VERTEX"))
+                {
                     if let DxfValue::Real(r) = val {
                         *r *= sf;
                     }
@@ -2337,6 +2681,9 @@ fn invoke_entity_method(
             }
             crate::activex_attdef::scale_width(&mut scaled, &etype, sf.abs());
             br.ent_mod(&scaled).map_err(LispError::Cad)?;
+            for child in sub_entities(br, handle, &etype) {
+                invoke_entity_method(br, child, method_upper, extra, env_rc)?;
+            }
             Ok(Value::Nil)
         }
         "MIRROR" => {
@@ -2364,53 +2711,51 @@ fn invoke_entity_method(
                 [2.0 * px - pt[0], 2.0 * py - pt[1], pt[2]]
             };
 
-            let mut mirrored: Vec<(i16, DxfValue)> = records
-                .into_iter()
-                .filter(|(c, _)| *c != 5 && *c != -1)
-                .collect();
-            let mut old_sa = None;
-            let mut old_ea = None;
-            let mut has_rot50 = false;
-            for (code, val) in &mut mirrored {
-                if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
-                    if let DxfValue::Point(pt) = val {
-                        *pt = map_point_group(&etype, *code, *pt, reflect_pt);
-                    }
-                } else if *code == 42 && etype == "LWPOLYLINE" {
-                    if let DxfValue::Real(b) = val {
-                        *b = -*b;
-                    }
-                } else if *code == 50 {
-                    if let DxfValue::Real(a) = val {
-                        if etype == "ARC" {
-                            old_sa = Some(*a);
-                        } else {
-                            *a = (2.0 * axis_ang - *a).rem_euclid(TAU);
-                            has_rot50 = true;
+            let mirror = |etype: &str, mut mirrored: Vec<(i16, DxfValue)>| {
+                let mut old_sa = None;
+                let mut old_ea = None;
+                let mut has_rot50 = false;
+                for (code, val) in &mut mirrored {
+                    if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
+                        if let DxfValue::Point(pt) = val {
+                            *pt = map_point_group(etype, *code, *pt, reflect_pt);
+                        }
+                    } else if *code == 42 && matches!(etype, "LWPOLYLINE" | "VERTEX") {
+                        if let DxfValue::Real(b) = val {
+                            *b = -*b;
+                        }
+                    } else if *code == 50 {
+                        if let DxfValue::Real(a) = val {
+                            if etype == "ARC" {
+                                old_sa = Some(*a);
+                            } else {
+                                *a = (2.0 * axis_ang - *a).rem_euclid(TAU);
+                                has_rot50 = true;
+                            }
+                        }
+                    } else if *code == 51 && etype == "ARC" {
+                        if let DxfValue::Real(a) = val {
+                            old_ea = Some(*a);
                         }
                     }
-                } else if *code == 51 && etype == "ARC" {
-                    if let DxfValue::Real(a) = val {
-                        old_ea = Some(*a);
+                }
+                if !has_rot50 && matches!(etype, "TEXT" | "MTEXT" | "INSERT" | "ATTDEF" | "ATTRIB") {
+                    let new_rot = (2.0 * axis_ang).rem_euclid(TAU);
+                    if new_rot > 1e-12 {
+                        set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_rot));
                     }
                 }
-            }
-            if !has_rot50 && matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT" | "ATTDEF" | "ATTRIB") {
-                let new_rot = (2.0 * axis_ang).rem_euclid(TAU);
-                if new_rot > 1e-12 {
-                    set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_rot));
+                if etype == "ARC" {
+                    if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
+                        let new_sa = (2.0 * axis_ang - ea).rem_euclid(TAU);
+                        let new_ea = (2.0 * axis_ang - sa).rem_euclid(TAU);
+                        set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_sa));
+                        set_dxf_code(&mut mirrored, 51, DxfValue::Real(new_ea));
+                    }
                 }
-            }
-            if etype == "ARC" {
-                if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
-                    let new_sa = (2.0 * axis_ang - ea).rem_euclid(TAU);
-                    let new_ea = (2.0 * axis_ang - sa).rem_euclid(TAU);
-                    set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_sa));
-                    set_dxf_code(&mut mirrored, 51, DxfValue::Real(new_ea));
-                }
-            }
-            let new_h = br.ent_make(&mirrored).map_err(LispError::Cad)?;
-            Ok(Value::VlaObject(new_h))
+                mirrored
+            };
+            copy_entity(br, handle, &etype, &mirror)
         }
         "TRANSFORMBY" => {
             if extra.len() != 1 {
@@ -2420,8 +2765,7 @@ fn invoke_entity_method(
                 });
             }
             let mat = parse_tmatrix(&extra[0])?;
-            let transformed = transform_records(&etype, records, &mat);
-            br.ent_mod(&transformed).map_err(LispError::Cad)?;
+            transform_entity(br, handle, &etype, &mat)?;
             Ok(Value::Nil)
         }
         "EXPLODE" if etype == "INSERT" => {
@@ -2793,6 +3137,8 @@ fn map_point_group(
         ("WIPEOUT", 13 | 14) => pt,
         // A viewport's view (12) and its snap and grid (13-15) are of the model it shows.
         ("VIEWPORT", 12..=15) => pt,
+        // The point of a heavy polyline only gives its elevation.
+        ("POLYLINE", 10) => [0.0, 0.0, map(pt)[2]],
         ("WIPEOUT", 11 | 12) | ("SPLINE", 12 | 13) | ("ELLIPSE", 11) => {
             let (origin, end) = (map([0.0; 3]), map(pt));
             std::array::from_fn(|i| end[i] - origin[i])
@@ -2966,7 +3312,10 @@ pub fn vlax_property_available_p(
         }
         VLA_DOC => {
             if check_writable {
-                matches!(prop_upper, "ACTIVELAYER" | "ACTIVESPACE" | "MSPACE")
+                matches!(
+                    prop_upper,
+                    "ACTIVELAYER" | "ACTIVELAYOUT" | "ACTIVESPACE" | "MSPACE"
+                )
             } else {
                 matches!(
                     prop_upper,
@@ -2984,6 +3333,7 @@ pub fn vlax_property_available_p(
                         | "NAME"
                         | "FULLNAME"
                         | "ACTIVELAYER"
+                        | "ACTIVELAYOUT"
                         | "ACTIVESPACE"
                         | "MSPACE"
                 )
@@ -3061,6 +3411,9 @@ pub fn vlax_property_available_p(
             if crate::activex_attdef::has_property(&etype, prop_upper, check_writable) {
                 return true;
             }
+            if activex_geom::has_entity_property(&etype, prop_upper, check_writable) {
+                return true;
+            }
             if activex_dynamic::has_entity_property(&etype, prop_upper) {
                 return !check_writable;
             }
@@ -3082,6 +3435,7 @@ pub fn vlax_property_available_p(
                 "SHAPE" | "TOLERANCE" => prop_upper == "INSERTIONPOINT",
                 "IMAGE" => prop_upper == "ORIGIN",
                 "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION") || activex_polyline::has_property(prop_upper),
+                "POLYLINE" => prop_upper == "CLOSED",
                 "MULTILEADER" => activex_mleader::has_property(prop_upper, check_writable),
                 "MTEXT" => matches!(
                     prop_upper,
@@ -3129,6 +3483,7 @@ pub fn vlax_property_available_p(
                 "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => prop_upper == "TEXTSTRING",
                 activex_dim::DXF_NAME => activex_dim::has_property(&records, prop_upper, false),
                 activex_hatch::DXF_NAME => activex_hatch::has_property(prop_upper, false),
+                activex_surface::DXF_NAME => activex_surface::has_property(prop_upper),
                 activex_table::DXF_NAME => activex_table::has_property(prop_upper, false),
                 _ => false,
             };
@@ -3144,7 +3499,7 @@ pub fn vlax_property_available_p(
 pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &str) -> bool {
     match handle {
         VLA_APP => method_upper == "GETINTERFACEOBJECT",
-        VLA_UTILITY => false,
+        VLA_UTILITY => activex_utility::has_method(method_upper),
         VLA_SUMMARY => matches!(
             method_upper,
             "NUMCUSTOMINFO"
@@ -3156,24 +3511,40 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                 | "REMOVECUSTOMBYKEY"
                 | "REMOVECUSTOMBYINDEX"
         ),
-        VLA_DOC => matches!(method_upper, "STARTUNDOMARK" | "ENDUNDOMARK" | "REGEN" | "COPYOBJECTS" | "SAVEAS"),
-        VLA_MODELSPACE | VLA_PAPERSPACE => matches!(
+        VLA_DOC => matches!(
             method_upper,
-            "ITEM"
-                | "ADDLINE"
-                | "ADDCIRCLE"
-                | "ADDARC"
-                | "ADDTEXT"
-                | "ADDMTEXT"
-                | "ADDPOINT"
-                | "ADDLIGHTWEIGHTPOLYLINE"
-                | "ADDTABLE"
-                | "ADDHATCH"
-                | "ADDDIMALIGNED"
-                | "ADDDIMARC"
-                | "ADDDIMROTATED"
-                | "INSERTBLOCK"
+            "STARTUNDOMARK"
+                | "ENDUNDOMARK"
+                | "REGEN"
+                | "COPYOBJECTS"
+                | "SAVEAS"
+                | "SAVE"
+                | "SENDCOMMAND"
+                | "PURGEALL"
+                | "HANDLETOOBJECT"
+                | "OBJECTIDTOOBJECT"
+                | "OBJECTIDTOOBJECT32"
         ),
+        VLA_MODELSPACE | VLA_PAPERSPACE => {
+            activex_geom::is_space_method(method_upper)
+                || matches!(
+                    method_upper,
+                    "ITEM"
+                        | "ADDLINE"
+                        | "ADDCIRCLE"
+                        | "ADDARC"
+                        | "ADDTEXT"
+                        | "ADDMTEXT"
+                        | "ADDPOINT"
+                        | "ADDLIGHTWEIGHTPOLYLINE"
+                        | "ADDTABLE"
+                        | "ADDHATCH"
+                        | "ADDDIMALIGNED"
+                        | "ADDDIMARC"
+                        | "ADDDIMROTATED"
+                        | "INSERTBLOCK"
+                )
+        }
         VLA_LAYERS | VLA_BLOCKS | VLA_LAYOUTS => matches!(method_upper, "ITEM" | "ADD"),
         VLA_LINETYPES => matches!(method_upper, "ITEM" | "LOAD"),
         VLA_TEXTSTYLES => method_upper == "ITEM",
@@ -3207,6 +3578,9 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
             if dxf_str(&records, 0) == Some(activex_hatch::DXF_NAME) && activex_hatch::has_method(method_upper) {
                 return true;
             }
+            if dxf_str(&records, 0) == Some(activex_surface::DXF_NAME) && activex_surface::has_method(method_upper) {
+                return true;
+            }
             if dxf_str(&records, 0) == Some(activex_polyline::DXF_NAME) && activex_polyline::has_method(method_upper) {
                 return true;
             }
@@ -3218,22 +3592,23 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                     return known;
                 }
             }
-            matches!(
-                method_upper,
-                "DELETE"
-                    | "ERASE"
-                    | "COPY"
-                    | "MOVE"
-                    | "ROTATE"
-                    | "SCALEENTITY"
-                    | "MIRROR"
-                    | "TRANSFORMBY"
-                    | "GETBOUNDINGBOX"
-                    | "GETXDATA"
-                    | "SETXDATA"
-                    | "UPDATE"
-                    | "HIGHLIGHT"
-            )
+            activex_geom::is_entity_method(method_upper)
+                || matches!(
+                    method_upper,
+                    "DELETE"
+                        | "ERASE"
+                        | "COPY"
+                        | "MOVE"
+                        | "ROTATE"
+                        | "SCALEENTITY"
+                        | "MIRROR"
+                        | "TRANSFORMBY"
+                        | "GETBOUNDINGBOX"
+                        | "GETXDATA"
+                        | "SETXDATA"
+                        | "UPDATE"
+                        | "HIGHLIGHT"
+                )
         }
     }
 }
@@ -3259,13 +3634,17 @@ pub fn vlax_dump_object(
     }
     const KNOWN_PROPS: &[&str] = &[
         // Identity & container
-        "ObjectName", "EntityName", "Handle", "ObjectID", "Name", "EffectiveName", "FullName",
+        "ObjectName", "EntityName", "Handle", "ObjectID", "ObjectID32", "Name", "EffectiveName", "FullName",
         // Common entity properties
-        "Layer", "Color", "Linetype", "LinetypeScale", "Lineweight", "Thickness", "Visible", "Normal",
+        "Layer", "Color", "TrueColor", "Linetype", "LinetypeScale", "Lineweight", "Thickness", "Visible", "Normal",
+        // TrueColor (AcCmColor) properties
+        "ColorMethod", "ColorIndex", "Red", "Green", "Blue", "EntityColor", "ColorName", "BookName",
         // Curve & geometry properties
         "Length", "Area", "Circumference", "Radius", "Diameter", "Center", "StartPoint", "EndPoint",
-        "StartAngle", "EndAngle", "TotalAngle", "ArcLength", "MajorRadius", "MinorRadius", "Closed",
-        "Elevation", "ConstantWidth", "Coordinates", "BasePoint", "Origin",
+        "StartAngle", "EndAngle", "TotalAngle", "ArcLength", "MajorRadius", "MinorRadius",
+        "MajorAxis", "RadiusRatio", "StartParameter", "EndParameter", "Angle", "Delta", "DirectionVector", "SecondPoint",
+        "Degree", "ControlPoints", "FitPoints", "NumberOfControlPoints", "NumberOfFitPoints",
+        "Closed", "Elevation", "ConstantWidth", "Coordinates", "BasePoint", "Origin",
         // Text, MText, Attribute & AttDef properties
         "TextString", "TagString", "PromptString", "Height", "Rotation", "InsertionPoint",
         "StyleName", "ScaleFactor", "ObliqueAngle", "Alignment", "TextAlignmentPoint",
@@ -3292,16 +3671,24 @@ pub fn vlax_dump_object(
         "Drafting", "AlignmentPointAcquisition", "AutoSnapAperture", "AutoSnapApertureSize",
         "AutoSnapMagnet", "AutoSnapMarker", "AutoSnapMarkerColor", "AutoSnapMarkerSize",
         "AutoSnapTooltip", "AutoTrackTooltip", "FullScreenTrackingVector", "PolarTrackingVector",
+        // SummaryInfo properties
+        "Author", "HyperlinkBase", "Keywords", "LastSavedBy", "RevisionNumber", "Subject", "Title",
+        // Civil TIN surface properties
+        "Statistics", "MinElevation", "MaxElevation", "Area2D", "Area3D", "NumberOfTriangles",
+        "CutVolume", "FillVolume", "NetVolume",
         // Application & Document collections
-        "Count", "Version", "Preferences", "ActiveDocument", "ActiveLayer", "ActiveSpace",
-        "MSpace", "ModelSpace", "PaperSpace", "Layers", "Linetypes", "Blocks", "Layouts",
-        "TextStyles", "FontFile", "BigFontFile", "Groups", "Utility",
+        "Count", "Version", "Preferences", "ActiveDocument", "ActiveLayer", "ActiveLayout",
+        "ActiveSpace", "MSpace", "ModelSpace", "PaperSpace", "Layers", "Linetypes", "Blocks",
+        "Layouts", "TextStyles", "FontFile", "BigFontFile", "Groups", "Utility",
         "SummaryInfo", "Document", "Application",
     ];
     const KNOWN_METHODS: &[&str] = &[
         // Common entity methods
-        "Copy", "Delete", "Erase", "GetBoundingBox", "GetExtensionDictionary", "GetXData",
-        "Highlight", "Mirror", "Move", "Rotate", "ScaleEntity", "SetXData", "TransformBy", "Update",
+        "ArrayPolar", "ArrayRectangular", "Copy", "Delete", "Erase", "Explode", "GetBoundingBox",
+        "GetExtensionDictionary", "GetXData", "Highlight", "IntersectWith", "Mirror", "Mirror3D",
+        "Move", "Offset", "Rotate", "Rotate3D", "ScaleEntity", "SetXData", "TransformBy", "Update",
+        // Color & Surface methods
+        "SetRGB", "SetNames", "SetColorBookColor", "FindElevationAtXY",
         // Insert, Polyline, Hatch, Multileader & Table methods
         "GetAttributes", "GetDynamicBlockProperties", "GetBulge", "SetBulge", "GetWidth", "SetWidth",
         "AppendOuterLoop", "AppendInnerLoop", "Evaluate", "SetPattern",
@@ -3310,14 +3697,19 @@ pub fn vlax_dump_object(
         "GetColumnWidth", "SetCellTextHeight", "SetCellTextStyle", "SetCellAlignment",
         "GetCellAlignment", "MergeCells", "UnmergeCells", "SetTextStyle", "GetTextStyle",
         "SetTextHeight", "GetTextHeight", "RecomputeTableBlock",
-        // Collection, Document, Group, Layout & SummaryInfo methods
-        "Item", "Add", "AppendItems", "RemoveItems", "AddLine", "AddCircle", "AddArc", "AddText",
+        // Collection, Document, Group, Layout, Utility & SummaryInfo methods
+        "GetInterfaceObject", "Item", "Add", "Load", "AppendItems", "RemoveItems", "AddLine",
+        "AddCircle", "AddArc", "AddEllipse", "AddRay", "AddXline", "AddSolid", "Add3DFace",
+        "AddPolyline", "Add3DPoly", "AddSpline", "AddAttribute", "AddLeader", "AddText",
         "AddMText", "AddPoint", "AddLightWeightPolyline", "AddTable", "AddHatch", "AddDimAligned",
         "AddDimArc", "AddDimRotated", "InsertBlock", "StartUndoMark", "EndUndoMark", "Regen",
-        "CopyObjects", "SaveAs", "CopyFrom", "GetPaperSize", "GetPaperMargins",
-        "GetCanonicalMediaNames", "NumCustomInfo", "GetCustomByKey", "GetCustomByIndex",
-        "SetCustomByKey", "SetCustomByIndex", "AddCustomInfo", "RemoveCustomByKey",
-        "RemoveCustomByIndex",
+        "HandleToObject", "ObjectIdToObject", "ObjectIdToObject32", "CopyObjects", "Save",
+        "SaveAs", "SendCommand", "PurgeAll", "CopyFrom", "GetPaperSize", "GetPaperMargins",
+        "GetCanonicalMediaNames", "Prompt", "InitializeUserInput", "GetPoint", "GetCorner",
+        "GetDistance", "GetAngle", "GetInteger", "GetReal", "GetString", "GetKeyword",
+        "GetEntity", "PolarPoint", "AngleFromXAxis", "Distance", "NumCustomInfo",
+        "GetCustomByKey", "GetCustomByIndex", "SetCustomByKey", "SetCustomByIndex",
+        "AddCustomInfo", "RemoveCustomByKey", "RemoveCustomByIndex",
     ];
 
     let obj_name = vlax_get_property(br, handle, "OBJECTNAME")
@@ -3367,7 +3759,7 @@ pub(crate) fn collection_index(val: &Value) -> Result<usize, LispError> {
     }
 }
 
-fn transform_records(
+pub(crate) fn transform_records(
     etype: &str,
     mut transformed: Vec<(i16, DxfValue)>,
     mat: &[[f64; 4]; 4],
@@ -3421,13 +3813,15 @@ fn transform_records(
                     *r *= scale_x;
                 }
             }
-        } else if matches!(*code, 41 | 42 | 43) && etype == "INSERT" {
+        } else if (matches!(*code, 41 | 42 | 43) && etype == "INSERT")
+            || (matches!(*code, 40 | 41) && matches!(etype, "POLYLINE" | "VERTEX"))
+        {
             if let DxfValue::Real(r) = val {
                 if scale_x > 1e-12 {
                     *r *= scale_x;
                 }
             }
-        } else if *code == 42 && etype == "LWPOLYLINE" && is_reflected {
+        } else if *code == 42 && matches!(etype, "LWPOLYLINE" | "VERTEX") && is_reflected {
             if let DxfValue::Real(b) = val {
                 *b = -*b;
             }

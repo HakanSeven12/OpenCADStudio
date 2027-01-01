@@ -332,7 +332,7 @@ fn a_group_goes_along_with_the_scan_that_was_placed() {
 
 #[test]
 fn an_open_chain_waits_for_the_tick_and_a_target_closes_it() {
-    let mut site = Site::new("adjust-target", 2);
+    let mut site = Site::with("adjust-target", 2, 1.2);
     let before = site.places();
     site.open();
     site.say(M::Adjust);
@@ -395,7 +395,7 @@ fn other_ticks_want_another_run() {
 
 #[test]
 fn a_run_is_cancelled_and_an_old_answer_is_not_used() {
-    let mut site = Site::new("adjust-stop", 3);
+    let mut site = Site::with("adjust-stop", 3, 1.2);
     site.open();
     let task = site.app.update(Message::CloudAdjust(M::Adjust));
     let id = site.work().running.as_ref().expect("it runs").id;
@@ -432,7 +432,7 @@ fn a_run_is_cancelled_and_an_old_answer_is_not_used() {
 
 #[test]
 fn a_locked_layer_stops_accept() {
-    let mut site = Site::new("adjust-locked", 3);
+    let mut site = Site::with("adjust-locked", 3, 1.2);
     site.open();
     site.say(M::Adjust);
     site.say(M::Checked);

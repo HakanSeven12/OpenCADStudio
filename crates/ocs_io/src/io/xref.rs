@@ -1929,6 +1929,7 @@ pub fn register_underlay_sources(doc: &Document, base_dir: &Path) {
         }
     }
     // Point cloud scans are large and read lazily: register where they are.
+    let drawing = crate::entities::point_cloud::OfDrawing::of(doc);
     for object in doc.objects.values() {
         let document::objects::ObjectType::ClassObject(object) = object else {
             continue;
@@ -1943,7 +1944,7 @@ pub fn register_underlay_sources(doc: &Document, base_dir: &Path) {
             .then(|| resolve_path(stored, base_dir))
             .flatten()
         {
-            crate::entities::point_cloud::register_source(stored, found);
+            crate::entities::point_cloud::register_source(&drawing, stored, found);
         }
     }
 }

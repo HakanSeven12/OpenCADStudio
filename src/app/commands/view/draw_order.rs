@@ -82,9 +82,11 @@ enum DrawOrderStep {
 ///
 /// Flow:
 /// 1. If nothing is selected, prompt to select objects (Enter confirms).
-/// 2. Prompt for verb: `[Above / Under / Front / Back]`.
+/// 2. Prompt for verb: `[Above / Under / Front / Back / forWard / bacKward / Clear]`.
 ///    - `Front` / `F`: moves selection to front.
 ///    - `Back` / `B` / Enter: moves selection to back.
+///    - `forWard` / `W`, `bacKward` / `K`: one step past what overlaps it.
+///    - `Clear` / `C`: every object of the space in the order it was made.
 ///    - `Above` / `A` / `Under` / `U`: advances to reference object pick.
 /// 3. Gather reference objects, excluding the moved selection; Enter applies.
 ///    Typed hexadecimal handles may also be accumulated before confirming.
@@ -128,7 +130,8 @@ impl CadCommand for DrawOrderCommand {
                 crate::t!("DRAWORDER  select objects, then press Enter:").into_owned()
             }
             DrawOrderStep::ChooseVerb => {
-                crate::t!("DRAWORDER  [Above / Under / Front / Back] <Back>:").into_owned()
+                crate::t!("DRAWORDER  [Above / Under / Front / Back / forWard / bacKward / Clear] <Back>:")
+                    .into_owned()
             }
             DrawOrderStep::PickReference { above: true } => {
                 "DRAWORDER  Select reference objects:".to_string()
@@ -146,6 +149,9 @@ impl CadCommand for DrawOrderCommand {
                 crate::command::CmdOption::new("Under", "UNDER"),
                 crate::command::CmdOption::new("Front", "FRONT"),
                 crate::command::CmdOption::new("Back", "BACK"),
+                crate::command::CmdOption::new("forWard", "FORWARD"),
+                crate::command::CmdOption::new("bacKward", "BACKWARD"),
+                crate::command::CmdOption::new("Clear", "CLEAR"),
             ],
             _ => Vec::new(),
         }
@@ -219,6 +225,10 @@ impl CadCommand for DrawOrderCommand {
                             "DRAWORDER BACK".into(),
                             handles,
                         ))
+                    }
+                    "W" | "FORWARD" | "K" | "BACKWARD" | "C" | "CLEAR" => {
+                        let handles = std::mem::take(&mut self.selected);
+                        Some(crate::command::CmdResult::Relaunch(format!("DRAWORDER {up}"), handles))
                     }
                     "A" | "ABOVE" => {
                         self.step = DrawOrderStep::PickReference { above: true };
@@ -299,15 +309,9 @@ impl crate::command::SelectionGathering for DrawOrderCommand {
     }
 }
 
-/// Insert the selected block next to the extremal reference in effective draw
-/// order. Renumber the ordered siblings to avoid ties or saturated sort keys.
-fn assign_relative_group_keys(
-    document: &document::Document,
-    block: document::Handle,
-    selected: &[document::Handle],
-    references: &[document::Handle],
-    above: bool,
-) -> Option<Vec<(document::Handle, u64)>> {
+/// The entities of the space `block`, from the one drawn first to the one drawn
+/// last.
+fn space_in_drawing_order(document: &document::Document, block: document::Handle) -> Vec<document::Handle> {
     use document::objects::ObjectType;
     let overrides: std::collections::HashMap<_, _> = document
         .objects
@@ -339,6 +343,70 @@ fn assign_relative_group_keys(
             handle.value(),
         )
     });
+    ordered
+}
+
+/// The extents of an object in plan: left, bottom, right and top.
+type PlanBox = [f64; 4];
+
+fn plan_box(document: &document::Document, entity: &document::EntityType) -> PlanBox {
+    let (min, max) = crate::scene::convert::tess::entity_bounds_in(document, entity);
+    [min[0], min[1], max[0], max[1]]
+}
+
+/// An outline on the edge of a fill overlaps it, so touching counts.
+fn boxes_overlap(a: &PlanBox, b: &PlanBox) -> bool {
+    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+}
+
+/// One step through the draw order, `forward` or backward: the nearest visible
+/// object in that direction that overlaps a selected one, and the selected
+/// objects that pass it. What lies between overlaps none of them, so a step
+/// past that would change nothing on the screen.
+fn draw_order_step(
+    scene: &crate::scene::Scene,
+    selected: &[document::Handle],
+    forward: bool,
+) -> Option<(document::Handle, Vec<document::Handle>)> {
+    let document = &scene.session.document;
+    let mut ordered = space_in_drawing_order(document, scene.interaction_block_handle());
+    if !forward {
+        ordered.reverse();
+    }
+    let selected: rustc_hash::FxHashSet<_> = selected.iter().copied().collect();
+    let mut passing: Vec<document::Handle> = Vec::new();
+    let mut boxes: Vec<PlanBox> = Vec::new();
+    for handle in ordered {
+        let Some(entity) = document.get_entity(handle) else {
+            continue;
+        };
+        if selected.contains(&handle) {
+            passing.push(handle);
+            boxes.push(plan_box(document, entity));
+            continue;
+        }
+        let sheet = matches!(entity, document::EntityType::Viewport(viewport) if viewport.id <= 1);
+        if boxes.is_empty() || sheet || !scene.entity_visible_for_offscreen(entity, false, None, None, None) {
+            continue;
+        }
+        let own = plan_box(document, entity);
+        if boxes.iter().any(|passing| boxes_overlap(passing, &own)) {
+            return Some((handle, passing));
+        }
+    }
+    None
+}
+
+/// Insert the selected block next to the extremal reference in effective draw
+/// order. Renumber the ordered siblings to avoid ties or saturated sort keys.
+fn assign_relative_group_keys(
+    document: &document::Document,
+    block: document::Handle,
+    selected: &[document::Handle],
+    references: &[document::Handle],
+    above: bool,
+) -> Option<Vec<(document::Handle, u64)>> {
+    let mut ordered = space_in_drawing_order(document, block);
     let selected_set: std::collections::HashSet<_> = selected.iter().copied().collect();
     let reference_set: std::collections::HashSet<_> = references.iter().copied().collect();
     let moved: Vec<_> = ordered
@@ -491,6 +559,10 @@ pub(super) fn start_texttofront(app: &mut OpenCADStudio, command_text: &str, i: 
 
 pub(super) fn start_draworder_front(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
+    if cmd == "DRAWORDER_CLEAR" {
+        app.clear_draw_order(i);
+        return Some(app.finish_dispatch(command_text));
+    }
     let selected: Vec<document::Handle> = app.tabs[i]
         .scene
         .selected_entities()
@@ -508,10 +580,12 @@ pub(super) fn start_draworder_front(app: &mut OpenCADStudio, command_text: &str,
         app.command_line.push_info(&command.prompt());
         app.tabs[i].active_cmd = Some(Box::new(command));
     } else {
-        let primitive = if cmd == "DRAWORDER_FRONT" {
-            "DRAWORDER FRONT"
-        } else {
-            "DRAWORDER BACK"
+        let primitive = match cmd {
+            "DRAWORDER_FRONT" => "DRAWORDER FRONT",
+            // Run on the selection itself, which then stays for the next step.
+            "DRAWORDER_FORWARD" => return start_draworder_args(app, "DRAWORDER FORWARD", i),
+            "DRAWORDER_BACKWARD" => return start_draworder_args(app, "DRAWORDER BACKWARD", i),
+            _ => "DRAWORDER BACK",
         };
         return Some(app.apply_cmd_result(crate::command::CmdResult::Relaunch(
             primitive.to_string(),
@@ -526,6 +600,10 @@ pub(super) fn start_draworder_args(app: &mut OpenCADStudio, command_text: &str, 
     let parts: Vec<&str> = cmd.split_whitespace().collect();
     let option = parts.get(1).unwrap_or(&"").to_uppercase();
     let i = app.active_tab;
+    if matches!(option.as_str(), "C" | "CLEAR") {
+        app.clear_draw_order(i);
+        return Some(app.finish_dispatch(command_text));
+    }
     let selected: Vec<document::Handle> = app.tabs[i]
         .scene
         .selected_entities()
@@ -536,6 +614,12 @@ pub(super) fn start_draworder_args(app: &mut OpenCADStudio, command_text: &str, 
     if selected.is_empty() {
         app.command_line
             .push_error(crate::t!("DRAWORDER: select entities first.").as_ref());
+    } else if let Some(forward) = match option.as_str() {
+        "W" | "FORWARD" => Some(true),
+        "K" | "BACKWARD" => Some(false),
+        _ => None,
+    } {
+        app.step_draw_order(i, &selected, forward);
     } else {
         let relative_above = match option.as_str() {
             "A" | "ABOVE" => Some(true),
@@ -597,7 +681,7 @@ pub(super) fn start_draworder_args(app: &mut OpenCADStudio, command_text: &str, 
             }
         } else {
             app.command_line.push_error(
-                crate::t!("Usage: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>").as_ref()
+                crate::t!("Usage: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR").as_ref()
             );
         }
     }
@@ -732,6 +816,57 @@ pub(super) fn start_draworder(app: &mut OpenCADStudio, command_text: &str, i: us
 }
 
 impl OpenCADStudio {
+    /// Takes `selected` one step forward or backward, past the nearest object
+    /// it overlaps.
+    fn step_draw_order(&mut self, i: usize, selected: &[document::Handle], forward: bool) {
+        let Some((reference, passing)) = draw_order_step(&self.tabs[i].scene, selected, forward) else {
+            self.command_line.push_info(
+                if forward {
+                    crate::t!("DRAWORDER: nothing that overlaps the selection is in front of it.")
+                } else {
+                    crate::t!("DRAWORDER: nothing that overlaps the selection is behind it.")
+                }
+                .as_ref(),
+            );
+            return;
+        };
+        self.push_undo_snapshot(i, "DRAWORDER");
+        self.apply_draw_order(i, &passing, None, Some((forward, &[reference])));
+        self.command_line.push_info(
+            if forward {
+                crate::t!("DRAWORDER: one step forward.")
+            } else {
+                crate::t!("DRAWORDER: one step backward.")
+            }
+            .as_ref(),
+        );
+    }
+
+    /// Forgets the order given to the objects of the current space, also on
+    /// locked layers: they are drawn in the order they were made in again.
+    fn clear_draw_order(&mut self, i: usize) {
+        use document::objects::ObjectType;
+        let block = self.tabs[i].scene.interaction_block_handle();
+        let objects = &self.tabs[i].scene.session.document.objects;
+        let table = objects.iter().find_map(|(handle, object)| match object {
+            ObjectType::SortEntitiesTable(table) if table.block_owner_handle == block && !table.is_empty() => {
+                Some(*handle)
+            }
+            _ => None,
+        });
+        if let Some(table) = table {
+            self.push_undo_snapshot(i, "DRAWORDER");
+            let objects = &mut self.tabs[i].scene.session.document.objects;
+            if let Some(ObjectType::SortEntitiesTable(table)) = objects.get_mut(&table) {
+                table.clear();
+            }
+            self.tabs[i].scene.bump_geometry_no_blocks();
+            self.tabs[i].dirty = true;
+        }
+        self.command_line
+            .push_info(crate::t!("DRAWORDER: the objects are drawn in the order they were made in.").as_ref());
+    }
+
     /// Put `selected` in front of or behind everything in its space
     /// (`to_front`), or above / under `relative`'s reference objects. The
     /// order is written to the space's sort table. `Some(None)`: reordered
@@ -2302,5 +2437,117 @@ mod tests {
             .is_some_and(
                 |command| command.name() == "DRAWORDER" && command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())
             ));
+    }
+
+    /// Circles of radius 10, one at each `x`, made from the first to the last.
+    fn circles(app: &mut OpenCADStudio, at: &[f64]) -> Vec<document::Handle> {
+        let i = app.active_tab;
+        let circle = |x: &f64| {
+            let mut circle = document::entities::Circle::new();
+            circle.center = document::types::Vector3::new(*x, 0.0, 0.0);
+            circle.radius = 10.0;
+            EntityType::Circle(circle)
+        };
+        at.iter().map(|x| app.tabs[i].scene.add_entity(circle(x))).collect()
+    }
+
+    /// The places of `made` in the order they are drawn in, lowest first.
+    fn drawn(app: &OpenCADStudio, made: &[document::Handle]) -> Vec<usize> {
+        let scene = &app.tabs[app.active_tab].scene;
+        space_in_drawing_order(&scene.session.document, scene.interaction_block_handle())
+            .iter()
+            .filter_map(|handle| made.iter().position(|one| one == handle))
+            .collect()
+    }
+
+    fn select(app: &mut OpenCADStudio, handles: &[document::Handle]) {
+        let i = app.active_tab;
+        app.tabs[i].scene.replace_selection(handles.iter().copied().collect());
+    }
+
+    #[test]
+    fn a_step_passes_the_next_object_that_overlaps() {
+        let mut app = fresh_app();
+        // 0, 2 and 4 lie on each other, 1 and 3 elsewhere.
+        let made = circles(&mut app, &[0.0, 100.0, 5.0, 100.0, 10.0]);
+        let steps = |app: &OpenCADStudio| app.tabs[app.active_tab].history.undo_stack.len();
+        select(&mut app, &made[..1]);
+        let _ = app.run_command_line("DRAWORDER_FORWARD");
+        assert_eq!(drawn(&app, &made), [1, 2, 0, 3, 4]);
+        // The selection stays, so the next step needs no new one.
+        let _ = app.dispatch_command("DRAWORDER W");
+        assert_eq!(drawn(&app, &made), [1, 2, 3, 4, 0]);
+        let before = steps(&app);
+        let _ = app.run_command_line("DRAWORDER_FORWARD");
+        assert_eq!(drawn(&app, &made), [1, 2, 3, 4, 0], "in front of all it overlaps");
+        assert_eq!(steps(&app), before);
+
+        let _ = app.dispatch_command("DRAWORDER K");
+        assert_eq!(drawn(&app, &made), [1, 2, 3, 0, 4]);
+        app.undo_active_tab();
+        assert_eq!(drawn(&app, &made), [1, 2, 3, 4, 0]);
+        for _ in 0..2 {
+            let _ = app.run_command_line("DRAWORDER_BACKWARD");
+        }
+        assert_eq!(drawn(&app, &made), [1, 0, 2, 3, 4]);
+    }
+
+    /// Of several objects, those that the passed one lies in front of go past
+    /// it together; one that is in front of it already stays where it is.
+    #[test]
+    fn a_step_of_several_objects_sends_none_of_them_back() {
+        let mut app = fresh_app();
+        let made = circles(&mut app, &[0.0, 5.0, 100.0, 105.0]);
+        select(&mut app, &[made[0], made[3]]);
+        let _ = app.run_command_line("DRAWORDER W");
+        assert_eq!(drawn(&app, &made), [1, 0, 2, 3]);
+
+        let mut app = fresh_app();
+        let made = circles(&mut app, &[0.0, 1.0, 2.0]);
+        select(&mut app, &made[..2]);
+        let _ = app.run_command_line("DRAWORDER W");
+        assert_eq!(drawn(&app, &made), [2, 0, 1]);
+    }
+
+    #[test]
+    fn a_step_skips_what_is_not_shown() {
+        let mut app = fresh_app();
+        let i = app.active_tab;
+        let made = circles(&mut app, &[0.0, 1.0, 2.0]);
+        let document = &mut app.tabs[i].scene.session.document;
+        let mut layer = document::tables::Layer::new("OFF");
+        layer.flags.off = true;
+        document.layers.add(layer).unwrap();
+        document.get_entity_mut(made[1]).unwrap().common_mut().layer = "OFF".into();
+        select(&mut app, &made[..1]);
+        let _ = app.run_command_line("DRAWORDER W");
+        assert_eq!(drawn(&app, &made), [1, 2, 0]);
+    }
+
+    #[test]
+    fn clear_draws_the_objects_in_the_order_they_were_made_in() {
+        let mut app = fresh_app();
+        let made = circles(&mut app, &[0.0, 1.0, 2.0]);
+        select(&mut app, &made[..1]);
+        let _ = app.run_command_line("DRAWORDER F");
+        assert_eq!(drawn(&app, &made), [1, 2, 0]);
+        select(&mut app, &[]);
+        let _ = app.run_command_line("DRAWORDER_CLEAR");
+        assert_eq!(drawn(&app, &made), [0, 1, 2]);
+        app.undo_active_tab();
+        assert_eq!(drawn(&app, &made), [1, 2, 0]);
+    }
+
+    #[test]
+    fn the_prompt_takes_the_steps_and_clear() {
+        use crate::command::{CadCommand, CmdResult};
+        let handle = document::Handle::new(0x20);
+        for word in ["W", "forward", "K", "BACKWARD", "C", "clear"] {
+            let answer = DrawOrderCommand::new(vec![handle]).on_text_input(word);
+            let Some(CmdResult::Relaunch(line, handles)) = answer else {
+                panic!("{word} starts nothing");
+            };
+            assert_eq!((line, handles), (format!("DRAWORDER {}", word.to_uppercase()), vec![handle]));
+        }
     }
 }

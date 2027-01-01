@@ -8,12 +8,17 @@ use crate::common::{compare_options, fit_options, make_scan, make_scan_without_p
 
 /// Two scans under the bridge that only repeats, and the place of the second.
 pub fn bridge_pair(scanner_known: bool) -> (Cloud, CloudIndex, Cloud, CloudIndex, Pose) {
+    bridge_pair_every(1.0, scanner_known)
+}
+
+/// [`bridge_pair`] with a ray every `step` degrees.
+pub fn bridge_pair_every(step: f64, scanner_known: bool) -> (Cloud, CloudIndex, Cloud, CloudIndex, Pose) {
     let scene = scene::bridge();
     let plan = |x: f64, y: f64, h: f64, seed: u64| {
         let mut plan = Plan::street(Vec3::new(x, y, 1.6), h, seed);
         plan.horizontal_fov = 360f64.to_radians();
         plan.vertical_fov = 150f64.to_radians();
-        plan.step = 1f64.to_radians();
+        plan.step = step.to_radians();
         plan.noise = 0.002;
         plan.max_range = 20.0;
         plan

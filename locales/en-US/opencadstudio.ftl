@@ -1664,7 +1664,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: unlock existing viewport layers first.
     .draworder-moved-entities-to-back = DRAWORDER: moved __ocs_fmt_0__ entities to back.
     .draworder-select-objects-then-press-enter = DRAWORDER  select objects, then press Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [Above / Under / Front / Back] <Back>:
+    .draworder-above-under-front-back-back = DRAWORDER  [Above / Under / Front / Back / forWard / bacKward / Clear] <Back>:
     .the-solid-could-not-be-encoded-as-acis = The solid could not be encoded as ACIS.
     .the-surface-could-not-be-encoded-as-acis = The surface could not be encoded as ACIS.
     .the-result-could-not-be-encoded-as-acis = The result could not be encoded as ACIS.
@@ -2497,14 +2497,6 @@ common =
           Types: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }Blocks: __ocs_fmt_0__
     .handles = { "\u000A" }Handles: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = from (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) to (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  len=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = center (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  area=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = center (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  start=__ocs_fmt_4__ end=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ vertices  closed=__ocs_fmt_1__  elevation=__ocs_fmt_2__
-    .h-4-at-4-4 = "__ocs_fmt_0__"  h=__ocs_fmt_1__  at (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = block="__ocs_fmt_0__"  at (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  scale=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  rot=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = __ocs_fmt_0__ ctrl pts  degree=__ocs_fmt_1__  closed=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = center (__ocs_fmt_0__,__ocs_fmt_1__)  major_len=__ocs_fmt_2__  ratio=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ vertices
     .ctrl-pts = __ocs_fmt_0__ ctrl pts
     .unexpected = unexpected '__ocs_fmt_0__'
@@ -3384,7 +3376,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Usage: CAL <expression>   e.g. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Usage: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Handle:__ocs_fmt_1__  Layer:__ocs_fmt_2__  Color:__ocs_fmt_3__  LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Total (__ocs_fmt_0__)  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3562,6 +3553,8 @@ draw =
     .ellipse-rotation-below = Rotation must be below 89.4 degrees.
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis)  Specify second endpoint of major axis:
     .ellipse-arc-specify-center = ELLIPSE ARC  Specify center:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Specify first endpoint of major axis:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Specify second endpoint of major axis:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Specify end angle point or type an angle  [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Specify major axis endpoint:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Specify minor axis point or type half-length  [major r=__ocs_arg_r__]:
@@ -5130,6 +5123,7 @@ insert =
     .xref-unresolved-external-references = XREF  Unresolved external references: __ocs_fmt_0__ — drop the referenced DWG/DXF/IFC files on the page to register them, then reopen this drawing or run XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) copied to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ object(s) copied to clipboard.
+    .copied-block-is-plain = Block "__ocs_fmt_0__" is copied without its dynamic parameters: they hold data that cannot be copied.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ object(s) cut to clipboard.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6130,6 +6124,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Front / Back]  (Above/Under <handle> by typing):
     .draworder-moved-entities-to = DRAWORDER: moved __ocs_fmt_0__ entities to __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: moved __ocs_fmt_0__ entities __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: nothing that overlaps the selection is in front of it.
+    .draworder-nothing-behind = DRAWORDER: nothing that overlaps the selection is behind it.
+    .draworder-one-step-forward = DRAWORDER: one step forward.
+    .draworder-one-step-backward = DRAWORDER: one step backward.
+    .draworder-order-of-creation = DRAWORDER: the objects are drawn in the order they were made in.
     .drawing-limits-4-4-to-4-4 = Drawing limits: __ocs_fmt_0__,__ocs_fmt_1__ to __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = Drawing: __ocs_fmt_0__
     .file-tabs =
@@ -6249,7 +6248,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Underlay __ocs_fmt_0__: fade=__ocs_fmt_1__, contrast=__ocs_fmt_2__, on=__ocs_fmt_3__, clip=__ocs_fmt_4__, mono=__ocs_fmt_5__
     .updated-changed-underlay-s = Updated __ocs_fmt_0__ underlay(s).
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Usage: ANNOSCALE <ratio>  e.g. 1:50, 2:1, or a factor
-    .usage-draworder-f-front-b-back-a-above-handle = Usage: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = Usage: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Usage: HYPERLINK <url>   (select objects first)
     .usage-plotstyle-load-clear-status = Usage: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Usage: SCALELISTEDIT DELETE <name>
@@ -9346,6 +9345,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Enter name of drawing to open:
     .open-not-found = OPEN: file not found: __ocs_fmt_0__
+    .no-file-dialog = No file dialog could be shown: this desktop has neither a file portal nor zenity. Install zenity, or xdg-desktop-portal with the part for your desktop.
     .saveas-format = SAVEAS  Enter file format [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Save drawing as <__ocs_arg_name__>:
     .dxf-precision = Enter decimal places of accuracy (0 to 16) or [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9907,6 +9907,7 @@ menu-labels =
     .boundary = Boundary...
     .bring-above-objects = Bring Above Objects
     .bring-dimensions-to-front = Bring Dimensions to Front
+    .bring-forward = Bring Forward
     .bring-leaders-to-front = Bring Leaders to Front
     .bring-text-to-front = Bring Text to Front
     .change-space = Change Space
@@ -10017,6 +10018,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = Select Objects
     .send-hatches-to-back = Send Hatches to Back
+    .send-backward = Send Backward
     .send-under-objects = Send Under Objects
     .send = Send...
     .set-variable = Set Variable
@@ -12815,6 +12817,7 @@ civil-cmd =
     .stockpile-drawn-toe-is-left-out = drawn toe __ocs_fmt_0__ is left out: __ocs_fmt_1__
     .stockpile-is-not-measured = __ocs_fmt_0__ is not measured: __ocs_fmt_1__
     .stockpile-line-cuts-no-pile-in-two = line __ocs_fmt_0__ cuts no pile in two.
+    .stockpile-line-ends-inside-which-is-not-cut = line __ocs_fmt_0__ ends inside __ocs_fmt_1__, which is not cut: draw the line right across it.
     .stockpile-line-cuts-a-pile-another-line-already = line __ocs_fmt_0__ cuts a pile another line already cuts; one line a pile.
     .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: __ocs_fmt_1__ toes drawn on layer "__ocs_fmt_2__" (one undo step).
     .stockpile-which-points-ground-classes-from-point = Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL.
@@ -18501,3 +18504,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Delete Selected Layouts (__ocs_fmt_0__)
+    .deleted = Layouts deleted: __ocs_fmt_0__
+    .copy = Copy Selected Layouts (__ocs_fmt_0__)
+    .copied = Layouts copied: __ocs_fmt_0__
+    .plot = Plot Selected Layouts (__ocs_fmt_0__)...
+    .page-setup = Page Setup for Selected Layouts (__ocs_fmt_0__)...
+    .applies-to = Applies to: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Merge Hatches
+    .prompt = Select hatches to merge:
+    .too-few = Select at least two hatches.
+    .merged = Hatches merged: __ocs_fmt_0__
+    .plane = The hatches do not lie in one plane.
+    .outline = The outline of these hatches cannot be merged.
+    .separated = Separate hatches created: __ocs_fmt_0__
+    .one-area = The hatch has only one area, so there is nothing to separate.

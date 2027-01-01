@@ -1649,7 +1649,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: önce mevcut görünüm katmanlarının kilidini açın.
     .draworder-moved-entities-to-back = DRAWORDER: __ocs_fmt_0__ nesne { common.back } konumuna taşındı.
     .draworder-select-objects-then-press-enter = DRAWORDER  Nesneleri seçip Enter'a basın:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/öne (W)/arkaya (K)/temizle (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = Katı, ACIS olarak kodlanamadı.
     .the-surface-could-not-be-encoded-as-acis = Yüzey, ACIS olarak kodlanamadı.
     .the-result-could-not-be-encoded-as-acis = Sonuç, ACIS olarak kodlanamadı.
@@ -2479,14 +2479,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = beklenmeyen “__ocs_fmt_0__”
@@ -3361,7 +3353,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Kullanım: CAL <expression> ör. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Kullanım: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Tanıtıcı:__ocs_fmt_1__  Katman:__ocs_fmt_2__  Renk:__ocs_fmt_3__  ÇT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Toplam (__ocs_fmt_0__)  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3535,6 +3526,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Eksen)  Küçük eksen noktasını belirtin veya yarı uzunluğu yazın [büyük yarıçap=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Eksen)  Büyük eksenin ikinci uç noktasını belirtin:
     .ellipse-arc-specify-center = ELLIPSE ARC  Merkezi belirtin:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Büyük eksenin ilk uç noktasını belirtin:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Büyük eksenin ikinci uç noktasını belirtin:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Bitiş açısı noktasını belirtin veya açıyı yazın [başlangıç=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Büyük eksen uç noktasını belirtin:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Küçük eksen noktasını belirtin veya yarı uzunluğu yazın [büyük yarıçap=__ocs_arg_r__]:
@@ -5083,6 +5076,7 @@ insert =
     .xref-unresolved-external-references = XREF  Çözümlenemeyen harici referanslar: __ocs_fmt_0__ — referans verilen DWG/DXF/IFC dosyalarını sayfaya bırakarak kaydedin, sonra bu çizimi yeniden açın veya XRELOAD komutunu çalıştırın.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ nesne panoya kopyalandı (taban __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ nesne panoya kopyalandı.
+    .copied-block-is-plain = "__ocs_fmt_0__" bloğu dinamik parametreleri olmadan kopyalandı: kopyalanamayan veriler içeriyorlar.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ nesne panoya kesildi.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6085,6 +6079,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Ön / Arka] (yazarak: Üstünde/Altında <tutamaç>):
     .draworder-moved-entities-to = DRAWORDER: __ocs_fmt_0__ nesne __ocs_fmt_1__ konumuna taşındı.
     .draworder-moved-entities-x = DRAWORDER: __ocs_fmt_0__ nesne __ocs_fmt_1__ __ocs_fmt_2__ taşındı.
+    .draworder-nothing-in-front = DRAWORDER: seçimin önünde onunla örtüşen bir nesne yok.
+    .draworder-nothing-behind = DRAWORDER: seçimin arkasında onunla örtüşen bir nesne yok.
+    .draworder-one-step-forward = DRAWORDER: bir düzey öne.
+    .draworder-one-step-backward = DRAWORDER: bir düzey arkaya.
+    .draworder-order-of-creation = DRAWORDER: nesneler oluşturuldukları sırayla çiziliyor.
     .drawing-limits-4-4-to-4-4 = Çizim sınırları: __ocs_fmt_0__,__ocs_fmt_1__ ile __ocs_fmt_2__,__ocs_fmt_3__ arası.
     .drawing = Çizim: __ocs_fmt_0__
     .file-tabs = Dosya Sekmeleri
@@ -6192,7 +6191,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Altlık __ocs_fmt_0__: solukluk=__ocs_fmt_1__, karşıtlık=__ocs_fmt_2__, açık=__ocs_fmt_3__, kırp=__ocs_fmt_4__, tek renk=__ocs_fmt_5__
     .updated-changed-underlay-s = __ocs_fmt_0__ altlık güncellendi.
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Kullanım: ANNOSCALE <ratio> ör. 1:50, 2:1 veya bir katsayı
-    .usage-draworder-f-front-b-back-a-above-handle = Kullanım: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = Kullanım: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Kullanım: HYPERLINK <url> (önce nesneleri seçin)
     .usage-plotstyle-load-clear-status = Kullanım: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Kullanım: SCALELISTEDIT DELETE <name>
@@ -9262,6 +9261,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Açılacak çizimin adını girin:
     .open-not-found = OPEN: dosya bulunamadı: __ocs_fmt_0__
+    .no-file-dialog = Dosya penceresi gösterilemedi: bu masaüstünde ne dosya portalı ne de zenity var. zenity ya da masaüstünüze uygun parçasıyla birlikte xdg-desktop-portal kurun.
     .saveas-format = SAVEAS  Dosya biçimini girin [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Çizimi farklı kaydet <__ocs_arg_name__>:
     .dxf-precision = Ondalık basamak hassasiyetini girin (0 ile 16 arası) veya [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9820,6 +9820,7 @@ menu-labels =
     .boundary = Sınır...
     .bring-above-objects = Nesnelerin Üstüne Getir
     .bring-dimensions-to-front = Ölçüleri Öne Getir
+    .bring-forward = Bir Öne Getir
     .bring-leaders-to-front = Kılavuzları Öne Getir
     .bring-text-to-front = Metni Öne Getir
     .change-space = Alanı Değiştir
@@ -9930,6 +9931,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = Nesneleri Seç
     .send-hatches-to-back = Taramaları Arkaya Gönder
+    .send-backward = Bir Arkaya Gönder
     .send-under-objects = Nesnelerin Altına Gönder
     .send = Gönder...
     .set-variable = Değişken Ayarla
@@ -12728,6 +12730,7 @@ civil-cmd =
     .stockpile-drawn-toe-is-left-out = drawn toe __ocs_fmt_0__ is left out: __ocs_fmt_1__
     .stockpile-is-not-measured = __ocs_fmt_0__ is not measured: __ocs_fmt_1__
     .stockpile-line-cuts-no-pile-in-two = line __ocs_fmt_0__ cuts no pile in two.
+    .stockpile-line-ends-inside-which-is-not-cut = line __ocs_fmt_0__ ends inside __ocs_fmt_1__, which is not cut: draw the line right across it.
     .stockpile-line-cuts-a-pile-another-line-already = line __ocs_fmt_0__ cuts a pile another line already cuts; one line a pile.
     .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: __ocs_fmt_1__ toes drawn on layer "__ocs_fmt_2__" (one undo step).
     .stockpile-which-points-ground-classes-from-point = Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL.
@@ -18414,3 +18417,22 @@ area-by-point =
 main-window =
     .remember = Ana pencerenin boyutunu hatırla
     .remember-off = Kapalıyken program hep tam ekran kaplayarak açılır
+
+layout-tab-selection =
+    .delete = Seçili yerleşimleri sil (__ocs_fmt_0__)
+    .deleted = Silinen yerleşimler: __ocs_fmt_0__
+    .copy = Seçili yerleşimleri kopyala (__ocs_fmt_0__)
+    .copied = Kopyalanan yerleşimler: __ocs_fmt_0__
+    .plot = Seçili yerleşimleri yazdır (__ocs_fmt_0__)...
+    .page-setup = Seçili yerleşimlerin sayfa ayarı (__ocs_fmt_0__)...
+    .applies-to = Şunlar için geçerli: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Taramaları Birleştir
+    .prompt = Birleştirilecek taramaları seçin:
+    .too-few = En az iki tarama seçin.
+    .merged = Birleştirilen taramalar: __ocs_fmt_0__
+    .plane = Taramalar aynı düzlemde değil.
+    .outline = Bu taramaların dış hattı birleştirilemiyor.
+    .separated = Oluşturulan ayrı taramalar: __ocs_fmt_0__
+    .one-area = Taramanın tek bir alanı var, ayrılacak bir şey yok.

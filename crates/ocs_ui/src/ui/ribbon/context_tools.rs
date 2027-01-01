@@ -235,6 +235,13 @@ impl Ribbon {
         self.point_cloud_ctx
     }
 
+    /// Whether the tab with this module id is on the tab row, where the user
+    /// can press it; `None` when there is no such tab.
+    pub fn tab_on_row(&self, id: &str) -> Option<bool> {
+        let index = self.modules.iter().position(|m| m.id() == id)?;
+        Some(self.tab_shows(index, id))
+    }
+
     /// Select a tab by its module id.
     pub fn select_by_id(&mut self, id: &str) -> bool {
         match self.modules.iter().position(|m| m.id() == id) {

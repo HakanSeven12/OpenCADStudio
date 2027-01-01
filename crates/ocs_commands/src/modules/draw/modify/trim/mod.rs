@@ -46,6 +46,7 @@ use crate::t;
 use super::entity_index::{modify_aabb, ModifyEntityIndex};
 
 mod hatch_region;
+pub use hatch_region::{merge_hatches, MergeError};
 
 // ── Dropdown constants ─────────────────────────────────────────────────────
 

@@ -239,6 +239,17 @@ impl OpenCADStudio {
         );
         super::super::command_driver::clipboard::keep_parametric_source(document, &entities, &mut deps);
         let count = entities.len();
+        let plain: Vec<String> = deps
+            .blocks
+            .iter()
+            .filter(|block| block.graph.is_none() && document.is_dynamic_block(block.source))
+            .map(|block| block.name.clone())
+            .collect();
+        for name in plain {
+            self.command_line.push_warning(
+                crate::tf!("Block \"{}\" is copied without its dynamic parameters: they hold data that cannot be copied.", name).as_ref(),
+            );
+        }
         self.copied.clipboard_base = base;
         self.copied.clipboard_ucs = Some(self.tabs[i].ucs_xform());
         self.copied.clipboard = entities;

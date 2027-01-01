@@ -5,9 +5,9 @@
 
 #[cfg(test)]
 mod tests {
-    use crate::ui::messages::LayoutMsg;
     use crate::app::{Message, OpenCADStudio};
     use crate::ui::dock::PanelId;
+    use crate::ui::messages::{ArrowKey, LayoutMsg, ViewportMsg};
     use crate::ui::window::layer_walk::{LayerWalkMenuItem, LayerWalkMsg};
     use document::entities::Line;
     use document::EntityType;
@@ -646,26 +646,86 @@ mod tests {
         assert_eq!(session(&app).pattern.as_deref(), Some("D*"));
     }
 
-    #[test]
-    fn keyboard_navigation_steps_through_the_list() {
-        let mut app = three_layer_drawing();
-        app.open_layer_walk();
+    fn click_row(app: &mut OpenCADStudio, name: &str) {
         walk(
-            &mut app,
+            app,
             LayerWalkMsg::RowClick {
-                name: "0".into(),
+                name: name.into(),
                 ctrl: false,
                 shift: false,
             },
         );
-        assert!(app.layer_walk_owns_arrows());
-        walk(&mut app, LayerWalkMsg::KeyNav { up: false });
-        assert_eq!(session(&app).selected, vec!["DOOR"]);
-        walk(&mut app, LayerWalkMsg::KeyNav { up: true });
-        assert_eq!(session(&app).selected, vec!["0"]);
-        // A click in the drawing gives the arrows back.
-        app.layer_walk_lost_focus();
-        assert!(!app.layer_walk_owns_arrows());
+    }
+
+    /// An arrow as the main window sends it when no text field has the cursor.
+    fn arrow(app: &mut OpenCADStudio, direction: ArrowKey) {
+        let _ = app.update(Message::ArrowKeyPressed {
+            direction,
+            shortcut: String::new(),
+            extend_selection: false,
+        });
+    }
+
+    #[test]
+    fn up_and_down_after_a_click_walk_the_layers_and_stop_at_the_ends() {
+        let mut app = three_layer_drawing();
+        app.open_layer_walk();
+        assert_eq!(rows(&app), ["0", "DOOR", "GHOST", "WALLS"]);
+        click_row(&mut app, "0");
+        arrow(&mut app, ArrowKey::Up);
+        assert_eq!(session(&app).selected, ["0"], "the first row: Up stops");
+        arrow(&mut app, ArrowKey::Down);
+        assert_eq!(session(&app).selected, ["DOOR"]);
+        assert_eq!(
+            hidden(&app, &["0", "DOOR", "WALLS"]),
+            ["0", "WALLS"],
+            "the drawing shows the layer reached"
+        );
+        for _ in 0..4 {
+            arrow(&mut app, ArrowKey::Down);
+        }
+        assert_eq!(
+            session(&app).selected,
+            ["WALLS"],
+            "the last row: Down stops"
+        );
+        arrow(&mut app, ArrowKey::Up);
+        assert_eq!(session(&app).selected, ["GHOST"]);
+    }
+
+    #[test]
+    fn the_arrows_leave_the_walk_alone_without_a_click_in_its_list() {
+        let mut app = three_layer_drawing();
+        app.open_layer_walk();
+        let all = session(&app).selected.clone();
+        arrow(&mut app, ArrowKey::Down);
+        assert_eq!(session(&app).selected, all, "no click yet");
+        click_row(&mut app, "0");
+        walk(&mut app, LayerWalkMsg::FilterEdit("D".into()));
+        arrow(&mut app, ArrowKey::Down);
+        assert_eq!(session(&app).selected, ["0"], "typing in the filter");
+        click_row(&mut app, "0");
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
+        arrow(&mut app, ArrowKey::Down);
+        assert_eq!(session(&app).selected, ["0"], "a click in the drawing");
+    }
+
+    #[test]
+    fn the_arrows_do_not_change_the_selection_an_open_card_is_about() {
+        let mut app = three_layer_drawing();
+        app.open_layer_walk();
+        click_row(&mut app, "GHOST");
+        walk(&mut app, LayerWalkMsg::Purge);
+        assert!(session(&app).purge_confirm);
+        arrow(&mut app, ArrowKey::Down);
+        assert_eq!(session(&app).selected, ["GHOST"]);
+        walk(&mut app, LayerWalkMsg::PurgeConfirm(false));
+        walk(&mut app, LayerWalkMsg::Inspect);
+        arrow(&mut app, ArrowKey::Down);
+        assert_eq!(session(&app).selected, ["GHOST"]);
+        walk(&mut app, LayerWalkMsg::InspectClose);
+        arrow(&mut app, ArrowKey::Down);
+        assert_eq!(session(&app).selected, ["WALLS"]);
     }
 
     #[test]

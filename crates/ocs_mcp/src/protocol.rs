@@ -31,12 +31,10 @@ pub(crate) const CACHE_TTL_MS: u64 = 3_600_000;
 /// Freshness for resources/*, which vary as sessions open and snapshots
 /// land. Tools and discovery are static by comparison, so they keep the hour.
 pub(crate) const RESOURCE_TTL_MS: u64 = 60_000;
-/// Era-aware rendering. On the modern protocol the structured content is
-/// first-class, so the text copy is truncated to a summary instead of
-/// sending every result twice on the wire (large reads are megabytes).
-/// Legacy clients, and error results (which carry no structured content
-/// to fall back on), always keep the full text.
-pub(crate) fn tool_result_era(value: Value, modern: bool) -> Value {
+/// The result of a tool call. The text always holds the whole JSON, also on
+/// the modern protocol: many clients show the model the text alone and leave
+/// `structuredContent` out (#6518).
+pub(crate) fn tool_result(value: Value) -> Value {
     if value.get("$resource").is_some() || value.get("$image").is_some() {
         let mut content = Vec::new();
         if let Some(res) = value.get("$resource") {
@@ -67,18 +65,8 @@ pub(crate) fn tool_result_era(value: Value, modern: bool) -> Value {
         });
     }
     let is_err = value["ok"].as_bool() == Some(false);
-    let text = if modern && !is_err {
-        let full = value.to_string();
-        if full.chars().count() <= 240 {
-            full
-        } else {
-            format!("{}…", full.chars().take(240).collect::<String>())
-        }
-    } else {
-        value.to_string()
-    };
     let mut result = json!({
-        "content":[{"type":"text","text":text}],
+        "content":[{"type":"text","text":value.to_string()}],
         "isError": is_err,
     });
     // Strict clients validate structuredContent against outputSchema, which
@@ -292,7 +280,7 @@ pub(crate) fn poll_task(
             task_value(task, "working")
         }
         Ok(value) => {
-            task.result = Some(tool_result_era(value, true));
+            task.result = Some(tool_result(value));
             task_value(task, "completed")
         }
         // Don't cache a cancel as failure: the client moved on, and the
@@ -736,7 +724,7 @@ pub(crate) fn handle_message_for(
             // infrastructure failures become -32603 (nothing to fix in-band);
             // a cancelled request gets no response at all (spec SHOULD).
             let result = match called {
-                Ok(value) => tool_result_era(value, modern),
+                Ok(value) => tool_result(value),
                 Err(CallError::Tool(message)) => error_result(message),
                 Err(CallError::Infra(message)) => return Some(rpc_error(id, -32603, message)),
                 Err(CallError::Cancelled) => return None,
@@ -1903,7 +1891,7 @@ mod tests {
                 }
             }
         });
-        let structured = tool_result_era(tile_tool_output, false);
+        let structured = tool_result(tile_tool_output);
         assert_eq!(structured["isError"], false);
         assert_eq!(structured["structuredContent"]["pyramid"]["level"], 1);
         assert_eq!(structured["structuredContent"]["pyramid"]["x"], 0);
@@ -1958,31 +1946,23 @@ mod tests {
             "geometry_revision": 3,
             "camera_revision": 4
         });
-        let result = tool_result_era(sample, false);
+        let result = tool_result(sample);
         assert_eq!(result["isError"], false);
         assert_eq!(result["structuredContent"]["ok"], true);
         assert_eq!(result["structuredContent"]["revision"], 2);
     }
 
     #[test]
-    fn modern_tool_results_deduplicate_the_text_copy() {
+    fn the_text_of_a_tool_result_is_the_whole_json() {
         let big = json!({"ok": true, "status": "completed", "payload": "x".repeat(1000)});
-        // Legacy keeps the full text copy alongside structuredContent.
-        let legacy = tool_result_era(big.clone(), false);
-        assert_eq!(
-            legacy["content"][0]["text"].as_str().unwrap().len(),
-            big.to_string().len()
-        );
-        // Modern truncates the text copy; structuredContent stays whole.
-        let modern = tool_result_era(big.clone(), true);
-        let text = modern["content"][0]["text"].as_str().unwrap();
-        assert!(text.len() < 300 && text.ends_with('…'), "{text:.40}…");
-        assert_eq!(modern["structuredContent"], big);
-        // Errors carry no structuredContent, so their text stays complete.
+        let result = tool_result(big.clone());
+        assert_eq!(result["content"][0]["text"], big.to_string());
+        assert_eq!(result["structuredContent"], big);
+        // Errors carry no structuredContent.
         let err = json!({"ok": false, "error": "x".repeat(1000)});
-        let modern_err = tool_result_era(err.clone(), true);
-        assert_eq!(modern_err["content"][0]["text"], err.to_string());
-        assert!(modern_err.get("structuredContent").is_none());
+        let result = tool_result(err.clone());
+        assert_eq!(result["content"][0]["text"], err.to_string());
+        assert!(result.get("structuredContent").is_none());
     }
 
     #[test]
@@ -2006,7 +1986,7 @@ mod tests {
                 }
             }
         });
-        let res_res = tool_result_era(res_value, false);
+        let res_res = tool_result(res_value);
         assert_eq!(res_res["isError"], false);
         assert_eq!(res_res["structuredContent"]["_spatial"]["crs"], "CAD_WCS");
         assert_eq!(
@@ -2044,7 +2024,7 @@ mod tests {
             },
             "metadata": {"width": 800}
         });
-        let both_res = tool_result_era(both_value, false);
+        let both_res = tool_result(both_value);
         let both_content = both_res["content"].as_array().unwrap();
         assert!(both_content.iter().any(|c| c["type"] == "resource_link"));
         assert!(both_content.iter().any(|c| c["type"] == "image"));
@@ -2052,12 +2032,12 @@ mod tests {
 
     #[test]
     fn gui_failures_are_mcp_errors() {
-        let result = tool_result_era(json!({
+        let result = tool_result(json!({
             "ok":false,
             "status":"failed",
             "code":"stale_state",
             "error":"Refresh state before editing"
-        }), false);
+        }));
         assert_eq!(result["isError"], true);
         assert!(result.get("structuredContent").is_none());
         assert!(
@@ -2074,10 +2054,10 @@ mod tests {
             json!({"hash":"hash-1","uri":"cad://session/s/snapshot/hash-1.png"}),
             json!({"hash":"hash-2","uri":"cad://session/s/snapshot/hash-2.png","revision":12}),
         ] {
-            let result = tool_result_era(json!({
+            let result = tool_result(json!({
                 "$image":"capture-png",
                 "metadata":metadata
-            }), false);
+            }));
             assert_eq!(result["isError"], false);
             assert_eq!(result["structuredContent"], metadata);
             assert!(

@@ -1562,10 +1562,13 @@ impl OpenCADStudio {
             };
             self.command_line.push_error(reason.as_ref());
         } else {
+            let auto_scale = self.anno_scale.annotation_auto_scale;
             self.apply_property_op(i, "CHPROP", &unlocked, |app, handle| {
-                let _ = app.tabs[i]
+                app.tabs[i]
                     .scene
-                    .set_viewport_scale_named_for(handle, value);
+                    .change_viewport_scale(handle, auto_scale, |scene| {
+                        scene.set_viewport_scale_named_for(handle, value).is_some()
+                    });
             });
         }
         self.tabs[i].properties.edit_choice_open = None;

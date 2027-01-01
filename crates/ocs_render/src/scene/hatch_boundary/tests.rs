@@ -506,6 +506,12 @@ fn normal_hatch_alternates_fill_for_both_selected_and_picked_boundaries() {
                 model.boundary_sources.as_deref().unwrap(),
                 &handles.map(|h| vec![h])
             );
+            // HATCHMERGE must see the same boundaries as the renderer.
+            let merge_sources: Vec<_> = crate::scene::filled_hatch_paths(&hatch)
+                .into_iter()
+                .map(|path| path.boundary_handles)
+                .collect();
+            assert_eq!(merge_sources, handles.map(|h| vec![h]));
         }
     }
 }

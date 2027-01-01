@@ -359,36 +359,11 @@ fn styled_outline<'a>(
     rings: Vec<Vec<[f64; 2]>>,
     local_rings: Vec<LocalLoop<'a>>,
 ) -> HatchOutline<'a> {
-    // A single loop cannot nest inside anything, and nothing nests inside
-    // it: its depth is definitionally zero, `Outer` and `Ignore` keep it
-    // and `Normal` keeps it. Asking the kernel still runs the full
-    // simplify pass, which turned a cadastral parcel boundary carrying
-    // hundreds of thousands of folded-back segments into minutes per
-    // hatch while opening.
-    let depths = if rings.len() > 1 {
-        ocs_geom::geom2d::ring_nesting_depths(&rings)
-    } else {
-        vec![0]
-    };
-    // Normal alternates fill at every nesting level. Selected boundaries
-    // can have no flags on deeper loops, unlike point-picked (derived)
-    // paths. Both must reach the same even-odd fill.
-    use document::entities::HatchStyleType;
-    let has_external = matches!(dxf.style, HatchStyleType::Ignore)
-        && local_rings.iter().any(|(_, path)| path.flags.is_external());
+    let (keeps, depths) = kept_loops(dxf, &rings, &local_rings);
     let mut outline = HatchOutline::default();
-    for ((ring, (local, path)), depth) in rings.into_iter().zip(local_rings).zip(depths) {
-        let keep = match dxf.style {
-            HatchStyleType::Normal => true,
-            // An unflagged first island still cuts a hole (#3503).
-            HatchStyleType::Outer => {
-                depth <= 1 || path.flags.is_external() || path.flags.is_outermost()
-            }
-            // A counter stored as an external loop cuts a hole even with
-            // Ignore. Fall back to depth when no external flag is present.
-            HatchStyleType::Ignore if has_external => path.flags.is_external(),
-            HatchStyleType::Ignore => depth == 0,
-        };
+    for (((ring, (local, path)), depth), keep) in
+        rings.into_iter().zip(local_rings).zip(depths).zip(keeps)
+    {
         if !keep {
             continue;
         }
@@ -410,6 +385,55 @@ fn styled_outline<'a>(
         outline.sources.push(path.boundary_handles.clone());
     }
     outline
+}
+
+/// The loops of `dxf` that bound its fill under its island style, by even-odd,
+/// as the hatch is drawn.
+pub fn filled_hatch_paths(dxf: &DxfHatch) -> Vec<BoundaryPath> {
+    let loops = hatch_loops(dxf);
+    let (keeps, _) = kept_loops(dxf, &loops.rings, &loops.local_rings);
+    let kept = loops.local_rings.iter().zip(keeps).filter(|(_, keep)| *keep);
+    kept.map(|((_, path), _)| (*path).clone()).collect()
+}
+
+/// Which loops the island style of `dxf` keeps, and how deep each one lies.
+fn kept_loops(
+    dxf: &DxfHatch,
+    rings: &[Vec<[f64; 2]>],
+    local_rings: &[LocalLoop<'_>],
+) -> (Vec<bool>, Vec<usize>) {
+    // A single loop cannot nest inside anything, and nothing nests inside
+    // it: its depth is definitionally zero, `Outer` and `Ignore` keep it
+    // and `Normal` keeps it. Asking the kernel still runs the full
+    // simplify pass, which turned a cadastral parcel boundary carrying
+    // hundreds of thousands of folded-back segments into minutes per
+    // hatch while opening.
+    let depths = if rings.len() > 1 {
+        ocs_geom::geom2d::ring_nesting_depths(rings)
+    } else {
+        vec![0]
+    };
+    // Normal alternates fill at every nesting level. Selected boundaries
+    // can have no flags on deeper loops, unlike point-picked (derived)
+    // paths. Both must reach the same even-odd fill.
+    use document::entities::HatchStyleType;
+    let has_external = matches!(dxf.style, HatchStyleType::Ignore)
+        && local_rings.iter().any(|(_, path)| path.flags.is_external());
+    let keep = |(_, path): &LocalLoop<'_>, depth: usize| {
+        match dxf.style {
+            HatchStyleType::Normal => true,
+            // An unflagged first island still cuts a hole (#3503).
+            HatchStyleType::Outer => {
+                depth <= 1 || path.flags.is_external() || path.flags.is_outermost()
+            }
+            // A counter stored as an external loop cuts a hole even with
+            // Ignore. Fall back to depth when no external flag is present.
+            HatchStyleType::Ignore if has_external => path.flags.is_external(),
+            HatchStyleType::Ignore => depth == 0,
+        }
+    };
+    let keeps = local_rings.iter().zip(&depths).map(|(ring, depth)| keep(ring, *depth)).collect();
+    (keeps, depths)
 }
 
 // Even-odd: whether `p` lies in the area the closed rings fill.

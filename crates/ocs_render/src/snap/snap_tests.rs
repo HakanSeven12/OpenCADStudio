@@ -1434,7 +1434,7 @@ fn grid_snap_locks_beyond_aperture_with_independent_xy() {
 }
 
 #[test]
-fn running_nearest_fixes_line_start_but_per_override_still_defers() {
+fn running_modes_fix_line_start_but_per_override_still_defers() {
     let mut wire = WireModel::solid_f64(
         "line".into(),
         vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
@@ -1468,8 +1468,13 @@ fn running_nearest_fixes_line_start_but_per_override_still_defers() {
             (Vec3::X, Vec3::Y, Vec3::Z),
             None,
         )
-            .expect("the cursor is on the line")
     };
+
+    let running = std::mem::replace(&mut snapper.enabled, [SnapType::Perpendicular, SnapType::Tangent].into_iter().collect());
+    assert!(!snapper.offers_deferred());
+    assert!(pick(&snapper).is_none(), "PER and TAN wait for the second point (#6408)");
+    snapper.enabled = running;
+    let pick = |snapper: &Snapper| pick(snapper).expect("the cursor is on the line");
 
     let fixed = pick(&snapper);
     assert_eq!(fixed.snap_type, SnapType::Nearest);

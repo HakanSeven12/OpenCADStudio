@@ -1570,29 +1570,6 @@ fn a_geometry_edit_draws_the_saved_pictures_again() {
     assert_eq!((picture(&app, view), picture(&app, alignment)), (of_view, of_road));
 }
 
-/// A picture of a corridor panel, to look at. OCS_PICTURE is the file and
-/// OCS_PICTURE_OF the command; OCS_PICTURE_DRAWING opens a drawing in place
-/// of a new one. One picture a run: the renderer starts once a program.
-#[test]
-#[ignore = "writes a picture to look at"]
-fn a_picture_of_a_corridor_panel() {
-    let var = |name: &str| std::env::var(name).ok();
-    let (mut app, i) = app();
-    match var("OCS_PICTURE_DRAWING") {
-        Some(path) => app.tabs[i].scene.session.document = document::Document::from(document::io::dwg::DwgReader::from_file(path).unwrap().read().unwrap()),
-        None => drop(road(&mut app)),
-    }
-    app.tabs[i].scene.bump_geometry();
-    let _ = app.run_command_line(&var("OCS_PICTURE_OF").expect("OCS_PICTURE_OF"));
-    if let Some(section) = &app.dialogs.corridor_section_dialog {
-        let middle = section.cuts.as_ref().map_or(0, |c| c.cuts.len() / 2);
-        let _ = app.update_corridor_section(crate::ui::window::corridor_section::CorridorSectionMsg::Show(middle));
-    }
-    let _one = crate::headless_ui_lock();
-    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(1400.0, 1100.0), app.view_main());
-    assert!(ui.snapshot(&iced::Theme::Dark).unwrap().matches_image(var("OCS_PICTURE").expect("OCS_PICTURE")).unwrap());
-}
-
 /// A DXF keeps civil records as proxies: opened again, the alignment in it is
 /// an alignment and another one can be made (#6068). A drawing in a format
 /// before 2007 is refused with words that say what to do.

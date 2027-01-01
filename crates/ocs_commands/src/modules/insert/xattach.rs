@@ -555,6 +555,16 @@ impl CadCommand for XAttachCommand {
     fn xref_attach_mut(&mut self) -> Option<&mut dyn crate::command::XrefAttach> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for XAttachCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::XScale | Step::Corner | Step::XyzX)
+    }
 }
 
 impl crate::command::XrefAttach for XAttachCommand {

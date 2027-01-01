@@ -28,7 +28,11 @@ jobs:
           toolchain: stable
           targets: wasm32-unknown-unknown
 
+      # Only main stores a cache. One that a pull request stores serves no other,
+      # and together they pushed main's out of the repository's 10 GB.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The app and the parse worker that trunk's post-build hook compiles.
       - name: cargo check (wasm32)

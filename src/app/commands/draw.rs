@@ -265,6 +265,13 @@ impl OpenCADStudio {
                 action: crate::command::SolidEditAction::DeleteFaces,
             })
         });
+        // A grading shown for a grading record kept as it is stays: said.
+        let document = &self.tabs[i].scene.session.document;
+        let before = handles.len();
+        handles.retain(|h| !crate::scene::grading::kept_as_record(document, *h));
+        if handles.len() < before {
+            self.command_line.push_error(&crate::t!(crate::scene::grading::KEPT_REFUSAL));
+        }
         if handles.is_empty() {
             return;
         }

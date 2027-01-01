@@ -11,6 +11,7 @@ use crate::ui::traverse_editor::{self, cell_id, TraverseMsg, ZoomMode};
 use crate::ui::window::design_center::{self, DesignCenterMsg};
 use crate::ui::window::files_palette::FilesMsg;
 use crate::ui::window::geometry_cleanup::{self, ErrorType, GeometryCleanupMsg};
+use crate::ui::window::layer_walk::LayerWalkMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::window::pc_manager::{self, PcManagerMsg};
 use crate::ui::window::sheet_set::{self, SheetSetMsg, SsDialog, SsmTab};
@@ -867,7 +868,23 @@ fn selections(app: &OpenCADStudio) -> Vec<(PanelId, String)> {
             PanelId::DesignCenter,
             format!("{:?}", (center(app).source, center(app).kind)),
         ),
+        (PanelId::Laywalk, format!("{:?}", walked(app))),
     ]
+}
+
+/// The layers selected in the open Layer Walk.
+fn walked(app: &OpenCADStudio) -> &[String] {
+    let walk = app.tabs[app.active_tab].layer_walk.as_ref();
+    &walk.expect("the walk").selected
+}
+
+/// A click on the row of layer `0` in the Layer Walk.
+fn walk_click() -> Message {
+    Message::Laywalk(LayerWalkMsg::RowClick {
+        name: "0".into(),
+        ctrl: false,
+        shift: false,
+    })
 }
 
 #[test]
@@ -882,6 +899,7 @@ fn only_the_panel_clicked_last_moves() {
     open_traverse(&mut app);
     app.open_design_center();
     open_cleanup(&mut app, 2);
+    app.open_layer_walk();
     let error = error_rows(&app)[0];
     let reference = {
         let manager = &app.xref_ui.xref_manager;
@@ -923,6 +941,7 @@ fn only_the_panel_clicked_last_moves() {
             PanelId::DesignCenter,
             Message::DesignCenter(DesignCenterMsg::Kind(0)),
         ),
+        (PanelId::Laywalk, walk_click()),
     ];
     // Down the list and back, so each panel follows one before it and one
     // after it.
@@ -999,4 +1018,29 @@ fn the_arrows_work_in_a_window_of_its_own() {
     assert_eq!(sheet(&app), Some(walls.as_str()));
     let _ = app.os_window_key(window, "ARROWUP".into());
     assert_eq!(sheet(&app), Some(set.as_str()));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_arrows_walk_the_layers_in_the_layer_walks_own_window() {
+    use crate::app::tool_windows::Detached;
+    let mut app = new_app();
+    open_layers(&mut app);
+    app.open_layer_walk();
+    app.windows.main_window = Some(iced::window::Id::unique());
+    app.windows.main_window_at = Some(iced::Point::ORIGIN);
+    let _ = app.detach_panel(PanelId::Laywalk);
+    let _ = app.update_root(Message::Noop);
+    let window = app
+        .windows
+        .os_windows
+        .iter()
+        .find(|w| w.content == Detached::Panel(PanelId::Laywalk))
+        .expect("its own window")
+        .id;
+    send(&mut app, walk_click());
+    let _ = app.os_window_key(window, "ARROWDOWN".into());
+    assert_ne!(walked(&app), ["0"]);
+    let _ = app.os_window_key(window, "ARROWUP".into());
+    assert_eq!(walked(&app), ["0"]);
 }

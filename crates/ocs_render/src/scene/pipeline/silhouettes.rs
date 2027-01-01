@@ -420,7 +420,17 @@ pub(super) const NO_SILHOUETTE_KEY: SilhouetteKey =
 pub(super) struct SilhouetteJob {
     key: SilhouetteKey,
     source_key: (usize, usize, u64),
-    thread: std::thread::JoinHandle<(SilhouetteDetail, Vec<SilhouetteChunk>)>,
+    thread: std::thread::JoinHandle<FoundSilhouettes>,
+}
+
+/// What such a thread finds.
+pub(super) type FoundSilhouettes = (SilhouetteDetail, Vec<SilhouetteChunk>);
+
+/// The thread still finding outlines is waited for with those left before it.
+impl Drop for Pipeline {
+    fn drop(&mut self) {
+        self.leave_silhouette_job();
+    }
 }
 
 /// Outlines being found on threads, and when the last were: the app keeps drawing frames until
@@ -465,6 +475,13 @@ fn silhouettes_hold(shown: &SilhouetteKey, key: &SilhouetteKey) -> bool {
 }
 
 impl Pipeline {
+    /// Nobody waits for the outlines being found any more.
+    pub(super) fn leave_silhouette_job(&mut self) {
+        if let Some(job) = self.silhouette_job.take() {
+            self.silhouettes_left.push(job.thread);
+        }
+    }
+
     /// Whether a thread has found outlines the last frame lacked.
     pub fn silhouettes_due(&self) -> bool {
         self.silhouette_job.as_ref().is_some_and(|job| job.thread.is_finished())
@@ -488,7 +505,10 @@ impl Pipeline {
     ) {
         let source_key = (sets.as_ptr() as usize, sets.len(), key.1);
         let hold = silhouettes_hold(&self.silhouette_key, &key);
-        if let Some(job) = self.silhouette_job.take().filter(|job| later && job.source_key == source_key) {
+        if !self.silhouette_job.as_ref().is_some_and(|job| later && job.source_key == source_key) {
+            self.leave_silhouette_job();
+        }
+        if let Some(job) = self.silhouette_job.take() {
             if !job.thread.is_finished() {
                 self.silhouette_job = Some(job);
                 if hold {

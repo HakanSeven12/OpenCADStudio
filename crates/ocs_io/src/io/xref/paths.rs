@@ -341,6 +341,7 @@ pub fn rebase_relative_paths_for_save_as(
     let is_beside = |path: &str| {
         crate::servers::allowed(path) && old_base.join(path.replace('\\', "/")).is_file()
     };
+    let drawing = crate::entities::point_cloud::OfDrawing::of(doc);
     for (held, path) in doc.objects.values_mut().flat_map(held_files::of_object_mut) {
         if held.may_come_with_an_application() && !is_beside(path) {
             continue;
@@ -350,7 +351,7 @@ pub fn rebase_relative_paths_for_save_as(
         let found = (held == HeldFile::PointCloud).then(|| resolve_path(path, old_base)).flatten();
         rebase(path);
         if let Some(found) = found {
-            crate::entities::point_cloud::register_source(path, found);
+            crate::entities::point_cloud::register_source(&drawing, path, found);
         }
     }
     for (lamp, mut path) in held_files::of_lamps(doc) {
@@ -367,6 +368,7 @@ pub fn rebase_relative_paths_for_save_as(
 /// stays full.
 fn relative_point_cloud_path(doc: &mut Document, handle: Handle, host: &Path) {
     use crate::io::xref_model::{to_pathtype_result, Pathtype};
+    let drawing = crate::entities::point_cloud::OfDrawing::of(doc);
     let Some(document::objects::ObjectType::ClassObject(object)) = doc.objects.get_mut(&handle)
     else {
         return;
@@ -380,7 +382,7 @@ fn relative_point_cloud_path(doc: &mut Document, handle: Handle, host: &Path) {
             && std::path::Path::new(&def.source_filename).is_file())
             .then(|| def.source_filename.clone())
         {
-            crate::entities::point_cloud::register_source(&relative, found.into());
+            crate::entities::point_cloud::register_source(&drawing, &relative, found.into());
         }
         def.source_filename = relative;
     }

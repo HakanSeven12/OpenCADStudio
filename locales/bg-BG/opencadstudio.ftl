@@ -1678,7 +1678,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: първо отключете слоевете на съществуващите изгледи.
     .draworder-moved-entities-to-back = DRAWORDER: преместени __ocs_fmt_0__ обекта на { common.back }.
     .draworder-select-objects-then-press-enter = DRAWORDER  избери обекти, после натисни Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/напред (W)/назад (K)/изчисти (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = Тялото не може да се кодира като ACIS.
     .the-surface-could-not-be-encoded-as-acis = Повърхността не може да се кодира като ACIS.
     .the-result-could-not-be-encoded-as-acis = Резултатът не може да се кодира като ACIS.
@@ -2496,14 +2496,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = неочаквано „__ocs_fmt_0__“
@@ -3383,7 +3375,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Употреба: CAL <израз>   напр. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Употреба: QSELECT TYPE|LAYER|COLOR|LINETYPE <стойност>
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Манипулатор:__ocs_fmt_1__  Слой:__ocs_fmt_2__  Цвят:__ocs_fmt_3__  Тип линия:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3557,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Ос)  Посочи точка на малката ос или въведи половин дължина  [голяма r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Ос)  Посочи втора крайна точка на голямата ос:
     .ellipse-arc-specify-center = ELLIPSE ARC  Посочи център:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Посочи първа крайна точка на голямата ос:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Посочи втора крайна точка на голямата ос:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Посочи точка на краен ъгъл или въведи ъгъл  [начало=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Посочи крайна точка на голямата ос:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Посочи точка на малката ос или въведи половин дължина  [голяма r=__ocs_arg_r__]:
@@ -5119,6 +5112,7 @@ insert =
     .xref-unresolved-external-references = XREF  Неразрешени външни препратки: __ocs_fmt_0__ — плъзнете посочените файлове DWG/DXF/IFC върху страницата, за да ги регистрирате, след което отворете чертежа отново или изпълнете XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ обект(а) копирани в клипборда (база __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ обект(а) копирани в клипборда.
+    .copied-block-is-plain = Блокът "__ocs_fmt_0__" е копиран без динамичните си параметри: те съдържат данни, които не могат да се копират.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ обект(а) изрязани в клипборда.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6134,6 +6128,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Отпред / Отзад]  (Над/Под <манипулатор> чрез въвеждане):
     .draworder-moved-entities-to = DRAWORDER: преместени __ocs_fmt_0__ обекта на __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: преместени __ocs_fmt_0__ обекта __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: пред избраното няма нищо, което го застъпва.
+    .draworder-nothing-behind = DRAWORDER: зад избраното няма нищо, което го застъпва.
+    .draworder-one-step-forward = DRAWORDER: едно ниво напред.
+    .draworder-one-step-backward = DRAWORDER: едно ниво назад.
+    .draworder-order-of-creation = DRAWORDER: обектите се чертаят в реда, в който са създадени.
     .drawing-limits-4-4-to-4-4 = Граници на чертежа: __ocs_fmt_0__,__ocs_fmt_1__ до __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = Чертеж: __ocs_fmt_0__
     .file-tabs =
@@ -6248,7 +6247,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Подложка __ocs_fmt_0__: заглушаване=__ocs_fmt_1__, контраст=__ocs_fmt_2__, вкл.=__ocs_fmt_3__, изрязване=__ocs_fmt_4__, моно=__ocs_fmt_5__
     .updated-changed-underlay-s = Обновени __ocs_fmt_0__ подложка(и).
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Употреба: ANNOSCALE <съотношение>  напр. 1:50, 2:1, или фактор
-    .usage-draworder-f-front-b-back-a-above-handle = Употреба: DRAWORDER F|FRONT | B|BACK | A|ABOVE <манипулатор> | U|UNDER <манипулатор>
+    .usage-draworder-f-front-b-back-a-above-handle = Употреба: DRAWORDER F|FRONT | B|BACK | A|ABOVE <манипулатор> | U|UNDER <манипулатор> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Употреба: HYPERLINK <url>   (първо избери обекти)
     .usage-plotstyle-load-clear-status = Употреба: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Употреба: SCALELISTEDIT DELETE <име>
@@ -9345,6 +9344,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Въведете име на чертежа за отваряне:
     .open-not-found = OPEN: файлът не е намерен: __ocs_fmt_0__
+    .no-file-dialog = Не може да се покаже прозорец за избор на файл: тази работна среда няма нито файлов портал, нито zenity. Инсталирайте zenity или xdg-desktop-portal с частта за вашата среда.
     .saveas-format = SAVEAS  Въведете файлов формат [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Запис на чертежа като <__ocs_arg_name__>:
     .dxf-precision = Въведете брой десетични знаци за точност (0 до 16) или [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9814,6 +9814,7 @@ menu-labels =
     .boundary = Граница...
     .bring-above-objects = Премести над обекти
     .bring-dimensions-to-front = Размерите най-отпред
+    .bring-forward = Премести напред
     .bring-leaders-to-front = Водачите най-отпред
     .bring-text-to-front = Текстът най-отпред
     .change-space = Смени пространството
@@ -9924,6 +9925,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = Избери обекти
     .send-hatches-to-back = Щриховките най-отзад
+    .send-backward = Премести назад
     .send-under-objects = Премести под обекти
     .send = Изпрати...
     .set-variable = Задай променлива
@@ -12816,6 +12818,7 @@ civil-cmd =
     .stockpile-drawn-toe-is-left-out = drawn toe __ocs_fmt_0__ is left out: __ocs_fmt_1__
     .stockpile-is-not-measured = __ocs_fmt_0__ is not measured: __ocs_fmt_1__
     .stockpile-line-cuts-no-pile-in-two = line __ocs_fmt_0__ cuts no pile in two.
+    .stockpile-line-ends-inside-which-is-not-cut = line __ocs_fmt_0__ ends inside __ocs_fmt_1__, which is not cut: draw the line right across it.
     .stockpile-line-cuts-a-pile-another-line-already = line __ocs_fmt_0__ cuts a pile another line already cuts; one line a pile.
     .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: __ocs_fmt_1__ toes drawn on layer "__ocs_fmt_2__" (one undo step).
     .stockpile-which-points-ground-classes-from-point = Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL.
@@ -18502,3 +18505,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Изтрий избраните оформления (__ocs_fmt_0__)
+    .deleted = Изтрити оформления: __ocs_fmt_0__
+    .copy = Копирай избраните оформления (__ocs_fmt_0__)
+    .copied = Копирани оформления: __ocs_fmt_0__
+    .plot = Плотирай избраните оформления (__ocs_fmt_0__)...
+    .page-setup = Настройка на страницата за избраните оформления (__ocs_fmt_0__)...
+    .applies-to = Отнася се за: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Обединяване на щриховки
+    .prompt = Изберете щриховки за обединяване:
+    .too-few = Изберете поне две щриховки.
+    .merged = Обединени щриховки: __ocs_fmt_0__
+    .plane = Щриховките не лежат в една равнина.
+    .outline = Контурът на тези щриховки не може да се обедини.
+    .separated = Създадени отделни щриховки: __ocs_fmt_0__
+    .one-area = Щриховката има само една област, няма какво да се раздели.

@@ -1628,6 +1628,23 @@ impl WireArena {
         }]
     }
 
+    /// Where `range` puts the slabs of `hidden`, sorted.
+    // ponytail: looked up again on every camera move; keep it per hidden set if
+    // a view that hides hundreds of thousands of objects ever shows here.
+    fn barriers(
+        &self,
+        hidden: &rustc_hash::FxHashSet<Handle>,
+        range: impl Fn(&Handle, &Slab) -> Option<(u32, u32)>,
+    ) -> Vec<(u32, u32)> {
+        let mut barriers: Vec<(u32, u32)> = hidden
+            .iter()
+            .filter_map(|handle| range(handle, self.slabs.get(handle)?))
+            .filter(|(start, end)| start < end)
+            .collect();
+        barriers.sort_unstable();
+        barriers
+    }
+
     /// Draw only entity ranges that can reach the viewport. The instance buffer
     /// stays fully resident, so pan/zoom changes only this tiny list of
     /// offsets — no repack and no GPU upload. Each slab's stored Z extent lets
@@ -1645,32 +1662,11 @@ impl WireArena {
         if self.inst_tail == 0 {
             return vec![];
         }
-        let ranges = match hidden {
-            Some(hidden) => {
-                let mut barriers: Vec<(u32, u32)> = hidden
-                    .iter()
-                    .filter_map(|handle| self.slabs.get(handle))
-                    .filter(|slab| slab.inst_len > 0)
-                    .map(|slab| (slab.inst_off, slab.inst_off + slab.inst_len))
-                    .collect();
-                barriers.sort_unstable();
-                visible_wire_ranges_around(
-                    self.slabs
-                        .iter()
-                        .filter(|(handle, _)| !hidden.contains(*handle))
-                        .map(|(_, slab)| cull_slab(slab)),
-                    &barriers,
-                    view_rot,
-                    eye,
-                    clip_w,
-                    clip_h,
-                )
-            }
-            None => self
-                .cull_index
-                .get_or_init(|| WireCullIndex::new(self.slabs.values().map(cull_slab)))
-                .visible(view_rot, eye, clip_w, clip_h),
-        };
+        let barriers = hidden.map_or_else(Vec::new, |hidden| self.barriers(hidden, |_, slab| Some(slab_range(slab))));
+        let ranges = self
+            .cull_index
+            .get_or_init(|| WireCullIndex::new(self.slabs.values().map(cull_slab)))
+            .visible_around(&barriers, view_rot, eye, clip_w, clip_h);
         if ranges.is_empty() {
             return vec![];
         }
@@ -1872,46 +1868,18 @@ impl WireArena {
 
     fn level_cull<'a>(&self, level: &'a super::wire_lod::WireLevel) -> &'a super::wire_lod::LevelCull {
         level.cull.get_or_init(|| {
-            let mut entries: Vec<super::wire_lod::CullEntry> = self
-                .slabs
-                .iter()
-                .filter(|(_, slab)| slab.inst_len > 0)
-                .map(|(handle, slab)| {
-                    let in_level = Self::covers(level, handle, slab);
-                    super::wire_lod::CullEntry {
-                        handle: *handle,
-                        arena: cull_slab(slab),
-                        level: level
-                            .slabs
-                            .get(handle)
-                            .map(|kept| (kept.inst_off, kept.inst_off + kept.inst_len)),
-                        covered: in_level.is_some(),
-                    }
-                })
-                .collect();
-            entries.sort_unstable_by_key(|entry| entry.arena.inst_off);
-            let level_slab = |entry: &super::wire_lod::CullEntry| WireCullSlab {
-                inst_off: entry.level.map_or(0, |range| range.0),
-                inst_len: entry.level.map_or(0, |range| range.1 - range.0),
-                ..entry.arena
-            };
-            let covered = WireCullIndex::new(
-                entries
-                    .iter()
-                    .filter(|entry| entry.covered)
-                    .map(level_slab),
-            );
-            let uncovered = WireCullIndex::new(
-                entries
-                    .iter()
-                    .filter(|entry| !entry.covered)
-                    .map(|entry| entry.arena),
-            );
+            let mut covered = Vec::new();
+            let mut uncovered = Vec::new();
+            for (handle, slab) in self.slabs.iter().filter(|(_, slab)| slab.inst_len > 0) {
+                match Self::covers(level, handle, slab) {
+                    Some(in_level) => covered.push(in_level),
+                    None => uncovered.push(cull_slab(slab)),
+                }
+            }
             super::wire_lod::LevelCull {
-                any_uncovered: entries.iter().any(|entry| !entry.covered),
-                covered,
-                uncovered,
-                entries,
+                any_uncovered: !uncovered.is_empty(),
+                covered: WireCullIndex::new(covered.into_iter()),
+                uncovered: WireCullIndex::new(uncovered.into_iter()),
             }
         })
     }
@@ -1958,61 +1926,20 @@ impl WireArena {
         if cull.any_uncovered && (self.order_sensitive || self.mesh_edge) {
             return self.wire_gpus_visible(view_rot, eye, clip_w, clip_h, hidden);
         }
-        let (in_level, in_arena) = match hidden {
-            Some(hidden) => {
-                // One pass over the slabs: a hidden one is a barrier in both
-                // buffers, so that no gap closed across it draws it.
-                let mut level_barriers = Vec::new();
-                let mut arena_barriers = Vec::new();
-                let mut level_slabs = Vec::new();
-                let mut arena_slabs = Vec::new();
-                for entry in &cull.entries {
-                    if hidden.contains(&entry.handle) {
-                        arena_barriers.push((
-                            entry.arena.inst_off,
-                            entry.arena.inst_off + entry.arena.inst_len,
-                        ));
-                        level_barriers.extend(entry.level);
-                    } else if entry.covered {
-                        let (start, end) = entry.level.unwrap_or_default();
-                        level_slabs.push(WireCullSlab {
-                            inst_off: start,
-                            inst_len: end - start,
-                            ..entry.arena
-                        });
-                    } else {
-                        arena_slabs.push(entry.arena);
-                    }
-                }
-                level_barriers.sort_unstable();
-                arena_barriers.sort_unstable();
-                (
-                    visible_wire_ranges_around(
-                        level_slabs.into_iter(),
-                        &level_barriers,
-                        view_rot,
-                        eye,
-                        clip_w,
-                        clip_h,
-                    ),
-                    visible_wire_ranges_around(
-                        arena_slabs.into_iter(),
-                        &arena_barriers,
-                        view_rot,
-                        eye,
-                        clip_w,
-                        clip_h,
-                    ),
-                )
-            }
-            None => (
-                cull.covered.visible(view_rot, eye, clip_w, clip_h),
-                if cull.any_uncovered {
-                    cull.uncovered.visible(view_rot, eye, clip_w, clip_h)
-                } else {
-                    Vec::new()
-                },
+        // A hidden slab is a barrier in both buffers, so that no gap closed
+        // across it draws it.
+        let (level_barriers, arena_barriers) = match hidden {
+            Some(hidden) => (
+                self.barriers(hidden, |handle, _| level.slabs.get(handle).map(|kept| (kept.inst_off, kept.inst_off + kept.inst_len))),
+                self.barriers(hidden, |_, slab| Some(slab_range(slab))),
             ),
+            None => (Vec::new(), Vec::new()),
+        };
+        let in_level = cull.covered.visible_around(&level_barriers, view_rot, eye, clip_w, clip_h);
+        let in_arena = if cull.any_uncovered {
+            cull.uncovered.visible_around(&arena_barriers, view_rot, eye, clip_w, clip_h)
+        } else {
+            Vec::new()
         };
         let draw = |buffer: &wgpu::Buffer, (start, end): (u32, u32)| WireGpu {
             instance_buffer: buffer.clone(),

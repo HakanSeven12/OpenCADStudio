@@ -68,6 +68,7 @@ pub mod face3d_gpu;
 pub mod gpu_budget;
 mod gpu_live;
 mod gpu_status;
+mod gpu_threads;
 #[cfg(test)]
 mod gpu_tests;
 pub mod gpu_upload;
@@ -443,6 +444,8 @@ pub struct Pipeline {
     /// Finding the outlines of this drawing once held a frame up for `SLOW_SILHOUETTES`.
     silhouettes_slow: bool,
     silhouette_job: Option<SilhouetteJob>,
+    /// Threads whose outlines are not wanted any more.
+    silhouettes_left: gpu_threads::GpuThreads<silhouettes::FoundSilhouettes>,
     /// Last requested render size (the full viewport rect, in pixels). The
     /// geometry passes render at this size; the blit UV is scaled by
     /// `depth_texture_size / alloc_size` so it samples only the filled region.
@@ -2087,7 +2090,7 @@ impl Pipeline {
         self.silhouette_chunks.clear();
         self.silhouette_source_groups = Default::default();
         self.silhouette_detail = Default::default();
-        self.silhouette_job = None;
+        self.leave_silhouette_job();
         self.clip_boundary = None;
 
         self.text_atlas_gpu = None;
@@ -2433,6 +2436,8 @@ pub struct ArenaPool {
         std::sync::Mutex<Vec<(u64, u64, iced::time::Instant, wire_arena::PersistentWireArena)>>,
     >,
     pending: rustc_hash::FxHashSet<(u64, u64)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    threads: gpu_threads::GpuThreads<()>,
 }
 
 impl ArenaPool {
@@ -2492,8 +2497,11 @@ impl ArenaPool {
                     ready.drain(..excess);
                 }
             });
-            if spawned.is_err() {
-                self.pending.remove(&key);
+            match spawned {
+                Ok(thread) => self.threads.push(thread),
+                Err(_) => {
+                    self.pending.remove(&key);
+                }
             }
         }
     }

@@ -65,7 +65,7 @@ impl Site {
     }
 
     fn street(tag: &str) -> Self {
-        Self::new(tag, street(), 0.8, 40.0, 1.0)
+        Self::new(tag, street(), 1.0, 40.0, 1.0)
     }
 
     fn say(&mut self, message: M) {
@@ -204,7 +204,7 @@ fn a_point_counts_only_in_the_view_it_is_asked_in() {
 
 #[test]
 fn a_street_is_placed_in_one_undo_step() {
-    let mut site = Site::new("accept", street(), 0.8, 40.0, 0.9996);
+    let mut site = Site::new("accept", street(), 1.0, 40.0, 0.9996);
     site.picked();
     assert_eq!(site.work().scale_why, ScaleWhy::NoSystem);
     assert!(site.work().start.as_ref().expect("a start").misses.iter().all(|m| m.unwrap() < 0.12));
@@ -265,7 +265,7 @@ fn a_street_is_placed_in_one_undo_step() {
 
 #[test]
 fn a_fit_that_can_slide_waits_for_the_tick() {
-    let mut site = Site::new("slides", cutting(), 0.8, 40.0, 1.0);
+    let mut site = Site::new("slides", cutting(), 1.0, 40.0, 1.0);
     site.picked();
     site.say(M::Align);
     assert!(site.work().fitted().is_some_and(|fit| fit.loose.iter().any(|w| w.slide)), "{:?}", site.work().answer);
@@ -279,7 +279,7 @@ fn a_fit_that_can_slide_waits_for_the_tick() {
 
 #[test]
 fn of_several_places_none_is_chosen_beforehand() {
-    let mut site = Site::new("several", bridge(), 0.4, 20.0, 1.0);
+    let mut site = Site::new("several", bridge(), 0.5, 20.0, 1.0);
     site.picked();
     site.say(M::Setting(Setting::ReachTries, "3".into()));
     site.say(M::Align);

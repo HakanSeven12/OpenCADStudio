@@ -40,7 +40,7 @@ fn a_spline_fit_polyline_bounds_its_curve_and_not_its_frame() {
         assert!(near(area, curve), "{draw}: AREA {area}");
 
         let _ = app.run_command_line(r#"REGION L """#);
-        let area = reported(&mut app, r#"LIST L """#, "Area=");
+        let area = reported(&mut app, r#"LIST L """#, "Area:");
         assert!(near(area, curve), "{draw}: REGION {area}");
 
         let mut app = smoothed(draw);

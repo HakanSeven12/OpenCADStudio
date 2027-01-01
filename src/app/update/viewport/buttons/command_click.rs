@@ -1069,13 +1069,13 @@ impl OpenCADStudio {
 
     /// Fills the edit commands that read the picked object themselves.
     fn load_picked_entity(&mut self, i: usize, handle: Handle) {
-        // HATCHEDIT: after pick, inject hatch model data into the command.
-        if self.tabs[i]
-            .active_cmd
-            .as_ref()
-            .map(|c| c.name() == "HATCHEDIT")
-            .unwrap_or(false)
-        {
+        // HATCHEDIT: after pick, inject hatch model data into the command. A
+        // command that edits a hatch already picked another one to take its
+        // settings (#6522).
+        if self.tabs[i].active_cmd.as_ref().is_some_and(|c| {
+            c.name() == "HATCHEDIT"
+                && c.hatch_panel().is_none_or(|panel| panel.hatch_panel_edit().is_none())
+        }) {
             if let Some(cmd) = self.hatchedit_on(i, handle) {
                 use crate::command::CadCommand;
                 self.command_line.push_info(&cmd.prompt());

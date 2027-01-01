@@ -877,7 +877,10 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
         "DRAWORDER_FRONT",
         "DRAWORDER_BACK",
         "DRAWORDER_ABOVE",
-        "DRAWORDER_UNDER"
+        "DRAWORDER_UNDER",
+        "DRAWORDER_FORWARD",
+        "DRAWORDER_BACKWARD",
+        "DRAWORDER_CLEAR"
     ],
     start_draworder_front
 ));
@@ -908,6 +911,13 @@ fn start_vpscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             app.command_line.push_output(&report);
             return Some(Task::none());
         }
+        if scene.session.viewport_display_locked(target) {
+            app.command_line.push_error(
+                crate::t!("The viewport's display is locked; unlock it to change its scale.")
+                    .as_ref(),
+            );
+            return Some(Task::none());
+        }
         // A named scale in the drawing's own list wins; otherwise
         // accept a ratio (1:40), a sheet scale like the standard
         // ones, or a bare paper/model factor. Either goes through
@@ -923,11 +933,14 @@ fn start_vpscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             .or_else(|| {
                 parse_viewport_scale(&value, scene.default_scale_unit_factor())
             });
+        let auto_scale = app.anno_scale.annotation_auto_scale;
         app.push_undo_snapshot(i, "VPSCALE");
         let applied = factor.is_some_and(|factor| {
             app.tabs[i]
                 .scene
-                .set_viewport_scale_factor_for(target, factor)
+                .change_viewport_scale(target, auto_scale, |scene| {
+                    scene.set_viewport_scale_factor_for(target, factor)
+                })
         });
         if applied {
             app.tabs[i].dirty = true;
@@ -2113,3 +2126,7 @@ mod typed_unit_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "vpscale_annotation_tests.rs"]
+mod vpscale_annotation_tests;

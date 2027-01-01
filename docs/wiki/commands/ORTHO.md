@@ -11,3 +11,4 @@ related: POLAR, DSETTINGS
 - Turning Ortho on turns Polar tracking off.
 - This is the same switch as the Ortho button on the status bar, F8 and Ctrl+L.
 - If you switch Ortho during a command that turned it off for its own use, your choice stays after the command ends.
+- Ortho and Polar leave the opposite corner of a rectangle free, for example in `XCLIP`, `IMAGECLIP`, `COUNT` or `LIMITS`.

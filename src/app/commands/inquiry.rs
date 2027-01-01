@@ -6,7 +6,7 @@ use crate::ui::window::find_replace::FindMsg;
 use glam::DVec3;
 
 mod listing;
-use listing::{entity_list_details, world_point};
+use listing::{entity_listing, world_point};
 
 impl OpenCADStudio {
     /// Align every selected object or complete group by one edge or center.
@@ -891,33 +891,7 @@ fn start_dblist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         .scene
         .session.document
         .entities()
-        .map(|entity| {
-            let type_name = crate::entities::names::dxf_name(entity);
-            let common = entity.common();
-            let color_str = crate::entities::common::color_label(common.color);
-            let linetype = if common.linetype.is_empty() || common.linetype == "ByLayer"
-            {
-                "ByLayer".to_string()
-            } else {
-                common.linetype.clone()
-            };
-            let details = entity_list_details(&app.tabs[i].scene, entity, plane);
-            format!(
-                "{type_name}  {}:{:X}  {}:{}  {}:{}  LT:{}{}",
-                crate::t!("Handle"),
-                common.handle.value(),
-                crate::t!("Layer"),
-                common.layer,
-                crate::t!("Color"),
-                color_str,
-                linetype,
-                if details.is_empty() {
-                    String::new()
-                } else {
-                    format!("\n    {details}")
-                }
-            )
-        })
+        .map(|entity| entity_listing(&app.tabs[i].scene, entity, plane))
         .collect();
     if lines.is_empty() {
         app.command_line
@@ -925,10 +899,11 @@ fn start_dblist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     } else {
         let count = lines.len();
         for l in lines {
-            app.command_line.push_output(&l);
+            app.command_line.push_table(&l);
         }
         app.command_line
             .push_output(crate::tf!("DBLIST: {count} objects.").as_ref());
+        return Some(finish_in_history(app, command_text));
     }
     Some(app.finish_dispatch(command_text))
 }
@@ -1969,18 +1944,23 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         app.command_line.push_output(line);
     }
     app.offer_massprop_output(i, report);
-    // The report runs past the few overlay lines (a solid's Volume line
-    // scrolled out of sight, #4004): show it in the expanded history.
+    Some(finish_in_history(app, command_text))
+}
+
+/// Ends a command whose report runs past the few overlay lines (a solid's
+/// Volume line scrolled out of sight, #4004): the expanded history shows all
+/// of it, ready to select and copy.
+fn finish_in_history(app: &mut OpenCADStudio, command_text: &str) -> Task<Message> {
     let finish = app.finish_dispatch(command_text);
-    if app.command_line.history_open {
-        return Some(finish);
+    if app.command_line.history_open || app.panels_shown.show_command_history {
+        return finish;
     }
-    Some(Task::batch([
+    Task::batch([
         finish,
         Task::done(Message::CommandHistory(
             crate::ui::command_line::CommandHistoryMsg::Toggle,
         )),
-    ]))
+    ])
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -2170,43 +2150,18 @@ fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         let plane = app.tabs[i].ucs_xform().working_plane();
         for (handle, _) in &selected {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity(*handle) {
-                let type_name = crate::entities::names::dxf_name(entity);
-                let common = entity.common();
-                let color_str = crate::entities::common::color_label(common.color);
-                let linetype =
-                    if common.linetype.is_empty() || common.linetype == "ByLayer" {
-                        "ByLayer".to_string()
-                    } else {
-                        common.linetype.clone()
-                    };
-                // Entity-specific details
-                let details = entity_list_details(&app.tabs[i].scene, entity, plane);
+                let listed = entity_listing(&app.tabs[i].scene, entity, plane);
                 let object = crate::ui::command_line::HistoryObject {
                     tab: app.tabs[i].id,
                     generation: app.tabs[i].document_generation,
                     layout: app.tabs[i].scene.session.current_layout.clone(),
                     handle: *handle,
                 };
-                app.command_line.push_object(
-                    crate::tf!(
-                        "{type_name}  Handle:{:X}  Layer:{}  Color:{}  LT:{}{}",
-                        handle.value(),
-                        common.layer,
-                        color_str,
-                        linetype,
-                        if details.is_empty() {
-                            String::new()
-                        } else {
-                            format!("\n    {details}")
-                        }
-                    )
-                    .as_ref(),
-                    object,
-                );
+                app.command_line.push_object(&listed, object);
             }
         }
     }
-    Some(app.finish_dispatch(command_text))
+    Some(finish_in_history(app, command_text))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(

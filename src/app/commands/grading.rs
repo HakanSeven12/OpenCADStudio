@@ -407,9 +407,9 @@ fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle
         let footprint = doc.get_entity(link.footprint).and_then(|f| crate::scene::surface_tie::base_points(doc, f)).unwrap_or_default();
         let closed = |l: &[Vector3]| l.len() > 3 && (l[0].x - l[l.len() - 1].x).abs() < 1e-9 && (l[0].y - l[l.len() - 1].y).abs() < 1e-9;
         let between = match lines.iter().find(|l| closed(l)) {
-            // A closed footprint graded all round: inside the target line,
-            // outside the footprint.
-            Some(target) if closed(&footprint) => inside(target) && !inside(&footprint),
+            // A closed footprint graded all round: between the footprint
+            // and the target line, outward or inward alike.
+            Some(target) if closed(&footprint) => inside(target) != inside(&footprint),
             // Otherwise the area the footprint and the target line close.
             _ => lines.iter().max_by_key(|l| l.len()).is_some_and(|target| {
                 let mut ring = footprint.clone();
@@ -1274,7 +1274,7 @@ impl OpenCADStudio {
                 }
                 Err(e) => {
                     self.discard_last_undo_entry(i);
-                    self.command_line.push_error(&e);
+                    self.command_line.push_error(&crate::t!(&e));
                 }
             }
         }
@@ -1381,6 +1381,12 @@ impl OpenCADStudio {
         let doc = &self.tabs[i].scene.session.document;
         // Measured: a point in no grading asks again without a message.
         let Some(member) = member_at(doc, [x, y], reach) else { return again(self, multiple) };
+        // One shown for a record kept as it is cannot be changed, moved or
+        // removed: said, and the prompt again.
+        if matches!(what, AtFor::Delete | AtFor::Edit | AtFor::Editor | AtFor::ChangeGroup) && grading::kept_as_record(doc, member) {
+            self.command_line.push_error(&crate::t!(grading::KEPT_REFUSAL));
+            return again(self, multiple);
+        }
         let link = doc.get_entity(member).and_then(grading::link_of);
         match what {
             AtFor::Delete => {
@@ -1394,7 +1400,7 @@ impl OpenCADStudio {
                     }
                     Err(e) => {
                         self.discard_last_undo_entry(i);
-                        self.command_line.push_error(&e);
+                        self.command_line.push_error(&crate::t!(&e));
                     }
                 }
                 again(self, false);
@@ -1652,7 +1658,7 @@ impl OpenCADStudio {
                 match grading::create(doc, link, &layer) {
                     Ok(_) => true,
                     Err(e) => {
-                        self.command_line.push_error(&e);
+                        self.command_line.push_error(&crate::t!(&e));
                         false
                     }
                 }
@@ -2477,7 +2483,7 @@ impl OpenCADStudio {
             }
             Err(e) => {
                 self.discard_last_undo_entry(i);
-                self.command_line.push_error(&e);
+                self.command_line.push_error(&crate::t!(&e));
             }
         }
     }

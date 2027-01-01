@@ -153,13 +153,13 @@ pub(super) fn unique_cloud_name(document: &document::Document, stem: &str) -> St
 /// The path stored for the file of a cloud, and whether it is to be made
 /// relative on the first save: as it is, or relative to the drawing once that
 /// has a file.
-pub(super) fn stored_path(file: &std::path::Path, relative: bool, host: Option<&std::path::Path>) -> (String, bool) {
+pub(super) fn stored_path(drawing: &point_cloud::OfDrawing, file: &std::path::Path, relative: bool, host: Option<&std::path::Path>) -> (String, bool) {
     use crate::io::xref_model::{to_pathtype_result, Pathtype};
     let path = file.to_string_lossy().into_owned();
     let made = host.filter(|_| relative).and_then(|host| to_pathtype_result(&path, host, Pathtype::Relative).ok());
     let stored = made.map_or_else(|| path.clone(), |relative| relative.replace('/', "\\"));
     if stored != path {
-        point_cloud::register_source(&stored, file.to_path_buf());
+        point_cloud::register_source(drawing, &stored, file.to_path_buf());
     }
     (stored, relative && host.is_none())
 }
@@ -465,11 +465,11 @@ impl OpenCADStudio {
         let (stored, relative_later) = match &options.stored {
             Some(stored) => {
                 if *stored != path {
-                    crate::scene::model::point_cloud::register_source(stored, placement.path.clone());
+                    crate::scene::model::point_cloud::register_source(&point_cloud::OfDrawing::of(document), stored, placement.path.clone());
                 }
                 (stored.clone(), false)
             }
-            None => stored_path(&placement.path, options.relative, host.as_deref()),
+            None => stored_path(&point_cloud::OfDrawing::of(document), &placement.path, options.relative, host.as_deref()),
         };
         let stem = placement
             .path

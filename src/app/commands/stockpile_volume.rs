@@ -265,6 +265,7 @@ impl OpenCADStudio {
                 Note::ToeRefused(n, why) => crate::tf!("drawn toe {} is left out: {}", n, why),
                 Note::PileRefused(name, why) => crate::tf!("{} is not measured: {}", name, why),
                 Note::LineUnused(n) => crate::tf!("line {} cuts no pile in two.", n),
+                Note::LineEndsInside(n, name) => crate::tf!("line {} ends inside {}, which is not cut: draw the line right across it.", n, name),
                 Note::LineSecond(n) => crate::tf!("line {} cuts a pile another line already cuts; one line a pile.", n),
             };
             self.command_line.push_info(&format!("{NAME}: {text}"));

@@ -1676,7 +1676,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: először oldja fel a meglévő nézetablakok fóliáinak zárolását.
     .draworder-moved-entities-to-back = DRAWORDER: __ocs_fmt_0__ objektum hátraküldve.
     .draworder-select-objects-then-press-enter = DRAWORDER  Jelölje ki az objektumokat, majd nyomja meg az Entert:
-    .draworder-above-under-front-back-back = DRAWORDER  [Above / Under / Front / Back] <Back>:
+    .draworder-above-under-front-back-back = DRAWORDER  [Above / Under / Front / Back / előre (W) / hátra (K) / törlés (C)] <Back>:
     .the-solid-could-not-be-encoded-as-acis = A test nem kódolható ACIS formátumba.
     .the-surface-could-not-be-encoded-as-acis = A felület nem kódolható ACIS formátumba.
     .the-result-could-not-be-encoded-as-acis = Az eredmény nem kódolható ACIS formátumba.
@@ -2496,14 +2496,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }Blokkok: __ocs_fmt_0__
     .handles = { "\u000A" }Azonosítók: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = innen (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) ide (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  hossz=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  terület=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  kezdet=__ocs_fmt_4__ vég=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ csúcs  zárt=__ocs_fmt_1__  emelés=__ocs_fmt_2__
-    .h-4-at-4-4 = „__ocs_fmt_0__”  h=__ocs_fmt_1__  hely (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = blokk=„__ocs_fmt_0__”  hely (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  lépték=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  elforgatás=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = __ocs_fmt_0__ vezérlőpont  fokszám=__ocs_fmt_1__  zárt=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = középpont (__ocs_fmt_0__,__ocs_fmt_1__)  nagytengely=__ocs_fmt_2__  arány=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ csúcs
     .ctrl-pts = __ocs_fmt_0__ vezérlőpont
     .unexpected = váratlan „__ocs_fmt_0__”
@@ -3377,7 +3369,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Használat: CAL <expression> pl. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Használat: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Azonosító:__ocs_fmt_1__  Fólia:__ocs_fmt_2__  Szín:__ocs_fmt_3__  Vonaltípus:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3553,6 +3544,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (tengely)  Jelöljön ki pontot a kistengelyen, vagy adja meg a félhosszát [nagyobb sugár=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (tengely)  Adja meg a főtengely második végpontját:
     .ellipse-arc-specify-center = ELLIPSE ARC  Adja meg a középpontot:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Adja meg a főtengely első végpontját:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Adja meg a főtengely második végpontját:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Jelölje ki a végszöget, vagy írja be a szöget [start=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Adja meg a főtengely végpontját:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Jelöljön ki pontot a kistengelyen, vagy adja meg a félhosszát [nagyobb sugár=__ocs_arg_r__]:
@@ -5110,6 +5103,7 @@ insert =
     .xref-unresolved-external-references = XREF  Feloldatlan külső hivatkozások: __ocs_fmt_0__ — húzza a hivatkozott DWG/DXF/IFC-fájlokat az oldalra a regisztrálásukhoz, majd nyissa meg újra ezt a rajzot, vagy futtassa az XRELOAD parancsot.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ objektum a vágólapra másolva (alappont: __ocs_fmt_1__, __ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ objektum a vágólapra másolva.
+    .copied-block-is-plain = A(z) "__ocs_fmt_0__" blokk a dinamikus paraméterei nélkül lett másolva: nem másolható adatokat tartalmaznak.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ objektum kivágva a vágólapra.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ objektum kivágva a vágólapra (alappont: __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6126,6 +6120,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Front / Back]  (Above/Under <handle> beírással):
     .draworder-moved-entities-to = DRAWORDER: __ocs_fmt_0__ objektum áthelyezve: __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: __ocs_fmt_0__ objektum áthelyezve: __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: nincs a kijelölés előtt olyan, ami átfedi.
+    .draworder-nothing-behind = DRAWORDER: nincs a kijelölés mögött olyan, ami átfedi.
+    .draworder-one-step-forward = DRAWORDER: egy szinttel előrébb.
+    .draworder-one-step-backward = DRAWORDER: egy szinttel hátrébb.
+    .draworder-order-of-creation = DRAWORDER: az objektumok a létrehozásuk sorrendjében rajzolódnak.
     .drawing-limits-4-4-to-4-4 = Rajzhatárok: __ocs_fmt_0__,__ocs_fmt_1__ - __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = Rajz: __ocs_fmt_0__
     .file-tabs = Rajzlapfülek
@@ -6234,7 +6233,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Alávetítés __ocs_fmt_0__: halványítás=__ocs_fmt_1__, kontraszt=__ocs_fmt_2__, be=__ocs_fmt_3__, körülvágás=__ocs_fmt_4__, egyszínű=__ocs_fmt_5__
     .updated-changed-underlay-s = __ocs_fmt_0__ alávetítés frissítve.
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Használat: ANNOSCALE <ratio> pl. 1:50, 2:1 vagy egy tényező
-    .usage-draworder-f-front-b-back-a-above-handle = Használat: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = Használat: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Használat: HYPERLINK <url> (először válassza ki az objektumokat)
     .usage-plotstyle-load-clear-status = Használat: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Használat: SCALELISTEDIT DELETE <name>
@@ -9323,6 +9322,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Adja meg a megnyitandó rajz nevét:
     .open-not-found = OPEN: a fájl nem található: __ocs_fmt_0__
+    .no-file-dialog = Nem jeleníthető meg fájlpárbeszéd: ezen az asztalon sem fájlportál, sem zenity nincs. Telepítse a zenity programot, vagy az xdg-desktop-portal csomagot az asztalához való résszel.
     .saveas-format = SAVEAS  Adja meg a fájlformátumot [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Rajz mentése másként <__ocs_arg_name__>:
     .dxf-precision = Adja meg a pontosság tizedesjegyeinek számát (0–16) vagy [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9792,6 +9792,7 @@ menu-labels =
     .boundary = Határ...
     .bring-above-objects = Objektumok fölé
     .bring-dimensions-to-front = Méretek előtérbe
+    .bring-forward = Előrébb hozás
     .bring-leaders-to-front = Mutatóvonalak előtérbe
     .bring-text-to-front = Szöveg előtérbe
     .change-space = Tér váltása
@@ -9902,6 +9903,7 @@ menu-labels =
     .scale-list = Léptéklista...
     .select-objects = Objektumok kijelölése
     .send-hatches-to-back = Sraffozások háttérbe
+    .send-backward = Hátrébb küldés
     .send-under-objects = Objektumok alá
     .send = Küldés...
     .set-variable = Változó beállítása
@@ -12794,6 +12796,7 @@ civil-cmd =
     .stockpile-drawn-toe-is-left-out = drawn toe __ocs_fmt_0__ is left out: __ocs_fmt_1__
     .stockpile-is-not-measured = __ocs_fmt_0__ is not measured: __ocs_fmt_1__
     .stockpile-line-cuts-no-pile-in-two = line __ocs_fmt_0__ cuts no pile in two.
+    .stockpile-line-ends-inside-which-is-not-cut = line __ocs_fmt_0__ ends inside __ocs_fmt_1__, which is not cut: draw the line right across it.
     .stockpile-line-cuts-a-pile-another-line-already = line __ocs_fmt_0__ cuts a pile another line already cuts; one line a pile.
     .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: __ocs_fmt_1__ toes drawn on layer "__ocs_fmt_2__" (one undo step).
     .stockpile-which-points-ground-classes-from-point = Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL.
@@ -18480,3 +18483,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Kijelölt elrendezések törlése (__ocs_fmt_0__)
+    .deleted = Törölt elrendezések: __ocs_fmt_0__
+    .copy = Kijelölt elrendezések másolása (__ocs_fmt_0__)
+    .copied = Másolt elrendezések: __ocs_fmt_0__
+    .plot = Kijelölt elrendezések nyomtatása (__ocs_fmt_0__)...
+    .page-setup = A kijelölt elrendezések oldalbeállítása (__ocs_fmt_0__)...
+    .applies-to = Erre vonatkozik: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Sraffozások egyesítése
+    .prompt = Válassza ki az egyesítendő sraffozásokat:
+    .too-few = Válasszon ki legalább két sraffozást.
+    .merged = Egyesített sraffozások: __ocs_fmt_0__
+    .plane = A sraffozások nem egy síkban vannak.
+    .outline = E sraffozások körvonala nem egyesíthető.
+    .separated = Létrehozott külön sraffozások: __ocs_fmt_0__
+    .one-area = A sraffozásnak csak egy területe van, nincs mit szétválasztani.

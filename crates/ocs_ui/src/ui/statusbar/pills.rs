@@ -725,6 +725,7 @@ pub(super) fn layout_tabs<'a>(
         rename_state,
         layout_tabs_one_row,
         last_layout,
+        ref selected_layouts,
         ..
     } = layout;
 
@@ -757,7 +758,7 @@ pub(super) fn layout_tabs<'a>(
         let renaming = rename_state
             .filter(|(orig, _)| orig.as_str() == name.as_str())
             .map(|(_, edit)| edit.as_str());
-        let switch_msg = Message::Layout(LayoutMsg::Switch(name.to_owned()));
+        let press_msg = Message::Layout(LayoutMsg::TabPress(name.to_owned()));
         let tab = space_tab(
             name.to_owned(),
             is_active,
@@ -768,8 +769,9 @@ pub(super) fn layout_tabs<'a>(
             renaming,
             !is_start,
             reorderable_layouts.clone(),
+            selected_layouts.clone(),
             layout_tabs_one_row,
-            switch_msg,
+            press_msg,
             LAYOUT_TAB_KEY,
         );
         place(tab, format!("{LAYOUT_TAB_KEY}:{name}"), index == 0);
@@ -783,6 +785,7 @@ pub(super) fn layout_tabs<'a>(
             false,
             None,
             !is_start,
+            empty_reorderable.clone(),
             empty_reorderable.clone(),
             layout_tabs_one_row,
             switch_msg,

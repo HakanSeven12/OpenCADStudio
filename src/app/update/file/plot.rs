@@ -750,36 +750,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .set_layout_plot_transparency(&layout_name, transparency);
-        // Layout limits are the sheet in paper-space units, which the
-        // settings just written define, placed the way the commercial
-        // application places it: the printable area's corner is the paper
-        // space origin, so the sheet starts at minus its displayed margins.
-        let units_per_mm = self.tabs[i].scene.paper_space_unit_factor().max(1e-9);
-        let m = ps.margins;
-        let (left, bottom, ..) = crate::scene::rotated_margins(
-            (m.left, m.bottom, m.right, m.top),
-            ps.rotation.to_code(),
-        );
-        let (x0, y0) = (-left * units_per_mm, -bottom * units_per_mm);
-        let (lw, lh) = (w * units_per_mm, h * units_per_mm);
-        for obj in self.tabs[i].scene.session.document.objects.values_mut() {
-            if let document::objects::ObjectType::Layout(layout) = obj {
-                if layout.name == layout_name {
-                    // A centred window plot puts the sheet around the window.
-                    let ((x0, y0), (x1, y1)) = if layout.plot_type == 4 && center {
-                        crate::scene::Scene::layout_sheet(layout)
-                            .unwrap_or(((x0, y0), (x0 + lw, y0 + lh)))
-                    } else {
-                        ((x0, y0), (x0 + lw, y0 + lh))
-                    };
-                    layout.min_limits = (x0, y0);
-                    layout.max_limits = (x1, y1);
-                    layout.min_extents = (x0, y0, 0.0);
-                    layout.max_extents = (x1, y1, 0.0);
-                    break;
-                }
-            }
-        }
+        self.fit_layout_limits(&layout_name);
 
         self.tabs[i].dirty = true;
         self.tabs[i].scene.bump_geometry_no_blocks();
@@ -797,6 +768,47 @@ impl OpenCADStudio {
                 .push_info(&format!("{} × {} in  —  {summary}", inches(w), inches(h)));
         } else {
             self.command_line.push_info(summary.as_ref());
+        }
+    }
+
+    /// Set the limits of the layout `name` to the sheet that the plot dialog
+    /// has just written into it.
+    ///
+    /// Layout limits are the sheet in paper-space units, which its settings
+    /// define, placed the way the commercial application places it: the
+    /// printable area's corner is the paper space origin, so the sheet starts
+    /// at minus its displayed margins.
+    pub(in crate::app) fn fit_layout_limits(&mut self, name: &str) {
+        let scene = &mut self.tabs[self.active_tab].scene;
+        let Some(ps) = scene.session.plot_settings_for(name) else {
+            return;
+        };
+        let (w, h) = plot_dialog_sheet_mm(&self.plot_ui.plot_dialog);
+        let m = ps.margins;
+        let (left, bottom, ..) = crate::scene::rotated_margins(
+            (m.left, m.bottom, m.right, m.top),
+            ps.rotation.to_code(),
+        );
+        for obj in scene.session.document.objects.values_mut() {
+            if let document::objects::ObjectType::Layout(layout) = obj {
+                if layout.name == name {
+                    let units_per_mm = crate::scene::Scene::layout_unit_factor(layout).max(1e-9);
+                    let (x0, y0) = (-left * units_per_mm, -bottom * units_per_mm);
+                    let (lw, lh) = (w * units_per_mm, h * units_per_mm);
+                    // A centred window plot puts the sheet around the window.
+                    let ((x0, y0), (x1, y1)) = if layout.plot_type == 4 && ps.flags.plot_centered {
+                        crate::scene::Scene::layout_sheet(layout)
+                            .unwrap_or(((x0, y0), (x0 + lw, y0 + lh)))
+                    } else {
+                        ((x0, y0), (x0 + lw, y0 + lh))
+                    };
+                    layout.min_limits = (x0, y0);
+                    layout.max_limits = (x1, y1);
+                    layout.min_extents = (x0, y0, 0.0);
+                    layout.max_extents = (x1, y1, 0.0);
+                    break;
+                }
+            }
         }
     }
 

@@ -249,7 +249,7 @@ impl OpenCADStudio {
         // The path is kept the way that of the weeded cloud is.
         let later_already = self.tabs[i].xref_relative_on_save.contains(&relative_key(before.definition_handle));
         let relative = later_already || definition_of(document, before.definition_handle).is_some_and(|d| Path::new(&d.source_filename).is_relative());
-        let (stored, relative_later) = stored_path(&outcome.to, relative, self.tabs[i].current_path.as_deref());
+        let (stored, relative_later) = stored_path(&point_cloud::OfDrawing::of(document), &outcome.to, relative, self.tabs[i].current_path.as_deref());
         let locked = self.tabs[i].scene.is_layer_locked(running.cloud);
 
         self.push_undo_snapshot(i, NAME);

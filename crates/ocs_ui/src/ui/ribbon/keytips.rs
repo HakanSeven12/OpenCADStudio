@@ -1259,6 +1259,7 @@ impl Ribbon {
         };
         let mut out = match &self.keytips {
             Some(state) => json!({
+                "ok": true,
                 "active": true,
                 "level": if state.top { "tabs" } else if self.open_dropdown.is_some() { "items" } else { "tab" },
                 "tab": self.modules.get(self.active).map(|m| m.id()),
@@ -1267,7 +1268,7 @@ impl Ribbon {
                 "typed": state.typed,
                 "tips": self.keytip_list().iter().filter(|tip| tip.code.is_some()).map(entry).collect::<Vec<_>>(),
             }),
-            None => json!({"active": false}),
+            None => json!({"ok": true, "active": false}),
         };
         if all {
             let tabs: Vec<_> = (0..self.modules.len())

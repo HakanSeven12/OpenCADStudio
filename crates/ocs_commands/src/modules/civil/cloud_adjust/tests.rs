@@ -34,11 +34,12 @@ fn vector(v: DVec3) -> document::types::Vector3 {
 }
 
 /// Scan `k`, whose file has the scanner at zero, at true size and turned; its
-/// place is `off`. The plan of the drawing is `scale` times the world.
-fn member(tag: &str, k: usize, off: (DVec3, f64), scale: f64, body: Option<usize>) -> Member {
+/// place is `off`. The plan of the drawing is `scale` times the world. It has
+/// a point every `step` degrees.
+fn member(tag: &str, step: f64, k: usize, off: (DVec3, f64), scale: f64, body: Option<usize>) -> Member {
     let scene = street();
     let turned = DQuat::from_rotation_z(0.6 * k as f64);
-    let points: Vec<DVec3> = seen(&scene, &Scan { at: SCANNERS[k], step: 0.8, up: 70.0, range: 30.0, seed: 3 + 8 * k as u64 })
+    let points: Vec<DVec3> = seen(&scene, &Scan { at: SCANNERS[k], step, up: 70.0, range: 30.0, seed: 3 + 8 * k as u64 })
         .into_iter()
         .map(|p| turned.inverse() * (p - SCANNERS[k]))
         .collect();
@@ -50,8 +51,8 @@ fn member(tag: &str, k: usize, off: (DVec3, f64), scale: f64, body: Option<usize
     Member { handle: Handle::new(100 + k as u64), taken: Taken { view, scanner: Some(frame.origin) }, frame, body }
 }
 
-fn job(tag: &str, scale: f64) -> Job {
-    let members = (0..4).map(|k| member(tag, k, OFF[k], scale, k.checked_sub(1))).collect();
+fn job(tag: &str, step: f64, scale: f64) -> Job {
+    let members = (0..4).map(|k| member(tag, step, k, OFF[k], scale, k.checked_sub(1))).collect();
     Job {
         members,
         targets: Vec::new(),
@@ -85,7 +86,7 @@ fn off(o: &Outcome, k: usize, scale: f64) -> f64 {
 #[test]
 fn the_clouds_of_a_street_come_to_their_places_at_the_scale_of_the_grid() {
     let scale = 0.9996;
-    let job = job("adjust-street", scale);
+    let job = job("adjust-street", 0.8, scale);
     let kept = Kept::default();
     let o = adjusted(&job, &kept);
     for k in 0..4 {
@@ -132,7 +133,7 @@ fn the_clouds_of_a_street_come_to_their_places_at_the_scale_of_the_grid() {
 
 #[test]
 fn the_report_says_what_the_window_says() {
-    let mut job = job("adjust-report", 1.0);
+    let mut job = job("adjust-report", 0.8, 1.0);
     let spot = |k: usize, name: &str, used, wrong: DVec3| {
         // the scanner itself serves as a target
         Target { cloud: job.members[k].handle, name: name.into(), at: job.members[k].frame.origin, known: AT + SCANNERS[k] + wrong, used }
@@ -157,7 +158,7 @@ fn the_report_says_what_the_window_says() {
 
 #[test]
 fn what_stops_a_run_is_said() {
-    let mut job = job("adjust-stops", 1.0);
+    let mut job = job("adjust-stops", 1.2, 1.0);
     let progress = Progress::default();
     progress.stop.store(true, Ordering::Relaxed);
     assert!(run(&job, &progress, &Kept::default()).is_none());

@@ -421,6 +421,8 @@ impl OpenCADStudio {
             _ => Task::none(),
         };
         self.note_last_layout();
+        self.drop_gone_layout_tabs();
+        self.forget_closed_page_setup();
         let shown_layout = match self.layout_tab_in_row() {
             Some(key) if layout_before.as_ref() != Some(&key) => {
                 iced::advanced::widget::operate(crate::ui::statusbar::show_layout_tab(key.1))
@@ -1434,7 +1436,8 @@ impl OpenCADStudio {
                 | crate::ui::dock::PanelId::PointCloudManager
                 | crate::ui::dock::PanelId::GeometryCleanup
                 | crate::ui::dock::PanelId::TraverseEditor
-                | crate::ui::dock::PanelId::DesignCenter),
+                | crate::ui::dock::PanelId::DesignCenter
+                | crate::ui::dock::PanelId::Laywalk),
             )) => {
                 let direction = match key.as_str() {
                     "ARROWUP" => crate::ui::messages::ArrowKey::Up,

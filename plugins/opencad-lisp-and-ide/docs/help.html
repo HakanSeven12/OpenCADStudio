@@ -1843,25 +1843,58 @@ selected entry: " (vl-princ-to-string pick)))
   <table class="ref"><tr><th>Function</th><th>Meaning</th><th>Status</th><th>Note</th></tr>
   <tr><td><code>+</code></td><td>Returns the sum of all arguments</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>ssname</code></td><td>Returns the entity name (ENAME) at 0-based index in the selection set</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vla-Add3DFace</code></td><td>Creates a 3DFACE entity from 3 or 4 corner points</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-Add3DPoly</code></td><td>Creates a 3D POLYLINE entity from a flat list of 3D coordinates</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-AddArc</code></td><td>Creates an ARC entity in ModelSpace/PaperSpace using radian angles and returns its...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-AddAttribute</code></td><td>Creates an attribute definition (ATTDEF) entity</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-AddCircle</code></td><td>Creates a CIRCLE entity in ModelSpace/PaperSpace and returns its VLA object</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-AddDimAligned</code></td><td>Adds an aligned dimension in the current dimension style, its dimension line through...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vla-AddEllipse</code></td><td>Creates an ELLIPSE entity with center, major-axis vector, and radius ratio</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-AddHatch</code></td><td>Creates a hatch without a boundary and returns its VLA object</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vla-AddLeader</code></td><td>Creates a LEADER entity from flat 3D vertices, optional annotation, and leader type</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-AddLine</code></td><td>Creates a LINE entity in ModelSpace/PaperSpace and returns its VLA object</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-AddPolyline</code></td><td>Creates a heavy 2D POLYLINE entity from a flat list of 3D coordinates</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-AddRay</code></td><td>Creates a semi-infinite RAY starting at pt1 passing through pt2</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-AddSolid</code></td><td>Creates a filled 2D SOLID entity from 3 or 4 corner points</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-AddSpline</code></td><td>Creates a cubic SPLINE entity through flat 3D fit points with start and end tangents</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-AddTable</code></td><td>Creates a TABLE in the current table style and returns its VLA object</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vla-AddXline</code></td><td>Creates an infinite construction line (XLINE) passing through pt1 and pt2</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-AngleFromXAxis</code></td><td>Returns the XY-plane angle in radians [0, 2*pi) from pt1 to pt2 (IAcadUtility)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-ArrayPolar</code></td><td>Creates a polar array of rotated copies about center-pt and returns a safearray</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-ArrayRectangular</code></td><td>Creates a 2D or 3D rectangular array of copies and returns a safearray</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-Copy</code></td><td>Duplicates an entity in the drawing and returns the new VLA object</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-Delete</code></td><td>Erases the entity from the drawing</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-Distance</code></td><td>Returns the 3D Euclidean distance between two points (IAcadUtility)</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-get-ActiveDocument</code></td><td>Returns the active drawing document VLA object for app</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-ActiveLayout</code></td><td>Returns or sets (vla-put-ActiveLayout) the active layout object of the document</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-Angle</code></td><td>Returns the XY-plane angle of a LINE entity in radians</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-Delta</code></td><td>Returns the 3D displacement vector (EndPoint - StartPoint) of a LINE entity</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-DirectionVector</code></td><td>Returns or sets the unit direction vector of a RAY or XLINE</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-get-Layers</code></td><td>Returns the Layers collection of the given document</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-get-Linetypes</code></td><td>Returns the Linetypes collection of the given document</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vla-get-MajorAxis</code></td><td>Returns or sets the major-axis vector of an ELLIPSE relative to its center</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-get-ModelSpace</code></td><td>Returns the ModelSpace block collection of the given document</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-get-ObjectName</code></td><td>Returns the standard ActiveX class name of the object (e.g</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-RadiusRatio</code></td><td>Returns or sets the minor-to-major radius ratio of an ELLIPSE</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-SecondPoint</code></td><td>Returns or sets a second point along a RAY or XLINE</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-Utility</code></td><td>Returns the IAcadUtility object for interactive prompts and geometric helpers</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-GetAttributes</code></td><td>Returns the attributes of a block reference as a list of VLA objects</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vla-GetBoundingBox</code></td><td>Computes the entity&#x27;s axis-aligned bounding box and binds its lower-left and...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vla-GetEntity</code></td><td>Prompts the user to pick an entity via IAcadUtility, binding object and pick point</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-GetPoint</code></td><td>Prompts for a point via IAcadUtility (also GetCorner, GetDistance, GetAngle, GetInteger, GetReal, GetString, GetKeyword, InitializeUserInput, Prompt)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-HandleToObject</code></td><td>Returns the VLA object for a hexadecimal DXF handle string (also ObjectIdToObject / ObjectIdToObject32)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-IntersectWith</code></td><td>Computes intersections between LINE, RAY, XLINE, CIRCLE, ARC, LWPOLYLINE, and POLYLINE entities at the same height</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-Mirror</code></td><td>Mirrors an entity across the line through pt1 and pt2 and returns the mirrored copy</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-Mirror3D</code></td><td>Mirrors an entity across a 3D plane defined by three points and returns the copy; a flat entity needs an upright plane</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-Move</code></td><td>Translates an entity from from-pt to to-pt</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-Offset</code></td><td>Creates an offset copy of a LINE, CIRCLE, ARC, or LWPOLYLINE without arcs; a positive distance goes to the right of its direction</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-PolarPoint</code></td><td>Returns a 3D point offset by distance and XY angle from pt (IAcadUtility)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-PurgeAll</code></td><td>Purges unused named references from the document</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-Rotate</code></td><td>Rotates an entity around base-pt by angle-rad radians</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vla-Rotate3D</code></td><td>Rotates an entity in 3D space about the axis through pt1 and pt2; a flat entity turns about Z only</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-Save</code></td><td>Saves the document to its current file path</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-ScaleEntity</code></td><td>Scales an entity uniformly about base-pt</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vla-SendCommand</code></td><td>Executes a command string in the document</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vla-StartUndoMark</code></td><td>Begins a grouped undo mark on doc so subsequent drawing edits undo as a single step...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlax-3d-point</code></td><td>Creates a 3D real coordinate point compatible with vla-* methods and safearray helpers</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-curve-getClosestPointTo</code></td><td>Returns the closest point on curve to pt</td><td class="st ok">works</td><td></td></tr>
@@ -2032,6 +2065,26 @@ selected entry: " (vl-princ-to-string pick)))
   <p>These 62 functions are in the plugin's function list but no test was run on them for this page (mostly dialog functions; the DCL ones are on the dialog cards): <code>acet-ui-message</code>, <code>action_tile</code>, <code>add_list</code>, <code>client_data_tile</code>, <code>dimx_tile</code>, <code>dimy_tile</code>, <code>done_dialog</code>, <code>end_image</code>, <code>end_list</code>, <code>fill_image</code>, <code>get_attr</code>, <code>get_tile</code>, <code>load_dialog</code>, <code>mode_tile</code>, <code>msgbox</code>, <code>new_dialog</code>, <code>oc-button</code>, <code>oc-checkbox</code>, <code>oc-choice</code>, <code>oc-color</code>, <code>oc-column</code>, <code>oc-date</code>, <code>oc-dcl-&gt;lisp</code>, <code>oc-dialog</code>, <code>oc-dialog-show</code>, <code>oc-fields</code>, <code>oc-file</code>, <code>oc-folder</code>, <code>oc-get</code>, <code>oc-get-bool</code>, <code>oc-get-int</code>, <code>oc-get-real</code>, <code>oc-get-str</code>, <code>oc-info</code>, <code>oc-listbox</code>, <code>oc-msgbox</code>, <code>oc-number</code>, <code>oc-panel-get</code>, <code>oc-panel-get-bool</code>, <code>oc-panel-get-num</code>, <code>oc-panel-get-real</code>, <code>oc-panel-get-str</code>, <code>oc-panel-register</code>, <code>oc-panel-toggle</code>, <code>oc-panel-update</code>, <code>oc-password</code>, <code>oc-radio</code>, <code>oc-row</code>, <code>oc-slider</code>, <code>oc-styled-text</code>, <code>oc-svg</code>, <code>oc-svg-button</code>, <code>oc-table</code>, <code>oc-text</code>, <code>set_tile</code>, <code>slide_image</code>, <code>start_dialog</code>, <code>start_image</code>, <code>start_list</code>, <code>term_dialog</code>, <code>unload_dialog</code>, <code>vector_image</code>.</p>
 </section>
 
+<section class="ex" id="civil-surfaces" data-title="Civil surfaces">
+  <h2><span class="num">R17</span>Civil surfaces</h2>
+  <p>A TIN surface is found by its type and answers as an object. Levels, areas and volumes are in drawing units.</p>
+  <pre><code>(vl-load-com)
+(setq ss (ssget "X" '((0 . "AECC_TIN_SURFACE"))))
+(setq srf (vlax-ename-&gt;vla-object (ssname ss 0)))
+(vlax-get srf 'Name)
+(vlax-get srf 'MinElevation)                    ; also MaxElevation, Area2D, Area3D
+(vlax-invoke srf 'FindElevationAtXY 1250.0 830.0) ; an error outside the surface
+; a volume surface, adjusted by its factors:
+(vlax-get srf 'CutVolume)                       ; also FillVolume, NetVolume</code></pre>
+  <p>Surfaces are made and changed with the commands, as in <code>(command "SURFACEADDPOINT" ...)</code>. Grid surfaces, alignments and gradings do not answer yet.</p>
+</section>
+
+<section class="ex" id="error-place" data-title="Where an error is">
+  <h2><span class="num">R18</span>Where an error is</h2>
+  <p>An error names the function, the expression, and the file with the line: <code>in C:BOX: Type error in +: expected number, got "x" [(+ A "x")] (box.lsp, line 12)</code>. The console of the IDE also gives the whole path and the calls that led there.</p>
+  <p>For an editor of your own, <code>LOGFILEON</code> writes the command line, with these errors, to a text file as it goes, and shows its path. <code>LOGFILEPATH</code> sets the folder.</p>
+</section>
+
 <section class="ex" id="limits" data-title="Known limits">
   <h2><span class="num">!</span>Known limits</h2>
   <p>Found while running the checks above. The second column gives a workaround where there is one.</p>
@@ -2042,7 +2095,7 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td>Erased objects</td><td><code>entget</code> raises an error instead of returning <code>nil</code>, and <code>entdel</code> does not bring the object back. Put the call inside <code>vl-catch-all-apply</code>, or do not keep enames of erased objects.</td></tr>
   <tr><td>entmod of a tblsearch list</td><td>Raises an error, because the list has no ename. Use <code>(entget (tblobjname "LAYER" name))</code>.</td></tr>
   <tr><td>TRIM and EXTEND from command</td><td>They start in the quick form: <code>(command "_.TRIM" pick "")</code>. The older order (edges, Enter, picks) does nothing; use the <code>"_T"</code> option of TRIM or <code>"_B"</code> of EXTEND to give the edges.</td></tr>
-  <tr><td>ActiveX</td><td><code>vla-ZoomExtents</code> is not supported, use <code>(command "_.ZOOM" "_E")</code>; <code>vla-Explode</code> supports non-array block references (polylines and array inserts are not supported); <code>vla-SetColorBookColor</code> stores names only without looking up RGB; <code>vla-GetCellTextHeight</code> and <code>vla-GetCellTextStyle</code> are not supported; <code>vlax-ldata-put</code> takes a dictionary name, not an ename or object.</td></tr>
+  <tr><td>ActiveX</td><td><code>vla-ZoomExtents</code> is not supported, use <code>(command "_.ZOOM" "_E")</code>; <code>vla-Explode</code> supports non-array block references (polylines and array inserts are not supported); <code>vla-SetColorBookColor</code> stores names only without looking up RGB; <code>vla-GetCellTextHeight</code> and <code>vla-GetCellTextStyle</code> are not supported; <code>vlax-ldata-put</code> keeps its data until the drawing is closed, it is not saved with it.</td></tr>
   </table>
 </section>
 

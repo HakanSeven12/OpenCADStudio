@@ -20,12 +20,23 @@ pub fn register_all(env: &mut Env) {
     clipboard::register(env);
 
     // Standard OpenCAD LISP version query
-    env.def_subr("VER", |_, _| {
+    env.def_subr("VER", |args, _| {
+        if !args.is_empty() {
+            return Err(crate::error::LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
         Ok(Value::Str("OpenCAD LISP 2026 (opencad-lisp-engine native Rust engine v0.2.0)".into()))
     });
     // Names of the loaded extension modules: none here, so a routine that looks for one skips it.
-    env.def_subr("ARX", |_, _| Ok(Value::Nil));
-    env.def_subr("VL-VERSION", |_, _| {
+    env.def_subr("ARX", |args, _| {
+        if !args.is_empty() {
+            return Err(crate::error::LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+    env.def_subr("VL-VERSION", |args, _| {
+        if !args.is_empty() {
+            return Err(crate::error::LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
         Ok(Value::Str("OpenCAD LISP 2026 (opencad-lisp-engine native Rust engine v0.2.0)".into()))
     });
     env.def_subr("LISP-IMPLEMENTATION-TYPE", |_, _| {
@@ -44,8 +55,18 @@ pub fn register_all(env: &mut Env) {
         };
         Err(crate::error::LispError::UserError(msg))
     });
-    env.def_subr("EXIT", |_, _| Err(crate::error::LispError::UserExit));
-    env.def_subr("QUIT", |_, _| Err(crate::error::LispError::UserExit));
+    env.def_subr("EXIT", |args, _| {
+        if !args.is_empty() {
+            return Err(crate::error::LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Err(crate::error::LispError::UserExit)
+    });
+    env.def_subr("QUIT", |args, _| {
+        if !args.is_empty() {
+            return Err(crate::error::LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Err(crate::error::LispError::UserExit)
+    });
 
     // OpenCAD LISP predefined symbols
     env.set_local(crate::ast::Symbol::new("PAUSE"), Value::Str("\\".into()));

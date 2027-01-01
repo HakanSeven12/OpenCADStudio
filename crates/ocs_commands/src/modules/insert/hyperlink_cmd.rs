@@ -287,6 +287,16 @@ impl CadCommand for DashHyperlinkCommand {
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for DashHyperlinkCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::OtherCorner)
+    }
 }
 
 impl crate::command::SelectionGathering for DashHyperlinkCommand {

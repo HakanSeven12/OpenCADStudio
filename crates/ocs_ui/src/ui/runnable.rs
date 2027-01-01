@@ -7,9 +7,9 @@
 //! ([`publish_app`]) and the names plugins and LISP files register as they
 //! come and go ([`publish_registered`], [`register`], [`unregister`]).
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::{Cell, RefCell};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, PoisonError, RwLock};
 
 use super::cui::xml;
 
@@ -78,8 +78,7 @@ pub fn is_command(line: &str) -> bool {
 /// [`runs`], looking through at most `depth` commands of the user's or a
 /// loaded file that run one another.
 fn runs_within(line: &str, depth: u8) -> bool {
-    is_lisp(line)
-        || super::menu_bar::built_in(line)
+    runs_always(line)
         || xml::macro_command(line).is_some_and(|row| {
             let row = row.trim_start_matches(['\'', '_', '.']);
             // The command alone: its answers can follow it.
@@ -89,7 +88,32 @@ fn runs_within(line: &str, depth: u8) -> bool {
                     !names.is_empty() && (names.contains(verb) || names.contains(row))
                 })
         })
-        || APP.get().is_some_and(|runs| runs(line))
+}
+
+/// The part of [`runs`] that no plugin, LISP file or user command changes: a
+/// LISP expression or a command of OCS. Each line is worked out once, since
+/// every button of the ribbon and the menus asks whenever they are built.
+fn runs_always(line: &str) -> bool {
+    static KNOWN: RwLock<Option<FxHashMap<Box<str>, bool>>> = RwLock::new(None);
+    let known = KNOWN.read().unwrap_or_else(PoisonError::into_inner);
+    if let Some(&runs) = known.as_ref().and_then(|known| known.get(line)) {
+        return runs;
+    }
+    drop(known);
+    let app = APP.get();
+    let runs =
+        is_lisp(line) || super::menu_bar::built_in(line) || app.is_some_and(|runs| runs(line));
+    // Without the application's check the answer is not the last word.
+    if app.is_some() {
+        let mut known = KNOWN.write().unwrap_or_else(PoisonError::into_inner);
+        let known = known.get_or_insert_default();
+        // Typed lines can come here too: stay bounded.
+        if known.len() >= 16_384 {
+            known.clear();
+        }
+        known.insert(line.into(), runs);
+    }
+    runs
 }
 
 /// Whether `name` is a command of the user's or a loaded file that starts

@@ -257,29 +257,8 @@ impl OpenCADStudio {
         extend_selection: bool,
     ) -> Task<Message> {
         if !focused {
-            // Not the command line: the walk list keeps the arrows while
-            // a row has the selection, so ↑/↓ step through layers.
-            if self.layer_walk_owns_arrows() {
-                match direction {
-                    ArrowKey::Up => {
-                        return self.on_layer_walk(
-                            crate::ui::window::layer_walk::LayerWalkMsg::KeyNav {
-                                up: true,
-                            },
-                        )
-                    }
-                    ArrowKey::Down => {
-                        return self.on_layer_walk(
-                            crate::ui::window::layer_walk::LayerWalkMsg::KeyNav {
-                                up: false,
-                            },
-                        )
-                    }
-                    ArrowKey::Left | ArrowKey::Right => {}
-                }
-            }
-            // …or maybe the QuickCalc input, whose ↑/↓ step through
-            // its history.
+            // Not the command line: maybe the QuickCalc input, whose ↑/↓ step
+            // through its history.
             let up = matches!(direction, ArrowKey::Up);
             if !self.palettes.quick_calc.show || !matches!(direction, ArrowKey::Up | ArrowKey::Down)
             {

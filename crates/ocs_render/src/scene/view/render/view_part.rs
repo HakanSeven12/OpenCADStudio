@@ -128,6 +128,7 @@ impl Scene {
             sheet_over: false,
         };
         let canvas = (size[0] as f32, size[1] as f32);
+        let _plotting = self.plotting();
         let mut data = self.for_a_picture(|| {
             self.viewport_data_for(&instance, canvas, None, false, false, true)
         })?;
@@ -261,6 +262,7 @@ impl Scene {
         if !self.has_point_cloud_definition() {
             return corners;
         }
+        let _plotting = self.plotting();
         let hidden = self.hidden_clouds();
         let (block, frozen) = (self.content_render_block_handle(), Default::default());
         let walk = self.render_space_layer_walk(block, None);

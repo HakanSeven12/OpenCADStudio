@@ -18,6 +18,9 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Them
 use crate::ui::message::Message;
 use crate::ui::style::chrome;
 
+mod ellipse_guide;
+pub(super) use ellipse_guide::EllipseGuide;
+
 /// The picture's size inside the tooltip.
 const SIZE: Size = Size::new(200.0, 120.0);
 /// How long the motion takes, and how long its end is shown before it starts
@@ -63,6 +66,14 @@ pub(super) fn tooltip<'a>(
     position: crate::ui::kit::TipPosition,
     gap: f32,
 ) -> Element<'a, Message> {
+    // A numbered construction diagram has no clock. Respect the same
+    // preference as moving previews, retaining the text when switched off.
+    if ENABLED.load(Ordering::Relaxed) {
+        if let Some(guide) = EllipseGuide::for_command(command) {
+            let picture = canvas::Canvas::new(guide).width(230.0).height(126.0);
+            return crate::ui::kit::tooltip_with(content, tip, Some(picture.into()), position, gap);
+        }
+    }
     let Some(command) = preview_of(command).filter(|_| plays(command)) else {
         return crate::ui::kit::tooltip_gap(content, tip, position, gap);
     };

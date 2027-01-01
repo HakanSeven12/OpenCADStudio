@@ -432,7 +432,7 @@ pub struct BlockCache {
     /// derives another scale's cache from it.
     pub scale_handle: Option<Handle>,
     /// The layers whose texts have a halo.
-    pub text_halos: Arc<ocs_session::text_halos::HaloLayers>,
+    pub text_halos: Arc<ocs_session::plugin_layers::LayerNames>,
 }
 
 impl Default for BlockCache {

@@ -107,6 +107,16 @@ impl CadCommand for WindowPickCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Dispatch(WINDOW_PICKED.into())
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for WindowPickCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        self.first.is_some()
+    }
 }
 
 /// Hands the picked alignment (hex), or the station given (`start|end s`),

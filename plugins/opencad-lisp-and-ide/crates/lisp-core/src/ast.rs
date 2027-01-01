@@ -197,7 +197,7 @@ pub struct ExprSpan {
 }
 
 struct ExprSpanTable {
-    map: HashMap<usize, (Weak<Cons>, ExprSpan)>,
+    map: HashMap<usize, (Weak<Cons>, ExprSpan, Option<Rc<str>>)>,
     next_prune_at: usize,
 }
 
@@ -215,6 +215,17 @@ thread_local! {
     /// Keeping spans off `Cons` avoids 20+ bytes of overhead on every runtime cons cell while
     /// storing a `Weak<Cons>` ensures freed addresses are never confused with new cells.
     static EXPR_SPANS: RefCell<ExprSpanTable> = RefCell::new(ExprSpanTable::new());
+
+    /// The file whose text is being parsed, kept with the span of each of its expressions.
+    static SOURCE_FILE: RefCell<Option<Rc<str>>> = const { RefCell::new(None) };
+}
+
+/// Runs `parse` with `file` as the file the parsed expressions come from.
+pub(crate) fn with_source_file<R>(file: &str, parse: impl FnOnce() -> R) -> R {
+    let before = SOURCE_FILE.with(|f| f.replace(Some(file.into())));
+    let parsed = parse();
+    SOURCE_FILE.with(|f| *f.borrow_mut() = before);
+    parsed
 }
 
 /// An immutable Lisp cons cell `(car . cdr)`.
@@ -646,15 +657,20 @@ impl Value {
 
     /// Returns the source `ExprSpan` attached to the head of this `Cons` list, if any.
     pub fn expr_span(&self) -> Option<ExprSpan> {
+        self.source_place().map(|(_, span)| span)
+    }
+
+    /// The file this `Cons` list was read from, when it was read from one, and its `ExprSpan`.
+    pub fn source_place(&self) -> Option<(Option<Rc<str>>, ExprSpan)> {
         let Value::Cons(c) = self else {
             return None;
         };
         let key = Rc::as_ptr(c) as usize;
         EXPR_SPANS.with(|spans| {
             let table = spans.borrow();
-            table.map.get(&key).and_then(|(weak, span)| {
+            table.map.get(&key).and_then(|(weak, span, file)| {
                 if weak.strong_count() > 0 {
-                    Some(*span)
+                    Some((file.clone(), *span))
                 } else {
                     None
                 }
@@ -673,10 +689,10 @@ impl Value {
             EXPR_SPANS.with(|spans| {
                 let mut table = spans.borrow_mut();
                 if table.map.len() >= table.next_prune_at {
-                    table.map.retain(|_, (w, _)| w.strong_count() > 0);
+                    table.map.retain(|_, (w, ..)| w.strong_count() > 0);
                     table.next_prune_at = (table.map.len().saturating_mul(2)).max(4096);
                 }
-                table.map.insert(key, (weak, span));
+                table.map.insert(key, (weak, span, SOURCE_FILE.with(|f| f.borrow().clone())));
             });
         }
     }

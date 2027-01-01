@@ -1678,7 +1678,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: avaa ensin nykyisten näkymien tasojen lukitus.
     .draworder-moved-entities-to-back = DRAWORDER: siirretty __ocs_fmt_0__-entiteetit kohteeseen { common.back }.
     .draworder-select-objects-then-press-enter = DRAWORDER valitse objektit ja paina sitten Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/eteenpäin (W)/taaksepäin (K)/tyhjennä (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = Kappaletta ei voitu koodata ACIS-muotoon.
     .the-surface-could-not-be-encoded-as-acis = Pintaa ei voitu koodata ACIS-muotoon.
     .the-result-could-not-be-encoded-as-acis = Tulosta ei voitu koodata ACIS-muotoon.
@@ -2496,14 +2496,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = odottamaton ”__ocs_fmt_0__”
@@ -3383,7 +3375,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Käyttö: CAL <expression> esim. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Käyttö: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z =X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Kahva: __ocs_fmt_1__ Kerros: __ocs_fmt_2__ Väri: __ocs_fmt_3__ LT: __ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Yhteensä (__ocs_fmt_0__)-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3557,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Axis) Määritä sivuakselin piste tai tyyppi puolipituus [päär=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Axis) Määritä pääakselin toinen päätepiste:
     .ellipse-arc-specify-center = ELLIPSE ARC Määritä keskusta:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Määritä pääakselin ensimmäinen päätepiste:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Määritä pääakselin toinen päätepiste:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC Määritä päätekulmapiste tai kirjoita kulma [alku=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC Määritä pääakselin päätepiste:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC Määritä sivuakselin piste tai tyyppi puolipituus [päär=__ocs_arg_r__]:
@@ -5119,6 +5112,7 @@ insert =
     .xref-unresolved-external-references = XREF  Ratkaisemattomat ulkoiset viitteet: __ocs_fmt_0__ — pudota viitatut DWG/DXF/IFC-tiedostot sivulle rekisteröitäväksi ja avaa tämä piirros uudelleen tai suorita XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ objekti(t) kopioitu leikepöydälle (perus __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ objekti(t) kopioitu leikepöydälle.
+    .copied-block-is-plain = Lohko "__ocs_fmt_0__" kopioidaan ilman dynaamisia parametrejaan: niissä on tietoja, joita ei voi kopioida.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ objekti(t) leikattu leikepöydälle.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6134,6 +6128,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ =DRAWORDER [Etu / Taka] (Yllä/alla <handle> kirjoittamalla):
     .draworder-moved-entities-to = DRAWORDER: siirretty __ocs_fmt_0__-entiteetit kohteeseen __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: siirretty __ocs_fmt_0__-yksiköt __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: valinnan edessä ei ole mitään, mikä menee sen kanssa päällekkäin.
+    .draworder-nothing-behind = DRAWORDER: valinnan takana ei ole mitään, mikä menee sen kanssa päällekkäin.
+    .draworder-one-step-forward = DRAWORDER: yksi taso eteenpäin.
+    .draworder-one-step-backward = DRAWORDER: yksi taso taaksepäin.
+    .draworder-order-of-creation = DRAWORDER: objektit piirretään luontijärjestyksessä.
     .drawing-limits-4-4-to-4-4 = Piirustusrajat: __ocs_fmt_0__,__ocs_fmt_1__ - __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = Piirustus: __ocs_fmt_0__
     .file-tabs =
@@ -6248,7 +6247,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Aluskate __ocs_fmt_0__: haalistua=__ocs_fmt_1__, kontrasti=__ocs_fmt_2__, päällä=__ocs_fmt_3__, klipsi=__ocs_fmt_4__, mono=__ocs_fmt_5__
     .updated-changed-underlay-s = Päivitetty __ocs_fmt_0__-alusta(t).
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Käyttö: ANNOSCALE <ratio> esim. 1:50, 2:1 tai kerroin
-    .usage-draworder-f-front-b-back-a-above-handle = Käyttö: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>
+    .usage-draworder-f-front-b-back-a-above-handle = Käyttö: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Käyttö: HYPERLINK <url> (valitse ensin objektit)
     .usage-plotstyle-load-clear-status = Käyttö: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Käyttö: SCALELISTEDIT DELETE <name>
@@ -9342,6 +9341,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Anna avattavan piirustuksen nimi:
     .open-not-found = OPEN: tiedostoa ei löydy: __ocs_fmt_0__
+    .no-file-dialog = Tiedostoikkunaa ei voitu näyttää: tässä työpöydässä ei ole tiedostoportaalia eikä zenityä. Asenna zenity tai xdg-desktop-portal työpöytäsi osan kanssa.
     .saveas-format = SAVEAS  Anna tiedostomuoto [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Tallenna piirustus nimellä <__ocs_arg_name__>:
     .dxf-precision = Anna tarkkuuden desimaalien määrä (0–16) tai [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9811,6 +9811,7 @@ menu-labels =
     .boundary = Raja...
     .bring-above-objects = Tuo objektien päälle
     .bring-dimensions-to-front = Tuo mitat eteen
+    .bring-forward = Siirrä eteenpäin
     .bring-leaders-to-front = Tuo viiteviivat eteen
     .bring-text-to-front = Tuo teksti eteen
     .change-space = Vaihda tilaa
@@ -9921,6 +9922,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = Valitse objektit
     .send-hatches-to-back = Lähetä täyttökuviot taakse
+    .send-backward = Siirrä taaksepäin
     .send-under-objects = Lähetä objektien alle
     .send = Lähetä...
     .set-variable = Aseta muuttuja
@@ -12813,6 +12815,7 @@ civil-cmd =
     .stockpile-drawn-toe-is-left-out = drawn toe __ocs_fmt_0__ is left out: __ocs_fmt_1__
     .stockpile-is-not-measured = __ocs_fmt_0__ is not measured: __ocs_fmt_1__
     .stockpile-line-cuts-no-pile-in-two = line __ocs_fmt_0__ cuts no pile in two.
+    .stockpile-line-ends-inside-which-is-not-cut = line __ocs_fmt_0__ ends inside __ocs_fmt_1__, which is not cut: draw the line right across it.
     .stockpile-line-cuts-a-pile-another-line-already = line __ocs_fmt_0__ cuts a pile another line already cuts; one line a pile.
     .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: __ocs_fmt_1__ toes drawn on layer "__ocs_fmt_2__" (one undo step).
     .stockpile-which-points-ground-classes-from-point = Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL.
@@ -18499,3 +18502,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Poista valitut asettelut (__ocs_fmt_0__)
+    .deleted = Poistetut asettelut: __ocs_fmt_0__
+    .copy = Kopioi valitut asettelut (__ocs_fmt_0__)
+    .copied = Kopioidut asettelut: __ocs_fmt_0__
+    .plot = Tulosta valitut asettelut (__ocs_fmt_0__)...
+    .page-setup = Valittujen asettelujen sivuasetus (__ocs_fmt_0__)...
+    .applies-to = Koskee: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Yhdistä viivoitukset
+    .prompt = Valitse yhdistettävät viivoitukset:
+    .too-few = Valitse vähintään kaksi viivoitusta.
+    .merged = Yhdistetyt viivoitukset: __ocs_fmt_0__
+    .plane = Viivoitukset eivät ole samassa tasossa.
+    .outline = Näiden viivoitusten ääriviivaa ei voi yhdistää.
+    .separated = Luodut erilliset viivoitukset: __ocs_fmt_0__
+    .one-area = Viivoituksessa on vain yksi alue, joten erotettavaa ei ole.

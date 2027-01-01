@@ -1680,7 +1680,7 @@ common =
     .vports-unlock-existing-viewport-layers-first = VPORTS: ξεκλειδώστε πρώτα τα επίπεδα των υπαρχουσών θυρίδων προβολής.
     .draworder-moved-entities-to-back = DRAWORDER: μετακινήθηκαν __ocs_fmt_0__ οντότητες σε { common.back }.
     .draworder-select-objects-then-press-enter = DRAWORDER  επιλέξτε αντικείμενα και πατήστε Enter:
-    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }] <{ area.option-back }>:
+    .draworder-above-under-front-back-back = DRAWORDER  [{ common.above }/{ common.under }/{ common.front }/{ area.option-back }/εμπρός (W)/πίσω (K)/απαλοιφή (C)] <{ area.option-back }>:
     .the-solid-could-not-be-encoded-as-acis = Δεν ήταν δυνατή η κωδικοποίηση του στερεού ως ACIS.
     .the-surface-could-not-be-encoded-as-acis = Δεν ήταν δυνατή η κωδικοποίηση της επιφάνειας ως ACIS.
     .the-result-could-not-be-encoded-as-acis = Δεν ήταν δυνατή η κωδικοποίηση του αποτελέσματος ως ACIS.
@@ -2498,14 +2498,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = μη αναμενόμενο «__ocs_fmt_0__»
@@ -3383,7 +3375,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Χρήση: CAL <παράσταση>   π.χ. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Χρήση: QSELECT TYPE|LAYER|COLOR|LINETYPE <τιμή>
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Αναγν.:__ocs_fmt_1__  Επίπεδο:__ocs_fmt_2__  Χρώμα:__ocs_fmt_3__  ΤΓ:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Σύνολο (__ocs_fmt_0__)  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -3557,6 +3548,8 @@ draw =
     .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (Άξονας)  Ορίστε σημείο μικρού άξονα ή πληκτρολογήστε το ημιμήκος  [μεγ. r=__ocs_fmt_0__]:
     .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (Άξονας)  Ορίστε δεύτερο άκρο του μεγάλου άξονα:
     .ellipse-arc-specify-center = ELLIPSE ARC  Ορίστε κέντρο:
+    .ellipse-arc-specify-first-endpoint = ELLIPSE ARC  Ορίστε πρώτο άκρο του μεγάλου άξονα:
+    .ellipse-arc-specify-second-endpoint = ELLIPSE ARC  Ορίστε δεύτερο άκρο του μεγάλου άξονα:
     .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Ορίστε σημείο τελικής γωνίας ή πληκτρολογήστε γωνία  [αρχή=__ocs_arg_sa__]:
     .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Ορίστε άκρο του μεγάλου άξονα:
     .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Ορίστε σημείο μικρού άξονα ή πληκτρολογήστε το ημιμήκος  [μεγ. r=__ocs_arg_r__]:
@@ -5129,6 +5122,7 @@ insert =
     .xref-unresolved-external-references = XREF  Ανεπίλυτες εξωτερικές αναφορές: __ocs_fmt_0__ — σύρετε τα αναφερόμενα αρχεία DWG/DXF/IFC στη σελίδα για να καταχωρηθούν και, στη συνέχεια, ανοίξτε ξανά αυτό το σχέδιο ή εκτελέστε XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ αντικείμενο(α) αντιγράφηκαν στο πρόχειρο (βάση __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ αντικείμενο(α) αντιγράφηκαν στο πρόχειρο.
+    .copied-block-is-plain = Το μπλοκ "__ocs_fmt_0__" αντιγράφηκε χωρίς τις δυναμικές παραμέτρους του: περιέχουν δεδομένα που δεν μπορούν να αντιγραφούν.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ αντικείμενο(α) αποκόπηκαν στο πρόχειρο.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 
@@ -6129,6 +6123,11 @@ view =
     .draworder-front-back-above-under-handle-by-typ = DRAWORDER  [Μπροστά / Πίσω]  (Επάνω/Κάτω <αναγνωριστικό> πληκτρολογώντας):
     .draworder-moved-entities-to = DRAWORDER: μετακινήθηκαν __ocs_fmt_0__ οντότητες σε __ocs_fmt_1__.
     .draworder-moved-entities-x = DRAWORDER: μετακινήθηκαν __ocs_fmt_0__ οντότητες __ocs_fmt_1__ __ocs_fmt_2__.
+    .draworder-nothing-in-front = DRAWORDER: τίποτα που επικαλύπτει την επιλογή δεν βρίσκεται μπροστά της.
+    .draworder-nothing-behind = DRAWORDER: τίποτα που επικαλύπτει την επιλογή δεν βρίσκεται πίσω της.
+    .draworder-one-step-forward = DRAWORDER: ένα επίπεδο εμπρός.
+    .draworder-one-step-backward = DRAWORDER: ένα επίπεδο πίσω.
+    .draworder-order-of-creation = DRAWORDER: τα αντικείμενα σχεδιάζονται με τη σειρά που δημιουργήθηκαν.
     .drawing-limits-4-4-to-4-4 = Όρια σχεδίου: __ocs_fmt_0__,__ocs_fmt_1__ έως __ocs_fmt_2__,__ocs_fmt_3__.
     .drawing = Σχέδιο: __ocs_fmt_0__
     .file-tabs =
@@ -6248,7 +6247,7 @@ view =
     .underlay-x-fade-contrast-on-clip-mono = Υπόβαθρο __ocs_fmt_0__: ξεθώριασμα=__ocs_fmt_1__, αντίθεση=__ocs_fmt_2__, ενεργό=__ocs_fmt_3__, αποκοπή=__ocs_fmt_4__, μονόχρωμο=__ocs_fmt_5__
     .updated-changed-underlay-s = Ενημερώθηκαν __ocs_fmt_0__ υπόβαθρο(α).
     .usage-annoscale-ratio-e-g-1-50-2-1-or-a-factor = Χρήση: ANNOSCALE <λόγος>  π.χ. 1:50, 2:1 ή συντελεστής
-    .usage-draworder-f-front-b-back-a-above-handle = Χρήση: DRAWORDER F|FRONT | B|BACK | A|ABOVE <αναγνωριστικό> | U|UNDER <αναγνωριστικό>
+    .usage-draworder-f-front-b-back-a-above-handle = Χρήση: DRAWORDER F|FRONT | B|BACK | A|ABOVE <αναγνωριστικό> | U|UNDER <αναγνωριστικό> | W|FORWARD | K|BACKWARD | C|CLEAR
     .usage-hyperlink-url-select-objects-first = Χρήση: HYPERLINK <url>   (επιλέξτε πρώτα αντικείμενα)
     .usage-plotstyle-load-clear-status = Χρήση: PLOTSTYLE [LOAD | CLEAR | STATUS]
     .usage-scalelistedit-delete-name = Χρήση: SCALELISTEDIT DELETE <όνομα>
@@ -9345,6 +9344,7 @@ dash-command =
 script-files =
     .open-prompt = OPEN  Εισαγάγετε όνομα σχεδίου για άνοιγμα:
     .open-not-found = OPEN: το αρχείο δεν βρέθηκε: __ocs_fmt_0__
+    .no-file-dialog = Δεν ήταν δυνατή η εμφάνιση παραθύρου αρχείων: αυτή η επιφάνεια εργασίας δεν έχει ούτε πύλη αρχείων ούτε zenity. Εγκαταστήστε το zenity ή το xdg-desktop-portal με το τμήμα για το περιβάλλον σας.
     .saveas-format = SAVEAS  Εισαγάγετε μορφή αρχείου [R14/2000/2004/2007/2010/2013/2018/DXF] <__ocs_arg_name__>:
     .saveas-path = SAVEAS  Αποθήκευση σχεδίου ως <__ocs_arg_name__>:
     .dxf-precision = Εισαγάγετε δεκαδικά ψηφία ακρίβειας (0 έως 16) ή [Objects/Binary/Version/Preview] <__ocs_arg_name__>:
@@ -9814,6 +9814,7 @@ menu-labels =
     .boundary = Όριο...
     .bring-above-objects = Μεταφορά πάνω από αντικείμενα
     .bring-dimensions-to-front = Διαστάσεις σε πρώτο πλάνο
+    .bring-forward = Μεταφορά ένα επίπεδο εμπρός
     .bring-leaders-to-front = Επεξηγήσεις σε πρώτο πλάνο
     .bring-text-to-front = Κείμενο σε πρώτο πλάνο
     .change-space = Αλλαγή χώρου
@@ -9924,6 +9925,7 @@ menu-labels =
     .scale-list = Scale List...
     .select-objects = Επιλογή αντικειμένων
     .send-hatches-to-back = Διαγραμμίσεις στο φόντο
+    .send-backward = Μεταφορά ένα επίπεδο πίσω
     .send-under-objects = Μεταφορά κάτω από αντικείμενα
     .send = Αποστολή...
     .set-variable = Ορισμός μεταβλητής
@@ -12816,6 +12818,7 @@ civil-cmd =
     .stockpile-drawn-toe-is-left-out = drawn toe __ocs_fmt_0__ is left out: __ocs_fmt_1__
     .stockpile-is-not-measured = __ocs_fmt_0__ is not measured: __ocs_fmt_1__
     .stockpile-line-cuts-no-pile-in-two = line __ocs_fmt_0__ cuts no pile in two.
+    .stockpile-line-ends-inside-which-is-not-cut = line __ocs_fmt_0__ ends inside __ocs_fmt_1__, which is not cut: draw the line right across it.
     .stockpile-line-cuts-a-pile-another-line-already = line __ocs_fmt_0__ cuts a pile another line already cuts; one line a pile.
     .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: __ocs_fmt_1__ toes drawn on layer "__ocs_fmt_2__" (one undo step).
     .stockpile-which-points-ground-classes-from-point = Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL.
@@ -18502,3 +18505,22 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Διαγραφή επιλεγμένων διατάξεων (__ocs_fmt_0__)
+    .deleted = Διατάξεις που διαγράφηκαν: __ocs_fmt_0__
+    .copy = Αντιγραφή επιλεγμένων διατάξεων (__ocs_fmt_0__)
+    .copied = Διατάξεις που αντιγράφηκαν: __ocs_fmt_0__
+    .plot = Εκτύπωση επιλεγμένων διατάξεων (__ocs_fmt_0__)...
+    .page-setup = Διαμόρφωση σελίδας των επιλεγμένων διατάξεων (__ocs_fmt_0__)...
+    .applies-to = Ισχύει για: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Συγχώνευση διαγραμμίσεων
+    .prompt = Επιλέξτε διαγραμμίσεις για συγχώνευση:
+    .too-few = Επιλέξτε τουλάχιστον δύο διαγραμμίσεις.
+    .merged = Συγχωνευμένες διαγραμμίσεις: __ocs_fmt_0__
+    .plane = Οι διαγραμμίσεις δεν βρίσκονται σε ένα επίπεδο.
+    .outline = Το περίγραμμα αυτών των διαγραμμίσεων δεν μπορεί να συγχωνευθεί.
+    .separated = Ξεχωριστές διαγραμμίσεις που δημιουργήθηκαν: __ocs_fmt_0__
+    .one-area = Η διαγράμμιση έχει μόνο μία περιοχή, οπότε δεν υπάρχει κάτι να διαχωριστεί.

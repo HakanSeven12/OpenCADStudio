@@ -1,8 +1,32 @@
 //! Generated lookup table for the complete application-facing locale catalog.
 //! Source strings remain lookup-only compatibility keys; Fluent message and attribute ids are embedded below.
 
+use rustc_hash::FxHashMap;
+use std::sync::OnceLock;
+
+/// The catalog as a list of (source, message id, attribute id). Its lines are
+/// written as the arms of a `match`, which they once were; as a `match` each
+/// lookup compared the source with every line.
+macro_rules! catalog {
+    ($($source:literal => Some(($message:literal, $attribute:literal)),)*) => {
+        static ENTRIES: &[(&str, &str, &str)] = &[$(($source, $message, $attribute)),*];
+    };
+}
+
 pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static str)> {
-    match source {
+    static IDS: OnceLock<FxHashMap<&str, (&str, &str)>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        let mut ids = FxHashMap::with_capacity_and_hasher(ENTRIES.len(), Default::default());
+        for &(source, message, attribute) in ENTRIES {
+            ids.entry(source).or_insert((message, attribute));
+        }
+        ids
+    })
+    .get(source)
+    .copied()
+}
+
+catalog! {
         "Sub-objects (Ctrl+click)" => Some(("sub-objects", "heading")),
         "Segments and edges" => Some(("sub-objects", "segments-and-edges")),
         "Faces" => Some(("sub-objects", "faces")),
@@ -508,6 +532,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "drawn toe {} is left out: {}" => Some(("civil-cmd", "stockpile-drawn-toe-is-left-out")),
         "{} is not measured: {}" => Some(("civil-cmd", "stockpile-is-not-measured")),
         "line {} cuts no pile in two." => Some(("civil-cmd", "stockpile-line-cuts-no-pile-in-two")),
+        "line {} ends inside {}, which is not cut: draw the line right across it." => Some(("civil-cmd", "stockpile-line-ends-inside-which-is-not-cut")),
         "line {} cuts a pile another line already cuts; one line a pile." => Some(("civil-cmd", "stockpile-line-cuts-a-pile-another-line-already")),
         "{}: {} toes drawn on layer \"{}\" (one undo step)." => Some(("civil-cmd", "stockpile-toes-drawn-on-layer-one-undo-step")),
         "Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL." => Some(("civil-cmd", "stockpile-which-points-ground-classes-from-point")),
@@ -2274,6 +2299,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Block..." => Some(("menu-labels", "block")),
         "Boundary..." => Some(("menu-labels", "boundary")),
         "Bring Above Objects" => Some(("menu-labels", "bring-above-objects")),
+        "Bring Forward" => Some(("menu-labels", "bring-forward")),
         "Bring Dimensions to Front" => Some(("menu-labels", "bring-dimensions-to-front")),
         "Bring Leaders to Front" => Some(("menu-labels", "bring-leaders-to-front")),
         "Bring Text to Front" => Some(("menu-labels", "bring-text-to-front")),
@@ -2379,6 +2405,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Scale List..." => Some(("menu-labels", "scale-list")),
         "Select Objects" => Some(("menu-labels", "select-objects")),
         "Send Hatches to Back" => Some(("menu-labels", "send-hatches-to-back")),
+        "Send Backward" => Some(("menu-labels", "send-backward")),
         "Send Under Objects" => Some(("menu-labels", "send-under-objects")),
         "Send..." => Some(("menu-labels", "send")),
         "Set Variable" => Some(("menu-labels", "set-variable")),
@@ -4454,6 +4481,11 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "DRAWORDER  [Front / Back]  (Above/Under <handle> by typing):" => Some(("view", "draworder-front-back-above-under-handle-by-typ")),
         "DRAWORDER: moved {} entities to {}." => Some(("view", "draworder-moved-entities-to")),
         "DRAWORDER: moved {} entities {} {:x}." => Some(("view", "draworder-moved-entities-x")),
+        "DRAWORDER: nothing that overlaps the selection is in front of it." => Some(("view", "draworder-nothing-in-front")),
+        "DRAWORDER: nothing that overlaps the selection is behind it." => Some(("view", "draworder-nothing-behind")),
+        "DRAWORDER: one step forward." => Some(("view", "draworder-one-step-forward")),
+        "DRAWORDER: one step backward." => Some(("view", "draworder-one-step-backward")),
+        "DRAWORDER: the objects are drawn in the order they were made in." => Some(("view", "draworder-order-of-creation")),
         "DRAWORDER: select entities first." => Some(("common", "draworder-select-entities-first")),
         "DWG Payload" => Some(("properties", "dwg-payload")),
         "DWG Version" => Some(("properties", "dwg-version")),
@@ -4598,6 +4630,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "ELLIPSE (Axis)  Specify minor axis point or type half-length  [major r={}]:" => Some(("draw", "ellipse-axis-specify-minor-axis-point-or-type")),
         "ELLIPSE (Axis)  Specify second endpoint of major axis:" => Some(("draw", "ellipse-axis-specify-second-endpoint-of-major")),
         "ELLIPSE ARC  Specify center:" => Some(("draw", "ellipse-arc-specify-center")),
+        "ELLIPSE ARC  Specify first endpoint of major axis:" => Some(("draw", "ellipse-arc-specify-first-endpoint")),
+        "ELLIPSE ARC  Specify second endpoint of major axis:" => Some(("draw", "ellipse-arc-specify-second-endpoint")),
         "ELLIPSE ARC  Specify end angle point or type an angle  [start=%{sa}]:" => Some(("draw", "ellipse-arc-specify-end-angle-point-or-type-de")),
         "ELLIPSE ARC  Specify major axis endpoint:" => Some(("draw", "ellipse-arc-specify-major-axis-endpoint")),
         "ELLIPSE ARC  Specify minor axis point or type half-length  [major r=%{r}]:" => Some(("draw", "ellipse-arc-specify-minor-axis-point-or-type-h")),
@@ -5151,9 +5185,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "LAYISO Settings: Lock and Fade." => Some(("layers", "layiso-settings-lock-and-fade")),
         "LAYISO Settings: Off." => Some(("layers", "layiso-settings-off")),
         "Lock and Fade" => Some(("layers", "lock-and-fade")),
-        "Select objects or [Settings]:" => {
-            Some(("common", "select-objects-or-settings-short"))
-        }
+        "Select objects or [Settings]:" => Some(("common", "select-objects-or-settings-short")),
         "LAYUNISO: no layers were isolated by LAYISO." => Some(("layers", "layuniso-no-layers-were-isolated-by-layiso")),
         "LAYMATCH  Select objects to change layer:" => Some(("layers", "laymatch-select-objects-to-change-layer")),
         "Specify base point or [Displacement/eXit] <eXit>:" => Some(("layers", "copytolayer-base")),
@@ -5330,6 +5362,21 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Layout \"{source}\" copied as \"{name}\"" => Some(("common", "layout-copied")),
         "No layout in {} matches \"{}\"" => Some(("common", "layout-template-none")),
         "Layouts inserted: {}" => Some(("common", "layouts-inserted")),
+        "Merge Hatches" => Some(("hatch-merge", "title")),
+        "Select hatches to merge:" => Some(("hatch-merge", "prompt")),
+        "Select at least two hatches." => Some(("hatch-merge", "too-few")),
+        "Hatches merged: {}" => Some(("hatch-merge", "merged")),
+        "The hatches do not lie in one plane." => Some(("hatch-merge", "plane")),
+        "The outline of these hatches cannot be merged." => Some(("hatch-merge", "outline")),
+        "Separate hatches created: {}" => Some(("hatch-merge", "separated")),
+        "The hatch has only one area, so there is nothing to separate." => Some(("hatch-merge", "one-area")),
+        "Delete Selected Layouts ({count})" => Some(("layout-tab-selection", "delete")),
+        "Layouts deleted: {}" => Some(("layout-tab-selection", "deleted")),
+        "Copy Selected Layouts ({count})" => Some(("layout-tab-selection", "copy")),
+        "Layouts copied: {}" => Some(("layout-tab-selection", "copied")),
+        "Plot Selected Layouts ({count})..." => Some(("layout-tab-selection", "plot")),
+        "Page Setup for Selected Layouts ({count})..." => Some(("layout-tab-selection", "page-setup")),
+        "Applies to: {}" => Some(("layout-tab-selection", "applies-to")),
         "Layout \"{new_name}\" created — use MVIEW to add a viewport" => Some(("common", "layout-new-name-created-use-mview-to-add-a-vie")),
         "Layout \"{orig}\" → \"{new_name}\"" => Some(("common", "layout-orig-new-name")),
         "Layout '{name}' created." => Some(("common", "layout-name-created")),
@@ -7363,7 +7410,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Usage: CELTSCALE [value]" => Some(("styles", "usage-celtscale-value")),
         "Usage: DIMSTYLE NEW <name>" => Some(("layers", "usage-dimstyle-new-name")),
         "Usage: DIMSTYLE SET <name> <property> <value>" => Some(("layers", "usage-dimstyle-set-name-property-value")),
-        "Usage: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle>" => Some(("view", "usage-draworder-f-front-b-back-a-above-handle")),
+        "Usage: DRAWORDER F|FRONT | B|BACK | A|ABOVE <handle> | U|UNDER <handle> | W|FORWARD | K|BACKWARD | C|CLEAR" => Some(("view", "usage-draworder-f-front-b-back-a-above-handle")),
         "Usage: HYPERLINK <url>   (select objects first)" => Some(("view", "usage-hyperlink-url-select-objects-first")),
         "Usage: LAYDEL <layer name>" => Some(("layers", "usage-laydel-layer-name")),
         "Usage: LAYER COLOR <name> <aci_index>" => Some(("layers", "usage-layer-color-name-aci-index")),
@@ -8177,7 +8224,6 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{prefix}: style '{name}' not found." => Some(("layers", "prefix-style-name-not-found")),
         "{prefix}: style '{style_name}' not found." => Some(("layers", "prefix-style-style-name-not-found")),
         "Groups:" => Some(("layers", "groups")),
-        "{type_name}  Handle:{:X}  Layer:{}  Color:{}  LT:{}{}" => Some(("inquiry", "type-name-handle-x-layer-color-lt")),
         "{warning}. External-change checks remain active." => Some(("file", "warning-external-change-checks-remain-active")),
         "Total ({})  Area={}  Perimeter={}  Centroid=({},{})" => Some(("inquiry", "massprop-total-area-2d")),
         "Total ({})  Area={}  Perimeter={}  Centroid=({},{},{})" => Some(("inquiry", "massprop-total-area-3d")),
@@ -8193,6 +8239,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{} layer(s) {}" => Some(("common", "layer-s")),
         "{} object(s) copied to clipboard (base {:.3},{:.3})." => Some(("insert", "object-s-copied-to-clipboard-base-3-3")),
         "{} object(s) copied to clipboard." => Some(("insert", "object-s-copied-to-clipboard")),
+        "Block \"{}\" is copied without its dynamic parameters: they hold data that cannot be copied." => Some(("insert", "copied-block-is-plain")),
         "{} object(s) cut to clipboard." => Some(("insert", "object-s-cut-to-clipboard")),
         "{} object(s) cut to clipboard (base {:.3},{:.3})." => Some(("insert", "object-s-cut-to-clipboard-base-3-3")),
         "{} viewport(s) in layout \"{}\":" => Some(("view", "viewport-s-in-layout")),
@@ -8537,7 +8584,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "VPORTS: unlock existing viewport layers first." => Some(("common", "vports-unlock-existing-viewport-layers-first")),
         "DRAWORDER: moved {} entities to back." => Some(("common", "draworder-moved-entities-to-back")),
         "DRAWORDER  select objects, then press Enter:" => Some(("common", "draworder-select-objects-then-press-enter")),
-        "DRAWORDER  [Above / Under / Front / Back] <Back>:" => Some(("common", "draworder-above-under-front-back-back")),
+        "DRAWORDER  [Above / Under / Front / Back / forWard / bacKward / Clear] <Back>:" => Some(("common", "draworder-above-under-front-back-back")),
         "The solid could not be encoded as ACIS." => Some(("common", "the-solid-could-not-be-encoded-as-acis")),
         "The surface could not be encoded as ACIS." => Some(("common", "the-surface-could-not-be-encoded-as-acis")),
         "The result could not be encoded as ACIS." => Some(("common", "the-result-could-not-be-encoded-as-acis")),
@@ -9812,14 +9859,6 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "SELHANDLES: {} selected in {}\n  Types: {}" => Some(("common", "selhandles-selected-in-types")),
         "\n  Blocks: {}" => Some(("common", "blocks-2")),
         "\n  Handles: {}" => Some(("common", "handles")),
-        "from ({},{},{}) to ({},{},{})  len={}" => Some(("common", "from-4-4-4-to-4-4-4-len-4")),
-        "center ({},{},{})  r={}  area={}" => Some(("common", "center-4-4-4-r-4-area-4")),
-        "center ({},{},{})  r={}  start={} end={}" => Some(("common", "center-4-4-4-r-4-start-2-end-2")),
-        "{} vertices  closed={}  elevation={}" => Some(("common", "vertices-closed-elevation-4")),
-        "\"{}\"  h={}  at ({},{})" => Some(("common", "h-4-at-4-4")),
-        "block=\"{}\"  at ({},{},{})  scale=({},{},{})  rot={}" => Some(("common", "block-at-4-4-4-scale-4-4-4-rot-2")),
-        "{} ctrl pts  degree={}  closed={}" => Some(("common", "ctrl-pts-degree-closed")),
-        "center ({},{})  major_len={}  ratio={}" => Some(("common", "center-4-4-major-len-4-ratio-4")),
         "{} vertices" => Some(("common", "vertices")),
         "{} ctrl pts" => Some(("common", "ctrl-pts")),
         "unexpected '{}'" => Some(("common", "unexpected")),
@@ -10792,6 +10831,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "-PLOT sends to a file only; answer Yes to write the plot to a file." => Some(("dash-command", "plot-file-only")),
         "Plot written to {}" => Some(("dash-command", "plot-written")),
         "OPEN  Enter name of drawing to open:" => Some(("script-files", "open-prompt")),
+        "No file dialog could be shown: this desktop has neither a file portal nor zenity. Install zenity, or xdg-desktop-portal with the part for your desktop." => Some(("script-files", "no-file-dialog")),
         "OPEN: file not found: {}" => Some(("script-files", "open-not-found")),
         "MEASUREAREA  Click inside a closed region to add it or take it out:" => Some(("area-by-point", "prompt")),
         "Area by Point" => Some(("area-by-point", "title")),
@@ -13883,6 +13923,4 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "SCALEBAR: the drawing has no unit (INSUNITS). One drawing unit is read as a millimetre, or as an inch in an imperial drawing." => Some(("view-marks", "no-unit")),
         "VIEWTITLE: a sheet set placed this view and can give it a label block. The name entered here does not change the sheet set." => Some(("view-marks", "sheet-set-view")),
         "{command}: the block {block} has no attributes {tags}. Add them, or rename the block." => Some(("view-marks", "no-attributes")),
-        _ => None,
-    }
 }

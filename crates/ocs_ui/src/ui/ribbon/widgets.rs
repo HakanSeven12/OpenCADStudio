@@ -219,8 +219,7 @@ pub fn set_disabled_tools(tools: &std::collections::HashSet<String>) {
 
 /// Whether ribbon tool `id` can be clicked.
 pub fn tool_enabled(id: &str) -> bool {
-    !super::hatch_tab::unavailable(id)
-        && !super::text_editor::unavailable(id)
+    !super::text_editor::unavailable(id)
         && DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
         && (!WATCHED_TOOLS.with_borrow(|tools| tools.contains(id)) || crate::ui::runnable::runs(id))
 }
@@ -1029,8 +1028,10 @@ fn tip_text(label: &str, id: &str, own: Option<String>) -> String {
             // Broken at word ends so a long summary stays a narrow tip.
             let mut wrapped = String::new();
             let mut line = 0;
+            let guide = super::preview::EllipseGuide::for_command(&id).is_some();
             for word in description.split(' ') {
-                if line > 0 && line + word.len() > 56 {
+                let width = word.chars().count();
+                if line > 0 && line + width > (if guide { 43 } else { 56 }) {
                     wrapped.push('\n');
                     line = 0;
                 } else if line > 0 {
@@ -1038,7 +1039,7 @@ fn tip_text(label: &str, id: &str, own: Option<String>) -> String {
                     line += 1;
                 }
                 wrapped.push_str(word);
-                line += word.len();
+                line += width;
             }
             format!("{label}\n{wrapped}\n{} {id}", t!("Command:"))
         }

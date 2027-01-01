@@ -61,9 +61,9 @@ fn the_caret_reaches_the_object_from_the_keyboard() {
     let (mut app, lines) = listed();
     send(&mut app, CommandHistoryMsg::Toggle);
     let text = app.command_line.history_plain_text();
-    let wanted = format!("Handle:{:X} ", lines[1].value());
-    let row = text.lines().position(|l| l.contains(&wanted)).unwrap();
-    // The second line of the entry, its details, belongs to it as well.
+    let wanted = format!("{:X}", lines[1].value());
+    let row = text.lines().position(|l| l.contains("Handle:") && l.ends_with(&wanted)).unwrap();
+    // Every line of the entry belongs to it, here the one after its handle.
     for _ in 0..=row {
         send(&mut app, CommandHistoryMsg::Edit(Action::Move(Motion::Down)));
     }

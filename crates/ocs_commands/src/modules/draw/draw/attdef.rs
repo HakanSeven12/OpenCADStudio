@@ -1020,6 +1020,16 @@ impl CadCommand for AttdefCommand {
         }
         Some(cross_preview(pt, self.plane))
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for AttdefCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::Corner)
+    }
 }
 
 /// The value step after the modes: the multi-line value is collected line by

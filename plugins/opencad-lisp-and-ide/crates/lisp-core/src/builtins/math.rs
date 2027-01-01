@@ -390,7 +390,12 @@ pub fn register(env: &mut Env) {
     env.def_subr("BOOLE", |args, _| {
         if args.len() < 3 { return Err(LispError::WrongArgCount { expected: "at least 3 (op int1 int2 ...)", actual: args.len() }); }
         let op = match &args[0] {
-            Value::Int(n) => *n as u8 & 0x0F,
+            Value::Int(n) if (0..=15).contains(n) => *n as u8,
+            Value::Int(n) => {
+                return Err(LispError::Eval(format!(
+                    "bad argument value: boole opcode {n} (expected 0..15)"
+                )));
+            }
             other => return Err(LispError::TypeError { expected: "integer opcode (0-15)", actual: other.to_string() }),
         };
 

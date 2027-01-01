@@ -2503,14 +2503,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = от (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) до (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  длина=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = центр (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  площадь=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = центр (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  начало=__ocs_fmt_4__ конец=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ вершин  замкнутый=__ocs_fmt_1__  высота=__ocs_fmt_2__
-    .h-4-at-4-4 = "__ocs_fmt_0__"  h=__ocs_fmt_1__  в точке (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = блок="__ocs_fmt_0__"  в точке (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  масштаб=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  поворот=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = точки контроля __ocs_fmt_0__, степень=__ocs_fmt_1__, замкнутая=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = центр (__ocs_fmt_0__,__ocs_fmt_1__), большая длина=__ocs_fmt_2__, отношение=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ вершин
     .ctrl-pts = __ocs_fmt_0__ точек контроля
     .unexpected = неожиданное «__ocs_fmt_0__»
@@ -3391,7 +3383,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Формат команды: CAL <expression>   e.g. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Формат команды: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ Ручка:__ocs_fmt_1__ Слой:__ocs_fmt_2__ Цвет:__ocs_fmt_3__ LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__ Площадь =__ocs_fmt_1__ Периметр =__ocs_fmt_2__ Центроид =(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Итого (__ocs_fmt_0__) Площадь =__ocs_fmt_1__ Периметр =__ocs_fmt_2__ Центроид =(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Площадь =__ocs_fmt_1__ Периметр =__ocs_fmt_2__ Центроид =(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -5126,6 +5117,7 @@ insert =
     .xref-unresolved-external-references = XREF  Неразрешённые внешние ссылки: __ocs_fmt_0__ — перетащите указанные файлы DWG/DXF/IFC на страницу, чтобы зарегистрировать их, затем снова откройте этот чертёж или выполните XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = В буфер обмена скопировано объектов: __ocs_fmt_0__ (базовая точка: __ocs_fmt_1__, __ocs_fmt_2__).
     .object-s-copied-to-clipboard = В буфер обмена скопировано объектов: __ocs_fmt_0__.
+    .copied-block-is-plain = Блок "__ocs_fmt_0__" скопирован без динамических параметров: они содержат данные, которые нельзя скопировать.
     .object-s-cut-to-clipboard = В буфер обмена вырезано объектов: __ocs_fmt_0__.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ объект(ов) скопировано в буфер обмена (основа __ocs_fmt_1__,__ocs_fmt_2__).
 

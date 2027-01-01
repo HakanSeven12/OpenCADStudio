@@ -2501,14 +2501,6 @@ common =
         Kiểu: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }Khối: __ocs_fmt_0__
     .handles = { "\u000A" }Handle: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = từ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) đến (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  dài=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = tâm (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  diện tích=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = tâm (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  đầu=__ocs_fmt_4__ cuối=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ đỉnh  kín=__ocs_fmt_1__  cao độ=__ocs_fmt_2__
-    .h-4-at-4-4 = "__ocs_fmt_0__" h=__ocs_fmt_1__ tại (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = khối="__ocs_fmt_0__"  tại (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  tỷ lệ=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  xoay=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = __ocs_fmt_0__ điểm điều khiển  bậc=__ocs_fmt_1__  kín=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = tâm (__ocs_fmt_0__,__ocs_fmt_1__)  trục_lớn=__ocs_fmt_2__  tỷ_lệ=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ đỉnh
     .ctrl-pts = __ocs_fmt_0__ điểm điều khiển
     .unexpected = không mong đợi '__ocs_fmt_0__'
@@ -3388,7 +3380,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Cách dùng: CAL <biểu thức> ví dụ: CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Cách dùng: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Handle:__ocs_fmt_1__  Lớp:__ocs_fmt_2__  Màu:__ocs_fmt_3__  Kiểu đường:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Tổng (__ocs_fmt_0__)  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -5136,6 +5127,7 @@ insert =
     .xref-unresolved-external-references = XREF  Tham chiếu ngoài chưa phân giải: __ocs_fmt_0__ — thả các tệp DWG/DXF/IFC được tham chiếu vào trang để đăng ký, sau đó mở lại bản vẽ này hoặc chạy XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ đối tượng được sao chép vào bảng nhớ tạm (cơ sở __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ đối tượng được sao chép vào bảng nhớ tạm.
+    .copied-block-is-plain = Khối "__ocs_fmt_0__" được sao chép không kèm tham số động: chúng chứa dữ liệu không thể sao chép.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ đối tượng được cắt vào bảng nhớ tạm.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 

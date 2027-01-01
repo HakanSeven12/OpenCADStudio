@@ -2497,14 +2497,6 @@ common =
           Turlari: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }Bloklar: __ocs_fmt_0__
     .handles = { "\u000A" }Tutqiçlar (Handles): __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) dan (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) gaça  uzunlik=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = markaz (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  maydon=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = markaz (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  boşl.=__ocs_fmt_4__ tug.=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ ta uçi  yopiq=__ocs_fmt_1__  balandlik=__ocs_fmt_2__
-    .h-4-at-4-4 = "__ocs_fmt_0__"  h=__ocs_fmt_1__  joyi (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = blok="__ocs_fmt_0__"  joyi (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  masştab=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  buriliş=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = __ocs_fmt_0__ ta boşq. nuqta  daraja=__ocs_fmt_1__  yopiq=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = markaz (__ocs_fmt_0__,__ocs_fmt_1__)  katta_uzunlik=__ocs_fmt_2__  nisbat=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ ta uçi
     .ctrl-pts = __ocs_fmt_0__ ta boşqaruv nuqtasi
     .unexpected = kutilmagan '__ocs_fmt_0__'
@@ -3384,7 +3376,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Foydalaniş: CAL <ifoda>   mas. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Foydalaniş: QSELECT TYPE|LAYER|COLOR|LINETYPE <qiymat>
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Tutqiç:__ocs_fmt_1__  Qatlam:__ocs_fmt_2__  Rang:__ocs_fmt_3__  ÇT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Jami (__ocs_fmt_0__)  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -5130,6 +5121,7 @@ insert =
     .xref-unresolved-external-references = XREF  Topilmagan taşqi havolalar: __ocs_fmt_0__ — ularni röyxatdan ötkaziş uçun havola qilingan DWG/DXF/IFC fayllarini sahifaga taşlang, söngra uşbu çizmani qayta oçing yoki XRELOAD ni işga tuşiring.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ ta obyekt vaqtinçalik xotiraga nusxalandi (tayanç __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ ta obyekt vaqtinçalik xotiraga nusxalandi.
+    .copied-block-is-plain = "__ocs_fmt_0__" bloki dinamik parametrlarisiz nusxalandi: ularda nusxalab bo‘lmaydigan ma’lumotlar bor.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ ta obyekt vaqtinçalik xotiraga qirqib olindi.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ ta obyekt almaşuv buferiga qirqib olindi (tayanç __ocs_fmt_1__,__ocs_fmt_2__).
 

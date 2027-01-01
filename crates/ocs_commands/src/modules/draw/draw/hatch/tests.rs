@@ -188,7 +188,7 @@ fn hatch_over_many_selected_outlines_reads_each_source_a_few_times() {
     let command = HatchCommand::new(sources, handles.clone(), None, plane);
     assert_eq!(command.object_regions.len(), OUTLINES);
 
-    let examined = || crate::scene::SOURCES_EXAMINED.with(std::cell::Cell::get);
+    let examined = || crate::scene::PLACES_EXAMINED.with(std::cell::Cell::get);
     let before = examined();
     let preview = command.hatch_panel().and_then(|c| c.hatch_preview_models()).expect("a hatch preview");
     let examined = examined() - before;
@@ -211,8 +211,8 @@ fn hatch_over_many_selected_outlines_reads_each_source_a_few_times() {
     assert_eq!(bounded_by, expected);
 
     assert!(
-        examined <= 40 * OUTLINES,
-        "the hatch read {examined} boundary sources for {OUTLINES} outlines"
+        examined <= 100 * OUTLINES,
+        "the hatch read {examined} places for {OUTLINES} outlines"
     );
 }
 

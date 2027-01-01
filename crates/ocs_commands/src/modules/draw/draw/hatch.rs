@@ -1601,18 +1601,11 @@ impl HatchCommand {
     }
 
     fn combined_rings(&self) -> Vec<Vec<[f64; 2]>> {
-        let mut rings = Vec::new();
-        for ring in self
-            .point_regions
-            .iter()
-            .chain(self.object_regions.iter())
-            .flat_map(|region| region.iter())
-        {
-            if !rings.iter().any(|existing| existing == ring) {
-                rings.push(ring.clone());
-            }
-        }
-        rings
+        let regions = self.point_regions.iter().chain(self.object_regions.iter());
+        crate::scene::unique_rings(regions.flatten())
+            .into_iter()
+            .cloned()
+            .collect()
     }
 
     /// The name, pattern, angle and scale taken over from the inherited hatch,

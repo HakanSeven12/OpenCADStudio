@@ -283,13 +283,13 @@ pub use crate::entities::xref_info;
 pub mod parametric_solve;
 
 #[cfg(any(test, feature = "test-hooks"))]
-pub use boundary::SOURCES_EXAMINED;
+pub use boundary::PLACES_EXAMINED;
 pub use boundary::{
     boundary_entities, boundary_entities_from_sources, boundary_faces, boundary_faces_around,
     boundary_polyline_entities, entity_boundary_source_on_plane, exact_hatch_paths,
     hatch_boundary_rings, hatch_path_ring, live_segments_for_curves, remap_hatch_associations,
     ring_source_handles, rings_source_handles, selected_faces, separated_hatch_path_groups,
-    sources_near_rings, BoundarySource,
+    sources_near_rings, unique_rings, BoundarySource,
 };
 pub use boundary::{drawn_hatch_path, new_hatch_paths, HatchLoopSource};
 pub use boundary_gaps::{boundary_gaps_among, boundary_gaps_around};

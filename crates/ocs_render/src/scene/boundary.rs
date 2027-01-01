@@ -12,6 +12,10 @@ use crate::entities::transform::WorkingPlane;
 use crate::par::prelude::*;
 pub use ocs_session::copy_fixups::remap_hatch_associations;
 
+mod by_place;
+pub use by_place::unique_rings;
+use by_place::{box_of, BoxesByPlace, SourcesByPlace};
+
 #[derive(Clone)]
 pub struct BoundarySource {
     pub segments: Vec<Line>,
@@ -29,9 +33,9 @@ const ROUNDING_GAP: f64 = 1.0e-4;
 
 #[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
-    /// How many boundary sources this thread has read to find the ones near
-    /// a ring.
-    pub static SOURCES_EXAMINED: std::cell::Cell<usize> =
+    /// How many boundary sources, segments and rings this thread has read to
+    /// find the ones near a place, or equal to a ring.
+    pub static PLACES_EXAMINED: std::cell::Cell<usize> =
         const { std::cell::Cell::new(0) };
 }
 
@@ -412,196 +416,19 @@ pub fn sources_near_rings(
         .iter()
         .filter(|(_, source)| {
             #[cfg(any(test, feature = "test-hooks"))]
-            SOURCES_EXAMINED.with(|count| count.set(count.get() + 1));
+            PLACES_EXAMINED.with(|count| count.set(count.get() + 1));
             source.segments.iter().any(reaches)
         })
         .map(|(handle, source)| (*handle, source.clone()))
         .collect()
 }
 
-/// Boundary sources by where their segments are, for asking which ones lie
-/// near one ring after another. [`sources_near_rings`] reads every source on
-/// each call, so a hatch over thousands of selected outlines read them all
-/// again for each outline.
-pub struct SourcesByPlace<'a> {
-    /// The sources in the order their map gives them.
-    sources: Vec<(document::Handle, &'a BoundarySource)>,
-    origin: [f64; 2],
-    cell: f64,
-    /// Positions in `sources` of the sources with a segment in each cell.
-    cells: rustc_hash::FxHashMap<(i64, i64), Vec<usize>>,
-    /// Sources that every query reads: they span too many cells to be listed
-    /// in each, or a coordinate of theirs is not finite.
-    wide: Vec<usize>,
-}
-
-impl<'a> SourcesByPlace<'a> {
-    /// A source that spans more cells than this is read by every query.
-    const MAX_CELLS: i128 = 16;
-
-    pub fn new(
-        sources: &'a rustc_hash::FxHashMap<document::Handle, BoundarySource>,
-    ) -> Self {
-        let sources: Vec<_> = sources
-            .iter()
-            .map(|(handle, source)| (*handle, source))
-            .collect();
-        // The box of each source, or `None` when it has no finite one.
-        let boxes: Vec<Option<([f64; 2], [f64; 2])>> = sources
-            .iter()
-            .map(|(_, source)| {
-                let mut lo = [f64::INFINITY; 2];
-                let mut hi = [f64::NEG_INFINITY; 2];
-                for point in source
-                    .segments
-                    .iter()
-                    .flat_map(|line| [line.start, line.end])
-                {
-                    for axis in 0..2 {
-                        if !point[axis].is_finite() {
-                            return None;
-                        }
-                        lo[axis] = lo[axis].min(point[axis]);
-                        hi[axis] = hi[axis].max(point[axis]);
-                    }
-                }
-                Some((lo, hi))
-            })
-            .collect();
-        let mut lo = [f64::INFINITY; 2];
-        let mut hi = [f64::NEG_INFINITY; 2];
-        let mut placed = 0usize;
-        for (source_lo, source_hi) in boxes.iter().flatten() {
-            if source_lo[0] > source_hi[0] {
-                continue; // no segments
-            }
-            placed += 1;
-            for axis in 0..2 {
-                lo[axis] = lo[axis].min(source_lo[axis]);
-                hi[axis] = hi[axis].max(source_hi[axis]);
-            }
-        }
-        // About one source to a cell when they are spread evenly.
-        let span = (hi[0] - lo[0]).max(hi[1] - lo[1]);
-        let per_side = (placed as f64).sqrt().ceil().max(1.0);
-        let cell = if span.is_finite() && span > 0.0 {
-            span / per_side
-        } else {
-            1.0
-        };
-        let origin = if placed == 0 { [0.0; 2] } else { lo };
-        let mut by_place = Self {
-            sources,
-            origin,
-            cell,
-            cells: rustc_hash::FxHashMap::default(),
-            wide: Vec::new(),
-        };
-        for (index, source_box) in boxes.into_iter().enumerate() {
-            let Some((source_lo, source_hi)) = source_box else {
-                by_place.wide.push(index);
-                continue;
-            };
-            if source_lo[0] > source_hi[0] {
-                continue; // no segments: nothing reaches it
-            }
-            let (x, y) = (
-                by_place.cell_range(source_lo[0], source_hi[0], 0),
-                by_place.cell_range(source_lo[1], source_hi[1], 1),
-            );
-            if Self::cell_count(x, y) > Self::MAX_CELLS {
-                by_place.wide.push(index);
-                continue;
-            }
-            for cell_x in x.0..=x.1 {
-                for cell_y in y.0..=y.1 {
-                    by_place
-                        .cells
-                        .entry((cell_x, cell_y))
-                        .or_default()
-                        .push(index);
-                }
-            }
-        }
-        by_place
-    }
-
-    fn cell_range(&self, lo: f64, hi: f64, axis: usize) -> (i64, i64) {
-        let cell = |value: f64| ((value - self.origin[axis]) / self.cell).floor() as i64;
-        (cell(lo), cell(hi))
-    }
-
-    fn cell_count(x: (i64, i64), y: (i64, i64)) -> i128 {
-        (i128::from(x.1) - i128::from(x.0) + 1) * (i128::from(y.1) - i128::from(y.0) + 1)
-    }
-
-    /// What [`sources_near_rings`] gives for this one ring, entry for entry
-    /// and in the same order.
-    pub fn near(
-        &self,
-        ring: &[[f64; 2]],
-        pad: f64,
-    ) -> rustc_hash::FxHashMap<document::Handle, BoundarySource> {
-        let mut lo = [f64::INFINITY; 2];
-        let mut hi = [f64::NEG_INFINITY; 2];
-        for point in ring {
-            for axis in 0..2 {
-                lo[axis] = lo[axis].min(point[axis] - pad);
-                hi[axis] = hi[axis].max(point[axis] + pad);
-            }
-        }
-        let reaches = |line: &Line| {
-            (0..2).all(|axis| {
-                line.start[axis].min(line.end[axis]) <= hi[axis]
-                    && line.start[axis].max(line.end[axis]) >= lo[axis]
-            })
-        };
-        let mut candidates = self.wide.clone();
-        if lo[0] <= hi[0] && lo[1] <= hi[1] {
-            let (x, y) = (
-                self.cell_range(lo[0], hi[0], 0),
-                self.cell_range(lo[1], hi[1], 1),
-            );
-            if Self::cell_count(x, y) > self.cells.len() as i128 {
-                // A box over most of the drawing: go by the cells there are.
-                for ((cell_x, cell_y), listed) in &self.cells {
-                    if (x.0..=x.1).contains(cell_x) && (y.0..=y.1).contains(cell_y) {
-                        candidates.extend(listed);
-                    }
-                }
-            } else {
-                for cell_x in x.0..=x.1 {
-                    for cell_y in y.0..=y.1 {
-                        if let Some(listed) = self.cells.get(&(cell_x, cell_y)) {
-                            candidates.extend(listed);
-                        }
-                    }
-                }
-            }
-        }
-        candidates.sort_unstable();
-        candidates.dedup();
-        candidates
-            .into_iter()
-            .map(|index| self.sources[index])
-            // A filter, as in `sources_near_rings`, so the map is built by the
-            // same steps and gives its entries in the same order.
-            .filter(|(_, source)| {
-                #[cfg(any(test, feature = "test-hooks"))]
-                SOURCES_EXAMINED.with(|count| count.set(count.get() + 1));
-                source.segments.iter().any(reaches)
-            })
-            .map(|(handle, source)| (handle, source.clone()))
-            .collect()
-    }
-}
-
 pub fn ring_source_handles(
     ring: &[[f64; 2]],
     sources: &rustc_hash::FxHashMap<document::Handle, BoundarySource>,
 ) -> Vec<document::Handle> {
-    let near = sources_near_rings(&[ring.to_vec()], sources, WELD_TOLERANCE);
-    ring_source_handles_among(ring, &near)
+    let ring = [ring.to_vec()];
+    SourcesByPlace::new(&ring, sources, WELD_TOLERANCE).handles_along(&ring[0])
 }
 
 /// [`ring_source_handles`] for each of `rings`. The sources are indexed by
@@ -610,41 +437,11 @@ pub fn rings_source_handles(
     rings: &[Vec<[f64; 2]>],
     sources: &rustc_hash::FxHashMap<document::Handle, BoundarySource>,
 ) -> Vec<Vec<document::Handle>> {
-    let by_place = SourcesByPlace::new(sources);
+    let by_place = SourcesByPlace::new(rings, sources, WELD_TOLERANCE);
     rings
         .iter()
-        .map(|ring| ring_source_handles_among(ring, &by_place.near(ring, WELD_TOLERANCE)))
+        .map(|ring| by_place.handles_along(ring))
         .collect()
-}
-
-/// The sources an edge of `ring` lies along, among the ones near it.
-fn ring_source_handles_among(
-    ring: &[[f64; 2]],
-    sources: &rustc_hash::FxHashMap<document::Handle, BoundarySource>,
-) -> Vec<document::Handle> {
-    let mut handles = rustc_hash::FxHashSet::default();
-    for (&start, &end) in ring
-        .iter()
-        .zip(ring.iter().cycle().skip(1))
-        .take(ring.len())
-    {
-        let edge = Line { start, end };
-        let edge_length = (end[0] - start[0]).hypot(end[1] - start[1]);
-        for (&handle, source) in sources {
-            if source.segments.iter().any(|line| {
-                matches!(
-                    segment_crossing(edge, *line, Tolerance::new(WELD_TOLERANCE)),
-                    SegmentCrossing::Overlap { a, .. }
-                        if (a[1] - a[0]).abs() * edge_length > WELD_TOLERANCE
-                )
-            }) {
-                handles.insert(handle);
-            }
-        }
-    }
-    let mut handles: Vec<_> = handles.into_iter().collect();
-    handles.sort_by_key(|handle| handle.value());
-    handles
 }
 
 fn curve_forward(curve: &Curve, start: [f64; 2], next: [f64; 2]) -> bool {
@@ -864,17 +661,18 @@ pub fn new_hatch_paths(
         [Curve::Circle(circle)] => Some(circle.centre),
         _ => None,
     };
+    let mut selected_at = rustc_hash::FxHashMap::default();
+    for (position, handle) in selection_order.iter().enumerate() {
+        selected_at.entry(*handle).or_insert(position);
+    }
     // Where the loop starts: the start of its first selected object — a
     // circle at angle 0, an ellipse or spline at its start, a polyline at
     // its first vertex, a line or arc at its start point.
     let start_point = |index: usize| {
         let handles = &paths[index].as_ref()?.boundary_handles;
-        let first = handles.iter().min_by_key(|handle| {
-            selection_order
-                .iter()
-                .position(|selected| selected == *handle)
-                .unwrap_or(usize::MAX)
-        })?;
+        let first = handles
+            .iter()
+            .min_by_key(|handle| selected_at.get(*handle).copied().unwrap_or(usize::MAX))?;
         Some(sources.get(first)?.curves.first()?.point_at(0.0))
     };
     let bounds = |ring: &Vec<[f64; 2]>| {
@@ -890,14 +688,21 @@ pub fn new_hatch_paths(
     };
     let boxes: Vec<[f64; 4]> = rings.iter().map(bounds).collect();
     let area = |b: &[f64; 4]| (b[2] - b[0]) * (b[3] - b[1]);
+    let by_place = BoxesByPlace::new(
+        rings
+            .iter()
+            .map(|ring| box_of(ring.iter().copied(), 0.0))
+            .collect(),
+    );
     // The loop one level up that holds this one.
     let container = |index: usize| -> Option<usize> {
-        let depth = *depths.get(index)?;
+        let above = depths.get(index)?.checked_sub(1)?;
         let inner = boxes[index];
-        (0..rings.len())
+        by_place
+            .overlapping(([inner[0], inner[1]], [inner[2], inner[3]]))
+            .into_iter()
             .filter(|other| {
-                depth > 0
-                    && depths.get(*other) == Some(&(depth - 1))
+                depths.get(*other) == Some(&above)
                     && boxes[*other][0] <= inner[0]
                     && boxes[*other][1] <= inner[1]
                     && boxes[*other][2] >= inner[2]
@@ -1092,8 +897,7 @@ fn exact_hatch_paths_by_ring(
     use document::entities::{BoundaryPath, BoundaryPathFlags};
 
     let pad = tolerance.max(WELD_TOLERANCE);
-    let near = sources_near_rings(rings, sources, pad);
-    let by_place = SourcesByPlace::new(&near);
+    let by_place = SourcesByPlace::new(rings, sources, pad);
     rings
         .iter()
         .enumerate()
@@ -1101,10 +905,9 @@ fn exact_hatch_paths_by_ring(
             if ring.len() < 3 {
                 return None;
             }
-            let (points, curves) =
-                refined_boundary_ring_among(ring, &by_place.near(ring, pad), tolerance);
+            let (points, curves) = refined_boundary_ring(ring, &by_place, tolerance);
             let count = points.len();
-            let handles = ring_source_handles_among(ring, &by_place.near(ring, WELD_TOLERANCE));
+            let handles = by_place.handles_along(ring);
             let mut bits = 0;
             if exterior.get(ring_index).copied().unwrap_or(ring_index == 0) {
                 bits |= BoundaryPathFlags::OUTERMOST.bits();
@@ -1190,57 +993,6 @@ pub fn boundary_entities(
         .collect()
 }
 
-fn edge_curve(
-    edge: Line,
-    sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
-    tolerance: f64,
-) -> Option<Curve> {
-    let edge_length = (edge.end[0] - edge.start[0]).hypot(edge.end[1] - edge.start[1]);
-    let mut best = None;
-    let mut best_overlap = 0.0;
-    for source in sources.values() {
-        for segment in &source.segments {
-            if let SegmentCrossing::Overlap { a, .. } =
-                segment_crossing(edge, *segment, Tolerance::new(tolerance))
-            {
-                let overlap = (a[1] - a[0]).abs() * edge_length;
-                if overlap > best_overlap {
-                    best = Some(source);
-                    best_overlap = overlap;
-                }
-            }
-        }
-    }
-    let candidates: Vec<&Curve> = match best {
-        Some(source) => source.curves.iter().collect(),
-        None => sources
-            .values()
-            .flat_map(|source| source.curves.iter())
-            .filter(|curve| {
-                distance_to(curve, edge.start).max(distance_to(curve, edge.end)) <= tolerance * 4.0
-            })
-            .collect(),
-    };
-    let middle = [
-        (edge.start[0] + edge.end[0]) * 0.5,
-        (edge.start[1] + edge.end[1]) * 0.5,
-    ];
-    candidates
-        .into_iter()
-        .min_by(|left, right| {
-            // The flat side of a half disc has both ends on the arc too: only
-            // its middle tells the two apart.
-            let error = |curve: &Curve| {
-                [edge.start, middle, edge.end]
-                    .into_iter()
-                    .map(|point| distance_to(curve, point))
-                    .sum::<f64>()
-            };
-            error(left).total_cmp(&error(right))
-        })
-        .cloned()
-}
-
 fn nearest_crossing(a: &Curve, b: &Curve, point: [f64; 2], tolerance: f64) -> Option<[f64; 2]> {
     intersect(a, b, Tolerance::new(tolerance))
         .into_iter()
@@ -1258,36 +1010,14 @@ fn project_to_curve(curve: &Curve, point: [f64; 2]) -> [f64; 2] {
 
 fn refined_boundary_ring(
     ring: &[[f64; 2]],
-    sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
+    sources: &SourcesByPlace,
     tolerance: f64,
 ) -> (Vec<[f64; 2]>, Vec<Option<Curve>>) {
     if ring.len() < 3 {
         return (ring.to_vec(), Vec::new());
     }
-    let near = sources_near_rings(&[ring.to_vec()], sources, tolerance.max(WELD_TOLERANCE));
-    refined_boundary_ring_among(ring, &near, tolerance)
-}
-
-/// [`refined_boundary_ring`] for a ring of three points or more, given only
-/// the sources near it.
-fn refined_boundary_ring_among(
-    ring: &[[f64; 2]],
-    sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
-    tolerance: f64,
-) -> (Vec<[f64; 2]>, Vec<Option<Curve>>) {
     let count = ring.len();
-    let edge_curves: Vec<_> = (0..count)
-        .map(|index| {
-            edge_curve(
-                Line {
-                    start: ring[index],
-                    end: ring[(index + 1) % count],
-                },
-                sources,
-                tolerance,
-            )
-        })
-        .collect();
+    let edge_curves = sources.edge_curves(ring, tolerance);
     let points = (0..count)
         .map(|index| {
             let point = ring[index];
@@ -1328,7 +1058,7 @@ fn curve_edge_bulge(curve: &Curve, start: [f64; 2], end: [f64; 2]) -> f64 {
 fn boundary_polyline(
     ring: &[[f64; 2]],
     plane: WorkingPlane,
-    sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
+    sources: &SourcesByPlace,
     tolerance: f64,
 ) -> Option<EntityType> {
     let (points, edge_curves) = refined_boundary_ring(ring, sources, tolerance);
@@ -1388,16 +1118,11 @@ pub fn boundary_polyline_entities(
     sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
     tolerance: f64,
 ) -> Vec<EntityType> {
-    let mut rings = Vec::new();
-    for ring in regions.iter().flat_map(|region| region.iter()) {
-        if !rings.contains(&ring) {
-            rings.push(ring);
-        }
-    }
-    rings
+    let rings: Vec<_> = unique_rings(regions.iter().flatten())
         .into_iter()
-        .filter_map(|ring| boundary_polyline(ring, plane, sources, tolerance))
-        .collect()
+        .cloned()
+        .collect();
+    boundary_entities_from_sources(&rings, plane, sources, tolerance)
 }
 
 pub fn boundary_entities_from_sources(
@@ -1406,9 +1131,10 @@ pub fn boundary_entities_from_sources(
     sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
     tolerance: f64,
 ) -> Vec<EntityType> {
+    let by_place = SourcesByPlace::new(rings, sources, tolerance.max(WELD_TOLERANCE));
     rings
         .iter()
-        .filter_map(|ring| boundary_polyline(ring, plane, sources, tolerance))
+        .filter_map(|ring| boundary_polyline(ring, plane, &by_place, tolerance))
         .collect()
 }
 
@@ -2657,3 +2383,6 @@ fn search_around(
 
 #[cfg(test)]
 mod boundary_xline_tests;
+
+#[cfg(test)]
+mod by_place_tests;

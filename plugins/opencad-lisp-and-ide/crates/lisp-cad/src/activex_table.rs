@@ -159,7 +159,10 @@ fn out_symbol(val: &Value, what: &'static str) -> Result<Symbol, LispError> {
 fn table_method(br: &mut dyn CadBridge, handle: u64, method: &str, args: &[Value]) -> Result<Value, LispError> {
     let edit = match method {
         // The host draws a table from its cells: there is no block to bring up to date.
-        "RECOMPUTETABLEBLOCK" => return Ok(Value::Nil),
+        "RECOMPUTETABLEBLOCK" => {
+            count(args, 1, "1 (force-update)")?;
+            return Ok(Value::Nil);
+        }
         "GETTEXT" => {
             count(args, 2, "2 (row column)")?;
             let query = TableQuery::Text { row: index(&args[0])?, col: index(&args[1])? };

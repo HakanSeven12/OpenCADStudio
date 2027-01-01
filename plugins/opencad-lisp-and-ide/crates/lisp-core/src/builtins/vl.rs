@@ -868,8 +868,11 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
             Value::Str(p) => {
-                let path = Path::new(p);
-                let base = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                if p.ends_with('/') || p.ends_with('\\') {
+                    return Ok(Value::Str(String::new()));
+                }
+                let name = p.rsplit(['/', '\\']).next().unwrap_or("");
+                let base = Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or("");
                 Ok(Value::Str(base.to_string()))
             }
             other => Err(LispError::TypeError { expected: "path string", actual: other.to_string() }),
@@ -880,8 +883,32 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
             Value::Str(p) => {
-                let path = Path::new(p);
-                let dir = path.parent().and_then(|d| d.to_str()).unwrap_or("");
+                let dir = if p.ends_with('/') || p.ends_with('\\') {
+                    let trimmed = p.trim_end_matches(['/', '\\']);
+                    if trimmed.is_empty() && !p.is_empty() {
+                        &p[..1]
+                    } else {
+                        trimmed
+                    }
+                } else if let Some(idx) = p.rfind(['/', '\\']) {
+                    if idx == 0 {
+                        &p[..1]
+                    } else {
+                        let prefix = &p[..idx];
+                        if prefix.len() == 2 && prefix.as_bytes()[1] == b':' {
+                            &p[..=idx]
+                        } else {
+                            let trimmed = prefix.trim_end_matches(['/', '\\']);
+                            if trimmed.is_empty() {
+                                &p[..1]
+                            } else {
+                                trimmed
+                            }
+                        }
+                    }
+                } else {
+                    ""
+                };
                 Ok(Value::Str(dir.to_string()))
             }
             other => Err(LispError::TypeError { expected: "path string", actual: other.to_string() }),
@@ -892,9 +919,12 @@ pub fn register(env: &mut Env) {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
             Value::Str(p) => {
-                let path = Path::new(p);
+                if p.ends_with('/') || p.ends_with('\\') {
+                    return Ok(Value::Nil);
+                }
+                let name = p.rsplit(['/', '\\']).next().unwrap_or("");
                 // A name without an extension gives nil.
-                Ok(path
+                Ok(Path::new(name)
                     .extension()
                     .and_then(|e| e.to_str())
                     .map_or(Value::Nil, |e| Value::Str(format!(".{e}"))))
@@ -1101,7 +1131,7 @@ pub fn register(env: &mut Env) {
             other => return Err(LispError::TypeError { expected: "filename string", actual: other.to_string() }),
         };
         match std::fs::metadata(filename) {
-            Ok(m) => Ok(Value::Int(m.len() as i64)),
+            Ok(m) => Ok(Value::Int(if m.is_dir() { 0 } else { m.len() as i64 })),
             Err(_) => Ok(Value::Nil),
         }
     });
@@ -1143,13 +1173,15 @@ pub fn register(env: &mut Env) {
             None
         };
 
-        let dir_mode = if args.len() >= 3 {
-            match &args[2] {
-                Value::Int(n) => *n,
-                _ => 0,
+        let dir_mode = match args.get(2) {
+            None | Some(Value::Nil) => 0, // 0 = files and dirs, < 0 = directories only, > 0 = files only
+            Some(Value::Int(n)) => *n,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "integer",
+                    actual: other.to_string(),
+                })
             }
-        } else {
-            0 // 0 = files and dirs, -1 = directories only, 1 = files only
         };
 
         let mut results = Vec::new();
@@ -1158,10 +1190,10 @@ pub fn register(env: &mut Env) {
                 let file_name = entry.file_name().to_string_lossy().into_owned();
                 let is_dir = entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
 
-                if dir_mode == -1 && !is_dir {
+                if dir_mode < 0 && !is_dir {
                     continue;
                 }
-                if dir_mode == 1 && is_dir {
+                if dir_mode > 0 && is_dir {
                     continue;
                 }
 
@@ -1221,7 +1253,10 @@ pub fn register(env: &mut Env) {
         }
     });
 
-    env.def_subr("VL-BT", |_args, _| {
+    env.def_subr("VL-BT", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
         let mut frames = crate::error::get_active_call_stack();
         if let Some(diag) = crate::error::get_last_error_diagnostic() {
             for f in diag.frames {
@@ -1244,12 +1279,18 @@ pub fn register(env: &mut Env) {
         Ok(Value::from_slice(&out_items))
     });
 
-    env.def_subr("VL-LOAD-COM", |_args, _| {
+    env.def_subr("VL-LOAD-COM", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
         // Initializes object model support
         Ok(Value::T)
     });
 
-    env.def_subr("VL-LOAD-REACTORS", |_args, _| {
+    env.def_subr("VL-LOAD-REACTORS", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
         // Reactors are built in; kept for compatibility with routines that call (vl-load-reactors).
         Ok(Value::Nil)
     });

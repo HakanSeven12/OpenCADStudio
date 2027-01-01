@@ -23,8 +23,6 @@ pub(in crate::app) struct AreaState {
     named: usize,
     /// What encloses regions in the drawing, read at the first pick.
     sources: Option<ClosedAreas>,
-    /// What the hatches enclose, read with them.
-    hatches: Option<ClosedAreas>,
 }
 
 struct AreaByPointCommand {
@@ -195,17 +193,8 @@ impl OpenCADStudio {
         }
         if state.sources.as_ref().is_none_or(|sources| sources.plane() != plane) {
             state.sources = Some(ClosedAreas::read(&self.tabs[i].scene, plane));
-            state.hatches = Some(ClosedAreas::read_hatches(&self.tabs[i].scene, plane));
         }
-        let around = |areas: &Option<ClosedAreas>| areas.as_ref().and_then(|areas| areas.around(on(plane)));
-        // The curves, unless a hatch without an outline of its own lies inside
-        // what they enclose, as a room inside the sheet's frame. The margin
-        // keeps the curves where the hatch follows them roughly.
-        let area = match (around(&state.sources), around(&state.hatches)) {
-            (Some(curves), Some(hatch)) if hatch.area < curves.area * 0.99 => Some(hatch),
-            (curves, hatch) => curves.or(hatch),
-        };
-        match area {
+        match state.sources.as_ref().and_then(|areas| areas.around(on(plane))) {
             Some(area) => {
                 state.named += 1;
                 state.regions.push(Region { number: state.named, plane, area });
@@ -430,5 +419,76 @@ mod tests {
             assert!(sums(&app).0.is_empty());
             assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
         }
+    }
+
+    /// The drawing of #6507: frames of 6 x 5 m around a room of 4 x 3 m that
+    /// is a hatch, one in a block, and one in a block with its outline.
+    #[test]
+    fn the_gap_around_a_hatch_is_a_region_of_its_own() {
+        use document::entities::{BoundaryEdge, BoundaryPath, BoundaryPathFlags, EntityType, Hatch, Insert, LwPolyline, PolylineEdge};
+        use document::types::{Vector2, Vector3};
+        let corners = |x: f64, y: f64, width: f64, height: f64| {
+            [(0.0, 0.0), (width, 0.0), (width, height), (0.0, height)].map(|(a, b)| Vector2::new(x + a, y + b)).to_vec()
+        };
+        let room = |x: f64, y: f64, width: f64, height: f64| {
+            let mut path = BoundaryPath::with_flags(BoundaryPathFlags::EXTERNAL);
+            path.edges.push(BoundaryEdge::Polyline(PolylineEdge::new(corners(x, y, width, height), true)));
+            let mut hatch = Hatch::new();
+            hatch.paths = vec![path];
+            EntityType::Hatch(Box::new(hatch))
+        };
+        let mut app = app(&[]);
+        let _ = app.feed_command(StepInput::Enter);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let mut outline = LwPolyline::from_points(corners(0.0, 0.0, 2000.0, 1500.0));
+        outline.is_closed = true;
+        scene.define_block_raw("BARE", Vector3::ZERO, vec![room(0.0, 0.0, 2000.0, 1500.0)]);
+        scene.define_block_raw("LINED", Vector3::ZERO, vec![room(0.0, 0.0, 2000.0, 1500.0), EntityType::LwPolyline(outline)]);
+        let nested = EntityType::Insert(Box::new(Insert::new("BARE", Vector3::ZERO)));
+        scene.define_block_raw("NESTED", Vector3::ZERO, vec![nested]);
+        scene.add_entity(room(0.0, 0.0, 4000.0, 3000.0));
+        for (n, block) in ["BARE", "LINED", "NESTED"].into_iter().enumerate() {
+            let at = Vector3::new(10_000.0 * (n + 1) as f64, 0.0, 0.0);
+            scene.add_entity(EntityType::Insert(Box::new(Insert::new(block, at).with_scale(2.0, 2.0, 2.0))));
+        }
+        // Two rooms with a wall in common, one of them against the frame.
+        scene.add_entity(room(40_000.0, 0.0, 4000.0, 3000.0));
+        scene.add_entity(room(44_000.0, 0.0, 1000.0, 3000.0));
+        for line in ["RECTANG 50000,0 52000,3000", "RECTANG 52000,0 54000,3000"] {
+            let _ = app.run_command_line(line);
+        }
+        for n in 0..6 {
+            let x = 10_000 * n;
+            let _ = app.run_command_line(&format!("RECTANG {},-1000 {},4000", x - 1000, x + 5000));
+        }
+        let _ = app.run_command_line("MEASUREAREA");
+        for n in 0..4 {
+            let x = 10_000.0 * f64::from(n);
+            let (inside, gap) = (x + 2000.0, x - 500.0);
+            for (picks, wanted) in [
+                (&[inside][..], [12.0, 14.0]),
+                (&[gap], [18.0, 36.0]),
+                (&[inside, gap], [30.0, 50.0]),
+                (&[gap, inside], [30.0, 50.0]),
+                (&[inside, gap, inside], [18.0, 36.0]),
+                (&[inside, gap, gap], [12.0, 14.0]),
+            ] {
+                for x in picks {
+                    pick(&mut app, *x, 1500.0);
+                }
+                assert_eq!(sums(&app).1, wanted, "frame {n}, {picks:?}");
+                let _ = app.feed_active_cmd("C");
+            }
+        }
+        // The frame less both rooms; their common wall is no edge of it.
+        pick(&mut app, 39_500.0, 1500.0);
+        assert_eq!(sums(&app).1, [15.0, 32.0]);
+        pick(&mut app, 42_000.0, 1500.0);
+        pick(&mut app, 44_500.0, 1500.0);
+        assert_eq!(sums(&app).1, [30.0, 54.0]);
+        let _ = app.feed_active_cmd("C");
+        pick(&mut app, 49_500.0, 1500.0);
+        assert_eq!(sums(&app).1, [18.0, 36.0]);
     }
 }

@@ -2497,14 +2497,6 @@ common =
           Types: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }Blocks: __ocs_fmt_0__
     .handles = { "\u000A" }Handles: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = from (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) to (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  len=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = center (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  area=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = center (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  start=__ocs_fmt_4__ end=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ vertices  closed=__ocs_fmt_1__  elevation=__ocs_fmt_2__
-    .h-4-at-4-4 = "__ocs_fmt_0__"  h=__ocs_fmt_1__  at (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = block="__ocs_fmt_0__"  at (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  scale=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  rot=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = __ocs_fmt_0__ ctrl pts  degree=__ocs_fmt_1__  closed=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = center (__ocs_fmt_0__,__ocs_fmt_1__)  major_len=__ocs_fmt_2__  ratio=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ vertices
     .ctrl-pts = __ocs_fmt_0__ ctrl pts
     .unexpected = unexpected '__ocs_fmt_0__'
@@ -3384,7 +3376,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Usage: CAL <expression>   e.g. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Usage: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Handle:__ocs_fmt_1__  Layer:__ocs_fmt_2__  Color:__ocs_fmt_3__  LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Total (__ocs_fmt_0__)  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -5130,6 +5121,7 @@ insert =
     .xref-unresolved-external-references = XREF  Unresolved external references: __ocs_fmt_0__ — drop the referenced DWG/DXF/IFC files on the page to register them, then reopen this drawing or run XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) copied to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ object(s) copied to clipboard.
+    .copied-block-is-plain = Block "__ocs_fmt_0__" is copied without its dynamic parameters: they hold data that cannot be copied.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ object(s) cut to clipboard.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 

@@ -2503,14 +2503,6 @@ common =
           ປະເພດ: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }ບລັອກ: __ocs_fmt_0__
     .handles = { "\u000A" }ແຮນເດິລ: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = ຈາກ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) ຫາ (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  ຄວາມຍາວ=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  ເນື້ອທີ່=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  ເລີ່ມ=__ocs_fmt_4__ ສິ້ນສຸດ=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ ຈຸດຍອດ  ແບບປິດ=__ocs_fmt_1__  ລະດັບຄວາມສູງ=__ocs_fmt_2__
-    .h-4-at-4-4 = "__ocs_fmt_0__"  h=__ocs_fmt_1__  ທີ່ (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = ບລັອກ="__ocs_fmt_0__"  ທີ່ (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  ມາດຕາສ່ວນ=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  ໝຸນ=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = __ocs_fmt_0__ ຈຸດຄວບຄຸມ  ອົງສາ=__ocs_fmt_1__  ແບບປິດ=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = ຈຸດໃຈກາງ (__ocs_fmt_0__,__ocs_fmt_1__)  ຄວາມຍາວແກນຫຼັກ=__ocs_fmt_2__  ອັດຕາສ່ວນ=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ ຈຸດຍອດ
     .ctrl-pts = __ocs_fmt_0__ ຈຸດຄວບຄຸມ
     .unexpected = ບໍ່ຄາດຄິດ '__ocs_fmt_0__'
@@ -3384,7 +3376,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = ວິທີໃຊ້: CAL <ນິພົດ>   ຕົວຢ່າງ: CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = ວິທີໃຊ້: QSELECT TYPE|LAYER|COLOR|LINETYPE <ຄ່າ>
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Handle:__ocs_fmt_1__  ຊັ້ນງານ:__ocs_fmt_2__  ສີ:__ocs_fmt_3__  LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = ລວມ (__ocs_fmt_0__)  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -5130,6 +5121,7 @@ insert =
     .xref-display-height = ຄວາມສູງສະແດງຜົນ
     .object-s-copied-to-clipboard-base-3-3 = ສໍາເນົາ __ocs_fmt_0__ ວັດຖຸ ໄປຍັງຄລິບບອດແລ້ວ (ຈຸດພື້ນຖານ __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = ສໍາເນົາ __ocs_fmt_0__ ວັດຖຸ ໄປຍັງຄລິບບອດແລ້ວ.
+    .copied-block-is-plain = ບລັອກ "__ocs_fmt_0__" ຖືກສຳເນົາໂດຍບໍ່ມີພາຣາມິເຕີໄດນາມິກ: ມີຂໍ້ມູນທີ່ບໍ່ສາມາດສຳເນົາໄດ້.
     .object-s-cut-to-clipboard = ຕັດ __ocs_fmt_0__ ວັດຖຸ ໄປຍັງຄລິບບອດແລ້ວ.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 

@@ -2496,14 +2496,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }Blokkok: __ocs_fmt_0__
     .handles = { "\u000A" }Azonosítók: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = innen (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) ide (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)  hossz=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  terület=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = középpont (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__)  r=__ocs_fmt_3__  kezdet=__ocs_fmt_4__ vég=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = __ocs_fmt_0__ csúcs  zárt=__ocs_fmt_1__  emelés=__ocs_fmt_2__
-    .h-4-at-4-4 = „__ocs_fmt_0__”  h=__ocs_fmt_1__  hely (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = blokk=„__ocs_fmt_0__”  hely (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__)  lépték=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__)  elforgatás=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = __ocs_fmt_0__ vezérlőpont  fokszám=__ocs_fmt_1__  zárt=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = középpont (__ocs_fmt_0__,__ocs_fmt_1__)  nagytengely=__ocs_fmt_2__  arány=__ocs_fmt_3__
     .vertices = __ocs_fmt_0__ csúcs
     .ctrl-pts = __ocs_fmt_0__ vezérlőpont
     .unexpected = váratlan „__ocs_fmt_0__”
@@ -3377,7 +3369,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Használat: CAL <expression> pl. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Használat: QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__, Y = __ocs_arg_y__, Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Azonosító:__ocs_fmt_1__  Fólia:__ocs_fmt_2__  Szín:__ocs_fmt_3__  Vonaltípus:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -5110,6 +5101,7 @@ insert =
     .xref-unresolved-external-references = XREF  Feloldatlan külső hivatkozások: __ocs_fmt_0__ — húzza a hivatkozott DWG/DXF/IFC-fájlokat az oldalra a regisztrálásukhoz, majd nyissa meg újra ezt a rajzot, vagy futtassa az XRELOAD parancsot.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ objektum a vágólapra másolva (alappont: __ocs_fmt_1__, __ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ objektum a vágólapra másolva.
+    .copied-block-is-plain = A(z) "__ocs_fmt_0__" blokk a dinamikus paraméterei nélkül lett másolva: nem másolható adatokat tartalmaznak.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ objektum kivágva a vágólapra.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ objektum kivágva a vágólapra (alappont: __ocs_fmt_1__,__ocs_fmt_2__).
 

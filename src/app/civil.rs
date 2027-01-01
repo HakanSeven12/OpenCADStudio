@@ -446,12 +446,16 @@ pub(in crate::app) fn vertices(entity: &EntityType) -> Result<Vec<(Vector3, f64)
 /// A feature line's own points (without the nodes other members' crossings put on it), as
 /// the codec takes them back.
 fn feature_line_vertices(document: &document::Document, line: Handle) -> Option<Vec<c3d::FeatureLineVertex>> {
-    let container = arch(document, line)?.feature_line_container()?;
+    let data = arch(document, line)?;
+    let container = data.feature_line_container()?;
     let document::objects::ObjectType::Civil(o) = document.objects.get(&Handle::new(container))? else { return None };
     // A siteless line's own container lists no members.
     let members = o.site_members();
-    let index = members.iter().position(|h| *h == line.value()).or_else(|| members.is_empty().then_some(0))?;
     let topology = o.topology()?;
+    let index = match crate::entities::civil::feature_line_edge_at(data, &topology) {
+        Some(index) => index,
+        None => members.iter().position(|h| *h == line.value()).or_else(|| members.is_empty().then_some(0))?,
+    };
     let mut run = topology.edges.get(index)?.clone();
     // A closed edge repeats its first point last.
     if topology.edge_flags.get(index).is_some_and(|f| f & 1 != 0) {

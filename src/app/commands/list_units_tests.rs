@@ -35,12 +35,13 @@ fn type_line(app: &mut OpenCADStudio, text: &str) {
     let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
-/// The command line output written after entry `from`.
+/// The command line output written after entry `from`, without its padding.
 fn output_since(app: &OpenCADStudio, from: usize) -> String {
     app.command_line.history[from..]
         .iter()
-        .filter(|entry| matches!(entry.kind, EntryKind::Output))
-        .map(|entry| entry.text.as_str())
+        .filter(|entry| matches!(entry.kind, EntryKind::Output | EntryKind::Table))
+        .flat_map(|entry| entry.text.lines())
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -65,7 +66,7 @@ fn list_shows_a_line_in_the_ucs_and_the_drawing_units() {
 
     let listed = list(&mut app, i, line);
     assert!(
-        listed.contains("from (0\",0\",0\") to (12'-0\",0\",0\")  len=12'-0\"  Angle=0"),
+        listed.contains("Start point: X = 0\" Y = 0\" Z = 0\"\nEnd point: X = 12'-0\" Y = 0\" Z = 0\"\nLength: 12'-0\"\nAngle: 0"),
         "{listed}"
     );
 
@@ -84,7 +85,7 @@ fn list_shows_a_line_in_the_ucs_and_the_drawing_units() {
     let from = app.command_line.history.len();
     type_line(&mut app, "DBLIST");
     let dblisted = output_since(&app, from);
-    assert!(dblisted.contains("to (12'-0\",0\",0\")"), "{dblisted}");
+    assert!(dblisted.contains("End point: X = 12'-0\" Y = 0\" Z = 0\""), "{dblisted}");
 }
 
 #[test]
@@ -101,7 +102,7 @@ fn list_shows_arc_angles_as_directions_in_the_ucs_and_the_drawing_units() {
 
     let listed = list(&mut app, i, arc);
     assert!(
-        listed.contains("center (0\",0\",0\")  r=1'-6\"  start=0 end=90"),
+        listed.contains("Center: X = 0\" Y = 0\" Z = 0\"\nRadius: 1'-6\"\nStart angle: 0\nEnd angle: 90"),
         "{listed}"
     );
 
@@ -113,7 +114,7 @@ fn list_shows_arc_angles_as_directions_in_the_ucs_and_the_drawing_units() {
         .header
         .angular_unit_format = 2;
     let listed = list(&mut app, i, arc);
-    assert!(listed.contains("start=0g end=100g"), "{listed}");
+    assert!(listed.contains("Start angle: 0g\nEnd angle: 100g"), "{listed}");
     assert!(!listed.contains('°'), "{listed}");
 
     // With 0° to the north, the directions count from the UCS Y axis.
@@ -121,7 +122,7 @@ fn list_shows_arc_angles_as_directions_in_the_ucs_and_the_drawing_units() {
     header.angular_unit_format = 0;
     header.angle_base = 90f64.to_radians();
     let listed = list(&mut app, i, arc);
-    assert!(listed.contains("start=270 end=0"), "{listed}");
+    assert!(listed.contains("Start angle: 270\nEnd angle: 0"), "{listed}");
 }
 
 #[test]
@@ -138,7 +139,7 @@ fn list_turns_points_stored_in_object_coordinates_into_the_ucs() {
         .add_entity(EntityType::LwPolyline(polyline));
     let listed = list(&mut app, i, polyline);
     assert!(
-        listed.contains("\n    (0\",0\",0\")\n    (12'-0\",0\",0\")"),
+        listed.contains("1: X = 0\" Y = 0\" Z = 0\"\n2: X = 12'-0\" Y = 0\" Z = 0\""),
         "{listed}"
     );
 
@@ -154,7 +155,7 @@ fn list_turns_points_stored_in_object_coordinates_into_the_ucs() {
     }));
     let listed = list(&mut app, i, arc);
     assert!(
-        listed.contains("center (0\",0\",0\")  r=1'-6\"  start=90 end=0"),
+        listed.contains("Center: X = 0\" Y = 0\" Z = 0\"\nRadius: 1'-6\"\nStart angle: 90\nEnd angle: 0"),
         "{listed}"
     );
 }
@@ -171,15 +172,15 @@ fn list_writes_each_kind_of_object_in_the_ucs_and_the_drawing_units() {
                 radius: 6.0,
                 ..Default::default()
             }),
-            "center (0\",0\",0\")  r=6\"  area=113.0973",
+            "Center: X = 0\" Y = 0\" Z = 0\"\nRadius: 6\"\nArea: 113.0973",
         ),
         (
             EntityType::Text(Box::new(Text::with_value("T", at).with_height(3.0))),
-            "\"T\"  h=3\"  at (3'-0\",0\",0\")",
+            "Contents: T\nHeight: 3\"\nPosition: X = 3'-0\" Y = 0\" Z = 0\"",
         ),
         (
             EntityType::MText(Box::new(MText::with_value("M", at).with_height(3.0))),
-            "\"M\"  h=3\"  at (3'-0\",0\",0\")",
+            "Contents: M\nHeight: 3\"\nPosition: X = 3'-0\" Y = 0\" Z = 0\"",
         ),
         // A rotation of 90° in the world is 0° in the UCS turned 90°.
         (
@@ -188,7 +189,7 @@ fn list_writes_each_kind_of_object_in_the_ucs_and_the_drawing_units() {
                     .with_scale(2.0, 1.0, 1.0)
                     .with_rotation(90f64.to_radians())),
             ),
-            "block=\"B\"  at (0\",0\",0\")  scale=(2.0000,1.0000,1.0000)  rot=0",
+            "Block: B\nPosition: X = 0\" Y = 0\" Z = 0\"\nScale: X = 2.0000 Y = 1.0000 Z = 1.0000\nRotation: 0",
         ),
         (
             EntityType::Ellipse(Box::new(Ellipse {
@@ -197,9 +198,9 @@ fn list_writes_each_kind_of_object_in_the_ucs_and_the_drawing_units() {
                 minor_axis_ratio: 0.5,
                 ..Default::default()
             })),
-            "center (3'-0\",0\",0\")  major_len=1'-0\"  ratio=0.5000",
+            "Center: X = 3'-0\" Y = 0\" Z = 0\"\nMajor radius: 1'-0\"\nRadius ratio: 0.5000",
         ),
-        (EntityType::Spline(Box::new(Spline::new())), "0 ctrl pts"),
+        (EntityType::Spline(Box::new(Spline::new())), "Number of control points: 0"),
     ];
     for (entity, expected) in cases {
         let handle = app.tabs[i].scene.add_entity(entity);

@@ -883,12 +883,13 @@ impl CommandLine {
     pub fn push_output(&mut self, msg: &str) {
         self.push(EntryKind::Output, msg.to_string());
     }
-    /// A result that tells about `object`: the history can show it in the drawing.
+    /// A result that tells about `object`: the history can show it in the
+    /// drawing. Its columns line up, as in [`Self::push_table`].
     pub fn push_object(&mut self, msg: &str, object: HistoryObject) {
         if self.quiet_replay > 0 {
             return;
         }
-        self.push(EntryKind::Output, msg.to_string());
+        self.push(EntryKind::Table, msg.to_string());
         if let Some(entry) = self.history.last_mut() {
             entry.object = Some(object);
         }

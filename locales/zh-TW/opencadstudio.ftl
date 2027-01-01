@@ -2496,14 +2496,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = 「__ocs_fmt_0__」 · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=「__ocs_fmt_0__」 · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }: __ocs_fmt_1__ · { properties.closed }: __ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }: __ocs_fmt_2__ · { properties.radius-ratio }: __ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = 非預期的「__ocs_fmt_0__」
@@ -3383,7 +3375,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = 用法：CAL <expression> 例如 CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = 用法：QSELECT TYPE|LAYER|COLOR|LINETYPE <value>
     .x-x-y-y-z-z = X = __ocs_arg_x__，Y = __ocs_arg_y__，Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__ 處理：__ocs_fmt_1__ 層：__ocs_fmt_2__ 顏色：__ocs_fmt_3__LT:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__）
     .massprop-total-area-2d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__）
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  中心=（單位：千兆克；__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__）
@@ -5115,6 +5106,7 @@ insert =
     .xref-unresolved-external-references = XREF  未解析的外部參考：__ocs_fmt_0__ — 將參考的 DWG/DXF/IFC 檔案拖放到頁面上以註冊它們，然後重新開啟此圖面或執行 XRELOAD。
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ 物件已複製到剪貼簿（基準 __ocs_fmt_1__,__ocs_fmt_2__）。
     .object-s-copied-to-clipboard = 已將 __ocs_fmt_0__ 個物件複製到剪貼簿。
+    .copied-block-is-plain = 圖塊 "__ocs_fmt_0__" 已複製，但不含其動態參數：其中包含無法複製的資料。
     .object-s-cut-to-clipboard = 已將 __ocs_fmt_0__ 個物件剪下至剪貼簿。
     .object-s-cut-to-clipboard-base-3-3 = 已將 __ocs_fmt_0__ 個物件剪下至剪貼簿（基準點 __ocs_fmt_1__、__ocs_fmt_2__）。
 

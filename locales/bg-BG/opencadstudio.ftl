@@ -2496,14 +2496,6 @@ common =
         { common.type }: __ocs_fmt_2__
     .blocks-2 = { "\u000A" }{ common.blocks }: __ocs_fmt_0__
     .handles = { "\u000A" }{ common.handle }: __ocs_fmt_0__
-    .from-4-4-4-to-4-4-4-len-4 = { common.start } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) → { common.end } (__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__) · { common.length }=__ocs_fmt_6__
-    .center-4-4-4-r-4-area-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.area }=__ocs_fmt_4__
-    .center-4-4-4-r-4-start-2-end-2 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__,__ocs_fmt_2__) · { common.radius }=__ocs_fmt_3__ · { common.start }=__ocs_fmt_4__ · { common.end }=__ocs_fmt_5__
-    .vertices-closed-elevation-4 = { properties.vertices }: __ocs_fmt_0__ · { properties.closed }=__ocs_fmt_1__ · { properties.elevation }=__ocs_fmt_2__
-    .h-4-at-4-4 = “__ocs_fmt_0__” · { common.height }=__ocs_fmt_1__ · { common.position } (__ocs_fmt_2__,__ocs_fmt_3__)
-    .block-at-4-4-4-scale-4-4-4-rot-2 = { common.block }=“__ocs_fmt_0__” · { common.position } (__ocs_fmt_1__,__ocs_fmt_2__,__ocs_fmt_3__) · { common.scale }=(__ocs_fmt_4__,__ocs_fmt_5__,__ocs_fmt_6__) · { common.rotation }=__ocs_fmt_7__
-    .ctrl-pts-degree-closed = { properties.number-of-control-points }: __ocs_fmt_0__ · { properties.degree }=__ocs_fmt_1__ · { properties.closed }=__ocs_fmt_2__
-    .center-4-4-major-len-4-ratio-4 = { common.center } (__ocs_fmt_0__,__ocs_fmt_1__) · { properties.major-radius }=__ocs_fmt_2__ · { properties.radius-ratio }=__ocs_fmt_3__
     .vertices = { properties.vertices }: __ocs_fmt_0__
     .ctrl-pts = { properties.number-of-control-points }: __ocs_fmt_0__
     .unexpected = неочаквано „__ocs_fmt_0__“
@@ -3383,7 +3375,6 @@ inquiry =
     .usage-cal-expression-e-g-cal-2-3-4 = Употреба: CAL <израз>   напр. CAL (2+3)*4
     .usage-qselect-type-layer-color-linetype-value = Употреба: QSELECT TYPE|LAYER|COLOR|LINETYPE <стойност>
     .x-x-y-y-z-z = X = __ocs_arg_x__,  Y = __ocs_arg_y__,  Z = __ocs_arg_z__
-    .type-name-handle-x-layer-color-lt = __ocs_fmt_0__  Манипулатор:__ocs_fmt_1__  Слой:__ocs_fmt_2__  Цвят:__ocs_fmt_3__  Тип линия:__ocs_fmt_4____ocs_fmt_5__
     .area-4-perimeter-4-centroid-4-4 = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
     .massprop-total-area-2d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
@@ -5119,6 +5110,7 @@ insert =
     .xref-unresolved-external-references = XREF  Неразрешени външни препратки: __ocs_fmt_0__ — плъзнете посочените файлове DWG/DXF/IFC върху страницата, за да ги регистрирате, след което отворете чертежа отново или изпълнете XRELOAD.
     .object-s-copied-to-clipboard-base-3-3 = __ocs_fmt_0__ обект(а) копирани в клипборда (база __ocs_fmt_1__,__ocs_fmt_2__).
     .object-s-copied-to-clipboard = __ocs_fmt_0__ обект(а) копирани в клипборда.
+    .copied-block-is-plain = Блокът "__ocs_fmt_0__" е копиран без динамичните си параметри: те съдържат данни, които не могат да се копират.
     .object-s-cut-to-clipboard = __ocs_fmt_0__ обект(а) изрязани в клипборда.
     .object-s-cut-to-clipboard-base-3-3 = __ocs_fmt_0__ object(s) cut to clipboard (base __ocs_fmt_1__,__ocs_fmt_2__).
 

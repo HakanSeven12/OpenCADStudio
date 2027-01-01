@@ -617,21 +617,9 @@ impl Scene {
         let ViewSpec {
             block: layout_block,
             bg: hatch_bg,
-            anno_override: _,
-            annotation_scale: annotation_scale_handle,
-            all_visible,
-            frozen,
-            style_viewport: viewport,
+            ..
         } = *view;
-        let FillWalk { tint_selected, targets, plot_only, .. } = walk;
-        // Only fills placed through a block reference come out of this walk;
-        // with no hatch in any block definition there are none, and the walk
-        // of every object in the space would find nothing.
-        if !crate::scene::render_graph::any_block_definition_holds(document, |entity| {
-            matches!(entity, EntityType::Hatch(_))
-        }) {
-            return Vec::new();
-        }
+        let FillWalk { tint_selected, plot_only, .. } = walk;
         let constraint_display = (!plot_only
             && self.constraint_shading_active()
             && self.block_edit.block_edit_block == Some(layout_block))
@@ -641,6 +629,114 @@ impl Scene {
                 self.constraint_palette(),
             )
         });
+        let depth_map = self.draw_depth_map();
+        let mut models = Vec::new();
+        let mut hatch_sources = rustc_hash::FxHashMap::default();
+        self.walk_placed_hatches(document, view, walk, |entity, source_hatch, context| {
+            let style = context.style_for(document, entity);
+            let color = crate::scene::view::render::adapt_to_bg(style.0, hatch_bg);
+
+            let mut hatch = source_hatch.clone();
+            crate::entities::hatch::place_hatch(&mut hatch, &context.transform);
+            let Some(mut model) = Self::hatch_model_from_dxf(&hatch, color) else {
+                return;
+            };
+            model.entity = Some(source_hatch.common.handle);
+            model.effective_layer = Some(std::sync::Arc::from(
+                context.effective_layer(&source_hatch.common.layer),
+            ));
+            if !plot_only {
+                self.dress_placed_fill(document, &mut model, context, hatch_bg);
+            }
+            if let Some((report, palette)) = &constraint_display {
+                if let Some(color) =
+                    self.constraint_display_color(report, context.root_handle, palette)
+                {
+                    shade_whole_fill(&mut model, color);
+                }
+            }
+            model.aci = style.4;
+            model.line_weight_px = style.3;
+            model.draw_depth =
+                context.draw_depth(source_hatch.common.handle, depth_map.as_ref());
+            if !pick::xclip::clip_hatch(&mut model, &context.clips, &context.turned_clips) {
+                return;
+            }
+            model.color = self.count_color(context.root_handle, model.color, hatch_bg);
+            if tint_selected && self.session.selection_set.selected.contains(&context.root_handle) {
+                model.color = [0.15, 0.55, 1.00, model.color[3]];
+            }
+            model.render_instance = Some(placed_instance(
+                source_hatch.common.handle,
+                context,
+                &model,
+                &mut hatch_sources,
+            ));
+            models.push((context.root_handle, model));
+        });
+        models
+    }
+
+    /// The hatches that the block references on screen show, each where its
+    /// reference puts it. One that a clipped reference cuts is left out.
+    // ponytail: a cut hatch has no stored boundary that fits what shows; clip
+    // the paths exactly if measuring one is ever asked for.
+    pub fn placed_hatches(&self) -> Vec<document::entities::Hatch> {
+        let frozen = self.interaction_frozen_set();
+        let spec = self.interaction_view_spec(&frozen);
+        let walk = FillWalk {
+            tint_selected: false,
+            targets: None,
+            include_preview_hidden: true,
+            plot_only: false,
+        };
+        let mut placed = Vec::new();
+        self.walk_placed_hatches(&self.session.document, &spec, walk, |_, source, context| {
+            let mut hatch = source.clone();
+            crate::entities::hatch::place_hatch(&mut hatch, &context.transform);
+            if !context.clips.is_empty() || !context.turned_clips.is_empty() {
+                let Some(mut model) = Self::hatch_model_from_dxf(&hatch, [0.0; 4]) else { return };
+                let whole = model.boundary.len();
+                if !pick::xclip::clip_hatch(&mut model, &context.clips, &context.turned_clips)
+                    || model.boundary.len() != whole
+                {
+                    return;
+                }
+            }
+            placed.push(hatch);
+        });
+        placed
+    }
+
+    /// Calls `leaf` with every hatch that a block reference in the block of
+    /// `view` shows, and with where it stands.
+    fn walk_placed_hatches(
+        &self,
+        document: &Document,
+        view: &ViewSpec,
+        walk: FillWalk,
+        mut leaf: impl FnMut(
+            &EntityType,
+            &document::entities::Hatch,
+            &crate::scene::render_graph::InstanceContext,
+        ),
+    ) {
+        let ViewSpec {
+            block: layout_block,
+            annotation_scale: annotation_scale_handle,
+            all_visible,
+            frozen,
+            style_viewport: viewport,
+            ..
+        } = *view;
+        let FillWalk { targets, plot_only, .. } = walk;
+        // With no hatch in any block definition there are none, and the walk
+        // of every object in the space would find nothing.
+        if !crate::scene::render_graph::any_block_definition_holds(document, |entity| {
+            matches!(entity, EntityType::Hatch(_))
+        }) {
+            return;
+        }
         let depth_map = self.draw_depth_map();
         let visibility_reveal = if plot_only {
             rustc_hash::FxHashSet::default()
@@ -667,8 +763,6 @@ impl Scene {
         .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
         let mut hatch_block_memo = std::collections::HashMap::new();
-        let mut models = Vec::new();
-        let mut hatch_sources = rustc_hash::FxHashMap::default();
         graph.walk_root_filtered(
             self.render_scene_root(layout_block),
             targets,
@@ -703,49 +797,9 @@ impl Scene {
                 if plot_only && !self.layer_plottable_in_context(entity, context) {
                     return;
                 }
-                let style = context.style_for(document, entity);
-                let color = crate::scene::view::render::adapt_to_bg(style.0, hatch_bg);
-
-                let mut hatch = source_hatch.clone();
-                crate::entities::hatch::place_hatch(&mut hatch, &context.transform);
-                let Some(mut model) = Self::hatch_model_from_dxf(&hatch, color) else {
-                    return;
-                };
-                model.entity = Some(source_hatch.common.handle);
-                model.effective_layer = Some(std::sync::Arc::from(
-                    context.effective_layer(&source_hatch.common.layer),
-                ));
-                if !plot_only {
-                    self.dress_placed_fill(document, &mut model, context, hatch_bg);
-                }
-                if let Some((report, palette)) = &constraint_display {
-                    if let Some(color) =
-                        self.constraint_display_color(report, context.root_handle, palette)
-                    {
-                        shade_whole_fill(&mut model, color);
-                    }
-                }
-                model.aci = style.4;
-                model.line_weight_px = style.3;
-                model.draw_depth =
-                    context.draw_depth(source_hatch.common.handle, depth_map.as_ref());
-                if !pick::xclip::clip_hatch(&mut model, &context.clips, &context.turned_clips) {
-                    return;
-                }
-                model.color = self.count_color(context.root_handle, model.color, hatch_bg);
-                if tint_selected && self.session.selection_set.selected.contains(&context.root_handle) {
-                    model.color = [0.15, 0.55, 1.00, model.color[3]];
-                }
-                model.render_instance = Some(placed_instance(
-                    source_hatch.common.handle,
-                    context,
-                    &model,
-                    &mut hatch_sources,
-                ));
-                models.push((context.root_handle, model));
+                leaf(entity, source_hatch, context);
             },
         );
-        models
     }
 
     /// Whether a fill walk leaves out the object `handle` of the space, and

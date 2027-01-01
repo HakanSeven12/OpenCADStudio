@@ -3551,17 +3551,17 @@ draw =
     .donut-specify-inside-diameter-0 = DONUT  Укажите внутренний диаметр <0>:
     .donut-specify-outside-diameter = DONUT  Укажите внешний диаметр:
     .draw-manually = Рисовать вручную
-    .ellipse-specify-center = ELLIPSE  Укажи центр:
-    .ellipse-specify-major-axis-endpoint = ELLIPSE  Укажи конечную точку первой оси:
-    .ellipse-specify-minor-axis-point-or-type-half = ELLIPSE  Укажи конечную точку второй оси [первая полуось = __ocs_fmt_0__]:
-    .ellipse-axis-specify-first-endpoint-of-major-a = ELLIPSE (ось)  Укажи начальную точку первой оси:
-    .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (ось)  Укажи конечную точку второй оси [первая полуось = __ocs_fmt_0__]:
-    .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (ось)  Укажи конечную точку первой оси:
-    .ellipse-arc-specify-center = ELLIPSE ARC  Укажи центр:
-    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Укажи точку конечного угла или введи угол [начальный угол = __ocs_arg_sa__]:
-    .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Укажи конечную точку первой оси:
-    .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Укажи конечную точку второй оси [первая полуось = __ocs_arg_r__]:
-    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Укажи точку начального угла или введи угол:
+    .ellipse-specify-center = ELLIPSE  Укажите центр:
+    .ellipse-specify-major-axis-endpoint = ELLIPSE  Укажите конечную точку первой оси:
+    .ellipse-specify-minor-axis-point-or-type-half = ELLIPSE  Укажите конечную точку второй оси [первая полуось = __ocs_fmt_0__]:
+    .ellipse-axis-specify-first-endpoint-of-major-a = ELLIPSE (ось)  Укажите начальную точку первой оси:
+    .ellipse-axis-specify-minor-axis-point-or-type = ELLIPSE (ось)  Укажите конечную точку второй оси [первая полуось = __ocs_fmt_0__]:
+    .ellipse-axis-specify-second-endpoint-of-major = ELLIPSE (ось)  Укажите конечную точку первой оси:
+    .ellipse-arc-specify-center = ELLIPSE ARC  Укажите центр:
+    .ellipse-arc-specify-end-angle-point-or-type-de = ELLIPSE ARC  Укажите точку конечного угла или введите угол [начальный угол = __ocs_arg_sa__]:
+    .ellipse-arc-specify-major-axis-endpoint = ELLIPSE ARC  Укажите конечную точку первой оси:
+    .ellipse-arc-specify-minor-axis-point-or-type-h = ELLIPSE ARC  Укажите конечную точку второй оси [первая полуось = __ocs_arg_r__]:
+    .ellipse-arc-specify-start-angle-point-or-type = ELLIPSE ARC  Укажите точку начального угла или введите угол:
     .isocircle = Изокруг
     .ellipse-isocircle-specify-center = ELLIPSE (Isocircle)  Укажите центр изокруга:
     .ellipse-isocircle-specify-radius = ELLIPSE (Isocircle)  Укажите радиус изокруга:
@@ -3873,9 +3873,9 @@ draw =
     .arc-specify-tangent-direction-for-the-start-point-of-arc = ARC  Укажите направление касательной в начальной точке дуги:
     .arc-specify-radius-of-arc = ARC  Укажите радиус дуги:
     .chord-length = Длина хорды
-    .ellipse-specify-rotation = ELLIPSE  Укажи угол поворота вокруг первой оси:
-    .ellipse-axis-specify-rotation = ELLIPSE (ось)  Укажи угол поворота вокруг первой оси:
-    .ellipse-arc-specify-rotation = ELLIPSE ARC  Укажи угол поворота вокруг первой оси:
+    .ellipse-specify-rotation = ELLIPSE  Укажите угол поворота вокруг первой оси:
+    .ellipse-axis-specify-rotation = ELLIPSE (ось)  Укажите угол поворота вокруг первой оси:
+    .ellipse-arc-specify-rotation = ELLIPSE ARC  Укажите угол поворота вокруг первой оси:
     .ellipse-rotation-below = Угол поворота должен быть меньше 89,4 градусов.
 
 modify =

@@ -1030,8 +1030,7 @@ fn tip_text(label: &str, id: &str, own: Option<String>) -> String {
             let mut line = 0;
             let guide = super::preview::EllipseGuide::for_command(&id).is_some();
             for word in description.split(' ') {
-                // In the illustrated tips, count letters rather than UTF-8 bytes.
-                let width = if guide { word.chars().count() } else { word.len() };
+                let width = word.chars().count();
                 if line > 0 && line + width > (if guide { 43 } else { 56 }) {
                     wrapped.push('\n');
                     line = 0;
